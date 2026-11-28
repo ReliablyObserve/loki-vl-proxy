@@ -7,7 +7,7 @@ proves:
 consumer: explore
 pending: true
 why: |
-  -metadata-inventory-warm-horizon=H (off by default) keeps, in the keep-warm
+  -metadata-inventory-warm-horizon=H (default 24h since 2026-11-28, owner; 0 turns it off) keeps, in the keep-warm
   loop, the sealed hour and day buckets of the last H (whole hours, from the
   hour holding the start of a last-H window to the last sealed hour) warm
   for each tenant that recently listed labels, so the first /labels of a new

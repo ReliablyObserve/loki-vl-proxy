@@ -699,8 +699,8 @@ type Config struct {
 	// MetadataInventoryWarmHorizon (-metadata-inventory-warm-horizon) keeps,
 	// in the keep-warm loop, the sealed hour and day buckets of the last H
 	// (rounded up to whole hours) warm for the tenants that recently listed
-	// labels with no forwarded identity (metadata_inventory_warm.go). 0 (the
-	// default) turns it off.
+	// labels with no forwarded identity (metadata_inventory_warm.go). 0, the
+	// zero value, turns it off; the flag defaults to 24h.
 	MetadataInventoryWarmHorizon time.Duration
 	// MetadataInventoryWarmTenants (-metadata-inventory-warm-tenants) caps
 	// the tenants the warm horizon keeps; 0 uses the default (100).

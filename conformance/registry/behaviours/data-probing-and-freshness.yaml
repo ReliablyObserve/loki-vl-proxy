@@ -160,7 +160,7 @@ decisions:
     pending: true
   - id: metadata-inventory-warm-horizon
     chosen: |
-      -metadata-inventory-warm-horizon=H (default 0, off) keeps, in the
+      -metadata-inventory-warm-horizon=H (default 24h, owner 2026-11-28; 0 off) keeps, in the
       keep-warm loop, the sealed hour and day buckets of the last H warm for
       tenants recorded from non-empty header-free label answers, by running
       the user listing path for a synthetic request that carries only the
@@ -179,9 +179,9 @@ decisions:
       VictoriaLogs work across replicas.
     evidence: 'Isolated stack 2026-11-28 (VictoriaLogs v1.54.0, Loki 3.7.10 defaults, 7.50M lines over 26 h; PR 69423b066 vs main 8434bbae8, fresh process per sample): /labels 24h ending now 0.66-0.84 s / 66 calls -> 0.03-0.05 s / 9-13 (Loki 0.04 s); 6h 0.21-0.24 s / 30 -> 0.02 s / 7-8; 6h ending 2h ago -> 0.001-0.015 s / 0-2; 1h unchanged; /label/env/values 24h with the name warmed 0.72-0.86 s / 101 -> 0.05-0.07 s / 33-41; answers equal. Warm per tenant, 24h: 48 calls / 0.9-1.4 VictoriaLogs s names only, 120 / 2.0-2.1 s with two names; +28 KB / +71 KB of cache. Second replica of a peer ring: 0 calls for its warm. Idle 20 min: 30 calls (0.15 s) on the warming replica, 2 on its peer. 20 clients over five tenants: p95 5.9 ms off, 6.3 ms with first warms running, no error, VictoriaLogs restarts 0. e2e-fleet TestFleet_InventoryWarmHorizonSharedThroughPeers: b''s first 3h /labels 2 calls for the warmed tenant against 20 for an unwarmed one with the same rows.'
     code: [internal/proxy/metadata_inventory_warm.go, internal/proxy/metadata_inventory.go, internal/proxy/label_metadata.go, internal/proxy/label_handlers.go]
-    tests: [TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces, TestInventoryWarmHorizon_LabelValuesOnlyWhenAsked, TestInventoryWarmHorizon_KeysMatchUserRequests, TestInventoryWarmHorizon_TenantIsolationAndIdentity, TestInventoryWarmRegistry_Bounds, TestInventoryWarmHorizon_FirstWarmsPerTickBounded, TestInventoryWarmHorizon_YieldsToQueriesAndBusyBackend, TestInventoryWarmHorizon_NeverFullRangeNorAnswerCache, TestInventoryWarmHorizon_AnswersEqualColdOnRandomWindows, TestInventoryWarmHorizon_LoopWarmsNewTenantAndStopsAtShutdown, TestInventoryWarmHorizon_OffByDefault, TestFleet_InventoryWarmHorizonSharedThroughPeers, BenchmarkInventoryWarmRecordTenant]
-    quality: 'answers unchanged (random differential, stack samples equal to main); tenant and auth scope of on-demand reads; no stored credential; off by default.'
+    tests: [TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces, TestInventoryWarmHorizon_LabelValuesOnlyWhenAsked, TestInventoryWarmHorizon_KeysMatchUserRequests, TestInventoryWarmHorizon_TenantIsolationAndIdentity, TestInventoryWarmRegistry_Bounds, TestInventoryWarmHorizon_FirstWarmsPerTickBounded, TestInventoryWarmHorizon_YieldsToQueriesAndBusyBackend, TestInventoryWarmHorizon_NeverFullRangeNorAnswerCache, TestInventoryWarmHorizon_AnswersEqualColdOnRandomWindows, TestInventoryWarmHorizon_LoopWarmsNewTenantAndStopsAtShutdown, TestInventoryWarmHorizon_OffInTheConfigZeroValue, TestFleet_InventoryWarmHorizonSharedThroughPeers, BenchmarkInventoryWarmRecordTenant]
+    quality: 'answers unchanged (random differential, stack samples equal to main); tenant and auth scope of on-demand reads; no stored credential; on by default (24h), 0 turns it off.'
     performance:
       tracked: ['metadata-inventory explore labels (label browser)', 'metadata-inventory explore label values env']
-      bound: 'perf block of semantics/label-browser-cold-first-listing; held to the base build by cold_vs_base while the default is off'
+      bound: 'perf block of semantics/label-browser-cold-first-listing; held to the base build by cold_vs_base'
     pending: true

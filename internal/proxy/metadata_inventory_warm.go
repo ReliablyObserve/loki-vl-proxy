@@ -67,6 +67,10 @@ const (
 	// inventoryWarmSeenEvery is how often a request refreshes its tenant's
 	// last-seen time; requests in between cost one map lookup.
 	inventoryWarmSeenEvery = time.Minute
+	// DefaultMetadataInventoryWarmHorizon is the flag's default (owner,
+	// 2026-11-28): Grafana's "Last 24 hours" picker. The Config zero value
+	// keeps the warm off.
+	DefaultMetadataInventoryWarmHorizon = 24 * time.Hour
 	// DefaultMetadataInventoryWarmTenants is the default tenant cap.
 	DefaultMetadataInventoryWarmTenants = 100
 )

@@ -520,10 +520,14 @@ func TestInventoryWarmHorizon_LoopWarmsNewTenantAndStopsAtShutdown(t *testing.T)
 	}
 }
 
-// Off by default: no registry, nothing recorded, no loop.
+// The Config zero value keeps the warm off (the -metadata-inventory-warm-horizon flag defaults to
+// DefaultMetadataInventoryWarmHorizon, 24h): no registry, nothing recorded, no loop.
 //
 // conformance: semantics/label-inventory-warm-horizon
-func TestInventoryWarmHorizon_OffByDefault(t *testing.T) {
+func TestInventoryWarmHorizon_OffInTheConfigZeroValue(t *testing.T) {
+	if DefaultMetadataInventoryWarmHorizon != 24*time.Hour {
+		t.Fatalf("flag default %s, want 24h (owner 2026-11-28)", DefaultMetadataInventoryWarmHorizon)
+	}
 	p := newInventoryTestProxy(t, &fakeVictoriaLogs{}, 4)
 	if p.inventoryWarm != nil {
 		t.Fatal("the warm horizon is on without -metadata-inventory-warm-horizon")

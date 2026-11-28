@@ -96,6 +96,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -160,6 +163,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -224,6 +230,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -282,6 +291,9 @@ services:
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -317,6 +329,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -358,6 +373,9 @@ services:
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -539,6 +557,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -584,6 +605,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -629,6 +653,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -674,6 +701,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"

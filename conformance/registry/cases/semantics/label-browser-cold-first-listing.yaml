@@ -76,12 +76,13 @@ why: |
     63 -> 41 calls over 24 h, about 6% of the time.
 
   Option one above (the warm horizon) is built behind
-  -metadata-inventory-warm-horizon, off by default
+  -metadata-inventory-warm-horizon, on by default (24h, owner 2026-11-28)
   (semantics/label-inventory-warm-horizon): with 24h on, a first 24h
   /labels ending now took 0.03-0.05 s and 9-13 VictoriaLogs calls on the
   stack above against 0.66-0.84 s and 66 calls without it (Loki 0.04 s), a
   6h one 0.02 s against 0.21-0.24 s; 1h windows are unchanged (no hour bucket
-  of their own). This item stays open while the default is off.
+  of their own). This item stays open for the 1h windows and for the
+  first listing on a replica before its first warm of the tenant.
 
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base
