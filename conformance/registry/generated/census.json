@@ -2222,6 +2222,7 @@
     "internal/proxy/line_fields_without_parser_test.go | profiles/parsed-fields-without-parser",
     "internal/proxy/line_format_error_test.go | profiles/tail-line-format-parse-error-status",
     "internal/proxy/line_format_error_test.go | semantics/line-format-template-error-keeps-entry",
+    "internal/proxy/listed_window_chunks_merge_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
@@ -3968,7 +3969,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 944,
+      "go": 945,
       "playwright": 3
     },
     "page_kinds": {

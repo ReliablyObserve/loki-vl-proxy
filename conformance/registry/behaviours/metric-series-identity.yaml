@@ -69,6 +69,26 @@ decisions:
       tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1)', 'BenchmarkSeriesLevelAggregationShapes, BenchmarkMatrixFoldBuilder (flag off: allocs and bytes unchanged)']
       bound: 'the proxy holds the read''s series and one series'' points while it streams, for at most -http-write-timeout from the request''s start; concurrent streams are bounded by -backend-max-concurrent-heavy-queries'
     pending: true
+  - id: structured-metadata-series-merged-chunks
+    chosen: 'with -structured-metadata-series-identity, a query_range answer that is not folded (no matrix fold: a bare range function with a series per line) whose stats read over the whole range passes the stats body bound is read again in the time chunks of the folded window reads (writeListedWindowChunks, each read under the bound, shrunk and sized as there), and the chunks'' buckets are merged per series (seriesChunkMerge): each bucket comes from the one chunk whose read starts at or before it and whose next chunk''s read starts after it, so it lies whole inside that read and the merged buckets are the whole read''s; the merged series are held to the tenant''s series limit as they are read (Loki''s series limit error past it, the read''s own when a chunk passes it), and the answer is built from them by the bucket matrix builder, streamed past the buffered bound'
+    over:
+      - 'raising the stats body bound: moves the refusal and grows per-request memory with the read''s JSON'
+      - 'evaluating each chunk''s windows and joining the points per series: a series per line has a bucket per line but a point per step its window covers, so the joined points hold several times the merged buckets'
+      - 'the raw-row evaluator the request fell back to: reads every row (128 MB at 240k lines) and answers the raw-sample limit, against the no-raw-row rule'
+    why: |
+      Loki answers a day of a bare range function over a service with a per-line trace_id (240,000 series, about
+      108 MB) where the proxy's single stats read passed its 64 MiB body bound and the request fell to raw rows. Each
+      bucket depends only on its own lines, so a bucket read whole by one chunk is the whole read's bucket; the merged
+      series are the answer's series, which Loki's max_query_series bounds, so memory is bounded by that limit and the
+      chunk bound, and no limit is raised.
+    evidence: 'TestSeriesChunkMergeMatchesTheWholeRead (40 random ranges, steps, windows, both window sides of the step, partial buckets at every read edge: merged chunks byte-identical to the whole read; a merge without either cut differs), TestStructuredMetadataSeriesMatchLoki merged-chunks pass (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28: under an 8 KiB stats body bound, 8 of 12 bare range answers equal Loki''s, 6 of them read in merged chunks, and 4 answer Loki''s message-size error for a single step over the bound)'
+    code: [internal/proxy/listed_window_chunks.go]
+    tests: [TestSeriesChunkMergeMatchesTheWholeRead, TestStructuredMetadataSeriesMatchLoki]
+    quality: 'The merged answer is the whole read''s answer byte for byte; past the tenant''s series limit, Loki''s series limit error.'
+    performance:
+      tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1, LVP_SM_COST_HOURS=24, LVP_SM_COST_SERVICES=1)']
+      bound: 'the merged buckets of at most the tenant''s series limit series plus one chunk''s read (under the stats body bound); chunks are read one after another'
+    pending: true
   - id: structured-metadata-series-fold
     chosen: 'with -structured-metadata-series-identity, a count_over_time or rate under vector aggregations by labels the read groups by (count, sum, avg, max, min; one or more levels, by only) is read in the time chunks of listed_window_chunks.go and folded by the series fold of series_fold_read.go: the read copies its rebuilt _stream into the fold''s series field, VictoriaLogs folds the series that lie wholly in one bucket into a row per group and bucket (their merged value and count), keeps the others as they are, and the kept series answer their stream under _stream; a folded read is never cut into slices, and one over -structured-metadata-series-max-read-rows rows is read again in smaller chunks sized by its row count'
     over:

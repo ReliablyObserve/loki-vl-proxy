@@ -215,6 +215,10 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		// streams only on a connection that takes its lifetime): the same answers.
 		streamed := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, StreamedAnswerWriteTimeout: time.Minute})
 		streamedSame, streamedCount, repeatChecked, repeatAborted := 0, 0, false, false
+		// Every stats read of a bare range function over a small body bound: an answer that is not folded is read again in time chunks merged per
+		// series (seriesChunkMerge), and streamed where it may.
+		chunked := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, StreamedAnswerWriteTimeout: time.Minute})
+		chunkedSame, chunkedRefused, chunkedRequests := 0, 0, 0
 		matched, offDiffers, series := 0, 0, 0
 		for _, r := range requests {
 			want := loki[r.id]
@@ -279,6 +283,28 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 				t.Errorf("%s %s streamed:\n%s", v.version, r.target, diff)
 			} else {
 				streamedSame++
+			}
+			// The answers that are not folded (the bare range functions'), under the small bound.
+			bareRange := (strings.HasPrefix(r.query, "count_over_time(") || strings.HasPrefix(r.query, "rate(") || strings.HasPrefix(r.query, "bytes_over_time(")) && !strings.Contains(r.query, ">")
+			if bareRange && !r.instant {
+				chunkedRequests++
+				bodyBound := maxStatsBucketResponseBytes
+				maxStatsBucketResponseBytes = smOracleChunkedBodyBound
+				part = smServedRequest(t, chunked, r.target)
+				maxStatsBucketResponseBytes = bodyBound
+				switch {
+				case part.Code == http.StatusInternalServerError && strings.Contains(part.Body.String(), "ResourceExhausted"):
+					// A single step whose window passes the bound: Loki's message-size error, as a fold of it answers.
+					chunkedRefused++
+				case part.Code != http.StatusOK:
+					t.Errorf("%s %s: chunked proxy answered %d %s", v.version, r.target, part.Code, part.Body.String())
+				default:
+					if diff := compare(wantResult, smResult(t, part.Body.Bytes())); diff != "" {
+						t.Errorf("%s %s read in merged chunks:\n%s", v.version, r.target, diff)
+					} else {
+						chunkedSame++
+					}
+				}
 			}
 			if part := doCompatProxyRequest(sliced, r.target, map[string]string{"X-Scope-OrgID": "0"}); part.Code == http.StatusBadRequest && strings.Contains(part.Body.String(), "limit reached") {
 				// A read over the bound that cannot be read in slices (an instant read, a folded read whose single step
@@ -358,6 +384,11 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		if streamedCount == 0 || streamedSame != matched {
 			t.Errorf("%s: %d of %d streaming answers equal Loki's, %d streamed", v.version, streamedSame, matched, streamedCount)
 		}
+		merged := internalOperationCount(chunked, "metadata_series_identity", "chunks_merged")
+		t.Logf("VictoriaLogs %s: under a %d-byte stats body bound, %d of %d bare range answers equal Loki's (%v read in merged chunks), %d refused one step over it", v.version, smOracleChunkedBodyBound, chunkedSame, chunkedRequests, merged, chunkedRefused)
+		if merged == 0 || chunkedSame+chunkedRefused != chunkedRequests {
+			t.Errorf("%s: %d of %d answers under the small body bound equal Loki's, %v merged, %d refused", v.version, chunkedSame, chunkedRequests, merged, chunkedRefused)
+		}
 		if offDiffers == 0 {
 			t.Errorf("%s: no answer differs without the flag: the data set does not reach the identity", v.version)
 		}
@@ -382,6 +413,10 @@ func smServedBody(p *Proxy, target string) ([]byte, error) {
 	defer resp.Body.Close()
 	return io.ReadAll(resp.Body)
 }
+
+// smOracleChunkedBodyBound is the stats body bound of the oracle's merged-chunks pass: the whole range's read of a
+// series per line passes it, a chunk of a few steps does not.
+const smOracleChunkedBodyBound = 8 << 10
 
 // smServedRequest is doCompatProxyRequest read by a client over HTTP: the status and the body without its stats.
 func smServedRequest(t *testing.T, p *Proxy, target string) *httptest.ResponseRecorder {

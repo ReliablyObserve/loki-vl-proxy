@@ -109,7 +109,7 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 			p, err := New(Config{BackendURL: fs.URL, Cache: cache.New(time.Hour, 100_000), LogLevel: "error",
 				BackendMinVersion: "v1.40.0", BackendVersionCheckTimeout: time.Second, StructuredMetadataSeriesIdentity: on,
 				MaxStatsQuerySeries: 500_000, BackendMaxConcurrentHeavyQueries: DefaultBackendMaxConcurrentHeavyQueries,
-				BackendHeavyQueryQueueWait: DefaultBackendHeavyQueryQueueWait})
+				BackendHeavyQueryQueueWait: DefaultBackendHeavyQueryQueueWait, StreamedAnswerWriteTimeout: 2 * time.Minute})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 					_ = pprof.StartCPUProfile(prof)
 				}
 				began := time.Now()
-				got := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "0", "Cache-Control": "no-cache"})
+				got := smCostRequest(p, target)
 				took := time.Since(began)
 				if on && run.label == "cold" {
 					// The peak heap of one request whose answer the client discards as it reads (the recorder above holds
@@ -166,6 +166,18 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 	}
 }
 
+// smCostRequest is doCompatProxyRequest on a writer whose write deadline can be set (an answer streams only there).
+func smCostRequest(p *Proxy, target string) *httptest.ResponseRecorder {
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	req.Header.Set("Cache-Control", "no-cache")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(&deadlineWriter{ResponseRecorder: rec}, req)
+	return rec
+}
+
 // smCostDiscard serves target through the proxy's routes to a client that discards the answer as it reads.
 func smCostDiscard(p *Proxy, target string) int {
 	mux := http.NewServeMux()
@@ -190,6 +202,8 @@ func (d *smCostSink) Header() http.Header         { return d.header }
 func (d *smCostSink) WriteHeader(code int)        { d.code = code }
 func (d *smCostSink) Write(b []byte) (int, error) { return len(b), nil }
 func (d *smCostSink) Flush()                      {}
+
+func (d *smCostSink) SetWriteDeadline(time.Time) error { return nil }
 
 func smCostConcurrent() int {
 	n := 0
