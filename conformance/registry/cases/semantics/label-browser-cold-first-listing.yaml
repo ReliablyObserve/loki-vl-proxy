@@ -102,6 +102,12 @@ why: |
   0.1 s). service_name (field_values over the derived field, 0.13-0.15 s),
   high-cardinality names (pod, 351,098 values, 1.2-2.6 s against Loki's
   1.1-3.2 s) and selector listings of them are at or below Loki cold.
+  Grafana 13.3.1 Explore (captured 2026-11-29): the label browser lists
+  /labels and one unscoped /label/{name}/values per name it opens (a picked
+  value then reads /series); the query builder lists the first filter's
+  values unscoped and every further filter's values under the earlier
+  filters (/label/namespace/values?query={cluster="us-east-1"}), the
+  selector cell above.
 
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base
