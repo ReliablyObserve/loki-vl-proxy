@@ -51,6 +51,8 @@ A `sum` with no `by`/`without` clause, or an empty `by ()`, of `count_over_time`
 
 The query plan lowers a log query with these parsers, `| regexp`, `| pattern`, `| decolorize`, `| drop`, `| keep`, `| line_format` and `| label_format` with a template of text and plain `{{.name}}` fields, and the label filters after a parser (below), to the same LogsQL, under every translator profile (a regexp or pattern argument written with escapes that Go spells otherwise, such as `\x41`, is written in the canonical spelling: the same query to VictoriaLogs, not the same bytes). A template with a function, a pipe, a condition, a dotted field, a trim marker or an angle bracket in its text stays with the string translator, which copies it into the query as it is; so does `| unpack` (`conformance/registry/query-plan.json` lists the rows each construct holds), except under a `sum` with no `by` or `without` clause, or with an empty `by ()`, of a `count_over_time` whose stages after the unpack are drops and keeps, or of a `rate` whose stages after it are drops: such a sum counts lines and needs no label, so Loki parses no line for it, and the plan writes it with no pipe for the unpack or the stages after it (`sum(count_over_time({app="x"} |= "k" | unpack | drop a [5m]))` is `app:="x" ~"k" | stats count()`; a `rate` keeps the stream's series, `stats by (_stream) count()`). The sum is written so at the root, as an operand of a binary operation or a `label_replace` call, and under a ranking (`sort`, `sort_desc`, `topk`, `bottomk`); under another aggregation (`max(sum(…))`) it keeps the translator's text.
 
+A `sum by (…)` whose labels the lines already hold as stream labels, of `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over bare `| json` and `| logfmt` (at least one of each) and drops, reads no parsed key: Loki writes a parsed key named like a stream label as `<name>_extracted`. The proxy answers it from the query with no stage from the first parser on (`sum by (level) (count_over_time({app="x"} | json | logfmt | drop __error__ [5m]))` is `app:="x" | stats by (level) count()` on its steps) and serves that answer when every series holds every grouping label and `app:="x" AND NOT (({level="info"} AND level:="info") OR …) | fields _time | limit 1` over the window answers no row (the stored field is compared only for the level names, which the stream value restore leaves as stored). When `__error__` is not dropped after the last parser, Loki answers 400 on a line its JSON parser rejects, so one more read, `app:="x" | replace_regexp (`^\{`, "{\"__vlp\":1,") at _msg | unpack_json fields (__vlp) | filter NOT __vlp:* OR <hazards> | fields _time | limit 1`, must find no row too. Otherwise the ordered JSON evaluator answers it with both parsers. The same holds under a ranking of the sum, and for the sum as an operand of a binary operation or `label_replace`.
+
 ## Label Filters
 
 | LogQL | LogsQL |
@@ -88,6 +90,13 @@ A label filter on `detected_level` reads the value Loki attaches at ingest, whic
 
 :::note Drop/keep scope
 Both forms mutate stream labels as well as structured metadata and parsed fields. Matcher conditions (`=`, `!=`, `=~`, `!~`) remove a stream label only on entries whose value matches (drop) or does not match (keep); the response stream key is recomputed from the remaining labels. Under `label-style=underscores` the Loki name (`service_name`) is also matched against the stored dotted field (`service.name`).
+
+A later stage that reads a label a matcher removed reads it as missing, as in Loki. When the only such reader is one `=` or `!=` label filter with no parser before it, the filter reads the stored value and folds in the matchers R:
+- `F AND NOT R` when the filter F rejects an empty value;
+- `R OR F` when F accepts it (log queries);
+- F alone where the matchers remove no value F decides: `| drop level="warn" | level="nope"` is `level:="nope"`.
+
+Otherwise VictoriaLogs blanks the field behind the stage (`| format if (<matched>) "" as field`, for a keep where no matcher matches).
 :::
 
 **Stream label exposure**: `| keep app, level` instructs VL to project only `_time, _msg, _stream, app, level`. The proxy then removes stream labels outside the keep list from the Loki response label set, so only `app` and `level` remain.
