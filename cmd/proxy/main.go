@@ -140,6 +140,11 @@ type proxyRuntimeConfig struct {
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
 	alignQueriesWithStep                bool
+	rangeMetricStepMode                 string
+	rangeMetricMinStep                  time.Duration
+	rangeMetricMaxStep                  time.Duration
+	rangeMetricStepBudgetBytes          int64
+	rangeMetricMaxPointsPerSeries       int
 	patternsCustomRaw                   string
 	patternsCustomFile                  string
 	queryRangeWindowing                 bool
@@ -308,6 +313,9 @@ type proxyRuntimeConfig struct {
 	backendMetadataScanLatencyTolerance float64
 	metadataInventoryParallelism        int
 	metadataInventoryPrefetch           bool
+	metadataInventoryWarmHorizon        time.Duration
+	metadataInventoryWarmTenants        int
+	metadataInventoryWarmLabelValues    int
 	drilldownBurstWindowMs              int
 	drilldownBurstMaxFields             int
 	drilldownFieldBatchWindowMs         int
@@ -685,6 +693,9 @@ func run(
 	backendMetadataScanMemoryHeadroom := fs.Float64("backend-metadata-scan-memory-headroom", proxy.DefaultBackendMetadataScanMemoryHeadroom, "Fraction of the memory available to VictoriaLogs (vm_available_memory_bytes on its /metrics) that long-range metadata scans must leave free: a scan is admitted only while the memory VictoriaLogs has in use, plus the estimated cost of in-flight scans, of the selects it runs for others and of this one, stays below 1 minus this fraction. Costs are learned per endpoint, range and tenant from the memory growth while scans ran; a listing never measured runs alone. 0 disables the memory gate (latency and failure feedback remain)")
 	backendMetadataScanLatencyTolerance := fs.Float64("backend-metadata-scan-latency-tolerance", proxy.DefaultBackendMetadataScanLatencyTolerance, "How many times its no-load duration (per row when the rows are known) a long-range metadata scan that ran beside others may take before the adaptive limit shrinks by 20%. Must be >= 1; 0 uses the default")
 	metadataInventoryPrefetch := fs.Bool("metadata-inventory-prefetch", true, "After a /labels listing, read in the background the label inventory buckets that let a moved window of it be answered from memory (with -metadata-max-staleness above 0): the hour buckets holding the window's start and end and the hour before its start and, when the listing found a bucket it needed still being read by an earlier listing, the hour two before it, at most three and at most the window's own width of hours per listing (a window of 6h or more: up to three hours; 1h: one; under an hour: none). Each read is one row count and one listing, cached and shared by every later listing and peer, run in the background inventory lane (skipped when the metadata-scan limiter is closed). false keeps the memory answers to buckets the requests themselves read.")
+	metadataInventoryWarmHorizon := fs.Duration("metadata-inventory-warm-horizon", proxy.DefaultMetadataInventoryWarmHorizon, "Keep the sealed hour and day buckets of the label inventory warm in the background for the last H (rounded up to whole hours) for each tenant that recently listed labels, so the first /labels of a new window within H reads only its live pieces from VictoriaLogs (the row count that confirms the last 24h, the unaligned edges and the open hour) instead of every hour. The warm runs in the keep-warm loop as each tenant's own header-free request (a tenant is recorded only from a /labels or /label/{name}/values answer that was not empty and forwarded no user identity), one bucket at a time in the background inventory lane after this replica's VictoriaLogs calls drained, skipped while VictoriaLogs is short of memory or select slots, and shared through the peer cache. About one row count and one hour listing per hour of horizon on a tenant's first warm, then one new hour per hour and the buckets' revalidation counts. 0 turns it off.")
+	metadataInventoryWarmTenants := fs.Int("metadata-inventory-warm-tenants", proxy.DefaultMetadataInventoryWarmTenants, "Most tenants -metadata-inventory-warm-horizon keeps warm per replica; the least recently seen leaves first, and a tenant not seen for the horizon leaves too. At most four new tenants get their first warm per keep-warm tick. 0 uses the default.")
+	metadataInventoryWarmLabelValues := fs.Int("metadata-inventory-warm-label-values", 0, "With -metadata-inventory-warm-horizon, also keep warm the /label/{name}/values buckets of up to this many label names per tenant, the most recently asked (a name not asked for the horizon leaves). Each name adds one field-name and one value listing per new hour. 0 (the default) warms label names only.")
 	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many bucket listings one request may have in flight, and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
 	backendHeavyQueryMinRange := fs.Duration("backend-heavy-query-min-range", proxy.DefaultBackendHeavyQueryMinRange, "Time range from which VictoriaLogs stats, hits and unbounded raw calls count as heavy for -backend-max-concurrent-heavy-queries, and metadata listings count as long-range for -backend-max-concurrent-metadata-scans. Must be > 0")
 	cbFailThreshold := fs.Int("cb-fail-threshold", 5, "Circuit breaker: failures within -cb-window-duration before opening")
@@ -723,6 +734,11 @@ func run(
 	deleteAPIEnabled := fs.Bool("delete-api-enabled", false, "Register /loki/api/v1/delete and run Loki's delete requests as VictoriaLogs delete tasks (VictoriaLogs needs -delete.enable). Requires -delete-api-auth-token: every delete request must carry it in X-Delete-Token or Authorization: Bearer, and the proxy refuses to start without one. When false, the path answers 404 like Loki with deletion disabled (the default when compactor retention is off)")
 	exactParserSeriesIdentity := fs.Bool("exact-parser-series-identity", false, "Name the series of a metric over `| json` or `| logfmt` with the labels those parsers extracted, as Loki does, instead of the stream. Every such query is then evaluated from rows (bounded by -manual-metric-row-budget) rather than pushed down to VictoriaLogs stats, so it costs far more on wide ranges; `| regexp` and `| pattern` captures are always part of the identity because the query names them")
 	alignQueriesWithStep := fs.Bool("align-queries-with-step", true, "Move the start and end of a metric query_range request down to a multiple of its step before evaluating it, as Loki's query frontend does with query_range.align_queries_with_step (-querier.align-querier-with-step; false in Loki's flag defaults, true in its example configuration and Helm chart). On by default: answers share that Loki's evaluation grid, and a refresh that moves the window by less than a step maps onto the same request and is served from the caches. Log queries, instant queries, step-less requests, /loki/api/v1/patterns and Grafana Logs Drilldown query-split residual chunks are not changed. Set false to evaluate at the start the client sent")
+	rangeMetricStepMode := fs.String("range-metric-step-mode", "adaptive", "How a range metric query_range request gets its step when a read at the requested step would pass a bound the proxy sets itself (-backend-max-buffered-response-bytes, -manual-range-metric-row-limit, -ordered-json-metric-max-bytes, -ordered-json-metric-max-samples, -binary-metric-max-operand-bytes, -multi-tenant-max-merged-response-bytes). adaptive (default): the request is served as sent; only when its answer is such a limit error is it served again at the closest step that fits: the smallest whole multiple of its step whose reads fit, or the finest fitting step when that multiple is more than twice coarser, anchored as Loki anchors a request at that step, with Loki's warnings field naming both steps; Loki's own limits and errors (series limit, 11,000 points, parse errors, backend failures, timeouts) are answered as before. floor: a step below -range-metric-min-step is raised to the smallest multiple of it at or above the floor before any read. off: the step the client sent, as before. Per tenant as range_metric_step_mode in -tenant-limits and -tenant-default-limits")
+	rangeMetricMinStep := fs.Duration("range-metric-min-step", 0, "Smallest step of a range metric query_range request in floor and adaptive modes (-range-metric-step-mode): a smaller step is raised to the smallest multiple of it at or above this value, with Loki's warning. 0 (default) sets no floor. Per tenant as range_metric_min_step")
+	rangeMetricMaxStep := fs.Duration("range-metric-max-step", 0, "Largest step the adaptive mode raises a range metric query_range request to (-range-metric-step-mode); a request that needs more answers its limit error as before. 0 (default): at most the request's range, two points at least. Per tenant as range_metric_max_step")
+	rangeMetricStepBudgetBytes := fs.Int64("range-metric-step-budget-bytes", 0, "Target bytes of one read after a read at the requested step passed -backend-max-buffered-response-bytes within its bucket bound: the adaptive mode picks a step whose read holds at most this share of the failed read's buckets. 0 (default): half of -backend-max-buffered-response-bytes, the margin the estimate needs")
+	rangeMetricMaxPointsPerSeries := fs.Int("range-metric-max-points-per-series", 0, "Buckets per series the adaptive mode (-range-metric-step-mode) aims a read at when a read at the requested step was past the bucket bound of the stats reads and read raw rows instead. 0 (default): 11,000, the bound itself; lower values pick coarser steps")
 	translateShadowSample := fs.Float64("translate-shadow-sample", 0, "Share (0-1) of the queries the string translator translates (cache misses) that the typed query-plan lowering also translates, in the background, to compare the two translations: counted in loki_vl_proxy_lowering_shadow_total by result and construct, a mismatch logged (the query redacted), at most 1 line per second. At most 2 comparisons run at once, each within 100 ms; the answer, the caches and the VictoriaLogs requests are never affected. 0 turns it off")
 	queryPlanLowering := fs.Bool("query-plan-lowering", true, "Translate the queries the typed query-plan lowering covers natively with it instead of the string translator: log queries with a stream selector, line filters, pattern filters (|> and !>) and label filters, no parser stage. The lowering writes the same VictoriaLogs query, byte for byte, under every translator option (held by the corpus shadow in CI), so answers, caches and VictoriaLogs requests do not change, except that a label called not, in, options, and, or, contains_all, contains_any, contains_common_case or equals_common_case is written quoted, which VictoriaLogs needs and the string translator leaves out; also a range function over an unwrapped label whose series a keep before the unwrap decides, which the lowering groups by the labels the keep leaves, as Loki does, where the string translator groups by the stream; also sum, max, min or avg over a range function taken per series of an unwrapped label after a json or logfmt parser with no keep, which the lowering groups by the stream and a hash of each line's parsed labels, Loki's series, where the string translator groups by the stream and each line; every other query, and any query the lowering cannot translate, goes to the string translator. Counted as result=flipped in loki_vl_proxy_lowering_shadow_total. false is the rollback: every query is translated by the string translator")
 	queryStatsMode := fs.String("query-stats-mode", "loki", "Accounting of the data.stats object of query, query_range, volume and volume_range answers (the Stats of Grafana's query inspector and the Logs Drilldown footer). loki (the default) emulates Loki's numbers: the lines and bytes of the pieces Loki would have read (a log query that fills its limit stops after the piece holding its last entry; lines estimated from the answer's entries when no volume answer of the panel is known; bytes as lines times the mean line size), Loki's splits and shards (1h pieces), cache hits as Loki reports them (log and instant answers replay the computation; metric query_range hits are results-cache hits). victorialogs reports what the proxy measured: the rows VictoriaLogs returned and their line bytes, a metric answer's own counts, VictoriaLogs calls as splits, nothing processed on a cache hit")
@@ -1110,6 +1126,11 @@ func run(
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
 			alignQueriesWithStep:                *alignQueriesWithStep,
+			rangeMetricStepMode:                 *rangeMetricStepMode,
+			rangeMetricMinStep:                  *rangeMetricMinStep,
+			rangeMetricMaxStep:                  *rangeMetricMaxStep,
+			rangeMetricStepBudgetBytes:          *rangeMetricStepBudgetBytes,
+			rangeMetricMaxPointsPerSeries:       *rangeMetricMaxPointsPerSeries,
 			patternsCustomRaw:                   *patternsCustomRaw,
 			patternsCustomFile:                  *patternsCustomFile,
 			queryRangeWindowing:                 *queryRangeWindowing,
@@ -1279,6 +1300,9 @@ func run(
 			backendMetadataScanLatencyTolerance: *backendMetadataScanLatencyTolerance,
 			metadataInventoryParallelism:        *metadataInventoryParallelism,
 			metadataInventoryPrefetch:           *metadataInventoryPrefetch,
+			metadataInventoryWarmHorizon:        *metadataInventoryWarmHorizon,
+			metadataInventoryWarmTenants:        *metadataInventoryWarmTenants,
+			metadataInventoryWarmLabelValues:    *metadataInventoryWarmLabelValues,
 			drilldownBurstWindowMs:              *drilldownBurstWindowMs,
 			drilldownBurstMaxFields:             *drilldownBurstMaxFields,
 			drilldownFieldBatchWindowMs:         *drilldownFieldBatchWindowMs,
@@ -2580,6 +2604,11 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
 		AlignQueriesWithStep:               cfg.alignQueriesWithStep,
+		RangeMetricStepMode:                cfg.rangeMetricStepMode,
+		RangeMetricMinStep:                 cfg.rangeMetricMinStep,
+		RangeMetricMaxStep:                 cfg.rangeMetricMaxStep,
+		RangeMetricStepBudgetBytes:         cfg.rangeMetricStepBudgetBytes,
+		RangeMetricMaxPointsPerSeries:      cfg.rangeMetricMaxPointsPerSeries,
 		PatternsCustom:                     customPatterns,
 		QueryRangeWindowingEnabled:         cfg.queryRangeWindowing,
 		QueryRangeSplitInterval:            cfg.queryRangeSplitInterval,
@@ -2717,6 +2746,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendMetadataScanLatencyTolerance: cfg.backendMetadataScanLatencyTolerance,
 		MetadataInventoryParallelism:        inventoryParallelismConfig(cfg.metadataInventoryParallelism),
 		MetadataInventoryPrefetch:           cfg.metadataInventoryPrefetch,
+		MetadataInventoryWarmHorizon:        cfg.metadataInventoryWarmHorizon,
+		MetadataInventoryWarmTenants:        cfg.metadataInventoryWarmTenants,
+		MetadataInventoryWarmLabelValues:    cfg.metadataInventoryWarmLabelValues,
 		DrilldownBurstWindowMs:              cfg.drilldownBurstWindowMs,
 		DrilldownBurstMaxFields:             cfg.drilldownBurstMaxFields,
 		DrilldownFieldBatchWindowMs:         cfg.drilldownFieldBatchWindowMs,

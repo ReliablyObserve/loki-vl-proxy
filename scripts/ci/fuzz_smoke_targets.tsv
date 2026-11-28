@@ -23,6 +23,7 @@ smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp
 smoke	internal/proxy	FuzzPlaceholderExclusion	12s	-	the placeholder exclusion of -json-line-fields-as-line-keys terminates and writes a filter VictoriaLogs parses
 smoke	internal/proxy	FuzzMayHoldDropStage	12s	-	the precheck in front of the detected_level source-drop fence regexp never hides a match
 smoke	internal/proxy	FuzzStreamLevelSeriesFenceSpelling	12s	-	the stream level fence covers every case and blank spelling the parser reads
+smoke	internal/proxy	FuzzStreamGroupedCut	12s	-	the cut query of a sum grouped by stream labels over json and logfmt keeps the selector, filters, range, offset, grouping and ranking
 smoke	internal/proxy	FuzzEnsureStreamDetectedLevel	12s	-	a series built from one stream takes the stream's level field, else the row's level field, normalised; the level label and a present detected_level never change
 smoke	internal/proxy	FuzzDetectedLevelMatchesReference	12s	-	the byte-level detected_level derivation equals the reference held to recorded Loki answers on any line, stream label and stored field
 smoke	internal/proxy	FuzzScalarStatsBinaryOf	12s	-	a stats query joined to a number is read back to the same operator and number
@@ -144,6 +145,7 @@ smoke	internal/logql	FuzzComplexityBoundedByLength	12s	-	nodes and depth of ever
 smoke	internal/logql	FuzzValidateUnderBudget	12s	-	a validation the planning budget cuts short answers only the trip, never for a query Loki rejects for its syntax; one it does not is the unbudgeted validation
 smoke	internal/logql	FuzzUnwrapParensMatchesLayerReading	12s	-	the one-pass reading of the parentheses around a query answers what the reading layer by layer answers
 smoke	internal/proxy	FuzzKeepSeriesGrouping	12s	-	a range aggregation over a trailing keep regrouped by the kept labels, once
+smoke	internal/proxy	FuzzKeepRules	12s	-	the labels the keep stages leave, bare names and matchers, as LogQL defines them
 smoke	internal/translator	FuzzNarrowUnwrapLogfmtUnpack	12s	-	narrowed logfmt unpack of an unwrap metric names every label it reads
 smoke	internal/queryplan	FuzzBuild	12s	-	logical plan build and key
 smoke	internal/queryplan	FuzzResolve	12s	-	resolver total, deterministic, idempotent, key unchanged
@@ -243,3 +245,5 @@ smoke	internal/metrics	FuzzParseDurationBuckets	12s	-	-metrics.duration-buckets 
 smoke	internal/cache	FuzzRetentionOperations	12s	-	cache reuse retention segments
 smoke	internal/cache	FuzzSizingGhostLRU	12s	-	cache sizing ghost LRU bounds
 smoke	internal/proxy	FuzzBuildMetricSeriesEntryMatchesReference	12s	-	labels and key of a stream-grouped stats series against the copying form
+smoke	internal/proxy	FuzzEffectiveStep	12s	-	the effective step of a range metric query past a read bound: anchored as Loki anchors it, every window within the bucket bound, the smallest multiple within twice the finest fitting step
+smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no label over bare json and logfmt parsers lowers with no stage from its first parser on, to the text of the query without them

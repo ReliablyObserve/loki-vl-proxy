@@ -1,0 +1,37 @@
+id: vl-stream-grouped-label-checks
+kind: version_gated_capability
+since: v1.49
+generated:
+  used_in: 0
+
+description: |
+  A stream filter `{k=~".+"}` selects the streams that hold the label k with a
+  value, so `NOT {k=~".+"}` finds the rows of streams without it. The field
+  filter `k:="v"` reads the value of k that `stats by (k)` groups by, also on
+  a row that holds k twice: the stream label and a key VictoriaLogs' Loki push
+  API unpacked from a JSON line at ingest (measured on v1.54.0, 2026-11-28: a
+  fresh row of stream level="info" whose line holds "level":"meta" is grouped
+  and filtered as "info"; after a merge VictoriaLogs may keep the line's value,
+  and then both read it). So `NOT (({k="v"} AND k:="v"))` finds a row exactly
+  when the cut query would count it under another value than its stream
+  label. Measured on VictoriaLogs v1.49.0 and v1.54.0 (serve oracle:
+  TestStreamGroupedParsersMatchLoki; live: TestVLCapability_StreamGroupedLabelChecks,
+  the version matrix).
+proxy_usage: |
+  The stream grouped sum rule (semantics/stream-grouped-sum-skips-parsers,
+  internal/proxy/stream_grouped_parsers.go) serves the answer of a sum grouped
+  by stream labels over json and logfmt from the query with no parser only
+  when `<selector> AND (NOT {k=~".+"} OR ...) | fields _time | limit 1` finds
+  no row before the read, and, for a name the cut query reads from the stored
+  field, `<selector> AND (NOT (({k="v"} AND k:="v") OR ...)) | fields _time |
+  limit 1` over the answer's values finds none after it.
+fallback: |
+  A row found, a failed or refused check sends the request to the ordered JSON
+  evaluator, which reads raw rows as before. A release whose stream filter
+  missed the streams without the label would still be caught by the answer
+  check (their rows land in a series without it); one whose field filter read
+  the stream label over a regular field of the same name would not, so that
+  reading is held by TestVLCapability_StreamGroupedLabelChecks on every version
+  of the matrix and by the serve-oracle differential before a version is
+  supported.
+proves: []

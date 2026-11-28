@@ -513,6 +513,9 @@ func inventoryBucketKey(base string, seg inventorySegment) string {
 // VictoriaLogs' order, from the bucket inventory when the listing allows it.
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	now := time.Now()
+	if isInventoryWarm(ctx) {
+		return p.warmInventoryListing(ctx, path, params, now)
+	}
 	plan, ok := p.inventoryPlan(path, params, now)
 	if !ok {
 		return p.fetchVLListingOnce(ctx, path, params)
