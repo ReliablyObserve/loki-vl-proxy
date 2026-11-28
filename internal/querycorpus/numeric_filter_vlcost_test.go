@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,7 +28,10 @@ const (
 // TestNumericFilterVictoriaLogsCost measures what Loki's conversion-error branch of a numeric label filter costs
 // VictoriaLogs on clean numeric data (v1.54.0 and v1.49.0, its own query handlers through the serve oracle): the read
 // main sends for `| json | status >= 500` against candidate forms that also mark and count the values Loki fails to
-// convert. It records nothing; LVP_NUMERIC_VLCOST=1 runs it.
+// convert: the two-step candidate counts, the exact per-row regexp form, and the guarded exact form (a cheap candidate
+// flag first, Loki's reading only on flagged rows). Each read's answer is summed by value name, so a form that drops
+// or misplaces rows is seen; LVP_NUMERIC_VLCOST_ERRORS plants failures. It records nothing; LVP_NUMERIC_VLCOST=1 runs
+// it.
 func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 	if os.Getenv("LVP_NUMERIC_VLCOST") != "1" {
 		t.Skip("a measurement: LVP_NUMERIC_VLCOST=1 runs it")
@@ -58,6 +62,21 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		// a character no plain decimal has.
 		return `count() if (-` + x + `:="" (-` + x + `:range(-inf, inf) OR ` + x + `:~"` + class + `")) as __lvp_cand`
 	}
+	// The guarded exact form: the comparison where no candidate is, Loki's reading where one is (its syntax, the
+	// infinity spellings VictoriaLogs does not read, the values Loki fails to convert), the failures marked; then the
+	// flag the proxy counts them by.
+	guard := func(x string) string {
+		// A value outside the plain decimal alphabet, written as the anchored run of that alphabet negated: a negated
+		// class covering most of Unicode costs VictoriaLogs about 4 ms per query parse.
+		return `-` + x + `:="" (-` + x + `:range(-inf, inf) OR -` + x + `:~"^[-+.0-9eE]*$")`
+	}
+	errorish := func(x string) string {
+		return `(-` + x + `:~` + strconv.Quote(nfErrorFree) + ` OR (-` + x + `:range(-inf, inf) -` + x + `:~"^(?i:[+-]?infinity|nan)$"))`
+	}
+	flaggedKeep := func(x string) string {
+		return `((` + x + `:>=500 -__lvp_c:="1") OR (__lvp_c:="1" ((` + x + `:>=500 ` + x + `:~` + strconv.Quote(nfSyntax+`|^(?i:[+-]?inf)$`) + `) OR ` + x + `:~"^\\+?(?i:infinity)$" OR ` + errorish(x) + `)))`
+	}
+	counted := ` | format "0" as __lvp_bad | format if (__error__:* -__preserve_error__:="true") "1" as __lvp_bad | stats by (_stream, __lvp_bad) count() as c`
 	reads := []read{
 		{"json main: range only", head + ` | filter status:>=500` + stats},
 		{"json two-step S_letters", head + ` | filter status:>=500 OR (-status:="" (-status:range(-inf, inf) OR status:~"[a-zA-Z_]"))` + ` | stats by (_stream) count() if (status:>=500) as c, ` + cand("status", "[a-zA-Z_]")},
@@ -71,6 +90,14 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"stored confirm read", `app:="nf" -code:="" (-code:range(-inf, inf) OR code:~"[a-zA-Z_]") | stats count() as c`},
 		{"label main", `app:="nf" pod:>=500` + stats},
 		{"label two-step: count candidates beside", `app:="nf" | stats by (_stream) count() if (pod:>=500) as c, ` + cand("pod", "[a-zA-Z_]")},
+		{"json guarded exact, flag first", head + ` | format if (` + guard("status") + `) "1" as __lvp_c | filter ` + flaggedKeep("status") + ` | format if (__lvp_c:="1" ` + errorish("status") + `) "LabelFilterErr" as __error__` + counted},
+		{"stored guarded exact, prefilter+flag", `app:="nf" (code:>=500 OR (` + guard("code") + `)) | format if (` + guard("code") + `) "1" as __lvp_c | filter ` + flaggedKeep("code") + ` | format if (__lvp_c:="1" ` + errorish("code") + `) "LabelFilterErr" as __error__` + counted},
+		{"stored guarded exact, flag first", `app:="nf" | format if (` + guard("code") + `) "1" as __lvp_c | filter ` + flaggedKeep("code") + ` | format if (__lvp_c:="1" ` + errorish("code") + `) "LabelFilterErr" as __error__` + counted},
+		{"numeric label main", `app:="nf" shard:>=103` + stats},
+		{"numeric label guarded exact, prefilter+flag", `app:="nf" (shard:>=103 OR (` + guard("shard") + `)) | format if (` + guard("shard") + `) "1" as __lvp_c | filter ` + strings.ReplaceAll(flaggedKeep("shard"), ">=500", ">=103") + ` | format if (__lvp_c:="1" ` + errorish("shard") + `) "LabelFilterErr" as __error__` + counted},
+		{"text label guarded exact, prefilter+flag", `app:="nf" (pod:>=500 OR (` + guard("pod") + `)) | format if (` + guard("pod") + `) "1" as __lvp_c | filter ` + flaggedKeep("pod") + ` | format if (__lvp_c:="1" ` + errorish("pod") + `) "LabelFilterErr" as __error__` + counted},
+		{"empty: json guarded exact (parse cost)", `app:="none" | unpack_json | format if (` + guard("status") + `) "1" as __lvp_c | filter ` + flaggedKeep("status") + ` | format if (__lvp_c:="1" ` + errorish("status") + `) "LabelFilterErr" as __error__` + counted},
+		{"empty: json main (parse cost)", `app:="none" | unpack_json | filter status:>=500` + stats},
 	}
 	runs := 9
 	for _, prof := range diffProfiles() {
@@ -117,11 +144,42 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 	}
 }
 
-// nfSum is the total of the c and __lvp_err values of a stats_query_range answer, so the reads can be told apart.
+// nfSum is the total of the values of a stats_query_range answer by their name (c, __lvp_err, __lvp_cand, and c of
+// the flagged groups as bad), so the reads can be told apart.
 func nfSum(body string) string {
-	c := strings.Count(body, `"c"`)
-	e := strings.Count(body, `"__lvp_err"`)
-	return fmt.Sprintf("(%d bytes, %d c series, %d err series)", len(body), c, e)
+	var resp struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+				Values [][2]any          `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		return "(" + err.Error() + ")"
+	}
+	sums := map[string]float64{}
+	for _, r := range resp.Data.Result {
+		name := r.Metric["__name__"]
+		if r.Metric["__lvp_bad"] == "1" {
+			name += "(bad)"
+		}
+		for _, v := range r.Values {
+			s, _ := v[1].(string)
+			f, _ := strconv.ParseFloat(s, 64)
+			sums[name] += f
+		}
+	}
+	keys := make([]string, 0, len(sums))
+	for k := range sums {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&b, " %s=%g", k, sums[k])
+	}
+	return "(" + strings.TrimSpace(b.String()) + ")"
 }
 
 // nfCostRows are n clean rows over 24h of six streams: a JSON line with an integer status and a float latency, and
@@ -136,7 +194,7 @@ func nfCostRows(n int) []oraclerun.ServeRow {
 		latency := strconv.FormatFloat(float64((i*104729)%100000)/100, 'f', -1, 64)
 		out = append(out, oraclerun.ServeRow{
 			TS:     first.Add(time.Duration(i) * every).UnixNano(),
-			Stream: [][2]string{{"app", "nf"}, {"pod", string(rune('a' + s))}},
+			Stream: [][2]string{{"app", "nf"}, {"pod", string(rune('a' + s))}, {"shard", strconv.Itoa(100 + s)}},
 			Fields: [][2]string{{"code", status}, {"_msg", `{"status":` + status + `,"latency_ms":` + latency + `,"msg":"request done"}`}},
 		})
 	}
