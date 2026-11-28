@@ -193,8 +193,8 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 248,
-          "plan": 34,
+          "both": 246,
+          "plan": 36,
           "translator": 1
         }
       },
@@ -263,8 +263,8 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 248,
-          "plan": 34,
+          "both": 246,
+          "plan": 36,
           "translator": 1
         }
       }
