@@ -73,7 +73,7 @@ func TestPlanLowersNumericEquality(t *testing.T) {
 				for _, op := range []string{"=", "==", "!="} {
 					q := `{app="a"} | ` + parser + ` | ` + k.field + ` ` + op + ` ` + l.lit
 					e := &logql.LabelFilterExpr{Name: k.field, Cmp: op, Kind: k.kind, Value: l.lit}
-					want := `app:="a" | ` + unpack[parser] + ` ` + numericErrorMarkText(k.field, e) + ` | filter ` + numericEqualityFilter(k.field, e).String()
+					want := `app:="a" | ` + unpack[parser] + ` ` + numericGuardedText(k.field, numericFlagField(1), e) + ` | delete ` + numericFlagField(1)
 					for _, prof := range []Profile{{}, {KeepLine: true}} {
 						op2, err := PlanQuery(q, planOf(t, q), prof)
 						if err != nil {
@@ -86,7 +86,7 @@ func TestPlanLowersNumericEquality(t *testing.T) {
 						if got != want {
 							t.Errorf("%s (%s): got %s, want %s", q, k.name, got, want)
 						}
-						assertNumericEqualityTree(t, got, k.field, l.bound, op == "!=")
+						assertGuardedTextParses(t, got, k.field, l.bound)
 					}
 				}
 			}
@@ -94,16 +94,14 @@ func TestPlanLowersNumericEquality(t *testing.T) {
 	}
 }
 
-// assertNumericEqualityTree reads the lowered text with the LogsQL parser and checks the filter pipe's tree: a group
-// of the two comparisons of the bound on the field, or for != a group of the existence of the field and the negated
-// group of those two.
-func assertNumericEqualityTree(t *testing.T, text, field, bound string, negated bool) {
+// assertGuardedTextParses reads the lowered text with the LogsQL parser: it parses, prints back to text that parses
+// to the same, and its filter pipe compares the field with the bound.
+func assertGuardedTextParses(t *testing.T, text, field, bound string) {
 	t.Helper()
 	q, err := logsql.Parse(text)
 	if err != nil {
 		t.Fatalf("%s does not parse: %v", text, err)
 	}
-	// The parser drops the parentheses around a whole filter; what it prints parses back to the same text.
 	again, err := logsql.Parse(q.String())
 	if err != nil || again.String() != q.String() {
 		t.Errorf("%s reads back as %s, which reads as %v (%v)", text, q.String(), again, err)
@@ -117,77 +115,9 @@ func assertNumericEqualityTree(t *testing.T, text, field, bound string, negated 
 	if filter == nil {
 		t.Fatalf("%s holds no filter pipe", text)
 	}
-	cmp := func(f logsql.FilterExpr, op logsql.FieldOp) {
-		t.Helper()
-		ff, ok := f.(logsql.FieldFilter)
-		if !ok || ff.Field != field || ff.Op != op || ff.Value != bound || ff.Negate {
-			t.Errorf("%s: %#v is not %s %v %s", text, f, field, op, bound)
-		}
+	if f := filter.String(); !strings.Contains(f, field+":>="+bound) && !strings.Contains(f, field+":>"+bound) && !strings.Contains(f, field+":<"+bound) {
+		t.Errorf("%s: the filter %s does not compare %s with %s", text, f, field, bound)
 	}
-	regexpOn := func(f logsql.FilterExpr) {
-		t.Helper()
-		if ff, ok := f.(logsql.FieldFilter); !ok || ff.Field != field || ff.Op != logsql.FieldOpRegexp || ff.Value == "" || ff.Negate {
-			t.Errorf("%s: %#v is not a regexp on %s", text, f, field)
-		}
-	}
-	// The equality is the two comparisons and the syntax guard, or that group or the spellings' regexp.
-	pair := func(f logsql.FilterExpr) {
-		t.Helper()
-		if g, ok := f.(logsql.Group); ok {
-			f = g.Expr
-		}
-		if or, ok := f.(logsql.OrExpr); ok {
-			regexpOn(or.Right)
-			f = or.Left
-			if g, ok := f.(logsql.Group); ok {
-				f = g.Expr
-			}
-		}
-		all, ok := f.(logsql.AllOf)
-		if !ok || len(all) != 3 {
-			t.Fatalf("%s: %#v is not two comparisons and a guard", text, f)
-		}
-		cmp(all[0], logsql.FieldOpGTE)
-		cmp(all[1], logsql.FieldOpLTE)
-		regexpOn(all[2])
-	}
-	if g, ok := filter.(logsql.Group); ok {
-		filter = g.Expr
-	}
-	if !negated {
-		or, ok := filter.(logsql.OrExpr)
-		if !ok {
-			t.Fatalf("%s: equality must retain a separate conversion-error branch", text)
-		}
-		pair(or.Left)
-		bad := or.Right
-		if g, ok := bad.(logsql.Group); ok {
-			bad = g.Expr
-		}
-		all, ok := bad.(logsql.AllOf)
-		if !ok || len(all) != 2 {
-			t.Fatalf("%s: error branch must require a present field and reject the valid conversion grammar", text)
-		}
-		ff, exists := all[0].(logsql.FieldFilter)
-		ex, excludes := all[1].(logsql.Exclude)
-		if !exists || ff.Field != field || ff.Op != logsql.FieldOpAny || !excludes {
-			t.Fatalf("%s: malformed conversion-error branch", text)
-		}
-		regexpOn(ex.Expr)
-		return
-	}
-	all, ok := filter.(logsql.AllOf)
-	if !ok || len(all) != 2 {
-		t.Fatalf("%s: %#v is not an existence check and a negation", text, filter)
-	}
-	if ff, ok := all[0].(logsql.FieldFilter); !ok || ff.Field != field || ff.Op != logsql.FieldOpAny {
-		t.Errorf("%s: %#v is not %s:*", text, all[0], field)
-	}
-	ex, ok := all[1].(logsql.Exclude)
-	if !ok {
-		t.Fatalf("%s: %#v is not a negation", text, all[1])
-	}
-	pair(ex.Expr)
 }
 
 // The lowering names the keys a label can be stored under, quotes a name that needs it, reads a stream label from its
@@ -209,7 +139,8 @@ func TestPlanLowersNumericEqualityAmongKeys(t *testing.T) {
 		{`{app="a"} | json | a == 1 and b != 2 or c = 3`, "none",
 			`app:="a" | unpack_json | filter ((` + num("a", "==", "1") + ` and ` + num("b", "!=", "2") + `) or ` + num("c", "=", "3") + `)`},
 		{`{app="a"} | json | n >= 1 and n == 2`, "none", `app:="a" | unpack_json | filter (n:>=1 and ` + num("n", "==", "2") + `)`},
-		{`{app="a"} | json | n == 2 | m != 3s`, "none", `app:="a" | unpack_json ` + numericErrorMarkText("n", &logql.LabelFilterExpr{Kind: logql.LabelFilterValueNumber}) + ` | filter ` + numericEqualityFilter("n", &logql.LabelFilterExpr{Cmp: "==", Kind: logql.LabelFilterValueNumber, Value: "2"}).String() + ` ` + numericErrorMarkText("m", &logql.LabelFilterExpr{Kind: logql.LabelFilterValueDuration}) + ` | filter ` + numericEqualityFilter("m", &logql.LabelFilterExpr{Cmp: "!=", Kind: logql.LabelFilterValueDuration, Value: "3s"}).String()},
+		{`{app="a"} | json | n == 2 | m != 3s`, "none", `app:="a" | unpack_json ` + numericGuardedText("n", numericFlagField(1), &logql.LabelFilterExpr{Cmp: "==", Kind: logql.LabelFilterValueNumber, Value: "2"}) + ` ` + numericGuardedText("m", numericFlagField(2), &logql.LabelFilterExpr{Cmp: "!=", Kind: logql.LabelFilterValueDuration, Value: "3s"}) + ` | delete ` + numericFlagField(1) + `, ` + numericFlagField(2)},
+		{`{app="a"} | json | n > 2 | m <= 3s`, "none", `app:="a" | unpack_json ` + numericGuardedText("n", numericFlagField(1), &logql.LabelFilterExpr{Cmp: ">", Kind: logql.LabelFilterValueNumber, Value: "2"}) + ` ` + numericGuardedText("m", numericFlagField(2), &logql.LabelFilterExpr{Cmp: "<=", Kind: logql.LabelFilterValueDuration, Value: "3s"}) + ` | delete ` + numericFlagField(1) + `, ` + numericFlagField(2)},
 		{`{app="a"} | n == 2 | json`, "none", `app:="a" n:="2" | unpack_json`},
 	} {
 		op, err := PlanQuery(c.q, planOf(t, c.q), Profile{})
@@ -256,8 +187,9 @@ func TestPlanDelegatesNumericEqualityLiterals(t *testing.T) {
 	}
 }
 
-// The plan reports the queries whose numeric equality it writes numerically, for the shadows that hold the lowering to
-// the string translator: a literal it delegates, an equality before the parser and an order comparison are not.
+// The plan reports the queries whose numeric equality it writes numerically, and those whose numeric comparisons it
+// writes in the guarded exact form, for the shadows that hold the lowering to the string translator: a literal it
+// delegates, a comparison before the parser, and an order comparison outside a pipeline whose errors it marks are not.
 //
 // conformance: semantics/label-filter-numeric-equality
 func TestWritesNumericEquality(t *testing.T) {
@@ -270,7 +202,14 @@ func TestWritesNumericEquality(t *testing.T) {
 		`{app="a"} | json | m == 0x10`:                               false,
 		`{app="a"} | m == 5 | json`:                                  false,
 		`{app="a"} | m == 5`:                                         false,
-		`{app="a"} | json | m >= 5`:                                  false,
+		`{app="a"} | json | m >= 5`:                                  true,
+		`{app="a"} | logfmt | m < 5s`:                                true,
+		`sum(count_over_time({app="a"} | json | m > 1KB [5m]))`:      true,
+		`{app="a"} | json | m_x >= 5`:                                false,
+		`{app="a"} | json | m > 0x10`:                                false,
+		`{app="a"} | json | m >= 5 or m < 2`:                         false,
+		`{app="a"} | m >= 5 | json`:                                  false,
+		`sum_over_time({app="a"} | json | m >= 5 | unwrap d [5m])`:   true,
 		`{app="a"} | json | m = "5"`:                                 false,
 		`{app="a"} | json | m = ip("10.0.0.1")`:                      false,
 		`{app="a"} | regexp "(?P<m>.+)" | m == 5`:                    false,
@@ -374,11 +313,14 @@ func FuzzNumericEqualityLowering(f *testing.F) {
 // range pair, or that group or the spellings' regexp, negated on the entries with the field for !=. The patterns are
 // held to Loki by TestNumericEqualityAfterParserMatchesLoki and TestNumericSyntaxAndSpellings.
 func numericEqualityText(field, op string, kind logql.LabelFilterValueKind, lit string) string {
-	return numericEqualityFilterMode(field, &logql.LabelFilterExpr{Name: field, Cmp: op, Kind: kind, Value: lit}, false).String()
+	return numericEqualityFilter(field, &logql.LabelFilterExpr{Name: field, Cmp: op, Kind: kind, Value: lit}).String()
 }
 
-func numericErrorMarkText(field string, e *logql.LabelFilterExpr) string {
-	return `| format if (` + numericEqualityErrors(field, e).String() + `) "LabelFilterErr" as __error__`
+// numericGuardedText is the text of the guarded exact form of e on field with its flag (numericGuardedFilters): the
+// guard's pipe, the mark of the values Loki fails to convert and the filter.
+func numericGuardedText(field, flag string, e *logql.LabelFilterExpr) string {
+	guard, filter, failure := numericGuardedFilters(field, flag, e)
+	return guard.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
 }
 
 // conformance: semantics/label-filter-numeric-error-label

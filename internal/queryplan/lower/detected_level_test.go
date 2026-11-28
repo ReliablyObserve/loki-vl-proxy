@@ -91,7 +91,9 @@ func TestDetectedLevelFilterLoweringIsTheTranslatorsText(t *testing.T) {
 			if strings.HasPrefix(want, "|") {
 				want = "* " + want
 			}
-			if got := physical.Encode(op); got != want {
+			// A numeric comparison in a pipeline whose errors the lowering marks is the guarded exact form
+			// (TestPlanLowersNumericEquality), not the translator's text.
+			if got := physical.Encode(op); got != want && !queryWritesNumericEquality(logql.CanonicalizeLogRanges(q)) {
 				t.Errorf("%s: %q:\n lowered %s\n  string %s", name, q, got, want)
 			}
 		}
