@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // Batched hour counts of a listing's plan (registry decision
@@ -139,12 +140,19 @@ func (p *Proxy) countInventoryRun(ctx context.Context, query string, run *invent
 	}
 }
 
+// inventoryHourCountsPipe counts the rows of every UTC hour:
+// `| stats by (_time:1h) count() as rows`.
+var inventoryHourCountsPipe = logsql.PipeStats{
+	By:    []logsql.GroupKey{{Field: "_time", Bucket: "1h"}},
+	Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "rows"}},
+}
+
 // countInventoryHoursOnce asks VictoriaLogs for the rows of every UTC hour of
 // [start, end) that holds one.
 func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start, end int64) (map[int64]int64, error) {
 	params := url.Values{}
 	// A newline ends a trailing "# comment" in the query.
-	params.Set("query", strings.TrimSpace(query)+"\n| stats by (_time:1h) count() as rows")
+	params.Set("query", strings.TrimSpace(query)+"\n"+inventoryHourCountsPipe.String())
 	params.Set("start", strconv.FormatInt(start, 10))
 	params.Set("end", strconv.FormatInt(end, 10))
 	if !p.breaker.Allow() {
