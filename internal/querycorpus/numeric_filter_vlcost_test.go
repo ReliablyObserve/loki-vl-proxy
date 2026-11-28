@@ -37,6 +37,14 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		n = v
 	}
 	rows := nfCostRows(n)
+	if every, err := strconv.Atoi(os.Getenv("LVP_NUMERIC_VLCOST_ERRORS")); err == nil && every > 0 {
+		// One row in every rows carries a value Loki fails to convert, in the JSON line and the stored field.
+		bad := []string{"1KB", "abc", "0x1F4", "Infinity"}
+		for i := 0; i < len(rows); i += every {
+			v := bad[(i/every)%len(bad)]
+			rows[i].Fields = [][2]string{{"code", v}, {"_msg", `{"status":"` + v + `","latency_ms":1,"msg":"request done"}`}}
+		}
+	}
 	const tenant = 9
 	start, end := metricEnd.Add(-24*time.Hour).Format(time.RFC3339), metricEnd.Format(time.RFC3339)
 	q := func(s string) string { return strings.ReplaceAll(s, "SYN", strconv.Quote(nfSyntax)) }
@@ -45,15 +53,24 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 	head := `app:="nf" | unpack_json`
 	stats := ` | stats by (_stream) count() as c`
 	statsErr := ` | stats by (_stream) count() as c, count() if (__error__:="LabelFilterErr") as __lvp_err`
+	cand := func(x, class string) string {
+		// A superset of Loki's conversion failures: a present value VictoriaLogs reads as no number, or one holding
+		// a character no plain decimal has.
+		return `count() if (-` + x + `:="" (-` + x + `:range(-inf, inf) OR ` + x + `:~"` + class + `")) as __lvp_cand`
+	}
 	reads := []read{
-		{"main: range only", head + ` | filter status:>=500` + stats},
-		{"A: equality form generalised (syntax guard + error branch)", e(head + ` | format if (status:* -status:~ERR) "LabelFilterErr" as __error__ | filter ((status:>=500 status:~SYN) OR status:* -status:~ERR)` + statsErr)},
-		{"B: range first, guard on the kept rows only", e(head + ` | format if (status:* -status:~ERR) "LabelFilterErr" as __error__ | filter (status:>=500 status:~SYN) OR __error__:="LabelFilterErr"` + statsErr)},
-		{"C: error branch only where VictoriaLogs reads no number", e(head + ` | format if (status:* -status:range(-inf, inf) -status:~ERR) "LabelFilterErr" as __error__ | filter status:>=500 OR __error__:="LabelFilterErr"` + statsErr)},
-		{"D: guard by a letter class", e(head + ` | format if (status:* status:~"[^0-9.+-]" -status:~ERR) "LabelFilterErr" as __error__ | filter (status:>=500 -status:~"[^0-9.+-]") OR __error__:="LabelFilterErr"` + statsErr)},
-		{"stored field: main", `app:="nf" code:>=500` + stats},
-		{"stored field: A", e(`app:="nf" | format if (code:* -code:~ERR) "LabelFilterErr" as __error__ | filter ((code:>=500 code:~SYN) OR code:* -code:~ERR)` + statsErr)},
-		{"stored field: D", e(`app:="nf" | format if (code:* code:~"[^0-9.+-]" -code:~ERR) "LabelFilterErr" as __error__ | filter (code:>=500 -code:~"[^0-9.+-]") OR __error__:="LabelFilterErr"` + statsErr)},
+		{"json main: range only", head + ` | filter status:>=500` + stats},
+		{"json two-step S_letters", head + ` | filter status:>=500 OR (-status:="" (-status:range(-inf, inf) OR status:~"[a-zA-Z_]"))` + ` | stats by (_stream) count() if (status:>=500) as c, ` + cand("status", "[a-zA-Z_]")},
+		{"json two-step S_notdigit", head + ` | filter status:>=500 OR (-status:="" (-status:range(-inf, inf) OR status:~"[^0-9.+-]"))` + ` | stats by (_stream) count() if (status:>=500) as c, ` + cand("status", "[^0-9.+-]")},
+		{"json two-step: count candidates beside", head + ` | stats by (_stream) count() if (status:>=500) as c, ` + cand("status", "[a-zA-Z_]")},
+		{"json exact A", e(head + ` | format if (status:* -status:~ERR) "LabelFilterErr" as __error__ | filter ((status:>=500 status:~SYN) OR status:* -status:~ERR)` + statsErr)},
+		{"json confirm read (candidates only)", head + ` | filter -status:="" (-status:range(-inf, inf) OR status:~"[a-zA-Z_]") | stats count() as c`},
+		{"stored main", `app:="nf" code:>=500` + stats},
+		{"stored two-step: count candidates beside", `app:="nf" | stats by (_stream) count() if (code:>=500) as c, ` + cand("code", "[a-zA-Z_]")},
+		{"stored two-step, query-level candidates", `app:="nf" (code:>=500 OR (-code:="" (-code:range(-inf, inf) OR code:~"[a-zA-Z_]"))) | stats by (_stream) count() if (code:>=500) as c, ` + cand("code", "[a-zA-Z_]")},
+		{"stored confirm read", `app:="nf" -code:="" (-code:range(-inf, inf) OR code:~"[a-zA-Z_]") | stats count() as c`},
+		{"label main", `app:="nf" pod:>=500` + stats},
+		{"label two-step: count candidates beside", `app:="nf" | stats by (_stream) count() if (pod:>=500) as c, ` + cand("pod", "[a-zA-Z_]")},
 	}
 	runs := 9
 	for _, prof := range diffProfiles() {
