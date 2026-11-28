@@ -286,6 +286,7 @@ func (p *Proxy) statsExtentMiss(ctx context.Context, req *statsExtentRequest, la
 // keyed by the form and the scope, which carries the tenant and its credentials), and the call stops only when its
 // last waiter leaves. The answer comes back read whole, as every caller of these reads takes it.
 func (p *Proxy) statsExtentPostShared(ctx context.Context, params url.Values) (*http.Response, error) {
+	recordStreamGroupedFreshRead(ctx, statsQueryRangePath, params)
 	key := "stats_extent:" + params.Encode() + ":scope:" + p.contextScopeFingerprint(ctx)
 	if statsReadChunks(ctx) {
 		// A read whose caller reads in chunks on an overflow ends at the bound (levelWitnessResponse): it is

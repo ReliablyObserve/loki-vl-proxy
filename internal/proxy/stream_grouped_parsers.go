@@ -75,25 +75,27 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 	switch {
 	case !p.streamGroupedLabelsListed(ctx, cut):
 		outcome = "unlisted"
-	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(cut), nil, from, to):
+	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(cut), nil, from, to, nil):
 		outcome = "unlabelled"
 	default:
-		buffered = p.streamGroupedRun(r, cut.query, isRange)
+		// The answers collect the ranges they read fresh from VictoriaLogs; the checks after them read those again.
+		freshCtx, fresh := withStreamGroupedFreshReads(ctx, cut.window, cut.offset)
+		run := r.WithContext(freshCtx)
+		buffered = p.streamGroupedRun(run, cut.query, isRange)
 		values, complete := streamGroupedAnswerValues(buffered.body, cut.labels)
 		switch {
 		case buffered.code != 0 && buffered.code != http.StatusOK || !complete:
 			outcome = "incomplete"
-		case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnstored(ctx, cut, values), nil, from, to):
+		case cut.ranked != "" && p.streamGroupedRanked(run, cut.ranked, isRange, &buffered):
+			// The ranking of the sum, read before the checks so they cover what it read too: the sum's answer is
+			// the response cache's now.
+			outcome = "ranking"
+		case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnstored(ctx, cut, values), nil, from, to, fresh):
 			outcome = "unstored"
-		case keepsErrors && !p.streamGroupedRowsAbsent(ctx, cut, streamGroupedUnparsed(), streamGroupedValidityPipes(), from, to):
+		case keepsErrors && !p.streamGroupedRowsAbsent(ctx, cut, streamGroupedUnparsed(), streamGroupedValidityPipes(), from, to, fresh):
 			// The errors reach the sum: Loki answers 400 on a line its JSON parser rejects, which the evaluator
 			// tells exactly.
 			outcome = "unparsed"
-		case cut.ranked != "":
-			// The ranking of the checked sum: the sum's answer is the response cache's now.
-			if buffered = p.streamGroupedRun(r, cut.ranked, isRange); buffered.code != 0 && buffered.code != http.StatusOK {
-				outcome = "ranking"
-			}
 		}
 	}
 	p.observeInternalOperation(ctx, "stream_grouped_parsers", outcome, time.Since(opStart))
@@ -117,6 +119,12 @@ func (p *Proxy) streamGroupedRun(r *http.Request, query string, isRange bool) *b
 		p.handleQuery(buffered, child)
 	}
 	return buffered
+}
+
+// streamGroupedRanked answers the ranking of the cut into *buffered and reports whether it failed.
+func (p *Proxy) streamGroupedRanked(r *http.Request, ranked string, isRange bool, buffered **bufferedResponseWriter) bool {
+	*buffered = p.streamGroupedRun(r, ranked, isRange)
+	return (*buffered).code != 0 && (*buffered).code != http.StatusOK
 }
 
 // streamGroupedCut is the query a stream grouped sum is answered from.
@@ -320,7 +328,7 @@ func streamGroupedUnparsed() logsql.FilterExpr {
 // streamGroupedRowsAbsent reports whether no line of the cut's selector in [from, to] matches filter (true for a
 // nil one), after the pipes pre when there are any: one VictoriaLogs read of at most one row's time. A failure, or a
 // selector whose translation is not one filter, answers false.
-func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCut, filter logsql.FilterExpr, pre []logsql.Pipe, from, to time.Time) bool {
+func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCut, filter logsql.FilterExpr, pre []logsql.Pipe, from, to time.Time, fresh *streamGroupedFreshReads) bool {
 	if filter == nil {
 		return true
 	}
@@ -340,12 +348,15 @@ func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCu
 	if len(text) > vlDefaultMaxQueryLen {
 		return false
 	}
-	// A window remembered clean leaves only the parts outside it to read: a refresh reads the steps it adds, a
-	// window moved back the steps before it.
+	// A window remembered clean leaves only the parts outside it to read (a refresh reads the steps it adds, a
+	// window moved back the steps before it), and the parts the answer read fresh from VictoriaLogs.
 	key := p.metadataFieldNamesCacheKey(ctx, "sgc:", url.Values{"query": {text}})
 	now := time.Now()
-	for _, part := range p.streamGroupedClean.uncovered(key, from, to, now) {
+	parts := mergeTimeRanges(append(p.streamGroupedClean.uncovered(key, from, to, now), fresh.within(from, to)...))
+	for _, part := range parts {
 		if !p.streamGroupedReadClean(ctx, text, part[0], part[1]) {
+			// A line the memo's window may hold: forget it.
+			p.streamGroupedClean.forget(key)
 			return false
 		}
 	}
@@ -409,6 +420,13 @@ func (c *streamGroupedCleanMemo) uncovered(key string, from, to, now time.Time) 
 		parts = append(parts, [2]time.Time{w.to.Add(time.Nanosecond), to})
 	}
 	return parts
+}
+
+// forget drops the window remembered for key.
+func (c *streamGroupedCleanMemo) forget(key string) {
+	c.mu.Lock()
+	delete(c.m, key)
+	c.mu.Unlock()
 }
 
 // purge forgets every remembered window (/admin/cache/flush), so a cold request after a flush reads its checks.

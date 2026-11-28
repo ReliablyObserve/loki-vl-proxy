@@ -14,7 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a line Loki's JSON parser rejects, written 3, 8 or 15 minutes late under `sum by (level) (count_over_time({…} | json | logfmt [5m]))`, was answered 200 with the line counted, where Loki answers 400;
   - a line of the `level="warn"` stream whose stored `level` says `info` (a JSON key unpacked at ingest, or structured metadata), 3 or 8 minutes late, under the same sum with `| drop __error__, __error_details__`, was counted under `info`. This is the label breakdown Logs Drilldown sends.
 
-  Now no part newer than now minus `-query-range-freshness` (at least 2 minutes) is remembered, and a remembered part expires 5 minutes after the check that first read it, as the parse-risk probe counts its entries. So a line up to `-query-range-freshness` late is seen at once. A later one is seen within 5 minutes, as the answer caches see it once their buckets expire. A repeat of a window that ends before the boundary still makes no VictoriaLogs call. A refresh of a window ending now reads each check over the last `-query-range-freshness` again. On a 1 hour seed with lines still arriving, a 1 hour refresh made the same VictoriaLogs calls and took about the same time: 17.5 ms vs 17.9 ms with the drop, 14.3 ms vs 17.4 ms without; Loki took 17-20 ms. Each check now reads its whole window again once every 5 minutes per replica. At 24 hours that is 55 to 185 ms per check, and up to about 1.5 s for the JSON check without the drop.
+  Now a check is never older than the answer it vouches for:
+  - every range the answer reads from VictoriaLogs rather than a cache is checked again, whatever the memo remembers: a new step, buckets evicted or expired, an instant query, a read joined in flight;
+  - no part newer than now minus `-query-range-freshness` (at least 2 minutes) is remembered;
+  - a remembered part expires 5 minutes after the check that first read it, as the parse-risk probe counts its entries;
+  - a check that finds a row drops the entry.
+
+  With the same late lines (3 to 15 minutes late, every shape above), every round answered as Loki did. A repeat of a window that ends before the boundary still makes no VictoriaLogs call. A refresh of a window ending now reads each check over the last `-query-range-freshness` again. On a 1 hour seed with lines still arriving, a 1 hour refresh made the same VictoriaLogs calls and took about the same time: 17.5 ms vs 17.9 ms with the drop, 14.3 ms vs 17.4 ms without; Loki took 17-20 ms. Each check now reads its whole window again once every 5 minutes per replica. At 24 hours that is 55 to 185 ms per check, and up to about 1.5 s for the JSON check without the drop.
 
 ## [2.390.0] - 2026-11-28
 

@@ -558,6 +558,8 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 		}
 		return resp, err
 	}
+	// Past the extent cache, the read goes to VictoriaLogs (stream_grouped_fresh_reads.go).
+	recordStreamGroupedFreshRead(ctx, path, params)
 	if seriesFoldFrom(ctx) != nil && path == statsQueryRangePath {
 		// A folded read of a parser's series identity (series_fold_read.go): identical reads in flight share one call.
 		resp, err := p.seriesFoldPost(ctx, path, params, sentParams)

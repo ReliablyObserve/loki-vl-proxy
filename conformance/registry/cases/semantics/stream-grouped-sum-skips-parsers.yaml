@@ -50,14 +50,16 @@ why: |
   the evaluator, which answers Loki's 400.
   A replica remembers, per check, tenant and credentials, a window a check
   found no row in (streamGroupedCleanMemo), and reads that check only outside
-  it later. No part newer than now minus -query-range-freshness (at least 2
-  minutes) is remembered: the cut query's answer reads every such bucket
-  again, so a line written late for a recent timestamp reaches the checks as
-  it reaches the answer. A remembered part expires 5 minutes after the check
-  that first read it, and a repeat does not extend it, so a line written
-  later than that boundary after its timestamp is seen within 5 minutes, as
-  the answer caches see it once their buckets expire
-  (TestCompat_StreamGroupedChecksSeeLateLines: a line Loki's JSON parser
+  it later. A check is never older than the answer it vouches for: every
+  range the cut query's answer reads from VictoriaLogs rather than a cache (a
+  new step, buckets evicted or expired, an instant query, a read joined in
+  flight) is checked again whatever the memo holds
+  (streamGroupedFreshReads), so a line written late reaches both. No part
+  newer than now minus -query-range-freshness (at least 2 minutes) is
+  remembered, a remembered part expires 5 minutes after the check that first
+  read it (a repeat does not extend it), and a check that finds a row drops
+  the entry (TestStreamGroupedChecksReadWhatTheAnswerReadFresh;
+  TestCompat_StreamGroupedChecksSeeLateLines: a line Loki's JSON parser
   rejects, 3 minutes late; before, the memo kept all but the last 2 minutes
   and renewed itself on every request, and the proxy answered 200 where Loki
   answered 400).
@@ -119,7 +121,7 @@ gap:
   area: 'internal/queryplan/lower/stream_grouping.go StreamGroupedParsersAt; internal/proxy/stream_grouped_parsers.go serveStreamGroupedParsers, streamGroupedValuesStored'
   loki: 'a parsed key named like a stream label or structured metadata becomes name_extracted (recorded with the Loki engine, TestStreamGroupedParsersMatchLoki)'
   proxy: 'the cut query counted by VictoriaLogs stats, served after the answer and stream value checks'
-  planned_test: 'TestStreamGroupedParsersMatchLoki (internal/querycorpus); TestStreamGroupedParsersAt (internal/queryplan/lower); TestStreamGroupedParsersRoute, TestStreamGroupedAnswerValues, TestStreamGroupedCutOf, TestStreamGroupedCleanMemo, TestStreamGroupedChecksReadTheFreshnessWindowAgain (internal/proxy); TestCompat_StreamGroupedChecksSeeLateLines (test/e2e-compat)'
+  planned_test: 'TestStreamGroupedParsersMatchLoki (internal/querycorpus); TestStreamGroupedParsersAt (internal/queryplan/lower); TestStreamGroupedParsersRoute, TestStreamGroupedAnswerValues, TestStreamGroupedCutOf, TestStreamGroupedCleanMemo, TestStreamGroupedChecksReadTheFreshnessWindowAgain, TestStreamGroupedChecksReadWhatTheAnswerReadFresh (internal/proxy); TestCompat_StreamGroupedChecksSeeLateLines (test/e2e-compat)'
   clusters: []
   visual: none
   visual_reason: 'the wrong answer is the 24h 400 past -manual-range-metric-row-limit, outside the ranges a PR visual run captures; at 1h and 6h main and the PR render the same series (explore-stream-grouped-parsers holds them), the gain there is time, measured by the perf A/B set parser-stream-grouped'
