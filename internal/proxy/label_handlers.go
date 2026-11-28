@@ -45,6 +45,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		// An answer from the response cache still prefetches the hours the
 		// next moved window needs, as a listing would.
 		p.prefetchLabelsWindow(r)
+		p.noteInventoryWarmTenant(r, "", cached)
 		return
 	}
 	p.metrics.RecordCacheMiss()
@@ -104,6 +105,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(result)
 	p.metrics.RecordRequest("labels", http.StatusOK, time.Since(start))
+	p.noteInventoryWarmTenant(r, "", result)
 }
 
 // handleLabelValues returns values for a specific label.
@@ -233,6 +235,7 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(result)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
+	p.noteInventoryWarmTenant(r, labelName, result)
 }
 
 // labelValuesBrowseWindow applies a request's browse window (limit, offset,
@@ -280,6 +283,7 @@ func (p *Proxy) serveLabelValuesCacheHit(w http.ResponseWriter, r *http.Request,
 	_, _ = w.Write(cached)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 	p.metrics.RecordCacheHit()
+	p.noteInventoryWarmTenant(r, labelName, cached)
 	if !metadataListPayloadEmpty(cached) && p.shouldRefreshLabelsInBackground(remaining, ttl) {
 		p.refreshLabelValuesCacheAsync(
 			r.Header.Get("X-Scope-OrgID"),
