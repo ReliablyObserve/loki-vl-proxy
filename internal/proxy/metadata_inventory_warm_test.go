@@ -530,3 +530,39 @@ func TestInventoryWarmHorizon_OffByDefault(t *testing.T) {
 	p.noteInventoryWarmTenant(req, "", []byte(`{"status":"success","data":["a"]}`))
 	p.warmInventoryHorizon(context.Background(), false)
 }
+
+// BenchmarkInventoryWarmRecordTenant is what a /labels answer pays to record its tenant for the warm horizon: nothing
+// with the horizon off (the default), a map lookup for a tenant seen within a minute, and the two fingerprints of the
+// identity check otherwise.
+func BenchmarkInventoryWarmRecordTenant(b *testing.B) {
+	vl := &fakeVictoriaLogs{}
+	answer := []byte(`{"status":"success","data":["app","env","pod"]}`)
+	for _, mode := range []string{"off", "on/recent", "on/check"} {
+		b.Run(mode, func(b *testing.B) {
+			srv := httptest.NewServer(vl)
+			defer srv.Close()
+			cfg := Config{BackendURL: srv.URL, Cache: cache.New(time.Hour, 1000), LogLevel: "error"}
+			if mode != "off" {
+				cfg.MetadataInventoryWarmHorizon = 24 * time.Hour
+			}
+			p, err := New(cfg)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer func() { _ = p.Shutdown(context.Background()) }()
+			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/labels", nil)
+			req.Header.Set("X-Scope-OrgID", "0")
+			p.noteInventoryWarmTenant(req, "", answer)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if mode == "on/check" {
+					p.inventoryWarm.mu.Lock()
+					p.inventoryWarm.tenants["0"].seen = time.Time{}
+					p.inventoryWarm.mu.Unlock()
+				}
+				p.noteInventoryWarmTenant(req, "", answer)
+			}
+		})
+	}
+}

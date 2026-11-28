@@ -1,0 +1,76 @@
+id: semantics/label-inventory-warm-horizon
+title: The warm horizon keeps recent tenants' sealed label hours warm without changing an answer
+proves:
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: explore
+pending: true
+why: |
+  -metadata-inventory-warm-horizon=H (off by default) keeps, in the keep-warm
+  loop, the sealed hour and day buckets of the last H (whole hours, from the
+  hour holding the start of a last-H window to the last sealed hour) warm
+  for each tenant that recently listed labels, so the first /labels of a new
+  window inside H finds every hour cached
+  (semantics/label-browser-cold-first-listing). With
+  -metadata-inventory-warm-label-values=N the unscoped values listings of
+  the tenant's N most recently asked names are warmed too.
+
+  What it must hold:
+  - Answers are those of the listing without the warm: the warm only fills
+    inventory buckets, through fetchInventorySegment (cached, confirmed by
+    a row count, composed from cached hours or scanned), and never stores an
+    answer or an exact-window field-name list; a user listing still applies
+    its own freshness rules (memory answers within -metadata-max-staleness,
+    the run count over -max-metadata-cache-freshness, bucket schedules), so
+    it reads live the row count, the unaligned edges and the open hour.
+  - Tenant and auth isolation as on-demand reads: a tenant is recorded only
+    from a non-empty single-tenant answer (a multi-tenant request records
+    each tenant from its own listing) to a request whose auth fingerprint is
+    the header-free one; the warm reads as a request carrying only that
+    X-Scope-OrgID, built through withRequestScope on the routing configured
+    at the tick, so it writes the keys such a request reads in every
+    tenancy mode and keeps no request, header or credential. Requests that
+    forward user identity (-forward-headers, -forward-cookies) or trusted
+    proxy identity (-metrics-trust-proxy-headers) are never recorded.
+  - Bounded: at most -metadata-inventory-warm-tenants tenants (least
+    recently seen evicted, idle for H dropped), at most N names each, at
+    most four first warms per tick; one bucket at a time.
+  - Lower priority than queries: before each bucket it waits up to 1.6 s
+    for this replica's VictoriaLogs select calls to drain, stops (deferred,
+    retried next tick) while the metadata-scan limiter reports VictoriaLogs
+    short of memory or select slots, and its listings go through that
+    limiter as background work (skipped, never queued); a failing tenant
+    backs off from one keep-warm interval doubling to an hour.
+  - Fleet: the buckets are ordinary inventory entries in the shared read
+    cache, so a replica reads a peer's warm instead of VictoriaLogs.
+  - The loop goroutine and its background reads stop at Shutdown.
+
+  Measured in process (fake VictoriaLogs, three days of rows, 24h horizon,
+  windows at :02, :31 and :58 of a pinned hour): a first 24h /labels ending
+  now 69 -> 5-8 VictoriaLogs calls, ending a minute ago 65-69 -> 5-7, a 6h
+  window ending 2h ago 33 -> 0 (memory), /label/env/values over 24h with
+  the name warmed 103 -> 35; answers byte-identical. The warm of a 24h
+  horizon made 24 hour listings and 24 row counts, plus 24 field-name and
+  24 value listings per warmed name.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A proxy with -metadata-inventory-warm-horizon=24h that answered one
+    /labels of the tenant before (any window) and ran its warm; the window
+    asked is one no replica answered before.
+  verify:
+    blocked_by: proxy_only
+    reason: "needs a proxy with the warm horizon on and its background warm finished, then a first listing timed"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The names of one full-range listing, as without the warm; the request
+    path reads only the pieces no warm holds (run count, edges, open hour).
