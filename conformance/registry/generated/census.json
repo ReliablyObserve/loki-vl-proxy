@@ -780,6 +780,7 @@
     "semantics/label-replace-range-binary-marker | query",
     "semantics/label-values-declared-non-stream-fields | compare:exact",
     "semantics/label-values-declared-non-stream-fields | gap:fixed",
+    "semantics/label-values-warm-most-requested | compare:observed",
     "semantics/labels-end-inclusive-like-loki | compare:observed",
     "semantics/labels-end-inclusive-like-loki | gap:fixed",
     "semantics/labels-end-inclusive-like-loki | perf",
@@ -2285,6 +2286,7 @@
     "internal/proxy/metadata_inventory_warm_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/metadata_inventory_warm_test.go | semantics/label-inventory-exact-and-incremental",
     "internal/proxy/metadata_inventory_warm_test.go | semantics/label-inventory-warm-horizon",
+    "internal/proxy/metadata_inventory_warm_test.go | semantics/label-values-warm-most-requested",
     "internal/proxy/metadata_inventory_warm_test.go | shutdown-releases-background-work",
     "internal/proxy/metadata_inventory_warm_test.go | tenant-label-isolation",
     "internal/proxy/metadata_query_validation_test.go | limits/query-length-limit-is-configurable",
@@ -3916,6 +3918,7 @@
     "test/e2e-fleet/inventory_warm_horizon_test.go | peer-cache-fleet-recovery",
     "test/e2e-fleet/inventory_warm_horizon_test.go | semantics/label-browser-cold-first-listing",
     "test/e2e-fleet/inventory_warm_horizon_test.go | semantics/label-inventory-warm-horizon",
+    "test/e2e-fleet/inventory_warm_horizon_test.go | semantics/label-values-warm-most-requested",
     "test/e2e-fleet/oversized_reply_local_test.go | quality/edge-cache-oversized-reply",
     "test/e2e-fleet/peer_cache_proof_test.go | peer-cache-fleet-recovery",
     "test/e2e-fleet/peer_cache_proof_test.go | peer-cache-label-values-index",
@@ -3957,7 +3960,7 @@
       "any": 50,
       "api": 125,
       "drilldown": 69,
-      "explore": 282,
+      "explore": 283,
       "grafana-datasource": 4,
       "operator": 6
     },
@@ -3984,7 +3987,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 157,
-    "wired_items": 520
+    "wired_items": 521
   },
   "gates": [
     "A/B shape selection",

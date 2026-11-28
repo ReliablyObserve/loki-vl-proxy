@@ -1,0 +1,63 @@
+id: semantics/label-values-warm-most-requested
+title: The warm horizon keeps the values of each tenant's most requested label names warm without changing an answer
+proves:
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: explore
+pending: true
+why: |
+  With -metadata-inventory-warm-horizon on (default 24h),
+  -metadata-inventory-warm-label-values=N (default 8; 0 warms names only) also keeps warm the sealed hour and day
+  buckets of the unscoped /label/{name}/values listings of each tenant's N
+  most requested names (semantics/label-inventory-warm-horizon), so the
+  first unscoped values listing of a new window for such a name reads only
+  the pieces no warm holds, as /labels does.
+
+  Which names:
+  - A name is learned only from a non-empty unscoped /label/{name}/values
+    answer to a header-free request of one tenant (the warm fills unscoped
+    listings; a listing under a selector reads other keys and records only
+    its tenant). detected_level is never warmed; service_name is warmed
+    through its derived-field listing.
+  - One ask counts per name and minute at most; the asks halve once per
+    horizon; the N with the most asks form the warm set, a tie keeping the
+    name already in it (warmed, then asked first), so names asked once each
+    never displace one another; at most 4N candidates are kept, the least
+    requested leaving first; a name not asked for the horizon leaves.
+  - A name whose values answer is over 64 KiB (pods, IDs) is not warmed and
+    leaves the candidates: its hour buckets would hold megabytes per tenant
+    in the read cache (9.6 MB for a 351,098-value pod label on the stack
+    below), and its cold listing is already faster than Loki's there.
+  - At most eight names, over all tenants, get their first (full-horizon)
+    values warm per keep-warm tick, kicked passes between ticks included.
+
+  What it must hold: everything semantics/label-inventory-warm-horizon
+  holds (answers unchanged, sealed buckets only, tenant and auth isolation
+  without stored credentials, background priority with backoff, peer
+  sharing, stops at Shutdown), plus bounded VictoriaLogs work for a client
+  that steps through many names.
+
+  Not covered (measured, see semantics/label-browser-cold-first-listing):
+  the first ask of a name, a name outside the warm set, and value listings
+  under a selector stay cold.
+request:
+  method: GET
+  path: /loki/api/v1/label/env/values
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A proxy with the defaults that answered one unscoped
+    /label/env/values of the tenant before (any window) and ran its warm;
+    the window asked is one no replica answered before.
+  verify:
+    blocked_by: proxy_only
+    reason: "needs a proxy whose background warm of the name finished, then a first listing timed"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The values of one full-range listing, as without the warm; the request
+    path reads only the pieces no warm holds (run count, edges, open hour).

@@ -140,7 +140,7 @@ func TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces(t *testing.T) {
 // Label values are warmed only for the names a tenant asked values for, up to -metadata-inventory-warm-label-values;
 // with 0 the warm reads names only.
 //
-// conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values
+// conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values, semantics/label-values-warm-most-requested
 func TestInventoryWarmHorizon_LabelValuesOnlyWhenAsked(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}
@@ -337,7 +337,7 @@ func TestInventoryWarmRegistry_Bounds(t *testing.T) {
 // enters the warm set nor pushes out names asked again and again, and the candidates kept are bounded at four times
 // the warm set.
 //
-// conformance: semantics/label-inventory-warm-horizon
+// conformance: semantics/label-inventory-warm-horizon, semantics/label-values-warm-most-requested
 func TestInventoryWarmRegistry_MostRequestedNames(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	r := newInventoryWarmRegistry(24*time.Hour, 10, 2)
@@ -380,7 +380,7 @@ func TestInventoryWarmRegistry_MostRequestedNames(t *testing.T) {
 // names get their first values warm per tick (24 hour listings each over a 24h horizon), the warm set never holds
 // more than -metadata-inventory-warm-label-values names, and once it is warm a tick reads no value listing.
 //
-// conformance: semantics/label-inventory-warm-horizon
+// conformance: semantics/label-inventory-warm-horizon, semantics/label-values-warm-most-requested
 func TestInventoryWarmHorizon_NameSweepBounded(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}
@@ -411,7 +411,7 @@ func TestInventoryWarmHorizon_NameSweepBounded(t *testing.T) {
 // Asks arriving through the handlers, each followed by the kicked pass it triggers, cost a bounded number of value
 // listings: a client stepping through 30 names, one ask each a minute apart, fills only the first warm set's names.
 //
-// conformance: semantics/label-inventory-warm-horizon
+// conformance: semantics/label-inventory-warm-horizon, semantics/label-values-warm-most-requested
 func TestInventoryWarmHorizon_NameSweepThroughRequestsBounded(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}
@@ -462,7 +462,7 @@ func TestInventoryWarmHorizon_NameSweepThroughRequestsBounded(t *testing.T) {
 // under a selector (Drilldown, the query builder) records its tenant only. In tenant-label mode an unscoped listing
 // still records its name; a high-cardinality name (an answer over inventoryWarmMaxValuesAnswer) is not warmed.
 //
-// conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values
+// conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values, semantics/label-values-warm-most-requested
 func TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}

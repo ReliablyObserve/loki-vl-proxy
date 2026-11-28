@@ -2154,6 +2154,10 @@
     "semantics/label-values-declared-non-stream-fields": [
       "internal/proxy/label_values_declared_fields_test.go"
     ],
+    "semantics/label-values-warm-most-requested": [
+      "internal/proxy/metadata_inventory_warm_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go"
+    ],
     "semantics/labels-end-inclusive-like-loki": [
       "internal/proxy/labels_inclusive_end_test.go",
       "test/e2e-compat/labels_zero_width_test.go"
@@ -3469,7 +3473,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 792,
+  "registry_items": 793,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4858,6 +4862,7 @@
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-exact-and-incremental",
       "semantics/label-inventory-warm-horizon",
+      "semantics/label-values-warm-most-requested",
       "shutdown-releases-background-work",
       "tenant-label-isolation"
     ],
@@ -7704,7 +7709,8 @@
     "test/e2e-fleet/inventory_warm_horizon_test.go": [
       "peer-cache-fleet-recovery",
       "semantics/label-browser-cold-first-listing",
-      "semantics/label-inventory-warm-horizon"
+      "semantics/label-inventory-warm-horizon",
+      "semantics/label-values-warm-most-requested"
     ],
     "test/e2e-fleet/oversized_reply_local_test.go": [
       "quality/edge-cache-oversized-reply"
@@ -7943,5 +7949,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 520
+  "wired_items": 521
 }

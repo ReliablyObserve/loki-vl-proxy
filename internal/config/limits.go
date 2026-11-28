@@ -103,7 +103,7 @@ var Limits = []Limit{
 		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_background\"}",
 		Alert:      "none",
 		LokiParity: "",
-		Sizing:     "0 (names only) is the default. Each name adds one field-name and one value listing per hour on its first warm and per new hour after; the first unscoped values listing of a warmed name then reads only its edges and finer pieces (35 of 103 calls over 24h in the unit test). Values requests that carry a query selector or a browse limit read other keys and gain nothing.",
+		Sizing:     "8 (the default) covers the names a label browser user picks; 0 warms names only. A tenant's cost grows with the names it actually asks, not with the cap: over a 24h horizon its first warm of a stream label's values is about 24 value listings and 1-3 s of VictoriaLogs time at the e2e stack's density (the first name adds 24 field-name listings shared by all names), then one listing per name per new hour, and about 10 KB of read cache per name. The first unscoped values listing of a warmed name over 24h then reads only its edges and finer pieces (0.07 s instead of 0.8-1.0 s on that stack). Values requests that carry a query selector or a browse limit read other keys and gain nothing; raise the cap for tenants that browse many names, lower it (or 0) to bound background work on a busy VictoriaLogs.",
 	},
 	{
 		Flag:       "max-stats-cache-freshness",

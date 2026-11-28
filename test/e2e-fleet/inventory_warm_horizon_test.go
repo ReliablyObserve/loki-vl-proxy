@@ -39,7 +39,7 @@ var warmHorizonRing = []replica{
 //     hour from VictoriaLogs, and b's first values listing over the horizon
 //     reads less for the warmed tenant, with the same answer.
 //
-// conformance: semantics/label-inventory-warm-horizon, semantics/label-browser-cold-first-listing, peer-cache-fleet-recovery
+// conformance: semantics/label-inventory-warm-horizon, semantics/label-values-warm-most-requested, semantics/label-browser-cold-first-listing, peer-cache-fleet-recovery
 func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	services := []string{warmHorizonRing[0].name, warmHorizonRing[1].name}
 	fleetCompose(t, append([]string{"--profile", "warmhorizon", "up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "120"}, services...)...)
