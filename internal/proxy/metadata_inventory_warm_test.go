@@ -105,9 +105,11 @@ func firstListing(t *testing.T, vl *fakeVictoriaLogs, now time.Time, horizon tim
 
 // Gate: with the warm horizon on, the first /labels of a new window inside it reads only the pieces no warm holds
 // (the run count over the live window, the unaligned edges, the open hour), and a window that ended before the open
-// hour is answered from memory; /label/{name}/values of a warmed name reads only its edges and fine pieces. The
-// answers are byte-identical to the cold proxy's. Off (horizon 0, the default) the same listings read every hour:
-// the gate goes red without the warm.
+// hour is answered from memory while the warmed buckets are within -metadata-max-staleness of their read (later, a
+// row count confirms them); /label/{name}/values of a warmed name reads only its edges and fine pieces. The answers
+// are byte-identical to the cold proxy's. Off (horizon 0, the default) the same listings read every hour: the gate
+// goes red without the warm. The windows are pinned in the past, so the hour of their end counts as sealed; on the
+// wall clock the open hour's pieces are read too.
 //
 // conformance: semantics/label-browser-cold-first-listing, semantics/label-inventory-warm-horizon, loki_api_v1_labels, loki_api_v1_label_name_values
 func TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces(t *testing.T) {

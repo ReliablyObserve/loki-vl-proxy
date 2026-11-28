@@ -46,6 +46,12 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	for _, r := range warmHorizonRing {
 		waitProxyReady(t, r.addr)
 	}
+	// The warms of a and b must see the same sealed hours: a new hour sealing between them would be listed from
+	// VictoriaLogs by b. Start well clear of the next hour boundary.
+	if left := time.Until(time.Now().Truncate(time.Hour).Add(time.Hour)); left < 5*time.Minute {
+		t.Logf("waiting %s for the next hour to seal", left+90*time.Second)
+		time.Sleep(left + 90*time.Second)
+	}
 
 	// Two numeric tenants (AccountID) of their own with the same rows: one
 	// minute apart over the last 3.5 hours, three streams.
