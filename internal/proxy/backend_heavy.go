@@ -478,7 +478,7 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	if hold := answerStreamHoldOf(ctx); limiter != nil && hold != nil {
 		// A request whose answer may stream holds one slot from its first heavy read to the end of its write
 		// (answer_stream.go): its calls are admitted under it.
-		err, release = hold.heavySlot(ctx, limiter, getOrgID(ctx), deadline), func() {}
+		release, err = hold.admit(ctx, limiter, getOrgID(ctx), deadline)
 	} else if limiter != nil {
 		release, err = limiter.acquireUntil(ctx, getOrgID(ctx), deadline)
 	} else {

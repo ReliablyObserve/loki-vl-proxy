@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +61,10 @@ var (
 	answerStreamThreshold atomic.Int64
 	// answerStreamsStarted counts the answers that streamed, for the tests.
 	answerStreamsStarted atomic.Int64
+	// answerStreamFailFlush, when above 0, fails a streamed answer's write at its nth chunk (tests: an error after
+	// the headers through the whole route).
+	answerStreamFailFlush atomic.Int64
+	errAnswerStreamFailed = errors.New("streamed answer write failed (test)")
 )
 
 // answerStreamHold is the streaming state of a top-level query_range request that may stream: its root writer
@@ -67,10 +73,73 @@ type answerStreamHold struct {
 	root    *statusCapture
 	mu      sync.Mutex
 	release func()
+	// inFlight counts the heavy calls admitted under the held slot that have not finished: a call that overlaps
+	// one takes a slot of its own, so the request never holds fewer slots than it runs heavy calls at once.
+	inFlight int
+	idle     chan struct{} // closed when inFlight falls to 0
 }
 
-// heavySlot returns the slot the request holds, acquiring it once: every heavy call of the request is admitted
-// under it, and it is released when the request ends (finish).
+// admit admits one heavy call of the request: under the slot the request holds (acquired by its first heavy call
+// and kept to the end of the request) when no other call runs under it. A call that overlaps one takes a free slot
+// of its own, or waits until the held slot is idle, at most until deadline, so the request never runs more heavy
+// calls at once than it holds slots and never waits on a slot it holds itself. It returns the call's release.
+func (h *answerStreamHold) admit(ctx context.Context, l *heavyQueryLimiter, tenant string, deadline time.Time) (func(), error) {
+	for {
+		h.mu.Lock()
+		if h.inFlight == 0 {
+			h.inFlight++
+			h.mu.Unlock()
+			if err := h.heavySlot(ctx, l, tenant, deadline); err != nil {
+				h.done()
+				return nil, err
+			}
+			var once sync.Once
+			return func() { once.Do(h.done) }, nil
+		}
+		if h.idle == nil {
+			h.idle = make(chan struct{})
+		}
+		idle := h.idle
+		h.mu.Unlock()
+		// A free slot now (an expired deadline never queues behind other waiters).
+		if release, err := l.acquireUntil(ctx, tenant, time.Now()); err == nil {
+			return release, nil
+		} else if !isHeavyQueryQueueFull(err) {
+			return nil, err
+		}
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			return nil, newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
+		}
+		if wait > answerStreamSlotRetry {
+			wait = answerStreamSlotRetry
+		}
+		retry := time.NewTimer(wait)
+		select {
+		case <-idle:
+		case <-retry.C:
+		case <-ctx.Done():
+			retry.Stop()
+			return nil, ctx.Err()
+		}
+		retry.Stop()
+	}
+}
+
+// answerStreamSlotRetry is how often a call waiting for the held slot looks for a free slot of its own.
+const answerStreamSlotRetry = 50 * time.Millisecond
+
+// done ends a call admitted under the held slot.
+func (h *answerStreamHold) done() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.inFlight--; h.inFlight == 0 && h.idle != nil {
+		close(h.idle)
+		h.idle = nil
+	}
+}
+
+// heavySlot acquires the slot the request holds, once; it is released when the request ends (finish).
 func (h *answerStreamHold) heavySlot(ctx context.Context, l *heavyQueryLimiter, tenant string, deadline time.Time) error {
 	if h == nil {
 		return nil
@@ -112,8 +181,9 @@ func answerStreamHoldOf(ctx context.Context) *answerStreamHold {
 // armAnswerStream makes a top-level query_range request one whose answer may stream: the identity is declared and
 // marks the request, w reaches the request's root writer through links only, and the query holds no binary
 // expression (whose operands are answers read back). It returns the function the handler defers, or nil.
-func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, query string) func() {
-	if !p.structuredMetadataSeries || metadataSeriesOf(ctx) == nil {
+func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, query, tenant string) func() {
+	if !p.structuredMetadataSeries || metadataSeriesOf(ctx) == nil || strings.Contains(tenant, "|") {
+		// A multi-tenant request merges its tenants' answers.
 		return nil
 	}
 	rt := getRequestTelemetry(ctx)
@@ -172,6 +242,7 @@ type answerStream struct {
 	buf     []byte
 	began   time.Time
 	written int64
+	flushes int64
 }
 
 // answerStreamFor returns the stream of an answer the builder writes to w, or nil when the answer stays buffered.
@@ -312,6 +383,10 @@ func (s *answerStream) flush() error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
+	if n := answerStreamFailFlush.Load(); n > 0 && s.flushes+1 >= n {
+		return errAnswerStreamFailed
+	}
+	s.flushes++
 	if t := s.p.streamedAnswerWriteTimeout; t > 0 {
 		_ = s.rc.SetWriteDeadline(time.Now().Add(t))
 	}

@@ -76,7 +76,7 @@ func answerStreamRequest(p *Proxy, parent http.ResponseWriter, links func(root *
 	if links != nil {
 		w = links(root)
 	}
-	finish := p.armAnswerStream(ctx, w, answerStreamQuery)
+	finish := p.armAnswerStream(ctx, w, answerStreamQuery, "0")
 	if finish == nil {
 		finish = func() {}
 	}
@@ -179,8 +179,8 @@ func TestAnswerStreamStaysBufferedForReadersOfTheAnswer(t *testing.T) {
 	rt := newRequestTelemetry()
 	rt.answerRoot = &statusCapture{ResponseWriter: httptest.NewRecorder()}
 	ctx := p.withMetadataSeries(context.WithValue(context.Background(), requestTelemetryKey, rt), answerStreamQuery)
-	if p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery+` / `+answerStreamQuery) != nil {
-		t.Fatal("a binary expression was armed to stream")
+	if p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery+` / `+answerStreamQuery, "0") != nil || p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery, "0|1") != nil {
+		t.Fatal("a binary expression or a multi-tenant request was armed to stream")
 	}
 }
 
@@ -354,5 +354,55 @@ func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
 	defer finish()
 	if status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil); status != http.StatusTooManyRequests {
 		t.Fatalf("with no slot free the answer was %d %s", status, rec.Body.String())
+	}
+}
+
+// Heavy calls of a request that overlap never share its held slot: with two slots both run, each on a slot; with
+// one, the second waits until the first ends and then runs under the held slot, never on a slot it holds itself.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamOverlappingHeavyCallsTakeTheirOwnSlots(t *testing.T) {
+	heavy := url.Values{"query": {"*"}}
+	for _, capacity := range []int{2, 1} {
+		p := answerStreamProxy(t, true, 64<<10, Config{BackendMaxConcurrentHeavyQueries: capacity, BackendHeavyQueryQueueWait: 2 * time.Second})
+		inUse := func() int { n, _ := p.heavyQueryLimiter.stats(); return n }
+		ctx, _, finish := answerStreamRequest(p, httptest.NewRecorder(), nil)
+		first, err := p.admitBackendRequest(ctx, "/select/logsql/stats_query_range", heavy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan *backendAdmission, 1)
+		go func() {
+			a, err := p.admitBackendRequest(ctx, "/select/logsql/stats_query_range", heavy)
+			if err != nil {
+				t.Error(err)
+			}
+			second <- a
+		}()
+		if capacity == 2 {
+			a := <-second
+			if inUse() != 2 {
+				t.Fatalf("two overlapping calls ran on %d slots", inUse())
+			}
+			a.Release()
+		} else {
+			select {
+			case <-second:
+				t.Fatal("the overlapping call ran while the first held the only slot")
+			case <-time.After(150 * time.Millisecond):
+			}
+		}
+		first.Release()
+		if capacity == 1 {
+			a := <-second
+			if inUse() != 1 {
+				t.Fatalf("after the first call the request holds %d slots", inUse())
+			}
+			a.Release()
+		}
+		finish()
+		if inUse() != 0 {
+			t.Fatalf("capacity %d: %d slots outlived the request", capacity, inUse())
+		}
 	}
 }

@@ -3002,7 +3002,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
 	r = r.WithContext(p.withMetadataSeries(r.Context(), logqlQuery))
 	// A top-level answer past the buffered bound streams (answer_stream.go).
-	if finish := p.armAnswerStream(r.Context(), w, logqlQuery); finish != nil {
+	if finish := p.armAnswerStream(r.Context(), w, logqlQuery, r.Header.Get("X-Scope-OrgID")); finish != nil {
 		defer finish()
 	}
 	// The window evaluator notes the step and bucket grid it reads, for the error log line (read_budget.go).
