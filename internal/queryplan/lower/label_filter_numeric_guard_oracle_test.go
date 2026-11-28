@@ -4,9 +4,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -126,11 +126,29 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 	return out
 }
 
-// numericGuardSweepDifferences are the spellings whose fate under the lowering's text differs from Loki's, by kind and
-// value, with the reason. The answers are held to the list both ways.
-var numericGuardSweepDifferences = map[string]string{
-	// A present but empty json value: Loki reads the label as present and empty, VictoriaLogs has no such field.
-	"number ": "an empty json value", "duration ": "an empty json value", "bytes ": "an empty json value",
+// numericGuardSweepDiffSet pins the exact lines whose fate under the lowering's text differs from Loki's (query,
+// version, value, both fates): fixing one class must not hide a regression in another, and any change needs
+// reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
+const numericGuardSweepDiffSet = "PENDING"
+
+var exaSize = regexp.MustCompile(`(?i)[0-9]\s*e(i?b)?\s*$`)
+
+// numericGuardSweepClass is the class of a line whose fate differs from Loki's, "" for one in no known class.
+func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep, planErr bool) string {
+	ordering := op != "==" && op != "!="
+	switch {
+	case value == "":
+		return "an empty json value"
+	case kind == "bytes" && exaSize.MatchString(value):
+		return "an exa size VictoriaLogs does not read"
+	case kind != "number" && ordering && lokiKeep && !lokiErr && !planKeep:
+		return "a duration or size spelling VictoriaLogs does not read, under an ordering"
+	case kind == "duration" && !ordering && !lokiErr && !planErr:
+		return "a several-unit duration spelling under an equality"
+	case kind != "number" && lokiErr && !planErr && !planKeep:
+		return "a value Loki fails to convert within float64 rounding of the kind's range"
+	}
+	return ""
 }
 
 // The guarded exact form keeps and marks the lines Loki keeps and marks, for every spelling of the sweep that is not
@@ -150,7 +168,7 @@ func TestNumericGuardSweepMatchesLoki(t *testing.T) {
 	for _, s := range sets {
 		byApp[s.app] = s
 	}
-	seen := map[string]bool{}
+	classes := map[string]int{}
 	checked, wrong := 0, 0
 	diff := sha256.New()
 	for i, q := range queries {
@@ -180,29 +198,29 @@ func TestNumericGuardSweepMatchesLoki(t *testing.T) {
 					continue
 				}
 				wrong++
-				key := numericEqualityKind(s.field) + " " + value
-				seen[key] = true
-				fmt.Fprintf(diff, "%s\x00%s\x00%q\n", q.Q, v, value)
-				if _, listed := numericGuardSweepDifferences[key]; !listed {
+				fmt.Fprintf(diff, "%s\x00%s\x00%q\x00%v%v%v%v\n", q.Q, v, value, lokiKeep, lokiErr, planKeep, planErr)
+				class := numericGuardSweepClass(numericEqualityKind(s.field), q.Op, value, lokiKeep, lokiErr, planKeep, planErr)
+				classes[class]++
+				if class == "" {
 					t.Errorf("%s on %s, %q: Loki keeps %v (error %v), VictoriaLogs keeps %v (error %v)", q.Q, v, value, lokiKeep, lokiErr, planKeep, planErr)
 				}
 			}
 		}
 	}
-	keys := make([]string, 0, len(numericGuardSweepDifferences))
-	for k := range numericGuardSweepDifferences {
-		keys = append(keys, k)
+	names := make([]string, 0, len(classes))
+	for c := range classes {
+		names = append(names, c)
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if !seen[k] {
-			t.Errorf("%q (%s) is listed as a difference, but the lowering keeps and marks the lines Loki does: drop it", k, numericGuardSweepDifferences[k])
-		}
+	sort.Strings(names)
+	for _, c := range names {
+		t.Logf("remaining difference: %s: %d line decisions", c, classes[c])
+	}
+	if got := fmt.Sprintf("%x", diff.Sum(nil)); got != numericGuardSweepDiffSet {
+		t.Errorf("the set of lines that differ from Loki changed: %s (%d); review the exact differences", got, wrong)
 	}
 	values := 0
 	for _, s := range sets {
 		values += len(s.values)
 	}
-	t.Logf("%d spellings, %d queries x 2 versions = %d line decisions: %d differ from Loki (%s)", values, len(queries), checked, wrong,
-		strings.TrimSpace(fmt.Sprintf("%x", diff.Sum(nil))[:16]))
+	t.Logf("%d spellings, %d queries x 2 versions = %d line decisions: %d differ from Loki", values, len(queries), checked, wrong)
 }

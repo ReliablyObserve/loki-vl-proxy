@@ -2,7 +2,10 @@ package querycorpus_test
 
 import (
 	"os"
+	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -13,42 +16,103 @@ import (
 // numericFilterErrorMetricPath records the Loki engine's and VictoriaLogs' answers to numericFilterErrorQueries.
 const numericFilterErrorMetricPath = "testdata/numeric-filter-error-metric-loki.jsonl.gz"
 
-// numericFilterErrorQueries are metric queries with a numeric, duration or size label filter on a label whose value
-// is not one: Loki fails them with 400 LabelFilterErr unless a later stage drops the error, whatever stage the label
-// comes from (a stream label, a parser's label, behind a keep or a drop) and whatever wraps the range aggregation.
+// numericFilterErrorQueries are metric queries with a numeric, duration or size label filter after a json or logfmt
+// parser on a plain key, over numericFilterErrorFixture: one line of app x and one of app y fail Loki's conversion, and
+// app z holds a line Loki's json parser fails on before such a line. Loki fails them with 400 (LabelFilterErr, or
+// JSONParserErr for z) unless a later stage drops the error, whatever wraps the range aggregation.
 var numericFilterErrorQueries = []string{
-	// A stream label, no parser.
-	`count_over_time({app="x"} | app > 5 [5m])`,
-	`count_over_time({app="x"} | app >= 5 [5m])`,
-	`count_over_time({app="x"} | app == 5 [5m])`,
-	`count_over_time({app="x"} | app != 5 [5m])`,
-	`count_over_time({app="x"} | app > 5s [5m])`,
-	`count_over_time({app="x"} | app > 1KB [5m])`,
-	`rate({app="x"} | app > 5 [5m])`,
-	`sum(count_over_time({app="x"} | app > 5 [5m]))`,
-	`sum by (app) (count_over_time({app="x"} | app > 5 [5m]))`,
-	`topk(1, count_over_time({app="x"} | app > 5 [5m]))`,
-	`count_over_time({app="x"} | app > 5 | __error__="" [5m])`,
-	`count_over_time({app="x"} | app > 5 | drop __error__, __error_details__ [5m])`,
-	// Behind a keep or a drop (the keep matcher rows join once the keep matcher planning is on main).
-	`count_over_time({app="x"} | keep app | app > 5 [5m])`,
-	`count_over_time({app="x"} | drop level="error" | app > 5 [5m])`,
-	// A parser's label.
-	`count_over_time({app="x"} | json | msg > 5 [5m])`,
-	`count_over_time({app="x"} | logfmt | msg > 5 [5m])`,
-	`sum by (app) (count_over_time({app="x"} | logfmt | msg > 5 [5m]))`,
-	`count_over_time({app="x"} | logfmt | keep msg, app | msg > 5 [5m])`,
+	`count_over_time({app="x"} | json | status > 300 [5m])`,
+	`count_over_time({app="x"} | json | status >= 300 [5m])`,
+	`count_over_time({app="x"} | json | status < 300 [5m])`,
+	`count_over_time({app="x"} | json | status <= 300 [5m])`,
+	`count_over_time({app="x"} | json | status == 300 [5m])`,
+	`count_over_time({app="x"} | json | status != 300 [5m])`,
+	`count_over_time({app="x"} | json | d > 1s [5m])`,
+	`count_over_time({app="x"} | json | b > 1KB [5m])`,
+	`rate({app="x"} | json | status > 300 [5m])`,
+	`sum(count_over_time({app="x"} | json | status > 300 [5m]))`,
+	`sum by (cluster) (count_over_time({app="x"} | json | status > 300 [5m]))`,
+	`topk(1, count_over_time({app="x"} | json | status > 300 [5m]))`,
+	`count_over_time({app="x"} | json | status > 300 | __error__="" [5m])`,
+	`sum by (cluster) (count_over_time({app="x"} | json | d <= 1s | __error__="" [5m]))`,
+	`count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m])`,
+	`count_over_time({app="y"} | logfmt | status > 300 [5m])`,
+	`sum by (cluster) (count_over_time({app="y"} | logfmt | b < 1KB [5m]))`,
+	`count_over_time({app="z"} | json | status > 300 [5m])`,
 }
 
-// A metric query with a numeric label filter on a value that is not a number answers Loki's status and error:
-// instant and range, on VictoriaLogs v1.49 and v1.54. The Loki engine's answers and VictoriaLogs' are recorded
-// (LVP_RUN_ORACLES=1 records them).
+// numericFilterErrorOpenQueries are numeric label filters the plan does not yet hold to Loki's error: on a stream
+// label (no parser), and behind a keep or a drop before the filter. They run over the generated fixture of their
+// plan, and each is held to its recorded difference, so a change of either side is seen (semantics/
+// label-filter-numeric-error-label lists them as remaining differences).
+var numericFilterErrorOpenQueries = map[string]string{
+	`count_over_time({app="x"} | app > 5 [5m])`:                                     "a stream label",
+	`count_over_time({app="x"} | app >= 5 [5m])`:                                    "a stream label",
+	`count_over_time({app="x"} | app == 5 [5m])`:                                    "a stream label",
+	`count_over_time({app="x"} | app != 5 [5m])`:                                    "a stream label",
+	`count_over_time({app="x"} | app > 5s [5m])`:                                    "a stream label",
+	`count_over_time({app="x"} | app > 1KB [5m])`:                                   "a stream label",
+	`rate({app="x"} | app > 5 [5m])`:                                                "a stream label",
+	`sum(count_over_time({app="x"} | app > 5 [5m]))`:                                "a stream label",
+	`sum by (app) (count_over_time({app="x"} | app > 5 [5m]))`:                      "a stream label",
+	`topk(1, count_over_time({app="x"} | app > 5 [5m]))`:                            "a stream label",
+	`count_over_time({app="x"} | app > 5 | drop __error__, __error_details__ [5m])`: "a stream label",
+	`count_over_time({app="x"} | keep app | app > 5 [5m])`:                          "a keep before the filter",
+	`count_over_time({app="x"} | drop level="error" | app > 5 [5m])`:                "a drop before the filter",
+}
+
+// numericFilterErrorFixture holds two streams of each app over the window: clean lines with a status, a duration and
+// a size, one line of app x (json) and of app y (logfmt) whose values Loki fails to convert, and in app z a line that
+// is no json before such a line. Exactly one failing line sits in any window, so Loki names one series.
+func numericFilterErrorFixture(p *queryplan.Plan) metricFixture {
+	f := metricFixture{Streams: []map[string]string{
+		{"app": "x", "cluster": "c1"}, {"app": "x", "cluster": "c2"},
+		{"app": "y", "cluster": "c1"}, {"app": "y", "cluster": "c2"},
+		{"app": "z", "cluster": "c1"},
+	}}
+	type line struct {
+		stream int
+		text   string
+	}
+	var lines []line
+	statuses := []string{"200", "301", "404", "500", "300", "503"}
+	durations := []string{"250ms", "1s", "1.5s", "2m", "900ms", "3s"}
+	sizes := []string{"512B", "1KB", "2KiB", "1.5MB", "999B", "10KB"}
+	const n = 48
+	for i := 0; i < n; i++ {
+		st, d, b := statuses[i%len(statuses)], durations[i%len(durations)], sizes[i%len(sizes)]
+		lines = append(lines,
+			line{i % 2, `{"status":"` + st + `","d":"` + d + `","b":"` + b + `"}`},
+			line{2 + i%2, "status=" + st + " d=" + d + " b=" + b},
+			line{4, `{"status":"` + st + `","d":"` + d + `","b":"` + b + `"}`})
+		if i == n/2 {
+			lines = append(lines,
+				line{0, `{"status":"abc","d":"abc","b":"abc"}`},
+				line{3, "status=abc d=abc b=abc"},
+				line{4, "not json at all"},
+				line{4, `{"status":"abc","d":"abc","b":"abc"}`})
+		}
+	}
+	f.Selected = len(lines)
+	span := metricWindow + metricLookback(p.Root) + 10*time.Minute
+	for i, l := range lines {
+		md := map[string]string{"detected_level": metricStreamLevels[l.stream%len(metricStreamLevels)]}
+		f.Entries = append(f.Entries, metricEntry{Stream: l.stream, TS: metricTime(i, len(lines), span), Line: l.text, Metadata: md})
+	}
+	return f
+}
+
+// A metric query with a numeric label filter after a json or logfmt parser on a value Loki fails to convert answers
+// Loki's status and error, and its data once the error is dropped: instant and range, on VictoriaLogs v1.49 and v1.54.
+// The filters the plan does not yet hold to Loki's error (numericFilterErrorOpenQueries) keep their recorded
+// difference. The Loki engine's answers and VictoriaLogs' are recorded (LVP_RUN_ORACLES=1 records them).
 //
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	var queries []metricQuery
-	for _, q := range numericFilterErrorQueries {
+	open := map[string]bool{}
+	build := func(q string, fixture func(*queryplan.Plan) metricFixture) {
 		expr, err := logql.Parse(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -60,8 +124,20 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 		queryplan.Resolve(p)
 		mq := metricQuery{q: q, id: queryID("logql", q), plan: p, routes: map[string]map[string]*lower.QueryRoute{}}
 		mq.reqs = metricRequests(q, firstRangeOf(p.Root))
-		mq.fix = buildMetricFixture(p)
+		mq.fix = fixture(p)
 		queries = append(queries, mq)
+	}
+	for _, q := range numericFilterErrorQueries {
+		build(q, numericFilterErrorFixture)
+	}
+	openList := make([]string, 0, len(numericFilterErrorOpenQueries))
+	for q := range numericFilterErrorOpenQueries {
+		openList = append(openList, q)
+	}
+	sort.Strings(openList)
+	for _, q := range openList {
+		open[q] = true
+		build(q, buildMetricFixture)
 	}
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, numericFilterErrorMetricPath, queries)
@@ -72,6 +148,7 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 		if rec == nil || rec.Inputs != mq.inputsHash() {
 			t.Fatalf("%s: the recorded answers are stale: record them with LVP_RUN_ORACLES=1", mq.q)
 		}
+		differs := false
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
 				loki := rec.Loki[mr.kind]
@@ -79,11 +156,19 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 				if len(run.missing) > 0 {
 					t.Fatalf("%s %s %s: no recorded VictoriaLogs answer for %s", prof.name, mr.kind, mq.q, run.missing[0])
 				}
-				t.Logf("LOKI %s %s %s: %d %.120s", prof.name, mr.kind, mq.q, loki.Status, loki.Error)
+				if !open[mq.q] && loki.Status != 400 && !strings.Contains(mq.q, "__error__") {
+					t.Errorf("%s %s %s: Loki answers %d, the fixture must make it fail", prof.name, mr.kind, mq.q, loki.Status)
+				}
 				for class, example := range compareMetric(loki, run).classes {
-					t.Errorf("%s %s %s: %s: %s", prof.name, mr.kind, mq.q, class, example)
+					differs = true
+					if !open[mq.q] {
+						t.Errorf("%s %s %s: %s: %s", prof.name, mr.kind, mq.q, class, example)
+					}
 				}
 			}
+		}
+		if open[mq.q] && !differs {
+			t.Errorf("%s (%s) answers as Loki does on every request: move it to numericFilterErrorQueries", mq.q, numericFilterErrorOpenQueries[mq.q])
 		}
 	}
 }

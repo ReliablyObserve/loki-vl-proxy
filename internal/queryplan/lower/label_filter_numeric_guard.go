@@ -15,9 +15,12 @@ import (
 // present value VictoriaLogs reads as no number, or one whose spelling is outside the kind's plain form (a plain
 // decimal for a number; a sign, digits and the units VictoriaLogs reads for a duration; digits and an upper case unit
 // for a size), or one past the kind's range. Every row the guard leaves is compared by VictoriaLogs as Loki compares
-// it (TestNumericGuardSweepMatchesGo, recorded on v1.49.0 and v1.54.0). Only the flagged rows are read the long way:
-// Loki's syntax for the kind guards the comparison, the infinities and NaN VictoriaLogs does not read are spelled out,
-// and a value Loki fails to convert is kept and marked, as Loki keeps and marks it. The guard is one anchored run of a
+// it (TestNumericGuardSweepMatchesLoki and TestNumericEqualityAfterParserMatchesLoki, the Loki process oracle against
+// VictoriaLogs v1.49.0 and v1.54.0). Only the flagged rows are read the long way: Loki's syntax for the kind guards the
+// comparison, the infinities and NaN VictoriaLogs does not read are spelled out, and a value Loki fails to convert is
+// kept and marked, as Loki keeps and marks it. A flagged duration or size whose spelling VictoriaLogs does not read
+// (a sign, a leading zero, us or μs, a lower case or spaced size unit, an exa unit) still compares as text under an
+// ordering, which drops it where Loki may keep it: a recorded remaining difference. The guard is one anchored run of a
 // small alphabet, negated: a negated class that covers most of Unicode costs VictoriaLogs about 4 ms on every query
 // parse (TestNumericFilterVictoriaLogsCost).
 
@@ -50,12 +53,22 @@ const (
 	numberSyntaxInf = numberSyntax + `|^(?i:[+-]?inf)$`
 )
 
-// The bounds past which a value VictoriaLogs reads is out of the kind's range for Loki: a duration of more than
-// 2^63-1 nanoseconds either way, a size of 2^64 bytes or more.
+// The bounds from which the guard flags a value VictoriaLogs reads as near the end of the kind's range: a duration of
+// about 2^63 nanoseconds either way, a size of about 2^64 bytes. A flagged value is only read the long way.
 const (
 	durationMaxBound = "9.223372036854775e18"
 	durationMinBound = "-9.223372036854775e18"
 	sizeMaxBound     = "18446744073709551615"
+)
+
+// The bounds past which a value VictoriaLogs reads is one Loki fails to convert: VictoriaLogs compares a float64, in
+// which 2^63-1 and 2^64-1 round to 2^63 and 2^64, so a value is marked only when it is past the power of two itself.
+// The values Loki rejects that round to the power of two (2^63 nanoseconds, 2^64 bytes) are left unmarked, a
+// difference of the float64 rounding (semantics/label-filter-numeric-error-label).
+const (
+	durationFailAbove = "9223372036854775808"
+	durationFailBelow = "-9223372036854775808"
+	sizeFailAbove     = "18446744073709551616"
 )
 
 func fieldFilter(field string, op logsql.FieldOp, value string) logsql.FieldFilter {
@@ -86,12 +99,12 @@ func numericConversionFailure(field string, kind logql.LabelFilterValueKind) log
 	case logql.LabelFilterValueDuration:
 		return logsql.Group{Expr: logsql.AnyOf{
 			logsql.Exclude{Expr: fieldFilter(field, logsql.FieldOpRegexp, durationSyntax)},
-			fieldFilter(field, logsql.FieldOpGT, durationMaxBound), fieldFilter(field, logsql.FieldOpLT, durationMinBound),
+			fieldFilter(field, logsql.FieldOpGT, durationFailAbove), fieldFilter(field, logsql.FieldOpLT, durationFailBelow),
 		}}
 	case logql.LabelFilterValueBytes:
 		return logsql.Group{Expr: logsql.AnyOf{
 			logsql.Exclude{Expr: fieldFilter(field, logsql.FieldOpRegexp, sizeErrorFreeSyntax)},
-			fieldFilter(field, logsql.FieldOpGTE, sizeMaxBound),
+			fieldFilter(field, logsql.FieldOpGT, sizeFailAbove),
 		}}
 	}
 	// A number Go's float parsing rejects by its syntax, or one past float64's range: Loki's syntax holds it and
