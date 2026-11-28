@@ -1072,6 +1072,8 @@ type Proxy struct {
 	mixedCertificates                  mixedCertMemo // derived mixed-parser certificates, re-checked by a fresh field-name listing after every scan
 	labelValuesIndexedCache            bool
 	labelValuesHotLimit                int
+	// streamGroupedClean holds the settled windows the stream grouped sum checks found clean (stream_grouped_parsers.go).
+	streamGroupedClean                 streamGroupedCleanMemo
 	labelValuesIndexMaxEntries         int
 	labelValuesIndexPersistPath        string
 	labelValuesIndexPersistInterval    time.Duration
@@ -2581,6 +2583,7 @@ func (p *Proxy) purgeLocalCaches() {
 	if p.compatCache != nil {
 		p.compatCache.PurgeAll()
 	}
+	p.streamGroupedClean.purge()
 }
 
 func (p *Proxy) handleCacheFlush(w http.ResponseWriter, r *http.Request) {
