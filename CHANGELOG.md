@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [2.392.0] - 2026-11-28
 
+### Fixed
 - `loki_vl_proxy_coalesced_saved_total` no longer counts a request that waited on a shared VictoriaLogs call and then started the call again after the request that started it timed out or went away: that request avoided nothing. `loki_vl_proxy_request_coalesced_success_total` (and `loki_vl_proxy_request_flight_saved_total`) no longer count a request that followed a stored answer but whose response cache read missed, so that it ran the request itself.
 
 ### Added
