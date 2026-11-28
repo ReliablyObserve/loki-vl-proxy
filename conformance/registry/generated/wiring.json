@@ -460,6 +460,7 @@
     ],
     "limits/metadata-scan-queue-429": [
       "internal/proxy/metadata_inventory_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go"
     ],
@@ -591,6 +592,7 @@
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go"
     ],
@@ -610,6 +612,7 @@
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "test/e2e-compat/labels_alias_test.go",
       "test/e2e-compat/line_fields_parity_test.go",
@@ -1144,6 +1147,7 @@
     "peer-cache-fleet-recovery": [
       "internal/cache/peer_protocol_edges_test.go",
       "internal/proxy/peer_warm_fetch_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
       "test/e2e-fleet/peer_push_replay_test.go"
     ],
@@ -2026,7 +2030,9 @@
     "semantics/label-browser-cold-first-listing": [
       "internal/proxy/label_inventory_plan_log_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
-      "internal/proxy/metadata_inventory_count_batch_test.go"
+      "internal/proxy/metadata_inventory_count_batch_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-browser-latency-cold-and-refresh": [
       "internal/proxy/label_browser_gates_test.go",
@@ -2093,7 +2099,12 @@
       "internal/proxy/label_values_cap_inventory_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
-      "internal/proxy/metadata_inventory_test.go"
+      "internal/proxy/metadata_inventory_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go"
+    ],
+    "semantics/label-inventory-warm-horizon": [
+      "internal/proxy/metadata_inventory_warm_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-list-trailing-comma": [
       "internal/logql/label_list_commas_loki_test.go",
@@ -3197,6 +3208,7 @@
       "internal/cache/peer_push_buffer_test.go",
       "internal/proxy/cache_handover_test.go",
       "internal/proxy/lifecycle_leak_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/peer_push_buffer_test.go"
     ],
     "status-400": [
@@ -3285,6 +3297,7 @@
     "tenant-label-isolation": [
       "internal/proxy/alerting_tenant_label_test.go",
       "internal/proxy/labels_cache_warm_test.go",
+      "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/multitenant_tenant_label_test.go",
       "test/e2e-compat/tenant_label_isolation_test.go"
     ],
@@ -3442,7 +3455,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 788,
+  "registry_items": 789,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4827,6 +4840,16 @@
       "loki_api_v1_labels",
       "semantics/label-browser-latency-cold-and-refresh",
       "semantics/label-inventory-exact-and-incremental"
+    ],
+    "internal/proxy/metadata_inventory_warm_test.go": [
+      "limits/metadata-scan-queue-429",
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-inventory-exact-and-incremental",
+      "semantics/label-inventory-warm-horizon",
+      "shutdown-releases-background-work",
+      "tenant-label-isolation"
     ],
     "internal/proxy/metadata_query_validation_test.go": [
       "limits/query-length-limit-is-configurable",
@@ -7644,6 +7667,11 @@
       "field-mapping-label-names",
       "semantics/field-mapping-label-modes"
     ],
+    "test/e2e-fleet/inventory_warm_horizon_test.go": [
+      "peer-cache-fleet-recovery",
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-inventory-warm-horizon"
+    ],
     "test/e2e-fleet/oversized_reply_local_test.go": [
       "quality/edge-cache-oversized-reply"
     ],
@@ -7720,7 +7748,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 933,
+  "tests_with_markers": 935,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -7881,5 +7909,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 516
+  "wired_items": 517
 }

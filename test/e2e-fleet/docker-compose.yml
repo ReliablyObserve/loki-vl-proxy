@@ -96,6 +96,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -160,6 +163,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -224,6 +230,9 @@ services:
       # No background label scans: the peer cache proof counts every
       # VictoriaLogs call a replica makes.
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -282,6 +291,9 @@ services:
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -317,6 +329,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -358,6 +373,9 @@ services:
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -424,6 +442,93 @@ services:
       retries: 20
       start_period: 5s
 
+  # Warm horizon ring, started and removed by
+  # TestFleet_InventoryWarmHorizonSharedThroughPeers
+  # (`docker compose --profile warmhorizon up proxy-warm-a proxy-warm-b`): two
+  # replicas with -metadata-inventory-warm-horizon in one peer ring of their
+  # own, so the warm of one is read by the other from the peer tier.
+  proxy-warm-a:
+    profiles: ["warmhorizon"]
+    image: ${PROXY_IMAGE:-loki-vl-proxy:fleet-local}
+    container_name: ${FLEET_NAME_PREFIX:-fleet}-proxy-warm-a
+    user: root
+    ports:
+      - "${FLEET_PROXY_WARM_A_PORT:-3115}:3100"
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      - "-cache-ttl=30s"
+      - "-cache-max=20000"
+      - "-disk-cache-path=/cache/proxy-warm-a.db"
+      - "-disk-cache-flush-size=10"
+      - "-disk-cache-flush-interval=1s"
+      - "-peer-self=proxy-warm-a:3100"
+      - "-peer-write-through=true"
+      - "-peer-discovery=static"
+      - "-peer-static=proxy-warm-a:3100,proxy-warm-b:3100"
+      - "-peer-auth-token=e2e-test-token"
+      - "-server.register-instrumentation=true"
+      - "-labels-cache-warm=false"
+      - "-rate-limit-per-second=0"
+      - "-rate-limit-burst=0"
+      - "-debug-vl-calls-header=true"
+      - "-metadata-inventory-warm-horizon=3h"
+      - "-metadata-inventory-warm-label-values=2"
+      - "-tenant.numeric-passthrough=true"
+      - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
+    volumes:
+      - /cache
+    depends_on:
+      victorialogs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
+  proxy-warm-b:
+    profiles: ["warmhorizon"]
+    image: ${PROXY_IMAGE:-loki-vl-proxy:fleet-local}
+    container_name: ${FLEET_NAME_PREFIX:-fleet}-proxy-warm-b
+    user: root
+    ports:
+      - "${FLEET_PROXY_WARM_B_PORT:-3116}:3100"
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      - "-cache-ttl=30s"
+      - "-cache-max=20000"
+      - "-disk-cache-path=/cache/proxy-warm-b.db"
+      - "-disk-cache-flush-size=10"
+      - "-disk-cache-flush-interval=1s"
+      - "-peer-self=proxy-warm-b:3100"
+      - "-peer-write-through=true"
+      - "-peer-discovery=static"
+      - "-peer-static=proxy-warm-a:3100,proxy-warm-b:3100"
+      - "-peer-auth-token=e2e-test-token"
+      - "-server.register-instrumentation=true"
+      - "-labels-cache-warm=false"
+      - "-rate-limit-per-second=0"
+      - "-rate-limit-burst=0"
+      - "-debug-vl-calls-header=true"
+      - "-metadata-inventory-warm-horizon=3h"
+      - "-metadata-inventory-warm-label-values=2"
+      - "-tenant.numeric-passthrough=true"
+      - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
+    volumes:
+      - /cache
+    depends_on:
+      victorialogs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
   # Mixed -field-mapping-label-mode ring, started and removed by
   # TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers
   # (`docker compose --profile labelmode up proxy-labelmode-a ...`): two
@@ -452,6 +557,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -497,6 +605,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -542,6 +653,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
@@ -587,6 +701,9 @@ services:
       - "-peer-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       - "-labels-cache-warm=false"
+      # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
+      # background reads are proven by its own ring (proxy-warm-a/b).
+      - "-metadata-inventory-warm-horizon=0"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-debug-vl-calls-header=true"
