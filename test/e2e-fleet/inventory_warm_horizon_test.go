@@ -33,7 +33,11 @@ var warmHorizonRing = []replica{
 //     tier is read;
 //   - b's first /labels over the horizon for the warmed tenant makes fewer
 //     VictoriaLogs calls than for a tenant with the same rows that no replica
-//     warmed, with the same answer.
+//     warmed, with the same answer;
+//   - label values the same way: a learns the name from an unscoped values
+//     listing and warms its hours; b, learning the same name, lists no value
+//     hour from VictoriaLogs, and b's first values listing over the horizon
+//     reads less for the warmed tenant, with the same answer.
 //
 // conformance: semantics/label-inventory-warm-horizon, semantics/label-browser-cold-first-listing, peer-cache-fleet-recovery
 func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
@@ -114,22 +118,33 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 		}
 		settleFleet(t, warmHorizonRing)
 	}
-	const names = "/select/logsql/stream_field_names"
+	const (
+		names  = "/select/logsql/stream_field_names"
+		values = "/select/logsql/stream_field_values"
+	)
 
-	// 1. a's first listing of the tenant starts a's warm.
+	// 1. a's first listings of the tenant (names, and the unscoped values of app) start a's warm of both.
 	before := settleFleet(t, warmHorizonRing)
 	warmedA := warmed(a)
 	_, _ = ask(a, warmOrg, "/loki/api/v1/labels", now.Add(-30*time.Minute), now)
+	_, _ = ask(a, warmOrg, "/loki/api/v1/label/app/values", now.Add(-200*time.Minute), now.Add(-190*time.Minute))
 	waitWarmed(a, warmedA)
 	after := settleFleet(t, warmHorizonRing)
-	if n := after[a.name].minus(before[a.name]).vlRoutes[names]; n < 3 {
-		t.Fatalf("a's listing and warm made %v stream_field_names calls, want the three warmed hours at least", n)
+	if after[a.name].minus(before[a.name]).vlRoutes[values] < 3 {
+		// The tenant's first warm ran before the values answer recorded app: the kicked warm of the name follows.
+		waitWarmed(a, warmed(a))
+		after = settleFleet(t, warmHorizonRing)
+	}
+	dA := after[a.name].minus(before[a.name])
+	if dA.vlRoutes[names] < 3 || dA.vlRoutes[values] < 3 {
+		t.Fatalf("a's listings and warm made %v stream_field_names and %v stream_field_values calls, want the three warmed hours of each at least", dA.vlRoutes[names], dA.vlRoutes[values])
 	}
 
-	// 2. b learns the tenant from a values request and its warm reads the hours from a's.
+	// 2. b learns the tenant and the name from an unscoped values request (it lists no label names) and its warm
+	// reads the hours of both from a's: only the request's own listings reach VictoriaLogs.
 	before = settleFleet(t, warmHorizonRing)
 	warmedB := warmed(b)
-	_, _ = ask(b, warmOrg, "/loki/api/v1/label/app/values", now.Add(-30*time.Minute), now)
+	_, ownCalls := ask(b, warmOrg, "/loki/api/v1/label/app/values", now.Add(-200*time.Minute), now.Add(-190*time.Minute))
 	waitWarmed(b, warmedB)
 	after = settleFleet(t, warmHorizonRing)
 	d := after[b.name].minus(before[b.name])
@@ -138,6 +153,10 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	}
 	if n := d.vlRoutes[names]; n != 0 {
 		t.Fatalf("b's warm listed %v hours from VictoriaLogs that a had warmed (routes %v)", n, d.vlRoutes)
+	}
+	own, _ := strconv.Atoi(ownCalls)
+	if n := d.vlRoutes[values] + d.vlRoutes["/select/logsql/field_names"]; int(n) > own {
+		t.Fatalf("b made %v value and field-name listings, more than its values request's own %d: its warm read value hours a had warmed (routes %v)", n, own, d.vlRoutes)
 	}
 	if d.tierL3Hits == 0 && d.peerHits == 0 {
 		t.Fatalf("b's warm read nothing from the peer tier: %+v", d)
@@ -156,4 +175,17 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 		t.Fatalf("b's first /labels over 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 4 fewer", w, c)
 	}
 	t.Logf("first /labels over 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
+
+	// 4. b's first unscoped values listing of app over 3h, the same way.
+	warmBody, warmCalls = ask(b, warmOrg, "/loki/api/v1/label/app/values", start, end)
+	coldBody, coldCalls = ask(b, coldOrg, "/loki/api/v1/label/app/values", start, end)
+	if warmBody != coldBody {
+		t.Fatalf("values answers differ for equal rows: warmed %s, cold %s", warmBody, coldBody)
+	}
+	w, _ = strconv.Atoi(warmCalls)
+	c, _ = strconv.Atoi(coldCalls)
+	if w+4 > c {
+		t.Fatalf("b's first app values over 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 4 fewer", w, c)
+	}
+	t.Logf("first app values over 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
 }

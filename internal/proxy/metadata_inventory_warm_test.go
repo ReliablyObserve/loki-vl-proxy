@@ -289,14 +289,14 @@ func TestInventoryWarmRegistry_Bounds(t *testing.T) {
 		r.observe("d", name, now.Add(time.Duration(10+i)*time.Second))
 	}
 	for _, target := range r.targets(now.Add(20*time.Second), false) {
-		if target.org == "d" && strings.Join(target.names, ",") != "y,z" {
-			t.Fatalf("names %v, want the two newest", target.names)
+		if target.org == "d" && strings.Join(target.names, ",") != "x,y" {
+			t.Fatalf("names %v, want the two asked first (incumbents keep a tie)", target.names)
 		}
 	}
-	if added, _ := r.observe("d", "z", now.Add(30*time.Second)); added {
-		t.Fatal("a known name reported as new")
+	if added, _ := r.observe("d", "y", now.Add(30*time.Second)); added {
+		t.Fatal("a name already in the warm set reported as entering it")
 	}
-	if !r.recent("d", "z", now.Add(31*time.Second)) || r.recent("d", "x", now.Add(31*time.Second)) {
+	if !r.recent("d", "y", now.Add(31*time.Second)) || r.recent("d", "w", now.Add(31*time.Second)) || r.recent("d", "x", now.Add(71*time.Second)) {
 		t.Fatal("recent: wrong answer")
 	}
 	if got := r.targets(now.Add(5*time.Second+2*time.Hour+time.Minute), false); len(got) != 0 {
@@ -310,13 +310,13 @@ func TestInventoryWarmRegistry_Bounds(t *testing.T) {
 	if got := r.targets(now, true); len(got) != 10 || !got[0].first {
 		t.Fatalf("new tenants: %v", got)
 	}
-	r.finished("0", nil, now, now, time.Minute)
+	r.finished("0", nil, nil, now, now, time.Minute)
 	if got := r.targets(now, true); len(got) != 9 {
 		t.Fatalf("onlyNew kept a warmed tenant: %d", len(got))
 	}
-	r.finished("1", errInventoryWarmDeferred, now, now, time.Minute)
-	r.finished("2", errors.New("boom"), now, now, time.Minute)
-	r.finished("2", errors.New("boom"), now, now, time.Minute)
+	r.finished("1", nil, errInventoryWarmDeferred, now, now, time.Minute)
+	r.finished("2", nil, errors.New("boom"), now, now, time.Minute)
+	r.finished("2", nil, errors.New("boom"), now, now, time.Minute)
 	for _, target := range r.targets(now.Add(90*time.Second), false) {
 		if target.org == "2" {
 			t.Fatal("a tenant that failed twice was retried before twice the interval")
@@ -329,6 +329,185 @@ func TestInventoryWarmRegistry_Bounds(t *testing.T) {
 	}
 	if !found1 || !found2 {
 		t.Fatalf("deferred tenant due %v, failed tenant due after its backoff %v", found1, found2)
+	}
+}
+
+// The names a tenant's values are warmed for are its most requested (one ask per minute at most, halved every
+// horizon), not its most recent, and ties keep the incumbent: a client stepping once through many names neither
+// enters the warm set nor pushes out names asked again and again, and the candidates kept are bounded at four times
+// the warm set.
+//
+// conformance: semantics/label-inventory-warm-horizon
+func TestInventoryWarmRegistry_MostRequestedNames(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	r := newInventoryWarmRegistry(24*time.Hour, 10, 2)
+	for i, name := range []string{"a", "a", "a", "b", "b"} {
+		r.observe("t", name, now.Add(time.Duration(i)*time.Minute))
+	}
+	for i := 0; i < 50; i++ {
+		if added, _ := r.observe("t", "sweep"+strconv.Itoa(i), now.Add(5*time.Minute+time.Duration(i)*time.Second)); added {
+			t.Fatalf("a name asked once (sweep%d) entered the warm set over names asked two and three times", i)
+		}
+	}
+	got := r.targets(now.Add(10*time.Minute), false)
+	if len(got) != 1 || strings.Join(got[0].names, ",") != "a,b" || strings.Join(got[0].fresh, ",") != "a,b" {
+		t.Fatalf("targets %+v, want t with names a,b (both unwarmed)", got)
+	}
+	if n := len(r.tenants["t"].names); n != inventoryWarmNameCandidates(2) {
+		t.Fatalf("%d candidate names kept, want the bound %d", n, inventoryWarmNameCandidates(2))
+	}
+	r.finished("t", got[0].names, nil, now, now, time.Minute)
+	if got := r.targets(now.Add(10*time.Minute), true); len(got) != 0 {
+		t.Fatalf("onlyNew returned a tenant whose warm set is warmed: %+v", got)
+	}
+	// c asked twice ties b (2 asks): the incumbent b stays; a third ask out-asks it.
+	for i, wantAdded := range []bool{false, false, true} {
+		if added, _ := r.observe("t", "c", now.Add(23*time.Hour+time.Duration(50+i)*time.Minute)); added != wantAdded {
+			t.Fatalf("c ask %d: added %v, want %v", i+1, added, wantAdded)
+		}
+	}
+	// A day later the asks are halved (a 3->2, c 3->2, b 2->1): a and c stay, c still to be warmed.
+	got = r.targets(now.Add(24*time.Hour+time.Minute), false)
+	if len(got) != 1 || strings.Join(got[0].names, ",") != "a,c" || strings.Join(got[0].fresh, ",") != "c" {
+		t.Fatalf("after a horizon: %+v, want names a,c with c fresh", got)
+	}
+	if n := len(r.tenants["t"].names); n > inventoryWarmNameCandidates(2) {
+		t.Fatalf("%d candidates after a horizon, over the bound %d", n, inventoryWarmNameCandidates(2))
+	}
+}
+
+// A client stepping through many names costs bounded VictoriaLogs work: at most inventoryWarmFreshNamesPerTick
+// names get their first values warm per tick (24 hour listings each over a 24h horizon), the warm set never holds
+// more than -metadata-inventory-warm-label-values names, and once it is warm a tick reads no value listing.
+//
+// conformance: semantics/label-inventory-warm-horizon
+func TestInventoryWarmHorizon_NameSweepBounded(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	vl := &fakeVictoriaLogs{}
+	seedStableLabels(vl, now.Add(time.Hour))
+	const names = 12
+	p := newWarmHorizonProxy(t, vl, now, 24*time.Hour, names)
+	p.inventoryWarm.observe("0", "", now)
+	for i := 0; i < 50; i++ {
+		p.inventoryWarm.observe("0", "n"+strconv.Itoa(i), now.Add(-time.Duration(50-i)*time.Second))
+	}
+	_, _ = vl.reset()
+	_, interval, _ := p.labelKeepWarmSchedule()
+	var perTick []int
+	for tick := 0; tick < 3; tick++ {
+		at := now.Add(time.Duration(tick) * interval)
+		p.inventoryWarm.clock = func() time.Time { return at }
+		runWarm(t, p)
+		runWarm(t, p) // a second pass in the same interval (a kick) gets no budget of its own
+		calls, _ := vl.reset()
+		perTick = append(perTick, calls["/select/logsql/stream_field_values"])
+	}
+	want := []int{inventoryWarmFreshNamesPerTick * 24, (names - inventoryWarmFreshNamesPerTick) * 24, 0}
+	if fmt.Sprint(perTick) != fmt.Sprint(want) {
+		t.Fatalf("value listings per tick %v, want %v (at most %d fresh names a tick, %d names in all)", perTick, want, inventoryWarmFreshNamesPerTick, names)
+	}
+}
+
+// Asks arriving through the handlers, each followed by the kicked pass it triggers, cost a bounded number of value
+// listings: a client stepping through 30 names, one ask each a minute apart, fills only the first warm set's names.
+//
+// conformance: semantics/label-inventory-warm-horizon
+func TestInventoryWarmHorizon_NameSweepThroughRequestsBounded(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	vl := &fakeVictoriaLogs{}
+	stream := map[string]string{}
+	for i := 0; i < 30; i++ {
+		stream["l"+strconv.Itoa(i)] = "v"
+	}
+	for ts := now.Add(-26 * time.Hour).Truncate(time.Hour); ts.Before(now.Add(time.Hour)); ts = ts.Add(10 * time.Minute) {
+		vl.add(fakeVLRow{ts: ts.UnixNano(), stream: stream})
+	}
+	const names = 4
+	// sweep asks 30 names once each, a minute apart, running the kicked pass after each, and returns the value
+	// listings made.
+	sweep := func(horizon time.Duration) (*Proxy, int, time.Time) {
+		p := newWarmHorizonProxy(t, vl, now, horizon, names)
+		at := now
+		if p.inventoryWarm != nil {
+			p.inventoryWarm.clock = func() time.Time { return at }
+		}
+		_, _ = vl.reset()
+		for i := 0; i < 30; i++ {
+			at = now.Add(time.Duration(i) * (inventoryWarmSeenEvery + time.Second))
+			start := now.Add(-25*time.Hour - time.Duration(i)*time.Minute)
+			if code, body := warmLabelsRequest(t, p, "0", "l"+strconv.Itoa(i), start, start.Add(10*time.Minute)); code != http.StatusOK || !strings.Contains(body, `"v"`) {
+				t.Fatalf("l%d: %d %s", i, code, body)
+			}
+			settleBackground(t, p)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			p.warmInventoryHorizon(ctx, true)
+			cancel()
+			settleBackground(t, p)
+		}
+		calls, _ := vl.reset()
+		return p, calls["/select/logsql/stream_field_values"], at
+	}
+	_, asks, _ := sweep(0)
+	p, got, at := sweep(24 * time.Hour)
+	if warm := got - asks; warm > names*24 {
+		t.Fatalf("30 names asked once each made %d value listings beyond the asks' own %d, want at most %d (24 hours of the first %d names)", warm, asks, names*24, names)
+	}
+	set := p.inventoryWarm.targets(at, false)
+	if len(set) != 1 || strings.Join(set[0].names, ",") != "l0,l1,l2,l3" || len(set[0].fresh) != 0 {
+		t.Fatalf("warm set %+v, want the first four names, all warmed", set)
+	}
+}
+
+// Only an unscoped /label/{name}/values answer records its name: the warm fills unscoped listings, so a listing
+// under a selector (Drilldown, the query builder) records its tenant only. In tenant-label mode an unscoped listing
+// still records its name; a high-cardinality name (an answer over inventoryWarmMaxValuesAnswer) is not warmed.
+//
+// conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values
+func TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	vl := &fakeVictoriaLogs{}
+	seedStableLabels(vl, now.Add(time.Hour))
+	p := newWarmHorizonProxy(t, vl, now, 24*time.Hour, 4)
+	q := url.Values{"start": {strconv.FormatInt(now.Add(-6*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.Add(-2*time.Hour).UnixNano(), 10)}, "query": {`{app="api"}`}}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/env/values?"+q.Encode(), nil)
+	req.Header.Set("X-Scope-OrgID", "scoped")
+	rec := httptest.NewRecorder()
+	p.handleLabelValues(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "prod") {
+		t.Fatalf("scoped listing: %d %s", rec.Code, rec.Body.String())
+	}
+	got := p.inventoryWarm.targets(now, false)
+	if len(got) != 1 || got[0].org != "scoped" || len(got[0].names) != 0 {
+		t.Fatalf("targets %+v, want tenant scoped with no names", got)
+	}
+
+	// The unscoped listing records its name, in tenant-label mode too (the scoping adds the tenant filter, not a
+	// query).
+	for ts := now.Add(-6 * time.Hour); ts.Before(now); ts = ts.Add(time.Minute) {
+		vl.add(fakeVLRow{ts: ts.UnixNano(), stream: map[string]string{"tenant": "team-a", "env": "prod"}})
+	}
+	p = newWarmHorizonProxy(t, vl, now, 24*time.Hour, 4)
+	p.tenantLabel = "tenant"
+	p.routingNamespace = p.buildRoutingNamespace(p.routingForContext(context.Background()))
+	if code, body := warmLabelsRequest(t, p, "team-a", "env", now.Add(-6*time.Hour), now.Add(-2*time.Hour)); code != http.StatusOK || !strings.Contains(body, "prod") {
+		t.Fatalf("tenant-label listing: %d %s", code, body)
+	}
+	got = p.inventoryWarm.targets(now, false)
+	if len(got) != 1 || got[0].org != "team-a" || strings.Join(got[0].names, ",") != "env" {
+		t.Fatalf("tenant-label mode: targets %+v, want team-a with env", got)
+	}
+
+	// A values answer over inventoryWarmMaxValuesAnswer (a high-cardinality name) is not warmed and drops the name.
+	p = newWarmHorizonProxy(t, vl, now, 24*time.Hour, 4)
+	req = httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/pod/values", nil)
+	req.Header.Set("X-Scope-OrgID", "big")
+	p.noteInventoryWarmTenant(req, "pod", []byte(`{"status":"success","data":["a"]}`))
+	big := `{"status":"success","data":["` + strings.Repeat("x", inventoryWarmMaxValuesAnswer) + `"]}`
+	p.inventoryWarm.clock = func() time.Time { return now.Add(2 * inventoryWarmSeenEvery) }
+	p.noteInventoryWarmTenant(req, "pod", []byte(big))
+	got = p.inventoryWarm.targets(now.Add(2*inventoryWarmSeenEvery), false)
+	if len(got) != 1 || got[0].org != "big" || len(got[0].names) != 0 {
+		t.Fatalf("high-cardinality name: targets %+v, want tenant big with no names", got)
 	}
 }
 
@@ -570,5 +749,20 @@ func BenchmarkInventoryWarmRecordTenant(b *testing.B) {
 				p.noteInventoryWarmTenant(req, "", answer)
 			}
 		})
+	}
+}
+
+// BenchmarkInventoryWarmObserveName is the registry's cost of one recorded values ask with a full candidate set (the
+// ask a request pays at most once a minute per name): 8 warmed names, 32 candidates.
+func BenchmarkInventoryWarmObserveName(b *testing.B) {
+	now := labelBrowserEnd(12, 31)
+	r := newInventoryWarmRegistry(24*time.Hour, 100, 8)
+	for i := 0; i < 32; i++ {
+		r.observe("0", "name"+strconv.Itoa(i), now.Add(time.Duration(i)*time.Second))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.observe("0", "name"+strconv.Itoa(i%32), now.Add(time.Minute+time.Duration(i)*time.Second))
 	}
 }

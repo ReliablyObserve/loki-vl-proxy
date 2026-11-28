@@ -706,8 +706,9 @@ type Config struct {
 	// the tenants the warm horizon keeps; 0 uses the default (100).
 	MetadataInventoryWarmTenants int
 	// MetadataInventoryWarmLabelValues (-metadata-inventory-warm-label-values)
-	// is how many label names per tenant, the most recently asked, also get
-	// their values listings warmed; 0 (the default) warms names only.
+	// is how many label names per tenant, its most requested through unscoped
+	// value listings, also get their values listings warmed; 0, the zero
+	// value, warms names only; the flag defaults to 8.
 	MetadataInventoryWarmLabelValues int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
