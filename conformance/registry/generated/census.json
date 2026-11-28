@@ -744,6 +744,7 @@
     "semantics/label-inventory-exact-and-incremental | compare:exact",
     "semantics/label-inventory-exact-and-incremental | perf",
     "semantics/label-inventory-exact-and-incremental | perf:locked",
+    "semantics/label-inventory-warm-horizon | compare:observed",
     "semantics/label-list-trailing-comma | compare:observed",
     "semantics/label-list-trailing-comma | gap:fixed",
     "semantics/label-list-trailing-comma | query",
@@ -2271,6 +2272,14 @@
     "internal/proxy/metadata_inventory_test.go | loki_api_v1_labels",
     "internal/proxy/metadata_inventory_test.go | semantics/label-browser-latency-cold-and-refresh",
     "internal/proxy/metadata_inventory_test.go | semantics/label-inventory-exact-and-incremental",
+    "internal/proxy/metadata_inventory_warm_test.go | limits/metadata-scan-queue-429",
+    "internal/proxy/metadata_inventory_warm_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/metadata_inventory_warm_test.go | loki_api_v1_labels",
+    "internal/proxy/metadata_inventory_warm_test.go | semantics/label-browser-cold-first-listing",
+    "internal/proxy/metadata_inventory_warm_test.go | semantics/label-inventory-exact-and-incremental",
+    "internal/proxy/metadata_inventory_warm_test.go | semantics/label-inventory-warm-horizon",
+    "internal/proxy/metadata_inventory_warm_test.go | shutdown-releases-background-work",
+    "internal/proxy/metadata_inventory_warm_test.go | tenant-label-isolation",
     "internal/proxy/metadata_query_validation_test.go | limits/query-length-limit-is-configurable",
     "internal/proxy/metadata_query_validation_test.go | loki_api_v1_query_range",
     "internal/proxy/metadata_query_validation_test.go | operator-configurable-limits",
@@ -3885,6 +3894,9 @@
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
     "test/e2e-fleet/field_mapping_label_mode_test.go | field-mapping-label-names",
     "test/e2e-fleet/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
+    "test/e2e-fleet/inventory_warm_horizon_test.go | peer-cache-fleet-recovery",
+    "test/e2e-fleet/inventory_warm_horizon_test.go | semantics/label-browser-cold-first-listing",
+    "test/e2e-fleet/inventory_warm_horizon_test.go | semantics/label-inventory-warm-horizon",
     "test/e2e-fleet/oversized_reply_local_test.go | quality/edge-cache-oversized-reply",
     "test/e2e-fleet/peer_cache_proof_test.go | peer-cache-fleet-recovery",
     "test/e2e-fleet/peer_cache_proof_test.go | peer-cache-label-values-index",
@@ -3926,12 +3938,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 69,
-      "explore": 280,
+      "explore": 281,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 928,
+      "go": 930,
       "playwright": 3
     },
     "page_kinds": {
@@ -3953,7 +3965,7 @@
     "shape_covers_distinct": 124,
     "shapes_path_only": 10,
     "unwired_items": 157,
-    "wired_items": 516
+    "wired_items": 517
   },
   "gates": [
     "A/B shape selection",

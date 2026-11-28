@@ -696,6 +696,19 @@ type Config struct {
 	// bucket it needed still being read) and the sealed UTC days it only
 	// partly covers, at most the window's own width per listing.
 	MetadataInventoryPrefetch bool
+	// MetadataInventoryWarmHorizon (-metadata-inventory-warm-horizon) keeps,
+	// in the keep-warm loop, the sealed hour and day buckets of the last H
+	// (rounded up to whole hours) warm for the tenants that recently listed
+	// labels with no forwarded identity (metadata_inventory_warm.go). 0, the
+	// zero value, turns it off; the flag defaults to 24h.
+	MetadataInventoryWarmHorizon time.Duration
+	// MetadataInventoryWarmTenants (-metadata-inventory-warm-tenants) caps
+	// the tenants the warm horizon keeps; 0 uses the default (100).
+	MetadataInventoryWarmTenants int
+	// MetadataInventoryWarmLabelValues (-metadata-inventory-warm-label-values)
+	// is how many label names per tenant, the most recently asked, also get
+	// their values listings warmed; 0 (the default) warms names only.
+	MetadataInventoryWarmLabelValues int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
 	// are coalesced into a single fused VL conditional-stats call.
@@ -1129,6 +1142,9 @@ type Proxy struct {
 	// handler is the decomposed view of this Proxy's deps + config + state.
 	// Populated alongside the existing fields during the Task 9 migration.
 	handler *Handler
+	// inventoryWarm is the warm horizon's tenant registry
+	// (-metadata-inventory-warm-horizon); nil when it is off.
+	inventoryWarm *inventoryWarmRegistry
 }
 
 const maxReadCacheKeyMemoEntries = 16384
@@ -1891,6 +1907,7 @@ func New(cfg Config) (*Proxy, error) {
 	p.backendRetry = newBackendRetryPolicy(cfg.BackendRetryAttempts, cfg.BackendRetryMaxWait, cfg.BackendRetryBudgetRatio)
 	p.metadataInventoryParallelism = resolveMetadataInventoryParallelism(cfg.MetadataInventoryParallelism)
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
+	p.inventoryWarm = newInventoryWarmRegistry(cfg.MetadataInventoryWarmHorizon, cfg.MetadataInventoryWarmTenants, cfg.MetadataInventoryWarmLabelValues)
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)
 	}
@@ -2246,8 +2263,12 @@ func (p *Proxy) Init() {
 	// Without an org the warm-up scans carry no tenant to filter on, so in label
 	// mode and in strict tenant routing (which refuses an absent org) they would
 	// only run unfiltered under allow-global.
-	if p.labelsCacheWarm && ((p.tenantLabel == "" && !p.strictTenantRouting) || p.allowGlobalTenant) {
+	if p.presetLabelWarmAllowed() {
 		p.warmMetadataCacheOnStartup()
+	}
+	// The warm horizon reads as each tenant's own header-free request, so it
+	// runs in label mode and under strict tenant routing too.
+	if p.presetLabelWarmAllowed() || p.inventoryWarm != nil {
 		p.startLabelCacheKeepWarmLoop()
 	}
 	if p.coldRouter != nil {
