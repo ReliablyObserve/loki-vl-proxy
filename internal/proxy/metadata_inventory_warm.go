@@ -427,8 +427,19 @@ func (p *Proxy) warmInventoryTenant(ctx context.Context, target inventoryWarmTar
 // warmInventoryListing is fetchVLListing in warm mode: it fills the sealed
 // hour and day buckets of the plan (a day after its hours, so it is composed
 // from them) and returns the union of their listings. Every other piece is
-// left to the user listings.
-func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params url.Values, base string, plan []inventorySegment, countable bool) ([]vlValueHits, error) {
+// left to the user listings, and a listing the inventory would answer with
+// one full-range call (not bucketed, or larger than a cache entry) reads
+// nothing.
+func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params url.Values, now time.Time) ([]vlValueHits, error) {
+	plan, ok := p.inventoryPlan(path, params, now)
+	if !ok {
+		return nil, errInventoryWarmUnplanned
+	}
+	_, countable := inventoryQueryShape(params.Get("query"))
+	base := p.inventoryKeyBase(ctx, path, params)
+	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
+		return nil, errInventoryWarmUnplanned
+	}
 	hour := int64(time.Hour)
 	var parts [][]vlValueHits
 	for _, seg := range plan {

@@ -513,24 +513,17 @@ func inventoryBucketKey(base string, seg inventorySegment) string {
 // VictoriaLogs' order, from the bucket inventory when the listing allows it.
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	now := time.Now()
+	if isInventoryWarm(ctx) {
+		return p.warmInventoryListing(ctx, path, params, now)
+	}
 	plan, ok := p.inventoryPlan(path, params, now)
-	warm := isInventoryWarm(ctx)
 	if !ok {
-		if warm {
-			return nil, errInventoryWarmUnplanned // never a full-range call
-		}
 		return p.fetchVLListingOnce(ctx, path, params)
 	}
 	_, countable := inventoryQueryShape(params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
 	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
-		if warm {
-			return nil, errInventoryWarmUnplanned
-		}
 		return p.fetchVLListingOnce(ctx, path, params)
-	}
-	if warm {
-		return p.warmInventoryListing(ctx, path, params, base, plan, countable)
 	}
 	// The day bucket scans of a long-range listing go through the
 	// metadata-scan limiter one scan at a time (inventoryScanKey). Hour and
