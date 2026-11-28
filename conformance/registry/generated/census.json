@@ -1755,6 +1755,7 @@
     "internal/proxy/alerting_tenant_label_test.go | semantics/tenant-label-default-aliases",
     "internal/proxy/alerting_tenant_label_test.go | tenant-label-isolation",
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
+    "internal/proxy/answer_stream_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
     "internal/proxy/backend_heavy_test.go | backend-admission-and-heavy-query-queueing",
@@ -3962,7 +3963,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 939,
+      "go": 940,
       "playwright": 3
     },
     "page_kinds": {

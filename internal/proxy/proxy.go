@@ -290,6 +290,9 @@ type Config struct {
 	// stream field is its structured metadata: a metric query's series are then Loki's, a series per stream and
 	// structured-metadata set (metadata_series.go). Zero value: a series per stream.
 	StructuredMetadataSeriesIdentity bool
+	// StreamedAnswerWriteTimeout bounds the write of each chunk of a streamed answer (answer_stream.go); the binary
+	// sets it to -http-write-timeout. Zero: no deadline of its own.
+	StreamedAnswerWriteTimeout time.Duration
 	// MetadataSeriesMaxReadRows bounds the rows of one VictoriaLogs read that takes the identity: a read
 	// over it is sent in slices of its buckets (metadata_series.go). Zero: the default, 250000; negative: no slices.
 	MetadataSeriesMaxReadRows int
@@ -929,6 +932,7 @@ type Proxy struct {
 	detectedLevelBodyScan             bool
 	serviceNameStreamLabelOnly        bool
 	structuredMetadataSeries          bool
+	streamedAnswerWriteTimeout        time.Duration
 	seriesSpecs                       seriesSpecCache
 	seriesMetadataMaxReadRows         int
 	serviceNameStreamRoute            bool
@@ -1741,6 +1745,7 @@ func New(cfg Config) (*Proxy, error) {
 		detectedLevelBodyScan:                 !cfg.DisableDetectedLevelBodyScan,
 		serviceNameStreamLabelOnly:            cfg.ServiceNameStreamLabelOnly,
 		structuredMetadataSeries:              cfg.StructuredMetadataSeriesIdentity,
+		streamedAnswerWriteTimeout:            cfg.StreamedAnswerWriteTimeout,
 		seriesMetadataMaxReadRows:             seriesMetadataReadRowsOrDefault(cfg.MetadataSeriesMaxReadRows),
 		serviceNameStreamRoute:                cfg.ServiceNameStreamRoute,
 		serviceNameRouteMinWindow:             cfg.ServiceNameStreamRouteMinWindow,
@@ -2996,6 +3001,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	r = p.withPlaceholderExclusion(r, logqlQuery)
 	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
 	r = r.WithContext(p.withMetadataSeries(r.Context(), logqlQuery))
+	// A top-level answer past the buffered bound streams (answer_stream.go).
+	if finish := p.armAnswerStream(r.Context(), w, logqlQuery); finish != nil {
+		defer finish()
+	}
 	// The window evaluator notes the step and bucket grid it reads, for the error log line (read_budget.go).
 	r = r.WithContext(withReadGridNote(r.Context()))
 

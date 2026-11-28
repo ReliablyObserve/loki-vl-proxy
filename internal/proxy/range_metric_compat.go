@@ -874,7 +874,7 @@ func (p *Proxy) proxyManualRangeMetricRange(w http.ResponseWriter, r *http.Reque
 			break // the per-row evaluator answers
 		}
 		markQueryStepsRoute(r.Context(), routeName+strconv.Itoa(route))
-		p.writeHitsRangeMetricMatrixFolded(w, matrixFunc, shiftSeriesSamples(series, sampleShift), startTS, endTS, step, origSpec.Window, matrixFoldFrom(r.Context()))
+		p.writeHitsRangeMetricMatrixFolded(r.Context(), w, matrixFunc, shiftSeriesSamples(series, sampleShift), startTS, endTS, step, origSpec.Window, matrixFoldFrom(r.Context()))
 		return true
 	}
 
@@ -1064,13 +1064,28 @@ func shiftSeriesSamples(series map[string]manualSeriesSamples, shift time.Durati
 
 // writeHitsRangeMetricMatrix writes the bucket matrix and returns the HTTP status.
 func (p *Proxy) writeHitsRangeMetricMatrix(w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration) int {
-	return p.writeHitsRangeMetricMatrixFolded(w, manualFunc, series, start, end, step, window, nil)
+	return p.writeHitsRangeMetricMatrixFolded(context.Background(), w, manualFunc, series, start, end, step, window, nil)
 }
 
 // writeHitsRangeMetricMatrixFolded is writeHitsRangeMetricMatrix for a request
-// whose vector aggregations the builder folds (matrixFold).
-func (p *Proxy) writeHitsRangeMetricMatrixFolded(w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, fold *matrixFold) int {
-	result, err := buildHitsRangeMetricMatrixFolded(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold)
+// whose vector aggregations the builder folds (matrixFold). With ctx, an answer
+// of a series per stream that passes the buffered bound streams when the request
+// allows it (answer_stream.go).
+func (p *Proxy) writeHitsRangeMetricMatrixFolded(ctx context.Context, w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, fold *matrixFold) int {
+	var stream *answerStream
+	if fold == nil {
+		stream = p.answerStreamFor(ctx, w)
+	}
+	result, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		return http.StatusOK
+	}
 	if err != nil {
 		return p.writeErr(w, context.Background(), err)
 	}
@@ -3091,16 +3106,28 @@ func buildHitsRangeMetricMatrix(manualFunc string, series map[string]manualSerie
 // it folds each series into the vector aggregations around the range metric as
 // it is built, so the per-series matrix is never encoded (matrix_fold_sink.go).
 func buildHitsRangeMetricMatrixFolded(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold) ([]byte, error) {
+	return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes, fold, nil)
+}
+
+// buildHitsRangeMetricMatrixStreamed is buildHitsRangeMetricMatrixFolded; with stream, an answer whose encoding
+// passes maxBytes is written to it from that point on and nothing is returned (stream.started).
+func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream) ([]byte, error) {
 	if end.Before(start) || step <= 0 {
 		return marshalManualMetricResponse("matrix", []map[string]interface{}{}), nil
 	}
 	sink := newMatrixFoldSink(fold) // nil without a fold
-	results, err := hitsRangeMetricSeries(manualFunc, series, start, end, step, window, maxBytes, sink)
+	if sink != nil {
+		stream = nil // the folded answer is the groups'
+	}
+	results, err := hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, nil, 0, stream)
 	if err != nil {
 		return nil, err
 	}
 	if sink != nil {
 		return sink.finish(fold, maxBytes)
+	}
+	if stream != nil && stream.started {
+		return nil, nil
 	}
 	return marshalManualMetricResponse("matrix", results), nil
 }
@@ -3115,6 +3142,16 @@ func hitsRangeMetricSeries(manualFunc string, series map[string]manualSeriesSamp
 // enforcing a caller's preexisting aggregate output budget and cancellation.
 // Existing stats callers retain their previous defaults through the wrapper.
 func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int) ([]map[string]interface{}, error) {
+	return hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, ctx, maxPoints, nil)
+}
+
+// hitsRangeMetricSeriesStreamed is hitsRangeMetricSeriesBounded; with stream (and no sink), an answer whose
+// encoding passes maxBytes is not refused: the series encoded so far are written to the stream, and every further
+// series is written to it as it is encoded (answer_stream.go).
+func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream) ([]map[string]interface{}, error) {
+	// The encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is the
+	// groups').
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream}
 	var done <-chan struct{}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -3122,7 +3159,6 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 		}
 		done = ctx.Done()
 	}
-	encodedBytes := 0
 	totalPoints := 0
 	windowNS := window.Nanoseconds()
 	windowSec := window.Seconds()
@@ -3160,7 +3196,7 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 		counts := seriesEntry.Counts          // ascending; avg, stddev and stdvar over time only
 		devs := seriesEntry.Deviations        // ascending; stddev and stdvar over time only
 
-		encodedBytes += hitsSeriesLabelBytes(seriesEntry.Metric)
+		budget.used += hitsSeriesLabelBytes(seriesEntry.Metric)
 		var points []byte
 		// A point needs a bucket in its window, and a bucket is in the window of
 		// at most window/step+2 evaluation times, so a series with few buckets
@@ -3236,8 +3272,8 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 			var formatted int
 			points, formatted = appendHitsPoint(points, pointHint, tNS, value)
 			// `[1700000000,"<value>"],`: a timestamp of at most 20 bytes plus punctuation.
-			if encodedBytes += formatted + 26; encodedBytes > maxBytes {
-				return nil, newManualMetricResponseTooLarge(int64(maxBytes))
+			if err := budget.add(formatted+26, &results); err != nil {
+				return nil, err
 			}
 		}
 		if sink != nil {
@@ -3245,11 +3281,9 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 			folded = folded[:0]
 			continue
 		}
-		if points != nil {
-			results = append(results, map[string]interface{}{
-				"metric": seriesEntry.Metric,
-				"values": json.RawMessage(append(points, ']')),
-			})
+		var err error
+		if results, err = stream.keep(results, seriesEntry.Metric, points); err != nil {
+			return nil, err
 		}
 	}
 	if err := addFoldedSeries(sink, series, foldedKeys, startNS, endNS, stepNS, windowNS); err != nil {

@@ -1,0 +1,358 @@
+package proxy
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
+)
+
+var (
+	answerStreamStart = time.Unix(1_790_000_000, 0)
+	answerStreamEnd   = answerStreamStart.Add(time.Hour)
+)
+
+const (
+	answerStreamStep   = time.Minute
+	answerStreamWindow = 5 * time.Minute
+	answerStreamQuery  = `count_over_time({app="a"}[5m])`
+)
+
+// answerStreamSeries is n series of a bucket read (a sample a minute), some with label values the fast encoder does
+// not write (HTML characters, quotes, non-ASCII): encoding/json writes those, escaped.
+func answerStreamSeries(n int) map[string]manualSeriesSamples {
+	series := make(map[string]manualSeriesSamples, n)
+	for i := 0; i < n; i++ {
+		trace := fmt.Sprintf("t%06d", i)
+		if i%7 == 0 {
+			trace = fmt.Sprintf("t<%d>&\"ü", i)
+		}
+		var samples []rangeMetricSample
+		for at := answerStreamStart.Add(-answerStreamWindow); !at.After(answerStreamEnd); at = at.Add(time.Minute) {
+			samples = append(samples, rangeMetricSample{ts: at.UnixNano(), value: float64(i%5 + 1)})
+		}
+		series[trace] = manualSeriesSamples{Metric: map[string]string{"app": "a", "trace_id": trace}, Samples: samples}
+	}
+	return series
+}
+
+// answerStreamProxy is a proxy whose buffered bound is bound bytes.
+func answerStreamProxy(t *testing.T, on bool, bound int, cfg Config) *Proxy {
+	t.Helper()
+	cfg.BackendURL, cfg.Cache, cfg.LogLevel = "http://127.0.0.1:1", cache.New(time.Minute, 100), "error"
+	cfg.StructuredMetadataSeriesIdentity, cfg.ExecutionLimits.BackendMaxBufferedResponseBytes = on, bound
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	return p
+}
+
+// answerStreamRequest is a top-level query_range request of the identity whose root writer writes to parent: links
+// builds the writers between the root and the handler. It returns the request context, the handler's writer and the
+// function the handler defers.
+func answerStreamRequest(p *Proxy, parent http.ResponseWriter, links func(root *statusCapture) http.ResponseWriter) (context.Context, http.ResponseWriter, func()) {
+	rt := newRequestTelemetry()
+	root := &statusCapture{ResponseWriter: parent, code: http.StatusOK}
+	if p.structuredMetadataSeries {
+		rt.answerRoot = root
+	}
+	ctx := context.WithValue(context.Background(), requestTelemetryKey, rt)
+	ctx = p.withMetadataSeries(ctx, answerStreamQuery)
+	w := http.ResponseWriter(root)
+	if links != nil {
+		w = links(root)
+	}
+	finish := p.armAnswerStream(ctx, w, answerStreamQuery)
+	if finish == nil {
+		finish = func() {}
+	}
+	return ctx, w, finish
+}
+
+func answerStreamBuffered(t *testing.T, series map[string]manualSeriesSamples) []byte {
+	t.Helper()
+	body, err := buildHitsRangeMetricMatrixFolded("count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, math.MaxInt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// An answer past the bound streams the bytes the buffered encoder writes, in chunks; an answer that fits is written
+// as before; the captures it passes keep nothing of a streamed answer.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamMatchesBufferedAnswer(t *testing.T) {
+	series := answerStreamSeries(3000)
+	want := answerStreamBuffered(t, series)
+	if !json.Valid(want) || len(want) < 4*answerStreamChunk {
+		t.Fatalf("reference answer of %d bytes", len(want))
+	}
+	p := answerStreamProxy(t, true, 64<<10, Config{})
+	rec := httptest.NewRecorder()
+	var capture *compatCacheCaptureWriter
+	ctx, w, finish := answerStreamRequest(p, rec, func(root *statusCapture) http.ResponseWriter {
+		capture = newCompatCacheCaptureWriter(newStepHoldWriter(root), 1<<30)
+		return &statusCapture{ResponseWriter: capture, code: http.StatusOK}
+	})
+	before := answerStreamsStarted.Load()
+	status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+	finish()
+	if status != http.StatusOK || rec.Code != http.StatusOK || answerStreamsStarted.Load() != before+1 {
+		t.Fatalf("status %d/%d, streamed %d", status, rec.Code, answerStreamsStarted.Load()-before)
+	}
+	if got := rec.Body.Bytes(); string(got) != string(want) {
+		t.Fatalf("streamed answer of %d bytes differs from the buffered one of %d", len(got), len(want))
+	}
+	if !rec.Flushed || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("flushed %v, content type %q", rec.Flushed, rec.Header().Get("Content-Type"))
+	}
+	if capture.CapturedBody() != nil || !capture.flushed {
+		t.Fatal("the response cache capture kept a streamed answer")
+	}
+
+	// An answer that fits is the buffered bytes, written once, and does not stream.
+	small := answerStreamSeries(3)
+	rec = httptest.NewRecorder()
+	ctx, w, finish = answerStreamRequest(p, rec, nil)
+	before = answerStreamsStarted.Load()
+	p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", small, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+	finish()
+	if got := rec.Body.String(); got != string(answerStreamBuffered(t, small)) || rec.Flushed || answerStreamsStarted.Load() != before {
+		t.Fatalf("an answer that fits: flushed %v, streamed %d, %q", rec.Flushed, answerStreamsStarted.Load()-before, got)
+	}
+}
+
+// Every answer some code reads back stays buffered and is refused past the bound with Loki's message-size error,
+// as is every answer without the flag.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamStaysBufferedForReadersOfTheAnswer(t *testing.T) {
+	series := answerStreamSeries(300)
+	for _, tc := range []struct {
+		name     string
+		on       bool
+		consumer func() http.ResponseWriter
+	}{
+		{"without fold", true, func() http.ResponseWriter { return &bufferedResponseWriter{header: make(http.Header)} }},
+		{"binary operand", true, func() http.ResponseWriter {
+			return &binaryOperandResponse{header: make(http.Header), limit: 1 << 30}
+		}},
+		{"multi-tenant merge", true, func() http.ResponseWriter { return httptest.NewRecorder() }},
+		{"step layer retry", true, func() http.ResponseWriter { return &stepAnswerWriter{header: make(http.Header)} }},
+		{"flag off", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := answerStreamProxy(t, tc.on, 64<<10, Config{})
+			rec := httptest.NewRecorder()
+			ctx, w, finish := answerStreamRequest(p, rec, nil)
+			defer finish()
+			if tc.consumer != nil {
+				w = tc.consumer()
+			}
+			before := answerStreamsStarted.Load()
+			status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+			if status != http.StatusInternalServerError || answerStreamsStarted.Load() != before {
+				t.Fatalf("status %d, streamed %d", status, answerStreamsStarted.Load()-before)
+			}
+			if body := answerStreamWritten(w, rec); !strings.Contains(body, "ResourceExhausted") {
+				t.Fatalf("answer %q", body)
+			}
+		})
+	}
+	// A query with a binary expression is never armed: its operands are answers read back.
+	p := answerStreamProxy(t, true, 64<<10, Config{})
+	rt := newRequestTelemetry()
+	rt.answerRoot = &statusCapture{ResponseWriter: httptest.NewRecorder()}
+	ctx := p.withMetadataSeries(context.WithValue(context.Background(), requestTelemetryKey, rt), answerStreamQuery)
+	if p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery+` / `+answerStreamQuery) != nil {
+		t.Fatal("a binary expression was armed to stream")
+	}
+}
+
+func answerStreamWritten(w http.ResponseWriter, rec *httptest.ResponseRecorder) string {
+	switch v := w.(type) {
+	case *bufferedResponseWriter:
+		return string(v.body)
+	case *binaryOperandResponse:
+		return v.body.String()
+	case *httptest.ResponseRecorder:
+		return v.Body.String()
+	case *stepAnswerWriter:
+		return v.body.String()
+	}
+	return rec.Body.String()
+}
+
+// failingCtx is a context whose Err answers context.Canceled after its first ok calls: an error after the headers.
+type failingCtx struct {
+	context.Context
+	ok atomic.Int64
+}
+
+func (c *failingCtx) Err() error {
+	if c.ok.Add(-1) < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// An error after the headers aborts the response: the client reads a cut-off body, plain or gzip, never a complete
+// answer. A complete streamed answer reaches a gzip client whole, and its encoding is not captured for the cache.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamAbortsAfterTheHeaders(t *testing.T) {
+	series := answerStreamSeries(3000)
+	want := answerStreamBuffered(t, series)
+	p := answerStreamProxy(t, true, 64<<10, Config{StreamedAnswerWriteTimeout: 10 * time.Second})
+	var captured atomic.Int64
+	serve := func(fail bool) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mw.RegisterEncodedResponseCapture(w, "gzip", func(string, []byte) { captured.Add(1) })
+			ctx, hw, finish := answerStreamRequest(p, w, nil)
+			defer finish()
+			if fail {
+				fc := &failingCtx{Context: ctx}
+				fc.ok.Store(3)
+				ctx = fc
+			}
+			p.writeHitsRangeMetricMatrixFolded(ctx, hw, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+		})
+	}
+	for _, gz := range []bool{false, true} {
+		for _, fail := range []bool{true, false} {
+			t.Run(fmt.Sprintf("gzip=%v fail=%v", gz, fail), func(t *testing.T) {
+				h := serve(fail)
+				if gz {
+					h = mw.CompressionHandlerWithOptions(h, mw.CompressionOptions{Mode: "gzip"})
+				}
+				srv := httptest.NewServer(h)
+				defer srv.Close()
+				req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+				if gz {
+					req.Header.Set("Accept-Encoding", "gzip")
+				}
+				resp, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status %d", resp.StatusCode)
+				}
+				body := io.Reader(resp.Body)
+				if gz {
+					if resp.Header.Get("Content-Encoding") != "gzip" {
+						t.Fatalf("content encoding %q", resp.Header.Get("Content-Encoding"))
+					}
+					zr, err := gzip.NewReader(resp.Body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					body = zr
+				}
+				got, err := io.ReadAll(body)
+				if fail {
+					if err == nil || json.Valid(got) {
+						t.Fatalf("an aborted answer read as complete: %d bytes, error %v", len(got), err)
+					}
+					return
+				}
+				if err != nil || string(got) != string(want) {
+					t.Fatalf("complete answer: %d of %d bytes, error %v", len(got), len(want), err)
+				}
+			})
+		}
+	}
+	if captured.Load() != 0 {
+		t.Fatalf("the gzip encoding of a streamed answer was captured %d times", captured.Load())
+	}
+}
+
+// deadlineWriter counts the write deadlines a streamed answer sets and checks the request holds its heavy slot
+// while it writes.
+type deadlineWriter struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+	inUse     func() int
+	held      []int
+}
+
+func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	return nil
+}
+
+func (d *deadlineWriter) Write(b []byte) (int, error) {
+	d.held = append(d.held, d.inUse())
+	return d.ResponseRecorder.Write(b)
+}
+
+// The request holds one heavy-query slot from its first heavy read to the end of its write (its later heavy calls
+// are admitted under it, so a capacity of one never makes it wait on itself), and each chunk is written under the
+// write timeout.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
+	series := answerStreamSeries(3000)
+	p := answerStreamProxy(t, true, 64<<10, Config{BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: 50 * time.Millisecond, StreamedAnswerWriteTimeout: 7 * time.Second})
+	inUse := func() int { n, _ := p.heavyQueryLimiter.stats(); return n }
+	dw := &deadlineWriter{ResponseRecorder: httptest.NewRecorder(), inUse: inUse}
+	ctx, w, finish := answerStreamRequest(p, dw, nil)
+	heavy := url.Values{"query": {"*"}} // no window: a heavy stats call
+	for i := 0; i < 2; i++ {
+		admission, err := p.admitBackendRequest(ctx, "/select/logsql/stats_query_range", heavy)
+		if err != nil {
+			t.Fatalf("heavy call %d of the request: %v", i, err)
+		}
+		admission.Release()
+		if inUse() != 1 {
+			t.Fatalf("after heavy call %d the request holds %d slots", i, inUse())
+		}
+	}
+	began := time.Now()
+	p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+	finish()
+	if inUse() != 0 {
+		t.Fatalf("the slot outlived the request: %d in use", inUse())
+	}
+	if len(dw.held) < 2 || len(dw.deadlines) != len(dw.held) {
+		t.Fatalf("%d writes, %d deadlines", len(dw.held), len(dw.deadlines))
+	}
+	for i, n := range dw.held {
+		if n != 1 {
+			t.Fatalf("write %d ran with %d slots held", i, n)
+		}
+	}
+	for _, d := range dw.deadlines {
+		if d.Before(began.Add(7*time.Second)) || d.After(time.Now().Add(7*time.Second)) {
+			t.Fatalf("deadline %v is not the write timeout after the chunk", d)
+		}
+	}
+	// A request that may stream and holds no slot yet takes one before its headers: a full queue is Loki's 429.
+	release, err := p.heavyQueryLimiter.acquire(context.Background(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	rec := httptest.NewRecorder()
+	ctx, w, finish = answerStreamRequest(p, rec, nil)
+	defer finish()
+	if status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil); status != http.StatusTooManyRequests {
+		t.Fatalf("with no slot free the answer was %d %s", status, rec.Body.String())
+	}
+}

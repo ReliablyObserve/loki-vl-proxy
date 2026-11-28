@@ -209,7 +209,8 @@ func (w *compressedResponseWriter) startCompression() error {
 	w.Header().Del("Content-Length")
 	dst := io.Writer(w.ResponseWriter)
 	if w.capture != nil {
-		dst = io.MultiWriter(dst, &w.capture.buf)
+		// A tee that DropEncodedResponseCapture can stop: the capture is read at each write.
+		dst = encodedCaptureTee{w}
 	}
 	compressor, release := acquireResponseCompressor(w.encoding, dst)
 	w.writer = compressor
@@ -255,6 +256,20 @@ func (w *compressedResponseWriter) releaseCompressor() {
 	w.release()
 	w.release = nil
 }
+
+// encodedCaptureTee writes the encoding to the client and, while the writer still has a capture, to it.
+type encodedCaptureTee struct{ w *compressedResponseWriter }
+
+func (t encodedCaptureTee) Write(b []byte) (int, error) {
+	n, err := t.w.ResponseWriter.Write(b)
+	if c := t.w.capture; c != nil && n > 0 {
+		c.buf.Write(b[:n])
+	}
+	return n, err
+}
+
+// dropEncodedResponseCapture stops the tee: nothing more of the encoding is kept, and what was is freed.
+func (w *compressedResponseWriter) dropEncodedResponseCapture() { w.capture = nil }
 
 func (w *compressedResponseWriter) registerEncodedResponseCapture(encoding string, callback func(string, []byte)) bool {
 	if callback == nil || w.started {
@@ -442,6 +457,52 @@ func SkipCompressionUnder(w http.ResponseWriter, n int) bool {
 		return c.skipCompressionUnder(n)
 	}
 	return false
+}
+
+type encodedResponseCaptureDropper interface {
+	dropEncodedResponseCapture()
+}
+
+// DropEncodedResponseCapture stops the encoded capture RegisterEncodedResponseCapture (or the prefix capture)
+// set on the compression middleware's writer under w: a streamed answer is not kept, so its encoding is neither
+// held in memory nor handed to the callback.
+func DropEncodedResponseCapture(w http.ResponseWriter) {
+	for w != nil {
+		if d, ok := w.(encodedResponseCaptureDropper); ok {
+			d.dropEncodedResponseCapture()
+			return
+		}
+		unwrapper, ok := w.(responseWriterUnwrapper)
+		if !ok {
+			return
+		}
+		next := unwrapper.Unwrap()
+		if next == w {
+			return
+		}
+		w = next
+	}
+}
+
+// ResponseControllerTarget returns the writer an http.ResponseController made for w should start from: the writer
+// under the compression middleware when w reaches it (the middleware's writer has no Unwrap, so a controller of w
+// stops there), or w itself.
+func ResponseControllerTarget(w http.ResponseWriter) http.ResponseWriter {
+	for cur := w; cur != nil; {
+		if cw, ok := cur.(*compressedResponseWriter); ok {
+			return cw.ResponseWriter
+		}
+		unwrapper, ok := cur.(responseWriterUnwrapper)
+		if !ok {
+			break
+		}
+		next := unwrapper.Unwrap()
+		if next == cur {
+			break
+		}
+		cur = next
+	}
+	return w
 }
 
 // RegisterEncodedResponseCapture asks the compression middleware to tee the

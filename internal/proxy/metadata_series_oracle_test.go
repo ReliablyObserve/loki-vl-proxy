@@ -211,6 +211,9 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		rowsSrv := httptest.NewServer(rowsFront)
 		fromRows := smOracleProxy(t, rowsSrv.URL, true)
 		rowsSame, rowsFailed := 0, 0
+		// Every answer past one byte streams where it may (answer_stream.go): the same answers.
+		streamed := smOracleProxy(t, fs.URL, true)
+		streamedSame, streamedCount, repeatChecked := 0, 0, false
 		matched, offDiffers, series := 0, 0, 0
 		for _, r := range requests {
 			want := loki[r.id]
@@ -235,6 +238,29 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 				continue
 			}
 			matched++
+			answerStreamThreshold.Store(1)
+			before := answerStreamsStarted.Load()
+			part := doCompatProxyRequest(streamed, r.target, map[string]string{"X-Scope-OrgID": "0"})
+			didStream := answerStreamsStarted.Load() > before
+			if didStream && !repeatChecked {
+				// A streamed answer is kept nowhere: its repeat streams again, and carries the request's stats.
+				repeatChecked = true
+				raw := smRawRequest(streamed, r.target)
+				if answerStreamsStarted.Load() != before+2 || !strings.Contains(raw, `"stats":{`) {
+					t.Errorf("%s %s: the repeat of a streamed answer streamed %d times, stats %v", v.version, r.target, answerStreamsStarted.Load()-before-1, strings.Contains(raw, `"stats":{`))
+				}
+			}
+			answerStreamThreshold.Store(0)
+			if didStream {
+				streamedCount++
+			}
+			if part.Code != http.StatusOK {
+				t.Errorf("%s %s: streaming proxy answered %d %s", v.version, r.target, part.Code, part.Body.String())
+			} else if diff := compare(wantResult, smResult(t, part.Body.Bytes())); diff != "" {
+				t.Errorf("%s %s streamed:\n%s", v.version, r.target, diff)
+			} else {
+				streamedSame++
+			}
 			if part := doCompatProxyRequest(sliced, r.target, map[string]string{"X-Scope-OrgID": "0"}); part.Code == http.StatusBadRequest && strings.Contains(part.Body.String(), "limit reached") {
 				// A read over the bound that cannot be read in slices (an instant read, a folded read whose single step
 				// passes it) answers Loki's limit error: never an unbounded read.
@@ -309,6 +335,10 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			t.Errorf("%s: %d of %d sliced answers equal Loki's, %d refused", v.version, slicedSame, len(requests), slicedRefused)
 		}
 		t.Logf("VictoriaLogs %s: with every stats read failing, %d answers from rows equal Loki's (%d reads of rows), %d failed", v.version, rowsSame, rowReads, rowsFailed)
+		t.Logf("VictoriaLogs %s: streaming every answer it may, %d answers equal Loki's, %d of them streamed", v.version, streamedSame, streamedCount)
+		if streamedCount == 0 || streamedSame != matched {
+			t.Errorf("%s: %d of %d streaming answers equal Loki's, %d streamed", v.version, streamedSame, matched, streamedCount)
+		}
 		if offDiffers == 0 {
 			t.Errorf("%s: no answer differs without the flag: the data set does not reach the identity", v.version)
 		}
@@ -316,6 +346,17 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		rowsSrv.Close()
 		srv.Stop()
 	}
+}
+
+// smRawRequest is a request's answer as sent, with its stats.
+func smRawRequest(p *Proxy, target string) string {
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec.Body.String()
 }
 
 func smSortedKeys(m map[string]string) []string {

@@ -47,6 +47,26 @@ perf:
   effort_exception: null
 
 decisions:
+  - id: structured-metadata-series-streamed-answers
+    chosen: 'with -structured-metadata-series-identity, a top-level query_range answer of the bucket matrix builder (writeHitsRangeMetricMatrixFolded, no fold) whose encoding passes -backend-max-buffered-response-bytes is streamed: up to the bound it is encoded as before (an answer that fits is the same bytes), past it the request takes its heavy-query slot, the headers go out, the series encoded so far are written and dropped and every further series is written as it is encoded in 256 KiB chunks, each under -http-write-timeout; a typed marker decides who may stream: the request logger''s writer is the root, and the builder streams only when every writer between it and the root is a link (answerStreamLink: statusCapture, the step hold, the response cache capture, the stats writer, the settled-steps tee, the flight tap); the links that keep answers drop a streamed one (answerStreamKeeper) and the gzip capture is stopped; a query with a binary expression is never armed; an error after the headers aborts the response (http.ErrAbortHandler); the request holds one heavy-query slot from its first heavy VictoriaLogs read to the end of the write'
+    over:
+      - 'raising -backend-max-buffered-response-bytes: moves the refusal and grows per-request memory with the encoded answer'
+      - 'streaming every answer (a context marker only): the without fold, binary operands, multi-tenant merges and the step layer''s retry read the answer back, and a streamed body would outgrow their buffers or be cut where they must refuse'
+      - 'a second heavy slot taken for the write: N+1 requests could each hold a finished read''s series while they queue for it'
+      - 'streaming without the flag: off is byte-identical to main, where the answer is refused'
+    why: |
+      Loki bounds each split it sends (its gRPC message size), not the answer a query frontend joins, so Loki answers
+      the bare range functions and the 6 h rate of a service with a per-line trace_id where the proxy refused. The
+      series a streamed answer is built from are the VictoriaLogs read, itself held to the buffered bound (or to the
+      tenant's series limit), so streaming needs no new limit and no limit raised.
+    evidence: 'TestStructuredMetadataSeriesMatchLoki (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28): with every answer that may stream streaming past one byte, 92 of 92 answers equal Loki''s (10 streamed), a streamed answer''s repeat streams again and carries the request''s stats; TestAnswerStreamMatchesBufferedAnswer, TestAnswerStreamStaysBufferedForReadersOfTheAnswer, TestAnswerStreamAbortsAfterTheHeaders, TestAnswerStreamHoldsTheHeavySlotThroughTheWrite; in-process cost table (TestStructuredMetadataSeriesCost, VictoriaLogs v1.54.0, 16,000 lines an hour on one service): rate over 6 h at 25 s 200 with 65 MB in 0.84 s where it answered 500'
+    code: [internal/proxy/answer_stream.go, internal/proxy/range_metric_compat.go, internal/proxy/backend_heavy.go, internal/proxy/query_translation.go, internal/middleware/compress.go]
+    tests: [TestAnswerStreamMatchesBufferedAnswer, TestAnswerStreamStaysBufferedForReadersOfTheAnswer, TestAnswerStreamAbortsAfterTheHeaders, TestAnswerStreamHoldsTheHeavySlotThroughTheWrite, TestStructuredMetadataSeriesMatchLoki]
+    quality: 'A streamed answer is the bytes the buffered encoder writes; a cut-off one never parses as complete.'
+    performance:
+      tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1)', 'BenchmarkSeriesLevelAggregationShapes, BenchmarkMatrixFoldBuilder (flag off: allocs and bytes unchanged)']
+      bound: 'the proxy holds the read''s series and one series'' points while it streams; concurrent streams are bounded by -backend-max-concurrent-heavy-queries'
+    pending: true
   - id: structured-metadata-series-fold
     chosen: 'with -structured-metadata-series-identity, a count_over_time or rate under vector aggregations by labels the read groups by (count, sum, avg, max, min; one or more levels, by only) is read in the time chunks of listed_window_chunks.go and folded by the series fold of series_fold_read.go: the read copies its rebuilt _stream into the fold''s series field, VictoriaLogs folds the series that lie wholly in one bucket into a row per group and bucket (their merged value and count), keeps the others as they are, and the kept series answer their stream under _stream; a folded read is never cut into slices, and one over -structured-metadata-series-max-read-rows rows is read again in smaller chunks sized by its row count'
     over:

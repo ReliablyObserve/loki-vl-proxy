@@ -51,6 +51,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		ctx = withExecutionLimits(ctx, p.execLimits)
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
+		if endpoint == "query_range" && p.structuredMetadataSeries {
+			rt.answerRoot = sc // the writer a streamed answer goes to (answer_stream.go)
+		}
 		if p.debugVLCallsHeader {
 			sc.beforeHeader = func(h http.Header) {
 				rt.setVLCallsHeaders(h)
