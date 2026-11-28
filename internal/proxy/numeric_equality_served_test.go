@@ -96,6 +96,8 @@ func FuzzNumericEqualityFence(f *testing.F) {
 var numericEqualityBlankClassBases = [][]string{
 	{`{app="x"}`, "|", "logfmt", "|", "status", "=", "200"},
 	{"sum", "(", "count_over_time", "(", `{app="x"}`, "|", "json", "|", "status", "==", "2e2", "[5m]", ")", ")"},
+	{`{app="x"}`, "|", "json", "|", "status", ">=", "500"},
+	{"sum", "(", "rate", "(", `{app="x"}`, "|", "logfmt", "|", "d", "<", "1.5s", "[5m]", ")", ")"},
 }
 
 // Every character Go calls white space, and every character that starts no token (a control character, one of $&;?\~,
