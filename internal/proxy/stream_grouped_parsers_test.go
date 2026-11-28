@@ -382,7 +382,7 @@ func FuzzStreamGroupedCut(f *testing.F) {
 
 // TestStreamGroupedCleanMemo holds the clean-window memo of the checks: a settled clean window covers a repeat of it
 // whole, a refresh up to its end and a window moved back from its start; the parts outside it, the part newer than
-// streamGroupedSettle, an expired entry and another key are read again.
+// the settled edge, an expired entry and another key are read again.
 //
 // conformance: semantics/stream-grouped-sum-skips-parsers
 func TestStreamGroupedCleanMemo(t *testing.T) {
@@ -393,7 +393,7 @@ func TestStreamGroupedCleanMemo(t *testing.T) {
 	if got := m.uncovered("k", from, to, now); !slices.Equal(got, whole) {
 		t.Fatalf("empty memo: %v", got)
 	}
-	m.remember("k", from, to, now)
+	m.remember("k", from, to, now, now)
 	if got := m.uncovered("k", from, to, now); len(got) != 0 {
 		t.Errorf("repeat reads %v", got)
 	}
@@ -422,15 +422,26 @@ func TestStreamGroupedCleanMemo(t *testing.T) {
 		t.Errorf("an expired entry reads %v", got)
 	}
 	// Merged windows: a clean earlier window joins the remembered one.
-	m.remember("k", from.Add(-time.Minute), to.Add(-time.Minute), now)
+	m.remember("k", from.Add(-time.Minute), to.Add(-time.Minute), now, now)
 	if got := m.uncovered("k", from.Add(-time.Minute), to, now); len(got) != 0 {
 		t.Errorf("after the merge the window reads %v", got)
 	}
 	// Only the settled part of a window reaching now is remembered, merged with the window it touches.
-	m.remember("k", to, now, now)
-	settled := now.Add(-streamGroupedSettle)
+	settled := now.Add(-10 * time.Minute)
+	m.remember("k", to, now, settled, now)
 	if got := m.uncovered("k", from, now, now); !slices.Equal(got, [][2]time.Time{{settled.Add(time.Nanosecond), now}}) {
 		t.Errorf("a window up to now reads %v, want from the settle edge", got)
+	}
+	// A merge never extends the entry: it expires with the check that first read it.
+	var e streamGroupedCleanMemo
+	e.remember("k", from, to, now, now)
+	later := now.Add(streamGroupedCleanTTL - time.Second)
+	e.remember("k", from.Add(time.Minute), to.Add(time.Minute), later, later)
+	if got := e.uncovered("k", from, to, later); len(got) != 0 {
+		t.Errorf("before the first check's expiry the window reads %v", got)
+	}
+	if got := e.uncovered("k", from, to, now.Add(streamGroupedCleanTTL)); !slices.Equal(got, whole) {
+		t.Errorf("past the first check's expiry the window reads %v, want all of it", got)
 	}
 	// A cache flush forgets every window.
 	m.purge()
@@ -440,7 +451,7 @@ func TestStreamGroupedCleanMemo(t *testing.T) {
 	// Bounded: entries past streamGroupedCleanMax evict.
 	var b streamGroupedCleanMemo
 	for i := 0; i < streamGroupedCleanMax+10; i++ {
-		b.remember(fmt.Sprint(i), from, to, now)
+		b.remember(fmt.Sprint(i), from, to, now, now)
 	}
 	if len(b.m) > streamGroupedCleanMax {
 		t.Errorf("%d entries", len(b.m))
@@ -500,5 +511,75 @@ func TestStreamGroupedRowsAbsentReadsOutsideTheMemo(t *testing.T) {
 			t.Errorf("%s: reads %v, want %v", c.name, reads, c.want)
 		}
 		mu.Unlock()
+	}
+}
+
+// TestStreamGroupedChecksReadTheFreshnessWindowAgain holds that a check's memo keeps no part of a window newer than
+// -query-range-freshness (at least streamGroupedSettleMin): the cut query's answer reads every newer bucket again, so a
+// line written late into that part (TestCompat_StreamGroupedChecksSeeLateLines: a line Loki's JSON parser rejects,
+// three minutes old) reaches the checks as it reaches the answer. A repeat of a window ending now reads the checks
+// over that part again; one that ends before it reads nothing.
+//
+// conformance: semantics/stream-grouped-sum-skips-parsers
+func TestStreamGroupedChecksReadTheFreshnessWindowAgain(t *testing.T) {
+	var mu sync.Mutex
+	var reads [][2]time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		start, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+		end, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+		mu.Lock()
+		reads = append(reads, [2]time.Time{start, end})
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	p := streamGroupedTestProxy(t, srv.URL, true)
+	if got, want := p.queryRangeFreshness, 10*time.Minute; got != want {
+		t.Fatalf("default -query-range-freshness %s, want %s", got, want)
+	}
+	expr, err := logqlpkg.Parse(`sum by (level) (count_over_time({app="api"} | json | logfmt [5m]))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := queryplan.Build(expr, queryplan.Inputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queryplan.Resolve(plan)
+	cut, ok := streamGroupedCutOf(expr, lower.StreamGroupedParsersAt(plan))
+	if !ok {
+		t.Fatal("no cut")
+	}
+	filter := p.streamGroupedUnlabelled(cut)
+	check := func(name string, from, to time.Time) [][2]time.Time {
+		t.Helper()
+		mu.Lock()
+		reads = nil
+		mu.Unlock()
+		if !p.streamGroupedRowsAbsent(context.Background(), cut, filter, nil, from, to) {
+			t.Fatalf("%s: not clean", name)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(reads)
+	}
+	now := time.Now()
+	from := now.Add(-time.Hour)
+	check("cold", from, now)
+	// The window again, moments later: the part newer than now minus the freshness is read again, the rest is not.
+	got := check("repeat up to now", from, now)
+	if len(got) != 1 || got[0][0].Before(now.Add(-10*time.Minute)) || got[0][0].After(now.Add(-10*time.Minute+time.Second)) {
+		t.Errorf("a repeat up to now reads %v, want from about %v (now minus -query-range-freshness)", got, now.Add(-10*time.Minute))
+	}
+	// A window that ended before that boundary is remembered whole.
+	old := now.Add(-15 * time.Minute)
+	check("cold settled", from.Add(-time.Hour), old)
+	if got := check("repeat settled", from.Add(-time.Hour), old); len(got) != 0 {
+		t.Errorf("a settled repeat reads %v", got)
+	}
+	// A freshness shorter than streamGroupedSettleMin keeps the floor.
+	p.queryRangeFreshness = time.Second
+	if got := p.streamGroupedSettled(now); !got.Equal(now.Add(-streamGroupedSettleMin)) {
+		t.Errorf("settled edge %v with a 1 s freshness, want %v", got, now.Add(-streamGroupedSettleMin))
 	}
 }
