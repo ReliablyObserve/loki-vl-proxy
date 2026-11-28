@@ -46,12 +46,10 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	for _, r := range warmHorizonRing {
 		waitProxyReady(t, r.addr)
 	}
-	// The warms of a and b must see the same sealed hours: a new hour sealing between them would be listed from
-	// VictoriaLogs by b. Start well clear of the next hour boundary.
-	if left := time.Until(time.Now().Truncate(time.Hour).Add(time.Hour)); left < 5*time.Minute {
-		t.Logf("waiting %s for the next hour to seal", left+90*time.Second)
-		time.Sleep(left + 90*time.Second)
-	}
+	// The warms of a and b must see the same sealed hours: a new hour sealing between them is listed from
+	// VictoriaLogs by b. The last sealed hour is read before step 1 and checked after step 2.
+	sealed := func() time.Time { return time.Now().Add(-time.Minute).Truncate(time.Hour) }
+	sealedAtStart := sealed()
 
 	// Two numeric tenants (AccountID, -tenant.numeric-passthrough) of their own with the same rows: one
 	// minute apart over the last 3.5 hours, three streams.
@@ -135,6 +133,9 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	waitWarmed(b, warmedB)
 	after = settleFleet(t, warmHorizonRing)
 	d := after[b.name].minus(before[b.name])
+	if !sealed().Equal(sealedAtStart) {
+		t.Skip("an hour sealed between a's warm and b's: b listed it from VictoriaLogs; the step proves nothing this run")
+	}
 	if n := d.vlRoutes[names]; n != 0 {
 		t.Fatalf("b's warm listed %v hours from VictoriaLogs that a had warmed (routes %v)", n, d.vlRoutes)
 	}
