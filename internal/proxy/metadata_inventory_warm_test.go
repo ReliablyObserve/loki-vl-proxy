@@ -128,7 +128,7 @@ func TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces(t *testing.T) {
 				if callTotal(warm) > limits[shape.name] {
 					t.Fatalf("warm first listing made %d VictoriaLogs calls (%v), want at most %d", callTotal(warm), warm, limits[shape.name])
 				}
-				if callTotal(cold) < 30 {
+				if callTotal(cold) < 20 {
 					t.Fatalf("cold first listing made %d VictoriaLogs calls (%v): the gate cannot fail", callTotal(cold), cold)
 				}
 				t.Logf("cold %d calls %v, warm %d calls %v", callTotal(cold), cold, callTotal(warm), warm)
@@ -153,8 +153,8 @@ func TestInventoryWarmHorizon_LabelValuesOnlyWhenAsked(t *testing.T) {
 		_, _ = vl.reset()
 		runWarm(t, p)
 		calls, _ := vl.reset()
-		if calls["/select/logsql/stream_field_names"] != 24 || calls["/select/logsql/query"] != 24 {
-			t.Fatalf("names=%d: the warm of a 24h horizon read %v, want 24 hour listings and 24 counts", names, calls)
+		if calls["/select/logsql/stream_field_names"] != 24 || calls["/select/logsql/query"] != 1 {
+			t.Fatalf("names=%d: the warm of a 24h horizon read %v, want 24 hour listings and one batched count", names, calls)
 		}
 		values := calls["/select/logsql/stream_field_values"]
 		switch {
