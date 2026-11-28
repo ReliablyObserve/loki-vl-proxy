@@ -164,6 +164,24 @@ func warmNameRanked(a, b string, na, nb *inventoryWarmName) bool {
 	return a < b
 }
 
+// inWarmSet reports whether name is one of the tenant's maxNames most
+// requested names, without sorting (observe runs it on a request).
+func (t *inventoryWarmTenant) inWarmSet(name string, maxNames int) bool {
+	n, ok := t.names[name]
+	if !ok {
+		return false
+	}
+	above := 0
+	for other, o := range t.names {
+		if other != name && warmNameRanked(other, name, o, n) {
+			if above++; above >= maxNames {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // warmSet returns the tenant's maxNames most requested names.
 func (t *inventoryWarmTenant) warmSet(maxNames int) []string {
 	names := make([]string, 0, len(t.names))
@@ -289,10 +307,10 @@ func (r *inventoryWarmRegistry) observe(org, name string, now time.Time) (added,
 			n = &inventoryWarmName{first: now}
 			t.names[name] = n
 		}
-		wasIn := known && slices.Contains(t.warmSet(r.maxNames), name)
+		wasIn := known && t.inWarmSet(name, r.maxNames)
 		n.asks++
 		n.seen = now
-		if !n.warmed && !wasIn && slices.Contains(t.warmSet(r.maxNames), name) {
+		if !n.warmed && !wasIn && t.inWarmSet(name, r.maxNames) {
 			added = true // it entered the warm set
 		}
 	}
