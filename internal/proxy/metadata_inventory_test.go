@@ -162,7 +162,8 @@ func (f *fakeVictoriaLogs) add(r fakeVLRow) {
 func (f *fakeVictoriaLogs) matching(q url.Values) []fakeVLRow {
 	start, _ := strconv.ParseInt(q.Get("start"), 10, 64)
 	end, _ := strconv.ParseInt(q.Get("end"), 10, 64)
-	query := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(q.Get("query")), "| count() as rows"))
+	query := strings.TrimSpace(q.Get("query"))
+	query = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(query, "| count() as rows"), "| stats by (_time:1h) count() as rows"))
 	var sel map[string]string
 	if strings.HasPrefix(query, "{") {
 		sel = map[string]string{}
@@ -214,6 +215,17 @@ func (f *fakeVictoriaLogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hits := map[string]int64{}
 	switch r.URL.Path {
 	case "/select/logsql/query":
+		if strings.HasSuffix(r.Form.Get("query"), "| stats by (_time:1h) count() as rows") {
+			// One line per UTC hour that holds a row, as VictoriaLogs answers.
+			perHour := map[int64]int{}
+			for _, row := range rows {
+				perHour[row.ts-row.ts%int64(time.Hour)]++
+			}
+			for h, n := range perHour {
+				_, _ = fmt.Fprintf(w, `{"_time":%q,"rows":"%d"}`+"\n", time.Unix(0, h).UTC().Format(time.RFC3339), n)
+			}
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"rows":"%d"}`+"\n", len(rows))
 		return
 	case "/select/logsql/stream_field_names":

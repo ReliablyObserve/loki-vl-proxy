@@ -670,6 +670,7 @@
         "internal/proxy/label_handlers.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/metadata_inventory.go",
+        "internal/proxy/metadata_inventory_count_batch.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/ordered_json_metric.go",
