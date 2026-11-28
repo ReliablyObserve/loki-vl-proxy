@@ -1543,6 +1543,7 @@
     "cmd/proxy/secret_flags_test.go | credential-passthrough-as-configured",
     "cmd/proxy/secret_flags_test.go | delete-api-requires-token",
     "cmd/proxy/secret_flags_test.go | secrets-outside-process-arguments",
+    "cmd/proxy/stream_deadline_test.go | metric-identity/structured-metadata-splits-series",
     "cmd/proxy/tenant_routing_test.go | limits/max-query-length-default",
     "cmd/proxy/tenant_routing_test.go | tenant-auth-follows-loki",
     "cmd/proxy/tenant_routing_test.go | tenant-numeric-routing",
@@ -3969,7 +3970,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 945,
+      "go": 946,
       "playwright": 3
     },
     "page_kinds": {

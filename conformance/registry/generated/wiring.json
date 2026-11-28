@@ -936,6 +936,7 @@
       "test/e2e-compat/tail_pipeline_test.go"
     ],
     "metric-identity/structured-metadata-splits-series": [
+      "cmd/proxy/stream_deadline_test.go",
       "internal/logsql/series_metadata_test.go",
       "internal/proxy/answer_stream_test.go",
       "internal/proxy/answer_stream_unix_test.go",
@@ -3517,6 +3518,9 @@
       "credential-passthrough-as-configured",
       "delete-api-requires-token",
       "secrets-outside-process-arguments"
+    ],
+    "cmd/proxy/stream_deadline_test.go": [
+      "metric-identity/structured-metadata-splits-series"
     ],
     "cmd/proxy/tenant_routing_test.go": [
       "limits/max-query-length-default",
@@ -7812,7 +7816,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 948,
+  "tests_with_markers": 949,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

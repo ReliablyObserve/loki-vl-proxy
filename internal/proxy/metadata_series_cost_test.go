@@ -131,6 +131,8 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 				began := time.Now()
 				got := smCostRequest(p, target)
 				took := time.Since(began)
+				// The VictoriaLogs calls of this request alone, before the heap passes below send their own.
+				vl := front.summary()
 				if on && run.label == "cold" {
 					// The peak heap of one request whose answer the client discards as it reads (the recorder above holds
 					// the whole answer, twice).
@@ -159,7 +161,7 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 					pprof.StopCPUProfile()
 					_ = prof.Close()
 				}
-				t.Logf("%-8s %dh on=%-5v %-5s %3d %7.3fs %9d B  VL: %s", s.name, hours, on, run.label, got.Code, took.Seconds(), got.Body.Len(), front.summary())
+				t.Logf("%-8s %dh on=%-5v %-5s %3d %7.3fs %9d B  VL: %s", s.name, hours, on, run.label, got.Code, took.Seconds(), got.Body.Len(), vl)
 			}
 			_ = p.Shutdown(context.Background())
 		}

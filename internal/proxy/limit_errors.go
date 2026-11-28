@@ -63,6 +63,10 @@ var (
 	causeOrderedResponse     = bufferCause("ordered JSON metric response", flagOrderedJSONMetricMaxBytes, nil)
 	causeOrderedOutput       = bufferCause("ordered JSON metric output", flagOrderedJSONMetricMaxBytes, nil)
 	causeOrderedSamples      = bufferCause("ordered JSON metric output samples", flagOrderedJSONMetricMaxSamples, nil)
+	// causeStreamedAnswerUnbounded: an answer past the bound that would stream has no lifetime to stream in.
+	causeStreamedAnswerUnbounded = &limitCause{msg: "manual metric response exceeds " + flagBackendMaxBufferedResponseBytes +
+		" and is not streamed: no -http-write-timeout lifetime (0 with no request deadline), too little of it left, or no write deadline on the connection; raise -http-write-timeout or narrow the query",
+		kind: errManualMetricResponseTooLarge}
 )
 
 // newBufferLimitError is a response the proxy would buffer above limit bytes:
@@ -77,6 +81,12 @@ func newBufferLimitError(flag string, read, limit int64, cause *limitCause) erro
 // the bytes the proxy buffers for it.
 func newManualMetricResponseTooLarge(limit int64) error {
 	return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeManualMetric)
+}
+
+// newStreamedAnswerUnbounded is newManualMetricResponseTooLarge for an answer that would stream but cannot be given
+// its lifetime (answer_stream.go): Loki's message-size answer, the log line naming -http-write-timeout.
+func newStreamedAnswerUnbounded(limit int64) error {
+	return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeStreamedAnswerUnbounded)
 }
 
 // newBackendBodyTooLarge is a backend response above the bytes the proxy

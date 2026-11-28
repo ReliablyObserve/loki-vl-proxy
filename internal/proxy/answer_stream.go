@@ -243,7 +243,14 @@ func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tena
 	lifetime, ok := answerStreamLifetimeOf(ctx, start, p.streamedAnswerWriteTimeout, p.limits().BufferedBackendBodyBytes)
 	if !ok {
 		// No bound on how long the answer would be written (-http-write-timeout 0 and no request deadline).
-		return nil
+		rt.mu.Lock()
+		rt.answerUnbounded = true
+		rt.mu.Unlock()
+		return func() {
+			rt.mu.Lock()
+			rt.answerUnbounded = false
+			rt.mu.Unlock()
+		}
 	}
 	hold := &answerStreamHold{root: root, lifetime: lifetime}
 	rt.mu.Lock()
@@ -274,18 +281,20 @@ func answerStreamReaches(w http.ResponseWriter, root *statusCapture) bool {
 
 // answerStream writes one streamed matrix answer.
 type answerStream struct {
-	p       *Proxy
-	ctx     context.Context
-	w       http.ResponseWriter
-	hold    *answerStreamHold
-	rc      *http.ResponseController
-	conn    interface{ FlushError() error } // the connection's writer, whose Flush reports a failed write
-	started bool
-	items   int
-	buf     []byte
-	began   time.Time
-	written int64
-	flushes int64
+	p    *Proxy
+	ctx  context.Context
+	w    http.ResponseWriter
+	hold *answerStreamHold
+	rc   *http.ResponseController
+	conn interface{ FlushError() error } // the connection's writer, whose Flush reports a failed write
+	// unbounded: the request has no lifetime, so the answer is refused where it would start streaming.
+	unbounded bool
+	started   bool
+	items     int
+	buf       []byte
+	began     time.Time
+	written   int64
+	flushes   int64
 	// waited is the time the answer's writes have waited; atLifetime tells that the deadline of the last write was
 	// the lifetime's end, not the pace's.
 	waited     time.Duration
@@ -298,10 +307,30 @@ func (p *Proxy) answerStreamFor(ctx context.Context, w http.ResponseWriter) *ans
 		return nil
 	}
 	hold := answerStreamHoldOf(ctx)
-	if hold == nil || !answerStreamReaches(w, hold.root) {
+	if hold == nil {
+		if root := answerStreamUnboundedRoot(ctx); root != nil && answerStreamReaches(w, root) {
+			return &answerStream{p: p, ctx: ctx, w: w, unbounded: true}
+		}
+		return nil
+	}
+	if !answerStreamReaches(w, hold.root) {
 		return nil
 	}
 	return &answerStream{p: p, ctx: ctx, w: w, hold: hold}
+}
+
+// answerStreamUnboundedRoot is the root writer of a request whose answer would stream but has no lifetime, or nil.
+func answerStreamUnboundedRoot(ctx context.Context) *statusCapture {
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
+		return nil
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if !rt.answerUnbounded {
+		return nil
+	}
+	return rt.answerRoot
 }
 
 // threshold is the encoded size past which the answer streams (bound, the buffered bound, without a stream).
@@ -337,7 +366,7 @@ func (b *answerBudget) over(results *[]map[string]interface{}) error {
 	}
 	if err := b.stream.begin(*results); err != nil {
 		if errors.Is(err, errAnswerStreamUnbounded) {
-			return newManualMetricResponseTooLarge(int64(b.max))
+			return newStreamedAnswerUnbounded(int64(b.max))
 		}
 		return err
 	}
@@ -363,6 +392,9 @@ func (s *answerStream) keep(results []map[string]interface{}, metric map[string]
 // or has less than its grace left, is refused as a buffered answer is), tells every writer that keeps answers that
 // this one is not kept, sends the headers and writes the series encoded so far.
 func (s *answerStream) begin(results []map[string]interface{}) error {
+	if s.unbounded {
+		return errAnswerStreamUnbounded
+	}
 	var wait time.Duration
 	if l := s.p.heavyQueryLimiter; l != nil {
 		wait = l.queueWait
