@@ -266,6 +266,18 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				delegated["known divergence semantics/label-filter-numeric-equality"]++
 				continue
 			}
+			if lower.WritesKeepStreamValue(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
+				// A keep behind a parser over a stream label the query reads: the plan keeps its stored value
+				// (semantics/keep-names-and-matchers).
+				delegated["known divergence semantics/keep-names-and-matchers"]++
+				continue
+			}
+			if lower.WritesKeepBlank(plan) {
+				// A keep matcher before a stage that reads its name, or under a metric: the plan blanks the values
+				// Loki's keep removes (semantics/keep-names-and-matchers).
+				delegated["known divergence semantics/keep-names-and-matchers"]++
+				continue
+			}
 			if translatorReadsBlankGrouping(q, prof) {
 				// A `by` clause of only blanks: the translator reads no clause, Loki and the plan `by ()`.
 				delegated["known divergence semantics/translator-reads-blank-grouping-as-none"]++
@@ -296,6 +308,12 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				// A sum with no clause of a count or a rate over an unpack: the plan writes no stage from the unpack on,
 				// held to Loki (TestUnpackSumMatchesLoki).
 				delegated["known divergence "+knownSkippedUnpack]++
+				continue
+			}
+			if lower.WritesSkippedParsers(plan) && !sameAsTranslator(got, legacy) {
+				// A sum with no clause of a count or a rate over bare json and logfmt parsers: the plan writes no stage
+				// from the first parser on, held to Loki (TestParserSumMatchesLoki).
+				delegated["known divergence "+knownSkippedParsers]++
 				continue
 			}
 			spelling := translatorspelling.Case(q, plan)
