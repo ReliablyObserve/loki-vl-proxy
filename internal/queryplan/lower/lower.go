@@ -208,6 +208,9 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 			if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
 				q.pipe(lf.pre[i]...)
 			}
+			if len(lf.numeric) > 0 && lf.numeric[i].guard != nil {
+				q.pipe(lf.numeric[i].guard)
+			}
 			if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
 				q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
 			}
@@ -323,6 +326,9 @@ func appendScratchDeletes(pipes []logsql.Pipe, lf filterStages, read bool) []log
 	if len(lf.bases) > 0 {
 		pipes = append(pipes, translate.ExtractedDelete())
 	}
+	if len(lf.numericFlags) > 0 {
+		pipes = append(pipes, logsql.PipeDelete{Labels: lf.numericFlags})
+	}
 	return pipes
 }
 
@@ -349,6 +355,9 @@ func pipeRoom(sel *queryplan.LogSelect, staged [][]logsql.Pipe, lf filterStages,
 		if stage.conversionError != nil {
 			room++
 		}
+		if stage.guard != nil {
+			room++
+		}
 	}
 	for _, st := range sel.Stages[first+1:] {
 		switch st.(type) {
@@ -356,7 +365,7 @@ func pipeRoom(sel *queryplan.LogSelect, staged [][]logsql.Pipe, lf filterStages,
 			room++
 		}
 	}
-	for _, d := range [...]bool{len(lf.reserved) > 0, read, len(lf.bases) > 0} {
+	for _, d := range [...]bool{len(lf.reserved) > 0, read, len(lf.bases) > 0, len(lf.numericFlags) > 0} {
 		if d {
 			room++
 		}
@@ -453,13 +462,18 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 			}
 		} else {
 			// A filter on a label a matcher drop before it removes reads the stored value (dropHoistedFilter).
+			lb.numericFlag = numericFlagField(i)
 			filter = dropHoistedFilter(sel, i, labelFilter(lbl.Expr, &lb), lb.label, prof.metric)
 		}
 		if lb.bad != "" {
 			return filterStages{}, &NotLoweredError{Construct: lb.bad}
 		}
 		if lb.numericErrorMode {
-			res.numeric[i] = numericFilterStage{filter: filter, conversionError: lb.numericError}
+			res.numeric[i] = numericFilterStage{filter: filter, conversionError: lb.numericError, guard: lb.numericGuard}
+			if lb.numericGuard != nil {
+				res.numericFlags = append(res.numericFlags, lb.numericFlag)
+				lb.numericGuard = nil
+			}
 		} else {
 			res.filters[i] = filter
 		}
@@ -509,10 +523,14 @@ type filterStages struct {
 	// guards keep the streams with the tag a stage of one such comparison needs (reservedGuard).
 	reserved []string
 	guards   []logsql.FilterExpr
+	// numericFlags are the scratch fields of the numeric comparisons' guards, deleted at the end.
+	numericFlags []string
 }
 
 type numericFilterStage struct {
 	filter, conversionError logsql.FilterExpr
+	// guard is the pipe that flags the rows the stage's comparison reads the long way (numericGuardedFilters).
+	guard logsql.Pipe
 }
 
 func (f *filterStages) initFilters(n int, numeric bool) {
@@ -600,6 +618,9 @@ type leafBuilder struct {
 	reserved, stageReserved []string
 	numericError            logsql.FilterExpr
 	numericErrorMode        bool
+	// numericFlag is the guard field of the stage being built, numericGuard the guard pipe its comparison wrote.
+	numericFlag  string
+	numericGuard logsql.Pipe
 	// aliasField is the profile's AliasField.
 	aliasField func(string) string
 }

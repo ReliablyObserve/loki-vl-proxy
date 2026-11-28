@@ -45,6 +45,19 @@ func isNumericEquality(e *logql.LabelFilterExpr) bool {
 	return false
 }
 
+// isNumericComparison reports a leaf that compares a number, duration or bytes size with any operator: an equality
+// or an ordering.
+func isNumericComparison(e *logql.LabelFilterExpr) bool {
+	switch e.Kind {
+	case logql.LabelFilterValueNumber, logql.LabelFilterValueDuration, logql.LabelFilterValueBytes:
+		switch e.Cmp {
+		case "=", "==", "!=", ">", ">=", "<", "<=":
+			return true
+		}
+	}
+	return false
+}
+
 // plainNumber reports a decimal number with an optional sign, fraction and exponent: the literals Go's float
 // parsing and VictoriaLogs read as the same number.
 func plainNumber(s string) bool {
@@ -274,11 +287,13 @@ func numericPipelineFiltersError(stages []logql.Stage) bool {
 // parsedFieldLeaf is the filter of one leaf on a parsed key's field: the numeric comparison for a numeric
 // equality, else the filter of a leaf without a parser (translate.LabelFilterLeaf).
 func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
+	if lb.numericErrorMode && isNumericComparison(e) {
+		// The guarded exact form (label_filter_numeric_guard.go): the guard's pipe goes in front of the stage.
+		var filter logsql.FilterExpr
+		lb.numericGuard, filter, lb.numericError = numericGuardedFilters(field, lb.numericFlag, e)
+		return filter
+	}
 	if isNumericEquality(e) {
-		if lb.numericErrorMode {
-			lb.numericError = numericEqualityErrors(field, e)
-			return numericEqualityFilterWithError(field, e, lb.numericError)
-		}
 		return numericEqualityFilterMode(field, e, false)
 	}
 	f, _ := translate.LabelFilterLeaf(field, e.Cmp, e.Value, e.Kind == logql.LabelFilterValueIP, lb.caps) // the operator is known
@@ -303,7 +318,7 @@ func NumericEqualityErrorPipeline(stages []logql.Stage) bool {
 			if e == nil || !e.IsLeaf() {
 				return false
 			}
-			if isNumericEquality(e) {
+			if isNumericComparison(e) {
 				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
 					return false
 				}
@@ -335,7 +350,7 @@ func (lb *leafBuilder) leafFilter(e *logql.LabelFilterExpr, labelFn func(string)
 // parsedLabelLeaf is labelFilterLeaf for a leaf after a json or logfmt parser: the label named like the selector
 // names it, and the numeric comparison for a numeric equality.
 func (lb *leafBuilder) parsedLabelLeaf(e *logql.LabelFilterExpr, labelFn func(string) string) logsql.FilterExpr {
-	if !isNumericEquality(e) {
+	if !isNumericEquality(e) && !(lb.numericErrorMode && isNumericComparison(e)) {
 		return labelFilterLeaf(e, labelFn, lb.caps)
 	}
 	label := translate.SanitizeFieldIdentifier(e.Name)
