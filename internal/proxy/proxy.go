@@ -3001,10 +3001,6 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	r = p.withPlaceholderExclusion(r, logqlQuery)
 	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
 	r = r.WithContext(p.withMetadataSeries(r.Context(), logqlQuery))
-	// A top-level answer past the buffered bound streams (answer_stream.go).
-	if finish := p.armAnswerStream(r.Context(), w, logqlQuery, r.Header.Get("X-Scope-OrgID")); finish != nil {
-		defer finish()
-	}
 	// The window evaluator notes the step and bucket grid it reads, for the error log line (read_budget.go).
 	r = r.WithContext(withReadGridNote(r.Context()))
 
@@ -3291,6 +3287,13 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		labelReplaceSpecs = nil
 	}
 	binOp, isBinary := parsedForRouting.(*logqlpkg.BinOpExpr)
+	// A top-level answer past the buffered bound streams (answer_stream.go); a binary expression's operands are
+	// answers read back.
+	if _, _, aggregated := binaryAggregationChain(parsedForRouting); !isBinary && !aggregated {
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+			defer finish()
+		}
+	}
 	if isBinary {
 		// A binary expression evaluates its operands through this handler, which
 		// folds each by its own `without` and applies the series limit to it; what

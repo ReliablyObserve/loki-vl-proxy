@@ -76,7 +76,7 @@ func answerStreamRequest(p *Proxy, parent http.ResponseWriter, links func(root *
 	if links != nil {
 		w = links(root)
 	}
-	finish := p.armAnswerStream(ctx, w, answerStreamQuery, "0")
+	finish := p.armAnswerStream(ctx, w, "0")
 	if finish == nil {
 		finish = func() {}
 	}
@@ -174,13 +174,14 @@ func TestAnswerStreamStaysBufferedForReadersOfTheAnswer(t *testing.T) {
 			}
 		})
 	}
-	// A query with a binary expression is never armed: its operands are answers read back.
+	// A multi-tenant request is never armed: it merges its tenants' answers. (A binary expression is not armed by the
+	// handler; its operands' writers are no links either, as above.)
 	p := answerStreamProxy(t, true, 64<<10, Config{})
 	rt := newRequestTelemetry()
 	rt.answerRoot = &statusCapture{ResponseWriter: httptest.NewRecorder()}
 	ctx := p.withMetadataSeries(context.WithValue(context.Background(), requestTelemetryKey, rt), answerStreamQuery)
-	if p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery+` / `+answerStreamQuery, "0") != nil || p.armAnswerStream(ctx, rt.answerRoot, answerStreamQuery, "0|1") != nil {
-		t.Fatal("a binary expression or a multi-tenant request was armed to stream")
+	if p.armAnswerStream(ctx, rt.answerRoot, "0|1") != nil {
+		t.Fatal("a multi-tenant request was armed to stream")
 	}
 }
 
