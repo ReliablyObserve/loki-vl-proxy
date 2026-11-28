@@ -76,6 +76,16 @@ var Limits = []Limit{
 		Sizing:     "4: VictoriaLogs already spreads one query over its cores, so more buys little on a cold window (three concurrent 7-day scans took 1.8x as long as one on the e2e stack) while a warm window needs only its two edges. Lower it to 1-2 for a small VictoriaLogs; the day bucket scans of a long listing also take -backend-max-concurrent-metadata-scans slots, each only while its own call runs. 0 turns the inventory off: every listing is one VictoriaLogs call over the whole range, as before. The same bound applies to the segment reads of an instant /index/volume (see -max-stats-cache-freshness), and 0 turns those off too.",
 	},
 	{
+		Flag:       "metadata-inventory-max-concurrent-reads",
+		Unit:       "concurrent calls",
+		Bounds:     "VictoriaLogs listing reads the label inventory has in flight per replica across every request and tenant: each bucket scan and edge read of /labels, /label/{name}/values and field-name listings (the leader of a shared bucket fill only; requests that wait for that fill take no slot). A freed slot goes to the waiting tenant that holds the fewest. A request waits for a slot within its own deadline; background work (label refreshes, prefetch, confirmations, the keep-warm loop) takes a slot only when one is free and no request waits, and is skipped otherwise, retried on its next schedule. Row counts take no slot. One listing still has at most -metadata-inventory-parallelism reads in flight",
+		Error:      "none: a request waits for a slot (its own deadline bounds the wait, as before); a skipped background read is retried on its next schedule",
+		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_read_admission\"} (outcome waited, skipped or canceled) and loki_vl_proxy_internal_operation_duration_seconds{operation=\"metadata_inventory_read_admission\"} (time waited)",
+		Alert:      "none",
+		LokiParity: "",
+		Sizing:     "8: two cold listings at the default -metadata-inventory-parallelism of 4 run at full speed, a third waits, so many users or tenants opening label pickers at once add at most 8 listing calls per replica to VictoriaLogs (the fleet total is replicas x this value); long scans also take -backend-max-concurrent-metadata-scans slots. Raise it with VictoriaLogs cores when cold listings queue (outcome waited); lower it to protect a small VictoriaLogs. 0 removes the bound, as before this flag.",
+	},
+	{
 		Flag:       "max-stats-cache-freshness",
 		Unit:       "duration",
 		Bounds:     "which part of an instant /index/volume is read from VictoriaLogs on every request: a volume over at least 10 minutes whose stats query is row-local and not limited by VictoriaLogs is summed per VictoriaLogs stats row from UTC-aligned day, hour, 5-minute and minute segments (at most 1000 per request); segments that end before now minus this duration are kept in the read cache (memory, disk and the owner peer, re-read on the metadata inventory's age schedule over the labels TTL) and the edges, including everything newer, are read live. Missing segments of one level that follow each other are read by one stats_query_range call; at most -metadata-inventory-parallelism reads run at once. The answer is the answer of one whole-window call: rows are summed, then named, limited and ordered as before",

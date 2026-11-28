@@ -313,6 +313,7 @@ type proxyRuntimeConfig struct {
 	backendMetadataScanLatencyTolerance float64
 	metadataInventoryParallelism        int
 	metadataInventoryPrefetch           bool
+	metadataInventoryMaxConcurrentReads int
 	drilldownBurstWindowMs              int
 	drilldownBurstMaxFields             int
 	drilldownFieldBatchWindowMs         int
@@ -690,6 +691,7 @@ func run(
 	backendMetadataScanMemoryHeadroom := fs.Float64("backend-metadata-scan-memory-headroom", proxy.DefaultBackendMetadataScanMemoryHeadroom, "Fraction of the memory available to VictoriaLogs (vm_available_memory_bytes on its /metrics) that long-range metadata scans must leave free: a scan is admitted only while the memory VictoriaLogs has in use, plus the estimated cost of in-flight scans, of the selects it runs for others and of this one, stays below 1 minus this fraction. Costs are learned per endpoint, range and tenant from the memory growth while scans ran; a listing never measured runs alone. 0 disables the memory gate (latency and failure feedback remain)")
 	backendMetadataScanLatencyTolerance := fs.Float64("backend-metadata-scan-latency-tolerance", proxy.DefaultBackendMetadataScanLatencyTolerance, "How many times its no-load duration (per row when the rows are known) a long-range metadata scan that ran beside others may take before the adaptive limit shrinks by 20%. Must be >= 1; 0 uses the default")
 	metadataInventoryPrefetch := fs.Bool("metadata-inventory-prefetch", true, "After a /labels listing, read in the background the label inventory buckets that let a moved window of it be answered from memory (with -metadata-max-staleness above 0): the hour buckets holding the window's start and end and the hour before its start and, when the listing found a bucket it needed still being read by an earlier listing, the hour two before it, at most three and at most the window's own width of hours per listing (a window of 6h or more: up to three hours; 1h: one; under an hour: none). Each read is one row count and one listing, cached and shared by every later listing and peer, run in the background inventory lane (skipped when the metadata-scan limiter is closed). false keeps the memory answers to buckets the requests themselves read.")
+	metadataInventoryMaxConcurrentReads := fs.Int("metadata-inventory-max-concurrent-reads", proxy.DefaultMetadataInventoryMaxConcurrentReads, "Most VictoriaLogs listing reads (bucket scans and edges of /labels, /label/{name}/values and field-name listings) the label inventory has in flight per replica, across all requests and tenants: a freed slot goes to the waiting tenant holding the fewest. A request waits for a slot within its own deadline and is never refused; background work (refreshes, prefetch, confirmations, warm-up) takes one only when one is free and is skipped otherwise. Row counts take no slot. 0 removes the bound.")
 	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many bucket listings one request may have in flight, and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
 	backendHeavyQueryMinRange := fs.Duration("backend-heavy-query-min-range", proxy.DefaultBackendHeavyQueryMinRange, "Time range from which VictoriaLogs stats, hits and unbounded raw calls count as heavy for -backend-max-concurrent-heavy-queries, and metadata listings count as long-range for -backend-max-concurrent-metadata-scans. Must be > 0")
 	cbFailThreshold := fs.Int("cb-fail-threshold", 5, "Circuit breaker: failures within -cb-window-duration before opening")
@@ -1294,6 +1296,7 @@ func run(
 			backendMetadataScanLatencyTolerance: *backendMetadataScanLatencyTolerance,
 			metadataInventoryParallelism:        *metadataInventoryParallelism,
 			metadataInventoryPrefetch:           *metadataInventoryPrefetch,
+			metadataInventoryMaxConcurrentReads: *metadataInventoryMaxConcurrentReads,
 			drilldownBurstWindowMs:              *drilldownBurstWindowMs,
 			drilldownBurstMaxFields:             *drilldownBurstMaxFields,
 			drilldownFieldBatchWindowMs:         *drilldownFieldBatchWindowMs,
@@ -2737,6 +2740,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendMetadataScanLatencyTolerance: cfg.backendMetadataScanLatencyTolerance,
 		MetadataInventoryParallelism:        inventoryParallelismConfig(cfg.metadataInventoryParallelism),
 		MetadataInventoryPrefetch:           cfg.metadataInventoryPrefetch,
+		MetadataInventoryMaxConcurrentReads: cfg.metadataInventoryMaxConcurrentReads,
 		DrilldownBurstWindowMs:              cfg.drilldownBurstWindowMs,
 		DrilldownBurstMaxFields:             cfg.drilldownBurstMaxFields,
 		DrilldownFieldBatchWindowMs:         cfg.drilldownFieldBatchWindowMs,

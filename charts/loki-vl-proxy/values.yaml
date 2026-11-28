@@ -210,6 +210,9 @@ extraArgs:
   # moved windows need to be answered from memory (at most the window's
   # width per listing); false keeps memory answers to what requests read.
   # metadata-inventory-prefetch: "true"
+  # Most label inventory listing reads in flight per replica, shared fairly
+  # by tenant; requests wait, background work is skipped. 0 = unbounded.
+  # metadata-inventory-max-concurrent-reads: "8"
   backend-heavy-query-queue-wait: "20s"
   # backend-heavy-query-min-range: "6h"     # time range from which stats, hits and unbounded raw calls count as heavy (> 0)
   # cb-fail-threshold: "5"                  # circuit breaker failure threshold within window

@@ -696,6 +696,11 @@ type Config struct {
 	// bucket it needed still being read) and the sealed UTC days it only
 	// partly covers, at most the window's own width per listing.
 	MetadataInventoryPrefetch bool
+	// MetadataInventoryMaxConcurrentReads (-metadata-inventory-max-concurrent-reads)
+	// bounds the inventory's VictoriaLogs listing reads in flight per replica,
+	// shared fairly by tenant; requests wait for a slot, background work is
+	// skipped without one (metadata_inventory_reads.go). 0 removes the bound.
+	MetadataInventoryMaxConcurrentReads int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
 	// are coalesced into a single fused VL conditional-stats call.
@@ -1129,6 +1134,9 @@ type Proxy struct {
 	// handler is the decomposed view of this Proxy's deps + config + state.
 	// Populated alongside the existing fields during the Task 9 migration.
 	handler *Handler
+	// inventoryReads bounds the inventory's listing reads per replica
+	// (-metadata-inventory-max-concurrent-reads); nil when unbounded.
+	inventoryReads *heavyQueryLimiter
 }
 
 const maxReadCacheKeyMemoEntries = 16384
@@ -1891,6 +1899,7 @@ func New(cfg Config) (*Proxy, error) {
 	p.backendRetry = newBackendRetryPolicy(cfg.BackendRetryAttempts, cfg.BackendRetryMaxWait, cfg.BackendRetryBudgetRatio)
 	p.metadataInventoryParallelism = resolveMetadataInventoryParallelism(cfg.MetadataInventoryParallelism)
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
+	p.inventoryReads = newInventoryReadLimiter(cfg.MetadataInventoryMaxConcurrentReads)
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)
 	}
