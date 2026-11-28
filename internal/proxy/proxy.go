@@ -290,8 +290,9 @@ type Config struct {
 	// stream field is its structured metadata: a metric query's series are then Loki's, a series per stream and
 	// structured-metadata set (metadata_series.go). Zero value: a series per stream.
 	StructuredMetadataSeriesIdentity bool
-	// StreamedAnswerWriteTimeout bounds the write of each chunk of a streamed answer (answer_stream.go); the binary
-	// sets it to -http-write-timeout. Zero: no deadline of its own.
+	// StreamedAnswerWriteTimeout is the lifetime of a streamed answer from the request's start, and with
+	// -backend-max-buffered-response-bytes its minimum pace (answer_stream.go); the binary sets it to
+	// -http-write-timeout. Zero, with no request deadline: no answer streams.
 	StreamedAnswerWriteTimeout time.Duration
 	// MetadataSeriesMaxReadRows bounds the rows of one VictoriaLogs read that takes the identity: a read
 	// over it is sent in slices of its buckets (metadata_series.go). Zero: the default, 250000; negative: no slices.

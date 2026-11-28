@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -35,7 +36,11 @@ import (
 //   - the VictoriaLogs read is complete before the first byte goes out, and nothing of a streamed answer is kept
 //     (response cache, disk, peers, the settled steps, in-flight followers, the gzip variant);
 //   - the request holds its heavy-query slot (-backend-max-concurrent-heavy-queries) from its first heavy read to
-//     the end of the write, and each chunk is written under -http-write-timeout;
+//     the end of the write;
+//   - the answer has a bounded lifetime: it is written by -http-write-timeout after the request started (the bound
+//     every answer has, and the request's own deadline when that is earlier), and at a minimum pace: the time its
+//     writes wait may pass what writing the bytes sent at the pace of the buffered bound in that time would take by
+//     an eighth of the lifetime at most (answerStreamLifetime). A request with no lifetime does not stream;
 //   - an error after the headers aborts the response (http.ErrAbortHandler): the client reads a broken body, never
 //     a complete one, with or without gzip.
 
@@ -65,14 +70,49 @@ var (
 	// the headers through the whole route).
 	answerStreamFailFlush atomic.Int64
 	errAnswerStreamFailed = errors.New("streamed answer write failed (test)")
+	// errAnswerStreamPace: the answer's writes waited longer than its minimum pace allows.
+	errAnswerStreamPace = errors.New("streamed answer below its minimum pace")
+	// errAnswerStreamLifetime: the answer's lifetime ended before it was written.
+	errAnswerStreamLifetime = errors.New("streamed answer past its lifetime")
+	// errAnswerStreamUnbounded: the answer cannot be given its lifetime (no deadline on the connection, or too little
+	// of it left), so it is not streamed.
+	errAnswerStreamUnbounded = errors.New("streamed answer without a bounded lifetime")
 )
+
+// answerStreamLifetime is when a streamed answer of a request must be written: by end, -http-write-timeout after
+// the request started or the request's deadline when earlier, and at a minimum pace. The pace is the one at which
+// the buffered bound is written over the lifetime: every streamed answer is past that bound, so a slower reader
+// could not take it in time. The time the answer's writes wait (not the time the proxy spends encoding) may pass the
+// time the bytes sent take at that pace by grace, an eighth of the lifetime, at most.
+type answerStreamLifetime struct {
+	end   time.Time
+	grace time.Duration
+	pace  float64 // bytes per second
+}
+
+// answerStreamLifetimeOf is the lifetime of a request that started at start, or false when it has none.
+func answerStreamLifetimeOf(ctx context.Context, start time.Time, writeTimeout time.Duration, bound int) (answerStreamLifetime, bool) {
+	var end time.Time
+	if writeTimeout > 0 {
+		end = start.Add(writeTimeout)
+	}
+	if d, ok := ctx.Deadline(); ok && (end.IsZero() || d.Before(end)) {
+		end = d
+	}
+	span := end.Sub(start)
+	if end.IsZero() || span <= 0 || bound <= 0 {
+		return answerStreamLifetime{}, false
+	}
+	return answerStreamLifetime{end: end, grace: span / 8, pace: float64(bound) / span.Seconds()}, true
+}
 
 // answerStreamHold is the streaming state of a top-level query_range request that may stream: its root writer
 // (the request logger's) and the heavy-query slot the request holds until its handler returns.
 type answerStreamHold struct {
-	root    *statusCapture
-	mu      sync.Mutex
-	release func()
+	root     *statusCapture
+	lifetime answerStreamLifetime
+	mu       sync.Mutex
+	release  func()
 	// inFlight counts the heavy calls admitted under the held slot that have not finished: a call that overlaps
 	// one takes a slot of its own, so the request never holds fewer slots than it runs heavy calls at once.
 	inFlight int
@@ -192,12 +232,20 @@ func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tena
 		return nil
 	}
 	rt.mu.Lock()
-	root, held := rt.answerRoot, rt.answerHold != nil
+	root, held, start := rt.answerRoot, rt.answerHold != nil, rt.start
 	rt.mu.Unlock()
 	if root == nil || held || !answerStreamReaches(w, root) {
 		return nil
 	}
-	hold := &answerStreamHold{root: root}
+	if start.IsZero() {
+		start = time.Now()
+	}
+	lifetime, ok := answerStreamLifetimeOf(ctx, start, p.streamedAnswerWriteTimeout, p.limits().BufferedBackendBodyBytes)
+	if !ok {
+		// No bound on how long the answer would be written (-http-write-timeout 0 and no request deadline).
+		return nil
+	}
+	hold := &answerStreamHold{root: root, lifetime: lifetime}
 	rt.mu.Lock()
 	rt.answerHold = hold
 	rt.mu.Unlock()
@@ -231,12 +279,17 @@ type answerStream struct {
 	w       http.ResponseWriter
 	hold    *answerStreamHold
 	rc      *http.ResponseController
+	conn    interface{ FlushError() error } // the connection's writer, whose Flush reports a failed write
 	started bool
 	items   int
 	buf     []byte
 	began   time.Time
 	written int64
 	flushes int64
+	// waited is the time the answer's writes have waited; atLifetime tells that the deadline of the last write was
+	// the lifetime's end, not the pace's.
+	waited     time.Duration
+	atLifetime bool
 }
 
 // answerStreamFor returns the stream of an answer the builder writes to w, or nil when the answer stays buffered.
@@ -283,6 +336,9 @@ func (b *answerBudget) over(results *[]map[string]interface{}) error {
 		return newManualMetricResponseTooLarge(int64(b.max))
 	}
 	if err := b.stream.begin(*results); err != nil {
+		if errors.Is(err, errAnswerStreamUnbounded) {
+			return newManualMetricResponseTooLarge(int64(b.max))
+		}
 		return err
 	}
 	*results, b.max = nil, math.MaxInt
@@ -303,8 +359,9 @@ func (s *answerStream) keep(results []map[string]interface{}, metric map[string]
 }
 
 // begin commits the answer to streaming: it takes the request's heavy-query slot (an error here is answered as
-// any error before the headers), tells every writer that keeps answers that this one is not kept, sends the
-// headers and writes the series encoded so far.
+// any error before the headers), gives the connection the answer's first deadline (an answer that cannot have one,
+// or has less than its grace left, is refused as a buffered answer is), tells every writer that keeps answers that
+// this one is not kept, sends the headers and writes the series encoded so far.
 func (s *answerStream) begin(results []map[string]interface{}) error {
 	var wait time.Duration
 	if l := s.p.heavyQueryLimiter; l != nil {
@@ -312,6 +369,14 @@ func (s *answerStream) begin(results []map[string]interface{}) error {
 	}
 	if err := s.hold.heavySlot(s.ctx, s.p.heavyQueryLimiter, getOrgID(s.ctx), time.Now().Add(wait)); err != nil {
 		return err
+	}
+	if time.Until(s.hold.lifetime.end) < s.hold.lifetime.grace {
+		return errAnswerStreamUnbounded
+	}
+	target := mw.ResponseControllerTarget(s.hold.root)
+	s.rc, s.conn = http.NewResponseController(target), answerStreamConnFlusher(target)
+	if err := s.setDeadline(0); err != nil {
+		return errAnswerStreamUnbounded
 	}
 	for cur, i := s.w, 0; cur != nil && i < answerStreamLinkDepth; i++ {
 		if keeper, ok := cur.(answerStreamKeeper); ok {
@@ -323,7 +388,6 @@ func (s *answerStream) begin(results []map[string]interface{}) error {
 		cur = cur.(answerStreamLink).answerStreamParent()
 	}
 	mw.DropEncodedResponseCapture(s.hold.root)
-	s.rc = http.NewResponseController(mw.ResponseControllerTarget(s.hold.root))
 	h := s.w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -369,7 +433,27 @@ func (s *answerStream) flushFull() error {
 	return s.flush()
 }
 
-// flush writes what is buffered, under the write timeout, and sends it.
+// setDeadline sets the connection's write deadline for a write of n more bytes: the earlier of the lifetime's end
+// and the time the bytes sent after it may take at the minimum pace, less the time the earlier writes waited.
+func (s *answerStream) setDeadline(n int) error {
+	lt := s.hold.lifetime
+	now := time.Now()
+	credit := lt.grace + time.Duration(float64(s.written+int64(n))/lt.pace*float64(time.Second)) - s.waited
+	deadline := now.Add(credit)
+	s.atLifetime = !deadline.Before(lt.end)
+	if s.atLifetime {
+		deadline = lt.end
+	}
+	if !deadline.After(now) {
+		if s.atLifetime {
+			return errAnswerStreamLifetime
+		}
+		return errAnswerStreamPace
+	}
+	return s.rc.SetWriteDeadline(deadline)
+}
+
+// flush writes what is buffered, under its deadline, and sends it.
 func (s *answerStream) flush() error {
 	if len(s.buf) == 0 {
 		return nil
@@ -381,17 +465,26 @@ func (s *answerStream) flush() error {
 		return errAnswerStreamFailed
 	}
 	s.flushes++
-	if t := s.p.streamedAnswerWriteTimeout; t > 0 {
-		_ = s.rc.SetWriteDeadline(time.Now().Add(t))
+	if err := s.setDeadline(len(s.buf)); err != nil {
+		return err
 	}
-	if _, err := s.w.Write(s.buf); err != nil {
+	began := time.Now()
+	_, err := s.w.Write(s.buf)
+	if err == nil {
+		if f, ok := s.w.(http.Flusher); ok {
+			f.Flush()
+		}
+		// The writers' Flush reports no error: the connection's does (a write past its deadline).
+		if s.conn != nil {
+			err = s.conn.FlushError()
+		}
+	}
+	s.waited += time.Since(began)
+	if err != nil {
 		return err
 	}
 	s.written += int64(len(s.buf))
 	s.buf = s.buf[:0]
-	if f, ok := s.w.(http.Flusher); ok {
-		f.Flush()
-	}
 	return nil
 }
 
@@ -417,8 +510,37 @@ func (s *answerStream) abort(err error) {
 	if s.p.log != nil {
 		s.p.log.Log(s.ctx, level, "streamed answer aborted after the response started", "upstream_error", err.Error(), "series", s.items, "bytes", s.written)
 	}
-	s.p.observeInternalOperation(s.ctx, "answer_stream", "aborted", time.Since(s.began))
+	s.p.observeInternalOperation(s.ctx, "answer_stream", s.abortOutcome(err), time.Since(s.began))
 	panic(http.ErrAbortHandler)
+}
+
+// answerStreamConnFlusher is the first writer from w down whose Flush reports an error (net/http's), or nil.
+func answerStreamConnFlusher(w http.ResponseWriter) interface{ FlushError() error } {
+	for i := 0; w != nil && i < answerStreamLinkDepth; i++ {
+		if f, ok := w.(interface{ FlushError() error }); ok {
+			return f
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = u.Unwrap()
+	}
+	return nil
+}
+
+// abortOutcome names why a started answer was aborted: aborted_lifetime (its lifetime ended), aborted_pace (it fell
+// below its minimum pace) or aborted (any other error: the client went away, a cancellation, a failed write).
+func (s *answerStream) abortOutcome(err error) string {
+	var ne net.Error
+	timeout := errors.As(err, &ne) && ne.Timeout()
+	switch {
+	case errors.Is(err, errAnswerStreamLifetime), timeout && s.atLifetime:
+		return "aborted_lifetime"
+	case errors.Is(err, errAnswerStreamPace), timeout:
+		return "aborted_pace"
+	}
+	return "aborted"
 }
 
 // The links on a top-level query_range request's way to its root writer.

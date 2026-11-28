@@ -211,8 +211,9 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		rowsSrv := httptest.NewServer(rowsFront)
 		fromRows := smOracleProxy(t, rowsSrv.URL, true)
 		rowsSame, rowsFailed := 0, 0
-		// Every answer past one byte streams where it may (answer_stream.go): the same answers.
-		streamed := smOracleProxy(t, fs.URL, true)
+		// Every answer past one byte streams where it may (answer_stream.go), read by a client over HTTP (an answer
+		// streams only on a connection that takes its lifetime): the same answers.
+		streamed := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, StreamedAnswerWriteTimeout: time.Minute})
 		streamedSame, streamedCount, repeatChecked, repeatAborted := 0, 0, false, false
 		matched, offDiffers, series := 0, 0, 0
 		for _, r := range requests {
@@ -240,12 +241,13 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			matched++
 			answerStreamThreshold.Store(1)
 			before := answerStreamsStarted.Load()
-			part := doCompatProxyRequest(streamed, r.target, map[string]string{"X-Scope-OrgID": "0"})
+			part := smServedRequest(t, streamed, r.target)
 			didStream := answerStreamsStarted.Load() > before
 			if didStream && !repeatChecked {
 				// A streamed answer is kept nowhere: its repeat streams again, and carries the request's stats.
 				repeatChecked = true
-				raw := smRawRequest(streamed, r.target)
+				rawBody, _ := smServedBody(streamed, r.target)
+				raw := string(rawBody)
 				if answerStreamsStarted.Load() != before+2 || !strings.Contains(raw, `"stats":{`) {
 					t.Errorf("%s %s: the repeat of a streamed answer streamed %d times, stats %v", v.version, r.target, answerStreamsStarted.Load()-before-1, strings.Contains(raw, `"stats":{`))
 				}
@@ -257,7 +259,7 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 				answerStreamFailFlush.Store(2)
 				cut, cutErr := smServedBody(streamed, r.target)
 				answerStreamFailFlush.Store(0)
-				again := doCompatProxyRequest(streamed, r.target, map[string]string{"X-Scope-OrgID": "0"})
+				again := smServedRequest(t, streamed, r.target)
 				if cutErr == nil || json.Valid(cut) || again.Code != http.StatusOK || compare(wantResult, smResult(t, again.Body.Bytes())) != "" {
 					t.Errorf("%s %s: aborted answer read %d bytes (error %v); the next answered %d", v.version, r.target, len(cut), cutErr, again.Code)
 				}
@@ -381,15 +383,28 @@ func smServedBody(p *Proxy, target string) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-// smRawRequest is a request's answer as sent, with its stats.
-func smRawRequest(p *Proxy, target string) string {
+// smServedRequest is doCompatProxyRequest read by a client over HTTP: the status and the body without its stats.
+func smServedRequest(t *testing.T, p *Proxy, target string) *httptest.ResponseRecorder {
+	t.Helper()
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
-	req := httptest.NewRequest(http.MethodGet, target, nil)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+target, nil)
 	req.Header.Set("X-Scope-OrgID", "0")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s: %v", target, err)
+	}
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	return rec.Body.String()
+	rec.Code = resp.StatusCode
+	rec.Body.Write(stripQueryStats(body))
+	return rec
 }
 
 func smSortedKeys(m map[string]string) []string {

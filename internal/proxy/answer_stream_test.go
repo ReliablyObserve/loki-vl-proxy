@@ -48,10 +48,13 @@ func answerStreamSeries(n int) map[string]manualSeriesSamples {
 	return series
 }
 
-// answerStreamProxy is a proxy whose buffered bound is bound bytes.
+// answerStreamProxy is a proxy whose buffered bound is bound bytes (and whose answers live 30 s, unless cfg says).
 func answerStreamProxy(t *testing.T, on bool, bound int, cfg Config) *Proxy {
 	t.Helper()
 	cfg.BackendURL, cfg.Cache, cfg.LogLevel = "http://127.0.0.1:1", cache.New(time.Minute, 100), "error"
+	if cfg.StreamedAnswerWriteTimeout == 0 {
+		cfg.StreamedAnswerWriteTimeout = 30 * time.Second
+	}
 	cfg.StructuredMetadataSeriesIdentity, cfg.ExecutionLimits.BackendMaxBufferedResponseBytes = on, bound
 	p, err := New(cfg)
 	if err != nil {
@@ -105,7 +108,7 @@ func TestAnswerStreamMatchesBufferedAnswer(t *testing.T) {
 	p := answerStreamProxy(t, true, 64<<10, Config{})
 	rec := httptest.NewRecorder()
 	var capture *compatCacheCaptureWriter
-	ctx, w, finish := answerStreamRequest(p, rec, func(root *statusCapture) http.ResponseWriter {
+	ctx, w, finish := answerStreamRequest(p, &deadlineWriter{ResponseRecorder: rec}, func(root *statusCapture) http.ResponseWriter {
 		capture = newCompatCacheCaptureWriter(newStepHoldWriter(root), 1<<30)
 		return &statusCapture{ResponseWriter: capture, code: http.StatusOK}
 	})
@@ -128,7 +131,7 @@ func TestAnswerStreamMatchesBufferedAnswer(t *testing.T) {
 	// An answer that fits is the buffered bytes, written once, and does not stream.
 	small := answerStreamSeries(3)
 	rec = httptest.NewRecorder()
-	ctx, w, finish = answerStreamRequest(p, rec, nil)
+	ctx, w, finish = answerStreamRequest(p, &deadlineWriter{ResponseRecorder: rec}, nil)
 	before = answerStreamsStarted.Load()
 	p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", small, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
 	finish()
@@ -299,13 +302,15 @@ func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
 }
 
 func (d *deadlineWriter) Write(b []byte) (int, error) {
-	d.held = append(d.held, d.inUse())
+	if d.inUse != nil {
+		d.held = append(d.held, d.inUse())
+	}
 	return d.ResponseRecorder.Write(b)
 }
 
 // The request holds one heavy-query slot from its first heavy read to the end of its write (its later heavy calls
-// are admitted under it, so a capacity of one never makes it wait on itself), and each chunk is written under the
-// write timeout.
+// are admitted under it, so a capacity of one never makes it wait on itself), and no write's deadline is past the
+// answer's lifetime, the write timeout after the request started.
 //
 // conformance: metric-identity/structured-metadata-splits-series
 func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
@@ -313,6 +318,7 @@ func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
 	p := answerStreamProxy(t, true, 64<<10, Config{BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: 50 * time.Millisecond, StreamedAnswerWriteTimeout: 7 * time.Second})
 	inUse := func() int { n, _ := p.heavyQueryLimiter.stats(); return n }
 	dw := &deadlineWriter{ResponseRecorder: httptest.NewRecorder(), inUse: inUse}
+	armed := time.Now()
 	ctx, w, finish := answerStreamRequest(p, dw, nil)
 	heavy := url.Values{"query": {"*"}} // no window: a heavy stats call
 	for i := 0; i < 2; i++ {
@@ -331,7 +337,8 @@ func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
 	if inUse() != 0 {
 		t.Fatalf("the slot outlived the request: %d in use", inUse())
 	}
-	if len(dw.held) < 2 || len(dw.deadlines) != len(dw.held) {
+	// One deadline before the headers, one per write.
+	if len(dw.held) < 2 || len(dw.deadlines) != len(dw.held)+1 {
 		t.Fatalf("%d writes, %d deadlines", len(dw.held), len(dw.deadlines))
 	}
 	for i, n := range dw.held {
@@ -340,8 +347,8 @@ func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
 		}
 	}
 	for _, d := range dw.deadlines {
-		if d.Before(began.Add(7*time.Second)) || d.After(time.Now().Add(7*time.Second)) {
-			t.Fatalf("deadline %v is not the write timeout after the chunk", d)
+		if !d.After(began) || d.After(time.Now().Add(7*time.Second)) || d.After(armed.Add(7*time.Second+time.Millisecond)) {
+			t.Fatalf("deadline %v is not inside the answer's lifetime from %v", d, armed)
 		}
 	}
 	// A request that may stream and holds no slot yet takes one before its headers: a full queue is Loki's 429.
@@ -351,7 +358,7 @@ func TestAnswerStreamHoldsTheHeavySlotThroughTheWrite(t *testing.T) {
 	}
 	defer release()
 	rec := httptest.NewRecorder()
-	ctx, w, finish = answerStreamRequest(p, rec, nil)
+	ctx, w, finish = answerStreamRequest(p, &deadlineWriter{ResponseRecorder: rec}, nil)
 	defer finish()
 	if status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil); status != http.StatusTooManyRequests {
 		t.Fatalf("with no slot free the answer was %d %s", status, rec.Body.String())
@@ -405,5 +412,35 @@ func TestAnswerStreamOverlappingHeavyCallsTakeTheirOwnSlots(t *testing.T) {
 		if inUse() != 0 {
 			t.Fatalf("capacity %d: %d slots outlived the request", capacity, inUse())
 		}
+	}
+}
+
+// An answer that cannot be given a bounded lifetime does not stream: with no write timeout and no request deadline,
+// or on a writer whose deadline cannot be set, it is refused before the headers as a buffered answer is.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamNeedsABoundedLifetime(t *testing.T) {
+	series := answerStreamSeries(300)
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		writer  func(*httptest.ResponseRecorder) http.ResponseWriter
+	}{
+		{"no write timeout", -1, func(rec *httptest.ResponseRecorder) http.ResponseWriter {
+			return &deadlineWriter{ResponseRecorder: rec}
+		}},
+		{"no connection deadline", 30 * time.Second, func(rec *httptest.ResponseRecorder) http.ResponseWriter { return rec }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := answerStreamProxy(t, true, 64<<10, Config{StreamedAnswerWriteTimeout: tc.timeout})
+			rec := httptest.NewRecorder()
+			ctx, w, finish := answerStreamRequest(p, tc.writer(rec), nil)
+			defer finish()
+			before := answerStreamsStarted.Load()
+			status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+			if status != http.StatusInternalServerError || answerStreamsStarted.Load() != before || !strings.Contains(rec.Body.String(), "ResourceExhausted") {
+				t.Fatalf("status %d, streamed %d, %q", status, answerStreamsStarted.Load()-before, rec.Body.String())
+			}
+		})
 	}
 }
