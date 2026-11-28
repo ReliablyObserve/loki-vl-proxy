@@ -118,8 +118,8 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 		query                    string
 		series                   []string
 		labelled, stored, parsed string
-		lowering         bool
-		served           bool
+		lowering                 bool
+		served                   bool
 		// checks are the checks the route must send, in order; stats whether it reads the cut query.
 		checks []string
 		stats  bool
