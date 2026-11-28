@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"sort"
 	"strings"
@@ -107,7 +108,8 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 		for _, on := range []bool{false, true} {
 			p, err := New(Config{BackendURL: fs.URL, Cache: cache.New(time.Hour, 100_000), LogLevel: "error",
 				BackendMinVersion: "v1.40.0", BackendVersionCheckTimeout: time.Second, StructuredMetadataSeriesIdentity: on,
-				MaxStatsQuerySeries: 500_000})
+				MaxStatsQuerySeries: 500_000, BackendMaxConcurrentHeavyQueries: DefaultBackendMaxConcurrentHeavyQueries,
+				BackendHeavyQueryQueueWait: DefaultBackendHeavyQueryQueueWait})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,6 +131,30 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 				began := time.Now()
 				got := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "0", "Cache-Control": "no-cache"})
 				took := time.Since(began)
+				if on && run.label == "cold" {
+					// The peak heap of one request whose answer the client discards as it reads (the recorder above holds
+					// the whole answer, twice).
+					peak := startHeapPeak()
+					code := smCostDiscard(p, "/loki/api/v1/query_range?"+url.Values{"query": {s.query}, "start": {fmt.Sprint(from + 30)}, "end": {fmt.Sprint(to + 30)}, "step": {fmt.Sprint(step)}}.Encode())
+					t.Logf("%-8s %dh one request, answer discarded: %d, peak heap %d MiB", s.name, hours, code, peak()>>20)
+					// LVP_SM_COST_CONCURRENT=n: n requests of other windows at once (no shared flight), the peak heap
+					// they hold together (streamed answers hold their read's series, never the encoded answer).
+					if n := smCostConcurrent(); n > 0 {
+						codes := make([]int, n)
+						peak := startHeapPeak()
+						var wg sync.WaitGroup
+						for i := range codes {
+							wg.Add(1)
+							go func() {
+								defer wg.Done()
+								shifted := "/loki/api/v1/query_range?" + url.Values{"query": {s.query}, "start": {fmt.Sprint(from + int64(120+60*i))}, "end": {fmt.Sprint(to + int64(120+60*i))}, "step": {fmt.Sprint(step)}}.Encode()
+								codes[i] = smCostDiscard(p, shifted)
+							}()
+						}
+						wg.Wait()
+						t.Logf("%-8s %dh %d at once: codes %v, peak heap %d MiB", s.name, hours, n, codes, peak()>>20)
+					}
+				}
 				if prof != nil {
 					pprof.StopCPUProfile()
 					_ = prof.Close()
@@ -137,6 +163,68 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 			}
 			_ = p.Shutdown(context.Background())
 		}
+	}
+}
+
+// smCostDiscard serves target through the proxy's routes to a client that discards the answer as it reads.
+func smCostDiscard(p *Proxy, target string) int {
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	req.Header.Set("Cache-Control", "no-cache")
+	w := &smCostSink{header: http.Header{}}
+	mux.ServeHTTP(w, req)
+	if w.code == 0 {
+		return http.StatusOK
+	}
+	return w.code
+}
+
+type smCostSink struct {
+	header http.Header
+	code   int
+}
+
+func (d *smCostSink) Header() http.Header         { return d.header }
+func (d *smCostSink) WriteHeader(code int)        { d.code = code }
+func (d *smCostSink) Write(b []byte) (int, error) { return len(b), nil }
+func (d *smCostSink) Flush()                      {}
+
+func smCostConcurrent() int {
+	n := 0
+	_, _ = fmt.Sscan(os.Getenv("LVP_SM_COST_CONCURRENT"), &n)
+	return n
+}
+
+// startHeapPeak samples the heap in use until the returned function is called, which reports the peak above the
+// heap at the start.
+func startHeapPeak() func() uint64 {
+	var ms runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&ms)
+	base, peak := ms.HeapInuse, ms.HeapInuse
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				var m runtime.MemStats
+				runtime.ReadMemStats(&m)
+				peak = max(peak, m.HeapInuse)
+			}
+		}
+	}()
+	return func() uint64 {
+		close(done)
+		<-stopped
+		return peak - base
 	}
 }
 
