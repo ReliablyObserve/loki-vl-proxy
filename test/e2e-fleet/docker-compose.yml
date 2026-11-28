@@ -456,6 +456,7 @@ services:
       - "-debug-vl-calls-header=true"
       - "-metadata-inventory-warm-horizon=3h"
       - "-metadata-inventory-warm-label-values=2"
+      - "-tenant.numeric-passthrough=true"
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
     volumes:
       - /cache
@@ -496,6 +497,7 @@ services:
       - "-debug-vl-calls-header=true"
       - "-metadata-inventory-warm-horizon=3h"
       - "-metadata-inventory-warm-label-values=2"
+      - "-tenant.numeric-passthrough=true"
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
     volumes:
       - /cache

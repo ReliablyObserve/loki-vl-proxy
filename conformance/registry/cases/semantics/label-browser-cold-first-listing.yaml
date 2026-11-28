@@ -75,6 +75,14 @@ why: |
     (`stats by (_time:1h) count()`, 28 ms over 23 h) instead of one per hour:
     63 -> 41 calls over 24 h, about 6% of the time.
 
+  Option one above (the warm horizon) is built behind
+  -metadata-inventory-warm-horizon, off by default
+  (semantics/label-inventory-warm-horizon): with 24h on, a first 24h
+  /labels ending now took 0.03-0.05 s and 9-13 VictoriaLogs calls on the
+  stack above against 0.66-0.84 s and 66 calls without it (Loki 0.04 s), a
+  6h one 0.02 s against 0.21-0.24 s; 1h windows are unchanged (no hour bucket
+  of their own). This item stays open while the default is off.
+
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base
   beyond 30% and 100 ms after three flushed re-measures), so it cannot get

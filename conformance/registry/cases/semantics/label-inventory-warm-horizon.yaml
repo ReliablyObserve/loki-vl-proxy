@@ -46,13 +46,28 @@ why: |
     cache, so a replica reads a peer's warm instead of VictoriaLogs.
   - The loop goroutine and its background reads stop at Shutdown.
 
-  Measured in process (fake VictoriaLogs, three days of rows, 24h horizon,
-  windows at :02, :31 and :58 of a pinned hour): a first 24h /labels ending
-  now 69 -> 5-8 VictoriaLogs calls, ending a minute ago 65-69 -> 5-7, a 6h
-  window ending 2h ago 33 -> 0 (memory), /label/env/values over 24h with
-  the name warmed 103 -> 35; answers byte-identical. The warm of a 24h
-  horizon made 24 hour listings and 24 row counts, plus 24 field-name and
-  24 value listings per warmed name.
+  Measured on an isolated stack (2026-11-28, VictoriaLogs v1.54.0, Loki
+  3.7.10 with its defaults, 7.50M lines over 26 h at the CI generator's
+  density, host proxies with the e2e underscore flags, a fresh process per
+  sample; PR 69423b066 vs main 8434bbae8), first listing of each window:
+  /labels 24h ending now 0.66-0.84 s and 66 VictoriaLogs calls on main,
+  0.03-0.05 s and 9-13 calls with the 24h horizon warmed (Loki 0.04 s);
+  6h ending now 0.21-0.24 s / 30 calls against 0.02 s / 7-8; 6h ending 2h ago
+  0.21-0.24 s / 33 calls against 0.001 s / 0 calls right after the warm and
+  0.015 s / 2 calls once past -metadata-max-staleness; 1h unchanged (16-21
+  calls, 0.03-0.07 s); /label/env/values with the name warmed 24h 0.72-0.86 s
+  / 101 calls against 0.05-0.07 s / 33-41, 6h 0.20-0.28 s / 47 against
+  0.05-0.06 s / 33-41. Answers equal a main proxy's for the same request in
+  every sample. A tenant's first 24h warm made 48 calls and 0.9-1.4 s of
+  VictoriaLogs time with names only (12 calls, 0.24 s for a 6h horizon),
+  120 calls and 2.0-2.1 s with two value names, and added 28 KB (71 KB) to
+  the read cache; a second replica's warm of the same tenant made no
+  VictoriaLogs call (the buckets reached it by the peer write-through).
+  Idle for 20 minutes the warming replica made 30 calls (0.15 s), the second
+  2 (0.02 s), main none. Under 20 concurrent clients over five tenants
+  (about 5,500 label requests a second) user p95 was 5.9 ms with the warm off
+  and 6.3 ms while five tenants' first warms ran, with no error and no
+  VictoriaLogs restart.
 request:
   method: GET
   path: /loki/api/v1/labels

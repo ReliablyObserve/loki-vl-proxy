@@ -53,7 +53,7 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 		time.Sleep(left + 90*time.Second)
 	}
 
-	// Two numeric tenants (AccountID) of their own with the same rows: one
+	// Two numeric tenants (AccountID, -tenant.numeric-passthrough) of their own with the same rows: one
 	// minute apart over the last 3.5 hours, three streams.
 	base := 6_000_000 + rand.IntN(1_000_000)
 	warmOrg, coldOrg := strconv.Itoa(base), strconv.Itoa(base+1)
