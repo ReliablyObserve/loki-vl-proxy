@@ -58,7 +58,18 @@ why: |
   newer than now minus -query-range-freshness (at least 2 minutes) is
   remembered, a remembered part expires 5 minutes after the check that first
   read it (a repeat does not extend it), and a check that finds a row drops
-  the entry (TestStreamGroupedChecksReadWhatTheAnswerReadFresh;
+  the entry. Decision (owner, 2026-11-28, accepted): one case is left. Another
+  request of the same sum with no parser, at the same step, can fill the
+  shared answer caches with data newer than the checks read. A line more
+  than -query-range-freshness late is then seen by the checks within the
+  5-minute expiry. Closing it needs the read time of served extent chunks
+  and response cache entries, or a separate cache namespace for the cut
+  query. Measured, VictoriaLogs v1.54.0, Loki 3.7.10, a late line every
+  round: main wrong in every round for as long as requests kept coming
+  (31/31 over 10 minutes); this fix and a build without the memo wrong in
+  none. The 5-minute expiry costs one full read of each check per replica
+  every 5 minutes (24h: 0.36 s with the drop, 0.73 s without)
+  (TestStreamGroupedChecksReadWhatTheAnswerReadFresh;
   TestCompat_StreamGroupedChecksSeeLateLines: a line Loki's JSON parser
   rejects, 3 minutes late; before, the memo kept all but the last 2 minutes
   and renewed itself on every request, and the proxy answered 200 where Loki
