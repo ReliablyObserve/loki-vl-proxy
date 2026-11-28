@@ -576,6 +576,9 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	var rescan map[string]struct{}
 	if countable {
 		rescan = p.revalidateLiveRuns(ctx, path, params, base, plan)
+		// One call counts the hour and day buckets the plan may scan or
+		// revalidate (metadata_inventory_count_batch.go).
+		ctx = p.withCountBatch(ctx, path, params.Get("query"), base, plan)
 	}
 	var group errgroup.Group
 	group.SetLimit(p.metadataInventoryParallelism)
@@ -1262,6 +1265,9 @@ func inventoryOutcome(scanned, revalidated, reused int) string {
 // between the count and this read.
 func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params url.Values, base string, seg inventorySegment, countable, longListing, forced bool) ([]vlValueHits, string, error) {
 	if seg.level < 0 {
+		// An edge is read live on every near-now listing and spans at most a
+		// few minutes: it takes no read slot, so a busy replica never delays
+		// the freshness of a window that ends now.
 		items, err := p.fetchVLListingOnce(ctx, path, withTimeRange(params, seg.start, seg.end))
 		return items, "scanned", err
 	}
@@ -1615,7 +1621,7 @@ func (p *Proxy) scanInventoryBucket(ctx context.Context, path string, params url
 	if admitted {
 		scanCtx = context.WithValue(scanCtx, inventoryScanKey{}, true)
 	}
-	items, err := p.fetchVLListingOnce(scanCtx, path, withTimeRange(params, seg.start, seg.end))
+	items, err := p.fetchInventoryRead(scanCtx, path, withTimeRange(params, seg.start, seg.end))
 	if err != nil {
 		return inventoryEntry{}, err
 	}
@@ -1656,13 +1662,15 @@ type inventoryCount struct {
 // field's values listing of the same query share it for one labels TTL. It
 // returns the count and when it was taken.
 func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg inventorySegment, notBefore int64) (int64, int64, error) {
-	key := p.metadataFieldNamesCacheKey(ctx, metadataInventoryKeyVersion+":count:", url.Values{"query": {strings.TrimSpace(query)}}) +
-		":" + strconv.FormatInt(seg.start, 10) + ":" + strconv.FormatInt(seg.end, 10)
+	key := p.inventoryCountCacheKey(ctx, query, seg)
 	if raw, ok := p.cacheGet(ctx, p.cache, key); ok {
 		var c inventoryCount
 		if json.Unmarshal(raw, &c) == nil && c.At >= notBefore {
 			return c.Rows, c.At, nil
 		}
+	}
+	if rows, at, ok := p.batchedInventoryCount(ctx, query, seg); ok && at >= notBefore {
+		return rows, at, nil
 	}
 	count := func() (inventoryCount, error) {
 		at := cache.Now().UnixNano()
@@ -1671,9 +1679,7 @@ func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg invent
 			return inventoryCount{}, err
 		}
 		c := inventoryCount{Rows: rows, At: at}
-		if raw, err := json.Marshal(c); err == nil {
-			p.cache.SetLocalOnlyWithTTL(key, raw, p.inventoryBaseTTL("/select/logsql/stream_field_names"))
-		}
+		p.storeInventoryCount(ctx, query, seg, rows, at)
 		return c, nil
 	}
 	// Listings that need the same count at the same moment share one call
@@ -1700,6 +1706,21 @@ func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg invent
 	}
 	c, err := count()
 	return c.Rows, c.At, err
+}
+
+// inventoryCountCacheKey is the cache key of a bucket's row count: tenant,
+// auth scope, query and bucket.
+func (p *Proxy) inventoryCountCacheKey(ctx context.Context, query string, seg inventorySegment) string {
+	return p.metadataFieldNamesCacheKey(ctx, metadataInventoryKeyVersion+":count:", url.Values{"query": {strings.TrimSpace(query)}}) +
+		":" + strconv.FormatInt(seg.start, 10) + ":" + strconv.FormatInt(seg.end, 10)
+}
+
+// storeInventoryCount keeps a bucket's row count, taken at at, for one labels
+// TTL in this replica's memory.
+func (p *Proxy) storeInventoryCount(ctx context.Context, query string, seg inventorySegment, rows, at int64) {
+	if raw, err := json.Marshal(inventoryCount{Rows: rows, At: at}); err == nil {
+		p.cache.SetLocalOnlyWithTTL(p.inventoryCountCacheKey(ctx, query, seg), raw, p.inventoryBaseTTL("/select/logsql/stream_field_names"))
+	}
 }
 
 // countInventoryRowsOnce asks VictoriaLogs for the count.
