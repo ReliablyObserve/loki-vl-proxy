@@ -2,9 +2,12 @@ package lower
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -184,8 +187,13 @@ type numericEqualityQuery struct {
 func numericEqualityQueries() []numericEqualityQuery {
 	var out []numericEqualityQuery
 	for _, s := range numericEqualitySets() {
+		ops := []string{"==", "!=", "="}
+		if s.field == "m" || s.field == "d" || s.field == "b" {
+			// the orderings, which the lowering writes in the guarded exact form like the equalities
+			ops = append(ops, ">", ">=", "<", "<=")
+		}
 		for _, lit := range numericEqualityLiterals[s.field] {
-			for _, op := range []string{"==", "!=", "="} {
+			for _, op := range ops {
 				if op == "=" && lit != numericEqualityLiterals[s.field][0] {
 					continue
 				}
@@ -210,7 +218,9 @@ type numericEqualitySentVL struct {
 	PlanRows []int  `json:"plan_rows"`
 	// PlanClone is whether the handler's clones of the plan's text (print and parse again) all read it back, so the
 	// text cannot restart VictoriaLogs (the oracle's roundtrip command).
-	PlanClone      bool   `json:"plan_clone"`
+	PlanClone bool `json:"plan_clone"`
+	// PlanErr are the lines of PlanRows VictoriaLogs returns marked __error__=LabelFilterErr.
+	PlanErr        []int  `json:"plan_err,omitempty"`
 	Translator     string `json:"translator"`
 	TranslatorRows []int  `json:"translator_rows"`
 }
@@ -297,7 +307,7 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 		sets[s.app] = s
 	}
 	seen := map[string]bool{}
-	planWrong, translatorWrong, checked, lostErrorRows := 0, 0, 0, 0
+	planWrong, translatorWrong, checked, lostErrorRows, markWrong := 0, 0, 0, 0, 0
 	lossSet := sha256.New()
 	for i, q := range queries {
 		a := answers[i]
@@ -342,6 +352,15 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 						}
 					}
 				}
+				if kept && slices.Contains(got.PlanRows, idx) && slices.Contains(a.LokiErr, idx) != slices.Contains(got.PlanErr, idx) {
+					// Kept by both, marked __error__=LabelFilterErr by one only.
+					markWrong++
+					key := numericEqualityKind(s.field) + " " + strings.TrimPrefix(value, "#")
+					seen[key] = true
+					if _, listed := numericEqualityDifferences[key]; !listed {
+						t.Errorf("%s on %s, line %d (%s): Loki marks it %v, VictoriaLogs %v for %s", q.Q, v, idx, value, slices.Contains(a.LokiErr, idx), slices.Contains(got.PlanErr, idx), got.Plan)
+					}
+				}
 				if slices.Contains(got.TranslatorRows, idx) != want {
 					translatorWrong++
 				}
@@ -355,7 +374,7 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	}
 	t.Logf("%d queries x values x 2 versions = %d line decisions: the lowering differs from Loki on %d, the string translator on %d",
 		len(queries), checked, planWrong, translatorWrong)
-	t.Logf("open conversion-error row losses: %d; other row differences: %d; error-label parity is not measured by this storage-level test", lostErrorRows, planWrong-lostErrorRows)
+	t.Logf("open conversion-error row losses: %d; other row differences: %d; kept rows marked unlike Loki: %d", lostErrorRows, planWrong-lostErrorRows, markWrong)
 	// Pin the identities, not just the count: fixing one case must not hide a
 	// regression in another. Any change needs reviewed oracle evidence.
 	// Remaining rows: present-empty values, numeric overflow and labels whose
@@ -371,13 +390,27 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 
 func readNumericEqualityAnswers(t *testing.T) []numericEqualityAnswer {
 	t.Helper()
-	f, err := os.Open(numericEqualityAnswers)
+	return readNumericAnswers(t, numericEqualityAnswers)
+}
+
+// readNumericAnswers reads the answers recordNumericAnswers wrote to path.
+func readNumericAnswers(t *testing.T, path string) []numericEqualityAnswer {
+	t.Helper()
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
+	var r io.Reader = f
+	if strings.HasSuffix(path, ".gz") {
+		z, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = z
+	}
 	var out []numericEqualityAnswer
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
 	for sc.Scan() {
 		var a numericEqualityAnswer
@@ -438,12 +471,18 @@ func numericEqualityClones(t *testing.T, oracleDir, modfile string, queries []nu
 
 func recordNumericEqualityAnswers(t *testing.T) {
 	t.Helper()
+	recordNumericAnswers(t, numericEqualitySets(), numericEqualityQueries(), numericEqualityAnswers)
+}
+
+// recordNumericAnswers records the Loki process oracle's and the VictoriaLogs store oracle's answers for queries over
+// the lines of sets into path (gzip compressed when it ends in .gz).
+func recordNumericAnswers(t *testing.T, setList []numericEqualitySet, queries []numericEqualityQuery, path string) {
+	t.Helper()
 	root := filepath.Join("..", "..", "..")
 	sets := map[string]numericEqualitySet{}
-	for _, s := range numericEqualitySets() {
+	for _, s := range setList {
 		sets[s.app] = s
 	}
-	queries := numericEqualityQueries()
 	var pc []oraclerun.ProcessCase
 	for _, q := range queries {
 		s := sets[q.Set]
@@ -479,7 +518,7 @@ func recordNumericEqualityAnswers(t *testing.T) {
 	}
 	var rows []oraclerun.StoreRow
 	rowOf := map[string]int{} // app + line -> index in the set
-	for _, s := range numericEqualitySets() {
+	for _, s := range setList {
 		for idx, line := range numericEqualityLines(s) {
 			stream := [][2]string{{"app", s.app}}
 			for k, v := range s.stream {
@@ -514,13 +553,22 @@ func recordNumericEqualityAnswers(t *testing.T) {
 				}
 				idxs := []int{}
 				for _, r := range a.Rows {
+					idx, marked := -1, false
 					for _, f := range r {
 						if line, ok := strings.CutPrefix(f, "_msg="); ok {
-							idxs = append(idxs, rowOf[q.Set+"\x00"+line])
+							idx = rowOf[q.Set+"\x00"+line]
+						}
+						marked = marked || f == "__error__=LabelFilterErr"
+					}
+					if idx >= 0 {
+						idxs = append(idxs, idx)
+						if marked && j == 0 {
+							s.PlanErr = append(s.PlanErr, idx)
 						}
 					}
 				}
 				sort.Ints(idxs)
+				sort.Ints(s.PlanErr)
 				if j == 0 {
 					s.PlanRows = idxs
 				} else {
@@ -539,7 +587,15 @@ func recordNumericEqualityAnswers(t *testing.T) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := os.WriteFile(numericEqualityAnswers, []byte(b.String()), 0o644); err != nil {
+	data := []byte(b.String())
+	if strings.HasSuffix(path, ".gz") {
+		var z bytes.Buffer
+		w := gzip.NewWriter(&z)
+		_, _ = w.Write(data)
+		_ = w.Close()
+		data = z.Bytes()
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

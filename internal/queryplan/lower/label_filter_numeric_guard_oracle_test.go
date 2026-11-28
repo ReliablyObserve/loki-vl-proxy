@@ -1,0 +1,208 @@
+package lower
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// The guarded exact form over a sweep of spellings: every number, duration and size spelling the sweep builds is a
+// json line, and each line's fate under the lowering's text (kept, kept marked __error__=LabelFilterErr, dropped) on
+// VictoriaLogs v1.49.0 and v1.54.0 is held to Loki's (the Loki process oracle over the same line). The answers are
+// recorded; LVP_RUN_ORACLES=1 records them again.
+
+const numericGuardSweepAnswers = "testdata/numeric-guard-sweep.jsonl.gz"
+
+// numericSweepNumbers are spellings of numbers near 5: signs, leading zeros, fractions, exponents, separators, bases,
+// the infinities and NaN in their cases, overflow, non-ASCII digits, and the characters a value may carry around them.
+func numericSweepNumbers() []string {
+	signs := []string{"", "+", "-", "--", "+-"}
+	bodies := []string{
+		"5", "05", "5.", "5.0", ".5", "5.5", "50", "4.99", "5.01", "5_0", "5__0", "_5", "5_", "1_000.5", "0x5", "0X5",
+		"0x5p0", "0x5P+0", "0x1.4p2", "0x.ap3", "0x_5p0", "0b101", "0o5", "5e0", "5E0", "5e+0", "5e-0", "5e", "e5",
+		"5e400", "1e-400", "inf", "Inf", "INF", "infinity", "Infinity", "INFINITY", "infinit", "nan", "NaN", "nAn",
+		"5i", "5,0", "5 0", "٥", "５", "0", "",
+	}
+	suffixes := []string{"", " ", "\t", "x", ".", "e", "_", "s", "KB"}
+	prefixes := []string{"", " ", "0"}
+	var out []string
+	for _, p := range prefixes {
+		for _, sg := range signs {
+			for _, b := range bodies {
+				for _, sf := range suffixes {
+					out = append(out, p+sg+b+sf)
+				}
+			}
+		}
+	}
+	return dedupe(out)
+}
+
+// numericSweepDurations are spellings of durations near 5s: signs, fractions, every unit and case, several units,
+// bare numbers, days and weeks, and the range of a duration.
+func numericSweepDurations() []string {
+	signs := []string{"", "+", "-"}
+	numbers := []string{"5", "05", "5.", "5.0", ".5", "5.5", "0", "1_000", "1e3", "4.999"}
+	units := []string{"", "ns", "us", "µs", "μs", "ms", "s", "m", "h", "d", "w", "S", "MS", "Ms", "sec"}
+	seconds := []string{"", "1s", "30m", "500ms", ".5s", "0s"}
+	suffixes := []string{"", " "}
+	var out []string
+	for _, sg := range signs {
+		for _, n := range numbers {
+			for _, u := range units {
+				for _, s2 := range seconds {
+					for _, sf := range suffixes {
+						out = append(out, sg+n+u+s2+sf)
+					}
+				}
+			}
+		}
+	}
+	out = append(out, "9223372036854775807ns", "9223372036854775808ns", "-9223372036854775808ns", "-9223372036854775809ns",
+		"2562047h", "2562048h", "-2562048h", "2562047h47m16.854775807s", "2562047h47m16.854775808s", "1h1h", "5s5s",
+		"abc", "", " 5s", "5 s", "5s ", "inf", "5e9")
+	return dedupe(out)
+}
+
+// numericSweepSizes are spellings of sizes near 5KB: fractions, separators, exponents, blanks, every unit and case
+// Loki's size parser and VictoriaLogs read, and the range of a size.
+func numericSweepSizes() []string {
+	signs := []string{"", "+", "-"}
+	numbers := []string{"5", "05", "5.", "5.0", ".5", "5.5", "0", "1,000", "1_000", "1e3", "5000", "4999", "5,000"}
+	blanks := []string{"", " "}
+	units := []string{
+		"", "B", "b", "K", "k", "KB", "kb", "Kb", "kB", "KiB", "kib", "Ki", "ki", "KIB", "M", "MB", "MiB", "G", "GB", "T",
+		"TB", "P", "PB", "E", "EB", "EiB", "bytes", "byte", "Z", "ZB",
+	}
+	suffixes := []string{"", " "}
+	var out []string
+	for _, sg := range signs {
+		for _, n := range numbers {
+			for _, bl := range blanks {
+				for _, u := range units {
+					for _, sf := range suffixes {
+						out = append(out, sg+n+bl+u+sf)
+					}
+				}
+			}
+		}
+	}
+	out = append(out, "18446744073709551615", "18446744073709551616", "18446744073709551615B", "18446744073709551614",
+		"16EiB", "15EiB", "17EB", "18EB", "18.4EB", "18.5EB", "1e19", "abc", "", "inf", "5KB5", "५KB")
+	return dedupe(out)
+}
+
+func dedupe(values []string) []string {
+	seen := map[string]bool{}
+	out := values[:0]
+	for _, v := range values {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func numericGuardSweepSets() []numericEqualitySet {
+	return []numericEqualitySet{
+		{app: "sn", parser: "json", field: "m", values: numericSweepNumbers()},
+		{app: "sd", parser: "json", field: "d", values: numericSweepDurations()},
+		{app: "sb", parser: "json", field: "b", values: numericSweepSizes()},
+	}
+}
+
+func numericGuardSweepQueries() []numericEqualityQuery {
+	var out []numericEqualityQuery
+	for _, c := range []struct{ app, field, lit string }{{"sn", "m", "5"}, {"sd", "d", "5s"}, {"sb", "b", "5KB"}} {
+		for _, op := range []string{">=", "<", "==", "!="} {
+			out = append(out, numericEqualityQuery{Q: `{app="` + c.app + `"} | json | ` + c.field + ` ` + op + ` ` + c.lit, Set: c.app, Op: op})
+		}
+	}
+	return out
+}
+
+// numericGuardSweepDifferences are the spellings whose fate under the lowering's text differs from Loki's, by kind and
+// value, with the reason. The answers are held to the list both ways.
+var numericGuardSweepDifferences = map[string]string{
+	// A present but empty json value: Loki reads the label as present and empty, VictoriaLogs has no such field.
+	"number ": "an empty json value", "duration ": "an empty json value", "bytes ": "an empty json value",
+}
+
+// The guarded exact form keeps and marks the lines Loki keeps and marks, for every spelling of the sweep that is not
+// in numericGuardSweepDifferences, on v1.49.0 and v1.54.0, under an ordering and an equality of each kind.
+//
+// conformance: semantics/label-filter-numeric-error-label, semantics/label-filter-numeric-equality
+func TestNumericGuardSweepMatchesLoki(t *testing.T) {
+	sets, queries := numericGuardSweepSets(), numericGuardSweepQueries()
+	if os.Getenv("LVP_RUN_ORACLES") == "1" {
+		recordNumericAnswers(t, sets, queries, numericGuardSweepAnswers)
+	}
+	answers := readNumericAnswers(t, numericGuardSweepAnswers)
+	if len(answers) != len(queries) {
+		t.Fatalf("%d recorded answers for %d queries: LVP_RUN_ORACLES=1 records them again", len(answers), len(queries))
+	}
+	byApp := map[string]numericEqualitySet{}
+	for _, s := range sets {
+		byApp[s.app] = s
+	}
+	seen := map[string]bool{}
+	checked, wrong := 0, 0
+	diff := sha256.New()
+	for i, q := range queries {
+		a := answers[i]
+		if a.Q != q.Q {
+			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q.Q)
+		}
+		s := byApp[q.Set]
+		for _, v := range []string{"v1.49.0", "v1.54.0"} {
+			got := a.VL[v]
+			if plan, _ := numericEqualitySentTexts(t, q.Q, v); plan != got.Plan {
+				t.Errorf("%s: the proxy writes %q, the answer was recorded for %q: record them again", q.Q, plan, got.Plan)
+				continue
+			}
+			if !got.PlanClone {
+				t.Errorf("%s on %s: VictoriaLogs cannot read back the clone of %s", q.Q, v, got.Plan)
+			}
+			for idx := 0; idx <= len(s.values); idx++ {
+				value := "(missing key)"
+				if idx < len(s.values) {
+					value = s.values[idx]
+				}
+				checked++
+				lokiKeep, lokiErr := slices.Contains(a.Loki, idx), slices.Contains(a.LokiErr, idx)
+				planKeep, planErr := slices.Contains(got.PlanRows, idx), slices.Contains(got.PlanErr, idx)
+				if lokiKeep == planKeep && lokiErr == planErr {
+					continue
+				}
+				wrong++
+				key := numericEqualityKind(s.field) + " " + value
+				seen[key] = true
+				fmt.Fprintf(diff, "%s\x00%s\x00%q\n", q.Q, v, value)
+				if _, listed := numericGuardSweepDifferences[key]; !listed {
+					t.Errorf("%s on %s, %q: Loki keeps %v (error %v), VictoriaLogs keeps %v (error %v)", q.Q, v, value, lokiKeep, lokiErr, planKeep, planErr)
+				}
+			}
+		}
+	}
+	keys := make([]string, 0, len(numericGuardSweepDifferences))
+	for k := range numericGuardSweepDifferences {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !seen[k] {
+			t.Errorf("%q (%s) is listed as a difference, but the lowering keeps and marks the lines Loki does: drop it", k, numericGuardSweepDifferences[k])
+		}
+	}
+	values := 0
+	for _, s := range sets {
+		values += len(s.values)
+	}
+	t.Logf("%d spellings, %d queries x 2 versions = %d line decisions: %d differ from Loki (%s)", values, len(queries), checked, wrong,
+		strings.TrimSpace(fmt.Sprintf("%x", diff.Sum(nil))[:16]))
+}

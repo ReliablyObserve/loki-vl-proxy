@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
@@ -98,6 +102,10 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"text label guarded exact, prefilter+flag", `app:="nf" (pod:>=500 OR (` + guard("pod") + `)) | format if (` + guard("pod") + `) "1" as __lvp_c | filter ` + flaggedKeep("pod") + ` | format if (__lvp_c:="1" ` + errorish("pod") + `) "LabelFilterErr" as __error__` + counted},
 		{"empty: json guarded exact (parse cost)", `app:="none" | unpack_json | format if (` + guard("status") + `) "1" as __lvp_c | filter ` + flaggedKeep("status") + ` | format if (__lvp_c:="1" ` + errorish("status") + `) "LabelFilterErr" as __error__` + counted},
 		{"empty: json main (parse cost)", `app:="none" | unpack_json | filter status:>=500` + stats},
+		{"json the lowering's guarded form", nfLowered(t, `{app="nf"} | json | status >= 500`) + counted},
+		{"json the lowering's guarded form, ==", nfLowered(t, `{app="nf"} | json | status == 500`) + counted},
+		{"json the lowering's guarded form, duration", nfLowered(t, `{app="nf"} | json | latency_ms > 5s`) + counted},
+		{"empty: json the lowering's guarded form (parse cost)", nfLowered(t, `{app="none"} | json | status >= 500`) + counted},
 	}
 	runs := 9
 	for _, prof := range diffProfiles() {
@@ -142,6 +150,25 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		t.Logf("VictoriaLogs %s, %d rows over 24h, median of %d interleaved runs:%s", prof.version, len(rows), runs, b.String())
 		srv.Stop()
 	}
+}
+
+// nfLowered is the text the lowering writes for the log query q.
+func nfLowered(t *testing.T, q string) string {
+	t.Helper()
+	expr, err := logql.Parse(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := queryplan.Build(expr, queryplan.Inputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queryplan.Resolve(plan)
+	op, err := lower.PlanQuery(q, plan, lower.Profile{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return op.(physical.VLQuery).Text
 }
 
 // nfSum is the total of the values of a stats_query_range answer by their name (c, __lvp_err, __lvp_cand, and c of
