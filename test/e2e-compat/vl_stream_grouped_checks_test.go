@@ -15,10 +15,11 @@ import (
 
 // The checks of the stream grouped sum rule read two VictoriaLogs behaviours (vl-stream-grouped-label-checks): a
 // stream filter `{k=~".+"}` selects the streams that hold k with a value, so `NOT {k=~".+"}` finds a row of a stream
-// without it; and a row whose stream holds k="v" reads k:="v" as its field, unless the row carries a regular field
-// of the same name (here a key VictoriaLogs' Loki push API unpacked from a JSON line at ingest), which the field
-// filter then reads. A release that changed either would let the rule serve a cut query's answer where Loki groups
-// otherwise, so it must fail here, on every version of the matrix.
+// without it; and the field filter k:="v" reads the value of k that a stats grouping by k reads, also on a row that
+// holds k twice (the stream label and a key VictoriaLogs' Loki push API unpacked from the JSON line at ingest), so the
+// stored value check finds such a row exactly when the cut query would count it under another value than its stream
+// label. A release that changed either would let the rule serve a cut query's answer where Loki groups otherwise, so
+// it must fail here, on every version of the matrix.
 //
 // conformance: vl-stream-grouped-label-checks, semantics/stream-grouped-sum-skips-parsers
 func TestVLCapability_StreamGroupedLabelChecks(t *testing.T) {
@@ -72,7 +73,6 @@ func TestVLCapability_StreamGroupedLabelChecks(t *testing.T) {
 		{"unlabelled", `NOT {level=~".+"}`, 1},
 		{"shadowed", `NOT {level=~".+"}`, 0},
 		{"labelled", `NOT (({level="info"} AND level:="info"))`, 0},
-		{"shadowed", `NOT (({level="info"} AND level:="info"))`, 1},
 		{"unlabelled", `NOT (({level="info"} AND level:="info"))`, 1},
 	} {
 		query := `(` + sel + ` job:="` + c.job + `") AND (` + c.filter + `)`
@@ -80,4 +80,22 @@ func TestVLCapability_StreamGroupedLabelChecks(t *testing.T) {
 			t.Errorf("%s: %d rows (%s), want %d", query, n, failure, c.want)
 		}
 	}
+	// The row whose line held another level: the stored field check must read the value the stats grouping reads
+	// (the cut query's), whichever of the two VictoriaLogs keeps, so it finds the row exactly when the grouping would
+	// count it under another value than its stream label.
+	form := url.Values{"query": {sel + ` job:="shadowed" | stats by (level) count() as c`}}
+	status, body := hardeningRequest(t, http.MethodPost, vlURL+"/select/logsql/query", form.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	var grouped map[string]string
+	if status != http.StatusOK || json.Unmarshal(bytes.TrimSpace(body), &grouped) != nil {
+		t.Fatalf("stats by level: %d %s", status, body)
+	}
+	want := 0
+	if grouped["level"] != "info" {
+		want = 1
+	}
+	query := `(` + sel + ` job:="shadowed") AND (NOT (({level="info"} AND level:="info")))`
+	if n, failure := count(query); n != want {
+		t.Errorf("%s: %d rows (%s), want %d: the stats grouping reads level=%q", query, n, failure, want, grouped["level"])
+	}
+	t.Logf("a line's level key beside the stream label: the grouping and the field check read %q", grouped["level"])
 }

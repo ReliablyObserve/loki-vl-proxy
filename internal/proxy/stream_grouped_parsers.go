@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -187,22 +188,17 @@ func streamGroupedCutOf(expr logqlpkg.Expr, at int) (streamGroupedCut, bool) {
 }
 
 // streamGroupedLabelsListed reports whether every grouping label of cut can be a stream label: one its selector
-// pins (an equality matcher with a value), or, once the tenant's stream label names of the last hour are listed
-// (awaitTenantStreamLabelNames), one of them. It only spares the cut query's checks and read for a grouping by a
-// parsed key: the checks decide the answer, so a stale listing, one of another window or one that failed (no names:
-// the checks run) never serves a wrong one.
+// pins (an equality matcher with a value), or, once the tenant's stream label names of the last hour are known
+// (knownTenantStreamLabelNames, read without starting a listing or waiting for one), one of them. It only spares the
+// checks and the cut query's read for a grouping by a parsed key: the checks decide the answer, so names not known
+// yet, stale or of another window never serve a wrong one (unknown names: the checks run).
 func (p *Proxy) streamGroupedLabelsListed(ctx context.Context, cut streamGroupedCut) bool {
-	var names []string
+	names := p.knownTenantStreamLabelNames(ctx)
+	if len(names) == 0 {
+		return true
+	}
 	for _, label := range cut.labels {
-		if slices.Contains(cut.pinned, label) {
-			continue
-		}
-		if names == nil {
-			if names = p.awaitTenantStreamLabelNames(ctx); len(names) == 0 {
-				return true
-			}
-		}
-		if !slices.Contains(names, label) {
+		if !slices.Contains(cut.pinned, label) && !slices.Contains(names, label) {
 			return false
 		}
 	}
@@ -344,14 +340,90 @@ func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCu
 	if len(text) > vlDefaultMaxQueryLen {
 		return false
 	}
-	params := url.Values{"query": {text}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	// A window remembered clean leaves only its newer part to read (a refresh reads the steps it adds).
+	key := p.metadataFieldNamesCacheKey(ctx, "sgc:", url.Values{"query": {text}})
+	now := time.Now()
+	readFrom := p.streamGroupedClean.uncovered(key, from, to, now)
+	if readFrom.After(to) {
+		return true
+	}
+	params := url.Values{"query": {text}, "start": {readFrom.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
 	body, err := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-	return err == nil && resp.StatusCode < 400 && len(strings.TrimSpace(string(body))) == 0
+	clean := err == nil && resp.StatusCode < 400 && len(strings.TrimSpace(string(body))) == 0
+	if clean {
+		p.streamGroupedClean.remember(key, from, to, now)
+	}
+	return clean
+}
+
+const (
+	// streamGroupedSettle is how far behind now a window is taken as settled: a line ingested later than that
+	// behind its own time may land in a remembered window, the bound the extent caches keep too.
+	streamGroupedSettle = 2 * time.Minute
+	// streamGroupedCleanTTL bounds how long a clean window is remembered; streamGroupedCleanMax the entries (one
+	// per tenant, auth scope and check).
+	streamGroupedCleanTTL = 5 * time.Minute
+	streamGroupedCleanMax = 1024
+)
+
+// streamGroupedCleanMemo remembers, per check (its text, tenant and auth scope), one settled window the check found
+// no row in, so an exact repeat reads nothing and a refresh reads only the part past the remembered end. Only the
+// part of a window older than streamGroupedSettle is remembered. The zero value is ready to use.
+type streamGroupedCleanMemo struct {
+	mu sync.Mutex
+	m  map[string]streamGroupedCleanWindow
+}
+
+type streamGroupedCleanWindow struct {
+	from, to, expires time.Time
+}
+
+// uncovered is where a read of [from, to] must start: from, or past the end of a remembered clean window that
+// covers from (after to when it covers the whole window).
+func (c *streamGroupedCleanMemo) uncovered(key string, from, to, now time.Time) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w, ok := c.m[key]
+	if !ok || !now.Before(w.expires) || w.from.After(from) || w.to.Before(from) {
+		return from
+	}
+	return w.to.Add(time.Nanosecond)
+}
+
+// remember stores the settled part of the clean window [from, to], merged with a remembered window it overlaps or
+// touches.
+func (c *streamGroupedCleanMemo) remember(key string, from, to, now time.Time) {
+	if settled := now.Add(-streamGroupedSettle); to.After(settled) {
+		to = settled
+	}
+	if to.Before(from) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = make(map[string]streamGroupedCleanWindow, 16)
+	}
+	if w, ok := c.m[key]; ok && now.Before(w.expires) && !w.from.After(to.Add(time.Nanosecond)) && !from.After(w.to.Add(time.Nanosecond)) {
+		if w.from.Before(from) {
+			from = w.from
+		}
+		if w.to.After(to) {
+			to = w.to
+		}
+	} else if !ok && len(c.m) >= streamGroupedCleanMax {
+		for k, old := range c.m {
+			if !now.Before(old.expires) || len(c.m) >= streamGroupedCleanMax {
+				delete(c.m, k)
+			}
+		}
+	}
+	c.m[key] = streamGroupedCleanWindow{from: from, to: to, expires: now.Add(streamGroupedCleanTTL)}
 }
 
 // streamGroupedSelectorFilter is the VictoriaLogs filter of the rows the cut's stream selector reads, lowered from

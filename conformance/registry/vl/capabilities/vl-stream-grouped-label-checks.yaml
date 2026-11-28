@@ -6,15 +6,17 @@ generated:
 
 description: |
   A stream filter `{k=~".+"}` selects the streams that hold the label k with a
-  value, so `NOT {k=~".+"}` finds the rows of streams without it. A row whose
-  stream holds k="v" reads `k:="v"` as its field, unless the row carries a
-  regular field of the same name (a key VictoriaLogs' Loki push API unpacked
-  from a JSON line at ingest, or a field the ingest wrote after the stream
-  labels), which the field filter then reads: so
-  `NOT (({k="v"} AND k:="v"))` finds a row whose stored field differs from its
-  stream label. Measured on VictoriaLogs v1.49.0 and v1.54.0 (2026-11-28,
-  serve oracle: TestStreamGroupedParsersMatchLoki; live:
-  TestVLCapability_StreamGroupedLabelChecks, the version matrix).
+  value, so `NOT {k=~".+"}` finds the rows of streams without it. The field
+  filter `k:="v"` reads the value of k that `stats by (k)` groups by, also on
+  a row that holds k twice: the stream label and a key VictoriaLogs' Loki push
+  API unpacked from a JSON line at ingest (measured on v1.54.0, 2026-11-28: a
+  fresh row of stream level="info" whose line holds "level":"meta" is grouped
+  and filtered as "info"; after a merge VictoriaLogs may keep the line's value,
+  and then both read it). So `NOT (({k="v"} AND k:="v"))` finds a row exactly
+  when the cut query would count it under another value than its stream
+  label. Measured on VictoriaLogs v1.49.0 and v1.54.0 (serve oracle:
+  TestStreamGroupedParsersMatchLoki; live: TestVLCapability_StreamGroupedLabelChecks,
+  the version matrix).
 proxy_usage: |
   The stream grouped sum rule (semantics/stream-grouped-sum-skips-parsers,
   internal/proxy/stream_grouped_parsers.go) serves the answer of a sum grouped

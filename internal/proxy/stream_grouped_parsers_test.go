@@ -57,8 +57,6 @@ func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
 				parts[i] = fmt.Sprintf(`{"metric":%s,"value":[%d,"2"]}`, m, ts)
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}}`, strings.Join(parts, ","))
-		case strings.HasSuffix(r.URL.Path, "/stream_field_names"):
-			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1},{"value":"level","hits":1},{"value":"pod","hits":1}]}`))
 		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, `=~".+"}`):
 			answerCheck(b.labelled)
 		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, "unpack_json fields (__vlp)"):
@@ -126,6 +124,8 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 		// loki runs the proxy in the Loki-compatible profile, whose translation restores a plain name's stream value
 		// (the default profile restores none).
 		loki bool
+		// listed: the tenant's stream label names (app, level, pod) are known to the proxy.
+		listed bool
 	}{
 		{name: "served", query: ps5, series: both, lowering: true, served: true, checks: []string{labelled, stored}, stats: true},
 		{name: "a stream lacks the label", query: ps5, series: both, labelled: "row", lowering: true, checks: []string{labelled}},
@@ -135,9 +135,14 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 		{name: "a series without the label", query: ps5, series: []string{`{"level":"info"}`, `{}`}, lowering: true, checks: []string{labelled}, stats: true},
 		{name: "a series with an empty label", query: ps5, series: []string{`{"level":""}`}, lowering: true, checks: []string{labelled}, stats: true},
 		{name: "lowering off", query: ps5, series: both},
-		{name: "a parsed key no stream holds", lowering: true,
+		{name: "a parsed key, the tenant's stream label names not known yet", lowering: true, labelled: "row",
+			query:  `sum by (route) (count_over_time({app="api"} | json | logfmt | drop __error__ [1m]))`,
+			series: []string{`{"route":"/a"}`},
+			checks: []string{`(app:="api") AND (NOT {route=~".+"}) | fields _time | limit 1`}},
+		{name: "a parsed key no stream of the tenant holds", lowering: true, listed: true,
 			query:  `sum by (route) (count_over_time({app="api"} | json | logfmt | drop __error__ [1m]))`,
 			series: []string{`{"route":"/a"}`}},
+		{name: "a listed stream label", lowering: true, listed: true, served: true, stats: true, query: ps5, series: both, checks: []string{labelled, stored}},
 		{name: "a pinned label the stream value restore reads", lowering: true, served: true, stats: true, loki: true,
 			query:  `sum by (app) (count_over_time({app="api"} | logfmt | json | drop __error__ [1m]))`,
 			series: []string{`{"app":"api"}`}},
@@ -172,6 +177,14 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 				backend := &streamGroupedBackend{series: c.series, labelled: c.labelled, stored: c.stored, parsed: c.parsed}
 				srv := backend.serve(t, ts)
 				p := streamGroupedTestProxy(t, srv.URL, c.lowering, c.loki)
+				if c.listed {
+					p.streamLabelNames.mu.Lock()
+					p.streamLabelNames.byKey = map[string]*streamLabelNamesEntry{}
+					for _, org := range []string{"", "0", "fake"} {
+						p.streamLabelNames.byKey["slnames:"+org] = &streamLabelNamesEntry{names: []string{"app", "level", "pod"}, fresh: time.Now()}
+					}
+					p.streamLabelNames.mu.Unlock()
+				}
 				form := url.Values{"query": {c.query}}
 				path := "/loki/api/v1/query"
 				if isRange {
@@ -284,53 +297,6 @@ func TestStreamGroupedCutOf(t *testing.T) {
 	}
 }
 
-// TestAwaitTenantStreamLabelNames holds the bounded wait of a reader that needs the tenant's stream label names: the
-// first read waits for the refresh it starts, a later one reads the names without a call, and a failed listing answers
-// no name (the stream grouped rule then runs its checks).
-//
-// conformance: semantics/stream-grouped-sum-skips-parsers
-func TestAwaitTenantStreamLabelNames(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		var mu sync.Mutex
-		listings := 0
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/stream_field_names") {
-				mu.Lock()
-				listings++
-				mu.Unlock()
-				if fail {
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-				time.Sleep(20 * time.Millisecond)
-				_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1},{"value":"level","hits":1}]}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"values":[]}`))
-		}))
-		t.Cleanup(srv.Close)
-		p := streamGroupedTestProxy(t, srv.URL, true)
-		ctx := context.Background()
-		first := p.awaitTenantStreamLabelNames(ctx)
-		mu.Lock()
-		afterFirst := listings
-		mu.Unlock()
-		second := p.awaitTenantStreamLabelNames(ctx)
-		mu.Lock()
-		afterSecond := listings
-		mu.Unlock()
-		switch {
-		case fail && (len(first) != 0 || len(second) != 0):
-			t.Errorf("a failed listing answered names: %v %v", first, second)
-		case !fail && (strings.Join(first, ",") != "app,level" || strings.Join(second, ",") != "app,level"):
-			t.Errorf("names %v then %v", first, second)
-		case !fail && (afterFirst == 0 || afterSecond != afterFirst):
-			// The listing is one refresh, sent in the backend's time chunks; the second read sends none.
-			t.Errorf("listing calls %d then %d", afterFirst, afterSecond)
-		}
-	}
-}
-
 // FuzzStreamGroupedCut holds the cut query of the stream grouped sum rule on any query the shape check takes: it
 // parses, is a query of no parser the rule does not take again, keeps the selector, the line filters before the
 // first parser, the range, the offset, the grouping and a ranking, and leaves the request's own tree unchanged.
@@ -411,4 +377,48 @@ func FuzzStreamGroupedCut(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestStreamGroupedCleanMemo holds the clean-window memo of the checks: a settled clean window covers a repeat of it
+// whole and a refresh up to its end; the part newer than streamGroupedSettle, an expired entry, a window starting
+// before the remembered one and another key are read again.
+//
+// conformance: semantics/stream-grouped-sum-skips-parsers
+func TestStreamGroupedCleanMemo(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	var m streamGroupedCleanMemo
+	from, to := now.Add(-24*time.Hour), now.Add(-time.Hour)
+	if got := m.uncovered("k", from, to, now); !got.Equal(from) {
+		t.Fatalf("empty memo: %v", got)
+	}
+	m.remember("k", from, to, now)
+	if got := m.uncovered("k", from, to, now); !got.After(to) {
+		t.Errorf("repeat reads from %v", got)
+	}
+	refreshTo := to.Add(5 * time.Minute)
+	if got := m.uncovered("k", from.Add(5*time.Minute), refreshTo, now); !got.Equal(to.Add(time.Nanosecond)) {
+		t.Errorf("refresh reads from %v, want just past %v", got, to)
+	}
+	if got := m.uncovered("k", from.Add(-time.Minute), to, now); !got.Equal(from.Add(-time.Minute)) {
+		t.Errorf("an earlier start reads from %v", got)
+	}
+	if got := m.uncovered("other", from, to, now); !got.Equal(from) {
+		t.Errorf("another key reads from %v", got)
+	}
+	if got := m.uncovered("k", from, to, now.Add(streamGroupedCleanTTL)); !got.Equal(from) {
+		t.Errorf("an expired entry reads from %v", got)
+	}
+	// Only the settled part of a window reaching now is remembered, merged with the window it touches.
+	m.remember("k", to, now, now)
+	if got := m.uncovered("k", from, now, now); !got.Equal(now.Add(-streamGroupedSettle).Add(time.Nanosecond)) {
+		t.Errorf("a window up to now reads from %v, want the settle edge", got)
+	}
+	// Bounded: entries past streamGroupedCleanMax evict.
+	var b streamGroupedCleanMemo
+	for i := 0; i < streamGroupedCleanMax+10; i++ {
+		b.remember(fmt.Sprint(i), from, to, now)
+	}
+	if len(b.m) > streamGroupedCleanMax {
+		t.Errorf("%d entries", len(b.m))
+	}
 }
