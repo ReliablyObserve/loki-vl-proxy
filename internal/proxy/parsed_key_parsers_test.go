@@ -1,10 +1,18 @@
 package proxy
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -86,4 +94,145 @@ func TestParsedKeyHazardPattern(t *testing.T) {
 	if p.parsedKeyHazard(streamGroupedCut{selector: mustParse(t, `count_over_time({app="a"}[1m])`).(*logqlpkg.RangeAggregation).Inner.(*logqlpkg.LogQuery).Selector, labels: []string{"a-b"}}) != nil {
 		t.Error("a key that is not a plain name has a hazard filter")
 	}
+}
+
+// parsedKeyBackend answers the parsed key route's reads: the stream label check with a row (no stream holds the key),
+// the logfmt key count with hazard per bucket, the fresh logfmt key read with fresh, the cut query's stats with two
+// methods, and every other read with nothing; it records each request's path, query and start.
+type parsedKeyBackend struct {
+	mu            sync.Mutex
+	sent          [][3]string
+	hazard, fresh bool
+}
+
+func (b *parsedKeyBackend) serve(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		b.mu.Lock()
+		b.sent = append(b.sent, [3]string{r.URL.Path, q, r.Form.Get("start")})
+		hazard, fresh := b.hazard, b.fresh
+		b.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		start, _ := parseVLStatsTime(r.Form.Get("start"))
+		ts := time.Unix(0, start).Truncate(time.Minute).Add(time.Minute).Unix()
+		switch {
+		case strings.Contains(q, `(?:^|[^A-Za-z0-9_])`) && strings.HasSuffix(r.URL.Path, "/stats_query_range"):
+			n := "0"
+			if hazard {
+				n = "1"
+			}
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[%d,"%s"]]}]}}`, ts, n)
+		case strings.Contains(q, `(?:^|[^A-Za-z0-9_])`):
+			if fresh {
+				fmt.Fprintf(w, `{"_time":"%s"}`+"\n", time.Unix(ts, 0).UTC().Format(time.RFC3339Nano))
+			}
+		case strings.Contains(q, `=~".+"}`):
+			fmt.Fprintf(w, `{"_time":"%s"}`+"\n", time.Unix(ts, 0).UTC().Format(time.RFC3339Nano))
+		case strings.HasSuffix(r.URL.Path, "/stats_query_range"):
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"method":"GET"},"values":[[%d,"2"]]},{"metric":{"method":"POST"},"values":[[%d,"1"]]}]}}`, ts, ts)
+		case strings.HasSuffix(r.URL.Path, "/stats_query"):
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"method":"GET"},"value":[%d,"2"]}]}}`, ts)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func (b *parsedKeyBackend) take() [][3]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.sent
+	b.sent = nil
+	return out
+}
+
+// TestParsedKeyParsersRoute holds the parsed key route: with no logfmt key of the grouping key in the window it serves
+// the json query's stats, reading no raw row; a logfmt key counted in a bucket, or found where the answer read fresh,
+// sends the request on to the ordered JSON evaluator, which reads raw rows. The logfmt key count goes through the
+// stats extent cache: a repeat of the window moved by a step counts only the buckets the first left out, another
+// tenant counts its own, and a cache flush forgets them.
+//
+// conformance: semantics/parsed-key-sum-skips-logfmt
+func TestParsedKeyParsersRoute(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ [5m]))`
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	ask := func(p *Proxy, b *parsedKeyBackend, shift time.Duration, tenant string) (code int, body string, sent [][3]string) {
+		t.Helper()
+		form := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour + shift).Unix())}, "end": {fmt.Sprint(end.Add(shift).Unix())}, "step": {"60"}}
+		got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form.Encode(), map[string]string{"X-Scope-OrgID": tenant})
+		return got.Code, got.Body.String(), b.take()
+	}
+	raw := func(sent [][3]string) int {
+		n := 0
+		for _, s := range sent {
+			if s[0] == "/select/logsql/query" && !strings.Contains(s[1], "| stats ") && !strings.HasSuffix(s[1], "| limit 1") {
+				n++
+			}
+		}
+		return n
+	}
+	hazardStarts := func(sent [][3]string) []string {
+		var out []string
+		for _, s := range sent {
+			if strings.HasSuffix(s[0], "/stats_query_range") && strings.Contains(s[1], `(?:^|[^A-Za-z0-9_])`) {
+				out = append(out, s[2])
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name          string
+		hazard, fresh bool
+		served        bool
+	}{
+		{"no logfmt key", false, false, true},
+		{"a logfmt key counted", true, false, false},
+		{"a logfmt key where the answer read fresh", false, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := &parsedKeyBackend{hazard: c.hazard, fresh: c.fresh}
+			p := streamGroupedTestProxy(t, b.serve(t).URL, true)
+			code, body, sent := ask(p, b, 0, "fake")
+			if code != http.StatusOK {
+				t.Fatalf("status %d: %s", code, body)
+			}
+			if served := raw(sent) == 0; served != c.served {
+				t.Errorf("served %v, want %v: %v", served, c.served, sent)
+			}
+			if c.served && !strings.Contains(body, `"method":"GET"`) {
+				t.Errorf("answer %s", body)
+			}
+			if len(hazardStarts(sent)) != 1 {
+				t.Errorf("logfmt key counts %v, want one", hazardStarts(sent))
+			}
+		})
+	}
+	t.Run("extent cache", func(t *testing.T) {
+		b := &parsedKeyBackend{}
+		p, err := New(Config{BackendURL: b.serve(t).URL, Cache: cache.New(time.Minute, 100), LogLevel: "error",
+			TenantMap: map[string]TenantMapping{"team-a": {AccountID: "1"}, "team-b": {AccountID: "2"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.queryPlanLowering = true
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		_, _, first := ask(p, b, 0, "team-a")
+		_, _, moved := ask(p, b, time.Minute, "team-a")
+		_, _, other := ask(p, b, time.Minute, "team-b")
+		f, m, o := hazardStarts(first), hazardStarts(moved), hazardStarts(other)
+		if len(f) != 1 || len(o) != 1 || f[0] != o[0] && o[0] < f[0] {
+			t.Fatalf("first %v, other tenant %v", f, o)
+		}
+		for _, s := range m {
+			if s <= f[0] {
+				t.Errorf("the moved window counted from %s again (first from %s): %v", s, f[0], m)
+			}
+		}
+		// A cache flush forgets the counts: the window is counted again.
+		p.purgeLocalCaches()
+		if _, _, again := ask(p, b, time.Minute, "team-a"); len(hazardStarts(again)) != 1 || hazardStarts(again)[0] > f[0] && hazardStarts(again)[0] != o[0] {
+			t.Errorf("after a flush the logfmt key counts %v, want the whole window from %s", hazardStarts(again), o[0])
+		}
+	})
 }

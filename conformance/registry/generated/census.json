@@ -938,6 +938,10 @@
     "semantics/parse-error-text-parity | compare:observed",
     "semantics/parse-error-text-parity | gap:open",
     "semantics/parse-error-text-parity | query",
+    "semantics/parsed-key-sum-skips-logfmt | compare:exact",
+    "semantics/parsed-key-sum-skips-logfmt | gap:fixed",
+    "semantics/parsed-key-sum-skips-logfmt | perf",
+    "semantics/parsed-key-sum-skips-logfmt | query",
     "semantics/parsed-unwrap-vector-fold-values-residual | compare:observed",
     "semantics/parsed-unwrap-vector-fold-values-residual | gap:open",
     "semantics/parsed-unwrap-vector-fold-values-residual | query",
@@ -2413,6 +2417,7 @@
     "internal/proxy/parenthesized_range_test.go | loki_api_v1_query",
     "internal/proxy/parenthesized_range_test.go | loki_api_v1_query_range",
     "internal/proxy/parenthesized_range_test.go | semantics/parenthesized-log-range",
+    "internal/proxy/parsed_key_parsers_test.go | semantics/parsed-key-sum-skips-logfmt",
     "internal/proxy/parser_capture_identity_test.go | parsed-label-series-identity",
     "internal/proxy/parser_capture_identity_test.go | semantics/detected-level-missing-from-stats-answers",
     "internal/proxy/parser_probe_drop_loki_test.go | loki_api_v1_query",
@@ -3093,6 +3098,10 @@
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-signed-number-with-blank",
     "internal/querycorpus/oracle_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/outbound_guard_test.go | semantics/reserved-field-name-case-outbound",
+    "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/parsed-key-sum-skips-logfmt",
+    "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/stream-grouped-sum-skips-parsers",
+    "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/topk-per-step-membership-differs",
+    "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/two-parsers-keep-one",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-under-wrappers",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/logfmt-strict-parser-error-not-raised",
@@ -3960,12 +3969,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 69,
-      "explore": 282,
+      "explore": 283,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 939,
+      "go": 941,
       "playwright": 3
     },
     "page_kinds": {
@@ -3984,10 +3993,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 125,
+    "shape_covers_distinct": 126,
     "shapes_path_only": 10,
-    "unwired_items": 157,
-    "wired_items": 520
+    "unwired_items": 156,
+    "wired_items": 522
   },
   "gates": [
     "A/B shape selection",
@@ -4830,7 +4839,8 @@
     "parser-stream-grouped/SG3 grouped rate, json, logfmt, drop",
     "parser-stream-grouped/SG4 instant grouped count, json, logfmt, drop",
     "parser-stream-grouped/SG5 grouped count, json, logfmt, no drop",
-    "parser-stream-grouped/SG6 count by a parsed key, json, logfmt, drop (control)",
+    "parser-stream-grouped/SG6 count by a parsed key, json, logfmt, drop",
+    "parser-stream-grouped/SG7 count by a parsed key, logfmt, json, drop",
     "parser-sum/PS1 Drilldown count, json, logfmt, drop",
     "parser-sum/PS2 instant Drilldown count, json, logfmt, drop",
     "parser-sum/PS3 rate, json, logfmt, drop",

@@ -763,7 +763,14 @@ func TestOrderedMixedParserRecordedMetrics(t *testing.T) {
 				got := doCompatProxyRequest(requestProxy, "/loki/api/v1/"+route+"?"+req.Form, nil)
 				if sorted {
 					fake.mu.Lock()
-					reads, buckets := fake.raw-raw, len(fake.stats)-stats
+					reads, buckets := fake.raw-raw, 0
+					for _, q := range fake.stats[stats:] {
+						// The parsed key route's logfmt key count (parsed_key_parsers.go) counts lines, not buckets
+						// of the sum: it finds the data's logfmt keys, and the evaluator answers.
+						if !strings.Contains(q, `(?:^|[^A-Za-z0-9_])`) {
+							buckets++
+						}
+					}
 					var probes int
 					for _, read := range fake.rawQueries[raw:] {
 						if strings.HasSuffix(read.query, "| sort by (_time desc)") {

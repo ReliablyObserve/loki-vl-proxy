@@ -179,7 +179,7 @@ func parsedKeyRawRead(sent string) bool {
 // grouped by a key the lines carry answers Loki's status, series and values, and over data the cut query answers
 // (parsedKeyCutData) reads no raw row.
 //
-// conformance: semantics/parsed-key-sum-skips-logfmt, semantics/stream-grouped-sum-skips-parsers, semantics/two-parsers-keep-one
+// conformance: semantics/parsed-key-sum-skips-logfmt, semantics/stream-grouped-sum-skips-parsers, semantics/two-parsers-keep-one, semantics/topk-per-step-membership-differs
 func TestParsedKeyParsersMatchLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	fix := parsedKeyFixture()
