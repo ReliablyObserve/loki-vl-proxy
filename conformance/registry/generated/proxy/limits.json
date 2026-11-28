@@ -101,6 +101,48 @@
       "sizing": "4: VictoriaLogs already spreads one query over its cores, so more buys little on a cold window (three concurrent 7-day scans took 1.8x as long as one on the e2e stack) while a warm window needs only its two edges. Lower it to 1-2 for a small VictoriaLogs; the day bucket scans of a long listing also take -backend-max-concurrent-metadata-scans slots, each only while its own call runs. 0 turns the inventory off: every listing is one VictoriaLogs call over the whole range, as before. The same bound applies to the segment reads of an instant /index/volume (see -max-stats-cache-freshness), and 0 turns those off too."
     },
     {
+      "flag": "metadata-inventory-warm-horizon",
+      "helm_value": "extraArgs.metadata-inventory-warm-horizon",
+      "type": "Duration",
+      "default": "24h0m0s",
+      "unit": "duration",
+      "bounds": "how far back the keep-warm loop keeps the label inventory's sealed hour and day buckets warm for each tenant it records (rounded up to whole hours, from the hour holding the start of a last-H window to the last sealed hour): the buckets of the tenant's unscoped label names listing and, with -metadata-inventory-warm-label-values, of the values listings of its most recently asked names. A tenant is recorded from a /labels or /label/{name}/values answer that was not empty, for one tenant, from a request that forwarded no user identity (its auth fingerprint is the header-free one), and the warm reads as a request that carries only that tenant's X-Scope-OrgID: the same tenant headers, extra filters and cache keys as such a user request, no stored request or credential. Each bucket is cached, confirmed by a row count, composed from cached hours or scanned exactly as a user listing would, one at a time, after this replica's VictoriaLogs select calls drained (at most 1.6 s, then one call beside them), never while the metadata-scan limiter reports VictoriaLogs short of memory or select slots, and through that limiter as background work (skipped, never queued). A user listing still reads live what no warm holds (the row count confirming the last -max-metadata-cache-freshness, the unaligned edges, the open hour), so answers are unchanged",
+      "error": "none: a warm that fails is retried after one keep-warm interval, doubling up to an hour; one deferred by a busy backend continues on the next tick",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_warm\"} (one per tenant warm: outcome warmed, deferred, canceled or error) and loki_vl_proxy_internal_operation_duration_seconds{operation=\"metadata_inventory_warm\"}; {operation=\"metadata_inventory_background\"} counts each bucket read; {operation=\"metadata_inventory_warm_tenants\",outcome=\"evicted\"} counts tenants evicted at -metadata-inventory-warm-tenants",
+      "alert": "none",
+      "loki_parity": "none: Loki lists label names from its index for any window; this keeps the proxy's inventory ready instead",
+      "per_tenant": false,
+      "sizing": "24h (the default) covers Grafana's \"Last 24 hours\" picker; 0 turns the warm off: about one row count and one hour listing per hour on a tenant's first warm (24 for 24h, about 1.4 s of VictoriaLogs time at the e2e stack's density of 324,000 streams a day), then one new hour per hour and the buckets' revalidation counts (a few milliseconds each). The buckets live in the shared read cache (memory, disk, peers), so replicas read each other's warm instead of VictoriaLogs; a longer horizon costs a proportional first warm and more cache entries (one per hour and tenant, a few hundred bytes each for a typical label set). Deployments that forward user identity (-forward-headers, -forward-cookies) or trust proxy identity headers (-metrics-trust-proxy-headers) have per-user cache keys and are not warmed."
+    },
+    {
+      "flag": "metadata-inventory-warm-tenants",
+      "helm_value": "extraArgs.metadata-inventory-warm-tenants",
+      "type": "Int",
+      "default": "100",
+      "unit": "tenants",
+      "bounds": "tenants the warm horizon keeps per replica: the least recently seen leaves first, a tenant not seen for the horizon leaves too, and at most four tenants get their first warm in one keep-warm tick, so new tenant IDs cannot burst VictoriaLogs work",
+      "error": "none: a tenant over the cap is simply not warmed",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_warm_tenants\",outcome=\"evicted\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "100 (0 uses it): each kept tenant costs a few hundred bytes of registry plus its warm buckets in the read cache, and its standing VictoriaLogs work is one new hour per hour. Raise it to the number of tenants that use the label browser; lower it to bound background work on a VictoriaLogs shared by many idle tenants."
+    },
+    {
+      "flag": "metadata-inventory-warm-label-values",
+      "helm_value": "extraArgs.metadata-inventory-warm-label-values",
+      "type": "Int",
+      "default": "0",
+      "unit": "label names per tenant",
+      "bounds": "label names per tenant, the most recently asked through /label/{name}/values, whose unscoped value listings (and the field-name listing that resolves them) the warm horizon keeps warm beside the label names; a name not asked for the horizon leaves. service_name is warmed through its derived-field listing only; detected_level is never warmed",
+      "error": "none",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_background\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "0 (names only) is the default. Each name adds one field-name and one value listing per hour on its first warm and per new hour after; the first unscoped values listing of a warmed name then reads only its edges and finer pieces (35 of 103 calls over 24h in the unit test). Values requests that carry a query selector or a browse limit read other keys and gain nothing."
+    },
+    {
       "flag": "max-stats-cache-freshness",
       "helm_value": "extraArgs.max-stats-cache-freshness",
       "type": "Duration",

@@ -210,6 +210,14 @@ extraArgs:
   # moved windows need to be answered from memory (at most the window's
   # width per listing); false keeps memory answers to what requests read.
   # metadata-inventory-prefetch: "true"
+  # Keep the sealed hour and day buckets of the last H warm in the background
+  # for each tenant that recently listed labels without forwarded identity,
+  # so a first /labels of a new window reads only its live pieces; shared
+  # with peers, one bucket at a time, yielding to queries. 24h (the default)
+  # covers the "Last 24 hours" picker; "0" turns it off.
+  # metadata-inventory-warm-horizon: "24h"
+  # metadata-inventory-warm-tenants: "100"     # most tenants kept warm per replica
+  # metadata-inventory-warm-label-values: "0"  # names per tenant whose values are warmed too; 0 = names only
   backend-heavy-query-queue-wait: "20s"
   # backend-heavy-query-min-range: "6h"     # time range from which stats, hits and unbounded raw calls count as heavy (> 0)
   # cb-fail-threshold: "5"                  # circuit breaker failure threshold within window
