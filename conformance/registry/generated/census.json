@@ -3088,6 +3088,7 @@
     "internal/querycorpus/loki_tie_check_test.go | semantics/rank-over-binary-operation",
     "internal/querycorpus/metric_stages_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/numeric_equality_vlcost_test.go | semantics/label-filter-numeric-equality",
+    "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/label-filter-numeric-error-label",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/parser-reads-unicode-blank-as-white-space",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-signed-number-with-blank",
@@ -3208,6 +3209,9 @@
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-error-label",
+    "internal/queryplan/lower/label_filter_numeric_guard_oracle_test.go | semantics/label-filter-numeric-equality",
+    "internal/queryplan/lower/label_filter_numeric_guard_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/queryplan/lower/label_filter_numeric_guard_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_syntax_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_parsed_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/label_filter_test.go | architecture-syntax-package-layering",
@@ -3962,7 +3966,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 938,
+      "go": 941,
       "playwright": 3
     },
     "page_kinds": {
