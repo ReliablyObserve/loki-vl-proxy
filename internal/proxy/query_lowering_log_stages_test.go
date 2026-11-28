@@ -502,7 +502,7 @@ var parserFormatFamilies = []struct {
 	turnedAway []string
 }{
 	{"JSON", []string{
-		`{app="a"} | json`, `{app="a"} |= "x" | json | status="500"`, `{app="a"} | json | status >= 500 | path=~"/api.*"`,
+		`{app="a"} | json`, `{app="a"} |= "x" | json | status="500"`, `{app="a"} | json | latency_ms >= 500 | path=~"/api.*"`,
 		`{app="a"} | json m="a.b", n="c" | m="x"`, `{app="a"} | json | (status="500" or level!="info")`,
 		`{app="a"} | json | k8s.pod.name="p"`,
 	}, []string{
@@ -510,7 +510,7 @@ var parserFormatFamilies = []struct {
 		`{app="a"} | json | unpack`,
 	}},
 	{"Logfmt", []string{
-		`{app="a"} | logfmt`, `{app="a"} | logfmt | status >= 500 | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
+		`{app="a"} | logfmt`, `{app="a"} | logfmt | latency_ms >= 500 | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
 		`{app="a"} | logfmt a="b" | a!="x"`,
 	}, []string{`{app="a"} | logfmt | detected_level="x"`}},
 	{"DropKeep", []string{
@@ -532,6 +532,7 @@ var parserFormatFamilies = []struct {
 // A log query of a flipped parser or formatting stage family is served from the plan with the string translator's
 // text, and one of a family not flipped, or one the family leaves to the translator (a numeric equality after a
 // parser, a level filter after a stage, a template that is more than fields), is
+// (a numeric comparison on a plain name after a parser is the guarded exact form, TestNumericEqualityServedFromPlan)
 // translated by the string translator. With -query-plan-lowering=false nothing is served.
 //
 // conformance: architecture-syntax-package-layering

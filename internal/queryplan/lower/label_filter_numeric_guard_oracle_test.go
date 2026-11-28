@@ -131,7 +131,7 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 // reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
 const numericGuardSweepDiffSet = "PENDING"
 
-var exaSize = regexp.MustCompile(`(?i)[0-9]\s*e(i?b)?\s*$`)
+var exaSize = regexp.MustCompile(`(?i)[0-9.]\s*e(i?b)?\s*$`)
 
 // numericGuardSweepClass is the class of a line whose fate differs from Loki's, "" for one in no known class.
 func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep, planErr bool) string {

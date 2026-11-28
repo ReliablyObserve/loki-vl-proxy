@@ -66,9 +66,9 @@ const (
 // The values Loki rejects that round to the power of two (2^63 nanoseconds, 2^64 bytes) are left unmarked, a
 // difference of the float64 rounding (semantics/label-filter-numeric-error-label).
 const (
-	durationFailAbove = "9223372036854775808"
-	durationFailBelow = "-9223372036854775808"
-	sizeFailAbove     = "18446744073709551616"
+	durationFailAbove = "9.223372036854776e18"
+	durationFailBelow = "-9.223372036854776e18"
+	sizeFailAbove     = "1.8446744073709552e19"
 )
 
 func fieldFilter(field string, op logsql.FieldOp, value string) logsql.FieldFilter {

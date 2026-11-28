@@ -25,11 +25,13 @@ func TestBinaryOperandKeepsLiterals(t *testing.T) {
 		sent string
 	}
 	var cases []tc
-	for _, literal := range []string{"1h5m", "1e3", "1h30m45s", "0x10", "1.5e3"} {
+	// The plan writes a literal it reads as the plain number of its value (nanoseconds for a duration) in the guarded
+	// exact form (semantics/label-filter-numeric-error-label); a literal it does not read keeps its spelling.
+	for literal, bound := range map[string]string{"1h5m": "3900000000000", "1e3": "1000", "1h30m45s": "5445000000000", "0x10": "0x10", "1.5e3": "1500"} {
 		cases = append(cases, tc{
 			name:  "label filter " + literal,
 			query: `sum(count_over_time({app="api"} | json | latency > ` + literal + ` [5m])) / 2`,
-			sent:  ":>" + literal,
+			sent:  ":>" + bound,
 		})
 	}
 	cases = append(cases, tc{
