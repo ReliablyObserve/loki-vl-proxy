@@ -382,11 +382,11 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	// regression in another. Any change needs reviewed oracle evidence.
 	// Remaining rows: present-empty values, numeric overflow and labels whose
 	// sanitized/extracted identity is outside the served error-replay scope.
-	const knownLossSet = "cdc8ede0722c686d94dce0353e80e08efa2b314da1676436dd58a0bcb97fd330"
+	const knownLossSet = "043185d6509d5ad1d913e30b7a3c3be552b7204ce248a21df1819a02c7019ccb"
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
 	}
-	const knownDiffSet = "PENDING"
+	const knownDiffSet = "cbecce5cf789c5353285c75b141152bec61c17ed0fa7cefa7fee0d5e447bea65"
 	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
 		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}

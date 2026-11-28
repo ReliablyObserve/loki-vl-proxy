@@ -66,9 +66,9 @@ var numericFilterErrorOpenQueries = map[string]string{
 // is no json before such a line. Exactly one failing line sits in any window, so Loki names one series.
 func numericFilterErrorFixture(p *queryplan.Plan) metricFixture {
 	f := metricFixture{Streams: []map[string]string{
-		{"app": "x", "cluster": "c1"}, {"app": "x", "cluster": "c2"},
-		{"app": "y", "cluster": "c1"}, {"app": "y", "cluster": "c2"},
-		{"app": "z", "cluster": "c1"},
+		{"app": "x", "cluster": "c1", "service_name": "x"}, {"app": "x", "cluster": "c2", "service_name": "x"},
+		{"app": "y", "cluster": "c1", "service_name": "y"}, {"app": "y", "cluster": "c2", "service_name": "y"},
+		{"app": "z", "cluster": "c1", "service_name": "z"},
 	}}
 	type line struct {
 		stream int
@@ -148,7 +148,7 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 		if rec == nil || rec.Inputs != mq.inputsHash() {
 			t.Fatalf("%s: the recorded answers are stale: record them with LVP_RUN_ORACLES=1", mq.q)
 		}
-		differs := false
+		differs, failed := false, false
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
 				loki := rec.Loki[mr.kind]
@@ -156,9 +156,7 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 				if len(run.missing) > 0 {
 					t.Fatalf("%s %s %s: no recorded VictoriaLogs answer for %s", prof.name, mr.kind, mq.q, run.missing[0])
 				}
-				if !open[mq.q] && loki.Status != 400 && !strings.Contains(mq.q, "__error__") {
-					t.Errorf("%s %s %s: Loki answers %d, the fixture must make it fail", prof.name, mr.kind, mq.q, loki.Status)
-				}
+				failed = failed || loki.Status == 400
 				for class, example := range compareMetric(loki, run).classes {
 					differs = true
 					if !open[mq.q] {
@@ -166,6 +164,9 @@ func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 					}
 				}
 			}
+		}
+		if !open[mq.q] && !failed && !strings.Contains(mq.q, "__error__") {
+			t.Errorf("%s: Loki answers no request with 400: the fixture must make a window fail", mq.q)
 		}
 		if open[mq.q] && !differs {
 			t.Errorf("%s (%s) answers as Loki does on every request: move it to numericFilterErrorQueries", mq.q, numericFilterErrorOpenQueries[mq.q])

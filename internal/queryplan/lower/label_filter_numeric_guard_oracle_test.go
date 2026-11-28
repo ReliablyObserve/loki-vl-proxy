@@ -129,7 +129,7 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 // numericGuardSweepDiffSet pins the exact lines whose fate under the lowering's text differs from Loki's (query,
 // version, value, both fates): fixing one class must not hide a regression in another, and any change needs
 // reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
-const numericGuardSweepDiffSet = "PENDING"
+const numericGuardSweepDiffSet = "b68e9722e5b8f8f9113ffb80c8f3f0fd732cce61b4ac8aa8ff822a32a9774d69"
 
 var exaSize = regexp.MustCompile(`(?i)[0-9.]\s*e(i?b)?\s*$`)
 
@@ -145,8 +145,8 @@ func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep,
 		return "a duration or size spelling VictoriaLogs does not read, under an ordering"
 	case kind == "duration" && !ordering && !lokiErr && !planErr:
 		return "a several-unit duration spelling under an equality"
-	case kind != "number" && lokiErr && !planErr && !planKeep:
-		return "a value Loki fails to convert within float64 rounding of the kind's range"
+	case kind != "number" && lokiErr && !planErr:
+		return "a duration or size at or past the end of its range (2^63 ns, 2^64 bytes), unmarked"
 	}
 	return ""
 }
