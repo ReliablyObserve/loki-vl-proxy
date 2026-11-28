@@ -29,8 +29,6 @@ func TestStreamGroupedParsersAt(t *testing.T) {
 		{`topk(2, sum by (level) (count_over_time({app="a"} | json | logfmt` + drop + ` [5m])))`, 0},
 		{`sort_desc(sum by (level) (count_over_time({app="a"} | logfmt | json` + drop + ` [5m])))`, 0},
 		// Not the shape.
-		{`sum by (level) (count_over_time({app="a"} | json | logfmt [5m]))`, -1},                                 // errors kept: Loki answers 400 on a failed line
-		{`sum by (level) (count_over_time({app="a"} | json` + drop + ` | logfmt [5m]))`, -1},                     // the last parser's errors kept
 		{`sum by (level) (count_over_time({app="a"} | json` + drop + ` [5m]))`, -1},                              // one parser
 		{`sum by (level) (count_over_time({app="a"} | logfmt | logfmt` + drop + ` [5m]))`, -1},                   // no json
 		{`sum by (level) (count_over_time({app="a"} | json | logfmt | drop __error__, level [5m]))`, -1},         // drops the grouping label
@@ -68,5 +66,23 @@ func TestStreamGroupedParsersAt(t *testing.T) {
 	}
 	if StreamGroupedParsersAt(nil) != -1 {
 		t.Error("a nil plan has the shape")
+	}
+	// The errors reach the sum where no drop of __error__ follows the last parser.
+	for _, c := range []struct {
+		q    string
+		at   int
+		kept bool
+	}{
+		{`sum by (level) (count_over_time({app="a"} | json | logfmt` + drop + ` [5m]))`, 0, false},
+		{`sum by (level) (count_over_time({app="a"} | json | logfmt [5m]))`, 0, true},
+		{`sum by (level) (count_over_time({app="a"} | logfmt | json [5m]))`, 0, true},
+		{`sum by (level) (count_over_time({app="a"} | json | logfmt | drop __error_details__ [5m]))`, 0, true},
+		{`sum by (level) (count_over_time({app="a"} | json` + drop + ` | logfmt [5m]))`, 0, true},
+		{`topk(1, sum by (level) (rate({app="a"} |= "x" | logfmt | json [5m])))`, 1, true},
+		{`sum by (level) (count_over_time({app="a"} | json | logfmt --strict [5m]))`, -1, false},
+	} {
+		if at, kept := StreamGroupedParsers(planOf(t, c.q)); at != c.at || kept != c.kept {
+			t.Errorf("%s: %d %v, want %d %v", c.q, at, kept, c.at, c.kept)
+		}
 	}
 }

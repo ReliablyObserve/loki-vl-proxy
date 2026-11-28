@@ -25,17 +25,27 @@ import (
 // The shape: a sum by one or more labels (not without) of count_over_time, rate, bytes_over_time or bytes_rate,
 // whose log query holds only line filters before its first parser; from it on bare json and logfmt parsers (no
 // extraction list, no flag), at least one of each, and drops of whole labels (no matcher) that name no grouping
-// label, the last parser followed by a drop of __error__. A grouping label is a plain name: none that starts with an
-// underscore (the parser error labels, and VictoriaLogs' own fields `_msg`, `_time`, `_stream` in any case), not an
-// `_extracted` name (the parsers write it), not detected_level or service_name (labels the proxy derives on the
-// read path). Without the drop Loki answers 400 on any line its JSON parser rejects, which the cut
-// query cannot see, so that shape keeps today's route.
+// label. A grouping label is a plain name: none that starts with an underscore (the parser error labels, and
+// VictoriaLogs' own fields `_msg`, `_time`, `_stream` in any case), not an `_extracted` name (the parsers write it),
+// not detected_level or service_name (labels the proxy derives on the read path).
+//
+// When no drop of __error__ follows the last parser, the errors are kept: Loki answers 400 on any counted line its
+// JSON parser rejects (its lenient logfmt parser skips what it cannot read and never sets __error__; `--strict` is
+// not the shape), whatever the grouping, and the cut query's answer otherwise. The proxy then also needs every line
+// of the window to be one JSON object Loki's parser accepts (KeepsErrors).
 
 // StreamGroupedParsersAt is the index of the first parser of the sum's log query when p's root is a sum of the
 // shape above, or a ranking (topk, bottomk, sort, sort_desc) of one, and -1 otherwise.
 func StreamGroupedParsersAt(p *queryplan.Plan) int {
+	at, _ := StreamGroupedParsers(p)
+	return at
+}
+
+// StreamGroupedParsers is StreamGroupedParsersAt and whether the parsers' errors reach the sum (no drop of __error__
+// after the last parser).
+func StreamGroupedParsers(p *queryplan.Plan) (at int, keepsErrors bool) {
 	if p == nil {
-		return -1
+		return -1, false
 	}
 	root := p.Root
 	if rank, ok := root.(*queryplan.Rank); ok {
@@ -43,37 +53,38 @@ func StreamGroupedParsersAt(p *queryplan.Plan) int {
 	}
 	va, ok := root.(*queryplan.VectorAgg)
 	if !ok || va.Op != logql.VectorSum || va.By == nil || va.By.Without || len(va.By.Labels) == 0 {
-		return -1
+		return -1, false
 	}
 	for _, label := range va.By.Labels {
 		if !streamGroupingLabel(label) {
-			return -1
+			return -1, false
 		}
 	}
 	ra, ok := va.In.(*queryplan.RangeAgg)
 	if !ok || ra.In == nil || ra.By != nil {
-		return -1
+		return -1, false
 	}
 	switch ra.Op {
 	case logql.RangeCountOverTime, logql.RangeRate, logql.RangeBytesOverTime, logql.RangeBytesRate:
 	default:
-		return -1
+		return -1, false
 	}
 	return streamGroupedParsersStages(ra.In.Stages, va.By.Labels)
 }
 
-// streamGroupedParsersStages is the index of the first parser of stages when they have the shape, and -1 otherwise.
-func streamGroupedParsersStages(stages []queryplan.Stage, grouping []string) int {
+// streamGroupedParsersStages is the index of the first parser of stages when they have the shape, and -1 otherwise,
+// and whether no drop of __error__ follows the last parser.
+func streamGroupedParsersStages(stages []queryplan.Stage, grouping []string) (int, bool) {
 	at, json, logfmt, cleared := -1, false, false, false
 	for i, st := range stages {
 		switch s := st.(type) {
 		case *queryplan.LineFilter:
 			if at >= 0 {
-				return -1
+				return -1, false
 			}
 		case *queryplan.Parse:
 			if s.Type != logql.ParserJSON && s.Type != logql.ParserLogfmt || s.Param != "" || s.Strict || s.KeepEmpty || s.Fields != nil {
-				return -1
+				return -1, false
 			}
 			if at < 0 {
 				at = i
@@ -83,24 +94,24 @@ func streamGroupedParsersStages(stages []queryplan.Stage, grouping []string) int
 			cleared = false
 		case *queryplan.Drop:
 			if at < 0 || len(s.Matchers) != 0 {
-				return -1
+				return -1, false
 			}
 			for _, name := range s.Labels {
 				for _, label := range grouping {
 					if name == label {
-						return -1
+						return -1, false
 					}
 				}
 				cleared = cleared || name == "__error__"
 			}
 		default:
-			return -1
+			return -1, false
 		}
 	}
-	if !json || !logfmt || !cleared {
-		return -1
+	if !json || !logfmt {
+		return -1, false
 	}
-	return at
+	return at, !cleared
 }
 
 // streamGroupingLabel reports a grouping label the parsers can only collide with, never write.

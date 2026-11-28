@@ -4772,7 +4772,7 @@
     "parser-stream-grouped/SG2 grouped count, logfmt, json, drop",
     "parser-stream-grouped/SG3 grouped rate, json, logfmt, drop",
     "parser-stream-grouped/SG4 instant grouped count, json, logfmt, drop",
-    "parser-stream-grouped/SG5 grouped count, json, logfmt, no drop (control)",
+    "parser-stream-grouped/SG5 grouped count, json, logfmt, no drop",
     "parser-stream-grouped/SG6 count by a parsed key, json, logfmt, drop (control)",
     "parser-sum/PS1 Drilldown count, json, logfmt, drop",
     "parser-sum/PS2 instant Drilldown count, json, logfmt, drop",

@@ -24,8 +24,8 @@ type streamGroupedBackend struct {
 	sent []string
 	// series are the metric labels of the stats answer, as JSON objects.
 	series []string
-	// labelled and stored answer the two checks: "" no row, "row" one row, "fail" a 500.
-	labelled, stored string
+	// labelled, stored and parsed answer the checks: "" no row, "row" one row, "fail" a 500.
+	labelled, stored, parsed string
 }
 
 func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
@@ -61,6 +61,8 @@ func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
 			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1},{"value":"level","hits":1},{"value":"pod","hits":1}]}`))
 		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, `=~".+"}`):
 			answerCheck(b.labelled)
+		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, "unpack_json fields (__vlp)"):
+			answerCheck(b.parsed)
 		case strings.HasSuffix(query, "| fields _time | limit 1"):
 			answerCheck(b.stored)
 		case strings.HasSuffix(r.URL.Path, "/select/logsql/query"):
@@ -108,11 +110,14 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 	const labelled = `(app:="api") AND (NOT {level=~".+"}) | fields _time | limit 1`
 	const stored = `(app:="api") AND (NOT (({level="error"} AND level:="error") OR ({level="info"} AND level:="info"))) | fields _time | limit 1`
 	both := []string{`{"level":"info"}`, `{"level":"error"}`}
+	const noDrop = `sum by (level) (count_over_time({app="api"} | json | logfmt [1m]))`
+	const parsed = `app:="api" | replace_regexp (` + "`^\\{`" + `, "{\"__vlp\":1,") at _msg | unpack_json fields (__vlp) | filter NOT __vlp:* OR ` +
+		`((_msg:"\\" _msg:~"\\\\(?s:.)(?:[^\"A-Za-z]*[A-Za-z]*)*\"\\s*:") or ((_msg:nan or _msg:Nan or _msg:nAn or _msg:NAn or _msg:naN or _msg:NaN or _msg:nAN or _msg:NAN or _msg:inf or _msg:Inf or _msg:iNf or _msg:INf or _msg:inF or _msg:InF or _msg:iNF or _msg:INF) _msg:~":\\s*(?i:nan|inf)") or (_msg:"+" _msg:~":\\s*\\+") or _msg:~":\\s*[.eE]") | fields _time | limit 1`
 	for _, c := range []struct {
-		name             string
-		query            string
-		series           []string
-		labelled, stored string
+		name                     string
+		query                    string
+		series                   []string
+		labelled, stored, parsed string
 		lowering         bool
 		served           bool
 		// checks are the checks the route must send, in order; stats whether it reads the cut query.
@@ -154,11 +159,17 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 				`(app:="api") AND (NOT {level=~".+"} OR NOT {pod=~".+"}) | fields _time | limit 1`,
 				`(app:="api") AND (NOT (({level="info"} AND level:="info")) OR NOT (({pod="a"} AND pod:="a") OR ({pod="b"} AND pod:="b"))) | fields _time | limit 1`,
 			}},
+		{name: "errors kept, every line one JSON object", query: noDrop, series: both, lowering: true, served: true, stats: true,
+			checks: []string{labelled, stored, parsed}},
+		{name: "errors kept, a line Loki's JSON parser may reject", query: noDrop, series: both, parsed: "row", lowering: true, stats: true,
+			checks: []string{labelled, stored, parsed}},
+		{name: "errors kept, the JSON check fails", query: noDrop, series: both, parsed: "fail", lowering: true, stats: true,
+			checks: []string{labelled, stored, parsed}},
 		{name: "ranked", query: `topk(1, ` + ps5 + `)`, series: both, lowering: true, served: true, checks: []string{labelled, stored}, stats: true},
 	} {
 		for _, isRange := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/range=%v", c.name, isRange), func(t *testing.T) {
-				backend := &streamGroupedBackend{series: c.series, labelled: c.labelled, stored: c.stored}
+				backend := &streamGroupedBackend{series: c.series, labelled: c.labelled, stored: c.stored, parsed: c.parsed}
 				srv := backend.serve(t, ts)
 				p := streamGroupedTestProxy(t, srv.URL, c.lowering, c.loki)
 				form := url.Values{"query": {c.query}}

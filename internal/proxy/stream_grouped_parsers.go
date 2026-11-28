@@ -50,7 +50,7 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 	}
 	query = strings.TrimSpace(query)
 	plan := resolvedPlan(query)
-	at := lower.StreamGroupedParsersAt(plan)
+	at, keepsErrors := lower.StreamGroupedParsers(plan)
 	if at < 0 {
 		return false
 	}
@@ -74,7 +74,7 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 	switch {
 	case !p.streamGroupedLabelsListed(ctx, cut):
 		outcome = "unlisted"
-	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(cut), from, to):
+	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(cut), nil, from, to):
 		outcome = "unlabelled"
 	default:
 		buffered = p.streamGroupedRun(r, cut.query, isRange)
@@ -82,8 +82,12 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 		switch {
 		case buffered.code != 0 && buffered.code != http.StatusOK || !complete:
 			outcome = "incomplete"
-		case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnstored(ctx, cut, values), from, to):
+		case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnstored(ctx, cut, values), nil, from, to):
 			outcome = "unstored"
+		case keepsErrors && !p.streamGroupedRowsAbsent(ctx, cut, streamGroupedUnparsed(), streamGroupedValidityPipes(), from, to):
+			// The errors reach the sum: Loki answers 400 on a line its JSON parser rejects, which the evaluator
+			// tells exactly.
+			outcome = "unparsed"
 		case cut.ranked != "":
 			// The ranking of the checked sum: the sum's answer is the response cache's now.
 			if buffered = p.streamGroupedRun(r, cut.ranked, isRange); buffered.code != 0 && buffered.code != http.StatusOK {
@@ -298,10 +302,29 @@ func (p *Proxy) streamGroupedName(label string) string {
 	return label
 }
 
+// streamGroupedValidityPipes set jsonValidField exactly on the lines VictoriaLogs parses as one JSON object (the
+// sentinel splice of jsonValidityPipes, as typed pipes).
+func streamGroupedValidityPipes() []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeReplaceRegexp{Field: "_msg", Regex: `^\{`, Replacement: `{"` + jsonValidField + `":1,`},
+		logsql.PipeUnpackJSON{Fields: []string{jsonValidField}},
+	}
+}
+
+// streamGroupedUnparsed matches, after streamGroupedValidityPipes, a line Loki's JSON parser may reject: one that is
+// not a JSON object VictoriaLogs parses, or one of the hazards VictoriaLogs accepts and Loki may not
+// (jsonLokiRejectHazardFilter). It is a superset: a line it matches only sends the request to the evaluator.
+func streamGroupedUnparsed() logsql.FilterExpr {
+	return logsql.OrExpr{
+		Left:  logsql.NotExpr{Expr: logsql.FieldFilter{Field: jsonValidField, Op: logsql.FieldOpAny}},
+		Right: jsonLokiRejectHazardFilter(),
+	}
+}
+
 // streamGroupedRowsAbsent reports whether no line of the cut's selector in [from, to] matches filter (true for a
-// nil one): one VictoriaLogs read of at most one row's time. A failure, or a selector whose translation is not one
-// filter, answers false.
-func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCut, filter logsql.FilterExpr, from, to time.Time) bool {
+// nil one), after the pipes pre when there are any: one VictoriaLogs read of at most one row's time. A failure, or a
+// selector whose translation is not one filter, answers false.
+func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCut, filter logsql.FilterExpr, pre []logsql.Pipe, from, to time.Time) bool {
 	if filter == nil {
 		return true
 	}
@@ -312,6 +335,10 @@ func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCu
 	check := logsql.Query{
 		Filter: logsql.AndExpr{Left: logsql.Group{Expr: base}, Right: logsql.Group{Expr: filter}},
 		Pipes:  []logsql.Pipe{logsql.PipeFields{Labels: []string{"_time"}}, logsql.PipeLimit{N: 1}},
+	}
+	if len(pre) != 0 {
+		check.Filter = base
+		check.Pipes = append(append(pre, logsql.PipeFilter{Expr: filter}), check.Pipes...)
 	}
 	text := check.String()
 	if len(text) > vlDefaultMaxQueryLen {

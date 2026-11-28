@@ -201,6 +201,10 @@ func streamGroupedCutData(q string, mr metricRequest) bool {
 			return false // route is a parsed key, not a stream label
 		}
 	}
+	if !strings.Contains(q, "drop __error__") {
+		// The errors reach the sum: only a window of JSON objects Loki's parser accepts is answered from the cut query.
+		return strings.Contains(q, `{job="js"} |`) || strings.Contains(q, `{job="sp"} |`)
+	}
 	for _, s := range []string{`{job="sg"}`, `{job="js"}`, `{job="lf"}`, `{job="sp"}`, `{job=~"sg|js"}`, `{job="sg"} |= "route"`} {
 		if strings.Contains(q, s+" |") {
 			return true
@@ -318,14 +322,17 @@ func streamGroupedServed(mq metricQuery) bool {
 }
 
 // streamGroupedReadsLines reports a sent request that makes VictoriaLogs parse or return lines: an unpack pipe, the
-// parser probe or a raw-row read. The stream value check reads at most one row's time and none on this data; a
-// ranking's stats sent to the query endpoint read no line.
+// parser probe or a raw-row read. A check of the rule reads at most one row's time and none on this data (the JSON
+// check of kept errors unpacks only its sentinel); a ranking's stats sent to the query endpoint read no line.
 func streamGroupedReadsLines(sent string) bool {
 	path, raw, _ := strings.Cut(sent, "?")
 	form, _ := url.ParseQuery(raw)
 	q := form.Get("query")
+	if strings.HasSuffix(q, " | fields _time | limit 1") {
+		return false // a check: at most one row's time, none on this data
+	}
 	if strings.Contains(q, "unpack_json") || strings.Contains(q, "unpack_logfmt") {
 		return true
 	}
-	return path == "/select/logsql/query" && !strings.HasSuffix(q, " | fields _time | limit 1") && !strings.Contains(q, " | stats ")
+	return path == "/select/logsql/query" && !strings.Contains(q, " | stats ")
 }

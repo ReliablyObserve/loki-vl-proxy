@@ -39,6 +39,15 @@ why: |
       other than its stream label: structured metadata or a key VictoriaLogs
       unpacked at ingest can hold another value under the same name, where
       Loki groups by the stream label.
+  When no drop of `__error__` follows the last parser, the errors reach the
+  sum: Loki answers 400 on a counted line its JSON parser rejects (its lenient
+  logfmt parser skips what it cannot read and never sets `__error__`), and the
+  cut query's answer otherwise (recorded: a window of valid JSON objects, both
+  orders, answers 200 with the counts). A third read of at most one row then
+  looks for a line that is not one JSON object VictoriaLogs parses (the
+  sentinel splice of jsonValidityPipes) or one of the hazards Loki's parser
+  may reject (jsonLokiRejectHazardFilter); a found line sends the request to
+  the evaluator, which answers Loki's 400.
   Every other outcome goes on to the ordered JSON evaluator, as before. A
   ranking (topk, bottomk, sort, sort_desc) of such a sum is the ranking of the
   checked cut query; an operand of a binary operation or of label_replace is
@@ -48,9 +57,7 @@ why: |
   bytes_over_time or bytes_rate; only line filters before the first parser;
   from it on bare json and logfmt parsers (at least one of each, no
   extraction list, no flag) and drops of whole labels naming no grouping
-  label, the last parser followed by a drop of __error__. Kept on today's
-  route, and tested: no drop (Loki answers 400 on any line its JSON parser
-  rejects, which the cut query cannot see), one parser, a label filter, line
+  label. Kept on today's route, and tested: one parser, a label filter, line
   filter after a parser, keep, format stage, conditional drop or a drop of the
   grouping label, a grouping by a parsed key (the answer check sends it on),
   without, `_extracted` names, detected_level and service_name, and data with
