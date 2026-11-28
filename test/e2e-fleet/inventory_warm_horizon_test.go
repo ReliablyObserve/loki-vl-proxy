@@ -158,8 +158,9 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	if n := d.vlRoutes[values] + d.vlRoutes["/select/logsql/field_names"]; int(n) > own {
 		t.Fatalf("b made %v value and field-name listings, more than its values request's own %d: its warm read value hours a had warmed (routes %v)", n, own, d.vlRoutes)
 	}
-	if d.tierL3Hits == 0 && d.peerHits == 0 {
-		t.Fatalf("b's warm read nothing from the peer tier: %+v", d)
+	// a's buckets reach b by a's write-through (memory hits of pushed copies on b) or by b's peer reads.
+	if d.tierL3Hits == 0 && d.peerHits == 0 && d.tierL1Hits == 0 {
+		t.Fatalf("b's warm read nothing a pushed or held: %+v", d)
 	}
 
 	// 3. b's first /labels over the horizon: the warmed tenant reads less than an unwarmed one, same answer.
@@ -184,8 +185,9 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	}
 	w, _ = strconv.Atoi(warmCalls)
 	c, _ = strconv.Atoi(coldCalls)
-	if w+4 > c {
-		t.Fatalf("b's first app values over 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 4 fewer", w, c)
+	// Over 3h only the two whole sealed hours are warm (their value and field-name listings); the edges are read live.
+	if w+2 > c {
+		t.Fatalf("b's first app values over 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 2 fewer", w, c)
 	}
 	t.Logf("first app values over 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
 }

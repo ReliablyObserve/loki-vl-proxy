@@ -84,6 +84,25 @@ why: |
   of their own). This item stays open for the 1h windows and for the
   first listing on a replica before its first warm of the tenant.
 
+  Label values (2026-11-29, isolated stack: VictoriaLogs v1.54.0, Loki
+  3.7.10 with its defaults, 7.4M lines over 26 h, a fresh process per
+  sample, main 9313259e7): with -metadata-inventory-warm-label-values on by
+  default (8 most requested names per tenant,
+  semantics/label-values-warm-most-requested) a first unscoped 24h
+  /label/env/values of a warmed name took 0.06-0.08 s and 33-41 calls
+  against 0.8-1.4 s and 78-86 calls on main (Loki 0.08-0.21 s over the
+  runs), 6h 0.11-0.20 s against 0.27-0.41 s (Loki 0.06-0.19 s), 1h
+  unchanged and below Loki. Still above 2x Loki: an unscoped listing of a
+  name outside the warm set (or its first ask), namespace 24h 0.9-1.2 s
+  against 0.1-0.25 s; a low-cardinality listing under a selector, namespace
+  {cluster="us-east-1"} 24h 1.0-1.4 s against 0.06-0.22 s (not warmed: the
+  warm fills unscoped listings only); and the 6h warmed listing against a
+  Loki whose caches are warm (0.055-0.08 s), from the two edges of the
+  window (16 field-name and 16 value pieces of 5 minutes and less, about
+  0.1 s). service_name (field_values over the derived field, 0.13-0.15 s),
+  high-cardinality names (pod, 351,098 values, 1.2-2.6 s against Loki's
+  1.1-3.2 s) and selector listings of them are at or below Loki cold.
+
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base
   beyond 30% and 100 ms after three flushed re-measures), so it cannot get
