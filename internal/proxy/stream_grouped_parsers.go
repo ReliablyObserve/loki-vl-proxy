@@ -340,25 +340,30 @@ func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCu
 	if len(text) > vlDefaultMaxQueryLen {
 		return false
 	}
-	// A window remembered clean leaves only its newer part to read (a refresh reads the steps it adds).
+	// A window remembered clean leaves only the parts outside it to read: a refresh reads the steps it adds, a
+	// window moved back the steps before it.
 	key := p.metadataFieldNamesCacheKey(ctx, "sgc:", url.Values{"query": {text}})
 	now := time.Now()
-	readFrom := p.streamGroupedClean.uncovered(key, from, to, now)
-	if readFrom.After(to) {
-		return true
+	for _, part := range p.streamGroupedClean.uncovered(key, from, to, now) {
+		if !p.streamGroupedReadClean(ctx, text, part[0], part[1]) {
+			return false
+		}
 	}
-	params := url.Values{"query": {text}, "start": {readFrom.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	p.streamGroupedClean.remember(key, from, to, now)
+	return true
+}
+
+// streamGroupedReadClean reports whether the check text finds no row in [from, to]: one VictoriaLogs read. A failure
+// answers false.
+func (p *Proxy) streamGroupedReadClean(ctx context.Context, text string, from, to time.Time) bool {
+	params := url.Values{"query": {text}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
 	body, err := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-	clean := err == nil && resp.StatusCode < 400 && len(strings.TrimSpace(string(body))) == 0
-	if clean {
-		p.streamGroupedClean.remember(key, from, to, now)
-	}
-	return clean
+	return err == nil && resp.StatusCode < 400 && len(strings.TrimSpace(string(body))) == 0
 }
 
 const (
@@ -372,7 +377,7 @@ const (
 )
 
 // streamGroupedCleanMemo remembers, per check (its text, tenant and auth scope), one settled window the check found
-// no row in, so an exact repeat reads nothing and a refresh reads only the part past the remembered end. Only the
+// no row in, so an exact repeat reads nothing and a moved window reads only the parts outside the remembered one. Only the
 // part of a window older than streamGroupedSettle is remembered. The zero value is ready to use.
 type streamGroupedCleanMemo struct {
 	mu sync.Mutex
@@ -383,16 +388,23 @@ type streamGroupedCleanWindow struct {
 	from, to, expires time.Time
 }
 
-// uncovered is where a read of [from, to] must start: from, or past the end of a remembered clean window that
-// covers from (after to when it covers the whole window).
-func (c *streamGroupedCleanMemo) uncovered(key string, from, to, now time.Time) time.Time {
+// uncovered is the parts of [from, to] a read must still cover: the whole window, or the parts before and after a
+// remembered clean window it overlaps (none when that window covers it).
+func (c *streamGroupedCleanMemo) uncovered(key string, from, to, now time.Time) [][2]time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	w, ok := c.m[key]
-	if !ok || !now.Before(w.expires) || w.from.After(from) || w.to.Before(from) {
-		return from
+	if !ok || !now.Before(w.expires) || w.from.After(to) || w.to.Before(from) {
+		return [][2]time.Time{{from, to}}
 	}
-	return w.to.Add(time.Nanosecond)
+	var parts [][2]time.Time
+	if from.Before(w.from) {
+		parts = append(parts, [2]time.Time{from, w.from.Add(-time.Nanosecond)})
+	}
+	if to.After(w.to) {
+		parts = append(parts, [2]time.Time{w.to.Add(time.Nanosecond), to})
+	}
+	return parts
 }
 
 // purge forgets every remembered window (/admin/cache/flush), so a cold request after a flush reads its checks.

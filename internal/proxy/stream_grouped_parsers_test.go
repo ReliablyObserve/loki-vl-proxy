@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -380,43 +381,61 @@ func FuzzStreamGroupedCut(f *testing.F) {
 }
 
 // TestStreamGroupedCleanMemo holds the clean-window memo of the checks: a settled clean window covers a repeat of it
-// whole and a refresh up to its end; the part newer than streamGroupedSettle, an expired entry, a window starting
-// before the remembered one and another key are read again.
+// whole, a refresh up to its end and a window moved back from its start; the parts outside it, the part newer than
+// streamGroupedSettle, an expired entry and another key are read again.
 //
 // conformance: semantics/stream-grouped-sum-skips-parsers
 func TestStreamGroupedCleanMemo(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	var m streamGroupedCleanMemo
 	from, to := now.Add(-24*time.Hour), now.Add(-time.Hour)
-	if got := m.uncovered("k", from, to, now); !got.Equal(from) {
+	whole := [][2]time.Time{{from, to}}
+	if got := m.uncovered("k", from, to, now); !slices.Equal(got, whole) {
 		t.Fatalf("empty memo: %v", got)
 	}
 	m.remember("k", from, to, now)
-	if got := m.uncovered("k", from, to, now); !got.After(to) {
-		t.Errorf("repeat reads from %v", got)
+	if got := m.uncovered("k", from, to, now); len(got) != 0 {
+		t.Errorf("repeat reads %v", got)
+	}
+	if got := m.uncovered("k", from.Add(time.Hour), to.Add(-time.Hour), now); len(got) != 0 {
+		t.Errorf("a window inside reads %v", got)
 	}
 	refreshTo := to.Add(5 * time.Minute)
-	if got := m.uncovered("k", from.Add(5*time.Minute), refreshTo, now); !got.Equal(to.Add(time.Nanosecond)) {
-		t.Errorf("refresh reads from %v, want just past %v", got, to)
+	if got := m.uncovered("k", from.Add(5*time.Minute), refreshTo, now); !slices.Equal(got, [][2]time.Time{{to.Add(time.Nanosecond), refreshTo}}) {
+		t.Errorf("refresh reads %v, want just past %v", got, to)
 	}
-	if got := m.uncovered("k", from.Add(-time.Minute), to, now); !got.Equal(from.Add(-time.Minute)) {
-		t.Errorf("an earlier start reads from %v", got)
+	// A window moved back (a shifted repeat) reads only the minute before the remembered one.
+	if got := m.uncovered("k", from.Add(-time.Minute), to.Add(-time.Minute), now); !slices.Equal(got, [][2]time.Time{{from.Add(-time.Minute), from.Add(-time.Nanosecond)}}) {
+		t.Errorf("an earlier window reads %v", got)
 	}
-	if got := m.uncovered("other", from, to, now); !got.Equal(from) {
-		t.Errorf("another key reads from %v", got)
+	wider := m.uncovered("k", from.Add(-time.Minute), refreshTo, now)
+	if !slices.Equal(wider, [][2]time.Time{{from.Add(-time.Minute), from.Add(-time.Nanosecond)}, {to.Add(time.Nanosecond), refreshTo}}) {
+		t.Errorf("a wider window reads %v", wider)
 	}
-	if got := m.uncovered("k", from, to, now.Add(streamGroupedCleanTTL)); !got.Equal(from) {
-		t.Errorf("an expired entry reads from %v", got)
+	if got := m.uncovered("k", to.Add(time.Hour), now, now); !slices.Equal(got, [][2]time.Time{{to.Add(time.Hour), now}}) {
+		t.Errorf("a disjoint window reads %v", got)
+	}
+	if got := m.uncovered("other", from, to, now); !slices.Equal(got, whole) {
+		t.Errorf("another key reads %v", got)
+	}
+	if got := m.uncovered("k", from, to, now.Add(streamGroupedCleanTTL)); !slices.Equal(got, whole) {
+		t.Errorf("an expired entry reads %v", got)
+	}
+	// Merged windows: a clean earlier window joins the remembered one.
+	m.remember("k", from.Add(-time.Minute), to.Add(-time.Minute), now)
+	if got := m.uncovered("k", from.Add(-time.Minute), to, now); len(got) != 0 {
+		t.Errorf("after the merge the window reads %v", got)
 	}
 	// Only the settled part of a window reaching now is remembered, merged with the window it touches.
 	m.remember("k", to, now, now)
-	if got := m.uncovered("k", from, now, now); !got.Equal(now.Add(-streamGroupedSettle).Add(time.Nanosecond)) {
-		t.Errorf("a window up to now reads from %v, want the settle edge", got)
+	settled := now.Add(-streamGroupedSettle)
+	if got := m.uncovered("k", from, now, now); !slices.Equal(got, [][2]time.Time{{settled.Add(time.Nanosecond), now}}) {
+		t.Errorf("a window up to now reads %v, want from the settle edge", got)
 	}
 	// A cache flush forgets every window.
 	m.purge()
-	if got := m.uncovered("k", from, to, now); !got.Equal(from) {
-		t.Errorf("after a purge the read starts at %v", got)
+	if got := m.uncovered("k", from, to, now); !slices.Equal(got, whole) {
+		t.Errorf("after a purge the read covers %v", got)
 	}
 	// Bounded: entries past streamGroupedCleanMax evict.
 	var b streamGroupedCleanMemo
@@ -425,5 +444,61 @@ func TestStreamGroupedCleanMemo(t *testing.T) {
 	}
 	if len(b.m) > streamGroupedCleanMax {
 		t.Errorf("%d entries", len(b.m))
+	}
+}
+
+// TestStreamGroupedRowsAbsentReadsOutsideTheMemo holds that a check repeated over a window moved back a minute (the
+// shifted repeats of a dashboard or of the A/B's warm runs) reads only the minute before the window it found clean,
+// and an exact repeat reads nothing.
+//
+// conformance: semantics/stream-grouped-sum-skips-parsers
+func TestStreamGroupedRowsAbsentReadsOutsideTheMemo(t *testing.T) {
+	var mu sync.Mutex
+	var reads [][2]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		reads = append(reads, [2]string{r.Form.Get("start"), r.Form.Get("end")})
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	p := streamGroupedTestProxy(t, srv.URL, true)
+	expr, err := logqlpkg.Parse(`sum by (level) (count_over_time({app="api"} | json | logfmt | drop __error__ [5m]))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := queryplan.Build(expr, queryplan.Inputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queryplan.Resolve(plan)
+	cut, ok := streamGroupedCutOf(expr, lower.StreamGroupedParsersAt(plan))
+	if !ok {
+		t.Fatal("no cut")
+	}
+	filter := p.streamGroupedUnlabelled(cut)
+	from, to := time.Now().Add(-25*time.Hour).Truncate(time.Minute), time.Now().Add(-time.Hour).Truncate(time.Minute)
+	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
+	for _, c := range []struct {
+		name     string
+		from, to time.Time
+		want     [][2]string
+	}{
+		{"cold", from, to, [][2]string{{stamp(from), stamp(to.Add(time.Nanosecond))}}},
+		{"exact repeat", from, to, nil},
+		{"moved back a minute", from.Add(-time.Minute), to.Add(-time.Minute), [][2]string{{stamp(from.Add(-time.Minute)), stamp(from)}}},
+		{"moved back again", from.Add(-2 * time.Minute), to.Add(-2 * time.Minute), [][2]string{{stamp(from.Add(-2 * time.Minute)), stamp(from.Add(-time.Minute))}}},
+	} {
+		mu.Lock()
+		reads = nil
+		mu.Unlock()
+		if !p.streamGroupedRowsAbsent(context.Background(), cut, filter, nil, c.from, c.to) {
+			t.Fatalf("%s: not clean", c.name)
+		}
+		mu.Lock()
+		if !slices.Equal(reads, c.want) {
+			t.Errorf("%s: reads %v, want %v", c.name, reads, c.want)
+		}
+		mu.Unlock()
 	}
 }
