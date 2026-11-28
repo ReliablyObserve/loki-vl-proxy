@@ -45,7 +45,7 @@ func TestInventoryHourCountsOnVictoriaLogs(t *testing.T) {
 			}
 			defer srv.Stop()
 			p := newInventoryTestProxyAt(t, srv.URL, 4)
-			for _, query := range []string{"*", `{app="api"}`} {
+			for _, query := range []string{"*", `{app="api"}`, `app:="web"`} {
 				for _, run := range [][2]int{{0, 30}, {3, 9}, {11, 19}, {14, 17}} {
 					start, end := base.Add(time.Duration(run[0])*time.Hour).UnixNano(), base.Add(time.Duration(run[1])*time.Hour).UnixNano()
 					hours, err := p.countInventoryHoursOnce(context.Background(), query, start, end)
