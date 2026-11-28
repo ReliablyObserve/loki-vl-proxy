@@ -504,7 +504,9 @@ func (t TimeFilter) filterExpr()    {}
 
 // filterPrec is how tightly a filter binds when printed beside others: OR loosest, then AND, then NOT and the rest.
 func filterPrec(f FilterExpr) int {
-	switch f.(type) {
+	switch f := f.(type) {
+	case Template:
+		return filterPrec(f.Expr)
 	case OrExpr, AnyOf, AnyOfLower:
 		return 1
 	case AndExpr, AllOf:

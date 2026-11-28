@@ -22,7 +22,19 @@ import (
 // parse (TestNumericFilterVictoriaLogsCost).
 
 // numericFlagField is the scratch field that holds the guard of the label filter stage at index i.
-func numericFlagField(i int) string { return "__lvp_nc" + strconv.Itoa(i) }
+func numericFlagField(i int) string {
+	if i < len(numericFlagFields) {
+		return numericFlagFields[i]
+	}
+	return "__lvp_nc" + strconv.Itoa(i)
+}
+
+var numericFlagFields = func() (out [16]string) {
+	for i := range out {
+		out[i] = "__lvp_nc" + strconv.Itoa(i)
+	}
+	return out
+}()
 
 // The plain forms of each kind: a value whose spelling is one of them, and which VictoriaLogs reads as a number within
 // the kind's range, is compared by VictoriaLogs as Loki compares it.
@@ -128,26 +140,26 @@ func numberWordsKept(cmp string) string {
 
 // numericGuardedKeep is what Loki keeps of a guarded row: a value of the kind's syntax that passes the comparison (the
 // one-unit spellings of an equal duration or size VictoriaLogs does not read included), and a number word that does.
-func numericGuardedKeep(field, bound string, e *logql.LabelFilterExpr) logsql.FilterExpr {
-	syntax := numericSyntaxPattern(e)
-	if e.Kind == logql.LabelFilterValueNumber {
+func numericGuardedKeep(field, bound, spellings string, kind logql.LabelFilterValueKind, cmp string) logsql.FilterExpr {
+	syntax := numericKindSyntax(kind)
+	if kind == logql.LabelFilterValueNumber {
 		syntax = numberSyntaxInf
 	}
 	equal := logsql.FilterExpr(logsql.AllOf{fieldFilter(field, logsql.FieldOpGTE, bound), fieldFilter(field, logsql.FieldOpLTE, bound)})
-	if spellings := exactSpellingsPattern(e); spellings != "" {
+	if spellings != "" {
 		equal = logsql.AnyOf{logsql.Group{Expr: equal}, fieldFilter(field, logsql.FieldOpRegexp, spellings)}
 	}
 	var keep logsql.AnyOf
-	switch e.Cmp {
+	switch cmp {
 	case "=", "==":
 		keep = logsql.AnyOf{logsql.AllOf{fieldFilter(field, logsql.FieldOpRegexp, syntax), logsql.Group{Expr: equal}}}
 	case "!=":
 		keep = logsql.AnyOf{logsql.AllOf{fieldFilter(field, logsql.FieldOpRegexp, syntax), logsql.Exclude{Expr: logsql.Group{Expr: equal}}}}
 	default:
-		keep = logsql.AnyOf{logsql.AllOf{numericCompare(field, bound, e.Cmp), fieldFilter(field, logsql.FieldOpRegexp, syntax)}}
+		keep = logsql.AnyOf{logsql.AllOf{numericCompare(field, bound, cmp), fieldFilter(field, logsql.FieldOpRegexp, syntax)}}
 	}
-	if e.Kind == logql.LabelFilterValueNumber {
-		if words := numberWordsKept(e.Cmp); words != "" {
+	if kind == logql.LabelFilterValueNumber {
+		if words := numberWordsKept(cmp); words != "" {
 			keep = append(keep, fieldFilter(field, logsql.FieldOpRegexp, words))
 		}
 	}
@@ -155,17 +167,88 @@ func numericGuardedKeep(field, bound string, e *logql.LabelFilterExpr) logsql.Fi
 }
 
 // numericGuardedFilters are the pipe that flags the guarded rows into flag, the filter of the comparison and the
-// rows Loki fails to convert among the flagged ones (which the filter keeps), for a comparison bound accepted.
+// rows Loki fails to convert among the flagged ones (which the filter keeps), for a comparison bound accepted. Each
+// is a Template of a tree built once for the kind and operator (numericTemplates), printed with the field, the flag,
+// the bound and the exact spellings of the literal.
 func numericGuardedFilters(field, flag string, e *logql.LabelFilterExpr) (guard logsql.Pipe, filter, failure logsql.FilterExpr) {
 	bound, _ := numericEqualityBound(e)
+	spellings := ""
+	if e.Cmp == "=" || e.Cmp == "==" || e.Cmp == "!=" {
+		spellings = exactSpellingsPattern(e)
+	}
+	t := &numericTemplates[numericKindIndex(e.Kind)]
+	args := [logsql.TemplateSlots]string{field, flag, bound, spellings}
+	spelled := 0
+	if spellings != "" {
+		spelled = 1
+	}
+	return logsql.PipeFormat{Template: "1", ResultField: flag, If: logsql.Template{Expr: t.guard, Args: args}},
+		logsql.Template{Expr: t.filter[numericCmpIndex(e.Cmp)][spelled], Args: args},
+		logsql.Template{Expr: t.failure, Args: args}
+}
+
+// numericGuardedTrees are the trees of numericGuardedFilters for one field, flag, bound and spellings: the guard's
+// condition, the filter and the conversion failures.
+func numericGuardedTrees(field, flag, bound, spellings string, kind logql.LabelFilterValueKind, cmp string) (guard, filter, failure logsql.FilterExpr) {
 	flagged := fieldFilter(flag, logsql.FieldOpExact, "1")
-	failure = logsql.AllOf{flagged, numericConversionFailure(field, e.Kind)}
+	conversion := numericConversionFailure(field, kind)
+	failure = logsql.AllOf{flagged, conversion}
 	filter = logsql.Group{Expr: logsql.AnyOf{
-		logsql.AllOf{logsql.Group{Expr: numericCompare(field, bound, e.Cmp)}, logsql.Exclude{Expr: flagged}},
+		logsql.AllOf{logsql.Group{Expr: numericCompare(field, bound, cmp)}, logsql.Exclude{Expr: flagged}},
 		logsql.AllOf{flagged, logsql.Group{Expr: logsql.AnyOf{
-			logsql.Group{Expr: numericGuardedKeep(field, bound, e)},
-			numericConversionFailure(field, e.Kind),
+			logsql.Group{Expr: numericGuardedKeep(field, bound, spellings, kind, cmp)},
+			conversion,
 		}}},
 	}}
-	return logsql.PipeFormat{Template: "1", ResultField: flag, If: numericGuard(field, e.Kind)}, filter, failure
+	return numericGuard(field, kind), filter, failure
 }
+
+// numericTemplate holds the trees of one kind, with the template's placeholders for the field, the flag, the bound
+// and the spellings: the filter by operator (numericCmpIndex) and by whether the literal has exact spellings.
+type numericTemplate struct {
+	guard, failure logsql.FilterExpr
+	filter         [6][2]logsql.FilterExpr
+}
+
+var numericKinds = [3]logql.LabelFilterValueKind{logql.LabelFilterValueNumber, logql.LabelFilterValueDuration, logql.LabelFilterValueBytes}
+
+var numericCmps = [6]string{"==", "!=", ">", ">=", "<", "<="}
+
+func numericKindIndex(k logql.LabelFilterValueKind) int {
+	switch k {
+	case logql.LabelFilterValueDuration:
+		return 1
+	case logql.LabelFilterValueBytes:
+		return 2
+	}
+	return 0
+}
+
+func numericCmpIndex(cmp string) int {
+	switch cmp {
+	case "!=":
+		return 1
+	case ">":
+		return 2
+	case ">=":
+		return 3
+	case "<":
+		return 4
+	case "<=":
+		return 5
+	}
+	return 0
+}
+
+var numericTemplates = func() (out [3]numericTemplate) {
+	field, flag, bound, spellings := logsql.TemplateSlot(0), logsql.TemplateSlot(1), logsql.TemplateSlot(2), logsql.TemplateSlot(3)
+	for k, kind := range numericKinds {
+		for c, cmp := range numericCmps {
+			for spelled, sp := range [2]string{"", spellings} {
+				guard, filter, failure := numericGuardedTrees(field, flag, bound, sp, kind, cmp)
+				out[k].guard, out[k].failure, out[k].filter[c][spelled] = guard, failure, filter
+			}
+		}
+	}
+	return out
+}()
