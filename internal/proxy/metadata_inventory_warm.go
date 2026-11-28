@@ -611,6 +611,11 @@ func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params ur
 	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
 		return nil, errInventoryWarmUnplanned
 	}
+	if countable {
+		// One call counts the hours the warm scans or revalidates
+		// (metadata_inventory_count_batch.go).
+		ctx = p.withCountBatch(ctx, path, params.Get("query"), base, plan)
+	}
 	hour := int64(time.Hour)
 	var parts [][]vlValueHits
 	for _, seg := range plan {

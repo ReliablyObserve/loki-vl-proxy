@@ -696,6 +696,11 @@ type Config struct {
 	// bucket it needed still being read) and the sealed UTC days it only
 	// partly covers, at most the window's own width per listing.
 	MetadataInventoryPrefetch bool
+	// MetadataInventoryMaxConcurrentReads (-metadata-inventory-max-concurrent-reads)
+	// bounds the inventory's VictoriaLogs listing reads in flight per replica,
+	// shared fairly by tenant; requests wait for a slot, background work is
+	// skipped without one (metadata_inventory_reads.go). 0 removes the bound.
+	MetadataInventoryMaxConcurrentReads int
 	// MetadataInventoryWarmHorizon (-metadata-inventory-warm-horizon) keeps,
 	// in the keep-warm loop, the sealed hour and day buckets of the last H
 	// (rounded up to whole hours) warm for the tenants that recently listed
@@ -1148,6 +1153,9 @@ type Proxy struct {
 	// handler is the decomposed view of this Proxy's deps + config + state.
 	// Populated alongside the existing fields during the Task 9 migration.
 	handler *Handler
+	// inventoryReads bounds the inventory's listing reads per replica
+	// (-metadata-inventory-max-concurrent-reads); nil when unbounded.
+	inventoryReads *heavyQueryLimiter
 	// inventoryWarm is the warm horizon's tenant registry
 	// (-metadata-inventory-warm-horizon); nil when it is off.
 	inventoryWarm *inventoryWarmRegistry
@@ -1920,6 +1928,7 @@ func New(cfg Config) (*Proxy, error) {
 	p.backendRetry = newBackendRetryPolicy(cfg.BackendRetryAttempts, cfg.BackendRetryMaxWait, cfg.BackendRetryBudgetRatio)
 	p.metadataInventoryParallelism = resolveMetadataInventoryParallelism(cfg.MetadataInventoryParallelism)
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
+	p.inventoryReads = newInventoryReadLimiter(cfg.MetadataInventoryMaxConcurrentReads)
 	p.inventoryWarm = newInventoryWarmRegistry(cfg.MetadataInventoryWarmHorizon, cfg.MetadataInventoryWarmTenants, cfg.MetadataInventoryWarmLabelValues)
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)

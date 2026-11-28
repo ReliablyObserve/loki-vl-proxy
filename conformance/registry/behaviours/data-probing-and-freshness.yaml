@@ -158,6 +158,26 @@ decisions:
       tracked: ['metadata-inventory refresh labels (label browser)', 'metadata-inventory refresh labels with selector']
       bound: 'perf block max_ratio 2.0, target 1.0; owner target for these rows: below Loki'
     pending: true
+  - id: metadata-inventory-batched-hour-counts
+    chosen: |
+      A countable listing (stream and field filters only) whose plan holds two
+      or more hour or day buckets not fresh in memory counts them with one
+      VictoriaLogs call per contiguous run, `<query> | stats by (_time:1h)
+      count() as rows`, the first time one of them needs its count (before its
+      scan, or for its revalidation); every bucket of the run takes its rows
+      from that answer and stores them under the single-bucket count key. A
+      refused, failed or unusable answer (a bucket that is not a UTC hour of
+      the run) leaves each bucket to its own count, as before.
+    over: ['one row count per hour or day bucket (23 of the 63 calls of a first 24h /labels)', 'counting the whole plan before any scan (a replica that finds the buckets on a peer would make a count it does not need)']
+    why: |
+      The owner asked to cut the VictoriaLogs calls of a cold listing without
+      changing an answer or a freshness rule (2026-11-28, #1821). The count of
+      a bucket is still taken before its scan, so a row written between the
+      count and the scan still makes the next count differ.
+    evidence: 'In process (fake VictoriaLogs, three days of rows): cold /labels 24h 66 -> 44 VictoriaLogs calls (row counts 25 -> 3), 6h 30 -> 26, /label/env/values 24h 101 -> 79 (23 -> 1), 1h unchanged; answers and every bucket''s row count equal the per-bucket counts. In-process VictoriaLogs v1.49.0 and v1.54.0: the batched counts equal one count() per hour for every hour of four runs, with rows on hour boundaries, the first and last nanosecond of an hour, empty hours and a stream filter.'
+    code: [internal/proxy/metadata_inventory_count_batch.go, internal/proxy/metadata_inventory.go]
+    tests: [TestInventoryHourCounts_OneCallPerRun, TestInventoryHourCountsOnVictoriaLogs]
+    quality: 'answers unchanged; every bucket keeps the row count a single-bucket count gives (fake and VictoriaLogs v1.49.0 / v1.54.0); freshness rules unchanged.'
   - id: metadata-inventory-warm-horizon
     chosen: |
       -metadata-inventory-warm-horizon=H (default 24h, owner 2026-11-28; 0 off) keeps, in the
@@ -214,4 +234,27 @@ decisions:
     performance:
       tracked: ['metadata-inventory explore label values env', 'metadata-inventory refresh label values env']
       bound: 'perf block of semantics/label-browser-cold-first-listing; held to the base build by cold_vs_base'
+    pending: true
+  - id: metadata-inventory-read-bound
+    chosen: |
+      Every VictoriaLogs bucket scan of the label inventory (the leader of a
+      shared fill only; edges and row counts take none) takes one of a per-replica pool
+      of -metadata-inventory-max-concurrent-reads slots (default 8), handed to
+      the waiting tenant holding the fewest; a request waits within its own
+      deadline, background work takes a slot only when one is free and is
+      skipped otherwise.
+    over: ['no bound across requests (N cold listings ran N x -metadata-inventory-parallelism reads at once)', 'a bounded wait that answers 429 (a new refusal for clients)', 'bounding the counts too (they read block headers)']
+    why: |
+      The owner asked that cold listings of many users and tenants and the
+      cache refreshes never storm VictoriaLogs (2026-11-28, #1821). A
+      per-request limit bounds one listing; only a per-replica pool bounds a
+      replica, and per-tenant fairness keeps one tenant's cold windows from
+      starving another's label picker.
+    evidence: 'In process (fake VictoriaLogs, 5 ms per call): four concurrent cold 6h listings of four tenants peaked at more than 2 listing reads unbounded and at 2 with a bound of 2, with the same answers; a background read with every slot taken is skipped with no call; a request waits and reads once a slot is freed.'
+    code: [internal/proxy/metadata_inventory_reads.go, internal/proxy/metadata_inventory.go]
+    tests: [TestInventoryReads_BoundedPerReplica]
+    quality: 'answers unchanged; no client is refused by the bound.'
+    performance:
+      tracked: ['metadata-inventory explore labels (label browser)', 'metadata-inventory explore labels with selector']
+      bound: 'perf block of semantics/label-browser-cold-first-listing'
     pending: true
