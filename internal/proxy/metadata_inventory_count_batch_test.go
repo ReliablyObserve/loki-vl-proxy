@@ -36,7 +36,10 @@ func (c *countingVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	listing := strings.HasSuffix(r.URL.Path, "_names") || strings.HasSuffix(r.URL.Path, "_values")
+	// Bucket listings only: the unaligned edges (under a minute here) take no read slot.
+	a, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+	b, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+	listing := (strings.HasSuffix(r.URL.Path, "_names") || strings.HasSuffix(r.URL.Path, "_values")) && b-a >= int64(time.Minute)
 	if listing {
 		n := c.cur.Add(1)
 		for p := c.peak.Load(); n > p && !c.peak.CompareAndSwap(p, n); p = c.peak.Load() {

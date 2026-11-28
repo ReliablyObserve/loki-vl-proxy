@@ -12,15 +12,17 @@ import (
 // One listing has at most -metadata-inventory-parallelism bucket reads in
 // flight, but nothing bounded a replica: N cold windows or tenants listed at
 // once ran N times that, and every background refill and prefetch added
-// more. Every bucket scan and edge read of the inventory (the leader of a
-// shared fill only, never a request that waits for it) now takes one of a
+// more. Every bucket scan of the inventory (the leader of a shared fill only,
+// never a request that waits for it) now takes one of a
 // replica-wide pool of slots, handed out per tenant fairly: a released slot
 // goes to the waiting tenant that holds the fewest (heavyQueryLimiter). A
 // request waits for a slot as long as its own deadline allows, so no client
 // is refused; background work (refreshes, prefetch, confirmations, warm-up)
 // takes a slot only when one is free and no request waits, and is skipped
 // otherwise, as when the metadata-scan limiter is closed. Row counts take no
-// slot: they read block headers. 0 removes the bound.
+// slot (they read block headers), and neither do the unaligned edges, which a
+// near-now listing reads live every time and which span minutes: a busy
+// replica never delays a window that ends now. 0 removes the bound.
 
 const (
 	inventoryReadsLimitFlag = "-metadata-inventory-max-concurrent-reads"

@@ -1265,7 +1265,10 @@ func inventoryOutcome(scanned, revalidated, reused int) string {
 // between the count and this read.
 func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params url.Values, base string, seg inventorySegment, countable, longListing, forced bool) ([]vlValueHits, string, error) {
 	if seg.level < 0 {
-		items, err := p.fetchInventoryRead(ctx, path, withTimeRange(params, seg.start, seg.end))
+		// An edge is read live on every near-now listing and spans at most a
+		// few minutes: it takes no read slot, so a busy replica never delays
+		// the freshness of a window that ends now.
+		items, err := p.fetchVLListingOnce(ctx, path, withTimeRange(params, seg.start, seg.end))
 		return items, "scanned", err
 	}
 	key := inventoryBucketKey(base, seg)

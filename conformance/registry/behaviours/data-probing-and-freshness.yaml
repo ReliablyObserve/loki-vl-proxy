@@ -207,12 +207,12 @@ decisions:
     pending: true
   - id: metadata-inventory-read-bound
     chosen: |
-      Every VictoriaLogs listing read of the label inventory (bucket scans and
-      edges, the leader of a shared fill only) takes one of a per-replica pool
+      Every VictoriaLogs bucket scan of the label inventory (the leader of a
+      shared fill only; edges and row counts take none) takes one of a per-replica pool
       of -metadata-inventory-max-concurrent-reads slots (default 8), handed to
       the waiting tenant holding the fewest; a request waits within its own
       deadline, background work takes a slot only when one is free and is
-      skipped otherwise. Row counts take no slot.
+      skipped otherwise.
     over: ['no bound across requests (N cold listings ran N x -metadata-inventory-parallelism reads at once)', 'a bounded wait that answers 429 (a new refusal for clients)', 'bounding the counts too (they read block headers)']
     why: |
       The owner asked that cold listings of many users and tenants and the
