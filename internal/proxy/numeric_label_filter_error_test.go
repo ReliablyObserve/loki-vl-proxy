@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,54 @@ func TestNumericFilterProofFailsClosed(t *testing.T) {
 			writer.WriteHeader(http.StatusOK)
 			if out.Code != http.StatusInternalServerError || strings.Contains(out.Body.String(), tc.body) && tc.body != "" {
 				t.Fatalf("proof failure must use the Loki error layer: %d %s", out.Code, out.Body.String())
+			}
+		})
+	}
+}
+
+// A row VictoriaLogs marks whose value Loki's pipeline, replayed on the stored row, converts (a value Go's parsing
+// accepts) is not Loki's error: the answer stands, with no error and no failed proof. A row whose value Loki fails to
+// convert answers Loki's error.
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestNumericFilterAcceptedValueLeavesTheAnswer(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	for _, tc := range []struct {
+		value  string
+		failed bool
+	}{
+		// recorded Loki: internal/querycorpus/testdata/numeric-filter-loki-probe.json
+		{"1e3", false}, {"Infinity", false}, {"inf", false}, {"1_000", false}, {"0x1F4", true}, {"abc", true}, {"5abc", true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			line := `{"status":"` + tc.value + `"}`
+			stored := `{"_time":"` + at.UTC().Format(time.RFC3339Nano) + `","_stream_id":"s1","_stream":"{app=\"a\"}","_msg":` + strconv.Quote(line)
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				if strings.Contains(r.Form.Get("query"), "__error__") {
+					// the metric's lookup: the row VictoriaLogs marked
+					_, _ = w.Write([]byte(stored + `,"__error__":"LabelFilterErr"}` + "\n"))
+					return
+				}
+				_, _ = w.Write([]byte(stored + "}\n")) // the stored row
+			}))
+			defer backend.Close()
+			p := newTestProxy(t, backend.URL)
+			expr, err := logqlpkg.ParseLogQuery(`{app="a"} | json | status >= 500`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe := unwrapErrorProbe{numeric: true, label: errorLabel, conv: numericFilterConversion, window: time.Minute, pipeline: expr.Pipeline}
+			check := &unwrapCheck{probes: []unwrapErrorProbe{probe}, start: at, end: at, instant: true}
+			got := check.lookupHit(t.Context(), p, probe, unwrapHit{base: `*`, conv: numericFilterConversion}, at.Add(-time.Minute), at)
+			if tc.failed {
+				if got == nil {
+					t.Fatalf("%s: Loki fails to convert it, the answer must be Loki's error", tc.value)
+				}
+				return
+			}
+			if got != nil || check.numericFailure != nil {
+				t.Fatalf("%s: Loki converts it: got error %v, failed proof %v; the answer must stand", tc.value, got, check.numericFailure)
 			}
 		})
 	}

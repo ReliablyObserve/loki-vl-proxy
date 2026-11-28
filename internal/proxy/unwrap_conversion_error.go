@@ -1447,12 +1447,17 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}()
 	}
 	wg.Wait()
+	clean := 0
 	for _, row := range stored {
 		if row == nil {
 			continue
 		}
-		if err := p.unwrapRowError(ctx, probe, row, h.field); err != nil {
+		err, replayed := p.unwrapRowReplay(ctx, probe, row)
+		if err != nil {
 			return err
+		}
+		if replayed {
+			clean++
 		}
 	}
 	if probe.numeric {
@@ -1461,6 +1466,11 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 				c.failNumericProof(err)
 				return nil
 			}
+		}
+		if clean == len(visible) {
+			// Every row VictoriaLogs marked is one Loki's pipeline, replayed on the stored row, reads without an
+			// error (a value Go's conversion accepts): Loki fails on none of them, so the answer stands.
+			return nil
 		}
 		c.failNumericProof(io.ErrUnexpectedEOF)
 	}
@@ -1577,17 +1587,19 @@ func (p *Proxy) unwrapStoredRow(ctx context.Context, probe unwrapErrorProbe, row
 	return stored, nil
 }
 
-// unwrapRowError is Loki's error for a stored row, nil when Loki does not fail on it. The row's labels are the
+// unwrapRowReplay is Loki's error for a stored row, nil when Loki does not fail on it. The row's labels are the
 // ones the proxy answers for the stream (service_name and the level as every route derives them) and the row's
 // stored fields as structured metadata.
-func (p *Proxy) unwrapRowError(ctx context.Context, probe unwrapErrorProbe, row map[string]string, field string) *orderedJSONPipelineError {
+// replayed reports whether the check reproduced the row's pipeline: a nil error of a replayed row is a row Loki reads
+// without one.
+func (p *Proxy) unwrapRowReplay(ctx context.Context, probe unwrapErrorProbe, row map[string]string) (*orderedJSONPipelineError, bool) {
 	stored := cloneStringMap(row)
 	delete(stored, unwrapFormattedField)
 	dropIngestUnpackedFields(stored)
 	desc := p.logQueryStreamDescriptor(row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(stored, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	if probe.numeric {
 		levels := p.newLogRowLevels()
@@ -1601,7 +1613,7 @@ func (p *Proxy) unwrapRowError(ctx context.Context, probe unwrapErrorProbe, row 
 	if formatted == "" {
 		formatted = row["_msg"]
 	}
-	return unwrapLokiError(probe, base, row["_msg"], formatted)
+	return unwrapLokiReplay(probe, base, row["_msg"], formatted)
 }
 
 // dropIngestUnpackedFields drops the fields VictoriaLogs unpacked from a JSON line at ingest (each top-level scalar
@@ -1626,16 +1638,31 @@ func dropIngestUnpackedFields(stored map[string]string) {
 // unwrapLokiError is Loki's pipeline error for the line (with the stored labels base) under probe, nil when Loki
 // makes a sample of it, makes none, or the pipeline is not one the check reproduces.
 func unwrapLokiError(probe unwrapErrorProbe, base map[string]string, line, formatted string) *orderedJSONPipelineError {
+	err, _ := unwrapLokiReplay(probe, base, line, formatted)
+	return err
+}
+
+// unwrapLokiReplay is unwrapLokiError and, for a numeric label filter's probe, whether the check reproduced the
+// line's pipeline: a nil error of a reproduced line is a line Loki reads without one.
+func unwrapLokiReplay(probe unwrapErrorProbe, base map[string]string, line, formatted string) (*orderedJSONPipelineError, bool) {
 	labels, parsed, ok := unwrapLokiLabels(probe, base, line, formatted)
-	if !ok || labels == nil {
-		return nil
+	if !ok {
+		return nil, false
+	}
+	if labels == nil {
+		return nil, probe.numeric
 	}
 	if probe.numeric {
 		if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
-			return lokiPipelineErrorLabels(labels, true)
+			return lokiPipelineErrorLabels(labels, true), true
 		}
-		return nil
+		return nil, true
 	}
+	return unwrapSampleError(probe, labels, parsed), false
+}
+
+// unwrapSampleError is unwrapLokiError of an unwrap probe's line after its stages (labels, the parsers' names parsed).
+func unwrapSampleError(probe unwrapErrorProbe, labels map[string]string, parsed map[string]bool) *orderedJSONPipelineError {
 	if labels["__preserve_error__"] != "" {
 		return nil
 	}
