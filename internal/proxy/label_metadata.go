@@ -386,7 +386,9 @@ func (p *Proxy) fetchStreamFieldNamesCached(ctx context.Context, params url.Valu
 	if err != nil {
 		return nil, err
 	}
-	p.storeFieldNames(cacheKey, fields)
+	if !isInventoryWarm(ctx) { // a warm fill answers no request
+		p.storeFieldNames(cacheKey, fields)
+	}
 	return fields, nil
 }
 
@@ -478,7 +480,9 @@ func (p *Proxy) fetchAllFieldNamesCached(ctx context.Context, params url.Values)
 	if err != nil {
 		return nil, err
 	}
-	p.storeFieldNames(cacheKey, fields)
+	if !isInventoryWarm(ctx) { // a warm fill answers no request
+		p.storeFieldNames(cacheKey, fields)
+	}
 	return fields, nil
 }
 
@@ -1298,34 +1302,65 @@ func (p *Proxy) labelKeepWarmSchedule() (ttl, interval, skipIfRemaining time.Dur
 	return ttl, ttl * 3 / 4, ttl * 2 / 5
 }
 
+// presetLabelWarmAllowed reports whether the preset windows are warmed:
+// without an org the warm-up scans carry no tenant to filter on, so in label
+// mode and in strict tenant routing (which refuses an absent org) they would
+// only run unfiltered under allow-global.
+func (p *Proxy) presetLabelWarmAllowed() bool {
+	return p.labelsCacheWarm && ((p.tenantLabel == "" && !p.strictTenantRouting) || p.allowGlobalTenant)
+}
+
 // startLabelCacheKeepWarmLoop runs warmLabelWindows periodically so that label
 // cache entries for standard Grafana presets never go cold when there are no user
-// queries. The schedule comes from labelKeepWarmSchedule.
+// queries, and the metadata inventory's warm horizon (warmInventoryHorizon) on
+// the same ticks, plus a first warm a few seconds after a new tenant or label
+// name is recorded. The schedule comes from labelKeepWarmSchedule.
 // The goroutine exits when p.keepWarmStop is closed (via Shutdown).
 func (p *Proxy) startLabelCacheKeepWarmLoop() {
 	ttl, interval, skipIfRemaining := p.labelKeepWarmSchedule()
 	stop := p.keepWarmStop // closed by Shutdown
+	var kick chan struct{}
+	if p.inventoryWarm != nil {
+		kick = p.inventoryWarm.kick
+	}
 	p.keepWarmWG.Add(1)
 	go func() {
 		defer p.keepWarmWG.Done()
 		timer := time.NewTimer(labelKeepWarmDelay(interval))
 		defer timer.Stop()
+		// run is one warm pass, ended when Shutdown closes stop.
+		run := func(pass func(context.Context)) {
+			ctx, cancel := context.WithTimeout(context.Background(), interval)
+			defer cancel()
+			go func() {
+				select {
+				case <-stop:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			pass(ctx)
+		}
 		for {
 			select {
 			case <-stop:
 				return
+			case <-kick:
+				delay := time.NewTimer(inventoryWarmKickDelay())
+				select {
+				case <-stop:
+					delay.Stop()
+					return
+				case <-delay.C:
+				}
+				run(func(ctx context.Context) { p.warmInventoryHorizon(ctx, true) })
 			case <-timer.C:
-				// A warm run in flight ends when Shutdown closes stop.
-				ctx, cancel := context.WithTimeout(context.Background(), interval)
-				go func() {
-					select {
-					case <-stop:
-						cancel()
-					case <-ctx.Done():
+				run(func(ctx context.Context) {
+					if p.presetLabelWarmAllowed() {
+						p.warmLabelWindows(ctx, skipIfRemaining, ttl, true, 0)
 					}
-				}()
-				p.warmLabelWindows(ctx, skipIfRemaining, ttl, true, 0)
-				cancel()
+					p.warmInventoryHorizon(ctx, false)
+				})
 				timer.Reset(labelKeepWarmDelay(interval))
 			}
 		}
