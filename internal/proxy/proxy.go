@@ -2553,6 +2553,7 @@ func (p *Proxy) purgeLocalCaches() {
 	if p.compatCache != nil {
 		p.compatCache.PurgeAll()
 	}
+	p.streamGroupedClean.purge()
 }
 
 func (p *Proxy) handleCacheFlush(w http.ResponseWriter, r *http.Request) {

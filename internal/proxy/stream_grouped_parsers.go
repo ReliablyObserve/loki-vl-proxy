@@ -395,6 +395,13 @@ func (c *streamGroupedCleanMemo) uncovered(key string, from, to, now time.Time) 
 	return w.to.Add(time.Nanosecond)
 }
 
+// purge forgets every remembered window (/admin/cache/flush), so a cold request after a flush reads its checks.
+func (c *streamGroupedCleanMemo) purge() {
+	c.mu.Lock()
+	c.m = nil
+	c.mu.Unlock()
+}
+
 // remember stores the settled part of the clean window [from, to], merged with a remembered window it overlaps or
 // touches.
 func (c *streamGroupedCleanMemo) remember(key string, from, to, now time.Time) {

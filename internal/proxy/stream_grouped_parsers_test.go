@@ -413,6 +413,11 @@ func TestStreamGroupedCleanMemo(t *testing.T) {
 	if got := m.uncovered("k", from, now, now); !got.Equal(now.Add(-streamGroupedSettle).Add(time.Nanosecond)) {
 		t.Errorf("a window up to now reads from %v, want the settle edge", got)
 	}
+	// A cache flush forgets every window.
+	m.purge()
+	if got := m.uncovered("k", from, to, now); !got.Equal(from) {
+		t.Errorf("after a purge the read starts at %v", got)
+	}
 	// Bounded: entries past streamGroupedCleanMax evict.
 	var b streamGroupedCleanMemo
 	for i := 0; i < streamGroupedCleanMax+10; i++ {

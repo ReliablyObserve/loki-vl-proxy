@@ -158,6 +158,17 @@ func streamGroupedQueries() []string {
 		sum("level", "count_over_time", `{job="sm"}`, "", ""),
 		sum("level", "count_over_time", `{job="so"}`, "", ""),
 		sum("level", "count_over_time", `{job="sg"}`, "", ""),
+		// The errors kept, under the wrappers Loki keeps an error through: over valid JSON only (Loki 200) and over a
+		// window with lines Loki's JSON parser rejects (Loki 400).
+		`topk(2, `+sum("level", "count_over_time", `{job="js"}`, ` | json | logfmt`, "")+`)`,
+		`sort_desc(`+sum("level", "count_over_time", `{job="sp"}`, ` | logfmt | json`, "")+`)`,
+		sum("level", "count_over_time", `{job="js"}`, ` | json | logfmt`, "")+` * 2`,
+		`label_replace(`+sum("level", "count_over_time", `{job="sp"}`, ` | json | logfmt`, "")+`, "dst", "$1", "level", "(.*)")`,
+		sum("level", "rate", `{job="js"}`, ` | json | logfmt`, " offset 40m"),
+		`topk(2, `+sum("level", "count_over_time", `{job="sg"}`, ` | json | logfmt`, "")+`)`,
+		sum("level", "count_over_time", `{job="sg"}`, ` | logfmt | json`, "")+` * 2`,
+		`label_replace(`+sum("level", "count_over_time", `{job="lf"}`, ` | json | logfmt`, "")+`, "dst", "$1", "level", "(.*)")`,
+		sum("level", "count_over_time", `{job="sg"}`, ` | json | logfmt`, " offset 40m"),
 		// Controls: a filter, the grouping label dropped, a parsed key, bytes, without.
 		sum("level", "count_over_time", `{job="sg"}`, ` | json | logfmt | level!=""`+streamGroupedDrop, ""),
 		sum("level", "count_over_time", `{job="sg"}`, ` | json | logfmt | drop __error__, __error_details__, level`, ""),
@@ -266,7 +277,8 @@ func TestStreamGroupedParsersMatchLoki(t *testing.T) {
 				}
 				if served {
 					cut++
-				} else if reads == 0 && streamGroupedServed(mq) {
+				} else if reads == 0 && streamGroupedServed(mq) && strings.Contains(mq.q, "drop __error__") {
+					// (With the errors kept a short window may hold only JSON objects, which the cut query answers.)
 					t.Errorf("%s %s %s: answered from the cut query over data it does not answer", prof.name, mr.kind, mq.q)
 				}
 				diff := parserErrorDiff(loki, run, true)
