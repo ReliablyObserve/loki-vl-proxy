@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -143,7 +144,7 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 				continue
 			}
 			step, _ := patternCountsStep(startNs, now.UnixNano(), "")
-			if _, ok := p.patternHistoryInputs(req, patternQueryScope{filter: filter, startNs: startNs, endNs: retainFromNs, step: step}); !ok {
+			if _, ok := p.patternHistoryInputsWith(req, patternQueryScope{filter: filter, startNs: startNs, endNs: retainFromNs, step: step}, 1); !ok {
 				p.observeInternalOperation(ctx, "patterns_history", "prewarm_failed", 0)
 				return
 			}
@@ -155,24 +156,18 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 // patternHistoryInputs is the counted inputs of the history's windows: the settled ones from the cache (memory,
 // disk, the peers), and those missing counted together in one VictoriaLogs read (a groups and a timeline query)
 // over their span, split into windows and cached, so a range's first request reads VictoriaLogs twice whatever
-// its length and later ones reuse the windows. The window the range's moving start cuts is not cached.
+// its length and later ones reuse the windows. The window the range's moving start cuts is not cached. A request
+// reads its cached windows patternCountsParallel at a time (readPatternHistoryCached).
 func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) ([]patternWindowInputs, bool) {
-	windows := patternCountsWindows(scope.startNs, scope.endNs)
-	// The window the range's start cuts is counted whole, from its aligned start, and cached as the others are, so
-	// a refresh, whose start has moved, reads it from the cache too: its steps that start before the range are
-	// left out of the answer (as Loki answers only the steps inside the range).
-	size := int64(0)
-	for _, w := range windows {
-		size = max(size, w.endNs-w.startNs+1)
-	}
-	for i, w := range windows {
-		if w.startNs == scope.startNs && len(windows) > 1 && w.endNs+1-size < w.startNs {
-			windows[i].startNs = w.endNs + 1 - size
-		}
-	}
+	return p.patternHistoryInputsWith(r, scope, patternCountsParallel)
+}
+
+// patternHistoryInputsWith is patternHistoryInputs reading up to parallel cached windows at a time: the background
+// prewarm reads one at a time, so it never takes more of the cache and the CPU than a request's own reads.
+func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScope, parallel int) ([]patternWindowInputs, bool) {
+	windows := patternHistoryWindows(scope)
 	inputs := make([]patternWindowInputs, len(windows))
 	keys := make([]string, len(windows))
-	var missing []int
 	defer func() {
 		for i := range inputs {
 			inputs[i] = inputs[i].from(scope.startNs)
@@ -181,17 +176,21 @@ func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) (
 	for i, w := range windows {
 		if (w.startNs != scope.startNs || len(windows) > 1) && p.queryRangeWindowTTL(w.endNs) > 0 {
 			keys[i] = p.patternWindowInputsKey(r, scope.filter, scope.step, w)
-			lookup := time.Now()
-			if cached, ok := p.cacheGet(r.Context(), p.cache, keys[i]); ok && json.Unmarshal(cached, &inputs[i]) == nil {
-				p.observeInternalOperation(r.Context(), "patterns_window_cache", "hit", time.Since(lookup))
-				continue
-			}
-			p.observeInternalOperation(r.Context(), "patterns_window_cache", "miss", time.Since(lookup))
 		}
-		missing = append(missing, i)
+	}
+	cached := p.readPatternHistoryCached(r.Context(), keys, inputs, parallel)
+	var missing []int
+	for i := range windows {
+		if !cached[i] {
+			missing = append(missing, i)
+		}
 	}
 	if len(missing) == 0 {
 		return inputs, true
+	}
+	if r.Context().Err() != nil {
+		// Cancelled: the windows not read are not read from VictoriaLogs either.
+		return nil, false
 	}
 	// Each run of adjacent missing windows is read once over its span: a step that starts before the run counts,
 	// in this read, only the lines inside it, which belong to the run's first window; a run never covers a cached
@@ -210,6 +209,65 @@ func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) (
 	}
 	p.observeInternalOperation(r.Context(), "patterns_history", "read", 0)
 	return inputs, true
+}
+
+// patternHistoryWindows is the windows of the history's range. The window the range's start cuts is counted whole,
+// from its aligned start, and cached as the others are, so a refresh, whose start has moved, reads it from the
+// cache too: its steps that start before the range are left out of the answer (as Loki answers only the steps
+// inside the range).
+func patternHistoryWindows(scope patternQueryScope) []queryRangeWindow {
+	windows := patternCountsWindows(scope.startNs, scope.endNs)
+	size := int64(0)
+	for _, w := range windows {
+		size = max(size, w.endNs-w.startNs+1)
+	}
+	for i, w := range windows {
+		if w.startNs == scope.startNs && len(windows) > 1 && w.endNs+1-size < w.startNs {
+			windows[i].startNs = w.endNs + 1 - size
+		}
+	}
+	return windows
+}
+
+// readPatternHistoryCached reads the windows that have a key from the cache (memory, disk, the peers) into inputs,
+// up to parallel at a time, and reports which it read: a window record is a few megabytes of JSON, so its decoding,
+// not its read, is most of a long range's time when windows are read one after another. Each read writes only its
+// own window. A window whose turn comes after ctx is done is not read.
+func (p *Proxy) readPatternHistoryCached(ctx context.Context, keys []string, inputs []patternWindowInputs, parallel int) []bool {
+	cached := make([]bool, len(keys))
+	read := func(i int) {
+		lookup := time.Now()
+		if value, ok := p.cacheGet(ctx, p.cache, keys[i]); ok && json.Unmarshal(value, &inputs[i]) == nil {
+			p.observeInternalOperation(ctx, "patterns_window_cache", "hit", time.Since(lookup))
+			cached[i] = true
+			return
+		}
+		p.observeInternalOperation(ctx, "patterns_window_cache", "miss", time.Since(lookup))
+	}
+	sem := make(chan struct{}, max(1, parallel))
+	var wg sync.WaitGroup
+reads:
+	for i, key := range keys {
+		if key == "" {
+			continue
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			break reads
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			read(i)
+		}()
+	}
+	wg.Wait()
+	return cached
 }
 
 // from is the window's inputs with the steps that start before startNs left out; the inputs are not changed.
