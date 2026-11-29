@@ -15,7 +15,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
-func openTestIndexCacheClosable(t *testing.T, path string) (*cache.Cache, func()) {
+func openTestIndexCacheClosable(t testing.TB, path string) (*cache.Cache, func()) {
 	t.Helper()
 	c := cache.NewWithMaxBytes(MetadataInventoryEntryTTL, 10000, DefaultIndexStoreMemoryBytes)
 	dc, err := cache.NewDiskCache(cache.DiskCacheConfig{Path: path, MaxBytes: DefaultIndexStoreMaxDiskBytes, MaxEntryBytes: DefaultIndexStoreMemoryBytes / 10})
@@ -35,7 +35,7 @@ func openTestIndexCacheClosable(t *testing.T, path string) (*cache.Cache, func()
 	return c, closeFn
 }
 
-func openTestIndexCache(t *testing.T, path string) *cache.Cache {
+func openTestIndexCache(t testing.TB, path string) *cache.Cache {
 	c, _ := openTestIndexCacheClosable(t, path)
 	return c
 }
