@@ -34,6 +34,7 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
 | `extraArgs.metadata-inventory-warm-horizon` | `24h` (`0` turns it off) | Keep the sealed hour and day buckets of the last H warm in the background for each tenant that recently listed labels with no forwarded identity, so the first `/labels` of a new window inside H reads only its live pieces from VictoriaLogs; one bucket at a time, after the replica's own VictoriaLogs calls, shared through the peer cache |
 | `extraArgs.metadata-inventory-warm-tenants` | `100` | Most tenants the warm horizon keeps per replica (least recently seen leaves first; idle for the horizon leaves too) |
 | `extraArgs.metadata-inventory-warm-label-values` | `8` | Label names per tenant, its most requested through unscoped `/label/{name}/values`, whose unscoped values buckets are warmed too (at most eight first warms per keep-warm interval); `0` warms names only |
+| `extraArgs.index-store-max-disk-bytes` | `1073741824` | Disk budget of the index store `<disk-cache-path>.index` for high-cardinality label value buckets (needs the disk cache); size the volume for both; `0` turns it off |
 | `extraArgs.rate-limit-per-second` / `extraArgs.rate-limit-burst` | `50` / `100` | Per-client (source IP) token bucket; `rate-limit-per-second=0` disables it |
 | `extraArgs.server.register-instrumentation` | `true` | Serve `/metrics` (the binary default is `false`) |
 | `extraArgs.metrics-listen` | `:9091` | Dedicated `/metrics` listener, exposed as the `metrics` Service port |

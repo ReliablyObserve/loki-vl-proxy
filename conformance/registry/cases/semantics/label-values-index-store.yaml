@@ -1,0 +1,62 @@
+id: semantics/label-values-index-store
+title: The index store keeps high-cardinality label value buckets without changing an answer
+proves:
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: explore
+pending: true
+why: |
+  With the disk cache on, the proxy keeps its own index store
+  (internal/proxy/index_store.go): a dedicated cache with its own disk file
+  <-disk-cache-path>.index (-index-store-max-disk-bytes, default 1 GiB per
+  replica, the disk cache's codec and file mode), its own memory tier
+  (-index-store-memory-bytes, default 64 MiB) and a per-tenant byte cap
+  (-index-store-tenant-max-bytes, default 64 MiB). The label inventory keeps
+  there every sealed bucket larger than 64 KiB: the values of a
+  high-cardinality stream label such as a pod (about 0.4-0.6 MB an hour on
+  the e2e stack). The values warm then keeps such names too, instead of
+  skipping them.
+
+  What it must hold:
+  - Answers: exactly one stream_field_values call's, as the read cache's
+    inventory answers (checked on VictoriaLogs v1.49.0 and v1.54.0 with
+    structured metadata repeating the label's name, selectors, both label
+    styles and two tenants).
+  - Freshness: the inventory's own rules, unchanged (row-count
+    revalidation, sealed buckets only, the open hour and edges live).
+  - Delete requests: a delete request through the proxy drops its tenant's
+    segments (and every multi-tenant scope including it) by a new epoch kept
+    on the replica's disk. Other replicas revalidate by row counts, as for
+    the read cache. An admin cache flush purges the store.
+  - Isolation: every key carries the tenant scope, the auth fingerprint and
+    the tenant's epoch; nothing stores a credential.
+  - Bounds: the store's own LRU over memory and disk, the per-tenant
+    ledger, and a segment at most a tenth of the memory tier. A refused
+    bucket takes the read cache's path (a user listing) or is skipped (a
+    warm fill).
+  - Restart: segments are read back from disk; a format change bumps the key
+    prefix, so other builds ignore them.
+  - Peers: index keys go to the peer cache like read cache keys, and the
+    peer routes serve them from the index store.
+  - Disk cache off: no store; buckets take the read cache's path and the
+    warm skips names over 64 KiB, as before.
+request:
+  method: GET
+  path: /loki/api/v1/label/pod/values
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A proxy with the disk cache on whose warm (or an earlier listing) filled
+    the pod label's sealed hours of the window.
+  verify:
+    blocked_by: proxy_only
+    reason: "needs a proxy whose index store holds the window's sealed hours, then a listing timed"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The values of one full-range stream_field_values listing; the request
+    reads only the edges, finer pieces and open hour from VictoriaLogs.

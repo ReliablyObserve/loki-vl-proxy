@@ -60,7 +60,7 @@ func indexStoredKeys(p *Proxy) int {
 // of the read cache, and answers exactly what one VictoriaLogs call answers:
 // on a repeat, after a restart over the same disk file, after a delete
 // request (which drops the tenant's segments) and after an admin flush.
-// conformance: semantics/label-inventory-exact-and-incremental
+// conformance: semantics/label-values-index-store, semantics/label-inventory-exact-and-incremental
 func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T) {
 	ref := &minuteListingVL{k: 120}
 	refProxy := newGuardTestProxy(t, Config{BackendURL: ref.server(t).URL, MetadataInventoryParallelism: -1})
@@ -141,7 +141,7 @@ func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T
 
 // Tenants never read each other's segments, and a tenant past its cap is
 // refused while another tenant still stores.
-// conformance: semantics/label-inventory-exact-and-incremental
+// conformance: semantics/label-values-index-store, semantics/label-inventory-exact-and-incremental
 func TestIndexStore_TenantScopeAndCap(t *testing.T) {
 	s := newIndexStore(openTestIndexCache(t, filepath.Join(t.TempDir(), "i")), 300<<10)
 	seg := make([]byte, 100<<10)
@@ -187,7 +187,7 @@ func TestIndexStore_TenantScopeAndCap(t *testing.T) {
 }
 
 // A multi-tenant scope that includes a deleted tenant is dropped with it.
-// conformance: semantics/label-inventory-exact-and-incremental
+// conformance: semantics/label-values-index-store, semantics/label-inventory-exact-and-incremental
 func TestIndexStore_DeleteDropsMultiTenantScopes(t *testing.T) {
 	s := newIndexStore(openTestIndexCache(t, filepath.Join(t.TempDir(), "i")), 0)
 	for _, org := range []string{"a|b", "b|c", "c"} {
@@ -203,7 +203,7 @@ func TestIndexStore_DeleteDropsMultiTenantScopes(t *testing.T) {
 
 // The peer routes serve index keys from the index store and every other key
 // from the read cache.
-// conformance: semantics/label-inventory-exact-and-incremental
+// conformance: semantics/label-values-index-store, semantics/label-inventory-exact-and-incremental
 func TestIndexStore_PeerRoutesServeIndexKeys(t *testing.T) {
 	p := newGuardTestProxy(t, Config{BackendURL: "http://unused", IndexStore: openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))})
 	for target, want := range map[string]*cache.Cache{

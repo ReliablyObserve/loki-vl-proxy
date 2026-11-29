@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (339), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (342), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -272,6 +272,14 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-slow-query-threshold` | duration | `3s` | `extraArgs.slow-query-threshold` | A client request taking at least this long is slow: counted in loki_vl_proxy_slow_requests_total&#123;system="loki"&#125; and logged at WARN (slow_request, whatever the request-log sampling) with its LogQL and its steps: every VictoriaLogs call with its LogsQL, window, status, bytes and time, every proxy-side operation and route decision, every rewrite of the LogQL, each with its offset from the request's start. Live tail is exempt. 0 turns it off |
 | `-slow-upstream-threshold` | duration | `2s` | `extraArgs.slow-upstream-threshold` | One VictoriaLogs call taking at least this long to the end of its body is slow: counted in loki_vl_proxy_slow_requests_total&#123;system="vl"&#125; and logged at WARN (slow_upstream_request) with its LogsQL, window, bytes and the client route it served. 0 turns it off |
 | `-translate-shadow-sample` | float64 | `0` | `extraArgs.translate-shadow-sample` | Share (0-1) of the queries the string translator translates (cache misses) that the typed query-plan lowering also translates, in the background, to compare the two translations: counted in loki_vl_proxy_lowering_shadow_total by result and construct, a mismatch logged (the query redacted), at most 1 line per second. At most 2 comparisons run at once, each within 100 ms; the answer, the caches and the VictoriaLogs requests are never affected. 0 turns it off |
+
+## other
+
+| Flag | Type | Default | Helm value | Description |
+|---|---|---|---|---|
+| `-index-store-max-disk-bytes` | int64 | `proxy.DefaultIndexStoreMaxDiskBytes` | `extraArgs.index-store-max-disk-bytes` | Disk budget of the proxy's index store, kept in its own file &lt;-disk-cache-path&gt;.index with the disk cache's codec and file mode; it holds label value buckets too large for the read cache (high-cardinality names such as pods) as sealed hour segments; 0 or an empty -disk-cache-path turns it off, and those listings then take the read cache's path |
+| `-index-store-memory-bytes` | int | `67108864` | `extraArgs.index-store-memory-bytes` | Memory budget of the index store's in-memory tier; one segment holds at most a tenth of it |
+| `-index-store-tenant-max-bytes` | int64 | `proxy.DefaultIndexStoreTenantMaxBytes` | `extraArgs.index-store-tenant-max-bytes` | Index store bytes one tenant may take on a replica; a segment past it is not kept (its listing then reads VictoriaLogs as without the store) |
 
 ## peer cache
 

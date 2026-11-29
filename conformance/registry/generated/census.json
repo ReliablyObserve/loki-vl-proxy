@@ -780,6 +780,7 @@
     "semantics/label-replace-range-binary-marker | query",
     "semantics/label-values-declared-non-stream-fields | compare:exact",
     "semantics/label-values-declared-non-stream-fields | gap:fixed",
+    "semantics/label-values-index-store | compare:observed",
     "semantics/label-values-warm-most-requested | compare:observed",
     "semantics/labels-end-inclusive-like-loki | compare:observed",
     "semantics/labels-end-inclusive-like-loki | gap:fixed",
@@ -2102,6 +2103,10 @@
     "internal/proxy/gaps_test.go | loki_api_v1_index_stats",
     "internal/proxy/index_stats_window_test.go | loki_api_v1_index_stats",
     "internal/proxy/index_stats_window_test.go | quality/index-stats-default-window",
+    "internal/proxy/index_store_oracle_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/index_store_oracle_test.go | semantics/label-values-index-store",
+    "internal/proxy/index_store_test.go | semantics/label-inventory-exact-and-incremental",
+    "internal/proxy/index_store_test.go | semantics/label-values-index-store",
     "internal/proxy/instant_result_type_test.go | loki_api_v1_query",
     "internal/proxy/instant_result_type_test.go | semantics/instant-result-type-missing",
     "internal/proxy/instant_result_type_test.go | semantics/scalar-sample-time-units",
@@ -3973,12 +3978,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 69,
-      "explore": 283,
+      "explore": 284,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 943,
+      "go": 945,
       "playwright": 3
     },
     "page_kinds": {
@@ -4000,7 +4005,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 157,
-    "wired_items": 521
+    "wired_items": 522
   },
   "gates": [
     "A/B shape selection",
