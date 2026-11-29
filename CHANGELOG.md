@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.394.0] - 2026-11-29
+
 ### Performance
 
 - The label inventory's warm horizon now also keeps warm, by default, the unscoped `/label/{name}/values` listings of each tenant's 8 most requested label names (`-metadata-inventory-warm-label-values`, default `8`, was `0`; `0` warms names only; Helm `extraArgs`), so the first values listing of a browsed name over a new 24h window no longer reads every hour from VictoriaLogs (#1821, item 3). On the isolated test stack (VictoriaLogs v1.54.0, 7.4M lines over 26 h) a first 24h `/label/env/values` took 0.07 s instead of 0.8-1.0 s (Loki 0.15-0.21 s); answers are unchanged. Names are learned only from unscoped, whole (no browse window) values answers of header-free single-tenant requests: one ask per name and minute counts, the asks halve once a horizon, a tie keeps the name already warmed (so a client stepping once through many names displaces nothing), at most 32 candidates are kept per tenant, a name whose values answer is over 64 KiB (pods, IDs) is not warmed, and at most eight names per keep-warm tick get their first warm. The cost grows with the names a tenant actually asks: about 24 value listings and 1-3 s of VictoriaLogs time per name on its first 24h warm, then one listing per name per new hour, about 10 KB of read cache per name, shared with peers like the names. The first ask of a name, names outside the warm set and listings under a selector are unchanged.
