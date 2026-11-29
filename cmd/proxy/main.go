@@ -76,6 +76,7 @@ type proxyRuntimeConfig struct {
 	compatCache                         *cache.Cache
 	indexStore                          *cache.Cache
 	indexStoreTenantMaxBytes            int64
+	indexStoreUnavailable               bool
 	logLevel                            string
 	maxConcurrent                       int
 	ratePerSecond                       float64
@@ -1489,11 +1490,17 @@ func buildCacheLayer(ttl time.Duration, maxEntries, maxBytes int, disabled bool,
 // its own memory tier over its own disk file next to the disk cache's, built
 // by the same constructor (codec, file mode). It is off without the disk
 // cache, with the cache disabled, or with a zero disk budget.
-func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (*cache.Cache, func(), error) {
+//
+// A disk file that cannot be opened (a full or read-only disk, a damaged or
+// foreign file) turns the store off with a warning and
+// loki_vl_proxy_index_store_unavailable 1: the proxy starts and serves as
+// without the store (unavailable reports it), and the disk cache is
+// unchanged.
+func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (c *cache.Cache, cleanup func(), unavailable bool) {
 	if opts.cacheDisabled || opts.diskCfg.Path == "" || opts.indexStoreMaxDiskBytes <= 0 || opts.indexStoreMemoryBytes <= 0 {
-		return nil, func() {}, nil
+		return nil, func() {}, false
 	}
-	c := cache.NewWithMaxBytes(proxy.MetadataInventoryEntryTTL, 100000, opts.indexStoreMemoryBytes)
+	c = cache.NewWithMaxBytes(proxy.MetadataInventoryEntryTTL, 100000, opts.indexStoreMemoryBytes)
 	diskCfg := opts.diskCfg
 	diskCfg.Path += ".index"
 	diskCfg.MaxBytes = opts.indexStoreMaxDiskBytes
@@ -1502,7 +1509,9 @@ func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (*cache.Cach
 	dc, err := cache.NewDiskCache(diskCfg)
 	if err != nil {
 		c.Close()
-		return nil, nil, err
+		logger.Warn("index store disabled: its disk file cannot be opened; listings take the read cache's path",
+			"path", diskCfg.Path, "error", err)
+		return nil, func() {}, true
 	}
 	c.SetL2(dc)
 	logger.Info("index store enabled",
@@ -1514,7 +1523,7 @@ func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (*cache.Cach
 	return c, func() {
 		c.Close()
 		_ = dc.Close()
-	}, nil
+	}, false
 }
 
 func buildCompatCacheLayer(ttl time.Duration, maxEntries, primaryMaxBytes int, enabled bool, percent int, logger *slog.Logger) (*cache.Cache, func(), error) {
@@ -1581,12 +1590,7 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 		)
 	}
 
-	indexLayer, indexCleanup, err := buildIndexStoreLayer(opts, logger)
-	if err != nil {
-		cacheCleanup()
-		compatCleanup()
-		return nil, fmt.Errorf("open index store: %w", err)
-	}
+	indexLayer, indexCleanup, indexUnavailable := buildIndexStoreLayer(opts, logger)
 	if closeCompat := compatCleanup; indexLayer != nil {
 		compatCleanup = func() {
 			closeCompat()
@@ -1598,6 +1602,7 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 	proxyCfg.compatCache = compatCacheLayer
 	proxyCfg.indexStore = indexLayer
 	proxyCfg.indexStoreTenantMaxBytes = opts.indexStoreTenantMaxBytes
+	proxyCfg.indexStoreUnavailable = indexUnavailable
 	builtProxyCfg, err := buildProxyConfig(proxyCfg)
 	if err != nil {
 		cacheCleanup()
@@ -2590,6 +2595,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		CompatCache:                 cfg.compatCache,
 		IndexStore:                  cfg.indexStore,
 		IndexStoreTenantMaxBytes:    cfg.indexStoreTenantMaxBytes,
+		IndexStoreUnavailable:       cfg.indexStoreUnavailable,
 		LogLevel:                    cfg.logLevel,
 		MaxConcurrent:               cfg.maxConcurrent,
 		RatePerSecond:               cfg.ratePerSecond,

@@ -172,14 +172,17 @@ type Config struct {
 	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
 	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
 	IndexStoreTenantMaxBytes int64
-	LogLevel                 string
-	MaxConcurrent            int           // max concurrent backend queries (0=unlimited)
-	RatePerSecond            float64       // per-client rate limit (0=unlimited)
-	RateBurst                int           // per-client burst size
-	CBFailThreshold          int           // circuit breaker: failures within window before opening
-	CBOpenDuration           time.Duration // circuit breaker: how long to stay open before probing
-	CBWindowDuration         time.Duration // circuit breaker: sliding window for failure counting (default 30s)
-	CoalescerDisabled        bool          // disable singleflight coalescing; every request makes its own backend call
+	// IndexStoreUnavailable reports an index store whose disk file could not
+	// be opened (loki_vl_proxy_index_store_unavailable 1); the store is off.
+	IndexStoreUnavailable bool
+	LogLevel              string
+	MaxConcurrent         int           // max concurrent backend queries (0=unlimited)
+	RatePerSecond         float64       // per-client rate limit (0=unlimited)
+	RateBurst             int           // per-client burst size
+	CBFailThreshold       int           // circuit breaker: failures within window before opening
+	CBOpenDuration        time.Duration // circuit breaker: how long to stay open before probing
+	CBWindowDuration      time.Duration // circuit breaker: sliding window for failure counting (default 30s)
+	CoalescerDisabled     bool          // disable singleflight coalescing; every request makes its own backend call
 	// ErrorCache configures request flights and the error cache (error_flights.go).
 	ErrorCache ErrorCacheConfig
 	// VLRefusalPredictionDisabled sends every call, even one the detected
@@ -872,11 +875,13 @@ type Proxy struct {
 	cache         *cache.Cache
 	compatCache   *cache.Cache
 	indexStore    *indexStore
-	log           *slog.Logger
-	metrics       *metrics.Metrics
-	queryTracker  *metrics.QueryTracker
-	coalescer     *mw.Coalescer
-	errorFlights  *cache.ErrorFlights
+	// indexStoreUnavailable: the store's disk file could not be opened.
+	indexStoreUnavailable bool
+	log                   *slog.Logger
+	metrics               *metrics.Metrics
+	queryTracker          *metrics.QueryTracker
+	coalescer             *mw.Coalescer
+	errorFlights          *cache.ErrorFlights
 	// buildCosts is the VictoriaLogs work measured while each cached answer was built (vl_reuse.go); nil without a
 	// cache.
 	buildCosts *buildCostLedger
@@ -1691,6 +1696,7 @@ func New(cfg Config) (*Proxy, error) {
 		cache:                                 cfg.Cache,
 		compatCache:                           cfg.CompatCache,
 		indexStore:                            newIndexStore(cfg.IndexStore, cfg.IndexStoreTenantMaxBytes),
+		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
 		metrics:                               proxyMetrics,
 		queryTracker:                          metrics.NewQueryTracker(10000),
@@ -2769,6 +2775,10 @@ func (p *Proxy) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	p.metrics.Handler(w, r)
 	_, _ = io.WriteString(w, p.indexStore.metricsText())
+	if p.indexStoreUnavailable {
+		_, _ = io.WriteString(w, "# HELP loki_vl_proxy_index_store_unavailable 1 when the index store's disk file could not be opened and the store is off.\n"+
+			"# TYPE loki_vl_proxy_index_store_unavailable gauge\nloki_vl_proxy_index_store_unavailable 1\n")
+	}
 	if p.peerCache != nil {
 		_, _ = io.WriteString(w, p.peerCacheMetrics())
 	}

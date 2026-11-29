@@ -164,7 +164,7 @@
       "unit": "bytes",
       "bounds": "disk budget of the proxy's index store, a file of its own next to the disk cache's (<-disk-cache-path>.index, the disk cache's codec and file mode 0600), kept by the disk cache's LRU: it holds the label inventory's sealed buckets larger than 64 KiB (the values of a high-cardinality stream label such as a pod, about 0.4-0.6 MB an hour at the e2e stack's density) per tenant, auth scope and epoch, served to peers under its own key prefix. The values warm then keeps such names too. 0, or no -disk-cache-path, turns it off: those buckets take the read cache's path as before and the warm skips names over 64 KiB",
       "error": "none: a bucket the store cannot take (over the tenant cap, or over a tenth of -index-store-memory-bytes) takes the read cache's path, a warm fill is then skipped",
-      "metric": "loki_vl_proxy_index_store_reads_total{result}, loki_vl_proxy_index_store_writes_total{result=\"stored\"|\"refused\"}, loki_vl_proxy_index_store_invalidations_total, loki_vl_proxy_index_store_ledger_bytes, loki_vl_proxy_index_store_ledger_tenants, loki_vl_proxy_index_store_bytes{tier=\"memory\"|\"disk\"}",
+      "metric": "loki_vl_proxy_index_store_reads_total{result}, loki_vl_proxy_index_store_writes_total{result=\"stored\"|\"refused\"}, loki_vl_proxy_index_store_invalidations_total, loki_vl_proxy_index_store_ledger_bytes, loki_vl_proxy_index_store_ledger_tenants, loki_vl_proxy_index_store_bytes{tier=\"memory\"|\"disk\"}, loki_vl_proxy_index_store_unavailable",
       "alert": "none",
       "loki_parity": "none: Loki answers label values from its index; this keeps the proxy's own index of them",
       "per_tenant": false,
