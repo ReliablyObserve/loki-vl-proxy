@@ -198,7 +198,13 @@ func (p *Proxy) inventoryMiddleCached(ctx context.Context, path string, params u
 	if _, cached := p.cache.Peek(key); cached {
 		return true
 	}
-	if marker, ok := p.cache.Peek(base + ":oversize"); !ok || string(marker) != inventoryIndexedMarker {
+	if p.indexStore == nil {
+		return false
+	}
+	// The marker and the segments are read from this replica's memory and
+	// disk: after a restart both are on disk only, and the segments answer
+	// faster than the proof (which then falls back to one full listing).
+	if marker, ok := p.cache.GetLocal(base + ":oversize"); !ok || string(marker) != inventoryIndexedMarker {
 		return false
 	}
 	_, cached := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)

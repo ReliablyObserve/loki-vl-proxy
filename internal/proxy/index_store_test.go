@@ -126,6 +126,11 @@ func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T
 
 	// Every hour bucket comes from the index store's disk.
 	p = open()
+	// The listing still counts as held after the restart (marker and segments
+	// on disk), so a window of 3h or more reads them instead of the stream proof.
+	if !p.inventoryMiddleCached(ctx, "/select/logsql/field_values", params) {
+		t.Fatal("after a restart the listing's stored hours are not seen: the stream proof would answer it")
+	}
 	restarted := listing(p)
 	if hits, stores := p.indexStore.hits.Load(), p.indexStore.stores.Load(); restarted >= first || int(hits) < stored || stores != 0 {
 		t.Fatalf("after a restart: %d calls (first %d), %d index hits for %d stored buckets, %d rewritten", restarted, first, hits, stored, stores)
