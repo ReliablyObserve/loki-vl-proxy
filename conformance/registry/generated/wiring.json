@@ -2331,7 +2331,8 @@
     ],
     "semantics/parsed-key-sum-skips-logfmt": [
       "internal/proxy/parsed_key_parsers_test.go",
-      "internal/querycorpus/parsed_key_parsers_loki_diff_test.go"
+      "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
+      "test/e2e-compat/stream_grouped_parsers_test.go"
     ],
     "semantics/parser-probe-drop-keeps-range": [
       "internal/logql/drop_parser_stages_test.go",
@@ -7540,6 +7541,7 @@
     "test/e2e-compat/stream_grouped_parsers_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
+      "semantics/parsed-key-sum-skips-logfmt",
       "semantics/stream-grouped-sum-skips-parsers",
       "semantics/two-parsers-keep-one"
     ],

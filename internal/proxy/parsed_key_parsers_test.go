@@ -45,6 +45,8 @@ func TestParsedKeyCutOf(t *testing.T) {
 		`sum by (method) (count_over_time({app="a"} | json | logfmt | logfmt [5m]))`,
 		`sum by (method) (count_over_time({app="a"} | json | json | logfmt [5m]))`,
 		`count_over_time({app="a"} | json | logfmt [5m])`,
+		`sort(sum by (method) (count_over_time({app="a"} | json | logfmt [5m])))`,
+		`sort_desc(sum by (method) (count_over_time({app="a"} | json | logfmt [5m])))`,
 	} {
 		expr, err := logqlpkg.Parse(in)
 		if err != nil {

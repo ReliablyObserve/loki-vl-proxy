@@ -3805,6 +3805,7 @@
     "test/e2e-compat/stream_grouped_late_lines_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/stream_grouped_parsers_test.go | loki_api_v1_query",
     "test/e2e-compat/stream_grouped_parsers_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/stream_grouped_parsers_test.go | semantics/parsed-key-sum-skips-logfmt",
     "test/e2e-compat/stream_grouped_parsers_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/stream_grouped_parsers_test.go | semantics/two-parsers-keep-one",
     "test/e2e-compat/stream_label_shadowed_test.go | loki_api_v1_query_range",

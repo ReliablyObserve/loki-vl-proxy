@@ -128,6 +128,8 @@ func parsedKeyQueries() []string {
 			sum("method, app", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, ""),
 			sum("path", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, ""),
 			`topk(2, `+sum("method", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, "")+`)`,
+			`sort(`+sum("method", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, "")+`)`,
+			`sort_desc(`+sum("method", "count_over_time", s, ` | logfmt | json`+streamGroupedDrop, "")+`)`,
 			sum("method", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, "")+` * 2`,
 			sum("method", "count_over_time", s, ` | json | logfmt`+streamGroupedDrop, " offset 40m"),
 		)
@@ -158,6 +160,9 @@ var parsedKeyKnown = func() map[string]unpackSumOpen {
 // objects, no logfmt key of the grouping keys in any line (the single-parser route reads raw rows for the JSON
 // spellings it guards, such as pkv's).
 func parsedKeyCutData(q string) bool {
+	if strings.HasPrefix(q, "sort") {
+		return false // sort and sort_desc keep the evaluator
+	}
 	for _, s := range []string{`{job="pkc"} |`} {
 		if strings.Contains(q, s) {
 			return !strings.Contains(q, "by (path)")

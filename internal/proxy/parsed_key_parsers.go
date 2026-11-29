@@ -77,10 +77,12 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 }
 
 // parsedKeyCutOf is expr with its log query's `| logfmt` stage taken out, in the canonical spelling; false unless the
-// pipeline holds exactly one bare `| json` and one bare `| logfmt`.
+// pipeline holds exactly one bare `| json` and one bare `| logfmt`, and for sort and sort_desc.
 func parsedKeyCutOf(expr logqlpkg.Expr) (string, bool) {
 	va, ok := expr.(*logqlpkg.VectorAggregation)
-	if !ok {
+	if !ok || va.Op == logqlpkg.VectorSort || va.Op == logqlpkg.VectorSortDesc {
+		// sort and sort_desc of the json query answer a point per step where Loki's do not, at a step below the range
+		// (TestParsedKeyParsersMatchLoki): they keep the evaluator.
 		return "", false
 	}
 	outer := *va
