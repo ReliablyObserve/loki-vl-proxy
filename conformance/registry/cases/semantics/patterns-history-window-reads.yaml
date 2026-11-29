@@ -12,8 +12,10 @@ why: |
   settled windows, each a cached JSON record of 2-4 MB. Traced at main
   9e53785c2 (host process with the disk cache, in-process VictoriaLogs
   v1.54.0, 540,000 JSON rows over 25h, GOMAXPROCS 4): the request read its
-  windows one after another, each disk read 1-2 ms and each decode of the
-  record 12-18 ms, so decoding was most of the request. The sampled-window
+  windows one after another, each disk read 1-2 ms and the reads 14-18 ms
+  apart. BenchmarkPatternHistoryCachedWindows measures the decode alone:
+  about 19 ms per 4 MB window (214 ms for 11), so decoding was most of the
+  request. The sampled-window
   flow named in #1851 (fetchPatternsFromWindows) was not on this request's
   path; the counts flow (patternsFromCounts) already read its windows 8 at a
   time.
