@@ -59,7 +59,7 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 			break
 		}
 		check := logsql.Query{Filter: hazard, Pipes: []logsql.Pipe{logsql.PipeFields{Labels: []string{"_time"}}, logsql.PipeLimit{N: 1}}}
-		// A range the count itself read fresh after the answer's read is newer than it already.
+		// A range the count itself read fresh (just before the answer's read, in this request) is not read again.
 		for _, part := range subtractTimeRanges(fresh.within(from, to), counted.within(from, to)) {
 			if !p.streamGroupedReadClean(ctx, check.String(), part[0], part[1]) {
 				outcome = "logfmt_key_fresh"

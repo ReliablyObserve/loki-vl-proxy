@@ -41,7 +41,9 @@ why: |
   evaluator, as before.
 
   Decision (owner, 2026-11-29): the counts are cached reads like the answer,
-  with no memo and no expiry. One case is left: the cut query's VictoriaLogs
+  with no memo and no expiry. `sort` and `sort_desc` keep the evaluator (their
+  json form adds points at a step below the range). One case is left, its
+  acceptance pending with the owner: the cut query's VictoriaLogs
   stats may be the ones another client's query sends; a fresher fill of the
   answer's buckets by that query is not seen by the counts, which can then be
   up to the 1h extent TTL older than the answer for a line written later
@@ -84,7 +86,7 @@ corpus:
       - query: 'topk(2, sum by (method, app) (count_over_time({app="x"} | json | logfmt | drop __error__, __error_details__ [5m])))'
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: '#1877'
   impact: explore-visible
   effort: M
   area: 'internal/proxy/parsed_key_parsers.go serveParsedKeyParsers, parsedKeyCutOf, parsedKeyHazard'
