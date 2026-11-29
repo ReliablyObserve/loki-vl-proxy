@@ -48,7 +48,14 @@ why: |
     tier, stores none, and makes fewer VictoriaLogs calls than an unwarmed
     tenant with the same rows, with the same answer.
   - Restart: segments are read back from disk; a format change bumps the key
-    prefix, so other builds ignore them.
+    prefix, so other builds ignore them. A listing of 3h or more whose hours
+    are on disk only reads them, not the stream proof (the marker and the
+    segments are looked up on disk too).
+  - Disk failures: a store file that cannot be opened (full or read-only
+    volume, damaged or foreign file) turns the store off with a warning and
+    loki_vl_proxy_index_store_unavailable 1; the proxy starts and the disk
+    cache is unchanged (e2e-fleet edge_disk_full, cmd/proxy
+    TestBuildIndexStoreLayer_OpenFailureTurnsTheStoreOff).
   - Peers: index keys go to the peer cache like read cache keys, and the
     peer routes serve them from the index store.
   - Disk cache off: no store; buckets take the read cache's path and the
