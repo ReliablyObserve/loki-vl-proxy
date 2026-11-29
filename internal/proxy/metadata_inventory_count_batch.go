@@ -72,7 +72,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 			flush()
 			continue
 		}
-		if e, ok := p.peekInventoryEntry(inventoryBucketKey(base, seg)); ok && p.inventoryEntryFresh(path, seg, e) {
+		if e, ok := p.peekLocalInventoryEntry(ctx, inventoryBucketKey(base, seg)); ok && p.inventoryEntryFresh(path, seg, e) {
 			flush()
 			continue
 		}

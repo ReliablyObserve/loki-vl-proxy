@@ -162,19 +162,27 @@ const (
 )
 
 type Config struct {
-	BackendURL        string
-	RulerBackendURL   string
-	AlertsBackendURL  string
-	Cache             *cache.Cache
-	CompatCache       *cache.Cache
-	LogLevel          string
-	MaxConcurrent     int           // max concurrent backend queries (0=unlimited)
-	RatePerSecond     float64       // per-client rate limit (0=unlimited)
-	RateBurst         int           // per-client burst size
-	CBFailThreshold   int           // circuit breaker: failures within window before opening
-	CBOpenDuration    time.Duration // circuit breaker: how long to stay open before probing
-	CBWindowDuration  time.Duration // circuit breaker: sliding window for failure counting (default 30s)
-	CoalescerDisabled bool          // disable singleflight coalescing; every request makes its own backend call
+	BackendURL       string
+	RulerBackendURL  string
+	AlertsBackendURL string
+	Cache            *cache.Cache
+	CompatCache      *cache.Cache
+	// IndexStore is the index layer's store (index_store.go), nil when off.
+	IndexStore *cache.Cache
+	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
+	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
+	IndexStoreTenantMaxBytes int64
+	// IndexStoreUnavailable reports an index store whose disk file could not
+	// be opened (loki_vl_proxy_index_store_unavailable 1); the store is off.
+	IndexStoreUnavailable bool
+	LogLevel              string
+	MaxConcurrent         int           // max concurrent backend queries (0=unlimited)
+	RatePerSecond         float64       // per-client rate limit (0=unlimited)
+	RateBurst             int           // per-client burst size
+	CBFailThreshold       int           // circuit breaker: failures within window before opening
+	CBOpenDuration        time.Duration // circuit breaker: how long to stay open before probing
+	CBWindowDuration      time.Duration // circuit breaker: sliding window for failure counting (default 30s)
+	CoalescerDisabled     bool          // disable singleflight coalescing; every request makes its own backend call
 	// ErrorCache configures request flights and the error cache (error_flights.go).
 	ErrorCache ErrorCacheConfig
 	// VLRefusalPredictionDisabled sends every call, even one the detected
@@ -866,11 +874,14 @@ type Proxy struct {
 	tailClient    *http.Client
 	cache         *cache.Cache
 	compatCache   *cache.Cache
-	log           *slog.Logger
-	metrics       *metrics.Metrics
-	queryTracker  *metrics.QueryTracker
-	coalescer     *mw.Coalescer
-	errorFlights  *cache.ErrorFlights
+	indexStore    *indexStore
+	// indexStoreUnavailable: the store's disk file could not be opened.
+	indexStoreUnavailable bool
+	log                   *slog.Logger
+	metrics               *metrics.Metrics
+	queryTracker          *metrics.QueryTracker
+	coalescer             *mw.Coalescer
+	errorFlights          *cache.ErrorFlights
 	// buildCosts is the VictoriaLogs work measured while each cached answer was built (vl_reuse.go); nil without a
 	// cache.
 	buildCosts *buildCostLedger
@@ -1684,6 +1695,8 @@ func New(cfg Config) (*Proxy, error) {
 		},
 		cache:                                 cfg.Cache,
 		compatCache:                           cfg.CompatCache,
+		indexStore:                            newIndexStore(cfg.IndexStore, cfg.IndexStoreTenantMaxBytes),
+		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
 		metrics:                               proxyMetrics,
 		queryTracker:                          metrics.NewQueryTracker(10000),
@@ -2534,7 +2547,7 @@ func (p *Proxy) RegisterProxyRoutes(mux RouteMux) {
 	// other proxy pods, not constrained to the loopback admin listener.
 	if p.peerCache != nil {
 		peerCacheHandler := securityHeaders(p.peerCacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p.peerCache.ServeHTTP(w, r, p.cache)
+			p.peerCache.ServeHTTP(w, r, p.peerServedCache(r))
 		})))
 		mux.Handle("/_cache/get", peerCacheHandler)
 		mux.Handle("/_cache/set", peerCacheHandler)
@@ -2595,6 +2608,7 @@ func (p *Proxy) purgeLocalCaches() {
 	if p.compatCache != nil {
 		p.compatCache.PurgeAll()
 	}
+	p.indexStore.purge()
 	p.streamGroupedClean.purge()
 }
 
@@ -2713,6 +2727,24 @@ func (p *Proxy) purgeOnePeer(ctx context.Context, addr string) string {
 // handlePeerCachePurge is the peer-side endpoint hit by purgePeerCaches. Gated by
 // peerCacheMiddleware (shared X-Peer-Token), it purges THIS node's caches only —
 // it never fans out, preventing recursion across the ring.
+// peerServedCache is the cache a peer request reads or writes: the index
+// store for its keys (index_store.go), the read cache otherwise. A request
+// names one key (get, set) or a list whose first key decides (has).
+func (p *Proxy) peerServedCache(r *http.Request) *cache.Cache {
+	if p.indexStore == nil {
+		return p.cache
+	}
+	q := r.URL.Query()
+	key := q.Get("key")
+	if key == "" {
+		key, _, _ = strings.Cut(q.Get("keys"), ",")
+	}
+	if ownsIndexKey(key) {
+		return p.indexStore.c
+	}
+	return p.cache
+}
+
 func (p *Proxy) handlePeerCachePurge(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -2742,6 +2774,11 @@ func (p *Proxy) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.metrics.Handler(w, r)
+	_, _ = io.WriteString(w, p.indexStore.metricsText())
+	if p.indexStoreUnavailable {
+		_, _ = io.WriteString(w, "# HELP loki_vl_proxy_index_store_unavailable 1 when the index store's disk file could not be opened and the store is off.\n"+
+			"# TYPE loki_vl_proxy_index_store_unavailable gauge\nloki_vl_proxy_index_store_unavailable 1\n")
+	}
 	if p.peerCache != nil {
 		_, _ = io.WriteString(w, p.peerCacheMetrics())
 	}

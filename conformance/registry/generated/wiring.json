@@ -587,6 +587,7 @@
     "loki_api_v1_label_name_values": [
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
+      "internal/proxy/index_store_oracle_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_stream_proof_oracle_test.go",
@@ -2104,6 +2105,7 @@
       "internal/logql/stage_parse_validate_loki_test.go"
     ],
     "semantics/label-inventory-exact-and-incremental": [
+      "internal/proxy/index_store_test.go",
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_inventory_cover_oracle_test.go",
       "internal/proxy/label_inventory_cover_test.go",
@@ -2165,6 +2167,12 @@
     ],
     "semantics/label-values-declared-non-stream-fields": [
       "internal/proxy/label_values_declared_fields_test.go"
+    ],
+    "semantics/label-values-index-store": [
+      "internal/proxy/index_store_oracle_test.go",
+      "internal/proxy/index_store_test.go",
+      "internal/proxy/metadata_inventory_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-values-warm-most-requested": [
       "internal/proxy/metadata_inventory_warm_test.go",
@@ -3486,7 +3494,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 793,
+  "registry_items": 794,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4570,6 +4578,14 @@
       "loki_api_v1_index_stats",
       "quality/index-stats-default-window"
     ],
+    "internal/proxy/index_store_oracle_test.go": [
+      "loki_api_v1_label_name_values",
+      "semantics/label-values-index-store"
+    ],
+    "internal/proxy/index_store_test.go": [
+      "semantics/label-inventory-exact-and-incremental",
+      "semantics/label-values-index-store"
+    ],
     "internal/proxy/instant_result_type_test.go": [
       "loki_api_v1_query",
       "semantics/instant-result-type-missing",
@@ -4884,7 +4900,8 @@
       "loki_api_v1_label_name_values",
       "loki_api_v1_labels",
       "semantics/label-browser-latency-cold-and-refresh",
-      "semantics/label-inventory-exact-and-incremental"
+      "semantics/label-inventory-exact-and-incremental",
+      "semantics/label-values-index-store"
     ],
     "internal/proxy/metadata_inventory_warm_test.go": [
       "limits/metadata-scan-queue-429",
@@ -7746,6 +7763,7 @@
       "peer-cache-fleet-recovery",
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-warm-horizon",
+      "semantics/label-values-index-store",
       "semantics/label-values-warm-most-requested"
     ],
     "test/e2e-fleet/oversized_reply_local_test.go": [
@@ -7824,7 +7842,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 946,
+  "tests_with_markers": 948,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -7985,5 +8003,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 521
+  "wired_items": 522
 }

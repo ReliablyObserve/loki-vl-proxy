@@ -74,6 +74,9 @@ type proxyRuntimeConfig struct {
 	alertsBackendURL                    string
 	cache                               *cache.Cache
 	compatCache                         *cache.Cache
+	indexStore                          *cache.Cache
+	indexStoreTenantMaxBytes            int64
+	indexStoreUnavailable               bool
 	logLevel                            string
 	maxConcurrent                       int
 	ratePerSecond                       float64
@@ -426,6 +429,9 @@ type runtimeOptions struct {
 	compatCacheEnabled          bool
 	compatCacheMaxPercent       int
 	diskCfg                     cache.DiskCacheConfig
+	indexStoreMaxDiskBytes      int64
+	indexStoreMemoryBytes       int
+	indexStoreTenantMaxBytes    int64
 	proxyCfg                    proxyRuntimeConfig
 	otlpCfg                     otlpRuntimeConfig
 	maxBodyBytes                int64
@@ -604,6 +610,9 @@ func run(
 	diskCacheFlushInterval := fs.Duration("disk-cache-flush-interval", 5*time.Second, "Write buffer flush interval")
 	diskCacheMinTTL := fs.Duration("disk-cache-min-ttl", 30*time.Second, "Minimum entry TTL eligible for L2 disk cache writes (shorter TTL entries stay in-memory only). Empty label and label-value answers are cached for max(30s, this, -peer-write-through-min-ttl) so they replace older non-empty copies")
 	diskCacheRebuildReadahead := fs.Bool("disk-cache-rebuild-readahead", true, "While the start-up index rebuild runs, read the disk cache file in file order into the page cache (eight 512 KiB positioned reads at a time, stopped when the rebuild ends, before the listener opens), so a cold disk serves large sequential reads instead of one random read per record")
+	indexStoreMaxDiskBytes := fs.Int64("index-store-max-disk-bytes", 1073741824, "Disk budget of the proxy's index store, kept in its own file <-disk-cache-path>.index with the disk cache's codec and file mode; it holds label value buckets too large for the read cache (high-cardinality names such as pods) as sealed hour segments; 0 or an empty -disk-cache-path turns it off, and those listings then take the read cache's path")
+	indexStoreMemoryBytes := fs.Int("index-store-memory-bytes", 67108864, "Memory budget of the index store's in-memory tier; one segment holds at most a tenth of it")
+	indexStoreTenantMaxBytes := fs.Int64("index-store-tenant-max-bytes", 67108864, "Index store bytes one tenant may take on a replica; a segment past it is not kept (its listing then reads VictoriaLogs as without the store)")
 	diskCacheMaxBytes := fs.Int64("disk-cache-max-bytes", 0, "Maximum logical L2 record and key bytes; LRU eviction (0 = no byte cap); bbolt file may retain free pages")
 	cacheShutdownFlushTimeout := fs.Duration("cache-shutdown-flush-timeout", 0, "Time budget for the restart hand-over a graceful shutdown (SIGTERM) writes to the disk cache after the HTTP server drained: the memory cache's recency order and hit counts, the disk records it lacks, and memory-only answers up to -cache-startup-warm-bytes; the next start warms from it. Needs -disk-cache-path. 0 (default) writes none. Keep it inside the pod's terminationGracePeriodSeconds")
 	cacheStartupWarmBytes := fs.Int64("cache-startup-warm-bytes", 0, "Most bytes the start-up warm-up loads into the memory cache from the restart hand-over the previous graceful shutdown left (at most half of -cache-max-bytes; it never evicts what live requests stored); also the most memory-only answer bytes that shutdown keeps. Memory-only answers are restored only by the same build and configuration. 0 (default) loads none")
@@ -1035,14 +1044,17 @@ func run(
 	}
 
 	runtime, err := buildRuntimeFn(runtimeOptions{
-		cacheTTL:              *cacheTTL,
-		cacheMax:              *cacheMax,
-		cacheMaxBytes:         *cacheMaxBytes,
-		cacheDisabled:         *cacheDisabled,
-		cacheRetention:        cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
-		cacheSizingSignals:    *cacheSizingSignals,
-		compatCacheEnabled:    *compatCacheEnabled && !*cacheDisabled,
-		compatCacheMaxPercent: *compatCacheMaxPercent,
+		cacheTTL:                 *cacheTTL,
+		cacheMax:                 *cacheMax,
+		cacheMaxBytes:            *cacheMaxBytes,
+		cacheDisabled:            *cacheDisabled,
+		cacheRetention:           cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
+		cacheSizingSignals:       *cacheSizingSignals,
+		compatCacheEnabled:       *compatCacheEnabled && !*cacheDisabled,
+		compatCacheMaxPercent:    *compatCacheMaxPercent,
+		indexStoreMaxDiskBytes:   *indexStoreMaxDiskBytes,
+		indexStoreMemoryBytes:    *indexStoreMemoryBytes,
+		indexStoreTenantMaxBytes: *indexStoreTenantMaxBytes,
 		diskCfg: cache.DiskCacheConfig{
 			Path:           *diskCachePath,
 			Compression:    *diskCacheCompress,
@@ -1474,6 +1486,46 @@ func buildCacheLayer(ttl time.Duration, maxEntries, maxBytes int, disabled bool,
 	}, nil
 }
 
+// buildIndexStoreLayer opens the index store (internal/proxy/index_store.go):
+// its own memory tier over its own disk file next to the disk cache's, built
+// by the same constructor (codec, file mode). It is off without the disk
+// cache, with the cache disabled, or with a zero disk budget.
+//
+// A disk file that cannot be opened (a full or read-only disk, a damaged or
+// foreign file) turns the store off with a warning and
+// loki_vl_proxy_index_store_unavailable 1: the proxy starts and serves as
+// without the store (unavailable reports it), and the disk cache is
+// unchanged.
+func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (c *cache.Cache, cleanup func(), unavailable bool) {
+	if opts.cacheDisabled || opts.diskCfg.Path == "" || opts.indexStoreMaxDiskBytes <= 0 || opts.indexStoreMemoryBytes <= 0 {
+		return nil, func() {}, false
+	}
+	c = cache.NewWithMaxBytes(proxy.MetadataInventoryEntryTTL, 100000, opts.indexStoreMemoryBytes)
+	diskCfg := opts.diskCfg
+	diskCfg.Path += ".index"
+	diskCfg.MaxBytes = opts.indexStoreMaxDiskBytes
+	diskCfg.MaxEntryBytes = opts.indexStoreMemoryBytes / 10
+	diskCfg.RebuildReadahead = false
+	dc, err := cache.NewDiskCache(diskCfg)
+	if err != nil {
+		c.Close()
+		logger.Warn("index store disabled: its disk file cannot be opened; listings take the read cache's path",
+			"path", diskCfg.Path, "error", err)
+		return nil, func() {}, true
+	}
+	c.SetL2(dc)
+	logger.Info("index store enabled",
+		"path", diskCfg.Path,
+		"max_disk_bytes", diskCfg.MaxBytes,
+		"memory_bytes", opts.indexStoreMemoryBytes,
+		"tenant_max_bytes", opts.indexStoreTenantMaxBytes,
+	)
+	return c, func() {
+		c.Close()
+		_ = dc.Close()
+	}, false
+}
+
 func buildCompatCacheLayer(ttl time.Duration, maxEntries, primaryMaxBytes int, enabled bool, percent int, logger *slog.Logger) (*cache.Cache, func(), error) {
 	if !enabled || percent <= 0 {
 		return nil, func() {}, nil
@@ -1538,9 +1590,19 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 		)
 	}
 
+	indexLayer, indexCleanup, indexUnavailable := buildIndexStoreLayer(opts, logger)
+	if closeCompat := compatCleanup; indexLayer != nil {
+		compatCleanup = func() {
+			closeCompat()
+			indexCleanup()
+		}
+	}
 	proxyCfg := opts.proxyCfg
 	proxyCfg.cache = cacheLayer
 	proxyCfg.compatCache = compatCacheLayer
+	proxyCfg.indexStore = indexLayer
+	proxyCfg.indexStoreTenantMaxBytes = opts.indexStoreTenantMaxBytes
+	proxyCfg.indexStoreUnavailable = indexUnavailable
 	builtProxyCfg, err := buildProxyConfig(proxyCfg)
 	if err != nil {
 		cacheCleanup()
@@ -2531,6 +2593,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		AlertsBackendURL:            alertsBackendURL,
 		Cache:                       cfg.cache,
 		CompatCache:                 cfg.compatCache,
+		IndexStore:                  cfg.indexStore,
+		IndexStoreTenantMaxBytes:    cfg.indexStoreTenantMaxBytes,
+		IndexStoreUnavailable:       cfg.indexStoreUnavailable,
 		LogLevel:                    cfg.logLevel,
 		MaxConcurrent:               cfg.maxConcurrent,
 		RatePerSecond:               cfg.ratePerSecond,
@@ -3144,6 +3209,9 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 	}
 	if proxyCfg.PeerCache != nil {
 		c.SetL3(proxyCfg.PeerCache)
+		if proxyCfg.IndexStore != nil {
+			proxyCfg.IndexStore.SetL3(proxyCfg.PeerCache)
+		}
 		logger.Info("peer cache enabled", "self", peerSelf, "discovery", peerDiscovery)
 		if strings.TrimSpace(proxyCfg.PeerAuthToken) == "" {
 			// Reaching this branch implies the startup validator allowed the

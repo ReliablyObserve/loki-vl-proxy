@@ -474,8 +474,9 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		labelName = ""
 	}
 	tooLarge := ""
-	if labelName != "" && len(answer) > inventoryWarmMaxValuesAnswer {
-		// A high-cardinality name is not warmed, and leaves the candidates.
+	if labelName != "" && len(answer) > inventoryWarmMaxValuesAnswer && p.indexStore == nil {
+		// A high-cardinality name is not warmed, and leaves the candidates,
+		// unless the index store keeps its buckets out of the read cache.
 		tooLarge, labelName = labelName, ""
 	}
 	if reg.recent(org, labelName, now) {
@@ -623,7 +624,8 @@ func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params ur
 	}
 	_, countable := inventoryQueryShape(params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
-	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
+	ctx, oversize := p.inventoryListingMarker(ctx, base)
+	if oversize {
 		return nil, errInventoryWarmUnplanned
 	}
 	if countable {
@@ -660,7 +662,7 @@ func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params ur
 // select calls drained, which it waits for.
 func (p *Proxy) warmInventoryBucket(ctx context.Context, path string, params url.Values, base string, seg inventorySegment, countable bool) ([]vlValueHits, error) {
 	key := inventoryBucketKey(base, seg)
-	if e, ok := p.peekInventoryEntry(key); ok && p.inventoryEntryFresh(path, seg, e) {
+	if e, ok := p.peekLocalInventoryEntry(ctx, key); ok && p.inventoryEntryFresh(path, seg, e) {
 		return e.items(), nil
 	}
 	if err := p.inventoryWarmYield(ctx); err != nil {
@@ -690,7 +692,7 @@ func (p *Proxy) warmInventoryBucket(ctx context.Context, path string, params url
 		return items, err
 	}
 	// Another background read held the bucket (or the proxy is closing).
-	if e, ok := p.peekInventoryEntry(key); ok {
+	if e, ok := p.peekLocalInventoryEntry(ctx, key); ok {
 		return e.items(), nil
 	}
 	if ctx.Err() != nil {

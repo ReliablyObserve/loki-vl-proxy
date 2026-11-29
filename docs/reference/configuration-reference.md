@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (339), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (342), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -57,6 +57,9 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-error-cache-peer-sync` | bool | `true` | `extraArgs.error-cache-peer-sync` | Push a VictoriaLogs refusal held for 30s or more to every peer of the peer cache, so the fleet asks VictoriaLogs about once per hold; a peer holds it only when it runs the same build against the same VictoriaLogs release with the same routing configuration, and an answer computed with forwarded credentials stays on its replica |
 | `-error-cache-transient-ttl` | duration | `1s` | `extraArgs.error-cache-transient-ttl` | How long a backend failure (VictoriaLogs 5xx, 429 or queue timeout, a refused or reset connection) is held per request; 0 holds none. A timeout or an aborted body is never held. Each replica asks VictoriaLogs at most once per this TTL per failing request, and the first request after VictoriaLogs recovers answers within it |
 | `-error-cache-vl-refusal-ttl` | duration | `5m0s` | `extraArgs.error-cache-vl-refusal-ttl` | How long a VictoriaLogs refusal of the query the proxy wrote (a parse error, a stats shape VictoriaLogs does not run, a query over its -search.maxQueryLen) is held per request, a parse or stats shape refusal for every window of the query; keyed by the VictoriaLogs release and the configuration, so a release change or a reload asks again. 0 holds none. At 30s or more a refusal VictoriaLogs answered is pushed to every peer (see -error-cache-peer-sync) |
+| `-index-store-max-disk-bytes` | int64 | `1073741824` | `extraArgs.index-store-max-disk-bytes` | Disk budget of the proxy's index store, kept in its own file &lt;-disk-cache-path&gt;.index with the disk cache's codec and file mode; it holds label value buckets too large for the read cache (high-cardinality names such as pods) as sealed hour segments; 0 or an empty -disk-cache-path turns it off, and those listings then take the read cache's path |
+| `-index-store-memory-bytes` | int | `67108864` | `extraArgs.index-store-memory-bytes` | Memory budget of the index store's in-memory tier; one segment holds at most a tenth of it |
+| `-index-store-tenant-max-bytes` | int64 | `67108864` | `extraArgs.index-store-tenant-max-bytes` | Index store bytes one tenant may take on a replica; a segment past it is not kept (its listing then reads VictoriaLogs as without the store) |
 | `-label-values-hot-limit` | int | `200` | `extraArgs.label-values-hot-limit` | Default number of label values returned for empty-query browse requests when indexed cache is enabled |
 | `-label-values-index-max-entries` | int | `200000` | `extraArgs.label-values-index-max-entries` | Maximum indexed values retained per tenant+label when indexed label-values cache is enabled |
 | `-label-values-index-persist-interval` | duration | `30s` | `extraArgs.label-values-index-persist-interval` | How often to persist the in-memory label-values index snapshot to disk |

@@ -568,6 +568,27 @@ The TTLs of the table above can be shortened per class, never lengthened: an ans
 
 See [Disk cache](disk-cache.md) for memory accounting, format upgrades, purge behavior and the restart hand-over.
 
+### Index store
+
+The proxy keeps its own index store next to the disk cache: the label inventory's sealed buckets larger than 64 KiB, which are the values of a high-cardinality stream label such as a pod (about 0.4-0.6 MB an hour at the e2e stack's density). With the store on, the values warm keeps such names too, so a first 24h listing of a learned pod label merges stored hours instead of building every stream of the window.
+
+| Flag | Env | Default | Description |
+|------|-----|---------|-------------|
+| `-index-store-max-disk-bytes` | — | `1073741824` | Disk budget of the store's own file `<-disk-cache-path>.index` (the disk cache's codec and file mode); `0`, or no `-disk-cache-path`, turns it off |
+| `-index-store-memory-bytes` | — | `67108864` | Memory tier of the store; one segment holds at most a tenth of it |
+| `-index-store-tenant-max-bytes` | — | `67108864` | Bytes one tenant may take on a replica; a bucket past it takes the read cache's path (a user listing) or is skipped (a warm fill) |
+
+- **Answers and freshness** are the inventory's: the same buckets, the same row-count revalidation, the edges and the open hour read live.
+- **Isolation:** every key carries the tenant scope, the auth fingerprint and the tenant's epoch. Nothing stores a credential.
+- **Invalidation:** an admin cache flush purges the store. A delete request through the proxy drops its tenant's segments (and every multi-tenant scope that includes it) by a new epoch, an entry of the store kept on the replica's disk. With peer write-through the epoch also reaches its owner, and every replica rereads it within a minute plus the 30s peer shadow TTL; without write-through other replicas see the delete through the inventory's row-count revalidation, as for the read cache.
+- **Peers:** index keys go to the peer cache like read cache keys; the peer routes serve them from the store, so replicas read each other's segments.
+- **Restart and upgrades:** segments are read back from disk. The key prefix carries the format version, so another build ignores segments it does not know; after a rollback, newer segments stay unread until their 24h TTL.
+- **Disk cache off:** there is no store. Buckets take the read cache's path and the warm skips names over 64 KiB, as before.
+- **Disk failures:** a store file that cannot be opened at start (a full or read-only volume, a damaged or foreign file) turns the store off with a warning and `loki_vl_proxy_index_store_unavailable 1`; the proxy starts, the disk cache is unchanged, and listings take the read cache's path. A volume that fills while running goes through the disk cache's own code (the store's file is a disk cache file): its flushes fail with `disk cache flush failed` in the log, and the store is a cache, so a lost write only means a later VictoriaLogs read. The two files together use at most `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`: set the second to `0` to keep the volume's use at what it was without the store.
+- **Metrics:** `loki_vl_proxy_index_store_reads_total{result}`, `loki_vl_proxy_index_store_writes_total{result}`, `loki_vl_proxy_index_store_invalidations_total`, `loki_vl_proxy_index_store_ledger_bytes`, `loki_vl_proxy_index_store_ledger_tenants`, `loki_vl_proxy_index_store_bytes{tier}` (memory, disk), `loki_vl_proxy_index_store_unavailable` (1 when the file could not be opened).
+- **Sizing:** size the cache volume for `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`. The 64 MiB tenant cap holds a 24h warm of about six pod-sized labels (9.6 MB each on the e2e stack) and lets at least 16 tenants at their cap share the 1 GiB budget.
+- **Measured** (local bench stack, 2026-11-29, `72d8146ce`, one replica on the host; 7.4 million rows over 26 hours, 323,000 pod values a day; a measurement, not a regenerated figure): a 24h pod listing after the warm 0.28-0.31 s with the store and 0.83-0.88 s without it, a window moved by minutes 0.23-0.28 s against 0.29-0.41 s, a second replica's first listing 0.30-0.31 s against 1.06-1.18 s; Loki 1.10-1.15 s (Loki's answer lists about 9% more pods over the same window, as without the store; not yet explained).
+
 ## Cold Storage Backend
 
 Route queries for old data to a separate cold backend (e.g. Victoria Lakehouse or a second VictoriaLogs instance). Queries spanning both hot and cold data are split and merged transparently.

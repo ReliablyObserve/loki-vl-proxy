@@ -42,7 +42,7 @@ func wideLabelVL(t *testing.T, n int, calls *atomic.Int64) *httptest.Server {
 	return srv
 }
 
-func newGuardTestProxy(t *testing.T, cfg Config) *Proxy {
+func newGuardTestProxy(t testing.TB, cfg Config) *Proxy {
 	t.Helper()
 	cfg.Cache = cache.New(60*time.Second, 1000)
 	cfg.LogLevel = "error"
