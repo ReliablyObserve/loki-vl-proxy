@@ -7,15 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance
-
-- A first `/labels` or `/label/{name}/values` listing of a window makes fewer VictoriaLogs calls and the listings of a replica together never storm VictoriaLogs (#1821, item 3). The row counts that the label inventory takes before scanning or revalidating its hour and day buckets are now one call per contiguous run of buckets (`stats by (_time:1h) count()`) instead of one per bucket: a cold 24h `/labels` made 44 calls instead of 66 and a cold 24h `/label/env/values` 79 instead of 101 in process, with the same answers and row counts (checked on VictoriaLogs v1.49.0 and v1.54.0). New flag `-metadata-inventory-max-concurrent-reads` (default 8, Helm `extraArgs`; 0 removes it) bounds the inventory's listing reads in flight per replica across all requests and tenants, handed out fairly by tenant: a request waits for a slot within its deadline and is never refused, background refreshes, prefetch and warm-up are skipped without one. Row counts and the unaligned edges of near-now windows take no slot, so the freshness of a window ending now is never delayed. The warm horizon's first warm of a tenant also counts its 24 hours in one call instead of 24.
-
 ### Fixed
 
 - A sum grouped by stream labels over both `| json` and `| logfmt` (the route added in 2.391.0) no longer serves an answer its checks would refuse when a line arrives late, with a timestamp minutes old. Each replica remembers, per check, a window a check found clean. It remembered every part older than 2 minutes, while the answer itself reads every bucket newer than `-query-range-freshness` (10 minutes) again. And it renewed the entry on every request, so a refreshing dashboard kept it as long as the window held the line. Measured on VictoriaLogs v1.54.0 and Loki 3.7.10, with no answer cache on either side:
   - a line Loki's JSON parser rejects, written 3, 8 or 15 minutes late under `sum by (level) (count_over_time({…} | json | logfmt [5m]))`, was answered 200 with the line counted, where Loki answers 400;
   - a line of the `level="warn"` stream whose stored `level` says `info` (a JSON key unpacked at ingest, or structured metadata), 3 or 8 minutes late, under the same sum with `| drop __error__, __error_details__`, was counted under `info`. This is the label breakdown Logs Drilldown sends.
+
+## [2.393.0] - 2026-11-28
+
+### Performance
+
+- A first `/labels` or `/label/{name}/values` listing of a window makes fewer VictoriaLogs calls and the listings of a replica together never storm VictoriaLogs (#1821, item 3). The row counts that the label inventory takes before scanning or revalidating its hour and day buckets are now one call per contiguous run of buckets (`stats by (_time:1h) count()`) instead of one per bucket: a cold 24h `/labels` made 44 calls instead of 66 and a cold 24h `/label/env/values` 79 instead of 101 in process, with the same answers and row counts (checked on VictoriaLogs v1.49.0 and v1.54.0). New flag `-metadata-inventory-max-concurrent-reads` (default 8, Helm `extraArgs`; 0 removes it) bounds the inventory's listing reads in flight per replica across all requests and tenants, handed out fairly by tenant: a request waits for a slot within its deadline and is never refused, background refreshes, prefetch and warm-up are skipped without one. Row counts and the unaligned edges of near-now windows take no slot, so the freshness of a window ending now is never delayed. The warm horizon's first warm of a tenant also counts its 24 hours in one call instead of 24.
 
 ## [2.392.0] - 2026-11-28
 
