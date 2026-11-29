@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.395.0] - 2026-11-29
+
 ### Performance
 
 - A `/label/{name}/values` answer for a high-cardinality label (a day of pods: about 324,000 values) now allocates less than half as much. Four buffers are sized up front or dropped:
