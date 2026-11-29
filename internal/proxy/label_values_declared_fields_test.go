@@ -141,6 +141,7 @@ func TestLabelValues_DeclaredNonStreamFieldListsItsValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			p.streamLabelProofOff = true // the stream_field_values path
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			p.storeBackendVersion(tc.version, tc.version)
 			got := labelValuesOf(t, p, tc.label)

@@ -137,7 +137,7 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 // are already in memory (a refresh of a warmed or recent window, answered
 // from them).
 func (p *Proxy) streamLabelProofApplies(ctx context.Context, field string, params url.Values) bool {
-	if p == nil || p.cache == nil || field == "" || isInventoryWarm(ctx) {
+	if p == nil || p.cache == nil || field == "" || isInventoryWarm(ctx) || p.streamLabelProofOff {
 		return false
 	}
 	if limit := strings.TrimSpace(params.Get("limit")); limit != "" && limit != "0" {

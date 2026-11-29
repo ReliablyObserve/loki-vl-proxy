@@ -997,6 +997,7 @@ type Proxy struct {
 	backendRetry                          *backendRetryPolicy
 	labelWarmBackoff                      *labelWarmBackoff  // per preset window retry delay after a failed warm
 	metadataInventoryParallelism          int                // bucket listings in flight per request; 0 = inventory off
+	streamLabelProofOff                   bool               // tests of the stream_field_values path only (label_values_stream_proof.go)
 	metadataInventoryPrefetch             bool               // -metadata-inventory-prefetch
 	inventoryBackgroundRunning            atomic.Int64       // background inventory reads running (runInventoryBackground)
 	inventoryInflight                     sync.Map           // bucket key -> chan closed when its background read ends
