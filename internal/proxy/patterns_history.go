@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -157,9 +158,18 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 // disk, the peers), and those missing counted together in one VictoriaLogs read (a groups and a timeline query)
 // over their span, split into windows and cached, so a range's first request reads VictoriaLogs twice whatever
 // its length and later ones reuse the windows. The window the range's moving start cuts is not cached. A request
-// reads its cached windows patternCountsParallel at a time (readPatternHistoryCached).
+// reads its cached windows patternHistoryParallel at a time (readPatternHistoryCached).
 func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) ([]patternWindowInputs, bool) {
-	return p.patternHistoryInputsWith(r, scope, patternCountsParallel)
+	return p.patternHistoryInputsWith(r, scope, patternHistoryParallel())
+}
+
+// patternHistoryParallel is how many cached history windows a request reads at once: decoding a window record is
+// CPU work, so one request takes at most half the processors (and no more than the counts flow's windows), leaving
+// the rest to the requests of the same page and to other clients. Measured on a 24h Drilldown page at GOMAXPROCS
+// 4: two at a time cut the patterns request by a third without slowing its logs panel; four or eight cut it by half
+// but made the logs panel, decoding at the same time, five times slower.
+func patternHistoryParallel() int {
+	return min(patternCountsParallel, max(1, runtime.GOMAXPROCS(0)/2))
 }
 
 // patternHistoryInputsWith is patternHistoryInputs reading up to parallel cached windows at a time: the background

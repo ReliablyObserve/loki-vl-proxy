@@ -8,6 +8,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -166,10 +167,14 @@ func TestPatternHistoryCancelledReadsNothingMore(t *testing.T) {
 	}
 }
 
-// readPatternHistoryCached reads every keyed window and only those, at any parallelism.
+// readPatternHistoryCached reads every keyed window and only those, at any parallelism; a request reads at least
+// one and at most half the processors' worth at once.
 //
 // conformance: drilldown/patterns-full-range-counts
 func TestPatternHistoryCachedReadsAreBounded(t *testing.T) {
+	if n := patternHistoryParallel(); n < 1 || n > max(1, runtime.GOMAXPROCS(0)/2) || n > patternCountsParallel {
+		t.Fatalf("a request reads %d windows at once at GOMAXPROCS %d", n, runtime.GOMAXPROCS(0))
+	}
 	vl := patternHistoryLines()
 	p, _, scope := patternHistoryProxy(t, vl)
 	r := patternHistoryRequest(context.Background())
@@ -184,7 +189,7 @@ func TestPatternHistoryCachedReadsAreBounded(t *testing.T) {
 		}
 	}
 	var reference []patternWindowInputs
-	for _, parallel := range []int{0, 1, 3, patternCountsParallel} {
+	for _, parallel := range []int{0, 1, 3, patternHistoryParallel(), patternCountsParallel} {
 		inputs := make([]patternWindowInputs, len(keys))
 		cached := p.readPatternHistoryCached(r.Context(), keys, inputs, parallel)
 		for i := range keys {
