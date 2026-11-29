@@ -138,8 +138,7 @@ func TestCompareNatural_MatchesVictoriaLogsOrder(t *testing.T) {
 }
 
 // lessNaturalTwoWay is the earlier two-way comparison the listings were
-// sorted with (twice per pair, by a stable sort): the reference
-// compareNatural and the unstable sort are held to.
+// sorted with (twice per pair): the reference compareNatural is held to.
 func lessNaturalTwoWay(a, b string) bool {
 	reverse := false
 	for {
@@ -189,13 +188,10 @@ func lessNaturalTwoWay(a, b string) bool {
 
 // Random values (digit runs, leading zeros, runs past uint64, shared
 // prefixes) and listings with repeated items: compareNatural agrees with the
-// two-way comparison, is 0 only for equal strings, and the unstable sort
-// orders every listing exactly as the stable sort did. The listings leave out
-// digit runs past uint64: their byte-order fallback is not transitive, so
-// such a listing has no single order (VictoriaLogs itself sorts its
-// map-ordered union with sort.Slice).
+// two-way comparison, is 0 only for equal strings, and the three-way sort
+// orders every listing exactly as the two comparisons did.
 // conformance: semantics/label-inventory-exact-and-incremental, semantics/label-values-index-store
-func TestSortVLValueHitsMatchesStableOrder(t *testing.T) {
+func TestSortVLValueHitsMatchesTwoWayOrder(t *testing.T) {
 	rng := rand.New(rand.NewPCG(7, 11))
 	alphabet := []string{"0", "1", "9", "00", "a", "b", "-", "pod-", "Z", "~", strings.Repeat("9", 21)}
 	value := func() string {
@@ -221,7 +217,6 @@ func TestSortVLValueHitsMatchesStableOrder(t *testing.T) {
 			t.Fatalf("compareNatural(%q, %q) = %d, two-way %d", a, b, got, want)
 		}
 	}
-	alphabet = alphabet[:len(alphabet)-1]
 	for round := 0; round < 200; round++ {
 		items := make([]vlValueHits, rng.IntN(300))
 		for i := range items {
@@ -243,7 +238,7 @@ func TestSortVLValueHitsMatchesStableOrder(t *testing.T) {
 		if !slices.Equal(items, want) {
 			for i := range items {
 				if items[i] != want[i] {
-					t.Fatalf("round %d at %d: unstable %+v, stable %+v; next %+v %+v", round, i, items[i], want[i], items[min(i+1, len(items)-1)], want[min(i+1, len(want)-1)])
+					t.Fatalf("round %d at %d: three-way %+v, two-way %+v; next %+v %+v", round, i, items[i], want[i], items[min(i+1, len(items)-1)], want[min(i+1, len(want)-1)])
 				}
 			}
 		}
@@ -987,8 +982,7 @@ func TestMetadataInventory_FailedBucketKeepsRunningScans(t *testing.T) {
 	}
 }
 
-// FuzzCompareNatural holds compareNatural (its prefix fast path and restart)
-// to the two-way comparison on any pair, and to 0 only for equal strings.
+// FuzzCompareNatural holds compareNatural to the two-way comparison on any pair, and to 0 only for equal strings.
 func FuzzCompareNatural(f *testing.F) {
 	for _, seed := range [][2]string{{"pod-10", "pod-9"}, {"a01", "a1"}, {"~999999999999999999999aa-", "~999999999999999999999aa9"}, {"x1y", "x1"}, {"", "0"}} {
 		f.Add(seed[0], seed[1])

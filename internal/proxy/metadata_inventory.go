@@ -184,12 +184,11 @@ func decodeVLValueHits(body []byte) ([]vlValueHits, error) {
 }
 
 // sortVLValueHits orders a listing as VictoriaLogs does: hits descending,
-// then natural order of the value. compareNatural is a total order on
-// strings and items comparing equal are identical, so an unstable sort gives
-// the stable sort's order (pinned by TestSortVLValueHitsMatchesStableOrder),
-// with one comparison per pair.
+// then natural order of the value. One three-way comparison per pair; the
+// stable sort keeps the earlier order exactly and is the faster one here,
+// because a merged listing is a run of already sorted parts.
 func sortVLValueHits(items []vlValueHits) {
-	slices.SortFunc(items, func(a, b vlValueHits) int {
+	slices.SortStableFunc(items, func(a, b vlValueHits) int {
 		if a.Hits != b.Hits {
 			return cmp.Compare(b.Hits, a.Hits)
 		}
@@ -236,44 +235,7 @@ func mergeVLValueHits(parts ...[]vlValueHits) []vlValueHits {
 // equal hits: runs of decimal digits compare by numeric value (then by run
 // length), everything else bytewise, and a digit sorts before a non-digit.
 // It returns -1, 0 or +1, and 0 only for equal strings.
-//
-// Values of one listing mostly share long prefixes (pod names), so the
-// common prefix is skipped bytewise first. Past it: a proper prefix sorts
-// first (the longer digit run is the larger, or the longer on equal value);
-// two differing non-digits compare bytewise (every digit run before them is
-// equal and ended); otherwise the comparison restarts at the digit run that
-// holds the first difference, a token boundary of both strings, unless an
-// earlier run may overflow uint64.
 func compareNatural(a, b string) int {
-	n := min(len(a), len(b))
-	i := 0
-	for i < n && a[i] == b[i] {
-		i++
-	}
-	if i == n {
-		return cmp.Compare(len(a), len(b))
-	}
-	if !isASCIIDigit(a[i]) && !isASCIIDigit(b[i]) {
-		return cmp.Compare(a[i], b[i])
-	}
-	for i > 0 && isASCIIDigit(a[i-1]) {
-		i--
-	}
-	// A digit run of 20 digits or more before it may overflow uint64, and
-	// then the rest of both strings compares bytewise from that run on.
-	run := 0
-	for _, c := range []byte(a[:i]) {
-		if !isASCIIDigit(c) {
-			run = 0
-		} else if run++; run >= 20 {
-			return compareNaturalTokens(a, b)
-		}
-	}
-	return compareNaturalTokens(a[i:], b[i:])
-}
-
-// compareNaturalTokens is compareNatural token by token.
-func compareNaturalTokens(a, b string) int {
 	sign := 1 // -1 once a and b are swapped
 	for {
 		if len(a) > len(b) {
