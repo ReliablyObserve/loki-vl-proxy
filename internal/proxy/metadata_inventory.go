@@ -572,6 +572,11 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 			p.observeInternalOperation(ctx, "metadata_inventory_memory_miss", miss, 0)
 		}
 		plan, covers = p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
+	} else if isNamesOnlyListing(ctx) {
+		// The field names and values a label values listing reads are a set
+		// too (fetchPreferredLabelValuesResolved): the same covers apply,
+		// without the /labels prefetch.
+		plan, covers = p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
 	}
 	var rescan map[string]struct{}
 	if countable {
