@@ -193,3 +193,126 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	}
 	t.Logf("first app values under 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
 }
+
+// TestFleet_LabelValuesIndexServedFromPeerSegments: the values of a
+// high-cardinality label (a pod), whose hour buckets are larger than the read
+// cache keeps, are kept in the index store, and one replica's warm of them is
+// the other's, through the peer tier:
+//   - a learns the name from an unscoped values listing and its warm stores
+//     the name's sealed hours as index segments;
+//   - b's first listing of the name over the horizon reads a's segments
+//     (index store hits on b, none stored by b for the warmed tenant) and
+//     makes fewer VictoriaLogs calls than for a tenant with the same rows
+//     that no replica warmed, with the same answer.
+//
+// conformance: semantics/label-values-index-store, semantics/label-values-warm-most-requested, peer-cache-fleet-recovery
+func TestFleet_LabelValuesIndexServedFromPeerSegments(t *testing.T) {
+	services := []string{warmHorizonRing[0].name, warmHorizonRing[1].name}
+	fleetCompose(t, append([]string{"--profile", "warmhorizon", "up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "120"}, services...)...)
+	t.Cleanup(func() {
+		fleetCompose(t, append([]string{"--profile", "warmhorizon", "rm", "--stop", "--force", "--volumes"}, services...)...)
+	})
+	a, b := warmHorizonRing[0], warmHorizonRing[1]
+	for _, r := range warmHorizonRing {
+		waitProxyReady(t, r.addr)
+	}
+	sealed := func() time.Time { return time.Now().Add(-time.Minute).Truncate(time.Hour) }
+	sealedAtStart := sealed()
+
+	// Two tenants with the same rows: 2,500 pods an hour over the last 3.5 hours (about 110 KiB of values an hour,
+	// past the 64 KiB the read cache keeps), one row each.
+	base := 7_000_000 + rand.IntN(1_000_000)
+	warmOrg, coldOrg := strconv.Itoa(base), strconv.Itoa(base+1)
+	now := time.Now()
+	for _, org := range []string{warmOrg, coldOrg} {
+		var rows strings.Builder
+		for h := 0; h < 4; h++ {
+			hourStart := now.Add(-210*time.Minute + time.Duration(h)*time.Hour)
+			for i := 0; i < 2500; i++ {
+				ts := hourStart.Add(time.Duration(i) * time.Second)
+				if ts.After(now) {
+					break
+				}
+				row, _ := json.Marshal(map[string]string{
+					"_time": ts.UTC().Format(time.RFC3339Nano), "_msg": "pod row", "app": "api",
+					"pod": fmt.Sprintf("api-%d-%05d-7f9c6d5b8-x2k4q-pool-a", h, i),
+				})
+				rows.Write(row)
+				rows.WriteByte('\n')
+			}
+		}
+		req, _ := http.NewRequest(http.MethodPost, fleetVLURL+"/insert/jsonline?_stream_fields=app,pod", strings.NewReader(rows.String()))
+		req.Header.Set("AccountID", org)
+		req.Header.Set("ProjectID", "0")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("ingest: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			t.Fatalf("ingest: %d", resp.StatusCode)
+		}
+	}
+	if resp, err := http.Post(fleetVLURL+"/internal/force_flush", "text/plain", nil); err == nil {
+		resp.Body.Close()
+	}
+	ask := func(rep replica, org string, start, end time.Time) (string, int) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, rep.addr+"/loki/api/v1/label/pod/values?"+fleetRange(start, end).Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", org)
+		resp, err := fleetHTTP.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", rep.name, err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %.400s", rep.name, resp.StatusCode, raw)
+		}
+		calls, _ := strconv.Atoi(resp.Header.Get("X-Loki-VL-Backend-Calls"))
+		return string(raw), calls
+	}
+	index := func(rep replica, result string) float64 {
+		m := scrapeMetrics(t, rep.addr)
+		if result == "stored" {
+			return m.sum("loki_vl_proxy_index_store_writes_total", map[string]string{"result": "stored"})
+		}
+		return m.sum("loki_vl_proxy_index_store_reads_total", map[string]string{"result": result})
+	}
+
+	// 1. a learns the name for the warmed tenant and its warm stores the name's sealed hours as segments.
+	storedA := index(a, "stored")
+	_, _ = ask(a, warmOrg, now.Add(-200*time.Minute), now.Add(-190*time.Minute))
+	deadline := time.Now().Add(90 * time.Second)
+	for index(a, "stored") < storedA+3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("a stored %v index segments within 90s, want the three sealed hours", index(a, "stored")-storedA)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	settleFleet(t, warmHorizonRing)
+	if !sealed().Equal(sealedAtStart) {
+		t.Skip("an hour sealed during a's warm: b lists it from VictoriaLogs; the step proves nothing this run")
+	}
+
+	// 2. b's first listing just under 3h: the warmed tenant reads a's segments, same answer as the cold tenant.
+	end := time.Now()
+	start := end.Add(-3*time.Hour + time.Minute)
+	storedB, hitsB := index(b, "stored"), index(b, "hit")
+	warmBody, warmCalls := ask(b, warmOrg, start, end)
+	if n := index(b, "hit") - hitsB; n < 3 {
+		t.Fatalf("b read %v index segments for the warmed tenant, want a's three sealed hours", n)
+	}
+	if n := index(b, "stored") - storedB; n != 0 {
+		t.Fatalf("b stored %v index segments for the warmed tenant: it listed hours a had warmed", n)
+	}
+	coldBody, coldCalls := ask(b, coldOrg, start, end)
+	if warmBody != coldBody || !strings.Contains(warmBody, "api-1-02499-7f9c6d5b8-x2k4q-pool-a") {
+		t.Fatalf("answers differ for equal rows or miss a pod: warmed %.300s, cold %.300s", warmBody, coldBody)
+	}
+	if warmCalls+2 > coldCalls {
+		t.Fatalf("b's first pod values under 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 2 fewer", warmCalls, coldCalls)
+	}
+	t.Logf("first pod values under 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d", warmCalls, coldCalls)
+}

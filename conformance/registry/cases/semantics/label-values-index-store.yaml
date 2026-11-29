@@ -38,7 +38,15 @@ why: |
   - Bounds: the store's own LRU over memory and disk, the per-tenant
     ledger, and a segment at most a tenth of the memory tier. A refused
     bucket takes the read cache's path (a user listing) or is skipped (a
-    warm fill).
+    warm fill). The ledger counts a segment for as long as this replica
+    keeps it: a segment another replica owns stays only as a 30 s shadow
+    copy (cache.StoredTTL), so it frees its bytes then. The ledger starts
+    empty after a restart; segments restored from disk stay within the disk
+    budget and their 24h TTL.
+  - Fleet: e2e-fleet TestFleet_LabelValuesIndexServedFromPeerSegments: b's
+    first listing of a name a warmed reads a's segments through the peer
+    tier, stores none, and makes fewer VictoriaLogs calls than an unwarmed
+    tenant with the same rows, with the same answer.
   - Restart: segments are read back from disk; a format change bumps the key
     prefix, so other builds ignore them.
   - Peers: index keys go to the peer cache like read cache keys, and the

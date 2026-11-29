@@ -2170,7 +2170,8 @@
     ],
     "semantics/label-values-index-store": [
       "internal/proxy/index_store_oracle_test.go",
-      "internal/proxy/index_store_test.go"
+      "internal/proxy/index_store_test.go",
+      "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-values-warm-most-requested": [
       "internal/proxy/metadata_inventory_warm_test.go",
@@ -7760,6 +7761,7 @@
       "peer-cache-fleet-recovery",
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-warm-horizon",
+      "semantics/label-values-index-store",
       "semantics/label-values-warm-most-requested"
     ],
     "test/e2e-fleet/oversized_reply_local_test.go": [
