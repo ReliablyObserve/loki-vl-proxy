@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.393.1] - 2026-11-29
+
 ### Fixed
 
 - A sum grouped by stream labels over both `| json` and `| logfmt` (the route added in 2.391.0) no longer serves an answer its checks would refuse when a line arrives late, with a timestamp minutes old. Each replica remembers, per check, a window a check found clean. It remembered every part older than 2 minutes, while the answer itself reads every bucket newer than `-query-range-freshness` (10 minutes) again. And it renewed the entry on every request, so a refreshing dashboard kept it as long as the window held the line. Measured on VictoriaLogs v1.54.0 and Loki 3.7.10, with no answer cache on either side:
