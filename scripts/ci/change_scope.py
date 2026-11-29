@@ -501,7 +501,7 @@ WORKFLOW_JOBS = {
 NO_JOB_WORKFLOWS = (
     "auto-release.yaml", "cancel-conflicted-pr-runs.yaml", "changelog-pr.yaml", "codeql.yaml",
     "daily-report.yaml", "docs-site.yaml", "error-answers-record.yaml", "ghcr-badges.yaml", "loc-badges.yaml", "local-proof-pr.yaml", "parity-refresh.yaml", "perf-daily.yaml",
-    "pr-evidence-summary.yaml", "pr-labeler.yaml", "query-corpus.yaml", "release-pr-validation.yaml",
+    "pr-evidence-summary.yaml", "pr-labeler.yaml", "query-corpus.yaml", "release-metadata-merge.yaml", "release-pr-validation.yaml",
     "release.yaml", "scorecard.yaml", "security-heavy.yaml", "visual-smoke-cleanup.yaml",
 )
 
