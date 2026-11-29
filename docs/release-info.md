@@ -28,6 +28,12 @@ Release is skipped when the change-set since the latest tag is docs/metadata/CI 
 
 Helm chart changes are treated as releasable. Metadata-sync commits are loop-protected with `[skip ci]`.
 
+## Release Metadata Pull Request
+
+After a release, the bot opens `release/metadata-v<version>`: it files the entries the tag shipped under `## [<version>]` and bumps the chart version and the README badges. The branch is generated against the main it was made from, and the `refresh-metadata-pr` job of `Auto Release` regenerates it from main after the release job of each later run.
+
+The `release-metadata-merge` commit status (`release-metadata-merge.yaml`, `scripts/ci/check_release_metadata_merge.py`) holds the merge itself. It reads the CHANGELOG that merging the pull request into the current main would produce (`git merge-tree`, the merge GitHub squashes) and fails when a release section lists an entry that release's tag does not contain, or when the merge conflicts. GitHub does not re-run pull request checks when main moves, so the workflow also runs on every push to main: it sets the open metadata pull requests to pending at once and then checks them against the new main. A red status names the entries. Wait for the refresh job to regenerate the branch; its new head is checked again. If a stale branch was merged anyway, move the entries back to `[Unreleased]` with a CHANGELOG-only pull request.
+
 ## GHCR Chart Visibility
 
 Release workflows attempt to enforce public visibility for the OCI Helm chart package:
