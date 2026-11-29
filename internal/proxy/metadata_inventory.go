@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -1241,8 +1242,7 @@ func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Value
 func vlListingEncodedSize(items []vlValueHits) int64 {
 	size := int64(len(`{"values":[]}`)) + 1
 	for i, item := range items {
-		quoted, _ := json.Marshal(item.Value)
-		size += int64(len(`{"hits":,"value":}`)) + int64(len(quoted)) + int64(len(strconv.FormatInt(item.Hits, 10)))
+		size += int64(len(`{"hits":,"value":}`)) + int64(jsonStringLen(item.Value)) + int64(len(strconv.FormatInt(item.Hits, 10)))
 		if i > 0 {
 			size++
 		}
@@ -1634,10 +1634,35 @@ func (p *Proxy) peekLocalInventoryEntry(ctx context.Context, key string) (invent
 
 func decodeInventoryEntry(raw []byte) (inventoryEntry, bool) {
 	var e inventoryEntry
+	if n := inventoryEntryLen(raw); n > 0 {
+		// Unmarshal appends into the slices it is given, so sized slices
+		// take the place of growing them value by value.
+		e.Values, e.Hits = make([]string, 0, n), make([]int64, 0, n)
+	}
 	if json.Unmarshal(raw, &e) != nil || len(e.Hits) != len(e.Values) {
 		return inventoryEntry{}, false
 	}
 	return e, true
+}
+
+// inventoryEntryLen is the number of hits an encoded entry holds, read from
+// its "h" array (integers only, so its commas count them), as a capacity
+// hint for decoding; 0 when the array is not found. The five bytes `"h":[`
+// cannot occur inside an encoded string, whose quotes are escaped; they are
+// looked for from the end, past the hits, not through the quoted values. Every hit
+// takes at least two bytes and every value three, so the hint is capped at a
+// fifth of the input.
+func inventoryEntryLen(raw []byte) int {
+	i := bytes.LastIndex(raw, []byte(`"h":[`))
+	if i < 0 {
+		return 0
+	}
+	rest := raw[i+len(`"h":[`):]
+	end := bytes.IndexByte(rest, ']')
+	if end <= 0 {
+		return 0
+	}
+	return min(bytes.Count(rest[:end], []byte{','})+1, len(raw)/5)
 }
 
 // errInventoryBucketTooLarge reports a bucket listing larger than the read

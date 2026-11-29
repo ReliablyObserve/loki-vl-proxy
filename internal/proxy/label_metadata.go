@@ -663,8 +663,7 @@ func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName
 	streamEndpoints := p.supportsStreamMetadataEndpoints()
 	columnIndexed := p.supportsColumnIndexedFields()
 
-	seen := make(map[string]struct{}, 16)
-	values := make([]string, 0, 16)
+	var values []string
 	for _, candidate := range resolution.candidates {
 		queryParams := url.Values{}
 		for key, items := range params {
@@ -695,21 +694,21 @@ func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName
 		if fieldErr != nil {
 			return nil, fieldErr
 		}
+		if values == nil {
+			values = make([]string, 0, len(fieldValues))
+		}
 		for _, value := range fieldValues {
 			// field_values counts the rows that lack the field as the empty value; Loki has no label with an empty
 			// value (a label with no value is not there), so it is not listed.
-			if value == "" {
-				continue
+			if value != "" {
+				values = append(values, value)
 			}
-			if _, ok := seen[value]; ok {
-				continue
-			}
-			seen[value] = struct{}{}
-			values = append(values, value)
 		}
 	}
+	// Sorted, a value listed twice (by two candidates) is adjacent to its
+	// copy: compacting gives the sorted set without a set of seen values.
 	sort.Strings(values)
-	return values, nil
+	return slices.Compact(values), nil
 }
 
 func (p *Proxy) shouldRefreshLabelsInBackground(remaining, ttl time.Duration) bool {
