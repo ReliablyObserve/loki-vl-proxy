@@ -194,7 +194,11 @@ func (p *Proxy) inventoryMiddleCached(ctx context.Context, path string, params u
 		return false
 	}
 	base := p.inventoryKeyBase(ctx, path, params)
-	_, cached := p.cache.Peek(inventoryBucketKey(base, whole[len(whole)/2]))
+	key := inventoryBucketKey(base, whole[len(whole)/2])
+	if _, cached := p.cache.Peek(key); cached {
+		return true
+	}
+	_, cached := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
 	return cached
 }
 
