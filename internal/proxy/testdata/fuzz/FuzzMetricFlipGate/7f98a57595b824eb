@@ -1,0 +1,2 @@
+go test fuzz v1
+string("sum(count_over_time({A=\"0\"}|json[0y]))")
