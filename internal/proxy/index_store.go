@@ -323,6 +323,7 @@ func (s *indexStore) metricsText() string {
 		return ""
 	}
 	bytes, tenants := s.ledgerTotals()
+	st := s.c.Stats()
 	return fmt.Sprintf(
 		"# HELP loki_vl_proxy_index_store_reads_total Index store segment reads by result.\n"+
 			"# TYPE loki_vl_proxy_index_store_reads_total counter\n"+
@@ -340,7 +341,11 @@ func (s *indexStore) metricsText() string {
 			"loki_vl_proxy_index_store_ledger_bytes %d\n"+
 			"# HELP loki_vl_proxy_index_store_ledger_tenants Tenants in the per-tenant ledger.\n"+
 			"# TYPE loki_vl_proxy_index_store_ledger_tenants gauge\n"+
-			"loki_vl_proxy_index_store_ledger_tenants %d\n",
-		s.hits.Load(), s.misses.Load(), s.stores.Load(), s.refused.Load(), s.invalidations.Load(), bytes, tenants,
+			"loki_vl_proxy_index_store_ledger_tenants %d\n"+
+			"# HELP loki_vl_proxy_index_store_bytes Bytes the index store holds, by tier (memory, disk).\n"+
+			"# TYPE loki_vl_proxy_index_store_bytes gauge\n"+
+			"loki_vl_proxy_index_store_bytes{tier=\"memory\"} %d\n"+
+			"loki_vl_proxy_index_store_bytes{tier=\"disk\"} %d\n",
+		s.hits.Load(), s.misses.Load(), s.stores.Load(), s.refused.Load(), s.invalidations.Load(), bytes, tenants, st.Bytes, st.DiskBytes,
 	)
 }

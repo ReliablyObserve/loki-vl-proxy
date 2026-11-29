@@ -584,7 +584,7 @@ The proxy keeps its own index store next to the disk cache: the label inventory'
 - **Peers:** index keys go to the peer cache like read cache keys; the peer routes serve them from the store, so replicas read each other's segments.
 - **Restart and upgrades:** segments are read back from disk. The key prefix carries the format version, so another build ignores segments it does not know; after a rollback, newer segments stay unread until their 24h TTL.
 - **Disk cache off:** there is no store. Buckets take the read cache's path and the warm skips names over 64 KiB, as before.
-- **Metrics:** `loki_vl_proxy_index_store_reads_total{result}`, `loki_vl_proxy_index_store_writes_total{result}`, `loki_vl_proxy_index_store_invalidations_total`, `loki_vl_proxy_index_store_ledger_bytes`, `loki_vl_proxy_index_store_ledger_tenants`.
+- **Metrics:** `loki_vl_proxy_index_store_reads_total{result}`, `loki_vl_proxy_index_store_writes_total{result}`, `loki_vl_proxy_index_store_invalidations_total`, `loki_vl_proxy_index_store_ledger_bytes`, `loki_vl_proxy_index_store_ledger_tenants`, `loki_vl_proxy_index_store_bytes{tier}` (memory, disk).
 - **Sizing:** size the cache volume for `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`. The 64 MiB tenant cap holds a 24h warm of about six pod-sized labels (9.6 MB each on the e2e stack) and lets at least 16 tenants at their cap share the 1 GiB budget.
 
 ## Cold Storage Backend

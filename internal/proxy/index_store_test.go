@@ -186,8 +186,9 @@ func TestIndexStore_TenantScopeAndCap(t *testing.T) {
 	if _, ok := s.get(IndexKindLabelValues, "b", "k2", false); !ok {
 		t.Fatal("dropping tenant a dropped tenant b")
 	}
-	if !strings.Contains(s.metricsText(), `loki_vl_proxy_index_store_writes_total{result="refused"} 1`) {
-		t.Fatalf("metrics:\n%s", s.metricsText())
+	if m := s.metricsText(); !strings.Contains(m, `loki_vl_proxy_index_store_writes_total{result="refused"} 1`) ||
+		!strings.Contains(m, `loki_vl_proxy_index_store_bytes{tier="memory"} `) || strings.Contains(m, `loki_vl_proxy_index_store_bytes{tier="memory"} 0`+"\n") {
+		t.Fatalf("metrics:\n%s", m)
 	}
 	var off *indexStore
 	if off.put(IndexKindLabelValues, "a", "k", seg, time.Hour) || off.metricsText() != "" {
