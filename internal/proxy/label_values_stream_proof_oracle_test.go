@@ -30,7 +30,8 @@ import (
 //   - selectors that keep or drop the adversarial streams, and the
 //     underscore label style, where a selector's own field names resolve a
 //     label to another field than the unscoped names do;
-//   - a second tenant whose values must never appear in the first's.
+//   - a second tenant whose values must never appear in the first's;
+//   - rows written late into old hours, and deleted streams.
 //
 // It also checks that the proof answered (no stream_field_values call) where
 // it can and fell back where it cannot, so equality is not vacuous.
@@ -88,7 +89,7 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer srv.Stop()
-			counted := &routeCounter{target: srv.URL}
+			counted := newRouteCounter(srv.URL)
 			front := httptest.NewServer(counted)
 			defer front.Close()
 			for _, style := range []LabelStyle{"", LabelStyleUnderscores} {
@@ -118,6 +119,49 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 				t.Logf("style %q: %d listings without stream_field_values, %d with", style, proved, sfvCalls)
 				if proved == 0 || sfvCalls == 0 {
 					t.Fatalf("style %q: the proof answered %d listings and fell back on %d; both must occur", style, proved, sfvCalls)
+				}
+			}
+
+			// Late rows and deletes: on the changed data the proof answers like one stream_field_values call. The
+			// proof keeps no answer of its own (its only state, the wide mark, routes to the exact fallback); what a
+			// proxy that cached the earlier listing serves is the response cache's and the inventory's freshness,
+			// unchanged here. late adds a new value to an old hour, a stream label value whose every row repeats
+			// the name in structured metadata, and a metadata-only value; deleted drops the streams that held the
+			// window's edge values.
+			late := t0
+			late.Rows = append(append([]oraclerun.ServeRow(nil), t0.Rows...),
+				oraclerun.ServeRow{TS: end0.Add(-20 * time.Hour).UnixNano(), Stream: [][2]string{{"app", "late"}, {"env", "late-env"}, {"namespace", "late-ns"}}, Fields: [][2]string{{"_msg", "late"}}},
+				oraclerun.ServeRow{TS: end0.Add(-19 * time.Hour).UnixNano(), Stream: [][2]string{{"app", "late"}, {"env", "late-dup"}}, Fields: [][2]string{{"_msg", "late"}, {"env", "late-dup-row"}}},
+				oraclerun.ServeRow{TS: end0.Add(-18 * time.Hour).UnixNano(), Stream: [][2]string{{"app", "late"}}, Fields: [][2]string{{"_msg", "late"}, {"namespace", "late-meta"}}})
+			deleted := oraclerun.ServeDataSet{}
+			for _, r := range t0.Rows {
+				if r.Stream[0][1] != "edge" {
+					deleted.Rows = append(deleted.Rows, r)
+				}
+			}
+			for step, set := range []oraclerun.ServeDataSet{t0, late, deleted} {
+				changed := srv
+				if step > 0 {
+					changed, err = oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{set, t1})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer changed.Stop()
+				}
+				counted.retarget(changed.URL)
+				shift := time.Duration(step) * 61 * time.Minute
+				for _, style := range []LabelStyle{"", LabelStyleUnderscores} {
+					proof := newStreamProofOracleProxy(t, front.URL, 4, style)
+					for _, name := range []string{"env", "namespace", "pod"} {
+						for _, sel := range []string{"", `{app=~"late|edge|api"}`} {
+							w := windows[0]
+							got := labelValuesAnswer(t, proof, "0", name, sel, w.start.Add(-shift), w.end.Add(-shift))
+							want := labelValuesAnswer(t, newStreamProofOracleProxy(t, changed.URL, -1, style), "0", name, sel, w.start.Add(-shift), w.end.Add(-shift))
+							if got != want {
+								t.Fatalf("data step %d style %q %s %q: proof %s, stream_field_values %s", step, style, name, sel, got, want)
+							}
+						}
+					}
 				}
 			}
 		})
@@ -156,25 +200,32 @@ func labelValuesAnswer(t testing.TB, p *Proxy, org, name, selector string, start
 	return rec.Body.String()
 }
 
-// routeCounter forwards to target and counts calls by path.
+// routeCounter forwards to its current target and counts calls by path.
 type routeCounter struct {
-	target string
-	once   sync.Once
-	proxy  *httputil.ReverseProxy
-	mu     sync.Mutex
-	calls  map[string]int
+	mu    sync.Mutex
+	proxy *httputil.ReverseProxy
+	calls map[string]int
+}
+
+func newRouteCounter(target string) *routeCounter {
+	c := &routeCounter{calls: map[string]int{}}
+	c.retarget(target)
+	return c
+}
+
+func (c *routeCounter) retarget(target string) {
+	u, _ := url.Parse(target)
+	c.mu.Lock()
+	c.proxy = httputil.NewSingleHostReverseProxy(u)
+	c.mu.Unlock()
 }
 
 func (c *routeCounter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c.once.Do(func() {
-		u, _ := url.Parse(c.target)
-		c.proxy = httputil.NewSingleHostReverseProxy(u)
-		c.calls = map[string]int{}
-	})
 	c.mu.Lock()
 	c.calls[r.URL.Path]++
+	proxy := c.proxy
 	c.mu.Unlock()
-	c.proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(w, r)
 }
 
 func (c *routeCounter) get(path string) int {

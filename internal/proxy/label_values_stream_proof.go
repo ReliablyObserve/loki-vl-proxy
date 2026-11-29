@@ -77,7 +77,8 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 	candidateParams.Set("field", field)
 	candidateParams.Set("query", scoped("{"+name+`!=""}`))
 	candidateParams.Set("limit", strconv.Itoa(streamLabelProofMaxValues+2)) // the empty value and one more
-	items, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_values", candidateParams)
+	// Every call of the proof takes a slot of -metadata-inventory-max-concurrent-reads, as a bucket scan does.
+	items, err := p.fetchInventoryRead(ctx, "/select/logsql/field_values", candidateParams)
 	if err != nil {
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
 		return nil, false
@@ -217,6 +218,13 @@ func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, quer
 	params.Set("query", query+"\n| limit 1 | fields _time")
 	if !p.breaker.Allow() {
 		return false, errors.New("circuit breaker open")
+	}
+	if l := p.inventoryReads; l != nil {
+		release, err := l.acquireUntil(ctx, getOrgID(ctx), time.Now().Add(24*time.Hour))
+		if err != nil {
+			return false, err
+		}
+		defer release()
 	}
 	resp, err := p.vlGetInner(ctx, "/select/logsql/query", params)
 	if err != nil {

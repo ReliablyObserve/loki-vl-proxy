@@ -177,17 +177,19 @@ func TestFleet_InventoryWarmHorizonSharedThroughPeers(t *testing.T) {
 	}
 	t.Logf("first /labels over 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
 
-	// 4. b's first unscoped values listing of app over 3h, the same way.
-	warmBody, warmCalls = ask(b, warmOrg, "/loki/api/v1/label/app/values", start, end)
-	coldBody, coldCalls = ask(b, coldOrg, "/loki/api/v1/label/app/values", start, end)
+	// 4. b's first unscoped values listing of app just under 3h, the same way. From 3h on, a window whose buckets
+	// are not in memory is answered by the stream proof (label_values_stream_proof.go) instead of its buckets.
+	vStart := end.Add(-3*time.Hour + time.Minute)
+	warmBody, warmCalls = ask(b, warmOrg, "/loki/api/v1/label/app/values", vStart, end)
+	coldBody, coldCalls = ask(b, coldOrg, "/loki/api/v1/label/app/values", vStart, end)
 	if warmBody != coldBody {
 		t.Fatalf("values answers differ for equal rows: warmed %s, cold %s", warmBody, coldBody)
 	}
 	w, _ = strconv.Atoi(warmCalls)
 	c, _ = strconv.Atoi(coldCalls)
-	// Over 3h only the two whole sealed hours are warm (their value and field-name listings); the edges are read live.
+	// Over the window only its whole sealed hours are warm (their value and field-name listings); the edges are read live.
 	if w+2 > c {
-		t.Fatalf("b's first app values over 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 2 fewer", w, c)
+		t.Fatalf("b's first app values under 3h made %d VictoriaLogs calls for the warmed tenant and %d for the cold one, want at least 2 fewer", w, c)
 	}
-	t.Logf("first app values over 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
+	t.Logf("first app values under 3h on b: warmed tenant %d VictoriaLogs calls, cold tenant %d; answer %s", w, c, warmBody)
 }
