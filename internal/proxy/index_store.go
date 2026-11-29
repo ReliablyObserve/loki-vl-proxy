@@ -220,7 +220,9 @@ func (s *indexStore) put(kind, org, k string, raw []byte, ttl time.Duration) boo
 		s.refused.Add(1)
 		return false
 	}
-	t.keys[key] = indexLedgerEntry{size: size, expires: now + int64(ttl)}
+	// A segment another replica owns stays here only as a shadow copy, so the
+	// ledger counts it for that long, not for the segment's TTL.
+	t.keys[key] = indexLedgerEntry{size: size, expires: now + int64(s.c.StoredTTL(key, raw, ttl))}
 	t.bytes += size
 	s.mu.Unlock()
 	s.c.SetWithTTL(key, raw, ttl)

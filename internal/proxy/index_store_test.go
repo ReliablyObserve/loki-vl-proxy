@@ -349,3 +349,34 @@ func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/label-values-index-store
+// A segment another replica owns stays on the writer only as a shadow copy:
+// the ledger frees its bytes when the copy expires, not after the segment's TTL.
+func TestIndexStore_LedgerCountsShadowCopiesForTheirTTL(t *testing.T) {
+	c := openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))
+	pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: "a:3100", DiscoveryType: "static", StaticPeers: "a:3100,b:3100", WriteThrough: true, ReplicationFactor: 1})
+	t.Cleanup(pc.Close)
+	c.SetL3(pc)
+	s := newIndexStore(c, 250<<10)
+	seg := make([]byte, 100<<10)
+	var shadowed []string
+	for i := 0; len(shadowed) < 3; i++ {
+		k := "k" + strconv.Itoa(i)
+		if c.StoredTTL(s.key(IndexKindLabelValues, "a", k), seg, time.Hour) < time.Hour {
+			shadowed = append(shadowed, k)
+		}
+	}
+	for _, k := range shadowed[:2] {
+		if !s.put(IndexKindLabelValues, "a", k, seg, time.Hour) {
+			t.Fatalf("segment %s refused under the cap", k)
+		}
+	}
+	if s.put(IndexKindLabelValues, "a", shadowed[2], seg, time.Hour) {
+		t.Fatal("a segment past the tenant's cap was stored")
+	}
+	defer cache.AdvanceClockForTesting(31 * time.Second)()
+	if !s.put(IndexKindLabelValues, "a", shadowed[2], seg, time.Hour) {
+		t.Fatal("expired shadow copies still count against the tenant")
+	}
+}

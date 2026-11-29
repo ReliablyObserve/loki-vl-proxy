@@ -216,6 +216,17 @@ func (c *Cache) replaceEntryLocked(key string, next entry, now time.Time) (repla
 	}
 	return true, true
 }
+
+// StoredTTL is how long SetWithTTL(key, value, ttl) keeps the entry on this
+// replica: a key that another replica owns and that write-through publishes
+// stays here only as a short shadow copy.
+func (c *Cache) StoredTTL(key string, value []byte, ttl time.Duration) time.Duration {
+	if c == nil || c.l3 == nil || !c.l3.publicationEligible(key, value, ttl, false) || c.l3.IsReplica(key) {
+		return ttl
+	}
+	return min(ttl, nonOwnerShadowMaxTTL)
+}
+
 func (c *Cache) setPlacedWithTTL(key string, value []byte, ttl time.Duration, propagate, stamped, force bool) {
 	size := entrySize(key, value)
 	if size > c.maxBytes/10 {
