@@ -54,8 +54,10 @@ why: |
   TestNumericEqualityAfterParserMatchesLoki adds >, >=, < and <= to the
   equality grid and holds each kept line's __error__ mark to Loki's; both pin
   the exact set of remaining differences by digest. No line Loki and main
-  agreed on differs on the branch, and no line is marked where Loki has no
-  error. Sweep: 16,478 spellings, 131,848 line decisions, 4,510 different
+  agreed on differs on the branch (the equality grid, and the sweep's
+  orderings against the translator's text main served; the sweep's
+  equalities have no main recording), and no line is marked where Loki has
+  no error. Sweep: 16,478 spellings, 131,848 line decisions, 4,510 different
   (3,662 a duration or size spelling VictoriaLogs does not read under an
   ordering, 752 exa sizes, 48 at or past the end of the range, 24
   several-unit durations under an equality, 24 empty json values).
