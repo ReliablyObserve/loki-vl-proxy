@@ -325,16 +325,26 @@ func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
 		t.Fatalf("A: %d calls, %d segments stored; B: %d calls, %d index hits", aCalls, reps[0].p.indexStore.stores.Load(), bCalls, reps[1].p.indexStore.hits.Load())
 	}
 
-	reps[0].p.indexStore.dropTenantScopes("team-a")
 	before := reps[1].p.indexStore.epoch("team-a")
-	reps[1].p.indexStore.mu.Lock()
-	e := reps[1].p.indexStore.epochs["team-a"]
-	e.readAt -= int64(indexEpochRecheck) // the recheck interval has passed
-	reps[1].p.indexStore.epochs["team-a"] = e
-	reps[1].p.indexStore.mu.Unlock()
+	reps[0].p.indexStore.dropTenantScopes("team-a")
 	// B's earlier copy of the epoch entry is a peer shadow of at most 30s.
 	defer cache.AdvanceClockForTesting(31 * time.Second)()
-	if after := reps[1].p.indexStore.epoch("team-a"); after == before {
-		t.Fatalf("replica B still reads epoch %q after A's delete request", after)
+	// The push to the key's owner is asynchronous: B rereads the epoch once
+	// its recheck interval has passed (forced here) until the push landed.
+	bStore := reps[1].p.indexStore
+	deadline := time.Now().Add(10 * time.Second)
+	for after := before; after == before; {
+		if time.Now().After(deadline) {
+			t.Fatalf("replica B still reads epoch %q after A's delete request", after)
+		}
+		bStore.mu.Lock()
+		e := bStore.epochs["team-a"]
+		e.readAt -= int64(indexEpochRecheck)
+		bStore.epochs["team-a"] = e
+		bStore.mu.Unlock()
+		after = bStore.epoch("team-a")
+		if after == before {
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 }
