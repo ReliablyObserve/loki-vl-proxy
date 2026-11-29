@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.395.1] - 2026-11-29
-
 ### Performance
 
 - A Logs Drilldown patterns request over a long range (24h with the default `-patterns-full-range`) reads the cached window records of the part before the pattern state's 3 hours on up to half the processors at once (#1851), instead of one after another. Decoding those records (about 11 windows of 2-4 MB of JSON) was most of the request's time. Traced, the sampled-window flow #1851 named was not on this path: the history windows were. Answers and VictoriaLogs requests are unchanged, held by tests comparing the parallel read with the serial one over cached, missing and mixed windows. A cancelled request stops reading. The background prewarm still reads one window at a time. Peer reads share the path. Measured on a host process with the disk cache (in-process VictoriaLogs v1.54.0, 540,000 JSON rows over 25h, `GOMAXPROCS=4`, 8 interleaved rounds after a restart): the 24h patterns request took 120 ms instead of 196 ms with a warm page cache and 144 ms instead of 243 ms with a cold one; the logs panel answered with it stayed at 7-8 ms. Reading 4 or 8 windows at once was faster for patterns but made that logs panel five times slower, so the bound is half the processors.
+
+## [2.395.1] - 2026-11-29
+
+### Performance
 
 - A `/label/{name}/values` answer for a high-cardinality label (a day of pods: about 324,000 values) now allocates less than half as much. Four buffers are sized up front or dropped:
   - decoding a cached bucket entry sizes its value and hit slices from the entry's hits array, so it no longer grows them value by value (the hint is capped at a fifth of the input);
