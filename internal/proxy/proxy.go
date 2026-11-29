@@ -711,8 +711,9 @@ type Config struct {
 	// the tenants the warm horizon keeps; 0 uses the default (100).
 	MetadataInventoryWarmTenants int
 	// MetadataInventoryWarmLabelValues (-metadata-inventory-warm-label-values)
-	// is how many label names per tenant, the most recently asked, also get
-	// their values listings warmed; 0 (the default) warms names only.
+	// is how many label names per tenant, its most requested through unscoped
+	// value listings, also get their values listings warmed; 0, the zero
+	// value, warms names only; the flag defaults to 8.
 	MetadataInventoryWarmLabelValues int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
@@ -996,6 +997,7 @@ type Proxy struct {
 	backendRetry                          *backendRetryPolicy
 	labelWarmBackoff                      *labelWarmBackoff  // per preset window retry delay after a failed warm
 	metadataInventoryParallelism          int                // bucket listings in flight per request; 0 = inventory off
+	streamLabelProofOff                   bool               // tests of the stream_field_values path only (label_values_stream_proof.go)
 	metadataInventoryPrefetch             bool               // -metadata-inventory-prefetch
 	inventoryBackgroundRunning            atomic.Int64       // background inventory reads running (runInventoryBackground)
 	inventoryInflight                     sync.Map           // bucket key -> chan closed when its background read ends

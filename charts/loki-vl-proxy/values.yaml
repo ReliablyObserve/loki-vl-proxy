@@ -220,7 +220,7 @@ extraArgs:
   # covers the "Last 24 hours" picker; "0" turns it off.
   # metadata-inventory-warm-horizon: "24h"
   # metadata-inventory-warm-tenants: "100"     # most tenants kept warm per replica
-  # metadata-inventory-warm-label-values: "0"  # names per tenant whose values are warmed too; 0 = names only
+  # metadata-inventory-warm-label-values: "8"  # most requested names per tenant whose unscoped values are warmed too; 0 = names only
   backend-heavy-query-queue-wait: "20s"
   # backend-heavy-query-min-range: "6h"     # time range from which stats, hits and unbounded raw calls count as heavy (> 0)
   # cb-fail-threshold: "5"                  # circuit breaker failure threshold within window

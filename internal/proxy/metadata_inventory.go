@@ -572,6 +572,8 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 			p.observeInternalOperation(ctx, "metadata_inventory_memory_miss", miss, 0)
 		}
 		plan, covers = p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
+	} else {
+		plan, covers = p.setListingCovers(ctx, path, base, plan, now, countable, covers)
 	}
 	var rescan map[string]struct{}
 	if countable {
@@ -647,6 +649,16 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return nil, err
 	}
 	return merged, nil
+}
+
+// setListingCovers applies coverFinePieces to the field names and values a
+// label values listing reads (fetchPreferredLabelValuesResolved): they are a
+// set too, so the same covers apply, without the /labels prefetch.
+func (p *Proxy) setListingCovers(ctx context.Context, path, base string, plan []inventorySegment, now time.Time, countable bool, covers map[int][]inventorySegment) ([]inventorySegment, map[int][]inventorySegment) {
+	if !isNamesOnlyListing(ctx) {
+		return plan, covers
+	}
+	return p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
 }
 
 // namesOnlyListingKey marks a listing whose caller reads only the set of

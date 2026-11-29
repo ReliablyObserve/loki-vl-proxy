@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,7 +36,7 @@ import (
 // header-free one), never from a request that forwards a user's credentials
 // or identity, and no request, header or cookie is kept: only the tenant ID
 // and, with -metadata-inventory-warm-label-values, the label names it asked
-// values for. In warm mode fetchVLListing fills the sealed hour and day
+// unscoped values for, with how often. In warm mode fetchVLListing fills the sealed hour and day
 // buckets of the plan one at a time, each by fetchInventorySegment (cached,
 // confirmed by a row count, composed from cached hours, or scanned), and
 // reads nothing else: no edge, no 5-minute or minute piece, no live-run
@@ -55,6 +56,17 @@ import (
 // slots, and its listings are skipped, not queued, when that limiter has no
 // slot. A tenant whose warm fails waits one keep-warm interval, then twice
 // that, up to an hour. The loop is the keep-warm loop's; it stops at Shutdown.
+//
+// Label values (-metadata-inventory-warm-label-values=N, default 8): the
+// warm also fills the unscoped value listings of each tenant's N most
+// requested names. A name is learned only from an unscoped /label/{name}/values
+// answer (a listing under a selector reads other keys), counts one ask per
+// inventoryWarmSeenEvery, and its asks halve once per horizon; at most
+// 4N candidates are kept, the least requested leaving first. A tie keeps the
+// name already in the warm set, so names asked once each never displace each
+// other, and at most inventoryWarmFreshNamesPerTick names per keep-warm
+// interval get their first (full-horizon) values warm, kicked passes
+// included. The first ask of a name is not warmed; its later windows are.
 
 const (
 	// inventoryWarmYieldMax is how long a bucket fill waits for the
@@ -64,6 +76,15 @@ const (
 	// (full-horizon) warm in one tick, so a burst of new tenant IDs cannot
 	// turn into a burst of VictoriaLogs work.
 	inventoryWarmFirstFillsPerTick = 4
+	// inventoryWarmFreshNamesPerTick bounds the label names, over all
+	// tenants, that get their first (full-horizon) values warm per keep-warm
+	// tick, kicked passes between ticks included.
+	inventoryWarmFreshNamesPerTick = 8
+	// inventoryWarmMaxValuesAnswer is the largest unscoped values answer
+	// whose name is warmed: a high-cardinality name (pods, IDs) would hold
+	// megabytes of hour buckets per tenant in the read cache, and its first
+	// listing is already as slow on Loki.
+	inventoryWarmMaxValuesAnswer = 64 << 10
 	// inventoryWarmSeenEvery is how often a request refreshes its tenant's
 	// last-seen time; requests in between cost one map lookup.
 	inventoryWarmSeenEvery = time.Minute
@@ -73,6 +94,10 @@ const (
 	DefaultMetadataInventoryWarmHorizon = 24 * time.Hour
 	// DefaultMetadataInventoryWarmTenants is the default tenant cap.
 	DefaultMetadataInventoryWarmTenants = 100
+	// DefaultMetadataInventoryWarmLabelValues is the flag's default: the
+	// label names per tenant, its most requested, whose unscoped values are
+	// warmed too. The Config zero value warms names only.
+	DefaultMetadataInventoryWarmLabelValues = 8
 )
 
 // inventoryWarmKickMaxDelay spreads the first warm of a new tenant over
@@ -100,10 +125,74 @@ func isInventoryWarm(ctx context.Context) bool { return ctx.Value(inventoryWarmK
 // header or credential.
 type inventoryWarmTenant struct {
 	seen     time.Time
-	names    map[string]time.Time // label names asked for values, by last ask
-	warmed   time.Time            // end of the last complete warm; zero: never
+	names    map[string]*inventoryWarmName // candidates for values warming, at most inventoryWarmNameCandidates(maxNames)
+	decayed  time.Time                     // last halving of the names' asks
+	warmed   time.Time                     // end of the last complete warm; zero: never
 	failures int
 	nextTry  time.Time
+}
+
+// inventoryWarmName is one label name a tenant asked unscoped values for: how
+// often (once per inventoryWarmSeenEvery at most, halved every horizon), when
+// first and last, and whether a complete warm already filled its buckets.
+type inventoryWarmName struct {
+	asks   int
+	first  time.Time
+	seen   time.Time
+	warmed bool
+}
+
+// inventoryWarmNameCandidates is how many asked names a tenant keeps to choose
+// its maxNames most requested from: a client stepping through many names
+// once each cannot push out the names its users ask again and again.
+func inventoryWarmNameCandidates(maxNames int) int { return 4 * maxNames }
+
+// warmNameRanked orders names most requested first: more asks, then the
+// incumbent (warmed, then asked first), then the name. A newcomer therefore
+// enters a full warm set only by out-asking its weakest name, so names asked
+// once each never displace each other.
+func warmNameRanked(a, b string, na, nb *inventoryWarmName) bool {
+	if na.asks != nb.asks {
+		return na.asks > nb.asks
+	}
+	if na.warmed != nb.warmed {
+		return na.warmed
+	}
+	if !na.first.Equal(nb.first) {
+		return na.first.Before(nb.first)
+	}
+	return a < b
+}
+
+// inWarmSet reports whether name is one of the tenant's maxNames most
+// requested names, without sorting (observe runs it on a request).
+func (t *inventoryWarmTenant) inWarmSet(name string, maxNames int) bool {
+	n, ok := t.names[name]
+	if !ok {
+		return false
+	}
+	above := 0
+	for other, o := range t.names {
+		if other != name && warmNameRanked(other, name, o, n) {
+			if above++; above >= maxNames {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// warmSet returns the tenant's maxNames most requested names.
+func (t *inventoryWarmTenant) warmSet(maxNames int) []string {
+	names := make([]string, 0, len(t.names))
+	for n := range t.names {
+		names = append(names, n)
+	}
+	sort.Slice(names, func(i, j int) bool { return warmNameRanked(names[i], names[j], t.names[names[i]], t.names[names[j]]) })
+	if len(names) > maxNames {
+		names = names[:maxNames]
+	}
+	return names
 }
 
 // inventoryWarmRegistry is the bounded set of tenants the warm horizon keeps
@@ -118,9 +207,25 @@ type inventoryWarmRegistry struct {
 
 	clock func() time.Time // time.Now; tests pin it
 
-	mu      sync.Mutex
-	tenants map[string]*inventoryWarmTenant
-	evicted int64
+	mu         sync.Mutex
+	tenants    map[string]*inventoryWarmTenant
+	evicted    int64
+	freshUsed  int       // names given their first values warm since freshSince
+	freshSince time.Time // start of the current fresh-name budget interval
+}
+
+// takeFresh grants up to want first values warms of names from the budget of
+// inventoryWarmFreshNamesPerTick per keep-warm tick: the budget refills after
+// the shortest tick delay (labelKeepWarmDelay: three quarters of interval).
+func (r *inventoryWarmRegistry) takeFresh(want int, now time.Time, interval time.Duration) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if interval <= 0 || now.Sub(r.freshSince) >= interval-interval/4 {
+		r.freshUsed, r.freshSince = 0, now
+	}
+	grant := min(want, max(inventoryWarmFreshNamesPerTick-r.freshUsed, 0))
+	r.freshUsed += grant
+	return grant
 }
 
 func newInventoryWarmRegistry(horizon time.Duration, maxTenants, maxNames int) *inventoryWarmRegistry {
@@ -152,13 +257,16 @@ func (r *inventoryWarmRegistry) recent(org, name string, now time.Time) bool {
 	if name == "" || r.maxNames == 0 {
 		return true
 	}
-	at, ok := t.names[name]
-	return ok && now.Sub(at) < inventoryWarmSeenEvery
+	n, ok := t.names[name]
+	return ok && now.Sub(n.seen) < inventoryWarmSeenEvery
 }
 
-// observe records a listing of org (and name's values). It reports whether
-// the tenant or the name is new, so its first warm can start soon, and
-// whether a tenant was evicted at the cap to make room.
+// observe records a listing of org (and an unscoped listing of name's
+// values). It reports whether the tenant is new or the name entered the
+// tenant's warm set unwarmed, so its first warm can start soon, and whether a
+// tenant was evicted at the cap to make room. A name counts one ask per
+// inventoryWarmSeenEvery (the caller skips recent ones); at the candidate cap
+// the least requested candidate leaves.
 func (r *inventoryWarmRegistry) observe(org, name string, now time.Time) (added, evicted bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -182,36 +290,56 @@ func (r *inventoryWarmRegistry) observe(org, name string, now time.Time) (added,
 	t.seen = now
 	if name != "" && r.maxNames > 0 {
 		if t.names == nil {
-			t.names = map[string]time.Time{}
+			t.names = map[string]*inventoryWarmName{}
+			t.decayed = now
 		}
-		if _, known := t.names[name]; !known {
-			if len(t.names) >= r.maxNames {
-				oldest, at := "", now
-				for n, seen := range t.names {
-					if seen.Before(at) || oldest == "" {
-						oldest, at = n, seen
+		n, known := t.names[name]
+		if !known {
+			if len(t.names) >= inventoryWarmNameCandidates(r.maxNames) {
+				least := ""
+				for other := range t.names {
+					if least == "" || warmNameRanked(least, other, t.names[least], t.names[other]) {
+						least = other
 					}
 				}
-				delete(t.names, oldest)
+				delete(t.names, least)
 			}
-			added = true
+			n = &inventoryWarmName{first: now}
+			t.names[name] = n
 		}
-		t.names[name] = now
+		wasIn := known && t.inWarmSet(name, r.maxNames)
+		n.asks++
+		n.seen = now
+		if !n.warmed && !wasIn && t.inWarmSet(name, r.maxNames) {
+			added = true // it entered the warm set
+		}
 	}
 	return added, evicted
 }
 
-// inventoryWarmTarget is one tenant's work for a tick.
+// forget drops name from org's candidates.
+func (r *inventoryWarmRegistry) forget(org, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t, ok := r.tenants[org]; ok {
+		delete(t.names, name)
+	}
+}
+
+// inventoryWarmTarget is one tenant's work for a tick: the names of its warm
+// set, of which fresh were never filled by a complete warm.
 type inventoryWarmTarget struct {
 	org   string
 	names []string
+	fresh []string
 	first bool
 }
 
-// targets drops the tenants and names idle for longer than the idle period
-// and returns the tenants due at now, never warmed ones first, then the most
-// recently seen; with onlyNew, only those never warmed or holding a name
-// never warmed.
+// targets drops the tenants and names idle for longer than the idle period,
+// halves the names' asks once per idle period, and returns the tenants due at
+// now with their warm sets, never warmed ones first, then the most recently
+// seen; with onlyNew, only those never warmed or holding a warm-set name never
+// warmed.
 func (r *inventoryWarmRegistry) targets(now time.Time, onlyNew bool) []inventoryWarmTarget {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -225,21 +353,29 @@ func (r *inventoryWarmRegistry) targets(now time.Time, onlyNew bool) []inventory
 			delete(r.tenants, org)
 			continue
 		}
-		newName := false
-		var names []string
-		for n, seen := range t.names {
-			if now.Sub(seen) > r.idle {
+		for n, name := range t.names {
+			if now.Sub(name.seen) > r.idle {
 				delete(t.names, n)
-				continue
 			}
-			names = append(names, n)
-			newName = newName || seen.After(t.warmed)
 		}
-		if now.Before(t.nextTry) || (onlyNew && !t.warmed.IsZero() && !newName) {
+		if len(t.names) > 0 && now.Sub(t.decayed) >= r.idle {
+			for _, name := range t.names {
+				name.asks = (name.asks + 1) / 2
+			}
+			t.decayed = now
+		}
+		names := t.warmSet(r.maxNames)
+		var fresh []string
+		for _, n := range names {
+			if !t.names[n].warmed {
+				fresh = append(fresh, n)
+			}
+		}
+		if now.Before(t.nextTry) || (onlyNew && !t.warmed.IsZero() && len(fresh) == 0) {
 			continue
 		}
 		sort.Strings(names)
-		list = append(list, due{inventoryWarmTarget{org: org, names: names, first: t.warmed.IsZero()}, t.seen})
+		list = append(list, due{inventoryWarmTarget{org: org, names: names, fresh: fresh, first: t.warmed.IsZero()}, t.seen})
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].first != list[j].first {
@@ -257,9 +393,10 @@ func (r *inventoryWarmRegistry) targets(now time.Time, onlyNew bool) []inventory
 	return out
 }
 
-// finished records the outcome of one tenant's warm: a failure (not a
-// deferral) delays its next warm by base, then twice that, up to an hour.
-func (r *inventoryWarmRegistry) finished(org string, err error, started, now time.Time, base time.Duration) {
+// finished records the outcome of one tenant's warm of names: a success marks
+// the names warmed, a failure (not a deferral) delays its next warm by base,
+// then twice that, up to an hour.
+func (r *inventoryWarmRegistry) finished(org string, names []string, err error, started, now time.Time, base time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.tenants[org]
@@ -269,6 +406,11 @@ func (r *inventoryWarmRegistry) finished(org string, err error, started, now tim
 	switch {
 	case err == nil:
 		t.warmed, t.failures, t.nextTry = started, 0, time.Time{}
+		for _, n := range names {
+			if name, ok := t.names[n]; ok {
+				name.warmed = true
+			}
+		}
 	case errors.Is(err, errInventoryWarmDeferred) || isHeavyQueryQueueFull(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 	default:
 		t.failures++
@@ -325,11 +467,25 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		return
 	}
 	now := reg.clock()
+	if strings.TrimSpace(r.FormValue("query")) != "" || (labelName != "" && p.labelValuesBrowseRequested(r)) {
+		// The warm fills unscoped, whole value listings only: a listing under
+		// a selector, or a browse window (limit, offset, search) whose answer
+		// is a part of the listing, records its tenant, not its name.
+		labelName = ""
+	}
+	tooLarge := ""
+	if labelName != "" && len(answer) > inventoryWarmMaxValuesAnswer {
+		// A high-cardinality name is not warmed, and leaves the candidates.
+		tooLarge, labelName = labelName, ""
+	}
 	if reg.recent(org, labelName, now) {
 		return
 	}
 	if p.fingerprintFromCtx(r.Context(), r) != p.inventoryWarmFingerprint(org) {
 		return
+	}
+	if tooLarge != "" {
+		reg.forget(org, tooLarge)
 	}
 	added, evicted := reg.observe(org, labelName, now)
 	if evicted {
@@ -341,6 +497,20 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		default:
 		}
 	}
+}
+
+// labelValuesBrowseRequested reports whether a /label/{name}/values request
+// asks for a browse window (handleLabelValues: limit, offset or search with
+// -label-browse-extensions), whose answer is not the whole listing.
+func (p *Proxy) labelValuesBrowseRequested(r *http.Request) bool {
+	if !p.labelBrowseExtensions() {
+		return false
+	}
+	search := r.FormValue("search")
+	if strings.TrimSpace(search) == "" {
+		search = r.FormValue("q")
+	}
+	return strings.TrimSpace(r.FormValue("limit")) != "" || strings.TrimSpace(search) != "" || parseNonNegativeInt(r.FormValue("offset"), 0) > 0
 }
 
 // inventoryWarmWindow is the window the horizon keeps warm at now: from the
@@ -370,6 +540,18 @@ func (p *Proxy) warmInventoryHorizon(ctx context.Context, onlyNew bool) {
 			}
 			firsts++
 		}
+		if len(target.fresh) > 0 {
+			// At most inventoryWarmFreshNamesPerTick names get their first
+			// (full-horizon) values warm per interval; the rest wait.
+			keep := reg.takeFresh(len(target.fresh), reg.clock(), interval)
+			target.names = slices.DeleteFunc(target.names, func(n string) bool {
+				i := slices.Index(target.fresh, n)
+				return i >= keep
+			})
+			if onlyNew && keep == 0 && !target.first {
+				continue
+			}
+		}
 		started, began := reg.clock(), time.Now()
 		err := p.warmInventoryTenant(ctx, target)
 		outcome := "warmed"
@@ -383,7 +565,7 @@ func (p *Proxy) warmInventoryHorizon(ctx context.Context, onlyNew bool) {
 			outcome = "error"
 			p.log.Debug("metadata inventory warm failed", "error", err)
 		}
-		reg.finished(target.org, err, started, reg.clock(), interval)
+		reg.finished(target.org, target.names, err, started, reg.clock(), interval)
 		p.observeInternalOperation(ctx, "metadata_inventory_warm", outcome, time.Since(began))
 		if outcome == "deferred" {
 			return // VictoriaLogs or this replica is busy: the next tick continues
