@@ -45,10 +45,11 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 	outcome := "served"
 	hazard := p.parsedKeyHazard(cut)
 	var buffered *bufferedResponseWriter
+	var counted *streamGroupedFreshReads
 	switch {
 	case hazard == nil:
 		outcome = "unfiltered"
-	case !p.parsedKeyHazardAbsent(r, hazard, from, to, step, isRange):
+	case !p.parsedKeyHazardAbsent(r, hazard, from, to, step, isRange, &counted):
 		outcome = "logfmt_key"
 	default:
 		freshCtx, fresh := withStreamGroupedFreshReads(ctx, cut.window, cut.offset)
@@ -58,7 +59,8 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 			break
 		}
 		check := logsql.Query{Filter: hazard, Pipes: []logsql.Pipe{logsql.PipeFields{Labels: []string{"_time"}}, logsql.PipeLimit{N: 1}}}
-		for _, part := range fresh.within(from, to) {
+		// A range the count itself read fresh after the answer's read is newer than it already.
+		for _, part := range subtractTimeRanges(fresh.within(from, to), counted.within(from, to)) {
 			if !p.streamGroupedReadClean(ctx, check.String(), part[0], part[1]) {
 				outcome = "logfmt_key_fresh"
 				break
@@ -129,9 +131,8 @@ func parsedKeyCutOf(expr logqlpkg.Expr) (string, bool) {
 // parsedKeyNamePattern is a grouping key the hazard regexp can hold literally.
 var parsedKeyNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// parsedKeyHazard matches, among the lines of the cut's selector, a line holding a grouping key between a byte that
-// is no name character (or the line's start) and a byte up to 0x20, an `=` or the line's end: a superset of the
-// lines from which Loki's logfmt parser can read the key. Nil when a key is not a plain name or the selector does not
+// parsedKeyHazard matches, among the lines of the cut's selector, a line holding a grouping key followed by a byte up
+// to 0x20, an `=` or the line's end: a superset of the lines from which Loki's logfmt parser can read the key. Nil when a key is not a plain name or the selector does not
 // lower to one filter.
 func (p *Proxy) parsedKeyHazard(cut streamGroupedCut) logsql.FilterExpr {
 	base, err := p.streamGroupedSelectorFilter(cut)
@@ -143,8 +144,9 @@ func (p *Proxy) parsedKeyHazard(cut streamGroupedCut) logsql.FilterExpr {
 		if !parsedKeyNamePattern.MatchString(label) {
 			return nil
 		}
-		// A literal ahead of the class lets VictoriaLogs skip the lines without the name.
-		keys = orFilter(keys, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `(?:^|[^A-Za-z0-9_])` + label + `(?:[\x00-\x20=]|$)`})
+		// The name first: a literal prefix the regexp engine scans for, so a line is read only past the name. (Any
+		// byte may come before it: a superset.)
+		keys = orFilter(keys, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: label + `(?:[\x00-\x20=]|$)`})
 	}
 	return logsql.AndExpr{Left: logsql.Group{Expr: base}, Right: logsql.Group{Expr: keys}}
 }
@@ -152,7 +154,7 @@ func (p *Proxy) parsedKeyHazard(cut streamGroupedCut) logsql.FilterExpr {
 // parsedKeyHazardAbsent reports whether no line of [from, to] matches hazard: for a range request one stats count per
 // step through the stats extent cache (the buckets the answer's steps read, kept and shared like the answer's), for an
 // instant one read of at most one row. A failure answers false.
-func (p *Proxy) parsedKeyHazardAbsent(r *http.Request, hazard logsql.FilterExpr, from, to time.Time, step time.Duration, isRange bool) bool {
+func (p *Proxy) parsedKeyHazardAbsent(r *http.Request, hazard logsql.FilterExpr, from, to time.Time, step time.Duration, isRange bool, counted **streamGroupedFreshReads) bool {
 	if !isRange || step <= 0 {
 		check := logsql.Query{Filter: hazard, Pipes: []logsql.Pipe{logsql.PipeFields{Labels: []string{"_time"}}, logsql.PipeLimit{N: 1}}}
 		return p.streamGroupedReadClean(r.Context(), check.String(), from, to)
@@ -164,7 +166,10 @@ func (p *Proxy) parsedKeyHazardAbsent(r *http.Request, hazard logsql.FilterExpr,
 		"end":   {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)},
 		"step":  {parsedKeyStep(step)},
 	}
-	resp, err := p.vlPost(p.withStatsExtentCache(r).Context(), statsQueryRangePath, params)
+	// The ranges the count reads fresh from VictoriaLogs (not from its cached buckets) are collected too.
+	ctx, fresh := withStreamGroupedFreshReads(p.withStatsExtentCache(r).Context(), 0, 0)
+	*counted = fresh
+	resp, err := p.vlPost(ctx, statsQueryRangePath, params)
 	if err != nil {
 		return false
 	}
@@ -191,6 +196,30 @@ func (p *Proxy) parsedKeyHazardAbsent(r *http.Request, hazard logsql.FilterExpr,
 		}
 	}
 	return true
+}
+
+// subtractTimeRanges is the parts of the merged ranges a that the merged ranges b do not cover.
+func subtractTimeRanges(a, b [][2]time.Time) [][2]time.Time {
+	var out [][2]time.Time
+	for _, r := range a {
+		from, to := r[0], r[1]
+		for _, c := range b {
+			if c[1].Before(from) || c[0].After(to) {
+				continue
+			}
+			if c[0].After(from) {
+				out = append(out, [2]time.Time{from, c[0].Add(-time.Nanosecond)})
+			}
+			from = c[1].Add(time.Nanosecond)
+			if from.After(to) {
+				break
+			}
+		}
+		if !from.After(to) {
+			out = append(out, [2]time.Time{from, to})
+		}
+	}
+	return out
 }
 
 // parsedKeyStep is step as a VictoriaLogs duration.

@@ -26,9 +26,10 @@ why: |
   that query from the request's typed tree; serveParsedKeyParsers sends it
   through the handler (the single-parser route: VictoriaLogs stats, its JSON
   rules, caches and steps) and serves it only when one VictoriaLogs count of
-  the lines matching `(^|[^A-Za-z0-9_])k([\x00-\x20=]|$)` (a superset of
+  the lines matching `k([\x00-\x20=]|$)` (a superset of
   a logfmt key k: a logfmt key runs from a space or the line's start to an
-  `=`, a space or the line's end, and is sanitized rune by rune) finds none.
+  `=`, a space or the line's end, and is sanitized rune by rune; the name
+  comes first, a literal the regexp engine scans for) finds none.
   The count is a stats_query_range per step through the stats extent cache,
   like the answer's buckets (kept and shared under the tenant's and
   credentials' scope, cleared by /admin/cache/flush); where the answer read a

@@ -767,7 +767,7 @@ func TestOrderedMixedParserRecordedMetrics(t *testing.T) {
 					for _, q := range fake.stats[stats:] {
 						// The parsed key route's logfmt key count (parsed_key_parsers.go) counts lines, not buckets
 						// of the sum: it finds the data's logfmt keys, and the evaluator answers.
-						if !strings.Contains(q, `(?:^|[^A-Za-z0-9_])`) {
+						if !strings.Contains(q, `(?:[\\x00-\\x20=]|$)`) {
 							buckets++
 						}
 					}

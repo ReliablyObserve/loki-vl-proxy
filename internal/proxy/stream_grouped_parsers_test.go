@@ -58,7 +58,7 @@ func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
 				parts[i] = fmt.Sprintf(`{"metric":%s,"value":[%d,"2"]}`, m, ts)
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}}`, strings.Join(parts, ","))
-		case strings.Contains(query, `(?:^|[^A-Za-z0-9_])`):
+		case strings.Contains(query, `(?:[\\x00-\\x20=]|$)`):
 			// The parsed key route's logfmt key count: a line, so the request goes on (TestParsedKeyParsersRoute
 			// holds that route).
 			answerCheck("row")
@@ -209,7 +209,7 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 				for _, s := range backend.requests() {
 					endpoint, query, _ := strings.Cut(s, " ")
 					switch {
-					case strings.Contains(query, `(?:^|[^A-Za-z0-9_])`):
+					case strings.Contains(query, `(?:[\\x00-\\x20=]|$)`):
 						// The parsed key route's logfmt key count (parsed_key_parsers.go), which this backend answers
 						// with lines: the request goes on, as before.
 					case strings.HasSuffix(query, "| fields _time | limit 1"):

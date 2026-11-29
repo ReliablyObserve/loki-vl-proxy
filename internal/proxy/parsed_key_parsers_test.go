@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -82,13 +83,16 @@ func TestParsedKeyHazardPattern(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("no message regexp in %s", text)
 	}
-	re := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])method(?:[\x00-\x20=]|$)`)
+	re := regexp.MustCompile(`method(?:[\x00-\x20=]|$)`)
+	if !strings.Contains(text, `method(?:[\\x00-\\x20=]|$)`) {
+		t.Errorf("hazard filter %s", text)
+	}
 	for _, line := range []string{"method=GET", "x method=GET", "a\tmethod=T", `{"msg":"x method=P"}`, `"method=Q`, "x method", "method"} {
 		if !re.MatchString(line) {
 			t.Errorf("%q: not matched", line)
 		}
 	}
-	for _, line := range []string{`{"method":"GET"}`, `{"method": "GET"}`, `{"methods":"x"}`, `xmethod=1`, `method_x=1`} {
+	for _, line := range []string{`{"method":"GET"}`, `{"method": "GET"}`, `{"methods":"x"}`, `method_x=1`} {
 		if re.MatchString(line) {
 			t.Errorf("%q: matched", line)
 		}
@@ -119,13 +123,13 @@ func (b *parsedKeyBackend) serve(t *testing.T) *httptest.Server {
 		start, _ := parseVLStatsTime(r.Form.Get("start"))
 		ts := time.Unix(0, start).Truncate(time.Minute).Add(time.Minute).Unix()
 		switch {
-		case strings.Contains(q, `(?:^|[^A-Za-z0-9_])`) && strings.HasSuffix(r.URL.Path, "/stats_query_range"):
+		case strings.Contains(q, `(?:[\\x00-\\x20=]|$)`) && strings.HasSuffix(r.URL.Path, "/stats_query_range"):
 			n := "0"
 			if hazard {
 				n = "1"
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[%d,"%s"]]}]}}`, ts, n)
-		case strings.Contains(q, `(?:^|[^A-Za-z0-9_])`):
+		case strings.Contains(q, `(?:[\\x00-\\x20=]|$)`):
 			if fresh {
 				fmt.Fprintf(w, `{"_time":"%s"}`+"\n", time.Unix(ts, 0).UTC().Format(time.RFC3339Nano))
 			}
@@ -177,7 +181,7 @@ func TestParsedKeyParsersRoute(t *testing.T) {
 	hazardStarts := func(sent [][3]string) []string {
 		var out []string
 		for _, s := range sent {
-			if strings.HasSuffix(s[0], "/stats_query_range") && strings.Contains(s[1], `(?:^|[^A-Za-z0-9_])`) {
+			if strings.HasSuffix(s[0], "/stats_query_range") && strings.Contains(s[1], `(?:[\\x00-\\x20=]|$)`) {
 				out = append(out, s[2])
 			}
 		}
@@ -190,7 +194,9 @@ func TestParsedKeyParsersRoute(t *testing.T) {
 	}{
 		{"no logfmt key", false, false, true},
 		{"a logfmt key counted", true, false, false},
-		{"a logfmt key where the answer read fresh", false, true, false},
+		// Cold, the count reads every bucket fresh after the answer's read: no second read (the fresh knob is never
+		// asked).
+		{"the count read fresh itself", false, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := &parsedKeyBackend{hazard: c.hazard, fresh: c.fresh}
@@ -207,6 +213,11 @@ func TestParsedKeyParsersRoute(t *testing.T) {
 			}
 			if len(hazardStarts(sent)) != 1 {
 				t.Errorf("logfmt key counts %v, want one", hazardStarts(sent))
+			}
+			for _, s := range sent {
+				if strings.Contains(s[1], `(?:[\\x00-\\x20=]|$)`) && strings.HasSuffix(s[1], "| limit 1") {
+					t.Errorf("a second logfmt key read over ranges the count read fresh: %v", s)
+				}
 			}
 		})
 	}
@@ -237,4 +248,27 @@ func TestParsedKeyParsersRoute(t *testing.T) {
 			t.Errorf("after a flush the logfmt key counts %v, want the whole window from %s", hazardStarts(again), o[0])
 		}
 	})
+}
+
+// TestSubtractTimeRanges holds the ranges the parsed key route reads again: the answer's fresh ranges the count did not
+// read fresh itself.
+//
+// conformance: semantics/parsed-key-sum-skips-logfmt
+func TestSubtractTimeRanges(t *testing.T) {
+	at := func(m int) time.Time { return time.Unix(0, 0).Add(time.Duration(m) * time.Minute) }
+	r := func(a, b int) [2]time.Time { return [2]time.Time{at(a), at(b)} }
+	for _, c := range []struct {
+		a, b, want [][2]time.Time
+	}{
+		{[][2]time.Time{r(0, 10)}, nil, [][2]time.Time{r(0, 10)}},
+		{[][2]time.Time{r(0, 10)}, [][2]time.Time{r(0, 10)}, nil},
+		{[][2]time.Time{r(0, 10)}, [][2]time.Time{r(-5, 20)}, nil},
+		{[][2]time.Time{r(0, 10)}, [][2]time.Time{r(3, 5)}, [][2]time.Time{{at(0), at(3).Add(-time.Nanosecond)}, {at(5).Add(time.Nanosecond), at(10)}}},
+		{[][2]time.Time{r(0, 10), r(20, 30)}, [][2]time.Time{r(8, 22)}, [][2]time.Time{{at(0), at(8).Add(-time.Nanosecond)}, {at(22).Add(time.Nanosecond), at(30)}}},
+		{[][2]time.Time{r(0, 10)}, [][2]time.Time{r(11, 12)}, [][2]time.Time{r(0, 10)}},
+	} {
+		if got := subtractTimeRanges(c.a, c.b); !slices.Equal(got, c.want) {
+			t.Errorf("%v minus %v: %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
 }
