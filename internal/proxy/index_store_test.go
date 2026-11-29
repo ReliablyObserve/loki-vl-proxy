@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -73,11 +74,22 @@ func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T
 	vl := &minuteListingVL{k: 120}
 	srv := vl.server(t)
 	path := filepath.Join(t.TempDir(), "cache.db.index")
+	// The read cache has a disk too, as the index store requires one.
+	readPath := filepath.Join(filepath.Dir(path), "cache.db")
 	var closeIndex func()
 	open := func() *Proxy {
-		var c *cache.Cache
+		var c, rc *cache.Cache
+		var closeRead func()
 		c, closeIndex = openTestIndexCacheClosable(t, path)
-		return newGuardTestProxy(t, Config{BackendURL: srv.URL, IndexStore: c})
+		rc, closeRead = openTestIndexCacheClosable(t, readPath)
+		closeStore := closeIndex
+		closeIndex = func() { closeStore(); closeRead() }
+		p, err := New(Config{BackendURL: srv.URL, IndexStore: c, Cache: rc, LogLevel: "error", LabelValuesIndexedCache: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		return p
 	}
 	ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
 	listing := func(p *Proxy) int64 {
@@ -112,8 +124,7 @@ func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T
 	stored := indexStoredKeys(p)
 	closeIndex()
 
-	// The read cache of this test has no disk, so the sub-hour pieces are
-	// read again; every hour bucket comes from the index store's disk.
+	// Every hour bucket comes from the index store's disk.
 	p = open()
 	restarted := listing(p)
 	if hits, stores := p.indexStore.hits.Load(), p.indexStore.stores.Load(); restarted >= first || int(hits) < stored || stores != 0 {
@@ -215,5 +226,115 @@ func TestIndexStore_PeerRoutesServeIndexKeys(t *testing.T) {
 		if got := p.peerServedCache(httptest.NewRequest("GET", target, nil)); got != want {
 			t.Fatalf("%s served from the wrong cache", target)
 		}
+	}
+}
+
+// A listing whose buckets all fit the read cache makes no index store read,
+// so the store costs nothing to the listings that never use it; and a bucket
+// that grows past indexSegmentMinBytes is read from the index store, never
+// from the smaller copy the read cache still holds.
+// conformance: semantics/label-values-index-store
+func TestIndexStore_SmallListingsUntouchedAndGrownBucketReadFromIndex(t *testing.T) {
+	vl := &minuteListingVL{k: 10}
+	p := newGuardTestProxy(t, Config{BackendURL: vl.server(t).URL, IndexStore: openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))})
+	ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
+	for i := 0; i < 2; i++ {
+		if _, err := p.fetchVLListing(ctx, "/select/logsql/field_values", sixHourListing()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reads := p.indexStore.hits.Load() + p.indexStore.misses.Load(); reads != 0 || p.indexStore.stores.Load() != 0 {
+		t.Fatalf("a small listing made %d index reads and %d writes", reads, p.indexStore.stores.Load())
+	}
+
+	base := "vlinv-test:/select/logsql/field_values:team-a:x"
+	key := inventoryBucketKey(base, inventorySegment{start: 0, end: int64(time.Hour), level: 1})
+	small := newInventoryEntry([]vlValueHits{{Value: "old", Hits: 1}}, -1, time.Now())
+	if err := p.storeInventoryEntry(ctx, key, small); err != nil {
+		t.Fatal(err)
+	}
+	var grown []vlValueHits
+	for i := 0; i < 5000; i++ {
+		grown = append(grown, vlValueHits{Value: "pod-" + strconv.Itoa(i) + "-abcdefghijk", Hits: 1})
+	}
+	if err := p.storeInventoryEntry(ctx, key, newInventoryEntry(grown, -1, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	listingCtx, oversize := p.inventoryListingMarker(ctx, base)
+	if oversize || !isInventoryIndexed(listingCtx) {
+		t.Fatalf("the listing is not marked as reading the index store (oversize %v)", oversize)
+	}
+	if e, ok := p.loadInventoryEntry(listingCtx, key); !ok || len(e.Values) != len(grown) {
+		t.Fatalf("loaded %d values (ok %v), want the grown bucket's %d", len(e.Values), ok, len(grown))
+	}
+}
+
+// Two replicas on a peer ring: B answers the listing A filled from A's index
+// segments (the peer routes serve index keys from the index store), so the
+// fleet reads each sealed hour from VictoriaLogs once; a delete request on A
+// reaches B within the epoch recheck.
+// conformance: semantics/label-values-index-store
+func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
+	vl := &minuteListingVL{k: 120}
+	backend := vl.server(t).URL
+	type replica struct {
+		p   *Proxy
+		srv *httptest.Server
+	}
+	var reps [2]*replica
+	for i := range reps {
+		r := &replica{}
+		r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.p.peerCache.ServeHTTP(w, req, r.p.peerServedCache(req))
+		}))
+		t.Cleanup(r.srv.Close)
+		reps[i] = r
+	}
+	addrs := strings.TrimPrefix(reps[0].srv.URL, "http://") + "," + strings.TrimPrefix(reps[1].srv.URL, "http://")
+	for _, r := range reps {
+		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: strings.TrimPrefix(r.srv.URL, "http://"), DiscoveryType: "static", StaticPeers: addrs, Timeout: 5 * time.Second, WriteThrough: true})
+		t.Cleanup(pc.Close)
+		rc := cache.NewWithMaxBytes(time.Hour, 10000, 64<<20)
+		idx := openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))
+		rc.SetL3(pc)
+		idx.SetL3(pc)
+		p, err := New(Config{BackendURL: backend, Cache: rc, IndexStore: idx, PeerCache: pc, LogLevel: "error"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		r.p = p
+	}
+	ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
+	params := sixHourListing()
+	list := func(p *Proxy) ([]string, int64) {
+		t.Helper()
+		before := vl.calls.Load()
+		got, err := p.fetchVLListing(ctx, "/select/logsql/field_values", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return listingValues(got), vl.calls.Load() - before
+	}
+	a, aCalls := list(reps[0].p)
+	b, bCalls := list(reps[1].p)
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("replica B answered %d values, A %d", len(b), len(a))
+	}
+	if reps[0].p.indexStore.stores.Load() == 0 || bCalls*3 > aCalls || reps[1].p.indexStore.hits.Load() == 0 {
+		t.Fatalf("A: %d calls, %d segments stored; B: %d calls, %d index hits", aCalls, reps[0].p.indexStore.stores.Load(), bCalls, reps[1].p.indexStore.hits.Load())
+	}
+
+	reps[0].p.indexStore.dropTenantScopes("team-a")
+	before := reps[1].p.indexStore.epoch("team-a")
+	reps[1].p.indexStore.mu.Lock()
+	e := reps[1].p.indexStore.epochs["team-a"]
+	e.readAt -= int64(indexEpochRecheck) // the recheck interval has passed
+	reps[1].p.indexStore.epochs["team-a"] = e
+	reps[1].p.indexStore.mu.Unlock()
+	// B's earlier copy of the epoch entry is a peer shadow of at most 30s.
+	defer cache.AdvanceClockForTesting(31 * time.Second)()
+	if after := reps[1].p.indexStore.epoch("team-a"); after == before {
+		t.Fatalf("replica B still reads epoch %q after A's delete request", after)
 	}
 }

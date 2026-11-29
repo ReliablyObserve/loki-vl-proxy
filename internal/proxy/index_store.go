@@ -47,8 +47,12 @@ import (
 // Invalidation:
 //   - an admin cache flush purges the store;
 //   - a delete request bumps its tenant's epoch, which every key carries, so
-//     the tenant's segments are not read again. The epoch is kept in the store
-//     itself, so it survives a restart.
+//     the tenant's segments are not read again. The epoch is an entry of the
+//     store itself: on the replica's disk (so it survives a restart) and, with
+//     peer write-through, on its owner, where every replica rereads it within
+//     indexEpochRecheck plus the peer shadow TTL. Without write-through other
+//     replicas see the delete through the inventory's row-count revalidation,
+//     as for the read cache.
 //
 // Versions: indexKeyPrefix carries the layer's format version. A build that
 // changes a segment format changes it, so an older or newer build never reads
@@ -66,6 +70,8 @@ const (
 	// indexLedgerSweepTenants bounds the ledger's tenant map: past it, a write
 	// drops every tenant whose entries have all expired.
 	indexLedgerSweepTenants = 4096
+	// indexEpochRecheck is how often a replica reads a tenant's epoch again.
+	indexEpochRecheck = time.Minute
 )
 
 // Defaults of the index store's flags.
@@ -87,6 +93,11 @@ type indexLedgerEntry struct {
 	expires int64
 }
 
+type indexEpoch struct {
+	value  string
+	readAt int64
+}
+
 type indexTenantLedger struct {
 	bytes int64
 	keys  map[string]indexLedgerEntry
@@ -100,7 +111,7 @@ type indexStore struct {
 
 	mu      sync.Mutex
 	tenants map[string]*indexTenantLedger
-	epochs  map[string]string
+	epochs  map[string]indexEpoch
 
 	hits, misses, stores, refused, invalidations atomic.Uint64
 }
@@ -112,7 +123,7 @@ func newIndexStore(c *cache.Cache, tenantMax int64) *indexStore {
 	if tenantMax <= 0 {
 		tenantMax = DefaultIndexStoreTenantMaxBytes
 	}
-	return &indexStore{c: c, tenantMax: tenantMax, tenants: map[string]*indexTenantLedger{}, epochs: map[string]string{}}
+	return &indexStore{c: c, tenantMax: tenantMax, tenants: map[string]*indexTenantLedger{}, epochs: map[string]indexEpoch{}}
 }
 
 // ownsKey reports whether a cache key belongs to the index store: the peer
@@ -121,26 +132,30 @@ func ownsIndexKey(key string) bool { return strings.HasPrefix(key, indexKeyPrefi
 
 func indexEpochKey(org string) string { return indexKeyPrefix + "epoch:" + org }
 
-// epoch is the tenant's current epoch, read once per process from the store.
+// epoch is the tenant's current epoch. It is read from the store (memory,
+// disk, then the peers) at most once per indexEpochRecheck per tenant, so a
+// delete request on another replica reaches this one within that interval
+// plus the peer cache's shadow TTL when write-through is on.
 func (s *indexStore) epoch(org string) string {
+	now := time.Now().UnixNano()
 	s.mu.Lock()
 	e, ok := s.epochs[org]
 	s.mu.Unlock()
-	if ok {
-		return e
+	if ok && now-e.readAt < int64(indexEpochRecheck) {
+		return e.value
 	}
-	e = "0"
-	if raw, found := s.c.GetLocal(indexEpochKey(org)); found && len(raw) > 0 {
-		e = string(raw)
+	value := "0"
+	if raw, found := s.c.Get(indexEpochKey(org)); found && len(raw) > 0 {
+		value = string(raw)
 	}
 	s.mu.Lock()
-	if cur, ok := s.epochs[org]; ok {
-		e = cur
+	if cur, ok := s.epochs[org]; ok && cur.readAt > now {
+		value = cur.value // a delete request set it meanwhile
 	} else {
-		s.epochs[org] = e
+		s.epochs[org] = indexEpoch{value: value, readAt: now}
 	}
 	s.mu.Unlock()
-	return e
+	return value
 }
 
 // key is the store key of an index kind's key k for a tenant: the layer
@@ -237,15 +252,20 @@ func (s *indexStore) dropTenant(org string) {
 	if s == nil {
 		return
 	}
-	e := strconv.FormatInt(time.Now().UnixNano(), 36)
+	now := time.Now().UnixNano()
+	e := strconv.FormatInt(now, 36)
 	s.mu.Lock()
-	if cur := s.epochs[org]; cur == e {
+	if cur := s.epochs[org]; cur.value == e {
 		e += "x"
 	}
-	s.epochs[org] = e
+	// readAt in the future keeps this epoch over a concurrent read of the
+	// older one, and for one recheck interval.
+	s.epochs[org] = indexEpoch{value: e, readAt: now + 1}
 	delete(s.tenants, org)
 	s.mu.Unlock()
-	s.c.SetShadowWithTTL(indexEpochKey(org), []byte(e), indexEpochTTL)
+	// Stored like any entry: on this replica's disk, and pushed to the key's
+	// owner when peer write-through is on, where the other replicas read it.
+	s.c.SetWithTTL(indexEpochKey(org), []byte(e), indexEpochTTL)
 	s.invalidations.Add(1)
 }
 
@@ -283,7 +303,7 @@ func (s *indexStore) purge() {
 	s.c.PurgeAll()
 	s.mu.Lock()
 	s.tenants = map[string]*indexTenantLedger{}
-	s.epochs = map[string]string{}
+	s.epochs = map[string]indexEpoch{}
 	s.mu.Unlock()
 	s.invalidations.Add(1)
 }

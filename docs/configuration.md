@@ -580,7 +580,7 @@ The proxy keeps its own index store next to the disk cache: the label inventory'
 
 - **Answers and freshness** are the inventory's: the same buckets, the same row-count revalidation, the edges and the open hour read live.
 - **Isolation:** every key carries the tenant scope, the auth fingerprint and the tenant's epoch. Nothing stores a credential.
-- **Invalidation:** an admin cache flush purges the store. A delete request through the proxy drops its tenant's segments (and every multi-tenant scope that includes it) by a new epoch kept on the replica's disk; other replicas revalidate by row counts, as for the read cache.
+- **Invalidation:** an admin cache flush purges the store. A delete request through the proxy drops its tenant's segments (and every multi-tenant scope that includes it) by a new epoch, an entry of the store kept on the replica's disk. With peer write-through the epoch also reaches its owner, and every replica rereads it within a minute plus the 30s peer shadow TTL; without write-through other replicas see the delete through the inventory's row-count revalidation, as for the read cache.
 - **Peers:** index keys go to the peer cache like read cache keys; the peer routes serve them from the store, so replicas read each other's segments.
 - **Restart and upgrades:** segments are read back from disk. The key prefix carries the format version, so another build ignores segments it does not know; after a rollback, newer segments stay unread until their 24h TTL.
 - **Disk cache off:** there is no store. Buckets take the read cache's path and the warm skips names over 64 KiB, as before.

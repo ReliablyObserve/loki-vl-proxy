@@ -624,7 +624,8 @@ func (p *Proxy) warmInventoryListing(ctx context.Context, path string, params ur
 	}
 	_, countable := inventoryQueryShape(params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
-	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
+	ctx, oversize := p.inventoryListingMarker(ctx, base)
+	if oversize {
 		return nil, errInventoryWarmUnplanned
 	}
 	if countable {

@@ -168,7 +168,7 @@
       "alert": "none",
       "loki_parity": "none: Loki answers label values from its index; this keeps the proxy's own index of them",
       "per_tenant": false,
-      "sizing": "1 GiB (the default) per replica holds about 100 tenant-names of a 351,000-value pod label over 24 hours; size the cache volume for -disk-cache-max-bytes plus this. An admin cache flush purges it, a delete request drops its tenant's segments (kept on disk across a restart), and a restart reads the segments back from disk."
+      "sizing": "1 GiB (the default) per replica holds about 100 tenant-names of a 351,000-value pod label over 24 hours; size the cache volume for -disk-cache-max-bytes plus this. An admin cache flush purges it, a delete request drops its tenant's segments (on the replica's disk across a restart and, with peer write-through, on every replica within about a minute), and a restart reads the segments back from disk."
     },
     {
       "flag": "index-store-memory-bytes",

@@ -25,9 +25,14 @@ why: |
   - Freshness: the inventory's own rules, unchanged (row-count
     revalidation, sealed buckets only, the open hour and edges live).
   - Delete requests: a delete request through the proxy drops its tenant's
-    segments (and every multi-tenant scope including it) by a new epoch kept
-    on the replica's disk. Other replicas revalidate by row counts, as for
-    the read cache. An admin cache flush purges the store.
+    segments (and every multi-tenant scope including it) by a new epoch, an
+    entry of the store on the replica's disk. With peer write-through it also
+    reaches its owner and every replica rereads it within a minute plus the
+    peer shadow TTL; without write-through other replicas revalidate by row
+    counts, as for the read cache. An admin cache flush purges the store.
+  - Cost to listings that never use it: none. A listing reads the store only
+    after one of its buckets went there (a marker in the listing's existing
+    one-call marker entry), so other listings make no extra cache call.
   - Isolation: every key carries the tenant scope, the auth fingerprint and
     the tenant's epoch; nothing stores a credential.
   - Bounds: the store's own LRU over memory and disk, the per-tenant

@@ -529,7 +529,8 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	}
 	_, countable := inventoryQueryShape(params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
-	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
+	ctx, oversize := p.inventoryListingMarker(ctx, base)
+	if oversize {
 		return p.fetchVLListingOnce(ctx, path, params)
 	}
 	// The day bucket scans of a long-range listing go through the
@@ -1553,14 +1554,60 @@ func (p *Proxy) inventoryBaseTTL(path string) time.Duration {
 }
 
 func (p *Proxy) loadInventoryEntry(ctx context.Context, key string) (inventoryEntry, bool) {
-	raw, ok := p.cacheGet(ctx, p.cache, key)
-	if !ok {
-		// A bucket over indexSegmentMinBytes is kept in the index store.
-		if raw, ok = p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, true); !ok {
-			return inventoryEntry{}, false
+	if isInventoryIndexed(ctx) {
+		// The listing keeps buckets in the index store: they are read there
+		// first, so a copy the read cache still holds from before the bucket
+		// grew past indexSegmentMinBytes is never preferred.
+		if raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, true); ok {
+			return decodeInventoryEntry(raw)
 		}
 	}
+	raw, ok := p.cacheGet(ctx, p.cache, key)
+	if !ok {
+		return inventoryEntry{}, false
+	}
 	return decodeInventoryEntry(raw)
+}
+
+// inventoryIndexedMarker is the value of a listing's base+":oversize" entry
+// once one of its buckets is kept in the index store: the listing then reads
+// its buckets there first (isInventoryIndexed). Any other value marks a
+// listing answered by one call. One lookup serves both, so a listing without
+// index buckets makes no extra cache call.
+const inventoryIndexedMarker = "idx"
+
+type inventoryIndexedKey struct{}
+
+func isInventoryIndexed(ctx context.Context) bool {
+	v, _ := ctx.Value(inventoryIndexedKey{}).(bool)
+	return v
+}
+
+// inventoryListingMarker reads a listing's marker: oversize reports a listing
+// answered by one call; a listing with index buckets gets a context that
+// reads them (isInventoryIndexed).
+func (p *Proxy) inventoryListingMarker(ctx context.Context, base string) (context.Context, bool) {
+	raw, found := p.cacheGet(ctx, p.cache, base+":oversize")
+	if !found {
+		return ctx, false
+	}
+	if string(raw) == inventoryIndexedMarker {
+		if p.indexStore == nil {
+			return ctx, false
+		}
+		return context.WithValue(ctx, inventoryIndexedKey{}, true), false
+	}
+	return ctx, true
+}
+
+// inventoryBucketBase is the listing base of a bucket key (inventoryBucketKey).
+func inventoryBucketBase(key string) string {
+	if i := strings.LastIndexByte(key, ':'); i > 0 {
+		if j := strings.LastIndexByte(key[:i], ':'); j > 0 {
+			return key[:j]
+		}
+	}
+	return key
 }
 
 // peekLocalInventoryEntry is peekInventoryEntry that also reads this
@@ -1569,6 +1616,9 @@ func (p *Proxy) loadInventoryEntry(ctx context.Context, key string) (inventoryEn
 func (p *Proxy) peekLocalInventoryEntry(ctx context.Context, key string) (inventoryEntry, bool) {
 	if e, ok := p.peekInventoryEntry(key); ok {
 		return e, true
+	}
+	if !isInventoryIndexed(ctx) {
+		return inventoryEntry{}, false
 	}
 	raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
 	if !ok {
@@ -1600,6 +1650,10 @@ func (p *Proxy) storeInventoryEntry(ctx context.Context, key string, e inventory
 		// the index store, out of the read cache's memory.
 		if p.indexStore.put(IndexKindLabelValues, getOrgID(ctx), key, raw, metadataInventoryEntryTTL) {
 			p.cache.Invalidate(key)
+			marker := inventoryBucketBase(key) + ":oversize"
+			if v, ok := p.cache.Peek(marker); !ok || string(v) != inventoryIndexedMarker {
+				p.cache.SetWithTTL(marker, []byte(inventoryIndexedMarker), metadataInventoryEntryTTL)
+			}
 			return nil
 		}
 		if isInventoryWarm(ctx) {
@@ -1632,7 +1686,7 @@ func (p *Proxy) composeInventoryEntry(ctx context.Context, path, base string, se
 		c := inventorySegment{start: start, end: start + size, level: child}
 		ckey := inventoryBucketKey(base, c)
 		raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, ckey)
-		if !ok {
+		if !ok && isInventoryIndexed(ctx) {
 			raw, ok = p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), ckey, false)
 		}
 		if !ok {

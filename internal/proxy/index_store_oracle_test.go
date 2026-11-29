@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -75,25 +77,38 @@ func TestIndexStoreLabelValuesOnVictoriaLogs(t *testing.T) {
 			front := httptest.NewServer(counted)
 			defer front.Close()
 			for _, style := range []LabelStyle{"", LabelStyleUnderscores} {
-				path := filepath.Join(t.TempDir(), "cache.db.index")
-				idx, closeIdx := openTestIndexCacheClosable(t, path)
-				p := newIndexOracleProxy(t, front.URL, style, idx)
+				dir := t.TempDir()
+				var idx, read *cache.Cache
+				var closeIdx, closeRead func()
+				// The index store and the read cache (which holds the listing's
+				// marker) each have a disk, as in a deployment.
+				reopen := func(labelTTL time.Duration) *Proxy {
+					if closeIdx != nil {
+						closeIdx()
+						closeRead()
+					}
+					idx, closeIdx = openTestIndexCacheClosable(t, filepath.Join(dir, "cache.db.index"))
+					read, closeRead = openTestIndexCacheClosable(t, filepath.Join(dir, "cache.db"))
+					return newIndexOracleProxy(t, front.URL, style, idx, read, labelTTL)
+				}
+				p := reopen(0)
 				stored := false
 				for pass := 0; pass < 3; pass++ {
 					if pass == 2 {
-						closeIdx()
-						idx, closeIdx = openTestIndexCacheClosable(t, path)
-						p = newIndexOracleProxy(t, front.URL, style, idx)
+						p = reopen(0)
 					}
 					for _, sel := range selectors {
 						for wi, w := range windows {
 							for _, org := range []string{"0", "1"} {
-								storesBefore := p.indexStore.stores.Load()
-								got := labelValuesAnswer(t, p, org, "pod", sel, w.start, w.end)
-								rewritten := p.indexStore.stores.Load() - storesBefore
-								want := labelValuesAnswer(t, newStreamProofOracleProxy(t, srv.URL, -1, style), org, "pod", sel, w.start, w.end)
+								storesBefore := oracleStores(p)
+								// Each pass shifts the window past the 5-minute answer key bucket: new answer keys, the
+								// same sealed hours.
+								from, to := w.start.Add(time.Duration(pass)*7*time.Minute), w.end.Add(time.Duration(pass)*7*time.Minute)
+								got := labelValuesAnswer(t, p, org, "pod", sel, from, to)
+								rewritten := oracleStores(p) - storesBefore
+								want := labelValuesAnswer(t, newStreamProofOracleProxy(t, srv.URL, -1, style), org, "pod", sel, from, to)
 								if got != want {
-									t.Fatalf("style %q pass %d org %s %q window %d: index %s, stream_field_values %s", style, pass, org, sel, wi, got, want)
+									t.Fatalf("style %q pass %d org %s %q window %d: index and stream_field_values differ: %s", style, pass, org, sel, wi, answerDiff(got, want))
 								}
 								// A repeat or a restart reads only the window's edges and
 								// finer pieces (the read cache of this test has no disk):
@@ -104,15 +119,17 @@ func TestIndexStoreLabelValuesOnVictoriaLogs(t *testing.T) {
 							}
 						}
 					}
-					stored = stored || p.indexStore.stores.Load() > 0
+					stored = stored || oracleStores(p) > 0
 				}
-				if !stored || p.indexStore.hits.Load() == 0 {
-					t.Fatalf("style %q: segments stored %v, read after the restart %d", style, stored, p.indexStore.hits.Load())
+				if !stored || oracleHits(p) == 0 {
+					t.Fatalf("style %q: segments stored %v, read after the restart %d", style, stored, oracleHits(p))
 				}
 
-				// Late rows: the index answers what the read cache's inventory
-				// answers at the same moment. A delete request drops the
-				// segments, and the answer is the changed data's.
+				// Late rows: after the inventory's revalidation interval (three
+				// label TTLs for a counted bucket; 1s here) the index answers the
+				// changed data's values. A delete request drops the segments, and
+				// a proxy over the same stores answers the changed data's values
+				// at once.
 				late := t0
 				late.Rows = append(append([]oraclerun.ServeRow(nil), t0.Rows...),
 					oraclerun.ServeRow{TS: end0.Add(-5 * time.Hour).UnixNano(), Stream: [][2]string{{"app", "batch"}, {"pod", "late-pod"}}, Fields: [][2]string{{"_msg", "late"}}})
@@ -122,60 +139,110 @@ func TestIndexStoreLabelValuesOnVictoriaLogs(t *testing.T) {
 						deleted.Rows = append(deleted.Rows, r)
 					}
 				}
-				readCache := newStreamProofOracleProxy(t, front.URL, 4, style)
 				w := windows[0]
-				for _, sel := range selectors {
-					_ = labelValuesAnswer(t, readCache, "0", "pod", sel, w.start, w.end)
-				}
 				for step, set := range []oraclerun.ServeDataSet{late, deleted} {
 					changed, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{set, t1})
 					if err != nil {
 						t.Fatal(err)
 					}
 					counted.retarget(changed.URL)
-					answering := p
+					answering := reopen(time.Second)
 					if step == 1 {
-						// The delete request drops the tenant's segments; a proxy with
-						// no response cache of its own (another replica, a restart)
-						// over the same store reads the new epoch from it.
-						p.indexStore.dropTenantScopes("0")
-						answering = newIndexOracleProxy(t, front.URL, style, idx)
-						readCache = newStreamProofOracleProxy(t, front.URL, 4, style)
+						answering.indexStore.dropTenantScopes("0")
+						answering = newIndexOracleProxy(t, front.URL, style, oracleIndexOrNil(idx), read, time.Second)
 					}
+					// The read cache's own (finer) buckets revalidate after three
+					// label TTLs, as without the index store.
+					time.Sleep(3500 * time.Millisecond)
+					// A window shifted past the answer key bucket has new answer keys and the same
+					// sealed hours, so it reads the stored segments.
+					shift := time.Duration(step+3) * 7 * time.Minute
+					hits := oracleHits(answering)
 					for _, sel := range selectors {
-						got := labelValuesAnswer(t, answering, "0", "pod", sel, w.start, w.end)
-						want := labelValuesAnswer(t, readCache, "0", "pod", sel, w.start, w.end)
+						got := labelValuesAnswer(t, answering, "0", "pod", sel, w.start.Add(shift), w.end.Add(shift))
+						want := labelValuesAnswer(t, newStreamProofOracleProxy(t, changed.URL, -1, style), "0", "pod", sel, w.start.Add(shift), w.end.Add(shift))
 						if got != want {
-							t.Fatalf("style %q data step %d %q: index %s, read cache inventory %s", style, step, sel, got, want)
+							t.Fatalf("style %q data step %d %q: index and stream_field_values differ: %s", style, step, sel, answerDiff(got, want))
 						}
-						if step == 1 {
-							if exact := labelValuesAnswer(t, newStreamProofOracleProxy(t, changed.URL, -1, style), "0", "pod", sel, w.start, w.end); got != exact {
-								t.Fatalf("style %q after a delete %q: index %s, stream_field_values %s", style, sel, got, exact)
-							}
-						}
+					}
+					if step == 0 && oracleHits(answering) == hits {
+						t.Fatalf("style %q: the late-rows step read no index segment", style)
+					}
+					if step == 1 && answering.indexStore != nil && (answering.indexStore.hits.Load() != 0 || answering.indexStore.misses.Load() == 0) {
+						t.Fatalf("style %q: after the delete request the index store was read %d times with %d hits, want only misses", style, answering.indexStore.hits.Load()+answering.indexStore.misses.Load(), answering.indexStore.hits.Load())
 					}
 					counted.retarget(srv.URL)
 					changed.Stop()
 				}
+				closeRead()
 				closeIdx()
 			}
 		})
 	}
 }
 
-func newIndexOracleProxy(t *testing.T, backend string, style LabelStyle, idx *cache.Cache) *Proxy {
+func newIndexOracleProxy(t *testing.T, backend string, style LabelStyle, idx, read *cache.Cache, labelTTL time.Duration) *Proxy {
 	t.Helper()
 	p, err := New(Config{
 		BackendURL:                   backend,
-		Cache:                        cache.New(time.Hour, 100000),
-		IndexStore:                   idx,
+		Cache:                        read,
+		IndexStore:                   oracleIndexOrNil(idx),
 		LogLevel:                     "error",
 		MetadataInventoryParallelism: 4,
 		LabelStyle:                   style,
+		LabelCacheTTL:                labelTTL,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	return p
+}
+
+// answerDiff names the values one label values answer has and the other lacks.
+func answerDiff(got, want string) string {
+	var g, w struct{ Data []string }
+	_ = json.Unmarshal([]byte(got), &g)
+	_ = json.Unmarshal([]byte(want), &w)
+	in := func(list []string) map[string]bool {
+		m := map[string]bool{}
+		for _, v := range list {
+			m[v] = true
+		}
+		return m
+	}
+	gs, ws := in(g.Data), in(w.Data)
+	var extra, missing []string
+	for _, v := range g.Data {
+		if !ws[v] && len(extra) < 5 {
+			extra = append(extra, v)
+		}
+	}
+	for _, v := range w.Data {
+		if !gs[v] && len(missing) < 5 {
+			missing = append(missing, v)
+		}
+	}
+	return fmt.Sprintf("%d vs %d values; extra %q; missing %q", len(g.Data), len(w.Data), extra, missing)
+}
+
+func oracleIndexOrNil(c *cache.Cache) *cache.Cache {
+	if os.Getenv("LVP_ORACLE_NO_INDEX") == "1" {
+		return nil
+	}
+	return c
+}
+
+func oracleStores(p *Proxy) uint64 {
+	if p.indexStore == nil {
+		return 0
+	}
+	return p.indexStore.stores.Load()
+}
+
+func oracleHits(p *Proxy) uint64 {
+	if p.indexStore == nil {
+		return 1
+	}
+	return p.indexStore.hits.Load()
 }

@@ -198,6 +198,9 @@ func (p *Proxy) inventoryMiddleCached(ctx context.Context, path string, params u
 	if _, cached := p.cache.Peek(key); cached {
 		return true
 	}
+	if marker, ok := p.cache.Peek(base + ":oversize"); !ok || string(marker) != inventoryIndexedMarker {
+		return false
+	}
 	_, cached := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
 	return cached
 }

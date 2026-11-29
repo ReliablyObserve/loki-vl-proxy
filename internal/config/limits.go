@@ -123,7 +123,7 @@ var Limits = []Limit{
 		Metric:     "loki_vl_proxy_index_store_reads_total{result}, loki_vl_proxy_index_store_writes_total{result=\"stored\"|\"refused\"}, loki_vl_proxy_index_store_invalidations_total, loki_vl_proxy_index_store_ledger_bytes, loki_vl_proxy_index_store_ledger_tenants",
 		Alert:      "none",
 		LokiParity: "none: Loki answers label values from its index; this keeps the proxy's own index of them",
-		Sizing:     "1 GiB (the default) per replica holds about 100 tenant-names of a 351,000-value pod label over 24 hours; size the cache volume for -disk-cache-max-bytes plus this. An admin cache flush purges it, a delete request drops its tenant's segments (kept on disk across a restart), and a restart reads the segments back from disk.",
+		Sizing:     "1 GiB (the default) per replica holds about 100 tenant-names of a 351,000-value pod label over 24 hours; size the cache volume for -disk-cache-max-bytes plus this. An admin cache flush purges it, a delete request drops its tenant's segments (on the replica's disk across a restart and, with peer write-through, on every replica within about a minute), and a restart reads the segments back from disk.",
 	},
 	{
 		Flag:       "index-store-memory-bytes",
