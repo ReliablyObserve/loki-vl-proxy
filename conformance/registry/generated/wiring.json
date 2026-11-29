@@ -336,6 +336,7 @@
     "limits/concurrent-full-retention-scans-exhaust-backend": [
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_inventory_memory_test.go",
+      "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
@@ -589,6 +590,7 @@
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
+      "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
@@ -608,6 +610,7 @@
       "internal/proxy/labels_alias_test.go",
       "internal/proxy/labels_post_form_cache_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
+      "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
@@ -2036,6 +2039,8 @@
     ],
     "semantics/label-browser-cold-first-listing": [
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
+      "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
@@ -2102,6 +2107,8 @@
       "internal/proxy/label_inventory_memory_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
+      "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_inventory_warm_test.go"
     ],
@@ -4853,6 +4860,17 @@
       "quality/label-cache-warm",
       "quality/metadata-bounded-staleness",
       "tenant-numeric-routing"
+    ],
+    "internal/proxy/metadata_inventory_count_batch_oracle_test.go": [
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-inventory-exact-and-incremental"
+    ],
+    "internal/proxy/metadata_inventory_count_batch_test.go": [
+      "limits/concurrent-full-retention-scans-exhaust-backend",
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-inventory-exact-and-incremental"
     ],
     "internal/proxy/metadata_inventory_test.go": [
       "backend-admission-and-heavy-query-queueing",
@@ -7810,7 +7828,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 944,
+  "tests_with_markers": 946,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
