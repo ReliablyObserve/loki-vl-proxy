@@ -1,0 +1,61 @@
+id: semantics/patterns-history-window-reads
+title: A long patterns range reads its cached history windows in parallel, answering as before
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+pending: true
+why: |
+  Decision (2026-11-29, #1851). A Logs Drilldown patterns request over 24h
+  with -patterns-full-range (the default) counts the part of the range
+  before the pattern state's samples (3h) from window records of 2h
+  (patternHistoryInputs, internal/proxy/patterns_history.go): about 11
+  settled windows, each a cached JSON record of 2-4 MB. Traced at main
+  9e53785c2 (host process with the disk cache, in-process VictoriaLogs
+  v1.54.0, 540,000 JSON rows over 25h, GOMAXPROCS 4): the request read its
+  windows one after another, each disk read 1-2 ms and each decode of the
+  record 12-18 ms, so decoding was most of the request. The sampled-window
+  flow named in #1851 (fetchPatternsFromWindows) was not on this request's
+  path; the counts flow (patternsFromCounts) already read its windows 8 at a
+  time.
+  Chosen:
+  - readPatternHistoryCached reads and decodes the keyed windows up to
+    patternHistoryParallel at a time: half the processors, at most
+    patternCountsParallel (8). Each read writes only its own window; the
+    missing windows are collected in window order after all reads, so the
+    VictoriaLogs reads (one groups and one timeline query per run of
+    adjacent missing windows) are the same as before.
+  - A request cancelled while reading stops starting reads and reads no
+    missing window from VictoriaLogs.
+  - The background prewarm (prewarmPatternHistory) keeps reading one window
+    at a time, so it never takes more than a request's own reads.
+  - The peer tier is read through the same lookup (cacheGet), so peer reads
+    of the windows are parallel too.
+  Over: 8 or 4 at a time. Measured on the same host (8 interleaved restart
+  rounds per build): both halved the patterns request but made the logs
+  panel of the same page, answered at the same time, 5 times slower (14 ms
+  to 73 ms). Half the processors cut the request by a third to 40% with
+  the logs panel unchanged. Also over: a faster record format (a format
+  version bump for stored windows) and skipping the prewarm's re-read of
+  windows already cached; both are separate changes.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{service_name="api-gateway"}'
+    start: now-24h
+    end: now
+    step: 120s
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: proxy_only
+    reason: "a read schedule of the proxy's cache; the answer is pinned by unit tests that compare the parallel read with the serial one"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The same patterns and samples as reading the windows one after
+    another, with the same VictoriaLogs requests, whichever windows are
+    cached (TestPatternHistoryParallelReadsAnswerAsSerial,
+    TestPatternHistoryCancelledReadsNothingMore,
+    TestPatternHistoryCachedReadsAreBounded, internal/proxy).

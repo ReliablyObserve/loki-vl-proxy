@@ -90,7 +90,7 @@ func patternHistoryRequest(ctx context.Context) *http.Request {
 // answers, with the same VictoriaLogs reads in the same order, whichever windows are cached: none, all, or some
 // with gaps between them (each run of missing windows is still read once over its span).
 //
-// conformance: drilldown/patterns-full-range-counts, loki_api_v1_patterns, patterns-loki-mining
+// conformance: semantics/patterns-history-window-reads, drilldown/patterns-full-range-counts, loki_api_v1_patterns, patterns-loki-mining
 func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 	layouts := map[string]func(i int) bool{ // which windows lose their cached record before the compared read
 		"all cached":  func(int) bool { return false },
@@ -149,7 +149,7 @@ func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 
 // A cancelled request stops reading its cached windows and reads no missing window from VictoriaLogs.
 //
-// conformance: drilldown/patterns-full-range-counts, loki_api_v1_patterns
+// conformance: semantics/patterns-history-window-reads, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternHistoryCancelledReadsNothingMore(t *testing.T) {
 	vl := patternHistoryLines()
 	p, rec, scope := patternHistoryProxy(t, vl)
@@ -170,7 +170,7 @@ func TestPatternHistoryCancelledReadsNothingMore(t *testing.T) {
 // readPatternHistoryCached reads every keyed window and only those, at any parallelism; a request reads at least
 // one and at most half the processors' worth at once.
 //
-// conformance: drilldown/patterns-full-range-counts
+// conformance: semantics/patterns-history-window-reads, drilldown/patterns-full-range-counts
 func TestPatternHistoryCachedReadsAreBounded(t *testing.T) {
 	if n := patternHistoryParallel(); n < 1 || n > max(1, runtime.GOMAXPROCS(0)/2) || n > patternCountsParallel {
 		t.Fatalf("a request reads %d windows at once at GOMAXPROCS %d", n, runtime.GOMAXPROCS(0))
