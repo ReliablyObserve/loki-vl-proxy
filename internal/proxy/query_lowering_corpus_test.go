@@ -308,6 +308,16 @@ func FuzzMetricFlipGate(f *testing.F) {
 		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.WritesKeepBlank(plan) {
 			return
 		}
+		// An ungrouped sum whose parsers add nothing is served from the plan with no parser, where the translator writes
+		// them (semantics/ungrouped-sum-skips-parsers): held to Loki by TestParserSumMatchesLoki. As the corpus test, a
+		// skipped sum at the root writes no parser pipe.
+		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (lower.SkipsParsers(plan) || lower.SkipsParsersWrapped(plan)) {
+			text, err := on.translateQueryOpts(context.Background(), q, false)
+			if err == nil && !lower.SkipsParsersWrapped(plan) && (strings.Contains(text, "| unpack_json") || strings.Contains(text, "| unpack_logfmt")) {
+				t.Fatalf("%q: a skipped sum writes a parser: %q", q, text)
+			}
+			return
+		}
 		got, gotErr := on.translateQueryOpts(context.Background(), q, false)
 		// The translator reads a grouping of blanks (`by( )`) as no grouping, Loki and the plan as `by ()`
 		// (semantics/translator-reads-blank-grouping-as-none), and a tab, a line feed or a carriage return after a
