@@ -460,7 +460,8 @@ func TestInventoryWarmHorizon_NameSweepThroughRequestsBounded(t *testing.T) {
 
 // Only an unscoped /label/{name}/values answer records its name: the warm fills unscoped listings, so a listing
 // under a selector (Drilldown, the query builder) records its tenant only. In tenant-label mode an unscoped listing
-// still records its name; a high-cardinality name (an answer over inventoryWarmMaxValuesAnswer) is not warmed.
+// still records its name; a browse window or a high-cardinality name (an answer over inventoryWarmMaxValuesAnswer)
+// is not warmed.
 //
 // conformance: semantics/label-inventory-warm-horizon, loki_api_v1_label_name_values, semantics/label-values-warm-most-requested
 func TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly(t *testing.T) {
@@ -495,6 +496,20 @@ func TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly(t *testing.T) {
 	got = p.inventoryWarm.targets(now, false)
 	if len(got) != 1 || got[0].org != "team-a" || strings.Join(got[0].names, ",") != "env" {
 		t.Fatalf("tenant-label mode: targets %+v, want team-a with env", got)
+	}
+
+	// A browse window (limit, offset, search with the browse extensions) answers a part of the listing: it records
+	// the tenant, not the name, so a high-cardinality name asked with a limit is never warmed whole.
+	p = newWarmHorizonProxy(t, vl, now, 24*time.Hour, 4)
+	p.labelBrowse = true
+	for _, q := range []string{"limit=5", "search=pr", "q=pr", "offset=1"} {
+		req = httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/env/values?"+q, nil)
+		req.Header.Set("X-Scope-OrgID", "browse")
+		p.noteInventoryWarmTenant(req, "env", []byte(`{"status":"success","data":["prod"]}`))
+	}
+	got = p.inventoryWarm.targets(now, false)
+	if len(got) != 1 || got[0].org != "browse" || len(got[0].names) != 0 {
+		t.Fatalf("browse windows: targets %+v, want tenant browse with no names", got)
 	}
 
 	// A values answer over inventoryWarmMaxValuesAnswer (a high-cardinality name) is not warmed and drops the name.

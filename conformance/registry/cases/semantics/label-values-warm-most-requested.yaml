@@ -16,8 +16,8 @@ why: |
   Which names:
   - A name is learned only from a non-empty unscoped /label/{name}/values
     answer to a header-free request of one tenant (the warm fills unscoped
-    listings; a listing under a selector reads other keys and records only
-    its tenant). detected_level is never warmed; service_name is warmed
+    listings; a listing under a selector, or a browse window (limit, offset,
+    search), reads other keys and records only its tenant). detected_level is never warmed; service_name is warmed
     through its derived-field listing.
   - One ask counts per name and minute at most; the asks halve once per
     horizon; the N with the most asks form the warm set, a tie keeping the

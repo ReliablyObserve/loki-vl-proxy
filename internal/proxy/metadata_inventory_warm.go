@@ -467,9 +467,10 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		return
 	}
 	now := reg.clock()
-	if strings.TrimSpace(r.FormValue("query")) != "" {
-		// The warm fills unscoped value listings only: a listing under a
-		// selector reads other keys, so it records its tenant, not its name.
+	if strings.TrimSpace(r.FormValue("query")) != "" || (labelName != "" && p.labelValuesBrowseRequested(r)) {
+		// The warm fills unscoped, whole value listings only: a listing under
+		// a selector, or a browse window (limit, offset, search) whose answer
+		// is a part of the listing, records its tenant, not its name.
 		labelName = ""
 	}
 	tooLarge := ""
@@ -496,6 +497,20 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		default:
 		}
 	}
+}
+
+// labelValuesBrowseRequested reports whether a /label/{name}/values request
+// asks for a browse window (handleLabelValues: limit, offset or search with
+// -label-browse-extensions), whose answer is not the whole listing.
+func (p *Proxy) labelValuesBrowseRequested(r *http.Request) bool {
+	if !p.labelBrowseExtensions() {
+		return false
+	}
+	search := r.FormValue("search")
+	if strings.TrimSpace(search) == "" {
+		search = r.FormValue("q")
+	}
+	return strings.TrimSpace(r.FormValue("limit")) != "" || strings.TrimSpace(search) != "" || parseNonNegativeInt(r.FormValue("offset"), 0) > 0
 }
 
 // inventoryWarmWindow is the window the horizon keeps warm at now: from the

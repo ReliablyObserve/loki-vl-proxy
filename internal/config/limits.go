@@ -108,7 +108,7 @@ var Limits = []Limit{
 	{
 		Flag:       "metadata-inventory-warm-label-values",
 		Unit:       "label names per tenant",
-		Bounds:     "label names per tenant, its most requested through unscoped /label/{name}/values (one ask a minute at most, the asks halved once per horizon, at most 4N candidates kept), whose unscoped value listings (and the field-name listing that resolves them) the warm horizon keeps warm beside the label names; a tie keeps the name already warmed, a name not asked for the horizon leaves, and at most eight names per keep-warm interval get their first warm, so a client stepping through many names cannot turn into a burst of VictoriaLogs work. A listing under a selector records only its tenant. service_name is warmed through its derived-field listing only; detected_level is never warmed",
+		Bounds:     "label names per tenant, its most requested through unscoped /label/{name}/values (one ask a minute at most, the asks halved once per horizon, at most 4N candidates kept), whose unscoped value listings (and the field-name listing that resolves them) the warm horizon keeps warm beside the label names; a tie keeps the name already warmed, a name not asked for the horizon leaves, and at most eight names per keep-warm interval get their first warm, so a client stepping through many names cannot turn into a burst of VictoriaLogs work. A listing under a selector or with a browse window (limit, offset, search) records only its tenant. service_name is warmed through its derived-field listing only; detected_level is never warmed",
 		Error:      "none",
 		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_background\"}",
 		Alert:      "none",
