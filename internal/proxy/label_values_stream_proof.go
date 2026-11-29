@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // Stream label values without building every stream.
@@ -69,13 +71,19 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		return nil, false
 	}
 	started := time.Now()
+	// The label name is quoted: VictoriaLogs reads a quoted stream label name, dotted or not.
 	name := strconv.Quote(field)
+	matcher := func(op, value string) logsql.LabelMatcher {
+		return logsql.LabelMatcher{Name: name, Op: op, Value: value}
+	}
 	// A newline ends a trailing "# comment" in the query.
-	scoped := func(filter string) string { return filter + " (" + query + "\n)" }
+	scoped := func(matchers ...logsql.LabelMatcher) string {
+		return logsql.StreamFilter{Matchers: matchers}.String() + " (" + query + "\n)"
+	}
 
 	candidateParams := streamProofParams(params)
 	candidateParams.Set("field", field)
-	candidateParams.Set("query", scoped("{"+name+`!=""}`))
+	candidateParams.Set("query", scoped(matcher("!=", "")))
 	candidateParams.Set("limit", strconv.Itoa(streamLabelProofMaxValues+2)) // the empty value and one more
 	// Every call of the proof takes a slot of -metadata-inventory-max-concurrent-reads, as a bucket scan does.
 	items, err := p.fetchInventoryRead(ctx, "/select/logsql/field_values", candidateParams)
@@ -95,10 +103,10 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		return nil, false
 	}
 
-	rest := make([]string, 0, len(candidates)+1)
-	rest = append(rest, name+`!=""`)
+	rest := make([]logsql.LabelMatcher, 0, len(candidates)+1)
+	rest = append(rest, matcher("!=", ""))
 	for _, v := range candidates {
-		rest = append(rest, name+"!="+strconv.Quote(v))
+		rest = append(rest, matcher("!=", v))
 	}
 	kept := make([]bool, len(candidates))
 	// The probes are a few milliseconds each and are not cancelled when one
@@ -107,13 +115,13 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 	var group errgroup.Group
 	group.SetLimit(p.metadataInventoryParallelism)
 	group.Go(func() error {
-		found, err := p.streamProofMatches(ctx, params, scoped("{"+strings.Join(rest, ",")+"}"))
+		found, err := p.streamProofMatches(ctx, params, scoped(rest...))
 		unlisted = found
 		return err
 	})
 	for i, v := range candidates {
 		group.Go(func() error {
-			found, err := p.streamProofMatches(ctx, params, scoped("{"+name+"="+strconv.Quote(v)+"}"))
+			found, err := p.streamProofMatches(ctx, params, scoped(matcher("=", v)))
 			kept[i] = found
 			return err
 		})
@@ -215,7 +223,7 @@ func streamProofParams(params url.Values) url.Values {
 // streamProofMatches reports whether query matches a row in the listing's range.
 func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, query string) (bool, error) {
 	params := streamProofParams(listing)
-	params.Set("query", query+"\n| limit 1 | fields _time")
+	params.Set("query", query+"\n"+logsql.PipeLimit{N: 1}.String()+" "+logsql.PipeFields{Labels: []string{"_time"}}.String())
 	if !p.breaker.Allow() {
 		return false, errors.New("circuit breaker open")
 	}

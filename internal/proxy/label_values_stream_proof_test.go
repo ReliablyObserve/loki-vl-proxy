@@ -59,7 +59,7 @@ func (f *proofFakeVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(filter, `"env"!=""`) { // the completeness probe
 			excluded := map[string]bool{}
 			for _, part := range strings.Split(filter, ",")[1:] {
-				v, _ := strconv.Unquote(strings.TrimPrefix(part, `"env"!=`))
+				v, _ := strconv.Unquote(strings.TrimPrefix(strings.TrimSpace(part), `"env"!=`))
 				excluded[v] = true
 			}
 			for v := range f.streams {
