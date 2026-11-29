@@ -3798,6 +3798,9 @@
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | semantics/stdvar-grouped-binary-marker",
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | semantics/stdvar-grouped-pooled-variance",
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/stream_grouped_late_lines_test.go | loki_api_v1_query",
+    "test/e2e-compat/stream_grouped_late_lines_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/stream_grouped_late_lines_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/stream_grouped_parsers_test.go | loki_api_v1_query",
     "test/e2e-compat/stream_grouped_parsers_test.go | loki_api_v1_query_range",
     "test/e2e-compat/stream_grouped_parsers_test.go | semantics/stream-grouped-sum-skips-parsers",
@@ -3969,7 +3972,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 940,
+      "go": 941,
       "playwright": 3
     },
     "page_kinds": {

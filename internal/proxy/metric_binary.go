@@ -1884,6 +1884,8 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	// asking for the same instant metric query share one VL round-trip.
 	params = p.levelLessFirstRead(r.Context(), "/select/logsql/stats_query", params)
 	key := "stats_query:" + getOrgID(r.Context()) + ":" + params.Encode()
+	// A read joined in flight is fresh for this request too (stream_grouped_fresh_reads.go).
+	recordStreamGroupedFreshRead(r.Context(), "/select/logsql/stats_query", params)
 	status, body, err := p.vlPostCoalesced(r.Context(), key, "/select/logsql/stats_query", params)
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
