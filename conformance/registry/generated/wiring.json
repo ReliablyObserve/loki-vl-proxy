@@ -2171,6 +2171,7 @@
     "semantics/label-values-index-store": [
       "internal/proxy/index_store_oracle_test.go",
       "internal/proxy/index_store_test.go",
+      "internal/proxy/metadata_inventory_test.go",
       "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-values-warm-most-requested": [
@@ -4899,7 +4900,8 @@
       "loki_api_v1_label_name_values",
       "loki_api_v1_labels",
       "semantics/label-browser-latency-cold-and-refresh",
-      "semantics/label-inventory-exact-and-incremental"
+      "semantics/label-inventory-exact-and-incremental",
+      "semantics/label-values-index-store"
     ],
     "internal/proxy/metadata_inventory_warm_test.go": [
       "limits/metadata-scan-queue-429",
