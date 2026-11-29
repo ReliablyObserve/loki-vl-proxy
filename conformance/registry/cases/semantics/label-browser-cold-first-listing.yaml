@@ -109,6 +109,35 @@ why: |
   filters (/label/namespace/values?query={cluster="us-east-1"}), the
   selector cell above.
 
+  Stream label values proved from the column (2026-11-29, same stack,
+  main 2c40a7ad3, VictoriaLogs v1.54.0, Loki 3.7.10 with its caches warm,
+  a fresh process per sample): a /label/{name}/values listing of 3 hours
+  or more whose buckets are not in memory takes field_values over
+  `{name!=""} <query>` as candidates and keeps a candidate v only when
+  `{name="v"} <query> | limit 1` finds a row, then requires that
+  `{name!="", name!="v1", ...} <query> | limit 1` finds none; otherwise
+  (a value only the stream knows, more than 64 candidates, a failed call)
+  it lists stream_field_values as before. Both probes read the stream
+  index, never the column, so the kept values are the stream label's
+  whatever structured metadata holds (TestLabelValuesStreamProofOnVictoriaLogs:
+  560 listings per version on v1.49.0 and v1.54.0 equal one
+  stream_field_values call; 396 answered without stream_field_values, the
+  rest by 1h windows and the fallback). Under a
+  selector the label is resolved from the window's unscoped field names
+  first (a superset; an empty answer is resolved again with the
+  selector's own). First listings: namespace 24h 0.08-0.10 s and 16-19
+  calls against 0.68-0.75 s and 78-86 on main (Loki 0.058 s, 1.3-1.7x);
+  namespace {cluster="us-east-1"} 24h 0.085-0.095 s and 17-19 calls
+  against 0.71-0.72 s and 79-84 (Loki 0.053-0.107 s, 0.8-1.8x); env 6h
+  0.011-0.020 s (Loki 0.011 s). Still above 2x a warm Loki: pod 24h
+  (351,098 values, past the proof's bound) 0.85-0.96 s against 0.41-0.48 s,
+  as main (1.02-1.05 s), and service_name {env="production"} 24h (a
+  field_values listing of a derived field under a selector, not a stream
+  label) 0.13-0.16 s against 0.064 s, as main. Windows under 3 hours keep
+  their bucket listings: a 1h window's streams are few, and its proof's
+  first stream filter lookups cost VictoriaLogs 20-40 ms (0.06-0.07 s
+  against 0.016-0.024 s from buckets).
+
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base
   beyond 30% and 100 ms after three flushed re-measures), so it cannot get

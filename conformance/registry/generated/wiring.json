@@ -589,6 +589,7 @@
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_surface_test.go",
+      "internal/proxy/label_values_stream_proof_oracle_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
@@ -2039,6 +2040,8 @@
     ],
     "semantics/label-browser-cold-first-listing": [
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_values_stream_proof_oracle_test.go",
+      "internal/proxy/label_values_stream_proof_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
@@ -4734,6 +4737,13 @@
     "internal/proxy/label_values_declared_fields_test.go": [
       "limits/label-values-response-cap",
       "semantics/label-values-declared-non-stream-fields"
+    ],
+    "internal/proxy/label_values_stream_proof_oracle_test.go": [
+      "loki_api_v1_label_name_values",
+      "semantics/label-browser-cold-first-listing"
+    ],
+    "internal/proxy/label_values_stream_proof_test.go": [
+      "semantics/label-browser-cold-first-listing"
     ],
     "internal/proxy/labels_alias_test.go": [
       "loki_api_v1_label",
@@ -7814,7 +7824,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 944,
+  "tests_with_markers": 946,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

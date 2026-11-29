@@ -35,7 +35,7 @@ import (
 // It also checks that the proof answered (no stream_field_values call) where
 // it can and fell back where it cannot, so equality is not vacuous.
 //
-// conformance: semantics/label-browser-cold-first-listing, loki_api_v1_label_values
+// conformance: semantics/label-browser-cold-first-listing, loki_api_v1_label_name_values
 func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("LVP_RUN_ORACLES=1 runs VictoriaLogs")
