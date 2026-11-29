@@ -173,6 +173,12 @@ func TestStreamLabelProof_Applies(t *testing.T) {
 	for name, ps := range map[string]url.Values{
 		"limit": with("limit", "5"), "search": with("q", "pr"), "pipe": proofParams(`* | unpack_json`),
 		"word filter": proofParams(`{app="api"} error`), "time filter": proofParams(`_time:5m`),
+		"short window": func() url.Values {
+			ps := proofParams("*")
+			end, _ := strconv.ParseInt(ps.Get("end"), 10, 64)
+			ps.Set("start", strconv.FormatInt(end-int64(time.Hour), 10))
+			return ps
+		}(),
 	} {
 		if p.streamLabelProofApplies(ctx, "env", ps) {
 			t.Fatalf("%s: proof applied", name)

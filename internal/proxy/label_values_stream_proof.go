@@ -45,6 +45,13 @@ import (
 // streamLabelProofMaxValues bounds the candidates one listing probes.
 const streamLabelProofMaxValues = 64
 
+// streamLabelProofMinWindow is the shortest window the proof answers. Over an
+// hour the window's streams are few and its bucket listings as fast as the
+// proof's calls (isolated stack, 2026-11-29: a first 1h env listing 0.016-0.024 s
+// from buckets, 0.06-0.07 s proved, the stream filter's first lookup of a
+// window costing VictoriaLogs 20-40 ms), so short windows keep the buckets.
+const streamLabelProofMinWindow = 3 * time.Hour
+
 // streamLabelProofWideTTL is how long a name with too many values skips the proof.
 const streamLabelProofWideTTL = time.Hour
 
@@ -150,6 +157,11 @@ func (p *Proxy) streamLabelProofApplies(ctx context.Context, field string, param
 		return false
 	}
 	if p.metadataInventoryParallelism <= 0 {
+		return false
+	}
+	startNs, okStart := parseLokiTimeToUnixNano(params.Get("start"))
+	endNs, okEnd := parseLokiTimeToUnixNano(params.Get("end"))
+	if !okStart || !okEnd || endNs-startNs < int64(streamLabelProofMinWindow) {
 		return false
 	}
 	return !p.inventoryMiddleCached(ctx, "/select/logsql/stream_field_values", withField(params, field))
