@@ -519,7 +519,6 @@ func TestMetadataFreshness_OldEmptyBucketsAreNotRevalidatedEachNegativeTTL(t *te
 //
 // conformance: semantics/metadata-answers-include-last-24h-like-loki
 func TestMetadataFreshness_PeerCopyAgeIsDerivedFromTheOwnersTTL(t *testing.T) {
-	const key = "labels:peer-key"
 	var remainingMs atomic.Int64
 	owner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/_cache/get" {
@@ -532,23 +531,26 @@ func TestMetadataFreshness_PeerCopyAgeIsDerivedFromTheOwnersTTL(t *testing.T) {
 	t.Cleanup(owner.Close)
 	ownerHost := strings.TrimPrefix(owner.URL, "http://")
 
-	var pc *cache.PeerCache
-	for i := 0; i < 1024 && pc == nil; i++ {
-		self := fmt.Sprintf("self-%d:3100", i)
-		candidate := cache.NewPeerCache(cache.PeerConfig{
-			SelfAddr: self, DiscoveryType: "static", StaticPeers: self + "," + ownerHost,
-			Timeout: time.Second, WriteThrough: true, WriteThroughMinTTL: 5 * time.Second,
-		})
-		if candidate.IsOwner(key) {
-			candidate.Close()
-			continue
-		}
-		pc = candidate
-	}
-	if pc == nil {
-		t.Fatal("no non-owner peer setup")
-	}
+	// One replica, and a key the other peer owns. The owner's address takes a
+	// random port: with one fixed key, a port whose nearest vnode lies far
+	// ahead of the key loses it to every self-N address tried (about 0.1% of
+	// ports lose all 1024), while a key the owner holds is found within a few
+	// tries whatever the port.
+	const self = "self-0:3100"
+	pc := cache.NewPeerCache(cache.PeerConfig{
+		SelfAddr: self, DiscoveryType: "static", StaticPeers: self + "," + ownerHost,
+		Timeout: time.Second, WriteThrough: true, WriteThroughMinTTL: 5 * time.Second,
+	})
 	t.Cleanup(pc.Close)
+	key := ""
+	for i := 0; i < 1024 && key == ""; i++ {
+		if candidate := fmt.Sprintf("labels:peer-key-%d", i); !pc.IsOwner(candidate) {
+			key = candidate
+		}
+	}
+	if key == "" {
+		t.Fatal("no key the other peer owns")
+	}
 
 	p, _ := newFreshnessProxy(t, "http://unused", 24*time.Hour)
 	p.recentTailRefreshMaxStaleness = 2 * time.Second

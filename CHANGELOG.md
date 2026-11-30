@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `detected_level` filter behind a stage selects the entries Loki selects. Loki attaches `detected_level` at ingest, so a `json`, `logfmt`, `regexp` or `pattern` parser, a line filter, `line_format`, `decolorize`, and a `drop`, `keep` or `label_format` that does not name it leave it unchanged. The proxy filtered the level field those stages leave instead: after `| json` or `| logfmt` it kept entries by the line's own `level` key, and after `drop` or `decolorize` it read the line as logfmt. Such a filter is now written ahead of the stages from the query plan; behind a `drop detected_level`, or a `keep` without it, it compares the empty value. Its VictoriaLogs prefilter goes into a filter pipe of its own, which VictoriaLogs merges into the query's filter, so the query_range window probes read the selector as before. In a metric query grouped `by (detected_level)`, or evaluated from ordered JSON rows, the filter reads the ingest level too: `sum by (detected_level) (count_over_time({…} | logfmt | detected_level!="info" [1m]))` on lines of a stream stored as `level="info"` whose own `level` key says otherwise answered a `detected_level="info"` series where Loki answers none; the grouping keeps the ingest level even when the line has a `detected_level` key. No VictoriaLogs call is added. Log queries with `decolorize` are now served from the query plan (same VictoriaLogs query). A line holding a key called `detected_level` is no longer dropped by a filter on the label, with or without a stage ahead of it. Still read as before: a metric query with such a filter behind a stage that neither groups by `detected_level` nor is evaluated from ordered JSON rows (its exact text would add a level probe), the response labels of a `detected_level` entry behind `| json` or `| logfmt` on a line with a level key, and a filter behind a stage that writes the label. Cached answers of affected queries are fenced (`@level-filter-after-stage-v1:`).
+
+## [2.399.2] - 2026-11-30
+
+### Fixed
+
+- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
+## [2.399.1] - 2026-11-30
+
 ### Performance
 
 - A label listing whose window is not cached reads its 5-minute and minute buckets in two rounds of VictoriaLogs calls instead of four (#1821). A 1h window ending now is about fifteen such buckets and two edges. With `-metadata-inventory-parallelism` (default 4) bounding every piece, a cold `/labels` made its 16 calls in four rounds, and a `/label/{name}/values` under a selector, which resolves its field names first, made 32 in eight. Each listing therefore waited four or eight times the latency of one call. Behind a backend that answers every call in seconds, that was 18 s for a Drilldown label tab and 36 s or more for its values. Now the first four pieces go as before, and all the rest at once as soon as one read of the listing succeeded. While VictoriaLogs fails, a listing still stops after four calls. Measured with every call delayed 4.5 s, a 1h window ending now:
@@ -18,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
 
+## [2.399.0] - 2026-11-30
+
+### Performance
+
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
@@ -27,10 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
-
-### Fixed
-
-- A `detected_level` filter behind a stage in a log query selects the entries Loki selects. Loki attaches `detected_level` at ingest, so a `json`, `logfmt`, `regexp` or `pattern` parser, a line filter, `line_format`, `decolorize`, and a `drop`, `keep` or `label_format` that does not name it leave it unchanged. The proxy filtered the level field those stages leave instead: after `| json` or `| logfmt` it kept entries by the line's own `level` key, and after `drop` or `decolorize` it read the line as logfmt. Such a filter is now written ahead of the stages from the query plan; behind a `drop detected_level`, or a `keep` without it, it compares the empty value. Its VictoriaLogs prefilter goes into a filter pipe of its own, which VictoriaLogs merges into the query's filter, so the query_range window probes read the selector as before. Log queries with `decolorize` are now served from the query plan (same VictoriaLogs query). A line holding a key called `detected_level` is no longer dropped by a filter on the label, with or without a stage ahead of it. Still read as before: metric queries with such a filter behind a stage, the response labels of a `detected_level` entry behind `| json` or `| logfmt` on a line with a level key, and a filter behind a stage that writes the label. Cached answers of affected queries are fenced (`@level-filter-after-stage-v1:`).
 
 ## [2.398.2] - 2026-11-30
 
