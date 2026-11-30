@@ -219,7 +219,8 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 	// own (from the window cache when it is kept) before the /hits prefilter
 	// runs and before any batch fans out. When it fills the limit, VictoriaLogs
 	// reads one window and answers no /hits call; otherwise the remaining
-	// windows are prefiltered and read in batches as before.
+	// windows are read in spans (-query-range-span-max) or prefiltered and
+	// read in batches.
 	var windowHitEstimate map[string]int64
 	// Sparse queries read runs of uncached windows in spans
 	// (-query-range-span-max) where the /hits prefilter would run, in its

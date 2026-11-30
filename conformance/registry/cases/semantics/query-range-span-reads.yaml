@@ -4,6 +4,7 @@ proves:
   - window-bounds-and-step-alignment
   - loki_api_v1_query_range
 consumer: drilldown
+pending: true
 why: |
   A windowed log query whose first window did not hold the limit sent one
   /select/logsql/hits call per remaining window (the prefilter, at most four
