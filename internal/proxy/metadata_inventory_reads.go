@@ -28,8 +28,9 @@ const (
 	inventoryReadsLimitFlag = "-metadata-inventory-max-concurrent-reads"
 	inventoryReadsLimitWork = "metadata inventory listing reads"
 	// DefaultMetadataInventoryMaxConcurrentReads is the flag's default: two
-	// cold listings at the default -metadata-inventory-parallelism.
-	DefaultMetadataInventoryMaxConcurrentReads = 8
+	// cold near-now listings, whose 5-minute and minute buckets (about
+	// sixteen for a window that ends now) are read in one round.
+	DefaultMetadataInventoryMaxConcurrentReads = 32
 )
 
 func newInventoryReadLimiter(capacity int) *heavyQueryLimiter {

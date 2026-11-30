@@ -212,7 +212,7 @@ extraArgs:
   # metadata-inventory-prefetch: "true"
   # Most label inventory bucket scans in flight per replica, shared fairly
   # by tenant; requests wait, background work is skipped. 0 = unbounded.
-  # metadata-inventory-max-concurrent-reads: "8"
+  # metadata-inventory-max-concurrent-reads: "32"
   # Keep the sealed hour and day buckets of the last H warm in the background
   # for each tenant that recently listed labels without forwarded identity,
   # so a first /labels of a new window reads only its live pieces; shared
