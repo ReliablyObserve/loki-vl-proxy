@@ -3482,6 +3482,7 @@
     "test/e2e-compat/detected_level_variants_test.go | semantics/json-metric-detected-level-derivation",
     "test/e2e-compat/drilldown_chunked_merge_lock_test.go | drilldown/long-range-pieces-answer-like-loki",
     "test/e2e-compat/drilldown_chunked_merge_lock_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/drilldown_detected_labels_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "test/e2e-compat/drilldown_field_bounds_test.go | limits/drilldown-breakdown-exact",
     "test/e2e-compat/drilldown_field_bounds_test.go | limits/drilldown-series-limit-range-cut-at-trip-step",
     "test/e2e-compat/drilldown_field_bounds_test.go | limits/top-n-ranking-not-silent",
@@ -4013,7 +4014,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 954,
+      "go": 955,
       "playwright": 3
     },
     "page_kinds": {
