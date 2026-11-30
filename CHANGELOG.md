@@ -7,18 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
+### Performance
 
-- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
-  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
-  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
-  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+- A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
+  - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
+  - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
+  - A span gets the per-window timeout (`-query-range-window-timeout`); one that VictoriaLogs does not answer in time (or answers with 503) makes the rest of the request read window by window, as before.
+  - Queries whose label filter refills dropped rows per window keep window reads.
+  - Behind a VictoriaLogs select at 4 s per call, a sparse or filtered 24h log query went from 30-49 calls (24 `/hits` calls and 6-25 reads) in 16-37 serial round trips (65-150 s) to 2 reads (8 s); over 7 days, from 210-268 calls (428-744 s) to 7-8 reads (28-32 s). Ranges shorter than `-query-range-prefilter-min-windows` windows are unchanged.
+  - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
+  - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
+  - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
 
 ### Fixed
 
 - A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
 - `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
 - `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
+
+## [2.398.2] - 2026-11-30
+
+### Performance
+
+- A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
+  - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.
+  - The answer stays exact: the read already carries the witness, which flags any row of the newer part holding a level field or key the mask leaves out; that drops the mask and reads the full chain, as for a late line inside the remembered part.
+  - A first view of a selector, a window that starts before the remembered part, and a busy replica (the background probe never queues for an admission slot) probe first as before.
+  - Measured with every VictoriaLogs call delayed 4 s: the same chart refreshed every 30 s answered in 8.0 s on main and in 4.0 s with this change, with the same calls (one probe, one read). The answers for 3 services at 1h and 24h, cold and three refreshes, are identical to main's. With an undelayed VictoriaLogs the refresh p50 is 1.6-1.9 ms against 2.0 ms, at the same proxy CPU.
+  - New internal operations: `detected_level_presence` (outcome `cached_ahead`) and `detected_level_presence_refresh` (`refreshed`, `covered`, `superseded`, `skipped`, `failed`, `stopped`) in `loki_vl_proxy_internal_operation_total` and `_duration_seconds`.
+
+## [2.398.1] - 2026-11-30
+
+### Security
+
+- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
 
 ## [2.398.0] - 2026-11-30
 
