@@ -3,6 +3,7 @@ package lower
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -177,6 +178,15 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 		a := answers[i]
 		if a.Q != q {
 			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q)
+		}
+		if !strings.HasPrefix(q, "{") {
+			// A metric query stays with the translator for now (level_after_stage.go): its plan is not lowered.
+			cq := logql.CanonicalizeLogRanges(q)
+			var nl *NotLoweredError
+			if _, err := PlanQuery(cq, planOfTB(t, cq), Profile{Caps: logsql.CapabilitiesFor("v1.54.0")}); !errors.As(err, &nl) || !strings.HasSuffix(nl.Construct, levelAfterStageConstruct) {
+				t.Errorf("%s: lowered (%v), want %s delegated", q, err, levelAfterStageConstruct)
+			}
+			continue
 		}
 		for _, v := range []string{"v1.49.0", "v1.54.0"} {
 			got := a.VL[v]

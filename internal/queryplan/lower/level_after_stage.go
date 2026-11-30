@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
@@ -179,34 +178,6 @@ func hoistLevelFilters(sel *queryplan.LogSelect, levels *levelStages, first int)
 	}
 	*levels = ordered
 	return &queryplan.LogSelect{Matchers: sel.Matchers, Stages: stages, Sem: sel.Sem}
-}
-
-// guard is the pipes of a parser behind the derivation of detected_level in a metric row: a grouping reads the
-// derived value from the field of that name, which the parser must not overwrite with a line's own key of the name
-// (Loki's detected_level_extracted). VictoriaLogs' keep_original_fields keeps every field already set, as Loki keeps
-// a stream label or structured metadata over a parsed key.
-func (w *levelWriter) guard(pipes []logsql.Pipe) []logsql.Pipe {
-	if !w.wrote || w.levels.mode != translate.DetectedLevelFilterMetric {
-		return pipes
-	}
-	out := slices.Clone(pipes)
-	for i, p := range out {
-		switch p := p.(type) {
-		case logsql.PipeUnpackJSON:
-			p.KeepOriginalFields = true
-			out[i] = p
-		case logsql.PipeUnpackLogfmt:
-			p.KeepOriginalFields = true
-			out[i] = p
-		case logsql.PipeExtract:
-			p.KeepOriginalFields = true
-			out[i] = p
-		case logsql.PipeExtractRegexp:
-			p.KeepOriginalFields = true
-			out[i] = p
-		}
-	}
-	return out
 }
 
 // WritesLevelAfterStage reports a plan with a filter on detected_level after a stage that the lowering writes as
