@@ -242,13 +242,14 @@ func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
 
 // On VictoriaLogs v1.49 the whole window's listing is not capped by count, so
 // -backend-max-buffered-response-bytes bounds it: a listing above it is never
-// decoded and no relaxed candidate's listing follows it; detected_labels then
-// answers from its bounded line scan, as for any failed native read.
+// decoded, no relaxed candidate's listing follows it, and detected_labels
+// answers Loki's message-size error (500) instead of a sampled answer, which is
+// not cached: a repeat reads VictoriaLogs again.
 //
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
 	var mu sync.Mutex
-	listings := 0
+	listings, scans := 0, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/select/logsql/") {
 		case "streams":
@@ -257,7 +258,9 @@ func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
 			mu.Unlock()
 			_, _ = fmt.Fprint(w, `{"values":[{"value":"{app=\"api\",pod=\"api-0\"}","hits":1},{"value":"{app=\"api\",pod=\"api-1\"}","hits":1},{"value":"{app=\"api\",pod=\"api-2\"}","hits":1}]}`)
 		default:
-			// The line scan: no line.
+			mu.Lock()
+			scans++
+			mu.Unlock()
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -273,19 +276,21 @@ func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
 	p.setReleaseForTest("v1.49.0")
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
-	req := httptest.NewRequest(http.MethodGet, `/loki/api/v1/detected_labels?query={app="api"}&start=1705314600&end=1705318200`, nil)
-	req.Header.Set("X-Scope-OrgID", "0")
-	rec := httptest.NewRecorder()
-	shippedChain(mux).ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("detected_labels: %d %s", rec.Code, rec.Body)
-	}
-	if strings.Contains(rec.Body.String(), `"pod"`) {
-		t.Fatalf("a listing above the buffered bytes was decoded: %s", rec.Body)
+	for attempt := 1; attempt <= 2; attempt++ {
+		req := httptest.NewRequest(http.MethodGet, `/loki/api/v1/detected_labels?query={app="api"}&start=1705314600&end=1705318200`, nil)
+		req.Header.Set("X-Scope-OrgID", "0")
+		rec := httptest.NewRecorder()
+		shippedChain(mux).ServeHTTP(rec, req)
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "trying to send message larger than max") {
+			t.Fatalf("attempt %d: a listing above the buffered bytes must answer Loki's message-size error, got %d %.300s", attempt, rec.Code, rec.Body.String())
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if listings != 1 {
-		t.Fatalf("%d /streams listings, want the one that went over the bytes", listings)
+	if listings != 2 {
+		t.Fatalf("%d /streams listings for two requests, want one each (no relaxed candidate, nothing cached)", listings)
+	}
+	if scans != 0 {
+		t.Fatalf("%d line scans: the limit must not be answered with a sample", scans)
 	}
 }

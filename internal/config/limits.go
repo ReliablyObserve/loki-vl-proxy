@@ -697,7 +697,7 @@ var Limits = []Limit{
 		Flag:       "detected-labels-max-streams",
 		Unit:       "streams",
 		Bounds:     "streams one Logs Drilldown detected_labels request lists from VictoriaLogs v1.50+ in one /streams read over the whole requested window, to count every label's values as Loki does; the read is also bounded by -backend-max-buffered-response-bytes. VictoriaLogs v1.49 has no stream label values in its column index, so its listing is bounded by those bytes only",
-		Error:      "none: a query with this many streams or more, or whose listing is larger than -backend-max-buffered-response-bytes, is read per label instead (stream_field_names, then field_values for each name; same answer, one more VictoriaLogs round and one call per label); a capped listing is never followed by an uncapped one. On v1.49 a listing above the bytes is not decoded and the request answers from its bounded line scan, as for any failed native read",
+		Error:      "none: a query with this many streams or more, or whose listing is larger than -backend-max-buffered-response-bytes, is read per label instead (stream_field_names, then field_values for each name; same answer, one more VictoriaLogs round and one call per label); a capped listing is never followed by an uncapped one. A listing above the bytes (on v1.49, or on v1.50+ when the per-label reads fail too) is not decoded: 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's message-size text; the log line names `-backend-max-buffered-response-bytes`), never a sampled answer",
 		Metric:     "none",
 		Alert:      "none",
 		LokiParity: "Loki lists the labels of every stream in the window from its index; there is no Loki limit on it",

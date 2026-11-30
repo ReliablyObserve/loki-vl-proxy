@@ -1902,6 +1902,11 @@ func (p *Proxy) detectLabelsFor(ctx context.Context, query, start, end string, l
 		return cachedLabels, cachedSummaries, nil
 	}
 	summaries, err := p.detectNativeLabels(ctx, query, start, end)
+	if errors.Is(err, errBodyTooLarge) {
+		// A listing above -backend-max-buffered-response-bytes is a limit:
+		// Loki's message-size error naming the flag, never a sampled answer.
+		return nil, nil, err
+	}
 	if err != nil {
 		summaries, err = p.detectScannedLabels(ctx, query, start, end, lineLimit)
 		if err != nil {
@@ -2437,9 +2442,9 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 //
 // VictoriaLogs v1.49 has no stream label values in the column index, so its
 // listing is not capped by count (the per-label reads are no exact answer
-// there), only by -backend-max-buffered-response-bytes. A listing that fails
-// either way is an error here, which detectLabelsFor answers from its bounded
-// line scan, as for any failed native read.
+// there), only by -backend-max-buffered-response-bytes. A listing above those
+// bytes answers Loki's message-size error naming the flag (detectLabelsFor
+// never samples instead), on v1.50+ when the per-label reads fail too.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
 	limit := 0
 	if p.supportsColumnIndexedFields() {
