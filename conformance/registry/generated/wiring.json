@@ -756,6 +756,7 @@
       "internal/proxy/detected_level_filter_test.go",
       "internal/proxy/drilldown_breakdown_exact_test.go",
       "internal/proxy/drilldown_breakdown_matrix_test.go",
+      "internal/proxy/drilldown_chart_partial_test.go",
       "internal/proxy/drilldown_fields_json_path_test.go",
       "internal/proxy/drilldown_longrange_survival_test.go",
       "internal/proxy/drilldown_series_limit_loki_test.go",
@@ -1341,6 +1342,7 @@
     ],
     "quality/drilldown-answer-budget": [
       "internal/proxy/drilldown_answer_budget_test.go",
+      "internal/proxy/drilldown_chart_partial_test.go",
       "test/e2e-fleet/drilldown_last_answer_test.go"
     ],
     "quality/edge-cache-oversized-reply": [
@@ -4392,6 +4394,10 @@
       "limits/drilldown-partial-with-warning",
       "limits/per-tenant-override",
       "operator-configurable-limits"
+    ],
+    "internal/proxy/drilldown_chart_partial_test.go": [
+      "loki_api_v1_query_range",
+      "quality/drilldown-answer-budget"
     ],
     "internal/proxy/drilldown_compat_test.go": [
       "loki_api_v1_detected_fields",
@@ -7928,7 +7934,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 958,
+  "tests_with_markers": 959,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

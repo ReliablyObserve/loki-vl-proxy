@@ -116,7 +116,7 @@ func chartRequest(t *testing.T, mux *http.ServeMux, query string, start, end tim
 // no point after the cut (nothing zero-filled), Loki's warning, marked stale.
 // The full read completes in the background and the next request is exact.
 //
-// conformance: quality/drilldown-answer-budget
+// conformance: quality/drilldown-answer-budget, loki_api_v1_query_range
 func TestDrilldownChart_PartialIsTheExactCutWindowWithAWarning(t *testing.T) {
 	for _, query := range []string{
 		`sum by (app) (count_over_time({app="api"} [10s]))`,

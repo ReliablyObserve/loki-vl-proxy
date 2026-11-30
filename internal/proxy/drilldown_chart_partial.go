@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/clientprofile"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -150,14 +151,20 @@ func (p *Proxy) drilldownChartLayer(endpoint string, next http.HandlerFunc) http
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p.drilldownMaxStaleness <= 0 || r.Method != http.MethodGet {
+		// Every other client passes through before anything allocates (the
+		// tenant header's lookup canonicalises its name).
+		if p.drilldownMaxStaleness <= 0 || r.Method != http.MethodGet || clientprofile.Detect(r.Header).Surface != clientprofile.SurfaceDrilldown {
 			next.ServeHTTP(w, r)
 			return
 		}
 		orgID := r.Header.Get("X-Scope-OrgID")
 		ref := p.drilldownLastAnswerFor(r, "query_range", orgID)
+		if !ref.ok {
+			next.ServeHTTP(w, r)
+			return
+		}
 		stepNs, stepOK := drilldownStepNs(r)
-		if !ref.ok || !stepOK || !drilldownMetricQuery(r.Context(), r.FormValue("query")) {
+		if !stepOK || !drilldownMetricQuery(r.Context(), r.FormValue("query")) {
 			next.ServeHTTP(w, r)
 			return
 		}
