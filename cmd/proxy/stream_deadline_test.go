@@ -19,7 +19,9 @@ func TestServedHandlerKeepsTheStreamedAnswerDeadline(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			var deadlineErr, flushErr error
 			reached := false
+			done := make(chan struct{})
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(done)
 				target := mw.ResponseControllerTarget(w)
 				rc := http.NewResponseController(target)
 				deadlineErr = rc.SetWriteDeadline(time.Now().Add(time.Minute))
@@ -46,6 +48,8 @@ func TestServedHandlerKeepsTheStreamedAnswerDeadline(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = resp.Body.Close()
+			// The handler records its results on the server's goroutine; read them once it has returned.
+			<-done
 			if deadlineErr != nil || flushErr != nil || !reached {
 				t.Fatalf("write deadline %v, flush %v, connection flush reached %v", deadlineErr, flushErr, reached)
 			}
