@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
-  - `racy-append-to-slice` (#778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every queue change now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
-  - `iterate-over-empty-map` (#779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
-  - `path-join-resolve-traversal` (#781-#784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every queue change now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
 
 ## [2.396.0] - 2026-11-29
 
