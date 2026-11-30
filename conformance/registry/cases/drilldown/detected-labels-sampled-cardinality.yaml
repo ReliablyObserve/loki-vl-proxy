@@ -8,8 +8,13 @@ why: |
   Loki answers detected_labels from the streams its ingesters hold, whatever
   the requested window; the proxy
   samples the window's last 5 minutes (metadataMaxFieldNamesWindow). The label
-  names must match; only the cardinality numbers are covered by this case
-  (bench/visual's compare rule says the same).
+  names must match: the proxy reads the names of the whole window beside the
+  sample (one stream_field_names call, in parallel), so a service quiet in the
+  last minutes keeps its labels, and a label only the whole window holds gets
+  its values from the whole window (one field_values call each)
+  (TestDetectedLabelsListsTheWholeWindowsLabels). Only the cardinality numbers
+  of labels the sample holds are covered by this case (bench/visual's compare
+  rule says the same).
 request:
   method: GET
   path: /loki/api/v1/detected_labels

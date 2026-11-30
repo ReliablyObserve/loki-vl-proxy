@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `detected_labels` lists the labels of every stream in the requested window, as Loki does. It read the label names only from the window's last 5 minutes, the part its values are sampled from, so a service with no line in the last 5 minutes lost its stream labels (Logs Drilldown's Labels tab showed only `level` and `service_name` for it), and a label only earlier streams carried was missing. The names of the whole window are now read beside the sample (one more `stream_field_names` call, in parallel, so no extra round trip), and a label only the whole window holds gets its values from the whole window (one `field_values` call each, in parallel with the others). Labels the last 5 minutes hold keep their sampled values, so answers for services with recent lines are unchanged.
+
 ### Performance
 
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
