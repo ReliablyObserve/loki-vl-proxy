@@ -71,7 +71,11 @@ why: |
   values that are not strings. The unpack split (internal/proxy/unpack_split.go)
   therefore pushes down only the lines it can prove. Its sentinel splice and
   restore are the literal replacements of the parser error check's mark
-  (internal/logsql/json_mark.go). One stats read classifies
+  (internal/logsql/json_mark.go), done only on lines without the `_entry` word:
+  on the others the unpacked non-empty top-level `_entry` witnesses that
+  VictoriaLogs parsed one object, and a plain substring finds the usual
+  `"_entry":"` spelling before the regular expression reads the rest (the same
+  classes, cheaper for VictoriaLogs). One stats read classifies
   the selected lines into plain lines (VictoriaLogs parses an object opening with
   a brace, no backslash, no `_entry` word: the line as it is), packed lines (the
   same with exactly one `_entry` word, a key followed by a string, and a non-empty
