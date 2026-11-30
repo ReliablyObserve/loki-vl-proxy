@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -143,8 +144,13 @@ func (p *Proxy) drilldownMaxStalenessFor(orgID string) time.Duration {
 
 // encodeDrilldownLastAnswer frames body with the start of the VictoriaLogs
 // read behind it and the window it answers.
+// A body too large to frame (beyond math.MaxInt) is not kept: nil.
 func encodeDrilldownLastAnswer(readStart time.Time, startNs, endNs int64, body []byte) []byte {
-	out := make([]byte, 0, len(drilldownLastAnswerMagic)+24+len(body))
+	const head = len(drilldownLastAnswerMagic) + 24
+	if len(body) > math.MaxInt-head {
+		return nil
+	}
+	out := make([]byte, 0, head+len(body))
 	out = append(out, drilldownLastAnswerMagic...)
 	out = binary.BigEndian.AppendUint64(out, uint64(readStart.UnixNano()))
 	out = binary.BigEndian.AppendUint64(out, uint64(startNs))
@@ -181,7 +187,9 @@ func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart t
 	if !ref.ok || readStart.IsZero() || drilldownAnswerEmpty(ref.endpoint, body) {
 		return
 	}
-	p.setEndpointReadCacheWithTTL(ref.endpoint, ref.key, encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, body), ref.bound)
+	if enc := encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, body); enc != nil {
+		p.setEndpointReadCacheWithTTL(ref.endpoint, ref.key, enc, ref.bound)
+	}
 }
 
 // storeAndWriteJSONAnswer stores value as endpoint's answer under cacheKey
