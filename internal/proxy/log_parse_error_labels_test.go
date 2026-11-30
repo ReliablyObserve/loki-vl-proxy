@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
 type recordedJSONLineError struct {
@@ -213,4 +217,47 @@ func FuzzJSONLineError(f *testing.F) {
 			t.Fatalf("%q: valid object, error %v", line, err)
 		}
 	})
+}
+
+// A row VictoriaLogs unpacked at ingest (a JSON line pushed without disable_message_parsing: no stored line, its keys
+// as fields) was a JSON object VictoriaLogs read, which Loki's parser reads too: it gets no error label, whatever line
+// the proxy rebuilds from its fields, in both converters, both encodings and with -json-line-fields-as-line-keys on
+// and off. (A row with no stored line and no field is an empty line, which Loki rejects: the recorded answers.)
+//
+// conformance: semantics/json-error-labels-on-log-rows
+func TestJSONLineErrorLabelsLeaveUnpackedRowsAlone(t *testing.T) {
+	rows := `{"_time":"2026-01-01T00:00:01Z","_msg":"missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field","_stream":"{app=\"s\"}","app":"s","level":"info","a":"1"}` + "\n" +
+		`{"_time":"2026-01-01T00:00:02Z","_stream":"{app=\"s\"}","app":"s","b":"x y"}` + "\n"
+	for _, lineKeys := range []bool{false, true} {
+		p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.New(time.Minute, 10), LogLevel: "error",
+			JSONLineFieldsAsLineKeys: lineKeys})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		for _, q := range []string{`{app="s"} | json`, `{app="s"} | json a`} {
+			for _, categorized := range []bool{false, true} {
+				streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(rows), q, "", categorized, categorized, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range streams {
+					labels := s["stream"].(map[string]string)
+					if _, ok := labels["__error__"]; ok {
+						t.Errorf("line keys %v %s categorized %v: stream %v", lineKeys, q, categorized, labels)
+					}
+					for _, v := range s["values"].([]interface{}) {
+						if strings.Contains(fmt.Sprint(v), "JSONParserErr") {
+							t.Errorf("line keys %v %s categorized %v: entry %v", lineKeys, q, categorized, v)
+						}
+					}
+				}
+				for _, e := range p.vlLogsToLokiWindowEntries([]byte(rows), q, categorized, categorized) {
+					if e.Stream["__error__"] != "" || e.Parsed["__error__"] != "" {
+						t.Errorf("window: line keys %v %s categorized %v: %v %v", lineKeys, q, categorized, e.Stream, e.Parsed)
+					}
+				}
+			}
+		}
+	}
 }

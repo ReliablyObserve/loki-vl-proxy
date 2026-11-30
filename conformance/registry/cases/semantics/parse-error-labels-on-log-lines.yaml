@@ -28,7 +28,8 @@ why: |
   json parser fails on it (`{"level":"info"` gives level_extracted with the
   error), and the members after text VictoriaLogs' unpack_json rejects but
   Loki reads (`{"a":"1"} x`). Each keeps its earlier answer
-  (logParseErrorLabels).
+  (logParseErrorLabels). Live tail (/loki/api/v1/tail) does not set the
+  labels yet either.
 request:
   method: GET
   path: /loki/api/v1/query_range

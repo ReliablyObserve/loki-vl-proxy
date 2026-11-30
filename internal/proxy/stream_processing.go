@@ -825,7 +825,12 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
-			parsedFields = setJSONLineErrorLabels(jsonLineErrors, msg, parsedFields, pfBuf)
+			if msg == "" || !isVLMissingMsgBytes(fjVal.GetStringBytes("_msg"), p.defaultMsgValue()) {
+				// A row VictoriaLogs unpacked at ingest (no stored line, fields to rebuild one from) was a JSON
+				// object it read: Loki's parser read it too, and the rebuilt line is not the line Loki saw. A row
+				// with neither is an empty line, which Loki's parser rejects.
+				parsedFields = setJSONLineErrorLabels(jsonLineErrors, msg, parsedFields, pfBuf)
+			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}
