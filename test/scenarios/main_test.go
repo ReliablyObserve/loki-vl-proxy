@@ -84,7 +84,7 @@ func TestStatistics(t *testing.T) {
 }
 
 func TestReplaceNeedsBothMarkers(t *testing.T) {
-	if _, err := replace([]byte("<!-- scenario:x:start -->\n"), "x", "body"); err == nil {
+	if _, err := replace([]byte("[//]: # (scenario:x:start)\n"), "x", "body"); err == nil {
 		t.Fatal("a block without its end marker was accepted")
 	}
 }

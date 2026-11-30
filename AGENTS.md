@@ -554,7 +554,7 @@ request touches in its description.
 A real-life scenario (what a user does, before, after, Loki, VictoriaLogs cost, method and differences) lives in
 `docs/real-life-scenarios.md`, and its figures are never typed by hand. To add or refresh one, commit the measurement
 record under `bench/scenarios/results/` with only the fields the tables read (no local paths, user names or tokens),
-add it to `recordNames` in `test/scenarios`, give it a renderer and a `<!-- scenario:NAME:start -->` block, and run
+add it to `recordNames` in `test/scenarios`, give it a renderer and a `[//]: # (scenario:NAME:start)` / `:end` block, and run
 `go run ./test/scenarios`. CI lint runs it with `-check`. A figure without a record is not published; name it on the
 page.
 

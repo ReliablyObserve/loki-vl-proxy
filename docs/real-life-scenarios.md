@@ -38,7 +38,7 @@ With the disk cache on, the proxy keeps the sealed hours of a large value list i
 [index store](configuration.md#index-store). "warmed" is a fresh proxy process after its background warm; "replica B"
 is the second replica of a two-replica ring.
 
-<!-- scenario:values-index:start -->
+[//]: # (scenario:values-index:start)
 
 Measured 2026-11-29 for [#1880](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1880) (merged as `b9849ba88`). Main `4ff841daf`, change `72d8146ce`. Stack: local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10 with its own defaults, proxies as host processes. Data: 7.4 million rows over 26 hours, no writer during the runs.
 
@@ -55,7 +55,7 @@ Measured 2026-11-29 for [#1880](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Proxy samples in this table that answered 200 with the same answer as a reference main proxy: 32 of 32.
 
-<!-- scenario:values-index:end -->
+[//]: # (scenario:values-index:end)
 
 ### In Grafana
 
@@ -68,7 +68,7 @@ The answers on the 24-hour pages were not compared with Loki's, so their Loki ti
 the 1-hour breakdown page the captures record three explained differences from Loki: detected fields, detected label
 cardinality, and each backend's own Drilldown limits.
 
-<!-- scenario:pages:start -->
+[//]: # (scenario:pages:start)
 
 Measured 2026-11-29 for [#1885](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1885) (merged as `9e53785c2`). Main `b6ab19be7`, change `bd6e3df3f`. Stack: local visual stack (bench/visual/stack.py): VictoriaLogs and Loki seeded with 24 hours, Grafana with the pinned Logs Drilldown.
 
@@ -102,11 +102,11 @@ Answer comparison of the page captures (a separate run on the same kind of stack
 | explore-label-browser-pod 24h | warm | 3/3 | n/a |
 | explore-label-browser 24h | warm | 3/3 | n/a |
 
-<!-- scenario:pages:end -->
+[//]: # (scenario:pages:end)
 
 The same pages' `pod` listing through the API, one request per cell:
 
-<!-- scenario:values-asks:start -->
+[//]: # (scenario:values-asks:start)
 
 Measured 2026-11-29 for [#1885](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1885) (merged as `9e53785c2`). Main `b6ab19be7`, change `bd6e3df3f`. Stack: local visual stack (bench/visual/stack.py): VictoriaLogs and Loki seeded with 24 hours, Grafana with the pinned Logs Drilldown.
 
@@ -124,7 +124,7 @@ Measured 2026-11-29 for [#1885](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Requests where main and the change returned the same body (SHA of the answer): 9 of 9.
 
-<!-- scenario:values-asks:end -->
+[//]: # (scenario:values-asks:end)
 
 ### First listing of other label names
 
@@ -138,7 +138,7 @@ request started. Standing and first-warm costs are described in
 Each sample asks a window ending at its own time while the seeded data had stopped earlier, so the value counts differ
 between columns, most on short windows. Where Loki listed no values, its time is for an empty answer.
 
-<!-- scenario:values-warm:start -->
+[//]: # (scenario:values-warm:start)
 
 Measured 2026-11-29 for [#1875](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1875) (merged as `4ff841daf`). Main `2c40a7ad3`, change `d9e73e4c0`. Stack: local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10 with its own defaults, proxies as host processes. Data: 7.45 million lines over 26 hours.
 
@@ -161,7 +161,7 @@ Measured 2026-11-29 for [#1875](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Proxy samples in this table that answered 200 with the same answer as a reference main proxy: 70 of 70.
 
-<!-- scenario:values-warm:end -->
+[//]: # (scenario:values-warm:end)
 
 ## Logs Drilldown: patterns over 24 hours after a restart
 
@@ -173,7 +173,7 @@ to VictoriaLogs as they were; the totals over all requests of a run differ sligh
 There is **no like-for-like Loki figure**: the first two runs have no Loki, and on the stack Loki held a shorter history
 and answers patterns from its ingester.
 
-<!-- scenario:patterns-restart:start -->
+[//]: # (scenario:patterns-restart:start)
 
 Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1887) (merged as `2ec9e736a`). Main `9e53785c2`, change `9be2789b0`. Stack: host harness: each proxy a host process with a disk cache, GOMAXPROCS=4, GOMEMLIMIT=2GiB; in-process VictoriaLogs v1.54.0; no Loki. Data: 540,000 JSON rows over 25 hours, 6 services with 3 pods each.
 
@@ -186,12 +186,12 @@ Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Requests answered 200: 864 of 864. VictoriaLogs calls over all requests: main 1,133, change 1,141.
 
-<!-- scenario:patterns-restart:end -->
+[//]: # (scenario:patterns-restart:end)
 
 Four clients at once after a restart, each on its own service. The patterns request is faster; the tail of the other
 requests of the same page is slower:
 
-<!-- scenario:patterns-load:start -->
+[//]: # (scenario:patterns-load:start)
 
 Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1887) (merged as `2ec9e736a`). Main `9e53785c2`, change `9be2789b0`. Stack: host harness: each proxy a host process with a disk cache, GOMAXPROCS=4, GOMEMLIMIT=2GiB; in-process VictoriaLogs v1.54.0; no Loki. Data: 540,000 JSON rows over 25 hours, 6 services with 3 pods each.
 
@@ -200,14 +200,14 @@ Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy
 | main | 24 | 188 / 210 ms, slowest 238 ms | 2.2 / 21.9 / 27.4 ms | 25.6 / 808 / 1009 ms |
 | change | 24 | 127 / 153 ms, slowest 161 ms | 2.3 / 29.6 / 42.6 ms | 28.4 / 810 / 999 ms |
 
-<!-- scenario:patterns-load:end -->
+[//]: # (scenario:patterns-load:end)
 
 On the real stack the generator writes far fewer lines, the history windows are small, and the two builds take about
 the same time. This run needed a larger disk cache than the stack's test profile, which does not keep 24-hour history
 windows (the same on main). A "refresh" is the request repeated with a later window. Loki was not restarted, and its
 answer differs from the proxy's.
 
-<!-- scenario:patterns-stack:start -->
+[//]: # (scenario:patterns-stack:start)
 
 Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1887) (merged as `2ec9e736a`). Main `9e53785c2`. Stack: local visual stack: VictoriaLogs 24 hours, Loki the last 1.5 hours; both proxies restarted with -disk-cache-max-bytes=1GiB -disk-cache-max-buffer-bytes=64MiB.
 
@@ -218,7 +218,7 @@ Measured 2026-11-29 for [#1887](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Timed requests where main and the change returned the same bytes: 12 of 12.
 
-<!-- scenario:patterns-stack:end -->
+[//]: # (scenario:patterns-stack:end)
 
 ## Why Loki lists more pods
 
@@ -229,7 +229,7 @@ the exact window. This is the documented difference
 [`profiles/label-endpoints-window-and-data`](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/cases/profiles/label-endpoints-window-and-data.yaml).
 In the data below, Loki's 24-hour listing has as many values as the whole data set:
 
-<!-- scenario:loki-pods:start -->
+[//]: # (scenario:loki-pods:start)
 
 Measured 2026-11-29. Stack: local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10 with its own defaults, proxies as host processes. Data: the 26-hour seed of the label runs.
 
@@ -241,7 +241,7 @@ Measured 2026-11-29. Stack: local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10 w
 
 On the visual stack of 2026-11-29, a 6h window: Loki listed 323,558 values, the proxy 81,005.
 
-<!-- scenario:loki-pods:end -->
+[//]: # (scenario:loki-pods:end)
 
 ## Not shown here
 

@@ -340,7 +340,7 @@ Full cost worksheet, scaling projections, and EC2/GCP sizing tables: [Cost Model
 
 What a user does, before and after a shipped change, and on Loki. A few runs on one local test stack, not production figures; answers differ in places. Method, VictoriaLogs cost and differences: [Real-life scenarios](docs/real-life-scenarios.md).
 
-<!-- scenario:summary:start -->
+[//]: # (scenario:summary:start)
 
 | what the user does | before | after | Loki | change, date |
 | --- | --- | --- | --- | --- |
@@ -349,7 +349,7 @@ What a user does, before and after a shipped change, and on Loki. A few runs on 
 | Explore label browser, `pod` over 24h, click to values, later loads | 0.56-0.58 s | 0.51 s | 1.71-1.93 s (lists more pods) | #1885, 2026-11-29 |
 | Logs Drilldown patterns request over 24h after a proxy restart | 196 ms (median) | 120 ms (median) | not measured on this data | #1887, 2026-11-29 |
 
-<!-- scenario:summary:end -->
+[//]: # (scenario:summary:end)
 
 ---
 

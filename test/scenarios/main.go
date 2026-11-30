@@ -4,7 +4,8 @@
 //	go run ./test/scenarios          rewrite the generated blocks
 //	go run ./test/scenarios -check   fail when a page differs from its records
 //
-// A block sits between <!-- scenario:NAME:start --> and <!-- scenario:NAME:end -->. Every figure in a block comes from
+// A block sits between the lines [//]: # (scenario:NAME:start) and [//]: # (scenario:NAME:end): link definitions,
+// which GitHub and the docs site do not show. HTML comments are not used because the docs site build rejected them here. Every figure in a block comes from
 // a record; the prose around the blocks states no measured figure.
 package main
 
@@ -595,7 +596,7 @@ var blocks = map[string][]struct {
 
 // replace puts body between the markers of block name.
 func replace(page []byte, name, body string) ([]byte, error) {
-	start, end := []byte("<!-- scenario:"+name+":start -->\n"), []byte("<!-- scenario:"+name+":end -->")
+	start, end := []byte("[//]: # (scenario:"+name+":start)\n"), []byte("[//]: # (scenario:"+name+":end)")
 	i, j := bytes.Index(page, start), bytes.Index(page, end)
 	if i < 0 || j < i || bytes.Count(page, start) != 1 || bytes.Count(page, end) != 1 {
 		return nil, fmt.Errorf("block %q needs its start and end marker exactly once", name)
