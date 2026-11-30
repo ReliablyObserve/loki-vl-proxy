@@ -1,0 +1,70 @@
+id: quality/drilldown-answer-budget
+title: A moved Logs Drilldown window answers within -drilldown-answer-budget from the last answer of the same view, at most -drilldown-max-staleness behind (owner-kept deviation)
+pending: true
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+  - loki_api_v1_index_volume
+  - loki_api_v1_index_stats
+consumer: drilldown
+why: |
+  Logs Drilldown asks for windows relative to now (last 3h), so every visit
+  and every refresh moves start and end and misses the response cache of
+  the metadata endpoints. With VictoriaLogs answering in 4 s per call the
+  landing page's service list (/index/volume) took 4 to 8 s and every chart
+  of the page waited behind it; the service page's /labels, /detected_labels
+  and /detected_fields waited the same way. Loki answers these from its
+  index in milliseconds.
+
+  With -drilldown-max-staleness (default 5m, per tenant as
+  drilldown_max_staleness, 0 off) a Drilldown request (X-Query-Tags
+  Source=grafana-lokiexplore-app) to /labels, /label/{name}/values,
+  /detected_labels, /detected_fields, instant /index/volume or /index/stats
+  that misses the response cache (or bypasses a near-now entry) reads
+  VictoriaLogs detached and waits -drilldown-answer-budget (default 1s) for
+  it. In time it gets the exact answer. Otherwise it gets the last answer of
+  the same view: same tenant, auth scope, endpoint, query, every other
+  parameter and window length, whose window ends at most the bound before
+  the request's (both ends moved forward by no more than the bound), read
+  from VictoriaLogs at most the bound ago, not empty, and not read before a
+  delete request of the tenant. Historic windows, other window lengths,
+  other clients, range volume and query_range charts are never answered
+  this way. The answer carries X-Proxy-Stale-Response: true (body
+  unchanged), is never kept by the compatibility-edge or multi-tenant
+  caches nor under the new window's key. The read completes in the
+  background (one per response cache key, at most
+  -drilldown-max-background-refreshes per replica, half per tenant) and
+  stores the exact answer for the next request. The last answer carries
+  its read start and window inside the entry, through the memory, disk and
+  peer tiers, so another replica or a restarted one uses it too. The owner
+  approved the deviation on 2026-11-30 (Drilldown answers within 1s from
+  cache, stale up to 5m, marked by header).
+request:
+  method: GET
+  path: /loki/api/v1/index/volume
+  params:
+    query: '{service_name=~".+"}'
+    start: 'now-3h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: "Source=grafana-lokiexplore-app"
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    Loki's answer for the window, or the answer of the same view at most
+    -drilldown-max-staleness behind VictoriaLogs (X-Proxy-Stale-Response: true)
+    when VictoriaLogs takes longer than -drilldown-answer-budget.
+gap:
+  status: owner-kept
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/drilldown_answer_budget.go serveDrilldownLastAnswer; -drilldown-max-staleness, -drilldown-answer-budget, -drilldown-max-background-refreshes'
+  loki: 'metadata answers read from the index, never behind'
+  proxy: 'last answer of the same view within the bound when the read misses the budget'
+  planned_test: 'TestDrilldownAnswer_* (internal/proxy)'
+  clusters: []

@@ -1608,7 +1608,39 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 
 	r = p.withRequestScope(r)
 	lineLimit := parseDetectedLineLimit(r)
-	detectedLabels, _, err := p.detectLabels(r.Context(), r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit)
+	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	detectedLabelsPayload := func(detectedLabels interface{}) map[string]interface{} {
+		return map[string]interface{}{
+			"status":         "success",
+			"data":           detectedLabels,
+			"detectedLabels": detectedLabels,
+			"limit":          lineLimit,
+		}
+	}
+	lastAnswer := p.drilldownLastAnswerFor(r, "detected_labels", orgID)
+	edge := p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+		readStart := time.Now()
+		detectedLabels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+		if err != nil {
+			return nil, err
+		}
+		payload := detectedLabelsPayload(detectedLabels)
+		p.setEndpointJSONCacheWithTTL("detected_labels", cacheKey, detectedLabelsTTL, payload)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+		return body, nil
+	})
+	if edge.served {
+		return
+	}
+	var detectedLabels []map[string]interface{}
+	err := edge.err
+	if err == nil {
+		detectedLabels, _, err = p.detectLabels(r.Context(), query, startRaw, endRaw, lineLimit)
+	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_labels", cacheKey, start, err) {
 			return
@@ -1618,13 +1650,10 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload := map[string]interface{}{
-		"status":         "success",
-		"data":           detectedLabels,
-		"detectedLabels": detectedLabels,
-		"limit":          lineLimit,
-	}
+	payload := detectedLabelsPayload(detectedLabels)
 	p.setEndpointJSONCacheWithTTL("detected_labels", cacheKey, detectedLabelsTTL, payload)
+	p.storeDrilldownLastAnswerJSON(lastAnswer, start, payload)
+	p.observeDrilldownWait(r.Context(), lastAnswer, start)
 	p.writeJSON(w, payload)
 	p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))
 }

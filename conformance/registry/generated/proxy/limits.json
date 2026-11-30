@@ -703,6 +703,48 @@
       "sizing": "100ms: an idle VictoriaLogs answers the edge listing in 5-40 ms (p95 of /labels on an idle e2e stack), so answers stay exact; under 32 heavy clients stream_field_names took 0.35-0.6 s at p95 and up to 2.6 s, which the budget turns into bounded-stale answers. Raise it to prefer exact answers over latency; 0 serves the last answer at once whenever one is within the bound."
     },
     {
+      "flag": "drilldown-max-staleness",
+      "helm_value": "extraArgs.drilldown-max-staleness",
+      "type": "Duration",
+      "default": "5m0s",
+      "unit": "duration",
+      "bounds": "how far behind VictoriaLogs a Logs Drilldown request (X-Query-Tags Source=grafana-lokiexplore-app) to /labels, /label/{name}/values, /detected_labels, /detected_fields, instant /index/volume or /index/stats may be answered when it misses the response cache (or bypasses a near-now entry) and its VictoriaLogs read runs past -drilldown-answer-budget: measured from the start of the VictoriaLogs read behind the last answer of the same tenant, auth scope, endpoint, query, parameters and window length, whose window ends at most this much before the request's (both ends moved forward by no more than the bound; the request must end within the bound of now). The answer is marked X-Proxy-Stale-Response: true, never kept by the compatibility-edge or multi-tenant caches nor under the new window's key; the read completes in the background (one per cache key, at most -drilldown-max-background-refreshes per replica) and stores the exact answer. The last answer travels through the memory, disk and peer tiers with its read start, so any replica can use it after a restart. Empty answers, answers read before a delete request of the tenant, historic windows, range volume and query_range charts are never served stale; per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits (not published: Loki has no such limit)",
+      "error": "none",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\"} (outcome exact: read within the budget; stale: last answer served; waited: no usable last answer; busy: no background refresh slot); loki_vl_proxy_internal_operation_duration_seconds{operation=\"drilldown_answer_staleness\"} (age of each stale answer, outcome = endpoint)",
+      "alert": "none",
+      "loki_parity": "none: Loki reads its index and never lags; this bound is a proxy deviation for the Logs Drilldown app only",
+      "per_tenant": true,
+      "sizing": "5m (owner decision for Logs Drilldown): a refresh within five minutes of the last read of the same view answers at once from it while the read refreshes it, so each view is at most one refresh behind once VictoriaLogs answers. Lower it to show new labels, fields and services sooner; 0 makes every Drilldown answer exact and lets it wait for VictoriaLogs."
+    },
+    {
+      "flag": "drilldown-answer-budget",
+      "helm_value": "extraArgs.drilldown-answer-budget",
+      "type": "Duration",
+      "default": "1s",
+      "unit": "duration",
+      "bounds": "how long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its VictoriaLogs read before that answer is served; a read that finishes in time is the answer",
+      "error": "none",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\"} (exact: read within the budget; stale: answered from the last answer)",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "1s (owner decision): an idle VictoriaLogs answers these reads in tens of milliseconds, so answers stay exact; when VictoriaLogs takes seconds per call, every page request answers within the budget. Raise it to prefer exact answers; 0 serves the last answer at once whenever one is within the bound."
+    },
+    {
+      "flag": "drilldown-max-background-refreshes",
+      "helm_value": "extraArgs.drilldown-max-background-refreshes",
+      "type": "Int",
+      "default": "16",
+      "unit": "reads",
+      "bounds": "detached VictoriaLogs reads that Logs Drilldown requests answered from their last answer leave running on one replica, one per response cache key; one tenant may hold half of them (rounded up); a request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness; 0 means no bound",
+      "error": "none",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\",outcome=\"busy\"}; {operation=\"metadata_edge_refresh\"} (background read duration, outcome ok or error)",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "16: a Drilldown page asks about 40 requests through about 5 in flight, so 16 detached reads cover several users' page loads per replica while bounding what replicas x users can leave running on VictoriaLogs after their clients moved on. Lower it on a small VictoriaLogs; raise it with VictoriaLogs capacity."
+    },
+    {
       "flag": "tail.settle-delay",
       "helm_value": "extraArgs.tail.settle-delay",
       "type": "Duration",

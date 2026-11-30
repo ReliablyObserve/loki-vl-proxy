@@ -47,6 +47,10 @@ type metadataEdgeState struct {
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
 	refreshes singleflight.Group
+	// Detached Drilldown refreshes running (drilldown_answer_budget.go):
+	// cache key -> tenant, and the count per tenant.
+	ddInflight       map[string]string
+	ddTenantInflight map[string]int
 }
 
 // metadataEdgePruneFloor is the map size below which the record is not pruned.

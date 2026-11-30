@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
+  - Now a Drilldown request (`X-Query-Tags: Source=grafana-lokiexplore-app`) to `/labels`, `/label/{name}/values`, `/detected_labels`, `/detected_fields`, instant `/index/volume` or `/index/stats` that misses the cache reads VictoriaLogs and waits at most `-drilldown-answer-budget` (default `1s`): in time, the exact answer; otherwise the last answer of the same view (same tenant, auth scope, query, parameters and window length; window moved forward by at most the bound; read at most `-drilldown-max-staleness`, default `5m`, ago), marked `X-Proxy-Stale-Response: true` with the body unchanged, while the read completes in the background and the next request gets the exact answer.
+  - Never served this way: empty answers, answers read before a delete request of the tenant, historic windows, another window length, other clients, range volume and query_range charts. Without such an answer the request waits for VictoriaLogs as before.
+  - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
+  - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
+  - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
+
 ### Security
 
 - The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:

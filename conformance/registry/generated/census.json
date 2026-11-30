@@ -295,6 +295,9 @@
     "quality/detected-metadata-proxy-cache | compare:observed",
     "quality/detected-metadata-proxy-cache | gap:open",
     "quality/detected-metadata-proxy-cache | query",
+    "quality/drilldown-answer-budget | compare:observed",
+    "quality/drilldown-answer-budget | gap:owner-kept",
+    "quality/drilldown-answer-budget | query",
     "quality/edge-cache-oversized-reply | compare:observed",
     "quality/edge-cache-oversized-reply | query",
     "quality/extracted-label-probe-cost | compare:numeric",
@@ -1932,6 +1935,10 @@
     "internal/proxy/detected_level_test.go | severity/recorded-level-table",
     "internal/proxy/detected_level_unknown_differential_test.go | semantics/detected-level-missing-from-stats-answers",
     "internal/proxy/detected_level_unknown_differential_test.go | severity-exposure-surfaces",
+    "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_index_stats",
+    "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_labels",
+    "internal/proxy/drilldown_answer_budget_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/per-tenant-override",
@@ -3999,13 +4006,13 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 70,
+      "drilldown": 71,
       "explore": 286,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 951,
+      "go": 952,
       "playwright": 3
     },
     "page_kinds": {
@@ -4027,7 +4034,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 156,
-    "wired_items": 526
+    "wired_items": 527
   },
   "gates": [
     "A/B shape selection",

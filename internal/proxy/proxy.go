@@ -803,6 +803,20 @@ type Config struct {
 	// such a request waits for its edge refresh before it is answered from
 	// the last answer within MetadataMaxStaleness.
 	MetadataEdgeRefreshBudget time.Duration
+	// DrilldownMaxStaleness (-drilldown-max-staleness) bounds how old the last
+	// answer of a moved Logs Drilldown window may be when it answers a request
+	// whose read from VictoriaLogs runs past DrilldownAnswerBudget (labels,
+	// label values, detected labels and fields, volume, index stats);
+	// measured from the start of the VictoriaLogs read behind it. Per tenant
+	// as drilldown_max_staleness. 0 (the zero value) disables it.
+	DrilldownMaxStaleness time.Duration
+	// DrilldownAnswerBudget (-drilldown-answer-budget) is how long such a
+	// request waits for its read before it gets the last answer.
+	DrilldownAnswerBudget time.Duration
+	// DrilldownMaxBackgroundRefreshes (-drilldown-max-background-refreshes)
+	// bounds the detached reads such requests leave running, per replica
+	// (half of it per tenant). 0 means no bound.
+	DrilldownMaxBackgroundRefreshes int
 
 	// MetadataDefaultLookback is the default time window applied to /labels,
 	// /label/{name}/values, and /series when the client omits both start and
@@ -989,6 +1003,9 @@ type Proxy struct {
 	metadataEdges                         metadataEdgeState     // last VictoriaLogs read per near-now label answer, and its background refreshes
 	metadataMaxStaleness                  time.Duration         // -metadata-max-staleness
 	metadataEdgeRefreshBudget             time.Duration         // -metadata-edge-refresh-budget
+	drilldownMaxStaleness                 time.Duration         // -drilldown-max-staleness
+	drilldownAnswerBudget                 time.Duration         // -drilldown-answer-budget
+	drilldownMaxBackgroundRefreshes       int                   // -drilldown-max-background-refreshes
 	declaredLabelFields                   []string              // configured VL-native label fields (stream_fields + extras)
 	declaredLabelNames                    []string              // the same declarations as the operator spelled them
 	peerCache                             *cache.PeerCache      // L3 fleet peer cache
@@ -1906,6 +1923,9 @@ func New(cfg Config) (*Proxy, error) {
 		maxStatsCacheFreshness:                max(cfg.MaxStatsCacheFreshness, 0),
 		metadataMaxStaleness:                  max(cfg.MetadataMaxStaleness, 0),
 		metadataEdgeRefreshBudget:             max(cfg.MetadataEdgeRefreshBudget, 0),
+		drilldownMaxStaleness:                 max(cfg.DrilldownMaxStaleness, 0),
+		drilldownAnswerBudget:                 max(cfg.DrilldownAnswerBudget, 0),
+		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	if p.debugVLCallsHeader {

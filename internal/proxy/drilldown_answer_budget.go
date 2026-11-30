@@ -1,0 +1,397 @@
+package proxy
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/clientprofile"
+)
+
+// Drilldown answer budget: the last answer of a moved Logs Drilldown window.
+//
+// Logs Drilldown asks for its windows relative to now ("last 3h"), so each
+// visit and each refresh moves start and end, and the response cache key of
+// the metadata endpoints moves with them (5-minute buckets at most). Every
+// such request was a miss that waited for VictoriaLogs: with VictoriaLogs
+// answering in 4 s, the landing page's service list (/index/volume) took 4 to
+// 8 s and every chart waited behind it.
+//
+// With -drilldown-max-staleness > 0, every answer a Drilldown request gets
+// from VictoriaLogs for labels, label values, detected labels, detected
+// fields, volume and index stats is also kept as the last answer of its
+// request identity: tenant, auth scope, endpoint, every parameter but the
+// window, and the window's length. The entry holds the start of the
+// VictoriaLogs read behind it and the window it answered, so a disk or peer
+// copy carries its age and any replica can use it after a restart or
+// rollout. A later Drilldown request of the same identity that misses the
+// response cache (or bypasses a near-now entry) starts its read detached and
+// waits at most -drilldown-answer-budget for it: in time, the exact answer;
+// otherwise the last answer, when
+//   - the read behind it started at most the tenant's staleness bound ago
+//     (and not in the future beyond the clock tolerance),
+//   - the request ends within the bound of now, at or after the answered
+//     window's end and at most the bound later (both ends moved forward by no
+//     more than the bound; the length is part of the identity), and
+//   - no delete was requested for the tenant after that read started.
+//
+// Such an answer carries X-Proxy-Stale-Response, so the compatibility-edge
+// and multi-tenant merge caches never keep it, and it is never stored under
+// the new window's key. The read completes in the background (one per cache
+// key, at most -drilldown-max-background-refreshes at once per replica and
+// half of them per tenant, within the background timeout, cancelled at
+// Shutdown) and stores the exact answer for the next request. An empty answer
+// is never kept as a last answer, so an empty success is never served stale.
+// Without a usable last answer the request waits for VictoriaLogs as before.
+// Requests of other clients are unchanged (-metadata-max-staleness still
+// covers their near-now label answers).
+
+const (
+	// drilldownLastAnswerPrefix starts the key of a last-answer entry; older
+	// builds never read it.
+	drilldownLastAnswerPrefix = "ddlast:v1:"
+	// drilldownDeletedPrefix starts the key of a tenant's last delete request.
+	drilldownDeletedPrefix = "ddlast:deleted:"
+	// drilldownLastAnswerMagic heads an encoded last answer.
+	drilldownLastAnswerMagic = "DDL1"
+	// drilldownClockTolerance is how far in the future a read start written by
+	// another replica may be (clock skew) and still be used.
+	drilldownClockTolerance = 2 * time.Second
+	// limitDrilldownMaxStaleness is the per-tenant form of
+	// -drilldown-max-staleness: accepted in -tenant-limits and
+	// -tenant-default-limits, never published (Loki has no such limit).
+	limitDrilldownMaxStaleness = "drilldown_max_staleness"
+)
+
+// drilldownLastAnswerRef addresses the last answer of one Drilldown request.
+// ok is false when the request may not use or keep one.
+type drilldownLastAnswerRef struct {
+	ok             bool
+	endpoint       string
+	key            string // last-answer entry key
+	orgID          string
+	startNs, endNs int64 // the request's window
+	bound          time.Duration
+}
+
+// drilldownLastAnswerFor returns the last-answer reference of r: a request of
+// the Logs Drilldown app to one tenant, with an explicit window ending within
+// the tenant's staleness bound of now, while that bound is above 0.
+func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, extraParts ...string) drilldownLastAnswerRef {
+	if p == nil || p.cache == nil || p.drilldownMaxStaleness <= 0 || hasMultiTenantOrgID(orgID) {
+		return drilldownLastAnswerRef{}
+	}
+	if clientprofile.Detect(r.Header).Surface != clientprofile.SurfaceDrilldown {
+		return drilldownLastAnswerRef{}
+	}
+	bound := p.drilldownMaxStalenessFor(orgID)
+	if bound <= 0 {
+		return drilldownLastAnswerRef{}
+	}
+	params := readCacheRequestParams(r)
+	startNs, ok1 := parseLokiTimeToUnixNano(strings.TrimSpace(firstNonEmpty(params.Get("start"), params.Get("from"))))
+	endNs, ok2 := parseLokiTimeToUnixNano(strings.TrimSpace(firstNonEmpty(params.Get("end"), params.Get("to"))))
+	if !ok1 || !ok2 || endNs <= startNs {
+		return drilldownLastAnswerRef{}
+	}
+	if time.Since(time.Unix(0, endNs)) > bound {
+		// A historic window reads settled data; it is never answered stale.
+		return drilldownLastAnswerRef{}
+	}
+	normalizeReadCacheParams(endpoint, params, true)
+	for _, name := range []string{"start", "end", "from", "to", "time"} {
+		params.Del(name)
+	}
+	// The window's length, to the second: Drilldown's relative ranges keep it.
+	params.Set("dd_span", strconv.FormatInt((endNs-startNs+int64(time.Second)/2)/int64(time.Second), 10))
+	parts := append([]string(nil), extraParts...)
+	if version := p.sampledFieldCacheVersion(r, endpoint); version != "" {
+		parts = append(parts, version)
+	}
+	if authScope := p.fingerprintFromCtx(r.Context(), r); authScope != "" {
+		parts = append(parts, "auth:"+authScope)
+	}
+	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, parts...) + p.readCacheKeyTTLFence(endpoint)
+	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound}
+}
+
+// drilldownMaxStalenessFor is -drilldown-max-staleness for orgID: the
+// tenant's drilldown_max_staleness, then the default tenant limits, then the
+// flag. 0 turns stale answers off for the tenant.
+func (p *Proxy) drilldownMaxStalenessFor(orgID string) time.Duration {
+	bound := p.drilldownMaxStaleness
+	p.configMu.RLock()
+	v, ok := p.tenantLimits[strings.TrimSpace(orgID)][limitDrilldownMaxStaleness]
+	if !ok {
+		v, ok = p.tenantDefaultLimits[limitDrilldownMaxStaleness]
+	}
+	p.configMu.RUnlock()
+	if ok {
+		// Validated at startup (validateTenantLimitOverrides).
+		if d, err := tenantLimitDuration(v); err == nil {
+			bound = d
+		}
+	}
+	return bound
+}
+
+// encodeDrilldownLastAnswer frames body with the start of the VictoriaLogs
+// read behind it and the window it answers.
+func encodeDrilldownLastAnswer(readStart time.Time, startNs, endNs int64, body []byte) []byte {
+	out := make([]byte, 0, len(drilldownLastAnswerMagic)+24+len(body))
+	out = append(out, drilldownLastAnswerMagic...)
+	out = binary.BigEndian.AppendUint64(out, uint64(readStart.UnixNano()))
+	out = binary.BigEndian.AppendUint64(out, uint64(startNs))
+	out = binary.BigEndian.AppendUint64(out, uint64(endNs))
+	return append(out, body...)
+}
+
+// drilldownLastAnswer is a decoded last answer.
+type drilldownLastAnswer struct {
+	readStart      time.Time
+	startNs, endNs int64
+	body           []byte
+}
+
+func decodeDrilldownLastAnswer(raw []byte) (drilldownLastAnswer, bool) {
+	const head = len(drilldownLastAnswerMagic) + 24
+	if len(raw) <= head || string(raw[:len(drilldownLastAnswerMagic)]) != drilldownLastAnswerMagic {
+		return drilldownLastAnswer{}, false
+	}
+	b := raw[len(drilldownLastAnswerMagic):]
+	return drilldownLastAnswer{
+		readStart: time.Unix(0, int64(binary.BigEndian.Uint64(b[0:8]))),
+		startNs:   int64(binary.BigEndian.Uint64(b[8:16])),
+		endNs:     int64(binary.BigEndian.Uint64(b[16:24])),
+		body:      raw[head:],
+	}, true
+}
+
+// storeDrilldownLastAnswer keeps body as the last answer of ref, read from
+// VictoriaLogs starting at readStart. Empty answers are not kept. The entry
+// goes through the endpoint's cache tiers (memory, disk, peers) and lives as
+// long as the tenant's bound.
+func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart time.Time, body []byte) {
+	if !ref.ok || readStart.IsZero() || drilldownAnswerEmpty(ref.endpoint, body) {
+		return
+	}
+	p.setEndpointReadCacheWithTTL(ref.endpoint, ref.key, encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, body), ref.bound)
+}
+
+// storeDrilldownLastAnswerJSON is storeDrilldownLastAnswer for an answer
+// written with writeJSON.
+func (p *Proxy) storeDrilldownLastAnswerJSON(ref drilldownLastAnswerRef, readStart time.Time, value any) {
+	if !ref.ok {
+		return
+	}
+	body, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+	p.storeDrilldownLastAnswer(ref, readStart, body)
+}
+
+// drilldownAnswerEmpty reports an answer that lists nothing: such an answer
+// is never kept or served as a last answer (data may not have been
+// searchable yet, as for stale-on-error).
+func drilldownAnswerEmpty(endpoint string, body []byte) bool {
+	switch endpoint {
+	case "labels", "label_values":
+		return metadataListPayloadEmpty(body)
+	case "detected_labels":
+		var v struct {
+			DetectedLabels []json.RawMessage `json:"detectedLabels"`
+		}
+		return json.Unmarshal(body, &v) != nil || len(v.DetectedLabels) == 0
+	case "detected_fields":
+		var v struct {
+			Fields []json.RawMessage `json:"fields"`
+		}
+		return json.Unmarshal(body, &v) != nil || len(v.Fields) == 0
+	case "volume":
+		var v struct {
+			Data struct {
+				Result []json.RawMessage `json:"result"`
+			} `json:"data"`
+		}
+		return json.Unmarshal(body, &v) != nil || len(v.Data.Result) == 0
+	case "index_stats":
+		var v struct {
+			Entries int64 `json:"entries"`
+		}
+		return json.Unmarshal(body, &v) != nil || v.Entries == 0
+	}
+	return true
+}
+
+// noteDrilldownDelete records that a delete was requested for orgID: last
+// answers read before it are not served. The record goes to every tier, so
+// peers see it too.
+func (p *Proxy) noteDrilldownDelete(orgID string) {
+	if p == nil || p.cache == nil || p.drilldownMaxStaleness <= 0 {
+		return
+	}
+	bound := max(p.drilldownMaxStaleness, p.drilldownMaxStalenessFor(orgID))
+	p.cache.SetWithTTL(drilldownDeletedPrefix+orgID, []byte(strconv.FormatInt(time.Now().UnixNano(), 10)), bound)
+}
+
+// drilldownDeletedAfter reports whether a delete was requested for orgID
+// after at.
+func (p *Proxy) drilldownDeletedAfter(ctx context.Context, orgID string, at time.Time) bool {
+	raw, _, _, _, ok := p.cacheGetSharedWithAge(ctx, p.cache, drilldownDeletedPrefix+orgID)
+	if !ok {
+		return false
+	}
+	ns, err := strconv.ParseInt(string(raw), 10, 64)
+	return err != nil || !time.Unix(0, ns).Before(at)
+}
+
+// usableDrilldownLastAnswer returns the last answer of ref when it may answer
+// the request now (see the file comment).
+func (p *Proxy) usableDrilldownLastAnswer(ctx context.Context, ref drilldownLastAnswerRef) (drilldownLastAnswer, bool) {
+	raw, _, _, _, hit := p.endpointReadCacheEntryAge(ctx, ref.endpoint, ref.key)
+	if !hit {
+		return drilldownLastAnswer{}, false
+	}
+	last, ok := decodeDrilldownLastAnswer(raw)
+	if !ok || !drilldownLastAnswerFits(ref, last, time.Now()) || drilldownAnswerEmpty(ref.endpoint, last.body) {
+		return drilldownLastAnswer{}, false
+	}
+	if p.drilldownDeletedAfter(ctx, ref.orgID, last.readStart) {
+		return drilldownLastAnswer{}, false
+	}
+	return last, true
+}
+
+// drilldownLastAnswerFits applies the time conditions: read within the bound
+// (and not in the future beyond the clock tolerance), and the request's window
+// moved forward from the answered one by at most the bound.
+func drilldownLastAnswerFits(ref drilldownLastAnswerRef, last drilldownLastAnswer, now time.Time) bool {
+	age := now.Sub(last.readStart)
+	if age > ref.bound || age < -drilldownClockTolerance {
+		return false
+	}
+	moved := ref.endNs - last.endNs
+	movedStart := ref.startNs - last.startNs
+	return moved >= 0 && moved <= int64(ref.bound) && movedStart >= 0 && movedStart <= int64(ref.bound)
+}
+
+// drilldownRefreshAllowed reports whether a Drilldown request may start (or
+// join) the detached refresh of key: one already runs for it, or the
+// replica's and the tenant's share of -drilldown-max-background-refreshes has
+// room. Concurrent starts may pass the check together, so the share can be
+// passed by the few requests that raced for its last slot.
+func (p *Proxy) drilldownRefreshAllowed(key, orgID string) bool {
+	limit := p.drilldownMaxBackgroundRefreshes
+	if limit <= 0 {
+		return true
+	}
+	s := &p.metadataEdges
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, running := s.ddInflight[key]; running {
+		return true
+	}
+	return len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2)
+}
+
+// trackDrilldownRefresh counts the detached refresh of key as running until
+// the returned func is called.
+func (p *Proxy) trackDrilldownRefresh(key, orgID string) func() {
+	s := &p.metadataEdges
+	s.mu.Lock()
+	if s.ddInflight == nil {
+		s.ddInflight = map[string]string{}
+		s.ddTenantInflight = map[string]int{}
+	}
+	s.ddInflight[key] = orgID
+	s.ddTenantInflight[orgID]++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.ddInflight, key)
+		if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
+			delete(s.ddTenantInflight, orgID)
+		}
+	}
+}
+
+// serveDrilldownLastAnswer answers a Drilldown request that missed (or
+// bypassed) the response cache within -drilldown-answer-budget, when ref has
+// a usable last answer: the exact answer if answer finishes in time,
+// otherwise the last answer marked stale while answer completes in the
+// background. answer reads VictoriaLogs, stores the response cache entry and
+// the last answer, and returns the body; cacheKey is the response cache key
+// (one refresh per key). served false and no error leave the request to the
+// synchronous read.
+func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request, ctx context.Context, ref drilldownLastAnswerRef, cacheKey string, started time.Time, answer func(context.Context) ([]byte, error)) metadataEdgeAnswer {
+	if !ref.ok {
+		return metadataEdgeAnswer{}
+	}
+	last, ok := p.usableDrilldownLastAnswer(ctx, ref)
+	if !ok {
+		return metadataEdgeAnswer{}
+	}
+	if !p.drilldownRefreshAllowed(cacheKey, ref.orgID) {
+		p.observeInternalOperation(ctx, "drilldown_answer", "busy", time.Since(started))
+		return metadataEdgeAnswer{}
+	}
+	results := p.startMetadataEdgeRefresh(ctx, r, cacheKey, func(refreshCtx context.Context) ([]byte, error) {
+		defer p.trackDrilldownRefresh(cacheKey, ref.orgID)()
+		return answer(refreshCtx)
+	})
+	if results == nil {
+		return metadataEdgeAnswer{}
+	}
+	budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
+	defer budget.Stop()
+	select {
+	case res := <-results:
+		return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
+	case <-r.Context().Done():
+		return metadataEdgeAnswer{served: true}
+	case <-budget.C:
+	}
+	staleness := time.Since(last.readStart)
+	if staleness > ref.bound {
+		// The wait used up the rest of the bound: answer exactly.
+		select {
+		case res := <-results:
+			return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
+		case <-r.Context().Done():
+			return metadataEdgeAnswer{served: true}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	markStaleResponse(w.Header())
+	_, _ = w.Write(last.body)
+	p.metrics.RecordRequest(ref.endpoint, http.StatusOK, time.Since(started))
+	p.observeInternalOperation(ctx, "drilldown_answer", "stale", time.Since(started))
+	p.observeInternalOperation(ctx, "drilldown_answer_staleness", ref.endpoint, staleness)
+	return metadataEdgeAnswer{served: true}
+}
+
+func (p *Proxy) writeDrilldownResult(w http.ResponseWriter, ctx context.Context, endpoint string, started time.Time, val any, err error) metadataEdgeAnswer {
+	if err != nil {
+		return metadataEdgeAnswer{err: err}
+	}
+	body, _ := val.([]byte)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
+	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(started))
+	p.observeInternalOperation(ctx, "drilldown_answer", "exact", time.Since(started))
+	return metadataEdgeAnswer{served: true}
+}
+
+// observeDrilldownWait counts a Drilldown request that waited for
+// VictoriaLogs because no last answer could answer it.
+func (p *Proxy) observeDrilldownWait(ctx context.Context, ref drilldownLastAnswerRef, started time.Time) {
+	if ref.ok {
+		p.observeInternalOperation(ctx, "drilldown_answer", "waited", time.Since(started))
+	}
+}
