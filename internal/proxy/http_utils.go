@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -561,6 +562,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 	if !holdStepFixable(ctx, err, typed, status, text) {
 		p.logRequestError(ctx, status, text, err, typed)
 		recordFlightFailure(ctx, err, status, typed)
+		if typed != nil {
+			if flag, _, isLimit := typed.Limit(); isLimit {
+				p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
+			}
+		}
 	}
 	shape(w, status, text)
 	if rec, ok := w.(failureRecorder); ok {

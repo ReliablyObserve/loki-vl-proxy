@@ -49,6 +49,7 @@ type Metrics struct {
 	internalOperationDurations map[string]*histogram    // "operation<sep>outcome" → duration histogram
 	loweringShadowTotal        map[string]*atomic.Int64 // "result<sep>construct" → count
 	planDefectsTotal           map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
+	limitHitsTotal             map[string]*atomic.Int64 // "limit<sep>outcome" → count
 	queryComplexity            queryComplexityRejections
 
 	// Per-request work and phase times, and per-lookup cache times (request_flow.go)
@@ -461,6 +462,7 @@ func NewMetricsWithDurationBuckets(maxTenantLabels, maxClientLabels int, exportS
 		internalOperationDurations: make(map[string]*histogram),
 		loweringShadowTotal:        make(map[string]*atomic.Int64),
 		planDefectsTotal:           make(map[string]*atomic.Int64),
+		limitHitsTotal:             make(map[string]*atomic.Int64),
 		flow:                       newFlowMetrics(durationBuckets),
 		savings:                    newSavingsMetrics(durationBuckets),
 		durationBuckets:            durationBuckets,
@@ -1830,6 +1832,28 @@ func (m *Metrics) RecordPlanDefect(endpoint, planRoute string) {
 	counter.Add(1)
 }
 
+// RecordLimitHit counts one request that went over a bound of the limits registry: limit is the bound's flag without
+// its dash, outcome how the request was answered ("answered": the bound's typed answer; "fallback": a lower-memory
+// strategy served it). Both come from fixed sets, never from a request.
+func (m *Metrics) RecordLimitHit(limit, outcome string) {
+	if m == nil {
+		return
+	}
+	key := limit + metricKeySep + outcome
+	m.mu.RLock()
+	counter, ok := m.limitHitsTotal[key]
+	m.mu.RUnlock()
+	if !ok {
+		m.mu.Lock()
+		if counter, ok = m.limitHitsTotal[key]; !ok {
+			counter = &atomic.Int64{}
+			m.limitHitsTotal[key] = counter
+		}
+		m.mu.Unlock()
+	}
+	counter.Add(1)
+}
+
 // RecordInternalOperation records proxy-side work not performed by VL directly.
 func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Duration) {
 	operation = strings.TrimSpace(operation)
@@ -2043,6 +2067,7 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 	sInternalOperationDurations := snapshotHistogramMap(m.internalOperationDurations)
 	sLoweringShadow := snapshotAtomicMap(m.loweringShadowTotal)
 	sPlanDefects := snapshotAtomicMap(m.planDefectsTotal)
+	sLimitHits := snapshotAtomicMap(m.limitHitsTotal)
 	sCacheStatsFn := m.cacheStatsProvider
 	sCbStateFn := m.cbStateFunc
 	sExportSensitive := m.exportSensitiveLabels
@@ -2580,6 +2605,21 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		fmt.Fprintf(&sb, "loki_vl_proxy_plan_defects_total{endpoint=%q,plan_route=%q} %d\n", parts[0], parts[1], sPlanDefects[key].Load())
+	}
+
+	sb.WriteString("# HELP loki_vl_proxy_limit_hits_total Requests over a bound of the limits registry, by the bound's flag and how the request was answered (answered: the bound's typed answer; fallback: a lower-memory strategy served it).\n")
+	sb.WriteString("# TYPE loki_vl_proxy_limit_hits_total counter\n")
+	limitHitKeys := make([]string, 0, len(sLimitHits))
+	for k := range sLimitHits {
+		limitHitKeys = append(limitHitKeys, k)
+	}
+	sort.Strings(limitHitKeys)
+	for _, key := range limitHitKeys {
+		parts := splitMetricKey(key, 2)
+		if parts == nil {
+			continue
+		}
+		fmt.Fprintf(&sb, "loki_vl_proxy_limit_hits_total{limit=%q,outcome=%q} %d\n", parts[0], parts[1], sLimitHits[key].Load())
 	}
 
 	sb.WriteString("# HELP loki_vl_proxy_internal_operation_duration_seconds Proxy-side internal operation duration.\n")

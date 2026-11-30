@@ -49,7 +49,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
 		ctx = clientprofile.With(ctx, grafanaProfile)
 		p.caps.ObserveClient(grafanaProfile.client)
-		ctx = withExecutionLimits(ctx, p.execLimits)
+		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
 		if p.debugVLCallsHeader {

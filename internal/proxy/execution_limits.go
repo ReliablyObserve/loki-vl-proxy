@@ -25,6 +25,14 @@ const (
 	DefaultPatternsMaxCountsRows             = 250_000   // -patterns-max-counts-rows
 	DefaultDrilldownMaxStatsBuckets          = 120       // -drilldown-max-stats-buckets
 	DefaultMaxZeroFillBuckets                = 32_768    // -max-zero-fill-buckets
+	DefaultManualRangeMetricRowLimit         = 1_000_000 // -manual-range-metric-row-limit
+	// The bounds of a binary metric expression and of a proxy-evaluated metric window. Loki has none of them: the
+	// defaults are the values the proxy held before they were flags.
+	DefaultBinaryMetricMaxEvaluations    = 1024      // -binary-metric-max-evaluations
+	DefaultBinaryMetricMaxDepth          = 64        // -binary-metric-max-depth
+	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
+	DefaultBinaryMetricMaxOutputSamples  = 1_000_000 // -binary-metric-max-output-samples
+	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
 	// DefaultLabelValuesMaxResponseBytes matches the per-response budget of
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
@@ -62,6 +70,12 @@ type executionLimits struct {
 	QueryASTNodes     int
 	QueryNestingDepth int
 	QueryPlanTime     time.Duration
+	// The bounds of a binary metric expression and of a proxy-evaluated metric window (limit_resolver.go).
+	BinaryEvaluations    int
+	BinaryDepth          int
+	BinaryOperandSamples int
+	BinaryOutputSamples  int
+	MetricEvalPoints     int
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -85,7 +99,12 @@ type ExecutionLimitsConfig struct {
 	MaxQueryASTNodes     int
 	MaxQueryNestingDepth int
 	// MaxQueryPlanTime: 0 selects the default, a negative value turns the budget off.
-	MaxQueryPlanTime time.Duration
+	MaxQueryPlanTime              time.Duration
+	BinaryMetricMaxEvaluations    int
+	BinaryMetricMaxDepth          int
+	BinaryMetricMaxOperandSamples int
+	BinaryMetricMaxOutputSamples  int
+	MetricEvalMaxPoints           int
 }
 
 func defaultExecutionLimits() executionLimits {
@@ -108,6 +127,11 @@ func defaultExecutionLimits() executionLimits {
 		QueryASTNodes:             DefaultMaxQueryLengthBytes,
 		QueryNestingDepth:         DefaultMaxQueryLengthBytes,
 		QueryPlanTime:             DefaultMaxQueryPlanTime,
+		BinaryEvaluations:         DefaultBinaryMetricMaxEvaluations,
+		BinaryDepth:               DefaultBinaryMetricMaxDepth,
+		BinaryOperandSamples:      DefaultBinaryMetricMaxOperandSamples,
+		BinaryOutputSamples:       DefaultBinaryMetricMaxOutputSamples,
+		MetricEvalPoints:          DefaultMetricEvalMaxPoints,
 	}
 }
 
@@ -133,6 +157,11 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.ZeroFillBuckets, cfg.MaxZeroFillBuckets)
 	set(&limits.QueryLengthBytes, cfg.MaxQueryLengthBytes)
 	set(&limits.LabelValuesResponseBytes, cfg.LabelValuesMaxResponseBytes)
+	set(&limits.BinaryEvaluations, cfg.BinaryMetricMaxEvaluations)
+	set(&limits.BinaryDepth, cfg.BinaryMetricMaxDepth)
+	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
+	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
+	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
 	// Unset, the node and depth limits are the query length limit in effect: a query is at most that many bytes and
 	// has at most as many nodes and levels as bytes (logql.Complexity), so the derived limits never refuse a query.
 	limits.QueryASTNodes, limits.QueryNestingDepth = limits.QueryLengthBytes, limits.QueryLengthBytes

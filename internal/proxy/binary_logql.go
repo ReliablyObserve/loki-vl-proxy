@@ -8,8 +8,10 @@ import (
 	"hash/maphash"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
@@ -18,18 +20,25 @@ import (
 type binaryEvaluationKey struct{}
 type binaryEvaluationState struct {
 	depth     int
+	maxDepth  int // -binary-metric-max-depth
 	remaining *int
 	budget    *binaryExecutionBudget
 }
 
+// nextBinaryEvaluation is r as one more operand evaluation of its binary expression, one level deeper, or the
+// resolver's answer when the request is over -binary-metric-max-depth or -binary-metric-max-evaluations.
 func nextBinaryEvaluation(r *http.Request) (*http.Request, error) {
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
 	r = r.WithContext(binaryEvaluationContext(r.Context()))
 	state := r.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState)
-	if state.depth >= 64 || *state.remaining <= 0 {
-		return nil, fmt.Errorf("binary expression evaluation limit exceeded")
+	if state.depth >= state.maxDepth {
+		return nil, limitExceeded(limitspec.BinaryDepth, int64(state.maxDepth), int64(state.depth)+1)
+	}
+	if *state.remaining <= 0 {
+		limit := int64(executionLimitsFrom(r.Context()).BinaryEvaluations)
+		return nil, limitExceeded(limitspec.BinaryEvaluations, limit, limit+1)
 	}
 	*state.remaining--
 	state.depth++
@@ -179,7 +188,7 @@ func (p *Proxy) evaluateBinaryLogQLOperandFiltered(r *http.Request, expr logqlpk
 	w := &binaryOperandResponse{header: make(http.Header), limit: p.limits().BufferedBackendBodyBytes, filter: filter, holdOverflow: holdOverflow}
 	child, err := nextBinaryEvaluation(r)
 	if err != nil {
-		p.writeError(w, http.StatusBadRequest, err.Error())
+		p.writeErr(w, r.Context(), err)
 		return w
 	}
 	// The operand's printed LogQL is the child's query and the text a vector(n) is read from: printed once.
@@ -208,6 +217,15 @@ func (p *Proxy) evaluateBinaryLogQLOperandFiltered(r *http.Request, expr logqlpk
 			w.err = newBufferLimitError(flagBackendMaxBufferedResponseBytes, int64(w.limit)+1, int64(w.limit), causeBinaryOperandWriter)
 		}
 		w.filter = nil
+	}
+	if w.holdOverflow && w.err == nil && w.status < http.StatusBadRequest {
+		// An operand over -binary-metric-max-operand-samples overflows like one over the bytes it may buffer: the
+		// join reads it again through the other operand's keys (evaluateBinaryOperands) before answering the limit.
+		limit := requestBoundsFrom(w.ctx).Value(limitspec.BinaryOperandSamples)
+		if samples, over := operandSamplesOver(w.body.Bytes(), limit); over {
+			w.overflowed = true
+			w.err = limitExceeded(limitspec.BinaryOperandSamples, limit, samples)
+		}
 	}
 	p.finishBinaryOperandResponse(w)
 	if w.status < 400 {
@@ -492,6 +510,9 @@ func (p *Proxy) evaluateBinaryOperandForJoin(r *http.Request, expr *logqlpkg.Bin
 	}
 	if response.status >= 400 && response.overflowed {
 		return overflowed
+	}
+	if id, ok := boundOf(overflowed.pending); ok && response.status < 400 {
+		p.metrics.RecordLimitHit(strings.TrimPrefix(boundFlags[id], "-"), limitspec.Fallback.String())
 	}
 	return response
 }

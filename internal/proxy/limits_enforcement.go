@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -397,6 +398,14 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 				}
 				if n <= 0 {
 					return fmt.Errorf("%s %s: must be a positive number of bytes, got %d", scope, key, n)
+				}
+			case limitspec.BinaryOperandSamples.Name(), limitspec.BinaryOutputSamples.Name(), limitspec.MetricEvalPoints.Name():
+				n, err := tenantLimitInt(value)
+				if err != nil {
+					return fmt.Errorf("%s %s: %v", scope, key, err)
+				}
+				if n <= 0 {
+					return fmt.Errorf("%s %s: must be a positive integer, got %d", scope, key, n)
 				}
 			case limitMaxEntriesLimitPerQuery:
 				n, err := tenantLimitInt(value)

@@ -3935,7 +3935,7 @@ type orderedJSONRowReader struct {
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 	limit := p.rangeMetricRowLimit
 	if limit <= 0 {
-		limit = 1_000_000
+		limit = DefaultManualRangeMetricRowLimit
 	}
 	if limit == math.MaxInt {
 		return nil, fmt.Errorf("manual range metric row limit is too large")
