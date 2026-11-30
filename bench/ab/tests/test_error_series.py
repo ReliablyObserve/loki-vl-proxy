@@ -130,3 +130,38 @@ class DocumentedOnlyByTheCheckTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FirstWindowWiringTest(unittest.TestCase):
+    """perf_matrix.first_window_correctness runs the check on a 400 pair of an error_series shape: a candidate Loki
+    could have named is documented, another template still differs, and only Loki is asked."""
+
+    def run_window(self, pr_text, loki):
+        import unittest.mock as mock
+        import perf_matrix
+        loki_text = error("SampleExtractionErr", series("12777s"))
+        replies = {"base": {"reply": (400, pr_text.encode(), 0.01, 1001, None)},
+                   "pr": {"reply": (400, pr_text.encode(), 0.01, 1001, None)},
+                   "loki": {"reply": (400, loki_text.encode(), 0.01, 1001, None)}}
+        targets = {t: "http://" + t for t in replies}
+
+        def full(url, headers, tenant, timeout, max_body_bytes=None):
+            self.assertTrue(url.startswith("http://loki/"), url)
+            status, body = loki(url.replace("http://loki", "http://loki", 1))
+            return status, body, 0.01, 1002, None
+        with mock.patch.object(perf_matrix, "request_full", side_effect=full):
+            return perf_matrix.first_window_correctness(replies, SHAPE, "1h", SHAPE["query"], STEPS * STEP, STEP,
+                                                        START + STEPS * STEP, targets, "0", 30)
+
+    def test_a_candidate_is_documented_and_another_template_differs(self):
+        lines = [(1203, plain(series("60675s"))), (1201, plain(series("12777s")))]
+        proof = self.run_window(error("SampleExtractionErr", series("60675s")), FakeLoki(lines))
+        self.assertTrue(proof["complete"], proof)
+        pr = proof["targets"]["pr"]
+        self.assertEqual(pr["parity_vs_reference"], "documented")
+        self.assertEqual(pr["facets"][0]["documented"], differ.DOC_ERROR_SERIES)
+        self.assertEqual(pr["error_series"]["t0"], 1205)
+        other = self.run_window(error("SampleExtractionErr", series("60675s"), tail="Something else.\n"), FakeLoki(lines))
+        self.assertEqual(other["targets"]["pr"]["parity_vs_reference"], "differs")
+        later = self.run_window(error("SampleExtractionErr", series("7s")), FakeLoki(lines + [(1400, plain(series("7s")))]))
+        self.assertEqual(later["targets"]["pr"]["parity_vs_reference"], "differs")
