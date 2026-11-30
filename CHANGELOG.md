@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A binary metric expression one of whose operands answers more than `-backend-max-buffered-response-bytes` once encoded, while the VictoriaLogs read under it fits, now answers what Loki answers instead of 500 `rpc error: code = ResourceExhausted ... (67108865 vs. 67108864)`. Example: `rate({service_name="api-gateway"}[5m]) + count_over_time({service_name="api-gateway"} | json [1h])` at a 60 s step, whose JSON side has one series per distinct label set (Loki answers no series). When an operand's captured answer overflows, the binary route evaluates the other operand, then reads the overflowing one again through a streaming filter that keeps only the series the join reads:
+  - the series whose match key the other operand has;
+  - on the "one" side of an arithmetic or comparison join, the series whose key another series repeats (Loki rejects those duplicates whether or not they match).
+
+  A union (`or`) is never filtered, and `unless` only on its right side. The join itself is unchanged, so Loki's matching errors still answer where Loki raises them. No limit is raised. A request that fits is served exactly as before, with the same VictoriaLogs calls; only a request that used to fail reads its operand a second time. The discarded first attempt is not logged, counted or held as a failure. Held by a Loki differential (recorded Loki engine answers against the proxy in front of VictoriaLogs v1.49.0 and v1.54.0: 10 shapes at the default and a 256 KiB bound, on and off the step grid), unit tests at every chunking, and `FuzzOperandKeyFilter` in fuzz-smoke. Registry: `semantics/json-count-mixed-window-binary-failures` (fixed).
+
 ## [2.396.0] - 2026-11-29
 
 ### Performance
