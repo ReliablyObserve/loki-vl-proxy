@@ -2447,7 +2447,10 @@ func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string
 		if summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end); ferr == nil {
 			return summaries, nil
 		}
-		parsed, err = p.fetchNativeStreams(ctx, query, start, end, 0)
+		if err != nil || len(parsed.Values) >= limit {
+			// Last resort, as the per-label reads fell back before: the uncapped listing.
+			parsed, err = p.fetchNativeStreams(ctx, query, start, end, 0)
+		}
 	}
 	if err != nil {
 		return nil, err
