@@ -94,7 +94,7 @@ decisions:
     over:
       - 'the fold of the encoded answer (as before): the per-series matrix of a day of per-line trace_id passed the buffered bound (500 where Loki answers 200)'
       - 'streaming through the capture for any answer: a route that does not fold would send a series per line where the `without` folds them'
-      - 'a deviation from VictoriaLogs-side partials (sum, sum of squares, count per group and bucket): combining partials is not Welford''s update in series order, so answers could differ from Loki''s in the last bits; the proxy-side fold is exact and within 2x Loki in process'
+      - 'a deviation from VictoriaLogs-side partials (sum, sum of squares, count per group and bucket): combining partials is not Welford''s update in series order, so answers could differ from Loki''s in the last bits; the proxy-side fold is exact (its time against Loki is still to be measured on the stack)'
     why: |
       Loki folds `without` and stddev per step before its max_query_series applies, and answers a day of a service
       with a per-line trace_id (240,000 series) with 200. The builder's fold gives the bytes the fold of the encoded
