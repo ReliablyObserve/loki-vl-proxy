@@ -602,9 +602,12 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	// a time until the first VictoriaLogs read of the listing succeeds, and
 	// then all at once: each is a few minutes of data, and reading them four
 	// at a time made a cold or revalidated near-now window ceil(n/4) rounds
-	// of VictoriaLogs calls. While VictoriaLogs fails, a listing still sends
-	// at most -metadata-inventory-parallelism calls before the failure stops
-	// it. Bucket scans still take the replica's inventory read slots
+	// of VictoriaLogs calls. When a listing read of this replica succeeded
+	// within inventoryHealthyFor and none failed since, they all start at
+	// once from the beginning, so a refresh is one round. A failed listing
+	// read ends that state, after which a listing sends at most
+	// -metadata-inventory-parallelism calls before a failure stops it. Bucket
+	// scans still take the replica's inventory read slots
 	// (-metadata-inventory-max-concurrent-reads).
 	var group errgroup.Group
 	limit := max(p.metadataInventoryParallelism, 1)

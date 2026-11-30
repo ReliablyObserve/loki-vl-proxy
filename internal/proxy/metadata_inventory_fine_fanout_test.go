@@ -81,21 +81,24 @@ func TestInventoryListing_FinePiecesFanOutAfterFirstRead(t *testing.T) {
 //
 // conformance: semantics/label-browser-cold-first-listing, semantics/label-inventory-exact-and-incremental, loki_api_v1_labels
 func TestInventoryListing_RefreshOneRoundWhileHealthy(t *testing.T) {
+	const refreshCall = 300 * time.Millisecond
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}
 	seedStableLabels(vl, now.Add(time.Hour))
 	var answers []string
 	var counts []int
 	for _, tc := range []struct {
-		name    string
-		healthy bool
-		rounds  int
+		name     string
+		healthy  bool
+		min, max int // rounds of the call
 	}{
-		{"healthy replica", true, 1},
-		{"no listing read within the bound", false, 2},
+		{"healthy replica", true, 0, 1},
+		{"no listing read within the bound", false, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &countingVL{inner: vl, delay: 100 * time.Millisecond}
+			// A call of 300 ms leaves a loaded or -race run 300 ms of slack
+			// before a single round counts as two.
+			c := &countingVL{inner: vl, delay: refreshCall}
 			p := newCountingProxy(t, c, 0)
 			p.metadataCacheFreshness = time.Since(now) + 24*time.Hour
 			p.metadataMaxStaleness = 0 // the refresh reads VictoriaLogs, not memory
@@ -117,8 +120,8 @@ func TestInventoryListing_RefreshOneRoundWhileHealthy(t *testing.T) {
 			if listings < 6 {
 				t.Fatalf("the refresh read %d buckets (%v): the gate cannot fail", listings, calls)
 			}
-			if rounds := int(took / (100 * time.Millisecond)); rounds > tc.rounds {
-				t.Fatalf("refresh took %s (%d rounds of the 100 ms call), want at most %d (%v)", took, rounds, tc.rounds, calls)
+			if rounds := int(took / refreshCall); rounds < tc.min || rounds > tc.max {
+				t.Fatalf("refresh took %s (%d rounds of the %s call), want %d to %d (%v)", took, rounds, refreshCall, tc.min, tc.max, calls)
 			}
 			answers, counts = append(answers, got), append(counts, callTotal(calls))
 		})
