@@ -612,13 +612,10 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	var group errgroup.Group
 	limit := max(p.metadataInventoryParallelism, 1)
 	coarse, fine := make(chan struct{}, limit), make(chan struct{}, limit)
-	healthy := make(chan struct{})
-	var healthyOnce sync.Once
-	if p.inventoryReadsHealthy() {
-		// A listing read of this replica succeeded a moment ago and none failed
-		// since: a refresh starts its pieces at once, in one round.
-		healthyOnce.Do(func() { close(healthy) })
-	}
+	// When a listing read of this replica succeeded a moment ago and none
+	// failed since, the gate starts open: a refresh starts its pieces at once,
+	// in one round.
+	healthy, healthyOnce := listingHealthyGate(p.inventoryReadsHealthy())
 	var failed atomic.Bool
 	var tally inventoryTally
 	reread := 0
@@ -684,6 +681,17 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return nil, err
 	}
 	return merged, nil
+}
+
+// listingHealthyGate is the channel a listing's fine pieces wait on
+// (waitListingPieceSlot) and the once that closes it, closed already when
+// open is set.
+func listingHealthyGate(open bool) (chan struct{}, *sync.Once) {
+	healthy, once := make(chan struct{}), &sync.Once{}
+	if open {
+		once.Do(func() { close(healthy) })
+	}
+	return healthy, once
 }
 
 // inventoryTally counts how a listing answered its pieces.
