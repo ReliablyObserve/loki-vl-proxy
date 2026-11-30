@@ -59,8 +59,8 @@ func BenchmarkUnpackBytesHandler(b *testing.B) {
 				params := url.Values{}
 				params.Set("query", query)
 				params.Set("start", strconv.FormatInt(base.Unix(), 10))
-				// A distinct end per iteration keeps the response cache out of the loop.
-				params.Set("end", strconv.FormatInt(base.Add(30*time.Minute).Unix()+int64(i%1000), 10))
+				// A distinct end per iteration keeps every response cache out of the loop.
+				params.Set("end", strconv.FormatInt(base.Add(30*time.Minute).Unix()+int64(i), 10))
 				params.Set("step", "30")
 				rec := httptest.NewRecorder()
 				p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
