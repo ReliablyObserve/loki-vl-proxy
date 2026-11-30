@@ -218,6 +218,7 @@
     "QueryRangePrefilterIndexStats": true,
     "QueryRangePrefilterMinWindows": 8,
     "QueryRangeRecentCacheTTL": 0,
+    "QueryRangeSpanMax": 86400000000000,
     "QueryRangeSplitInterval": 3600000000000,
     "QueryRangeStreamAwareBatching": true,
     "QueryRangeWindowTimeout": 20000000000,
