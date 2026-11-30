@@ -909,7 +909,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/listed_window_chunks.go writeListedWindowChunks",
+      "where": "internal/proxy/listed_window_chunks.go writeFoldedChunks",
       "writer": "writeErr"
     },
     {

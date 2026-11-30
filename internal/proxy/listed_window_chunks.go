@@ -234,7 +234,7 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 	ctx := r.Context()
 	n := stepCount(start.UnixNano(), end.UnixNano(), step.Nanoseconds())
 	bucketSteps := listedChunkBucketSteps(step, window, bucket)
-	if n <= 0 || bucketSteps < 1 || fold != nil && len(fold.levels) == 0 {
+	if n <= 0 || bucketSteps < 1 || fold != nil && len(fold.levels) == 0 && fold.deviation == "" {
 		return false, false
 	}
 	sink, merge := listedChunkSinks(fold)
@@ -301,14 +301,30 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 		merge.write(p, w, ctx, manualFunc, start, end, step, window, shift)
 		return true, false
 	}
-	body, err := sink.finish(fold, maxBytes)
+	p.writeFoldedChunks(w, ctx, sink, fold, maxBytes)
+	return true, false
+}
+
+// writeFoldedChunks answers the groups the chunks folded into sink: streamed past the bound where the request lets a
+// folded answer stream (answerStreamForFold), else written whole or refused past the bound.
+func (p *Proxy) writeFoldedChunks(w http.ResponseWriter, ctx context.Context, sink *matrixFoldSink, fold *matrixFold, maxBytes int) {
+	stream := p.answerStreamForFold(ctx, w)
+	body, err := sink.finish(fold, maxBytes, stream)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		return
+	}
 	if err != nil {
 		p.writeErr(w, ctx, err)
-		return true, false
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
-	return true, false
 }
 
 // seriesChunkMerge joins the buckets of a request's time chunks per series: the series of the request and, for each,

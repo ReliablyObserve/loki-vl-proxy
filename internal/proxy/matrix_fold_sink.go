@@ -2,7 +2,10 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // matrixFold asks the bucket matrix builder (buildHitsRangeMetricMatrixFolded)
@@ -26,10 +29,23 @@ import (
 // the accumulator is the one typedBody.fold uses.
 type matrixFold struct {
 	levels []foldLevel
+	// deviation, instead of levels, is a stddev or stdvar of the range metric's series by grouping
+	// (applyMatrixStddevAgg's fold, Welford's update per group and time): the operand of such a request is folded in
+	// the builder under Loki's structured-metadata series, where it holds a series per line.
+	deviation string
+	grouping  *logqlpkg.Grouping
+	// streamCheck, when set, lets the folded answer stream past the buffered bound to a writer that passes folded
+	// answers (answerStreamFoldLink): it is asked with the answer's series before any header is sent. nil lets the
+	// answer stream, errFoldStaysBuffered keeps it buffered for the caller's own cap (Logs Drilldown's busiest series
+	// and warning), any other error is the answer (Loki's series limit error).
+	streamCheck func(series int) error
 	// folded is set by a builder that applied every level: the caller must not
 	// fold the body again (a second `count` of a folded count answers 1).
 	folded bool
 }
+
+// errFoldStaysBuffered: the folded answer is not streamed (matrixFold.streamCheck).
+var errFoldStaysBuffered = errors.New("folded answer stays buffered")
 
 type matrixFoldKey struct{}
 
@@ -53,9 +69,13 @@ func matrixFoldFrom(ctx context.Context) *matrixFold {
 }
 
 // matrixFoldSink folds series into the first level as they come; the later
-// levels fold the groups, which are small.
+// levels fold the groups, which are small. A deviation folds them into its groups' accumulators instead.
 type matrixFoldSink struct {
 	acc *foldAccumulator
+	dev *stddevGroups
+	// partial: a row of series folded before it reached a deviation, which cannot take one (never sent: the folded
+	// reads apply to the levels' merges only, streamSeriesFold and withSeriesFold).
+	partial bool
 }
 
 // newMatrixFoldSink returns the sink of fold, or nil when there is none.
@@ -63,12 +83,19 @@ func newMatrixFoldSink(fold *matrixFold) *matrixFoldSink {
 	if fold == nil {
 		return nil
 	}
+	if fold.deviation != "" {
+		return &matrixFoldSink{dev: newStddevGroups(fold.grouping)}
+	}
 	return &matrixFoldSink{acc: newFoldAccumulator(fold.levels[0], false)}
 }
 
 // add folds one series; a series without a point is not in the matrix.
 func (s *matrixFoldSink) add(metric map[string]string, points []typedPoint) {
-	if len(points) > 0 {
+	switch {
+	case len(points) == 0:
+	case s.dev != nil:
+		s.dev.addSeries(metric, points)
+	default:
 		s.acc.add(metric, points)
 	}
 }
@@ -76,22 +103,100 @@ func (s *matrixFoldSink) add(metric map[string]string, points []typedPoint) {
 // addPartial folds a row of series folded before it: each point the sum (or extreme) of the values of weights[i]
 // series (foldAccumulator.addPartial).
 func (s *matrixFoldSink) addPartial(metric map[string]string, points []typedPoint, weights []float64) {
-	if len(points) > 0 {
+	switch {
+	case len(points) == 0:
+	case s.dev != nil:
+		s.partial = true
+	default:
 		s.acc.addPartial(metric, points, weights)
 	}
 }
 
+// errMatrixFoldPartial: a deviation's sink was given series folded before it.
+var errMatrixFoldPartial = errors.New("a deviation fold cannot read series folded before it")
+
 // finish applies the remaining levels and encodes the answer, which is held to
-// the response bound like the matrix it replaces; fold is marked done.
-func (s *matrixFoldSink) finish(fold *matrixFold, maxBytes int) ([]byte, error) {
+// the response bound like the matrix it replaces; fold is marked done. With stream (a writer that passes folded
+// answers, and fold.streamCheck letting it), an answer past the bound streams from there on and nothing is returned:
+// the caller finishes the stream (stream.started), or aborts it on an error once it started.
+func (s *matrixFoldSink) finish(fold *matrixFold, maxBytes int, stream *answerStream) ([]byte, error) {
+	if s.dev != nil {
+		if s.partial {
+			return nil, errMatrixFoldPartial
+		}
+		encoded, err := s.dev.encode(fold.deviation)
+		if err != nil {
+			return nil, err
+		}
+		if len(encoded) > maxBytes {
+			return nil, errSlidingResponseTooLarge(maxBytes)
+		}
+		fold.folded = true
+		return encoded, nil
+	}
 	body := s.acc.result()
 	for _, level := range fold.levels[1:] {
 		body = body.fold(level)
 	}
-	encoded := body.encode()
-	if len(encoded) > maxBytes {
-		return nil, errSlidingResponseTooLarge(maxBytes)
+	if stream != nil && fold.streamCheck != nil {
+		switch err := fold.streamCheck(len(body.series)); {
+		case errors.Is(err, errFoldStaysBuffered):
+			stream = nil
+		case err != nil:
+			return nil, err
+		}
+	} else {
+		stream = nil
+	}
+	if stream == nil {
+		encoded := body.encode()
+		if len(encoded) > maxBytes {
+			return nil, errSlidingResponseTooLarge(maxBytes)
+		}
+		fold.folded = true
+		return encoded, nil
+	}
+	encoded, err := body.encodeStreamed(stream, stream.threshold(maxBytes), maxBytes)
+	if err != nil {
+		return nil, err
 	}
 	fold.folded = true
 	return encoded, nil
+}
+
+// encodeStreamed is encode for an answer that streams once its encoding passes threshold: the series encoded so far
+// are written and every further one as it is encoded, so the encoded answer is never held (nil is returned then).
+func (b typedBody) encodeStreamed(stream *answerStream, threshold, maxBytes int) ([]byte, error) {
+	out := append(make([]byte, 0, 64<<10), typedBodyHead...)
+	var item []byte
+	for i, series := range b.series {
+		if stream.started {
+			item = b.appendSeries(item[:0], series)
+			if err := stream.addEncoded(item); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = b.appendSeries(out, series)
+		if len(out) <= threshold {
+			continue
+		}
+		if err := stream.beginEncoded(out[len(typedBodyHead):], i+1); err != nil {
+			if errors.Is(err, errAnswerStreamUnbounded) {
+				return nil, newStreamedAnswerUnbounded(int64(maxBytes))
+			}
+			return nil, err
+		}
+		out = nil
+	}
+	if stream.started {
+		return nil, nil
+	}
+	if out = b.appendTail(out); len(out) > maxBytes {
+		return nil, errSlidingResponseTooLarge(maxBytes)
+	}
+	return out, nil
 }

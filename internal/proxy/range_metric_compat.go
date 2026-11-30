@@ -1072,9 +1072,9 @@ func (p *Proxy) writeHitsRangeMetricMatrix(w http.ResponseWriter, manualFunc str
 // of a series per stream that passes the buffered bound streams when the request
 // allows it (answer_stream.go).
 func (p *Proxy) writeHitsRangeMetricMatrixFolded(ctx context.Context, w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, fold *matrixFold) int {
-	var stream *answerStream
-	if fold == nil {
-		stream = p.answerStreamFor(ctx, w)
+	stream := p.answerStreamFor(ctx, w)
+	if fold != nil {
+		stream = p.answerStreamForFold(ctx, w)
 	}
 	result, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream)
 	if stream != nil && stream.started {
@@ -3116,15 +3116,17 @@ func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]man
 		return marshalManualMetricResponse("matrix", []map[string]interface{}{}), nil
 	}
 	sink := newMatrixFoldSink(fold) // nil without a fold
+	var foldStream *answerStream
 	if sink != nil {
-		stream = nil // the folded answer is the groups'
+		// The folded answer is the groups': it streams, where it may, once they are encoded.
+		foldStream, stream = stream, nil
 	}
 	results, err := hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, nil, 0, stream)
 	if err != nil {
 		return nil, err
 	}
 	if sink != nil {
-		return sink.finish(fold, maxBytes)
+		return sink.finish(fold, maxBytes, foldStream)
 	}
 	if stream != nil && stream.started {
 		return nil, nil

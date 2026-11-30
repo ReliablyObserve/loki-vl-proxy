@@ -3365,14 +3365,25 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if foldWithout {
 		r = p.withWithoutFold(r)
 	}
+	// With Loki's structured-metadata series, the bucket matrix builder folds the `without` (matrix_fold_sink.go).
+	var builtWithout *matrixFold
+	if foldWithout && !isBinary && len(labelReplaceSpecs) == 0 {
+		r, builtWithout = p.withWithoutBuilderFold(r, logqlQuery, withoutLabels, withoutOp)
+	}
 	var (
-		sc       = &statusCapture{ResponseWriter: w, code: 200}
-		capture  *bufferedResponseWriter
-		cacheTap *compatCacheCaptureWriter
+		sc          = &statusCapture{ResponseWriter: w, code: 200}
+		capture     *bufferedResponseWriter
+		foldCapture *foldStreamCapture
+		cacheTap    *compatCacheCaptureWriter
 	)
 	if needsCapture {
 		capture = &bufferedResponseWriter{header: make(http.Header)}
 		sc = &statusCapture{ResponseWriter: capture, code: 200}
+		if builtWithout != nil {
+			// A folded answer past the buffered bound streams through the capture; any other answer is read back.
+			foldCapture = &foldStreamCapture{buffered: capture, parent: w}
+			sc = &statusCapture{ResponseWriter: foldCapture, code: 200}
+		}
 	} else if cacheable {
 		cacheTap = newCompatCacheCaptureWriter(w, p.cache.MaxEntrySizeBytes())
 		sc = &statusCapture{ResponseWriter: cacheTap, code: 200}
@@ -3419,9 +3430,13 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if unwrapAnswerFailed(r.Context(), unwrapLookup) || unwrapAnswerUncertain(r.Context(), unwrapLookup) {
 		cacheable = false // the answer sent is Loki's error, not this body, or its marks were not all confirmed
 	}
-	if capture != nil {
+	if foldCapture != nil && foldCapture.streamed {
+		// The folded answer streamed to the client (its series limit was decided before the headers); nothing of it
+		// is kept.
+		cacheable = false
+	} else if capture != nil {
 		cacheOut := capture.body
-		if len(withoutLabels) > 0 {
+		if len(withoutLabels) > 0 && (builtWithout == nil || !builtWithout.folded) {
 			cacheOut = applyWithoutChain(cacheOut, withoutLabels, logqlQuery, withoutOp)
 		}
 		for _, spec := range labelReplaceSpecs {

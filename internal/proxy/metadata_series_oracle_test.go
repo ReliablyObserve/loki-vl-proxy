@@ -83,6 +83,7 @@ var smOracleQueries = []string{
 	`min(count_over_time({env="production"}[5m]))`,
 	`stddev by (app) (count_over_time({env="production"}[10m]))`,
 	`stdvar(count_over_time({env="production"}[10m]))`,
+	`stddev by (app) (count_over_time({app="checkout"} | json [5m]))`,
 	`topk(3, count_over_time({env="production"}[10m]))`,
 	`bottomk(2, count_over_time({app="pricing"}[10m]))`,
 	`sort_desc(count_over_time({app="pricing"}[5m]))`,
@@ -272,8 +273,10 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			if didStream {
 				streamedCount++
 			}
-			// Only the bare range functions' answers stream; every answer some code reads back stays buffered.
-			bare := strings.HasPrefix(r.query, "count_over_time(") || strings.HasPrefix(r.query, "rate(") || strings.HasPrefix(r.query, "bytes_over_time(")
+			// Only the bare range functions' answers and a range `without` the builder folds stream; every answer some
+			// code reads back stays buffered.
+			bare := strings.HasPrefix(r.query, "count_over_time(") || strings.HasPrefix(r.query, "rate(") || strings.HasPrefix(r.query, "bytes_over_time(") ||
+				strings.Contains(r.query, " without (") && !r.instant
 			if didStream && (!bare || strings.Contains(r.query, ">")) {
 				t.Errorf("%s %s: an answer read back streamed", v.version, r.target)
 			}
@@ -284,9 +287,11 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			} else {
 				streamedSame++
 			}
-			// The answers that are not folded (the bare range functions'), under the small bound.
+			// The answers that are not folded (the bare range functions'), and the `without` and stddev/stdvar answers the
+			// builder folds, under the small bound.
 			bareRange := (strings.HasPrefix(r.query, "count_over_time(") || strings.HasPrefix(r.query, "rate(") || strings.HasPrefix(r.query, "bytes_over_time(")) && !strings.Contains(r.query, ">")
-			if bareRange && !r.instant {
+			builderFolded := strings.Contains(r.query, " without (") || strings.HasPrefix(r.query, "stddev") || strings.HasPrefix(r.query, "stdvar")
+			if (bareRange || builderFolded) && !r.instant {
 				chunkedRequests++
 				bodyBound := maxStatsBucketResponseBytes
 				maxStatsBucketResponseBytes = smOracleChunkedBodyBound
@@ -385,7 +390,7 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			t.Errorf("%s: %d of %d streaming answers equal Loki's, %d streamed", v.version, streamedSame, matched, streamedCount)
 		}
 		merged := internalOperationCount(chunked, "metadata_series_identity", "chunks_merged")
-		t.Logf("VictoriaLogs %s: under a %d-byte stats body bound, %d of %d bare range answers equal Loki's (%v read in merged chunks), %d refused one step over it", v.version, smOracleChunkedBodyBound, chunkedSame, chunkedRequests, merged, chunkedRefused)
+		t.Logf("VictoriaLogs %s: under a %d-byte stats body bound, %d of %d bare range and builder-folded answers equal Loki's (%v read in merged chunks), %d refused one step over it", v.version, smOracleChunkedBodyBound, chunkedSame, chunkedRequests, merged, chunkedRefused)
 		if merged == 0 || chunkedSame+chunkedRefused != chunkedRequests {
 			t.Errorf("%s: %d of %d answers under the small body bound equal Loki's, %v merged, %d refused", v.version, chunkedSame, chunkedRequests, merged, chunkedRefused)
 		}

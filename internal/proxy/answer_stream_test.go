@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -440,6 +441,112 @@ func TestAnswerStreamNeedsABoundedLifetime(t *testing.T) {
 			status := p.writeHitsRangeMetricMatrixFolded(ctx, w, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
 			if status != http.StatusInternalServerError || answerStreamsStarted.Load() != before || !strings.Contains(rec.Body.String(), "ResourceExhausted") {
 				t.Fatalf("status %d, streamed %d, %q", status, answerStreamsStarted.Load()-before, rec.Body.String())
+			}
+		})
+	}
+}
+
+// A `without` the bucket matrix builder folds (withWithoutBuilderFold) streams its folded answer through the
+// handler's capture past the bound: the bytes the typed fold of the buffered matrix writes, plain and gzip, with the
+// series limit decided before the headers. An unfolded answer never streams through the capture, and a folded one
+// the limit keeps buffered is refused past the bound as before.
+//
+// conformance: metric-identity/structured-metadata-splits-series
+func TestAnswerStreamFoldedWithoutStreamsThroughTheCapture(t *testing.T) {
+	series := answerStreamSeries(3000)
+	level := withoutFoldLevel([]string{"app"}, "count")
+	want, ok := foldLevels(answerStreamBuffered(t, series), level)
+	if !ok || len(want) < 4*answerStreamChunk {
+		t.Fatalf("reference answer of %d bytes", len(want))
+	}
+	p := answerStreamProxy(t, true, 64<<10, Config{StreamedAnswerWriteTimeout: 10 * time.Second})
+	limitErr := errors.New("series limit (test)")
+	// serve answers through the capture, as the query_range handler's `without` does; check is the fold's series
+	// limit decision, nil fold: an unfolded answer.
+	serve := func(w http.ResponseWriter, folded bool, check func(int) error) (*foldStreamCapture, *matrixFold, int) {
+		var capture *foldStreamCapture
+		ctx, hw, finish := answerStreamRequest(p, w, func(root *statusCapture) http.ResponseWriter {
+			capture = &foldStreamCapture{buffered: &bufferedResponseWriter{header: make(http.Header)}, parent: newStepHoldWriter(root)}
+			return &statusCapture{ResponseWriter: capture, code: http.StatusOK}
+		})
+		defer finish()
+		var fold *matrixFold
+		if folded {
+			fold = &matrixFold{levels: []foldLevel{level}, streamCheck: check}
+		}
+		status := p.writeHitsRangeMetricMatrixFolded(ctx, hw, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, fold)
+		return capture, fold, status
+	}
+	for _, gz := range []bool{false, true} {
+		t.Run(fmt.Sprintf("gzip=%v", gz), func(t *testing.T) {
+			var capture *foldStreamCapture
+			var fold *matrixFold
+			h := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				capture, fold, _ = serve(w, true, func(int) error { return nil })
+			}))
+			if gz {
+				h = mw.CompressionHandlerWithOptions(h, mw.CompressionOptions{Mode: "gzip"})
+			}
+			srv := httptest.NewServer(h)
+			defer srv.Close()
+			req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+			if gz {
+				req.Header.Set("Accept-Encoding", "gzip")
+			}
+			before := answerStreamsStarted.Load()
+			resp, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body := io.Reader(resp.Body)
+			if gz {
+				zr, err := gzip.NewReader(resp.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = zr
+			}
+			got, err := io.ReadAll(body)
+			if err != nil || string(got) != string(want) {
+				t.Fatalf("folded answer: %d of %d bytes, error %v", len(got), len(want), err)
+			}
+			if answerStreamsStarted.Load() != before+1 || !capture.streamed || len(capture.buffered.body) != 0 || !fold.folded {
+				t.Fatalf("streamed %d, capture streamed %v holding %d bytes, folded %v", answerStreamsStarted.Load()-before, capture.streamed, len(capture.buffered.body), fold.folded)
+			}
+			if resp.Header.Get("Content-Type") != "application/json" {
+				t.Fatalf("content type %q", resp.Header.Get("Content-Type"))
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		folded bool
+		check  func(int) error
+		status int
+		body   string
+	}{
+		{"unfolded answer", false, nil, http.StatusInternalServerError, "ResourceExhausted"},
+		{"series limit", true, func(n int) error {
+			if n != 3000 {
+				t.Errorf("series limit asked with %d series", n)
+			}
+			return limitErr
+		}, http.StatusInternalServerError, ""},
+		{"kept buffered", true, func(int) error { return errFoldStaysBuffered }, http.StatusInternalServerError, "ResourceExhausted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			before := answerStreamsStarted.Load()
+			capture, fold, status := serve(&deadlineWriter{ResponseRecorder: rec}, tc.folded, tc.check)
+			if answerStreamsStarted.Load() != before || capture.streamed || rec.Body.Len() != 0 || status != tc.status {
+				t.Fatalf("streamed %d, capture streamed %v, client read %d bytes, status %d", answerStreamsStarted.Load()-before, capture.streamed, rec.Body.Len(), status)
+			}
+			if fold != nil && fold.folded {
+				t.Fatal("a refused fold was marked folded")
+			}
+			if !strings.Contains(string(capture.buffered.body), tc.body) {
+				t.Fatalf("answer %q", capture.buffered.body)
 			}
 		})
 	}

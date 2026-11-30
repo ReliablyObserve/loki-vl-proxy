@@ -49,6 +49,12 @@ type answerStreamLink interface {
 	answerStreamParent() http.ResponseWriter
 }
 
+// answerStreamFoldLink is a writer that passes an answer the bucket matrix builder folded to the writer it returns,
+// and reads back any other: only a folded answer streams through it (answerStreamForFold).
+type answerStreamFoldLink interface {
+	answerStreamFoldParent() http.ResponseWriter
+}
+
 // answerStreamKeeper is a link that keeps some of what passes through it: a streamed answer is not kept.
 type answerStreamKeeper interface {
 	answerStreamed()
@@ -234,7 +240,7 @@ func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tena
 	rt.mu.Lock()
 	root, held, start := rt.answerRoot, rt.answerHold != nil, rt.start
 	rt.mu.Unlock()
-	if root == nil || held || !answerStreamReaches(w, root) {
+	if root == nil || held || !answerStreamWalks(w, root, true) { // a folded answer may stream through a fold link
 		return nil
 	}
 	if start.IsZero() {
@@ -264,19 +270,31 @@ func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tena
 	}
 }
 
-// answerStreamReaches reports whether w is root or passes every byte to it through links only.
-func answerStreamReaches(w http.ResponseWriter, root *statusCapture) bool {
+// answerStreamWalks reports whether w is root or passes every byte to it through links only; folded lets a folded
+// answer through the links that pass only those.
+func answerStreamWalks(w http.ResponseWriter, root *statusCapture, folded bool) bool {
 	for i := 0; w != nil && i < answerStreamLinkDepth; i++ {
 		if sc, ok := w.(*statusCapture); ok && sc == root {
 			return true
 		}
-		link, ok := w.(answerStreamLink)
+		next, ok := answerStreamNext(w, folded)
 		if !ok {
 			return false
 		}
-		w = link.answerStreamParent()
+		w = next
 	}
 	return false
+}
+
+// answerStreamNext is the writer a link passes the answer to; folded: a folded answer, which a fold link passes too.
+func answerStreamNext(w http.ResponseWriter, folded bool) (http.ResponseWriter, bool) {
+	if link, ok := w.(answerStreamLink); ok {
+		return link.answerStreamParent(), true
+	}
+	if link, ok := w.(answerStreamFoldLink); ok && folded {
+		return link.answerStreamFoldParent(), true
+	}
+	return nil, false
 }
 
 // answerStream writes one streamed matrix answer.
@@ -289,12 +307,14 @@ type answerStream struct {
 	conn interface{ FlushError() error } // the connection's writer, whose Flush reports a failed write
 	// unbounded: the request has no lifetime, so the answer is refused where it would start streaming.
 	unbounded bool
-	started   bool
-	items     int
-	buf       []byte
-	began     time.Time
-	written   int64
-	flushes   int64
+	// folded: the answer the builder folded, which passes the fold links too.
+	folded  bool
+	started bool
+	items   int
+	buf     []byte
+	began   time.Time
+	written int64
+	flushes int64
 	// waited is the time the answer's writes have waited; atLifetime tells that the deadline of the last write was
 	// the lifetime's end, not the pace's.
 	waited     time.Duration
@@ -303,20 +323,30 @@ type answerStream struct {
 
 // answerStreamFor returns the stream of an answer the builder writes to w, or nil when the answer stays buffered.
 func (p *Proxy) answerStreamFor(ctx context.Context, w http.ResponseWriter) *answerStream {
+	return p.answerStreamWith(ctx, w, false)
+}
+
+// answerStreamForFold is answerStreamFor for an answer the builder folded (matrixFoldSink.finish), which may stream
+// through the links that pass only folded answers.
+func (p *Proxy) answerStreamForFold(ctx context.Context, w http.ResponseWriter) *answerStream {
+	return p.answerStreamWith(ctx, w, true)
+}
+
+func (p *Proxy) answerStreamWith(ctx context.Context, w http.ResponseWriter, folded bool) *answerStream {
 	if !p.structuredMetadataSeries || ctx == nil || w == nil {
 		return nil
 	}
 	hold := answerStreamHoldOf(ctx)
 	if hold == nil {
-		if root := answerStreamUnboundedRoot(ctx); root != nil && answerStreamReaches(w, root) {
-			return &answerStream{p: p, ctx: ctx, w: w, unbounded: true}
+		if root := answerStreamUnboundedRoot(ctx); root != nil && answerStreamWalks(w, root, folded) {
+			return &answerStream{p: p, ctx: ctx, w: w, unbounded: true, folded: folded}
 		}
 		return nil
 	}
-	if !answerStreamReaches(w, hold.root) {
+	if !answerStreamWalks(w, hold.root, folded) {
 		return nil
 	}
-	return &answerStream{p: p, ctx: ctx, w: w, hold: hold}
+	return &answerStream{p: p, ctx: ctx, w: w, hold: hold, folded: folded}
 }
 
 // answerStreamUnboundedRoot is the root writer of a request whose answer would stream but has no lifetime, or nil.
@@ -417,7 +447,7 @@ func (s *answerStream) begin(results []map[string]interface{}) error {
 		if sc, ok := cur.(*statusCapture); ok && sc == s.hold.root {
 			break
 		}
-		cur = cur.(answerStreamLink).answerStreamParent()
+		cur, _ = answerStreamNext(cur, s.folded)
 	}
 	mw.DropEncodedResponseCapture(s.hold.root)
 	h := s.w.Header()
@@ -435,6 +465,25 @@ func (s *answerStream) begin(results []map[string]interface{}) error {
 		}
 	}
 	return s.flush()
+}
+
+// beginEncoded is begin for an answer whose first n series are encoded already (items, comma-separated).
+func (s *answerStream) beginEncoded(items []byte, n int) error {
+	if err := s.begin(nil); err != nil {
+		return err
+	}
+	s.buf, s.items = append(s.buf, items...), n
+	return s.flushFull()
+}
+
+// addEncoded writes one encoded series of the answer.
+func (s *answerStream) addEncoded(item []byte) error {
+	if s.items > 0 {
+		s.buf = append(s.buf, ',')
+	}
+	s.items++
+	s.buf = append(s.buf, item...)
+	return s.flushFull()
 }
 
 // add writes one series of the answer.
@@ -573,6 +622,52 @@ func (s *answerStream) abortOutcome(err error) string {
 		return "aborted_pace"
 	}
 	return "aborted"
+}
+
+// foldStreamCapture is the capture of a query_range `without` the bucket matrix builder folds
+// (withWithoutBuilderFold): it buffers the answer for the handler to fold and cap, and passes a folded answer that
+// streams to the handler's writer instead (a fold link: an unfolded answer never streams through it).
+type foldStreamCapture struct {
+	buffered *bufferedResponseWriter
+	parent   http.ResponseWriter
+	// streamed: the folded answer streamed; the handler writes nothing more.
+	streamed bool
+}
+
+func (c *foldStreamCapture) answerStreamFoldParent() http.ResponseWriter { return c.parent }
+
+// answerStreamed: the answer goes to the parent from here on, with the headers set so far.
+func (c *foldStreamCapture) answerStreamed() {
+	copyBackendHeaders(c.parent.Header(), c.buffered.Header())
+	c.streamed = true
+}
+
+func (c *foldStreamCapture) Header() http.Header {
+	if c.streamed {
+		return c.parent.Header()
+	}
+	return c.buffered.Header()
+}
+
+func (c *foldStreamCapture) Write(b []byte) (int, error) {
+	if c.streamed {
+		return c.parent.Write(b) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the builder's own JSON, Content-Type set by the stream
+	}
+	return c.buffered.Write(b)
+}
+
+func (c *foldStreamCapture) WriteHeader(code int) {
+	if c.streamed {
+		c.parent.WriteHeader(code)
+		return
+	}
+	c.buffered.WriteHeader(code)
+}
+
+func (c *foldStreamCapture) Flush() {
+	if f, ok := c.parent.(http.Flusher); ok && c.streamed {
+		f.Flush()
+	}
 }
 
 // The links on a top-level query_range request's way to its root writer.
