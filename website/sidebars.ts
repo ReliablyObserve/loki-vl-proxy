@@ -50,6 +50,7 @@ const sidebars: SidebarsConfig = {
         'cost-model',
         'honest-tldr',
         'benchmarks',
+        'real-life-scenarios',
         'performance',
         'scaling',
       ],

@@ -148,6 +148,14 @@ type Cache struct {
 	segFreeN int
 }
 
+// MaxEntries is the memory tier's entry bound (-cache-max), 0 for a disabled cache.
+func (c *Cache) MaxEntries() int {
+	if c == nil || c.disabled {
+		return 0
+	}
+	return c.maxEntries
+}
+
 // MaxEntrySizeBytes returns the largest object this cache will retain.
 // Entries larger than this threshold are rejected to protect the cache from
 // a single oversized response consuming a disproportionate share of memory.
@@ -360,6 +368,24 @@ func (c *Cache) Peek(key string) (value []byte, found bool) {
 	}
 	c.Hits.Add(1)
 	return e.value, true
+}
+
+// GetLocal reads the memory tier, then the disk tier (promoting a disk hit to
+// memory with the TTL it has left), and never asks the peers: for a caller
+// that checks often whether it already holds an entry, such as a background
+// fill deciding what to read.
+func (c *Cache) GetLocal(key string) ([]byte, bool) {
+	if c == nil || c.disabled {
+		return nil, false
+	}
+	if v, ok := c.Peek(key); ok {
+		return v, true
+	}
+	if c.l2 == nil {
+		return nil, false
+	}
+	v, _, ok := c.getDiskWithTTL(key)
+	return v, ok
 }
 
 // GetWithTTL returns the value and remaining TTL for a key.

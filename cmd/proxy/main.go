@@ -74,6 +74,9 @@ type proxyRuntimeConfig struct {
 	alertsBackendURL                    string
 	cache                               *cache.Cache
 	compatCache                         *cache.Cache
+	indexStore                          *cache.Cache
+	indexStoreTenantMaxBytes            int64
+	indexStoreUnavailable               bool
 	logLevel                            string
 	maxConcurrent                       int
 	ratePerSecond                       float64
@@ -118,6 +121,10 @@ type proxyRuntimeConfig struct {
 	backendDefaultMsgValue              string
 	jsonLineFieldsAsLineKeys            bool
 	detectedLevelBodyScan               bool
+	serviceNameStreamLabelOnly          bool
+	serviceNameStreamRoute              bool
+	serviceNameRouteMinWindow           time.Duration
+	serviceNameRouteViolationTTL        time.Duration
 	translateShadowSample               float64
 	queryPlanLowering                   bool
 	queryStatsMode                      string
@@ -136,6 +143,11 @@ type proxyRuntimeConfig struct {
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
 	alignQueriesWithStep                bool
+	rangeMetricStepMode                 string
+	rangeMetricMinStep                  time.Duration
+	rangeMetricMaxStep                  time.Duration
+	rangeMetricStepBudgetBytes          int64
+	rangeMetricMaxPointsPerSeries       int
 	patternsCustomRaw                   string
 	patternsCustomFile                  string
 	queryRangeWindowing                 bool
@@ -194,6 +206,7 @@ type proxyRuntimeConfig struct {
 	logStatsInterval                    time.Duration
 	logRateThreshold                    int
 	labelCacheTTL                       time.Duration
+	answerCacheTTLs                     map[string]time.Duration
 	labelsCacheWarm                     bool
 	logqlDottedNames                    string
 	labelBrowseExtensions               string
@@ -303,6 +316,10 @@ type proxyRuntimeConfig struct {
 	backendMetadataScanLatencyTolerance float64
 	metadataInventoryParallelism        int
 	metadataInventoryPrefetch           bool
+	metadataInventoryMaxConcurrentReads int
+	metadataInventoryWarmHorizon        time.Duration
+	metadataInventoryWarmTenants        int
+	metadataInventoryWarmLabelValues    int
 	drilldownBurstWindowMs              int
 	drilldownBurstMaxFields             int
 	drilldownFieldBatchWindowMs         int
@@ -412,6 +429,9 @@ type runtimeOptions struct {
 	compatCacheEnabled          bool
 	compatCacheMaxPercent       int
 	diskCfg                     cache.DiskCacheConfig
+	indexStoreMaxDiskBytes      int64
+	indexStoreMemoryBytes       int
+	indexStoreTenantMaxBytes    int64
 	proxyCfg                    proxyRuntimeConfig
 	otlpCfg                     otlpRuntimeConfig
 	maxBodyBytes                int64
@@ -538,6 +558,17 @@ func run(
 	// Cache flags
 	cacheTTL := fs.Duration("cache-ttl", 60*time.Second, "Cache TTL for label/metadata queries")
 	labelsCacheTTL := fs.Duration("labels-cache-ttl", 0, "Cache TTL for /labels and /label/{name}/values responses (default 5m). Keep-warm interval is derived automatically. 0 uses the default.")
+	fs.Duration("cache-answer-ttl-query-range", 0, "Shortens the cache TTL of /query_range answers in the Loki answer cache (their multi-tenant merge keeps the shorter of this and its 10s; the window and extent caches keep their own TTLs). Built-in 5m, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_QUERY_RANGE")
+	fs.Duration("cache-answer-ttl-query", 0, "Shortens the cache TTL of instant /query answers in the Loki answer cache (their multi-tenant merge keeps the shorter of this and its 10s). Built-in 5m, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_QUERY")
+	fs.Duration("cache-answer-ttl-labels", 0, "Shortens the cache TTL of /labels answers in the Loki answer cache and their multi-tenant merge (the label handler cache keeps -labels-cache-ttl). Built-in 5m, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_LABELS")
+	fs.Duration("cache-answer-ttl-label-values", 0, "Shortens the cache TTL of /label/{name}/values answers in the Loki answer cache and their multi-tenant merge (the label handler cache keeps -labels-cache-ttl). Built-in 5m, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_LABEL_VALUES")
+	fs.Duration("cache-answer-ttl-series", 0, "Shortens the cache TTL of /series answers in the Loki answer cache and their multi-tenant merge. Built-in 30s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_SERIES")
+	fs.Duration("cache-answer-ttl-detected-fields", 0, "Shortens the cache TTL of /detected_fields answers in the Loki answer cache, the read cache (still scaled with the request window, from this base) and the field detection cache. Built-in 90s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_DETECTED_FIELDS")
+	fs.Duration("cache-answer-ttl-detected-field-values", 0, "Shortens the cache TTL of /detected_field/{name}/values answers in the Loki answer cache and the read cache (still scaled with the request window, from this base). Built-in 90s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_DETECTED_FIELD_VALUES")
+	fs.Duration("cache-answer-ttl-detected-labels", 0, "Shortens the cache TTL of /detected_labels answers in the Loki answer cache, the read cache (still scaled with the request window, from this base) and the label detection cache (30s, or this when shorter). Built-in 90s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_DETECTED_LABELS")
+	fs.Duration("cache-answer-ttl-index-stats", 0, "Shortens the cache TTL of /index/stats answers in the Loki answer cache and the read cache. Built-in 10s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_INDEX_STATS")
+	fs.Duration("cache-answer-ttl-volume", 0, "Shortens the cache TTL of /index/volume answers in the Loki answer cache and the read cache. Built-in 10s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_VOLUME")
+	fs.Duration("cache-answer-ttl-volume-range", 0, "Shortens the cache TTL of /index/volume_range answers in the Loki answer cache and the read cache. Built-in 10s, also the longest value accepted: a longer one is refused at start, so answers never become staler. 0 keeps the built-in TTL. A shortened TTL is part of the cache keys in memory, on disk and on peers, so replicas with different settings never serve each other's entries. Env CACHE_ANSWER_TTL_VOLUME_RANGE")
 	logqlDottedNames := fs.String("logql-dotted-names", "auto", `Dotted names in LogQL (k8s.namespace.name in a stream matcher, label filter, by/without list, keep/drop, label_format, json/logfmt parameters, unwrap):
   auto   - reject in the Loki-compatible profile (-label-style=underscores -metadata-field-mode=translated), accept otherwise (default)
   reject - answer Loki's 400 parse error, as Loki does; detected_fields names dotted JSON keys by Loki's sanitized name with the key in jsonPath
@@ -578,6 +609,10 @@ func run(
 	diskCacheFlushSize := fs.Int("disk-cache-flush-size", 1000, "Flush write buffer after N entries")
 	diskCacheFlushInterval := fs.Duration("disk-cache-flush-interval", 5*time.Second, "Write buffer flush interval")
 	diskCacheMinTTL := fs.Duration("disk-cache-min-ttl", 30*time.Second, "Minimum entry TTL eligible for L2 disk cache writes (shorter TTL entries stay in-memory only). Empty label and label-value answers are cached for max(30s, this, -peer-write-through-min-ttl) so they replace older non-empty copies")
+	diskCacheRebuildReadahead := fs.Bool("disk-cache-rebuild-readahead", true, "While the start-up index rebuild runs, read the disk cache file in file order into the page cache (eight 512 KiB positioned reads at a time, stopped when the rebuild ends, before the listener opens), so a cold disk serves large sequential reads instead of one random read per record")
+	indexStoreMaxDiskBytes := fs.Int64("index-store-max-disk-bytes", 1073741824, "Disk budget of the proxy's index store, kept in its own file <-disk-cache-path>.index with the disk cache's codec and file mode; it holds label value buckets too large for the read cache (high-cardinality names such as pods) as sealed hour segments; 0 or an empty -disk-cache-path turns it off, and those listings then take the read cache's path")
+	indexStoreMemoryBytes := fs.Int("index-store-memory-bytes", 67108864, "Memory budget of the index store's in-memory tier; one segment holds at most a tenth of it")
+	indexStoreTenantMaxBytes := fs.Int64("index-store-tenant-max-bytes", 67108864, "Index store bytes one tenant may take on a replica; a segment past it is not kept (its listing then reads VictoriaLogs as without the store)")
 	diskCacheMaxBytes := fs.Int64("disk-cache-max-bytes", 0, "Maximum logical L2 record and key bytes; LRU eviction (0 = no byte cap); bbolt file may retain free pages")
 	cacheShutdownFlushTimeout := fs.Duration("cache-shutdown-flush-timeout", 0, "Time budget for the restart hand-over a graceful shutdown (SIGTERM) writes to the disk cache after the HTTP server drained: the memory cache's recency order and hit counts, the disk records it lacks, and memory-only answers up to -cache-startup-warm-bytes; the next start warms from it. Needs -disk-cache-path. 0 (default) writes none. Keep it inside the pod's terminationGracePeriodSeconds")
 	cacheStartupWarmBytes := fs.Int64("cache-startup-warm-bytes", 0, "Most bytes the start-up warm-up loads into the memory cache from the restart hand-over the previous graceful shutdown left (at most half of -cache-max-bytes; it never evicts what live requests stored); also the most memory-only answer bytes that shutdown keeps. Memory-only answers are restored only by the same build and configuration. 0 (default) loads none")
@@ -668,6 +703,10 @@ func run(
 	backendMetadataScanMemoryHeadroom := fs.Float64("backend-metadata-scan-memory-headroom", proxy.DefaultBackendMetadataScanMemoryHeadroom, "Fraction of the memory available to VictoriaLogs (vm_available_memory_bytes on its /metrics) that long-range metadata scans must leave free: a scan is admitted only while the memory VictoriaLogs has in use, plus the estimated cost of in-flight scans, of the selects it runs for others and of this one, stays below 1 minus this fraction. Costs are learned per endpoint, range and tenant from the memory growth while scans ran; a listing never measured runs alone. 0 disables the memory gate (latency and failure feedback remain)")
 	backendMetadataScanLatencyTolerance := fs.Float64("backend-metadata-scan-latency-tolerance", proxy.DefaultBackendMetadataScanLatencyTolerance, "How many times its no-load duration (per row when the rows are known) a long-range metadata scan that ran beside others may take before the adaptive limit shrinks by 20%. Must be >= 1; 0 uses the default")
 	metadataInventoryPrefetch := fs.Bool("metadata-inventory-prefetch", true, "After a /labels listing, read in the background the label inventory buckets that let a moved window of it be answered from memory (with -metadata-max-staleness above 0): the hour buckets holding the window's start and end and the hour before its start and, when the listing found a bucket it needed still being read by an earlier listing, the hour two before it, at most three and at most the window's own width of hours per listing (a window of 6h or more: up to three hours; 1h: one; under an hour: none). Each read is one row count and one listing, cached and shared by every later listing and peer, run in the background inventory lane (skipped when the metadata-scan limiter is closed). false keeps the memory answers to buckets the requests themselves read.")
+	metadataInventoryMaxConcurrentReads := fs.Int("metadata-inventory-max-concurrent-reads", proxy.DefaultMetadataInventoryMaxConcurrentReads, "Most VictoriaLogs bucket scans (of /labels, /label/{name}/values and field-name listings) the label inventory has in flight per replica, across all requests and tenants: a freed slot goes to the waiting tenant holding the fewest. A request waits for a slot within its own deadline and is never refused; background work (refreshes, prefetch, confirmations, warm-up) takes one only when one is free and is skipped otherwise. Row counts and the unaligned edges of near-now windows take no slot. 0 removes the bound.")
+	metadataInventoryWarmHorizon := fs.Duration("metadata-inventory-warm-horizon", proxy.DefaultMetadataInventoryWarmHorizon, "Keep the sealed hour and day buckets of the label inventory warm in the background for the last H (rounded up to whole hours) for each tenant that recently listed labels, so the first /labels of a new window within H reads only its live pieces from VictoriaLogs (the row count that confirms the last 24h, the unaligned edges and the open hour) instead of every hour. The warm runs in the keep-warm loop as each tenant's own header-free request (a tenant is recorded only from a /labels or /label/{name}/values answer that was not empty and forwarded no user identity), one bucket at a time in the background inventory lane after this replica's VictoriaLogs calls drained, skipped while VictoriaLogs is short of memory or select slots, and shared through the peer cache. About one row count and one hour listing per hour of horizon on a tenant's first warm, then one new hour per hour and the buckets' revalidation counts. 0 turns it off.")
+	metadataInventoryWarmTenants := fs.Int("metadata-inventory-warm-tenants", proxy.DefaultMetadataInventoryWarmTenants, "Most tenants -metadata-inventory-warm-horizon keeps warm per replica; the least recently seen leaves first, and a tenant not seen for the horizon leaves too. At most four new tenants get their first warm per keep-warm tick. 0 uses the default.")
+	metadataInventoryWarmLabelValues := fs.Int("metadata-inventory-warm-label-values", proxy.DefaultMetadataInventoryWarmLabelValues, "With -metadata-inventory-warm-horizon, also keep warm the unscoped /label/{name}/values buckets of up to this many label names per tenant, its most requested through unscoped /label/{name}/values (one ask a minute at most, halved every horizon; a tie keeps the name already warmed, and a name not asked for the horizon leaves). At most eight names per keep-warm interval get their first warm. Each name adds about one value listing per hour of horizon on its first warm, then one per new hour. 0 warms label names only.")
 	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many bucket listings one request may have in flight, and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
 	backendHeavyQueryMinRange := fs.Duration("backend-heavy-query-min-range", proxy.DefaultBackendHeavyQueryMinRange, "Time range from which VictoriaLogs stats, hits and unbounded raw calls count as heavy for -backend-max-concurrent-heavy-queries, and metadata listings count as long-range for -backend-max-concurrent-metadata-scans. Must be > 0")
 	cbFailThreshold := fs.Int("cb-fail-threshold", 5, "Circuit breaker: failures within -cb-window-duration before opening")
@@ -695,6 +734,10 @@ func run(
 	emitStructuredMetadata := fs.Bool("emit-structured-metadata", true, "Include Loki 3-tuple stream values [timestamp, line, metadata] in query responses")
 	backendDefaultMsgValue := fs.String("backend-default-msg-value", "", "VictoriaLogs -defaultMsgValue when it is customized. Rows whose _msg is empty, starts with VictoriaLogs' default \"missing _msg field\" text, or equals this value get their log line rebuilt as a JSON object of the row's non-stream fields")
 	jsonLineFieldsAsLineKeys := fs.Bool("json-line-fields-as-line-keys", false, "Read every stored field of a row whose _msg is VictoriaLogs' missing-message placeholder (its -defaultMsgValue, or -backend-default-msg-value) as a key of the row's JSON line, as Loki holds a JSON line pushed to VictoriaLogs' Loki push route without disable_message_parsing=1: the fields are no labels until `| json` (structured metadata without a parser, parsed labels after `| logfmt` otherwise), and a query that reads a label no stage can give such a line (an unwrap or a label filter after `| logfmt` or without a parser) leaves those rows out, in VictoriaLogs. VictoriaLogs cannot tell such a line's keys from structured metadata pushed beside it, so with this on that structured metadata is hidden too, and so are the fields of any other row stored without a message (jsonline rows and OpenTelemetry map bodies without one, attributes included): leave it off when such rows carry structured metadata or attributes, and prefer pushing with disable_message_parsing=1, which keeps the line and needs no flag. Acts in the Loki-compatible profile only (-label-style=underscores with -metadata-field-mode=translated, the defaults) and needs a non-empty VictoriaLogs -defaultMsgValue")
+	serviceNameStreamLabelOnly := fs.Bool("service-name-stream-label-only", false, "Declare that VictoriaLogs stores service_name only as a stream label (or not at all) and service.name never as a regular field of a row whose stream has a service.name label (no structured metadata, log attribute or JSON key named service_name, none named service.name beside a service.name resource attribute or stream field). A {service_name=\"x\"} selector then also sends a stream filter, so VictoriaLogs reads only the streams whose service_name or service.name stream label can give x (with service.name as a stream field, the streams of that service). Answers stay the same while the declaration holds; a row it does not hold for can be missed. Off: the derived service_name filter alone, which VictoriaLogs evaluates over every stream of the window")
+	serviceNameStreamRoute := fs.Bool("service-name-stream-route", false, "Off by default; opt in. Read a log query of one service ({service_name=\"x\"}, a positive matcher with a value, no declared -stream-fields matcher) from the streams that can hold that service, through VictoriaLogs' stream index, when a VictoriaLogs read sent beside it over the same window and tenant finds no row the narrowing leaves out; otherwise the read is sent again with the derived service_name filter alone, so answers are always the derived filter's. Each narrowed log read costs one more VictoriaLogs read, which reads the other streams of the window: VictoriaLogs reads 1.2x to 1.5x the bytes and, measured under concurrent load, throughput fell 24% to 48%. Opt in only for a large, mostly idle VictoriaLogs with long log reads of a service and parser pipes; where VictoriaLogs stores service_name only as a stream label, prefer -service-name-stream-label-only. Metric and instant queries, other endpoints and reads shorter than -service-name-stream-route-min-window keep the derived filter alone; outcomes are counted in loki_vl_proxy_internal_operation_total{operation=\"service_name_stream_route\"}. -service-name-stream-label-only, when set, replaces it")
+	serviceNameRouteMinWindow := fs.Duration("service-name-stream-route-min-window", 30*time.Minute, "Shortest log read window -service-name-stream-route narrows; a shorter read gains nothing on a first read (the read beside it costs what the derived filter costs). 0 narrows every window")
+	serviceNameRouteViolationTTL := fs.Duration("service-name-stream-route-violation-ttl", time.Hour, "How long a row -service-name-stream-route found the narrowing leaves out keeps that tenant's service on the derived service_name filter alone, with no read beside it (kept in memory and pushed to the peers). 0 remembers nothing: every log read of the service is narrowed and proven again")
 	detectedLevelBodyScan := fs.Bool("detected-level-body-scan", true, "Derive detected_level from the log line (JSON, logfmt, keywords) when a row has no stored level field, as Loki does; false uses stored level fields only with an unknown fallback")
 	patternsEnabled := fs.Bool("patterns-enabled", true, "Enable /loki/api/v1/patterns endpoint (Grafana Logs Drilldown patterns)")
 	deleteAPIAuthToken := fs.String("delete-api-auth-token", "", "Token every /loki/api/v1/delete request must carry, in X-Delete-Token or Authorization: Bearer (constant-time compare); required by -delete-api-enabled. It is the delete API's own credential: the admin token and the admin listener are unaffected. Prefer the Helm value deleteAuth.existingSecret, which keeps it out of the pod spec. When neither this flag nor -delete-api-auth-token-file is given, read from the DELETE_API_AUTH_TOKEN environment variable. A flag value is readable in the process command line")
@@ -702,6 +745,11 @@ func run(
 	deleteAPIEnabled := fs.Bool("delete-api-enabled", false, "Register /loki/api/v1/delete and run Loki's delete requests as VictoriaLogs delete tasks (VictoriaLogs needs -delete.enable). Requires -delete-api-auth-token: every delete request must carry it in X-Delete-Token or Authorization: Bearer, and the proxy refuses to start without one. When false, the path answers 404 like Loki with deletion disabled (the default when compactor retention is off)")
 	exactParserSeriesIdentity := fs.Bool("exact-parser-series-identity", false, "Name the series of a metric over `| json` or `| logfmt` with the labels those parsers extracted, as Loki does, instead of the stream. Every such query is then evaluated from rows (bounded by -manual-metric-row-budget) rather than pushed down to VictoriaLogs stats, so it costs far more on wide ranges; `| regexp` and `| pattern` captures are always part of the identity because the query names them")
 	alignQueriesWithStep := fs.Bool("align-queries-with-step", true, "Move the start and end of a metric query_range request down to a multiple of its step before evaluating it, as Loki's query frontend does with query_range.align_queries_with_step (-querier.align-querier-with-step; false in Loki's flag defaults, true in its example configuration and Helm chart). On by default: answers share that Loki's evaluation grid, and a refresh that moves the window by less than a step maps onto the same request and is served from the caches. Log queries, instant queries, step-less requests, /loki/api/v1/patterns and Grafana Logs Drilldown query-split residual chunks are not changed. Set false to evaluate at the start the client sent")
+	rangeMetricStepMode := fs.String("range-metric-step-mode", "adaptive", "How a range metric query_range request gets its step when a read at the requested step would pass a bound the proxy sets itself (-backend-max-buffered-response-bytes, -manual-range-metric-row-limit, -ordered-json-metric-max-bytes, -ordered-json-metric-max-samples, -binary-metric-max-operand-bytes, -multi-tenant-max-merged-response-bytes). adaptive (default): the request is served as sent; only when its answer is such a limit error is it served again at the closest step that fits: the smallest whole multiple of its step whose reads fit, or the finest fitting step when that multiple is more than twice coarser, anchored as Loki anchors a request at that step, with Loki's warnings field naming both steps; Loki's own limits and errors (series limit, 11,000 points, parse errors, backend failures, timeouts) are answered as before. floor: a step below -range-metric-min-step is raised to the smallest multiple of it at or above the floor before any read. off: the step the client sent, as before. Per tenant as range_metric_step_mode in -tenant-limits and -tenant-default-limits")
+	rangeMetricMinStep := fs.Duration("range-metric-min-step", 0, "Smallest step of a range metric query_range request in floor and adaptive modes (-range-metric-step-mode): a smaller step is raised to the smallest multiple of it at or above this value, with Loki's warning. 0 (default) sets no floor. Per tenant as range_metric_min_step")
+	rangeMetricMaxStep := fs.Duration("range-metric-max-step", 0, "Largest step the adaptive mode raises a range metric query_range request to (-range-metric-step-mode); a request that needs more answers its limit error as before. 0 (default): at most the request's range, two points at least. Per tenant as range_metric_max_step")
+	rangeMetricStepBudgetBytes := fs.Int64("range-metric-step-budget-bytes", 0, "Target bytes of one read after a read at the requested step passed -backend-max-buffered-response-bytes within its bucket bound: the adaptive mode picks a step whose read holds at most this share of the failed read's buckets. 0 (default): half of -backend-max-buffered-response-bytes, the margin the estimate needs")
+	rangeMetricMaxPointsPerSeries := fs.Int("range-metric-max-points-per-series", 0, "Buckets per series the adaptive mode (-range-metric-step-mode) aims a read at when a read at the requested step was past the bucket bound of the stats reads and read raw rows instead. 0 (default): 11,000, the bound itself; lower values pick coarser steps")
 	translateShadowSample := fs.Float64("translate-shadow-sample", 0, "Share (0-1) of the queries the string translator translates (cache misses) that the typed query-plan lowering also translates, in the background, to compare the two translations: counted in loki_vl_proxy_lowering_shadow_total by result and construct, a mismatch logged (the query redacted), at most 1 line per second. At most 2 comparisons run at once, each within 100 ms; the answer, the caches and the VictoriaLogs requests are never affected. 0 turns it off")
 	queryPlanLowering := fs.Bool("query-plan-lowering", true, "Translate the queries the typed query-plan lowering covers natively with it instead of the string translator: log queries with a stream selector, line filters, pattern filters (|> and !>) and label filters, no parser stage. The lowering writes the same VictoriaLogs query, byte for byte, under every translator option (held by the corpus shadow in CI), so answers, caches and VictoriaLogs requests do not change, except that a label called not, in, options, and, or, contains_all, contains_any, contains_common_case or equals_common_case is written quoted, which VictoriaLogs needs and the string translator leaves out; also a range function over an unwrapped label whose series a keep before the unwrap decides, which the lowering groups by the labels the keep leaves, as Loki does, where the string translator groups by the stream; also sum, max, min or avg over a range function taken per series of an unwrapped label after a json or logfmt parser with no keep, which the lowering groups by the stream and a hash of each line's parsed labels, Loki's series, where the string translator groups by the stream and each line; every other query, and any query the lowering cannot translate, goes to the string translator. Counted as result=flipped in loki_vl_proxy_lowering_shadow_total. false is the rollback: every query is translated by the string translator")
 	queryStatsMode := fs.String("query-stats-mode", "loki", "Accounting of the data.stats object of query, query_range, volume and volume_range answers (the Stats of Grafana's query inspector and the Logs Drilldown footer). loki (the default) emulates Loki's numbers: the lines and bytes of the pieces Loki would have read (a log query that fills its limit stops after the piece holding its last entry; lines estimated from the answer's entries when no volume answer of the panel is known; bytes as lines times the mean line size), Loki's splits and shards (1h pieces), cache hits as Loki reports them (log and instant answers replay the computation; metric query_range hits are results-cache hits). victorialogs reports what the proxy measured: the rows VictoriaLogs returned and their line bytes, a metric answer's own counts, VictoriaLogs calls as splits, nothing processed on a cache hit")
@@ -869,8 +917,9 @@ func run(
 	peerHotReadAheadTenantFairShare := fs.Int("peer-hot-read-ahead-tenant-fair-share", 50, "Maximum per-tenant share (percent) of key budget in fairness pass")
 	peerHotReadAheadErrorBackoff := fs.Duration("peer-hot-read-ahead-error-backoff", 15*time.Second, "Base read-ahead cooldown applied after peer/index errors")
 
-	// Secrets are resolved here, before any check or component reads them.
-	explicitFlags, err := parseFlagsAndSecrets(fs, args, getenv, []secretFlag{
+	// Secrets and the answer cache TTLs are resolved here, before any check
+	// or component reads them.
+	explicitFlags, answerCacheTTLs, err := parseFlagsSecretsAndAnswerTTLs(fs, args, getenv, []secretFlag{
 		{name: "peer-auth-token", value: peerAuthToken, file: peerAuthTokenFile, env: "PEER_AUTH_TOKEN"},
 		{name: "cache-key-secret", value: cacheKeySecret, file: cacheKeySecretFile, env: "CACHE_KEY_SECRET"},
 		{name: "server.admin-auth-token", value: adminAuthToken, file: adminAuthTokenFile, env: "ADMIN_AUTH_TOKEN"},
@@ -995,14 +1044,17 @@ func run(
 	}
 
 	runtime, err := buildRuntimeFn(runtimeOptions{
-		cacheTTL:              *cacheTTL,
-		cacheMax:              *cacheMax,
-		cacheMaxBytes:         *cacheMaxBytes,
-		cacheDisabled:         *cacheDisabled,
-		cacheRetention:        cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
-		cacheSizingSignals:    *cacheSizingSignals,
-		compatCacheEnabled:    *compatCacheEnabled && !*cacheDisabled,
-		compatCacheMaxPercent: *compatCacheMaxPercent,
+		cacheTTL:                 *cacheTTL,
+		cacheMax:                 *cacheMax,
+		cacheMaxBytes:            *cacheMaxBytes,
+		cacheDisabled:            *cacheDisabled,
+		cacheRetention:           cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
+		cacheSizingSignals:       *cacheSizingSignals,
+		compatCacheEnabled:       *compatCacheEnabled && !*cacheDisabled,
+		compatCacheMaxPercent:    *compatCacheMaxPercent,
+		indexStoreMaxDiskBytes:   *indexStoreMaxDiskBytes,
+		indexStoreMemoryBytes:    *indexStoreMemoryBytes,
+		indexStoreTenantMaxBytes: *indexStoreTenantMaxBytes,
 		diskCfg: cache.DiskCacheConfig{
 			Path:           *diskCachePath,
 			Compression:    *diskCacheCompress,
@@ -1015,6 +1067,8 @@ func run(
 			FlushInterval:  *diskCacheFlushInterval,
 			MinTTL:         *diskCacheMinTTL,
 			MaxBytes:       *diskCacheMaxBytes,
+
+			RebuildReadahead: *diskCacheRebuildReadahead,
 		},
 		proxyCfg: proxyRuntimeConfig{
 			backendURL:                          envCfg.backendURL,
@@ -1064,6 +1118,10 @@ func run(
 			backendDefaultMsgValue:              *backendDefaultMsgValue,
 			jsonLineFieldsAsLineKeys:            *jsonLineFieldsAsLineKeys,
 			detectedLevelBodyScan:               *detectedLevelBodyScan,
+			serviceNameStreamLabelOnly:          *serviceNameStreamLabelOnly,
+			serviceNameStreamRoute:              *serviceNameStreamRoute,
+			serviceNameRouteMinWindow:           *serviceNameRouteMinWindow,
+			serviceNameRouteViolationTTL:        *serviceNameRouteViolationTTL,
 			translateShadowSample:               *translateShadowSample,
 			queryPlanLowering:                   *queryPlanLowering,
 			queryStatsMode:                      *queryStatsMode,
@@ -1082,6 +1140,11 @@ func run(
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
 			alignQueriesWithStep:                *alignQueriesWithStep,
+			rangeMetricStepMode:                 *rangeMetricStepMode,
+			rangeMetricMinStep:                  *rangeMetricMinStep,
+			rangeMetricMaxStep:                  *rangeMetricMaxStep,
+			rangeMetricStepBudgetBytes:          *rangeMetricStepBudgetBytes,
+			rangeMetricMaxPointsPerSeries:       *rangeMetricMaxPointsPerSeries,
 			patternsCustomRaw:                   *patternsCustomRaw,
 			patternsCustomFile:                  *patternsCustomFile,
 			queryRangeWindowing:                 *queryRangeWindowing,
@@ -1140,6 +1203,7 @@ func run(
 			logStatsInterval:                    *logStatsInterval,
 			logRateThreshold:                    *logRateThreshold,
 			labelCacheTTL:                       *labelsCacheTTL,
+			answerCacheTTLs:                     answerCacheTTLs,
 			labelsCacheWarm:                     *labelsCacheWarm,
 			logqlDottedNames:                    *logqlDottedNames,
 			labelBrowseExtensions:               *labelBrowseExtensions,
@@ -1250,6 +1314,10 @@ func run(
 			backendMetadataScanLatencyTolerance: *backendMetadataScanLatencyTolerance,
 			metadataInventoryParallelism:        *metadataInventoryParallelism,
 			metadataInventoryPrefetch:           *metadataInventoryPrefetch,
+			metadataInventoryMaxConcurrentReads: *metadataInventoryMaxConcurrentReads,
+			metadataInventoryWarmHorizon:        *metadataInventoryWarmHorizon,
+			metadataInventoryWarmTenants:        *metadataInventoryWarmTenants,
+			metadataInventoryWarmLabelValues:    *metadataInventoryWarmLabelValues,
 			drilldownBurstWindowMs:              *drilldownBurstWindowMs,
 			drilldownBurstMaxFields:             *drilldownBurstMaxFields,
 			drilldownFieldBatchWindowMs:         *drilldownFieldBatchWindowMs,
@@ -1402,6 +1470,7 @@ func buildCacheLayer(ttl time.Duration, maxEntries, maxBytes int, disabled bool,
 		"path", diskCfg.Path,
 		"compress", diskCfg.Compression,
 		"codec", diskCfg.Codec,
+		"rebuild_readahead", diskCfg.RebuildReadahead,
 		"max_bytes", diskCfg.MaxBytes,
 		"max_entries", diskCfg.MaxEntries,
 		"max_index_bytes", diskCfg.MaxIndexBytes,
@@ -1415,6 +1484,46 @@ func buildCacheLayer(ttl time.Duration, maxEntries, maxBytes int, disabled bool,
 		c.Close()
 		_ = dc.Close()
 	}, nil
+}
+
+// buildIndexStoreLayer opens the index store (internal/proxy/index_store.go):
+// its own memory tier over its own disk file next to the disk cache's, built
+// by the same constructor (codec, file mode). It is off without the disk
+// cache, with the cache disabled, or with a zero disk budget.
+//
+// A disk file that cannot be opened (a full or read-only disk, a damaged or
+// foreign file) turns the store off with a warning and
+// loki_vl_proxy_index_store_unavailable 1: the proxy starts and serves as
+// without the store (unavailable reports it), and the disk cache is
+// unchanged.
+func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (c *cache.Cache, cleanup func(), unavailable bool) {
+	if opts.cacheDisabled || opts.diskCfg.Path == "" || opts.indexStoreMaxDiskBytes <= 0 || opts.indexStoreMemoryBytes <= 0 {
+		return nil, func() {}, false
+	}
+	c = cache.NewWithMaxBytes(proxy.MetadataInventoryEntryTTL, 100000, opts.indexStoreMemoryBytes)
+	diskCfg := opts.diskCfg
+	diskCfg.Path += ".index"
+	diskCfg.MaxBytes = opts.indexStoreMaxDiskBytes
+	diskCfg.MaxEntryBytes = opts.indexStoreMemoryBytes / 10
+	diskCfg.RebuildReadahead = false
+	dc, err := cache.NewDiskCache(diskCfg)
+	if err != nil {
+		c.Close()
+		logger.Warn("index store disabled: its disk file cannot be opened; listings take the read cache's path",
+			"path", diskCfg.Path, "error", err)
+		return nil, func() {}, true
+	}
+	c.SetL2(dc)
+	logger.Info("index store enabled",
+		"path", diskCfg.Path,
+		"max_disk_bytes", diskCfg.MaxBytes,
+		"memory_bytes", opts.indexStoreMemoryBytes,
+		"tenant_max_bytes", opts.indexStoreTenantMaxBytes,
+	)
+	return c, func() {
+		c.Close()
+		_ = dc.Close()
+	}, false
 }
 
 func buildCompatCacheLayer(ttl time.Duration, maxEntries, primaryMaxBytes int, enabled bool, percent int, logger *slog.Logger) (*cache.Cache, func(), error) {
@@ -1481,9 +1590,19 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 		)
 	}
 
+	indexLayer, indexCleanup, indexUnavailable := buildIndexStoreLayer(opts, logger)
+	if closeCompat := compatCleanup; indexLayer != nil {
+		compatCleanup = func() {
+			closeCompat()
+			indexCleanup()
+		}
+	}
 	proxyCfg := opts.proxyCfg
 	proxyCfg.cache = cacheLayer
 	proxyCfg.compatCache = compatCacheLayer
+	proxyCfg.indexStore = indexLayer
+	proxyCfg.indexStoreTenantMaxBytes = opts.indexStoreTenantMaxBytes
+	proxyCfg.indexStoreUnavailable = indexUnavailable
 	builtProxyCfg, err := buildProxyConfig(proxyCfg)
 	if err != nil {
 		cacheCleanup()
@@ -2474,6 +2593,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		AlertsBackendURL:            alertsBackendURL,
 		Cache:                       cfg.cache,
 		CompatCache:                 cfg.compatCache,
+		IndexStore:                  cfg.indexStore,
+		IndexStoreTenantMaxBytes:    cfg.indexStoreTenantMaxBytes,
+		IndexStoreUnavailable:       cfg.indexStoreUnavailable,
 		LogLevel:                    cfg.logLevel,
 		MaxConcurrent:               cfg.maxConcurrent,
 		RatePerSecond:               cfg.ratePerSecond,
@@ -2528,6 +2650,10 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendDefaultMsgValue:             cfg.backendDefaultMsgValue,
 		JSONLineFieldsAsLineKeys:           cfg.jsonLineFieldsAsLineKeys,
 		DisableDetectedLevelBodyScan:       !cfg.detectedLevelBodyScan,
+		ServiceNameStreamLabelOnly:         cfg.serviceNameStreamLabelOnly,
+		ServiceNameStreamRoute:             cfg.serviceNameStreamRoute,
+		ServiceNameStreamRouteMinWindow:    cfg.serviceNameRouteMinWindow,
+		ServiceNameStreamRouteViolationTTL: cfg.serviceNameRouteViolationTTL,
 		TranslateShadowSample:              cfg.translateShadowSample,
 		DisableQueryPlanLowering:           !cfg.queryPlanLowering,
 		QueryStatsMode:                     cfg.queryStatsMode,
@@ -2546,6 +2672,11 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
 		AlignQueriesWithStep:               cfg.alignQueriesWithStep,
+		RangeMetricStepMode:                cfg.rangeMetricStepMode,
+		RangeMetricMinStep:                 cfg.rangeMetricMinStep,
+		RangeMetricMaxStep:                 cfg.rangeMetricMaxStep,
+		RangeMetricStepBudgetBytes:         cfg.rangeMetricStepBudgetBytes,
+		RangeMetricMaxPointsPerSeries:      cfg.rangeMetricMaxPointsPerSeries,
 		PatternsCustom:                     customPatterns,
 		QueryRangeWindowingEnabled:         cfg.queryRangeWindowing,
 		QueryRangeSplitInterval:            cfg.queryRangeSplitInterval,
@@ -2604,6 +2735,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetricsMaxConcurrency:              cfg.metricsMaxConcurrency,
 		MetricsDurationBuckets:             durationBuckets,
 		LabelCacheTTL:                      cfg.labelCacheTTL,
+		AnswerCacheTTLs:                    cfg.answerCacheTTLs,
 		WarmupMaxJitter:                    cfg.warmupMaxJitter,
 		CacheShutdownFlushTimeout:          cfg.cacheShutdownFlushTimeout,
 		CacheStartupWarmBytes:              cfg.cacheStartupWarmBytes,
@@ -2682,6 +2814,10 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendMetadataScanLatencyTolerance: cfg.backendMetadataScanLatencyTolerance,
 		MetadataInventoryParallelism:        inventoryParallelismConfig(cfg.metadataInventoryParallelism),
 		MetadataInventoryPrefetch:           cfg.metadataInventoryPrefetch,
+		MetadataInventoryMaxConcurrentReads: cfg.metadataInventoryMaxConcurrentReads,
+		MetadataInventoryWarmHorizon:        cfg.metadataInventoryWarmHorizon,
+		MetadataInventoryWarmTenants:        cfg.metadataInventoryWarmTenants,
+		MetadataInventoryWarmLabelValues:    cfg.metadataInventoryWarmLabelValues,
 		DrilldownBurstWindowMs:              cfg.drilldownBurstWindowMs,
 		DrilldownBurstMaxFields:             cfg.drilldownBurstMaxFields,
 		DrilldownFieldBatchWindowMs:         cfg.drilldownFieldBatchWindowMs,
@@ -3073,6 +3209,9 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 	}
 	if proxyCfg.PeerCache != nil {
 		c.SetL3(proxyCfg.PeerCache)
+		if proxyCfg.IndexStore != nil {
+			proxyCfg.IndexStore.SetL3(proxyCfg.PeerCache)
+		}
 		logger.Info("peer cache enabled", "self", peerSelf, "discovery", peerDiscovery)
 		if strings.TrimSpace(proxyCfg.PeerAuthToken) == "" {
 			// Reaching this branch implies the startup validator allowed the

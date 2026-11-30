@@ -1,0 +1,263 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+)
+
+// Stream label values without building every stream.
+//
+// VictoriaLogs answers stream_field_values by building every stream of the
+// window: on the e2e generator about 324,000 streams a day, so the values of
+// a low-cardinality stream label (a namespace, an env) over 24 h cost about
+// 1 s of VictoriaLogs time whatever the bucket plan, against Loki's 0.1 s
+// from its index. field_values reads the field's column instead, in a few
+// milliseconds, but it is not exact for a stream label: VictoriaLogs' Loki
+// push route appends structured metadata after the stream labels, so a row
+// whose structured metadata repeats a stream label's name lists the metadata
+// value under that name and can hide the label's own value.
+//
+// streamLabelValuesByProof therefore uses field_values only to propose
+// candidates and proves the answer with stream filters, which read the
+// stream index and never the column:
+//   - each candidate v is kept only when {F="v"} <query> matches a row: a
+//     stream with label F="v" holds a row of the query in the window, which
+//     is what puts v in stream_field_values;
+//   - {F!="", F!="v1", ..., F!="vN"} <query> must match no row: no stream
+//     with any other value of F holds a row of the query in the window.
+//
+// The kept candidates are then exactly the stream label's values over the
+// window, whatever the columns hold. When the second probe finds a row (a
+// value only the stream knows), when there are more than
+// streamLabelProofMaxValues candidates (a pod or ID label, whose probes would
+// cost more than the listing), or when any call fails, the caller lists the
+// values with stream_field_values as before. A wide name is remembered for an
+// hour per tenant, auth scope, name and query, so its later listings skip the
+// candidate call.
+
+// streamLabelProofMaxValues bounds the candidates one listing probes.
+const streamLabelProofMaxValues = 64
+
+// streamLabelProofMinWindow is the shortest window the proof answers. Over an
+// hour the window's streams are few and its bucket listings as fast as the
+// proof's calls (isolated stack, 2026-11-29: a first 1h env listing 0.016-0.024 s
+// from buckets, 0.06-0.07 s proved, the stream filter's first lookup of a
+// window costing VictoriaLogs 20-40 ms), so short windows keep the buckets.
+const streamLabelProofMinWindow = 3 * time.Hour
+
+// streamLabelProofWideTTL is how long a name with too many values skips the proof.
+const streamLabelProofWideTTL = time.Hour
+
+// streamLabelValuesByProof returns the values of stream label field over the
+// listing's params (query and range) and true, or false when the caller must
+// list them with stream_field_values.
+func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, params url.Values) ([]string, bool) {
+	if !p.streamLabelProofApplies(ctx, field, params) {
+		return nil, false
+	}
+	query := strings.TrimSpace(params.Get("query"))
+	wideKey := p.metadataFieldNamesCacheKey(ctx, "lvproof-wide:", url.Values{"field": {field}, "query": {query}})
+	if _, wide := p.cacheGet(ctx, p.cache, wideKey); wide {
+		p.observeInternalOperation(ctx, "label_values_stream_proof", "wide", 0)
+		return nil, false
+	}
+	started := time.Now()
+	// The label name is quoted: VictoriaLogs reads a quoted stream label name, dotted or not.
+	name := strconv.Quote(field)
+	matcher := func(op, value string) logsql.LabelMatcher {
+		return logsql.LabelMatcher{Name: name, Op: op, Value: value}
+	}
+	// A newline ends a trailing "# comment" in the query.
+	scoped := func(matchers ...logsql.LabelMatcher) string {
+		return logsql.StreamFilter{Matchers: matchers}.String() + " (" + query + "\n)"
+	}
+
+	candidateParams := streamProofParams(params)
+	candidateParams.Set("field", field)
+	candidateParams.Set("query", scoped(matcher("!=", "")))
+	candidateParams.Set("limit", strconv.Itoa(streamLabelProofMaxValues+2)) // the empty value and one more
+	// Every call of the proof takes a slot of -metadata-inventory-max-concurrent-reads, as a bucket scan does.
+	items, err := p.fetchInventoryRead(ctx, "/select/logsql/field_values", candidateParams)
+	if err != nil {
+		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
+		return nil, false
+	}
+	candidates := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Value != "" {
+			candidates = append(candidates, item.Value)
+		}
+	}
+	if len(candidates) > streamLabelProofMaxValues {
+		p.cache.SetWithTTL(wideKey, []byte("1"), streamLabelProofWideTTL)
+		p.observeInternalOperation(ctx, "label_values_stream_proof", "wide", time.Since(started))
+		return nil, false
+	}
+
+	rest := make([]logsql.LabelMatcher, 0, len(candidates)+1)
+	rest = append(rest, matcher("!=", ""))
+	for _, v := range candidates {
+		rest = append(rest, matcher("!=", v))
+	}
+	kept := make([]bool, len(candidates))
+	// The probes are a few milliseconds each and are not cancelled when one
+	// decides the outcome: a cancelled call is logged as a failed upstream read.
+	var unlisted bool
+	var group errgroup.Group
+	group.SetLimit(p.metadataInventoryParallelism)
+	group.Go(func() error {
+		found, err := p.streamProofMatches(ctx, params, scoped(rest...))
+		unlisted = found
+		return err
+	})
+	for i, v := range candidates {
+		group.Go(func() error {
+			found, err := p.streamProofMatches(ctx, params, scoped(matcher("=", v)))
+			kept[i] = found
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil || unlisted {
+		outcome := "error"
+		if unlisted {
+			outcome = "unlisted"
+		}
+		p.observeInternalOperation(ctx, "label_values_stream_proof", outcome, time.Since(started))
+		return nil, false
+	}
+	values := make([]string, 0, len(candidates))
+	for i, v := range candidates {
+		if kept[i] {
+			values = append(values, v)
+		}
+	}
+	sort.Strings(values)
+	p.observeInternalOperation(ctx, "label_values_stream_proof", "proved", time.Since(started))
+	return values, true
+}
+
+// streamLabelProofApplies reports whether a stream label listing may be
+// answered by streamLabelValuesByProof: a whole listing (no limit, no
+// search) of a query made of filters only (inventoryQueryShape's countable
+// shape: no pipes, no _time filter, no word or phrase filter), not a warm
+// fill (which keeps the listing's hour buckets), and not one whose buckets
+// are already in memory (a refresh of a warmed or recent window, answered
+// from them).
+func (p *Proxy) streamLabelProofApplies(ctx context.Context, field string, params url.Values) bool {
+	if p == nil || p.cache == nil || field == "" || isInventoryWarm(ctx) || p.streamLabelProofOff {
+		return false
+	}
+	if limit := strings.TrimSpace(params.Get("limit")); limit != "" && limit != "0" {
+		return false
+	}
+	if params.Get("q") != "" || params.Get("filter") != "" {
+		return false
+	}
+	if _, countable := inventoryQueryShape(params.Get("query")); !countable {
+		return false
+	}
+	if p.metadataInventoryParallelism <= 0 {
+		return false
+	}
+	startNs, okStart := parseLokiTimeToUnixNano(params.Get("start"))
+	endNs, okEnd := parseLokiTimeToUnixNano(params.Get("end"))
+	if !okStart || !okEnd || endNs-startNs < int64(streamLabelProofMinWindow) {
+		return false
+	}
+	return !p.inventoryMiddleCached(ctx, "/select/logsql/stream_field_values", withField(params, field))
+}
+
+// inventoryMiddleCached reports whether the middle hour or day bucket of a
+// listing's plan is in memory, the same test coverFinePieces makes before it
+// trusts the cached part of a window.
+func (p *Proxy) inventoryMiddleCached(ctx context.Context, path string, params url.Values) bool {
+	plan, ok := p.inventoryPlan(path, params, time.Now())
+	if !ok {
+		return false
+	}
+	var whole []inventorySegment
+	for _, seg := range plan {
+		if seg.level == 0 || seg.level == 1 {
+			whole = append(whole, seg)
+		}
+	}
+	if len(whole) == 0 {
+		return false
+	}
+	base := p.inventoryKeyBase(ctx, path, params)
+	key := inventoryBucketKey(base, whole[len(whole)/2])
+	if _, cached := p.cache.Peek(key); cached {
+		return true
+	}
+	if p.indexStore == nil {
+		return false
+	}
+	// The marker and the segments are read from this replica's memory and
+	// disk: after a restart both are on disk only, and the segments answer
+	// faster than the proof (which then falls back to one full listing).
+	if marker, ok := p.cache.GetLocal(base + ":oversize"); !ok || string(marker) != inventoryIndexedMarker {
+		return false
+	}
+	_, cached := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
+	return cached
+}
+
+func withField(params url.Values, field string) url.Values {
+	out := make(url.Values, len(params)+1)
+	for k, vs := range params {
+		out[k] = vs
+	}
+	out.Set("field", field)
+	return out
+}
+
+// streamProofParams copies a listing's params without the listing's own.
+func streamProofParams(params url.Values) url.Values {
+	out := make(url.Values, len(params))
+	for k, vs := range params {
+		switch k {
+		case "field", "limit", "q", "filter", "query":
+			continue
+		}
+		out[k] = append([]string(nil), vs...)
+	}
+	return out
+}
+
+// streamProofMatches reports whether query matches a row in the listing's range.
+func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, query string) (bool, error) {
+	params := streamProofParams(listing)
+	params.Set("query", query+"\n"+logsql.PipeLimit{N: 1}.String()+" "+logsql.PipeFields{Labels: []string{"_time"}}.String())
+	if !p.breaker.Allow() {
+		return false, errors.New("circuit breaker open")
+	}
+	if l := p.inventoryReads; l != nil {
+		release, err := l.acquireUntil(ctx, getOrgID(ctx), time.Now().Add(24*time.Hour))
+		if err != nil {
+			return false, err
+		}
+		defer release()
+	}
+	resp, err := p.vlGetInner(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	body, err := readBodyLimited(resp.Body, 4<<10)
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode >= 400 {
+		return false, p.redactedBackendStatusError("", resp.StatusCode, body)
+	}
+	return len(strings.TrimSpace(string(body))) > 0, nil
+}

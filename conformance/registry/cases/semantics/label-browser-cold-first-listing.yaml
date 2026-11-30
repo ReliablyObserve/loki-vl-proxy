@@ -27,6 +27,28 @@ why: |
   24h, 0.15 s over 6h and 0.08 s over 1h; field_names, which also lists
   fields that are not stream labels, takes 23, 9 and 5 ms.
 
+  What VictoriaLogs spends that time on (own stack at the CI generator's
+  density, 7.4M lines over 26 h, VictoriaLogs v1.54, 2026-11-28, main
+  ac182f433; CI A/B run 46107770456 on the same main: 24h cold 1.13 s,
+  6h 0.26 s, 1h 0.10 s against Loki's 5 ms): the per-stream endpoints
+  stream_field_names and stream_field_values build every stream of the
+  window, and the generator starts a new set of pod streams every 10 s,
+  about 324,000 streams a day (count_uniq(_stream_id)). One
+  stream_field_names call over 24 h takes 0.84-1.0 s there and the 23 hour
+  buckets at four in flight 0.58 s, so the bucket plan is not the cost and
+  one call per first listing would be slower; field_names over 24 h takes
+  0.04 s. The first 24h listing makes 63 calls (23 hour listings, 23 hour row
+  counts at about 3 ms each, 17 finer pieces): 0.70 s on that stack. The
+  request line's flow.inventory fields show the plan of each listing.
+
+  Ruled out (2026-11-28): label values from field_values over
+  `{name!=""} <query>` (the column index, 4-18x cheaper) differ from
+  stream_field_values where a row carries a field of the same name as one of
+  its stream's labels (VictoriaLogs' Loki push route appends structured
+  metadata after the stream labels): the field's value is listed instead of
+  the label's, unlike Loki (in-process VictoriaLogs v1.54.0 and v1.49.0, 22 of
+  864 adversarial listings).
+
   Options to reach Loki's time, none implemented here:
   - keep the inventory's buckets warm in the background for the windows
     the presets cover (sealed hours and days once, the open hour within
@@ -41,7 +63,80 @@ why: |
   - list names from field_names (23 ms over 24h) filtered by a kept set of
     stream field names: near Loki, but a new stream label would show only
     after the set is refreshed, a semantics decision;
-  - more parallel bucket calls do not help (1.6 s at eight).
+  - more parallel bucket calls do not help (1.6 s at eight);
+  - list names from field_names plus one `{name!=""} <query> | limit 1`
+    per field name: the same names as stream_field_names on the adversarial
+    listings above (96 of 96, v1.54.0 and v1.49.0); 0.066 s over 24 h with
+    VictoriaLogs' caches warm, 0.36 s after a VictoriaLogs restart, against
+    1.0 s; 1 + N calls for N field names (hundreds for OTel tenants), and
+    whole-window only, so refreshes stay answered from memory only with a
+    background bucket fill: more VictoriaLogs work on a first listing;
+  - one row count per contiguous run of hour buckets
+    (`stats by (_time:1h) count()`, 28 ms over 23 h) instead of one per hour:
+    63 -> 41 calls over 24 h, about 6% of the time.
+
+  Option one above (the warm horizon) is built behind
+  -metadata-inventory-warm-horizon, on by default (24h, owner 2026-11-28)
+  (semantics/label-inventory-warm-horizon): with 24h on, a first 24h
+  /labels ending now took 0.03-0.05 s and 9-13 VictoriaLogs calls on the
+  stack above against 0.66-0.84 s and 66 calls without it (Loki 0.04 s), a
+  6h one 0.02 s against 0.21-0.24 s; 1h windows are unchanged (no hour bucket
+  of their own). This item stays open for the 1h windows and for the
+  first listing on a replica before its first warm of the tenant.
+
+  Label values (2026-11-29, isolated stack: VictoriaLogs v1.54.0, Loki
+  3.7.10 with its defaults, 7.4M lines over 26 h, a fresh process per
+  sample, main 9313259e7): with -metadata-inventory-warm-label-values on by
+  default (8 most requested names per tenant,
+  semantics/label-values-warm-most-requested) a first unscoped 24h
+  /label/env/values of a warmed name took 0.06-0.08 s and 33-41 calls
+  against 0.8-1.4 s and 78-86 calls on main (Loki 0.08-0.21 s over the
+  runs), 6h 0.11-0.20 s against 0.27-0.41 s (Loki 0.06-0.19 s), 1h
+  unchanged and below Loki. Still above 2x Loki: an unscoped listing of a
+  name outside the warm set (or its first ask), namespace 24h 0.9-1.2 s
+  against 0.1-0.25 s; a low-cardinality listing under a selector, namespace
+  {cluster="us-east-1"} 24h 1.0-1.4 s against 0.06-0.22 s (not warmed: the
+  warm fills unscoped listings only); and the 6h warmed listing against a
+  Loki whose caches are warm (0.055-0.08 s), from the two edges of the
+  window (16 field-name and 16 value pieces of 5 minutes and less, about
+  0.1 s). service_name (field_values over the derived field, 0.13-0.15 s),
+  high-cardinality names (pod, 351,098 values, 1.2-2.6 s against Loki's
+  1.1-3.2 s) and selector listings of them are at or below Loki cold.
+  Grafana 13.3.1 Explore (captured 2026-11-29): the label browser lists
+  /labels and one unscoped /label/{name}/values per name it opens (a picked
+  value then reads /series); the query builder lists the first filter's
+  values unscoped and every further filter's values under the earlier
+  filters (/label/namespace/values?query={cluster="us-east-1"}), the
+  selector cell above.
+
+  Stream label values proved from the column (2026-11-29, same stack,
+  main 2c40a7ad3, VictoriaLogs v1.54.0, Loki 3.7.10 with its caches warm,
+  a fresh process per sample): a /label/{name}/values listing of 3 hours
+  or more whose buckets are not in memory takes field_values over
+  `{name!=""} <query>` as candidates and keeps a candidate v only when
+  `{name="v"} <query> | limit 1` finds a row, then requires that
+  `{name!="", name!="v1", ...} <query> | limit 1` finds none; otherwise
+  (a value only the stream knows, more than 64 candidates, a failed call)
+  it lists stream_field_values as before. Both probes read the stream
+  index, never the column, so the kept values are the stream label's
+  whatever structured metadata holds (TestLabelValuesStreamProofOnVictoriaLogs:
+  560 listings per version on v1.49.0 and v1.54.0 equal one
+  stream_field_values call; 396 answered without stream_field_values, the
+  rest by 1h windows and the fallback). Under a
+  selector the label is resolved from the window's unscoped field names
+  first (a superset; an empty answer is resolved again with the
+  selector's own). First listings: namespace 24h 0.08-0.10 s and 16-19
+  calls against 0.68-0.75 s and 78-86 on main (Loki 0.058 s, 1.3-1.7x);
+  namespace {cluster="us-east-1"} 24h 0.085-0.095 s and 17-19 calls
+  against 0.71-0.72 s and 79-84 (Loki 0.053-0.107 s, 0.8-1.8x); env 6h
+  0.011-0.020 s (Loki 0.011 s). Still above 2x a warm Loki: pod 24h
+  (351,098 values, past the proof's bound) 0.85-0.96 s against 0.41-0.48 s,
+  as main (1.02-1.05 s), and service_name {env="production"} 24h (a
+  field_values listing of a derived field under a selector, not a stream
+  label) 0.13-0.16 s against 0.064 s, as main. Windows under 3 hours keep
+  their bucket listings: a 1h window's streams are few, and its proof's
+  first stream filter lookups cost VictoriaLogs 20-40 ms (0.06-0.07 s
+  against 0.016-0.024 s from buckets).
 
   Until then the label browser shapes hold their cold run to the base
   build's (bench/ab/shapes.json cold_vs_base: no slower than the base

@@ -210,6 +210,17 @@ extraArgs:
   # moved windows need to be answered from memory (at most the window's
   # width per listing); false keeps memory answers to what requests read.
   # metadata-inventory-prefetch: "true"
+  # Most label inventory bucket scans in flight per replica, shared fairly
+  # by tenant; requests wait, background work is skipped. 0 = unbounded.
+  # metadata-inventory-max-concurrent-reads: "8"
+  # Keep the sealed hour and day buckets of the last H warm in the background
+  # for each tenant that recently listed labels without forwarded identity,
+  # so a first /labels of a new window reads only its live pieces; shared
+  # with peers, one bucket at a time, yielding to queries. 24h (the default)
+  # covers the "Last 24 hours" picker; "0" turns it off.
+  # metadata-inventory-warm-horizon: "24h"
+  # metadata-inventory-warm-tenants: "100"     # most tenants kept warm per replica
+  # metadata-inventory-warm-label-values: "8"  # most requested names per tenant whose unscoped values are warmed too; 0 = names only
   backend-heavy-query-queue-wait: "20s"
   # backend-heavy-query-min-range: "6h"     # time range from which stats, hits and unbounded raw calls count as heavy (> 0)
   # cb-fail-threshold: "5"                  # circuit breaker failure threshold within window
@@ -306,6 +317,13 @@ extraArgs:
   # disk-cache-max-index-bytes: "16777216"
   # disk-cache-flush-interval: "5s"
   # disk-cache-max-bytes: "21474836480" # 20Gi logical LRU cap; bbolt retains free pages
+  # disk-cache-rebuild-readahead: "true" # read the file ahead of the start-up index rebuild
+  # Index store (needs disk-cache-path): its own file <disk-cache-path>.index on the
+  # same volume, for label value buckets too large for the read cache (pods, IDs).
+  # Size the cache volume for disk-cache-max-bytes plus index-store-max-disk-bytes.
+  # index-store-max-disk-bytes: "1073741824"   # 1Gi per replica; 0 = off
+  # index-store-memory-bytes: "67108864"       # in-memory tier; one segment holds at most a tenth
+  # index-store-tenant-max-bytes: "67108864"   # 64Mi per tenant and replica
   # Restart hand-over of the response cache (needs disk-cache-path; off by default).
   # cache-shutdown-flush-timeout: "60s" # keep inside terminationGracePeriodSeconds
   # cache-startup-warm-bytes: "268435456" # at most half of cache-max-bytes is warmed
@@ -379,6 +397,10 @@ extraArgs:
   # stream-response: "true"  # chunked transfer encoding for large results
   # Stream selector optimization — list VL _stream_fields labels for fast index path
   # stream-fields: "app,env,namespace"
+  # service-name-stream-label-only: "false"  # declare service_name is stored only as a stream label and service.name never as a regular field beside a service.name stream label: {service_name="x"} then also sends a stream filter (VictoriaLogs reads only that service's streams); see the configuration reference before turning it on
+  # service-name-stream-route: "false"  # off by default; opt in only for a large, mostly idle VictoriaLogs: each log read of one service is narrowed to its streams and checked by one more VictoriaLogs read (more VictoriaLogs work, lower throughput under load; see docs/configuration.md "service_name stream filter")
+  # service-name-stream-route-min-window: "30m"  # shortest log read window the route narrows (0: every window)
+  # service-name-stream-route-violation-ttl: "1h"  # how long a found row keeps that tenant's service on the derived filter (0: not remembered)
   # Indexed label-values browse cache (high-cardinality UX hardening)
   # label-values-indexed-cache: "true"
   # label-values-hot-limit: "200"
@@ -395,6 +417,11 @@ extraArgs:
   # patterns-autodetect-from-queries: "false"         # warm /patterns from successful query/query_range responses
   # exact-parser-series-identity: "false"             # name | json / | logfmt metric series with the parsed labels (Loki parity, evaluated from rows)
   # align-queries-with-step: "true"                   # default true: move metric query_range start/end down to the step grid, like Loki's query_range.align_queries_with_step; "false" keeps the client's start
+  # range-metric-step-mode: "adaptive"               # adaptive (default): a range metric query whose read at the requested step passes a proxy read bound is answered at the closest step that fits (a multiple of its step, or the finest fitting step when the multiple is more than twice coarser), with Loki's warning; floor: raise a step below range-metric-min-step; off: the step as sent
+  # range-metric-min-step: "0s"                       # floor/adaptive: smallest step of a range metric query (raised to a multiple of the requested step at or above it); 0 = none
+  # range-metric-max-step: "0s"                       # adaptive: largest step a request is raised to; 0 = up to the request's range
+  # range-metric-step-budget-bytes: "0"               # adaptive: target bytes of a read after one failed within its bucket bound; 0 = half of backend-max-buffered-response-bytes
+  # range-metric-max-points-per-series: "0"           # adaptive: buckets per series a read is aimed at after a read past the bucket bound; 0 = 11000
   # Sizing hint: plan roughly ~96 bytes RAM/value and ~60% of RAM footprint on disk snapshot.
   # For persisted patterns/label-values snapshots, prefer StatefulSet + PVC.
   # System metrics scope (the chart auto-injects host-proc-root=/host/proc only when
@@ -417,6 +444,17 @@ extraArgs:
   # cache-sizing-signals: "false"              # export ghost hits (2x budget, 2x TTL), working set, reuse interval and byte hit ratio of the primary cache (about 50 ns per lookup)
   # cache-demote-on-evict: "false"             # a capacity eviction of an entry read at least once keeps or writes its disk copy with the TTL it has left (needs disk-cache-path)
   # labels-cache-ttl: "5m"                     # TTL for /labels and /label/{name}/values cache entries; keep-warm interval is derived automatically
+  # cache-answer-ttl-query-range: "0"          # shorten the TTL of query_range answers in the Loki answer cache; built-in 5m is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-query: "0"                # shorten the TTL of instant query answers in the Loki answer cache; built-in 5m is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-labels: "0"               # shorten the TTL of /labels answers in the Loki answer cache and multi-tenant merge (handler cache: labels-cache-ttl); built-in 5m is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-label-values: "0"         # shorten the TTL of /label/{name}/values answers likewise; built-in 5m is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-series: "0"               # shorten the TTL of /series answers; built-in 30s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-detected-fields: "0"      # shorten the TTL of /detected_fields answers (window-scaled from this base); built-in 90s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-detected-field-values: "0"# shorten the TTL of /detected_field/{name}/values answers (window-scaled); built-in 90s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-detected-labels: "0"      # shorten the TTL of /detected_labels answers (window-scaled); built-in 90s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-index-stats: "0"          # shorten the TTL of /index/stats answers; built-in 10s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-volume: "0"               # shorten the TTL of /index/volume answers; built-in 10s is the longest accepted (longer fails the start); 0 keeps it
+  # cache-answer-ttl-volume-range: "0"         # shorten the TTL of /index/volume_range answers; built-in 10s is the longest accepted (longer fails the start); 0 keeps it
   # labels-cache-warm: "true"                  # warm the 1h/6h/24h/7d label presets at startup and keep them warm; "false" on replicas without interactive label pickers
   # max-metadata-cache-freshness: "24h"       # Loki max_metadata_cache_freshness, applied to all tenants: /labels, /label/{name}/values and /series requests ending within this window of now refetch a cached answer older than recent-tail-refresh-max-staleness, so streams written in the window appear as in Loki (the newest minute and due revalidations are read live; sealed buckets stay cached); 0 keeps the previous caching
   # max-stats-cache-freshness: "10m"          # Loki max_stats_cache_freshness: an instant /index/volume is summed from cached UTC-aligned segments; segments ending within this window of now are read from VictoriaLogs on every request; 0 caches all but the newest minute

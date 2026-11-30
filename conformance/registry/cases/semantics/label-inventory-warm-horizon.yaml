@@ -1,0 +1,91 @@
+id: semantics/label-inventory-warm-horizon
+title: The warm horizon keeps recent tenants' sealed label hours warm without changing an answer
+proves:
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: explore
+pending: true
+why: |
+  -metadata-inventory-warm-horizon=H (default 24h since 2026-11-28, owner; 0 turns it off) keeps, in the keep-warm
+  loop, the sealed hour and day buckets of the last H (whole hours, from the
+  hour holding the start of a last-H window to the last sealed hour) warm
+  for each tenant that recently listed labels, so the first /labels of a new
+  window inside H finds every hour cached
+  (semantics/label-browser-cold-first-listing). With
+  -metadata-inventory-warm-label-values=N the unscoped values listings of
+  the tenant's N most recently asked names are warmed too.
+
+  What it must hold:
+  - Answers are those of the listing without the warm: the warm only fills
+    inventory buckets, through fetchInventorySegment (cached, confirmed by
+    a row count, composed from cached hours or scanned), and never stores an
+    answer or an exact-window field-name list; a user listing still applies
+    its own freshness rules (memory answers within -metadata-max-staleness,
+    the run count over -max-metadata-cache-freshness, bucket schedules), so
+    it reads live the row count, the unaligned edges and the open hour.
+  - Tenant and auth isolation as on-demand reads: a tenant is recorded only
+    from a non-empty single-tenant answer (a multi-tenant request records
+    each tenant from its own listing) to a request whose auth fingerprint is
+    the header-free one; the warm reads as a request carrying only that
+    X-Scope-OrgID, built through withRequestScope on the routing configured
+    at the tick, so it writes the keys such a request reads in every
+    tenancy mode and keeps no request, header or credential. Requests that
+    forward user identity (-forward-headers, -forward-cookies) or trusted
+    proxy identity (-metrics-trust-proxy-headers) are never recorded.
+  - Bounded: at most -metadata-inventory-warm-tenants tenants (least
+    recently seen evicted, idle for H dropped), at most N names each, at
+    most four first warms per tick; one bucket at a time.
+  - Lower priority than queries: before each bucket it waits up to 1.6 s
+    for this replica's VictoriaLogs select calls to drain, stops (deferred,
+    retried next tick) while the metadata-scan limiter reports VictoriaLogs
+    short of memory or select slots, and its listings go through that
+    limiter as background work (skipped, never queued); a failing tenant
+    backs off from one keep-warm interval doubling to an hour.
+  - Fleet: the buckets are ordinary inventory entries in the shared read
+    cache, so a replica reads a peer's warm instead of VictoriaLogs.
+  - The loop goroutine and its background reads stop at Shutdown.
+
+  Measured on an isolated stack (2026-11-28, VictoriaLogs v1.54.0, Loki
+  3.7.10 with its defaults, 7.50M lines over 26 h at the CI generator's
+  density, host proxies with the e2e underscore flags, a fresh process per
+  sample; PR 69423b066 vs main 8434bbae8), first listing of each window:
+  /labels 24h ending now 0.66-0.84 s and 66 VictoriaLogs calls on main,
+  0.03-0.05 s and 9-13 calls with the 24h horizon warmed (Loki 0.04 s);
+  6h ending now 0.21-0.24 s / 30 calls against 0.02 s / 7-8; 6h ending 2h ago
+  0.21-0.24 s / 33 calls against 0.001 s / 0 calls right after the warm and
+  0.015 s / 2 calls once past -metadata-max-staleness; 1h unchanged (16-21
+  calls, 0.03-0.07 s); /label/env/values with the name warmed 24h 0.72-0.86 s
+  / 101 calls against 0.05-0.07 s / 33-41, 6h 0.20-0.28 s / 47 against
+  0.05-0.06 s / 33-41. Answers equal a main proxy's for the same request in
+  every sample. A tenant's first 24h warm made 48 calls and 0.9-1.4 s of
+  VictoriaLogs time with names only (12 calls, 0.24 s for a 6h horizon),
+  120 calls and 2.0-2.1 s with two value names, and added 28 KB (71 KB) to
+  the read cache; a second replica's warm of the same tenant made no
+  VictoriaLogs call (the buckets reached it by the peer write-through).
+  Idle for 20 minutes the warming replica made 30 calls (0.15 s), the second
+  2 (0.02 s), main none. Under 20 concurrent clients over five tenants
+  (about 5,500 label requests a second) user p95 was 5.9 ms with the warm off
+  and 6.3 ms while five tenants' first warms ran, with no error and no
+  VictoriaLogs restart.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A proxy with -metadata-inventory-warm-horizon=24h that answered one
+    /labels of the tenant before (any window) and ran its warm; the window
+    asked is one no replica answered before.
+  verify:
+    blocked_by: proxy_only
+    reason: "needs a proxy with the warm horizon on and its background warm finished, then a first listing timed"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The names of one full-range listing, as without the warm; the request
+    path reads only the pieces no warm holds (run count, edges, open hour).

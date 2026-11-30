@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +11,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,13 +185,15 @@ func decodeVLValueHits(body []byte) ([]vlValueHits, error) {
 }
 
 // sortVLValueHits orders a listing as VictoriaLogs does: hits descending,
-// then natural order of the value.
+// then natural order of the value. One three-way comparison per pair; the
+// stable sort keeps the earlier order exactly and is the faster one here,
+// because a merged listing is a run of already sorted parts.
 func sortVLValueHits(items []vlValueHits) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].Hits != items[j].Hits {
-			return items[i].Hits > items[j].Hits
+	slices.SortStableFunc(items, func(a, b vlValueHits) int {
+		if a.Hits != b.Hits {
+			return cmp.Compare(b.Hits, a.Hits)
 		}
-		return lessNatural(items[i].Value, items[j].Value)
+		return compareNatural(a.Value, b.Value)
 	})
 }
 
@@ -229,15 +232,16 @@ func mergeVLValueHits(parts ...[]vlValueHits) []vlValueHits {
 	return merged
 }
 
-// lessNatural compares strings the way VictoriaLogs orders listings with
+// compareNatural compares strings the way VictoriaLogs orders listings with
 // equal hits: runs of decimal digits compare by numeric value (then by run
 // length), everything else bytewise, and a digit sorts before a non-digit.
-func lessNatural(a, b string) bool {
-	reverse := false
+// It returns -1, 0 or +1, and 0 only for equal strings.
+func compareNatural(a, b string) int {
+	sign := 1 // -1 once a and b are swapped
 	for {
 		if len(a) > len(b) {
 			a, b = b, a
-			reverse = !reverse
+			sign = -sign
 		}
 		i := 0
 		for i < len(a) {
@@ -247,33 +251,42 @@ func lessNatural(a, b string) bool {
 				break
 			}
 			if da {
-				return !reverse
+				return -sign
 			}
 			if db {
-				return reverse
+				return sign
 			}
 			if ca != cb {
-				return (ca < cb) != reverse
+				if ca < cb {
+					return -sign
+				}
+				return sign
 			}
 			i++
 		}
 		a, b = a[i:], b[i:]
 		if len(a) == 0 {
-			return !reverse && len(b) > 0
+			if len(b) == 0 {
+				return 0
+			}
+			return -sign
 		}
 		na, la, okA := leadingNumber(a)
 		nb, lb, okB := leadingNumber(b)
 		if !okA || !okB {
-			if reverse {
-				return b < a
-			}
-			return a < b
+			return sign * strings.Compare(a, b)
 		}
 		if na != nb {
-			return (na < nb) != reverse
+			if na < nb {
+				return -sign
+			}
+			return sign
 		}
 		if la != lb {
-			return (la < lb) != reverse
+			if la < lb {
+				return -sign
+			}
+			return sign
 		}
 		a, b = a[la:], b[lb:]
 	}
@@ -513,13 +526,17 @@ func inventoryBucketKey(base string, seg inventorySegment) string {
 // VictoriaLogs' order, from the bucket inventory when the listing allows it.
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	now := time.Now()
+	if isInventoryWarm(ctx) {
+		return p.warmInventoryListing(ctx, path, params, now)
+	}
 	plan, ok := p.inventoryPlan(path, params, now)
 	if !ok {
 		return p.fetchVLListingOnce(ctx, path, params)
 	}
 	_, countable := inventoryQueryShape(params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
-	if _, oversize := p.cacheGet(ctx, p.cache, base+":oversize"); oversize {
+	ctx, oversize := p.inventoryListingMarker(ctx, base)
+	if oversize {
 		return p.fetchVLListingOnce(ctx, path, params)
 	}
 	// The day bucket scans of a long-range listing go through the
@@ -562,21 +579,27 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		}
 		if miss == "" {
 			p.observeInternalOperation(ctx, "metadata_inventory", "memory", time.Since(now))
+			recordInventoryPlan(ctx, true, 0, 0, 0, 0)
 			return items, nil
 		}
 		if miss != "off" {
 			p.observeInternalOperation(ctx, "metadata_inventory_memory_miss", miss, 0)
 		}
 		plan, covers = p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
+	} else {
+		plan, covers = p.setListingCovers(ctx, path, base, plan, now, countable, covers)
 	}
 	var rescan map[string]struct{}
 	if countable {
 		rescan = p.revalidateLiveRuns(ctx, path, params, base, plan)
+		// One call counts the hour and day buckets the plan may scan or
+		// revalidate (metadata_inventory_count_batch.go).
+		ctx = p.withCountBatch(ctx, path, params.Get("query"), base, plan)
 	}
 	var group errgroup.Group
 	group.SetLimit(p.metadataInventoryParallelism)
 	var failed atomic.Bool
-	var scanned, reused, revalidated int
+	var scanned, reused, revalidated, edges, reread int
 	var statsMu sync.Mutex
 	for i, seg := range plan {
 		group.Go(func() error {
@@ -597,10 +620,12 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 			}
 			parts[i] = items
 			statsMu.Lock()
-			switch outcome {
-			case "scanned":
+			switch {
+			case seg.level < 0:
+				edges++
+			case outcome == "scanned":
 				scanned++
-			case "revalidated":
+			case outcome == "revalidated":
 				revalidated++
 			default:
 				reused++
@@ -610,6 +635,9 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		})
 	}
 	if err := group.Wait(); err != nil {
+		// A listing that fails (most often a 429 or a timeout) still logs the
+		// pieces it answered before the failure.
+		recordInventoryPlan(ctx, false, reused, revalidated, scanned, edges)
 		if errors.Is(err, errInventoryBucketTooLarge) && ctx.Err() == nil {
 			// Remembered for an hour, so later listings of the same kind go
 			// straight to one call.
@@ -619,16 +647,32 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return nil, err
 	}
 	if len(covers) > 0 {
-		if err := p.resolveCovers(ctx, path, params, base, parts, covers, countable, longListing); err != nil {
+		n, err := p.resolveCovers(ctx, path, params, base, parts, covers, countable, longListing)
+		if err != nil {
 			return nil, err
 		}
+		reread = n
 	}
-	p.observeInternalOperation(ctx, "metadata_inventory", inventoryOutcome(scanned, revalidated, reused), time.Since(now))
+	// An edge counts as scanned in the outcome, as it always has.
+	p.observeInternalOperation(ctx, "metadata_inventory", inventoryOutcome(scanned+edges, revalidated, reused), time.Since(now))
+	// The request line counts the pieces a covering hour made it read again as
+	// scanned buckets (the metric's outcome above is unchanged).
+	recordInventoryPlan(ctx, false, reused, revalidated, scanned+reread, edges)
 	merged := mergeVLValueHits(parts...)
 	if err := p.checkMergedListingCap(ctx, path, merged); err != nil {
 		return nil, err
 	}
 	return merged, nil
+}
+
+// setListingCovers applies coverFinePieces to the field names and values a
+// label values listing reads (fetchPreferredLabelValuesResolved): they are a
+// set too, so the same covers apply, without the /labels prefetch.
+func (p *Proxy) setListingCovers(ctx context.Context, path, base string, plan []inventorySegment, now time.Time, countable bool, covers map[int][]inventorySegment) ([]inventorySegment, map[int][]inventorySegment) {
+	if !isNamesOnlyListing(ctx) {
+		return plan, covers
+	}
+	return p.coverFinePieces(path, base, plan, now.Add(-metadataInventorySealLag).UnixNano(), countable)
 }
 
 // namesOnlyListingKey marks a listing whose caller reads only the set of
@@ -1145,8 +1189,8 @@ func (p *Proxy) peekInventoryEntry(key string) (inventoryEntry, bool) {
 // resolveCovers drops each covering hour whose names all appear in the parts
 // of the window that are answered exactly, and reads the pieces of every
 // other covering hour from VictoriaLogs, so the names are those of one
-// full-range call.
-func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Values, base string, parts [][]vlValueHits, covers map[int][]inventorySegment, countable, longListing bool) error {
+// full-range call. It returns how many pieces it read again.
+func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Values, base string, parts [][]vlValueHits, covers map[int][]inventorySegment, countable, longListing bool) (int, error) {
 	known := map[string]struct{}{}
 	for i, part := range parts {
 		if _, cover := covers[i]; cover {
@@ -1169,7 +1213,9 @@ func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Value
 	var group errgroup.Group
 	group.SetLimit(p.metadataInventoryParallelism)
 	var mu sync.Mutex
+	reread := 0
 	for _, i := range rescan {
+		reread += len(covers[i])
 		for _, seg := range covers[i] {
 			group.Go(func() error {
 				// Forced: the hour's names changed since the pieces were
@@ -1186,7 +1232,7 @@ func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Value
 			})
 		}
 	}
-	return group.Wait()
+	return reread, group.Wait()
 }
 
 // vlListingEncodedSize is the size of the response VictoriaLogs sends for a
@@ -1196,8 +1242,7 @@ func (p *Proxy) resolveCovers(ctx context.Context, path string, params url.Value
 func vlListingEncodedSize(items []vlValueHits) int64 {
 	size := int64(len(`{"values":[]}`)) + 1
 	for i, item := range items {
-		quoted, _ := json.Marshal(item.Value)
-		size += int64(len(`{"hits":,"value":}`)) + int64(len(quoted)) + int64(len(strconv.FormatInt(item.Hits, 10)))
+		size += int64(len(`{"hits":,"value":}`)) + int64(jsonStringLen(item.Value)) + int64(len(strconv.FormatInt(item.Hits, 10)))
 		if i > 0 {
 			size++
 		}
@@ -1245,6 +1290,9 @@ func inventoryOutcome(scanned, revalidated, reused int) string {
 // between the count and this read.
 func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params url.Values, base string, seg inventorySegment, countable, longListing, forced bool) ([]vlValueHits, string, error) {
 	if seg.level < 0 {
+		// An edge is read live on every near-now listing and spans at most a
+		// few minutes: it takes no read slot, so a busy replica never delays
+		// the freshness of a window that ends now.
 		items, err := p.fetchVLListingOnce(ctx, path, withTimeRange(params, seg.start, seg.end))
 		return items, "scanned", err
 	}
@@ -1272,7 +1320,7 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 				}
 			}
 		} else if merged, composed := p.composeInventoryEntry(ctx, path, base, seg); composed {
-			if err := p.storeInventoryEntry(key, merged); err != nil {
+			if err := p.storeInventoryEntry(ctx, key, merged); err != nil {
 				return nil, err
 			}
 			return result{merged.items(), "cached"}, nil
@@ -1283,7 +1331,7 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 		if err != nil {
 			return nil, err
 		}
-		if err := p.storeInventoryEntry(key, fresh); err != nil {
+		if err := p.storeInventoryEntry(ctx, key, fresh); err != nil {
 			return nil, err
 		}
 		return result{fresh.items(), "scanned"}, nil
@@ -1423,7 +1471,7 @@ func (p *Proxy) confirmRun(ctx context.Context, path, query string, run []runBuc
 				continue // served as cached: nothing to rewrite
 			}
 			b.entry.Rows, b.entry.Checked = b.expected, at
-			_ = p.storeInventoryEntry(b.key, b.entry)
+			_ = p.storeInventoryEntry(ctx, b.key, b.entry)
 		}
 		return
 	}
@@ -1511,15 +1559,110 @@ func (p *Proxy) inventoryBaseTTL(path string) time.Duration {
 }
 
 func (p *Proxy) loadInventoryEntry(ctx context.Context, key string) (inventoryEntry, bool) {
+	if isInventoryIndexed(ctx) {
+		// The listing keeps buckets in the index store: they are read there
+		// first, so a copy the read cache still holds from before the bucket
+		// grew past indexSegmentMinBytes is never preferred.
+		if raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, true); ok {
+			return decodeInventoryEntry(raw)
+		}
+	}
 	raw, ok := p.cacheGet(ctx, p.cache, key)
 	if !ok {
 		return inventoryEntry{}, false
 	}
+	return decodeInventoryEntry(raw)
+}
+
+// inventoryIndexedMarker is the value of a listing's base+":oversize" entry
+// once one of its buckets is kept in the index store: the listing then reads
+// its buckets there first (isInventoryIndexed). Any other value marks a
+// listing answered by one call. One lookup serves both, so a listing without
+// index buckets makes no extra cache call.
+const inventoryIndexedMarker = "idx"
+
+type inventoryIndexedKey struct{}
+
+func isInventoryIndexed(ctx context.Context) bool {
+	v, _ := ctx.Value(inventoryIndexedKey{}).(bool)
+	return v
+}
+
+// inventoryListingMarker reads a listing's marker: oversize reports a listing
+// answered by one call; a listing with index buckets gets a context that
+// reads them (isInventoryIndexed).
+func (p *Proxy) inventoryListingMarker(ctx context.Context, base string) (context.Context, bool) {
+	raw, found := p.cacheGet(ctx, p.cache, base+":oversize")
+	if !found {
+		return ctx, false
+	}
+	if string(raw) == inventoryIndexedMarker {
+		if p.indexStore == nil {
+			return ctx, false
+		}
+		return context.WithValue(ctx, inventoryIndexedKey{}, true), false
+	}
+	return ctx, true
+}
+
+// inventoryBucketBase is the listing base of a bucket key (inventoryBucketKey).
+func inventoryBucketBase(key string) string {
+	if i := strings.LastIndexByte(key, ':'); i > 0 {
+		if j := strings.LastIndexByte(key[:i], ':'); j > 0 {
+			return key[:j]
+		}
+	}
+	return key
+}
+
+// peekLocalInventoryEntry is peekInventoryEntry that also reads this
+// replica's index store (memory, then disk; never the peers): for the
+// background fills deciding what to read.
+func (p *Proxy) peekLocalInventoryEntry(ctx context.Context, key string) (inventoryEntry, bool) {
+	if e, ok := p.peekInventoryEntry(key); ok {
+		return e, true
+	}
+	if !isInventoryIndexed(ctx) {
+		return inventoryEntry{}, false
+	}
+	raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
+	if !ok {
+		return inventoryEntry{}, false
+	}
+	return decodeInventoryEntry(raw)
+}
+
+func decodeInventoryEntry(raw []byte) (inventoryEntry, bool) {
 	var e inventoryEntry
+	if n := inventoryEntryLen(raw); n > 0 {
+		// Unmarshal appends into the slices it is given, so sized slices
+		// take the place of growing them value by value.
+		e.Values, e.Hits = make([]string, 0, n), make([]int64, 0, n)
+	}
 	if json.Unmarshal(raw, &e) != nil || len(e.Hits) != len(e.Values) {
 		return inventoryEntry{}, false
 	}
 	return e, true
+}
+
+// inventoryEntryLen is the number of hits an encoded entry holds, read from
+// its "h" array (integers only, so its commas count them), as a capacity
+// hint for decoding; 0 when the array is not found. The five bytes `"h":[`
+// cannot occur inside an encoded string, whose quotes are escaped; they are
+// looked for from the end, past the hits, not through the quoted values. Every hit
+// takes at least two bytes and every value three, so the hint is capped at a
+// fifth of the input.
+func inventoryEntryLen(raw []byte) int {
+	i := bytes.LastIndex(raw, []byte(`"h":[`))
+	if i < 0 {
+		return 0
+	}
+	rest := raw[i+len(`"h":[`):]
+	end := bytes.IndexByte(rest, ']')
+	if end <= 0 {
+		return 0
+	}
+	return min(bytes.Count(rest[:end], []byte{','})+1, len(raw)/5)
 }
 
 // errInventoryBucketTooLarge reports a bucket listing larger than the read
@@ -1527,10 +1670,27 @@ func (p *Proxy) loadInventoryEntry(ctx context.Context, key string) (inventoryEn
 // cost before the inventory.
 var errInventoryBucketTooLarge = errors.New("metadata inventory bucket exceeds the cache entry size")
 
-func (p *Proxy) storeInventoryEntry(key string, e inventoryEntry) error {
+func (p *Proxy) storeInventoryEntry(ctx context.Context, key string, e inventoryEntry) error {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
+	}
+	if p.indexStore != nil && len(raw) > indexSegmentMinBytes {
+		// A large bucket (a high-cardinality name such as a pod) is kept in
+		// the index store, out of the read cache's memory.
+		if p.indexStore.put(IndexKindLabelValues, getOrgID(ctx), key, raw, metadataInventoryEntryTTL) {
+			p.cache.Invalidate(key)
+			marker := inventoryBucketBase(key) + ":oversize"
+			if v, ok := p.cache.Peek(marker); !ok || string(v) != inventoryIndexedMarker {
+				p.cache.SetWithTTL(marker, []byte(inventoryIndexedMarker), metadataInventoryEntryTTL)
+			}
+			return nil
+		}
+		if isInventoryWarm(ctx) {
+			// Refused (the tenant's cap): a warm fill never moves it into
+			// the read cache instead.
+			return errInventoryBucketTooLarge
+		}
 	}
 	if len(raw) > p.cache.MaxEntrySizeBytes() {
 		return errInventoryBucketTooLarge
@@ -1554,12 +1714,16 @@ func (p *Proxy) composeInventoryEntry(ctx context.Context, path, base string, se
 	for i, n := int64(0), halfOpenStepCount(seg.start, seg.end, size); i < n; i++ {
 		start := seg.start + i*size
 		c := inventorySegment{start: start, end: start + size, level: child}
-		raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, inventoryBucketKey(base, c))
+		ckey := inventoryBucketKey(base, c)
+		raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, ckey)
+		if !ok && isInventoryIndexed(ctx) {
+			raw, ok = p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), ckey, false)
+		}
 		if !ok {
 			return inventoryEntry{}, false
 		}
-		var e inventoryEntry
-		if json.Unmarshal(raw, &e) != nil || len(e.Hits) != len(e.Values) {
+		e, ok := decodeInventoryEntry(raw)
+		if !ok {
 			return inventoryEntry{}, false
 		}
 		// A child is only as good as its own revalidation schedule.
@@ -1598,7 +1762,7 @@ func (p *Proxy) scanInventoryBucket(ctx context.Context, path string, params url
 	if admitted {
 		scanCtx = context.WithValue(scanCtx, inventoryScanKey{}, true)
 	}
-	items, err := p.fetchVLListingOnce(scanCtx, path, withTimeRange(params, seg.start, seg.end))
+	items, err := p.fetchInventoryRead(scanCtx, path, withTimeRange(params, seg.start, seg.end))
 	if err != nil {
 		return inventoryEntry{}, err
 	}
@@ -1617,7 +1781,7 @@ func (p *Proxy) revalidateInventoryEntry(ctx context.Context, key string, entry 
 		return false
 	}
 	entry.Checked = at
-	return p.storeInventoryEntry(key, entry) == nil
+	return p.storeInventoryEntry(ctx, key, entry) == nil
 }
 
 // inventoryCountKey marks the row counts that revalidate inventory buckets:
@@ -1639,13 +1803,15 @@ type inventoryCount struct {
 // field's values listing of the same query share it for one labels TTL. It
 // returns the count and when it was taken.
 func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg inventorySegment, notBefore int64) (int64, int64, error) {
-	key := p.metadataFieldNamesCacheKey(ctx, metadataInventoryKeyVersion+":count:", url.Values{"query": {strings.TrimSpace(query)}}) +
-		":" + strconv.FormatInt(seg.start, 10) + ":" + strconv.FormatInt(seg.end, 10)
+	key := p.inventoryCountCacheKey(ctx, query, seg)
 	if raw, ok := p.cacheGet(ctx, p.cache, key); ok {
 		var c inventoryCount
 		if json.Unmarshal(raw, &c) == nil && c.At >= notBefore {
 			return c.Rows, c.At, nil
 		}
+	}
+	if rows, at, ok := p.batchedInventoryCount(ctx, query, seg); ok && at >= notBefore {
+		return rows, at, nil
 	}
 	count := func() (inventoryCount, error) {
 		at := cache.Now().UnixNano()
@@ -1654,9 +1820,7 @@ func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg invent
 			return inventoryCount{}, err
 		}
 		c := inventoryCount{Rows: rows, At: at}
-		if raw, err := json.Marshal(c); err == nil {
-			p.cache.SetLocalOnlyWithTTL(key, raw, p.inventoryBaseTTL("/select/logsql/stream_field_names"))
-		}
+		p.storeInventoryCount(ctx, query, seg, rows, at)
 		return c, nil
 	}
 	// Listings that need the same count at the same moment share one call
@@ -1683,6 +1847,21 @@ func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg invent
 	}
 	c, err := count()
 	return c.Rows, c.At, err
+}
+
+// inventoryCountCacheKey is the cache key of a bucket's row count: tenant,
+// auth scope, query and bucket.
+func (p *Proxy) inventoryCountCacheKey(ctx context.Context, query string, seg inventorySegment) string {
+	return p.metadataFieldNamesCacheKey(ctx, metadataInventoryKeyVersion+":count:", url.Values{"query": {strings.TrimSpace(query)}}) +
+		":" + strconv.FormatInt(seg.start, 10) + ":" + strconv.FormatInt(seg.end, 10)
+}
+
+// storeInventoryCount keeps a bucket's row count, taken at at, for one labels
+// TTL in this replica's memory.
+func (p *Proxy) storeInventoryCount(ctx context.Context, query string, seg inventorySegment, rows, at int64) {
+	if raw, err := json.Marshal(inventoryCount{Rows: rows, At: at}); err == nil {
+		p.cache.SetLocalOnlyWithTTL(p.inventoryCountCacheKey(ctx, query, seg), raw, p.inventoryBaseTTL("/select/logsql/stream_field_names"))
+	}
 }
 
 // countInventoryRowsOnce asks VictoriaLogs for the count.

@@ -27,6 +27,7 @@ import (
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -89,9 +90,8 @@ type logQueryShape struct {
 	// lineFields are the fields the pipeline writes, left out of rebuilt lines.
 	lineFields     map[string]bool
 	dropConditions []translate.DropCondition
-	keepConditions []translate.DropCondition
 	bareDropFields []string
-	bareKeepFields []string
+	keeps          keepRules
 	// pipeline is the parsed pipeline (parsed only).
 	pipeline []logqlpkg.Stage
 	// rowLines picks a placeholder row's rebuilt-line fields with
@@ -113,7 +113,7 @@ func newLogQueryShape(query string) logQueryShape {
 			lineFields:       logQueryLineFields(query),
 			fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + query),
 		}
-		shape.dropConditions, shape.keepConditions, shape.bareDropFields, shape.bareKeepFields = extractDropKeepFromAST(query)
+		shape.dropConditions, shape.bareDropFields, shape.keeps = extractDropKeepFromAST(query)
 		return shape
 	}
 	stages := make([]string, 0, len(lq.Pipeline))
@@ -129,7 +129,7 @@ func newLogQueryShape(query string) logQueryShape {
 		lineFields:       pipelineLineFields(lq.Pipeline),
 		fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + strings.Join(stages, "\n")),
 	}
-	shape.dropConditions, shape.keepConditions, shape.bareDropFields, shape.bareKeepFields = dropKeepFromPipeline(lq.Pipeline)
+	shape.dropConditions, shape.bareDropFields, shape.keeps = dropKeepFromPipeline(lq.Pipeline)
 	return shape
 }
 
@@ -518,16 +518,19 @@ func (p *Proxy) fetchQueryRangeWindow(
 	// with fewer rows, as an earlier version read later windows, cannot
 	// answer a request which needs more rows from the same aligned window.
 	cacheKey := p.queryRangeWindowCacheKey(r, logsqlQuery, queryLimit, windowLimit, window, shape, categorizedLabels, emitStructuredMetadata)
-	if cached, _, _, ok := p.cacheGetShared(ctx, p.cache, cacheKey); ok {
+	if cached, _, tier, ok := p.cacheGetShared(ctx, p.cache, cacheKey); ok {
 		if decompressed, err := windowCacheDec.DecodeAll(cached, make([]byte, 0, len(cached)*4)); err == nil {
 			var entry queryRangeWindowCacheEntry
 			if err := json.Unmarshal(decompressed, &entry); err == nil {
 				p.metrics.RecordQueryRangeWindowCacheHit()
+				p.noteCachedReuse(ctx, cacheKey, metrics.ReuseWindow, tier)
 				return entry, nil
 			}
 		}
 	}
 	p.metrics.RecordQueryRangeWindowCacheMiss()
+	// The window's VictoriaLogs work is its build cost (vl_reuse.go).
+	fetchCtx, built := withWorkScope(fetchCtx)
 
 	windowQuery := withQueryDirectionSort(logsqlQuery, r.FormValue("direction"))
 	params := url.Values{}
@@ -584,6 +587,7 @@ func (p *Proxy) fetchQueryRangeWindow(
 					// L1, L2 and its peer owner. A restart or another frontend can then
 					// reuse settled windows without reading VictoriaLogs again.
 					p.cache.SetWithTTL(cacheKey, compressed, ttl)
+					p.noteBuilt(built.work(), cacheKey)
 				}
 			}
 			return cacheEntry, nil
@@ -949,9 +953,8 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 	// captures need them; parser labels are otherwise folded into the stream.
 	keepEntryMetadata := emitTupleMetadata || len(captureFields) > 0
 	needsClassification := keepEntryMetadata || mergeParsed || exposure.filtersLineFields()
-	dropConditions, keepConditions := shape.dropConditions, shape.keepConditions
-	bareDropFields, bareKeepFields := shape.bareDropFields, shape.bareKeepFields
-	levelStages := newLevelDropKeep(bareDropFields, bareKeepFields)
+	dropConditions, bareDropFields, keeps := shape.dropConditions, shape.bareDropFields, shape.keeps
+	levelStages := newLevelDropKeep(bareDropFields, keeps)
 
 	scanBufPtr := scannerBufPool.Get().(*[]byte)
 	scanner := bufio.NewScanner(r)
@@ -1009,13 +1012,13 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 			lineFields = forRowMsg(shape.rowLines, fjVal.GetStringBytes("_msg"))
 		}
 		msg := storedLogLineFromFJ(fjVal, rowStream.labels, lineFields, p.defaultMsgValue())
-		levelBytes := visibleStoredLevelFJ(fjVal, rowStream.labels, exposure)
+		levelBytes := visibleStoredLevelFJ(fjVal, rowStream.labels, exposure, keeps)
 		desc := p.logRowStreamDescriptor(rawStream, rowStream, levelBytes, detected, emitTupleMetadata, levelStages, streamDescriptorCache)
 
 		var structuredMetadata, parsedFields map[string]string
 		if needsClassification {
 			var drop bool
-			structuredMetadata, parsedFields, drop = p.classifyEntryMetadataFieldsFJ(fjObj, desc.rawLabels, desc.streamLabels, desc.translatedLabels, classifyAsParsed, exposure, exposureCache, smBuf, pfBuf)
+			structuredMetadata, parsedFields, drop = p.classifyEntryMetadataFieldsFJ(fjObj, desc.rawLabels, desc.streamLabels, desc.finalLabels(), classifyAsParsed, exposure, exposureCache, smBuf, pfBuf)
 			if drop {
 				vlFJParserPool.Put(fjParser)
 				continue
@@ -1027,17 +1030,15 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}
-			dropKeepEntryFields(bareDropFields, bareKeepFields, structuredMetadata, parsedFields)
-			if len(keepConditions) > 0 {
-				applyKeepConditions(keepConditions, structuredMetadata, parsedFields)
-			}
+			dropEntryFields(bareDropFields, structuredMetadata, parsedFields)
+			keeps.entry(structuredMetadata, parsedFields, p.labelTranslator)
 			if mergeMetadata {
 				parsedFields = mergeMetadataIntoParsed(structuredMetadata, parsedFields, pfBuf)
 			}
 		}
 
 		streamKey, streamLabels := resolveLogQueryStream(
-			desc, dropConditions, keepConditions, bareDropFields, bareKeepFields,
+			desc, dropConditions, bareDropFields, keeps,
 			parsedFields, mergeParsed, captureFields, p.labelTranslator,
 		)
 

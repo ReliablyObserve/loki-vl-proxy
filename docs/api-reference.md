@@ -58,7 +58,7 @@ Conditional and unsupported APIs are listed separately below.
 | `GET/POST /loki/api/v1/query` | Routed | `/select/logsql/query` or `stats_query` | 5m (2) |
 | `GET/POST /loki/api/v1/labels` | Routed | `/select/logsql/stream_field_names` with fallback to `/select/logsql/field_names` | 5m (3) |
 | `GET/POST /loki/api/v1/label` | Routed, singular labels alias | Same labels handler and metadata cache as `/labels`; outer GET cache remains path-specific | 5m (3) |
-| `GET/POST /loki/api/v1/label/{name}/values` | Routed | `field_names` (label alias resolution) → `stream_field_values` when the backend supports stream metadata endpoints, else `field_values` (also used when `stream_field_values` returns a 4xx) | 5m (3) |
+| `GET/POST /loki/api/v1/label/{name}/values` | Routed | `field_names` (label alias resolution; under a selector the unscoped names first) → a stream label's values from `field_values` candidates proved by stream-filter probes (`/select/logsql/query ... \| limit 1`; a window whose buckets are not in memory, a filter-only query, at most 64 candidates), else `stream_field_values` when the backend supports stream metadata endpoints, else `field_values` (also used when `stream_field_values` returns a 4xx) | 5m (3) |
 | `GET/POST /loki/api/v1/series` | Routed | `/select/logsql/streams` | 30s |
 | `GET/POST /loki/api/v1/index/stats` | Routed | `/select/logsql/query` (`stats count(), count_uniq_hash(_stream_id)`) | 10s |
 | `GET/POST /loki/api/v1/index/volume` | Routed (4) | `/select/logsql/stats_query` with `sum_len(_msg)` | 10s |

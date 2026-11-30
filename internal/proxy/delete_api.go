@@ -254,6 +254,8 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	}
 	_ = json.Unmarshal(body, &task)
 	p.log.Warn("DELETE started", "tenant", tenant, "task_id", task.TaskID)
+	// The tenant's index segments are not read again (index_store.go).
+	p.indexStore.dropTenantScopes(getOrgID(r.Context()))
 	return nil
 }
 

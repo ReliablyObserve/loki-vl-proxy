@@ -203,6 +203,9 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if inner := stripLabelTransforms(query); inner != query {
 		return p.handleOrderedJSONMetricUnderTransform(w, r, requestStart, query, inner, isRange)
 	}
+	if p.serveStreamGroupedParsers(w, r, query, isRange) {
+		return true
+	}
 	plan, ok := compileOrderedJSONMetric(query)
 	if !ok {
 		return p.handleOrderedJSONVectorMetric(w, r, requestStart, query, isRange)
@@ -286,7 +289,7 @@ func (p *Proxy) serveOrderedJSONMetric(w http.ResponseWriter, r *http.Request, r
 		return true // the outer settled-steps request records client metrics
 	}
 	if recordRequest {
-		p.metrics.RecordRequest(endpoint, status, time.Since(requestStart))
+		p.recordRangeRequest(r.Context(), endpoint, status, time.Since(requestStart))
 		p.queryTracker.Record(endpoint, query, time.Since(requestStart), status >= 400)
 	}
 	return true
@@ -2262,7 +2265,7 @@ func (p *Proxy) serveLevelVolumeStatsBuckets(w http.ResponseWriter, r *http.Requ
 		_, _ = w.Write(body)
 	}
 	status = unwrapRecordedStatus(r.Context(), status)
-	p.metrics.RecordRequest("query_range", status, time.Since(requestStart))
+	p.recordRangeRequest(r.Context(), "query_range", status, time.Since(requestStart))
 	p.queryTracker.Record("query_range", query, time.Since(requestStart), status >= 400)
 	return true
 }
@@ -3479,7 +3482,7 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
 		return nil, nil
 	}
-	labels, keep, err := plan.processWithContext(ctx, p.placeholderRowLine(row, desc.rawLabels), base, desc.translatedLabels, row)
+	labels, keep, err := plan.processWithContext(ctx, p.placeholderRowLine(row, desc.rawLabels), base, desc.finalLabels(), row)
 	if err != nil || !keep || labels["__error__"] == "" {
 		return nil, err
 	}
@@ -4116,6 +4119,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if !plan.acceptDerivedLevel(base, &reader.levels, row, desc) {
 			continue
 		}
+		// The both mode's stream labels carry every name of a mapped field, which a parsed key named like one
+		// collides with; the series keep one name per field until the answer leaves the route.
+		desc.translatedLabels = desc.finalLabels()
 		labels, keep, err := plan.processMetricRow(ctx, p.placeholderRowLine(row, desc.rawLabels), row, base, desc, &reader.levels)
 		if err != nil {
 			return err

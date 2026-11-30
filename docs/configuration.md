@@ -80,6 +80,10 @@ See [Translation Modes Guide](translation-modes.md) for mode-selection profiles 
 | `-field-mapping` | `FIELD_MAPPING` | — | JSON custom field mappings |
 | `-field-mapping-label-mode` | `FIELD_MAPPING_LABEL_MODE` | (empty) | Which names of a mapped field answers show: unset (one name per field), `original`, `alias` or `both`. See [Field mapping label modes](#field-mapping-label-modes) |
 | `-stream-fields` | — | — | Comma-separated `_stream_fields` labels used for stream selector optimization and label-surface hints |
+| `-service-name-stream-label-only` | — | `false` | Declare that VictoriaLogs stores `service_name` only as a stream label (or not at all) and `service.name` never as a regular field of a row whose stream has a `service.name` label. A positive `{service_name="x"}` matcher then also sends the stream filter `{service_name="x" or service_name="", service.name="x" or service_name="", service.name=""}` beside the derived `service_name` filter, so VictoriaLogs reads only the streams that can hold that service (with `service.name` as an OpenTelemetry stream field, that service's streams) instead of every stream in the window. Answers are unchanged while the declaration holds; where it does not, rows can be missed. See [service_name stream filter](#service_name-stream-filter) for the checks to run before turning it on |
+| `-service-name-stream-route` | — | `false` | Off by default; opt in only for a large, mostly idle VictoriaLogs: it lowered throughput under load (see [service_name stream filter](#service_name-stream-filter)). Read a log query of one service (`{service_name="x"}`, a positive matcher with a value) from the streams that can hold it, through VictoriaLogs' stream index, when a VictoriaLogs read sent beside it over the same window and tenant finds no row the narrowing leaves out; otherwise the read is sent again with the derived filter alone. Answers are those of the derived filter. One more VictoriaLogs read per log read, which reads the other streams: log reads get shorter, VictoriaLogs' work does not drop. See [service_name stream filter](#service_name-stream-filter) |
+| `-service-name-stream-route-min-window` | — | `30m` | Shortest log read window `-service-name-stream-route` narrows. `0` narrows every window |
+| `-service-name-stream-route-violation-ttl` | — | `1h` | How long a found row keeps that tenant's service on the derived filter alone, with no read beside it (memory, pushed to the peers). `0` remembers nothing |
 | `-extra-label-fields` | `EXTRA_LABEL_FIELDS` | — | Comma-separated additional VL fields to expose on label-facing APIs and alias resolution paths (for example `host.id,k8s.cluster.name`) |
 
 Configure `-label-style` and `-metadata-field-mode` with flags (or Helm `extraArgs`). The `LABEL_STYLE` and `METADATA_FIELD_MODE` environment variables do not override the current defaults.
@@ -161,14 +165,15 @@ In `original`, `alias` and `both`:
 - `/labels` lists the names of a field only when VictoriaLogs reports the field in the window. Declared names (`-stream-fields`, `-extra-label-fields`) are listed whenever the window has data: in `alias` and `both` a declared mapping name as declared (a declared `namespace` stays `namespace`), in `original` under the field's own name, and another declared field that VictoriaLogs does not report under its own name. A field that is not a VictoriaLogs stream field is never reported, so declare an alias to list it.
 - `detected_labels` shows each listed name with the field's cardinality. A volume request answers under whichever name `targetLabels` (or the selector) asks for, and `aggregateBy=labels` without `targetLabels` counts every listed name.
 - When a name of a mapped field is also the name of a stored field, listings hold it once, queries for it read the mapped field, and an entry that holds both fields shows it once in structured metadata, with the mapped field's value. Give aliases names no stored field uses.
-- In `alias` and `both`, a key a `| json` or `| logfmt` stage extracts under the name of an alias is read as Loki reads a parsed label that collides with a stream label. Where the entry's stream holds the alias's field, the parsed value is `<alias>_extracted` (in `detected_fields`, `/detected_field/<alias>_extracted/values`, log answers, label filters and groupings) and the alias itself is the stream label; where the stream lacks the field, the parsed key is the alias (`sum by (pod) (count_over_time({…} | logfmt [5m]))` groups such entries by their parsed `pod`). A stored field whose alias a stream carries is not listed by `detected_fields`.
+- In `alias` and `both`, a key a `| json` or `| logfmt` stage extracts under the name of an alias is read as Loki reads a parsed label that collides with a stream label. Where the entry's stream holds the alias's field, the parsed value is `<alias>_extracted` (in `detected_fields`, `/detected_field/<alias>_extracted/values`, log answers, label filters and groupings) and the alias itself is the stream label; where the stream lacks the field, the parsed key is the alias (`sum by (pod) (count_over_time({…} | logfmt [5m]))` groups such entries by their parsed `pod`). A stream that stores a field named like the alias itself (a `pod` stream field that was never renamed) holds the stream label there: a filter or grouping on `pod` after a parser reads that stored value, which the parser overwrites in VictoriaLogs (it is copied aside before the parser), and the parsed key is `pod_extracted`. A stored field whose alias a stream carries is not listed by `detected_fields`, and `/detected_field/<alias>/values` lists only the parsed values Loki lists (none where every stream holds the field), never the stream label's values.
 
 In `both`, the names of stream and series labels are added as the answer leaves the query, query_range and series routes (tail adds them to each line), after every evaluation step, so groupings, `without`, binary matching and `label_replace` run on one name per field, as in `alias`: series counts, values and matching are the alias mode's. A grouped answer keeps only the labels it names: a field that `by()`, `on()`, `group_left()` or `group_right()` names gains no other name, a name a `without()` lists is never added, and a label an answer already carries (a `label_replace` target) keeps its value. Effects to expect when switching a deployment to `both`:
 
 - ungrouped metric results (and alert rules over them) carry one more label per name of a mapped stream field, so an alert keyed on its labels can fire once more as a new series;
 - the new names start with a cold cache: the mode has its own cache entries;
 - a `sum without (k8s_node_name)` keeps the other names of the field (`nodename`, `node`), as a Loki that stored both names would;
-- a key a `| json` or `| logfmt` stage extracts under the `-label-style` name of a mapped stream field (`k8s_pod_name=x` in the line of a stream holding `k8s.pod.name`) keeps that name with the parsed value, and that line gets no added `k8s_pod_name` stream label; a Loki that stored both names answers `k8s_pod_name_extracted` beside the stream label. The `_extracted` rules apply to aliases only;
+- the `-label-style` name of a mapped field with an alias is a stream label like the alias: a key a `| json` or `| logfmt` stage extracts under it (`k8s_pod_name=x` in the line of a stream holding `k8s.pod.name`) is `k8s_pod_name_extracted` beside the `k8s_pod_name` stream label, in log answers and live tail, `detected_fields`, field values, filters and `_extracted` groupings, as a Loki that stored both names answers;
+- a stream that stores a field named like the alias itself (`pod`, never renamed) also gains the `-label-style` name (`k8s_pod_name`) with that value, which a Loki storing both names would not hold there (a parsed `k8s_pod_name` keeps its name on such a stream, since only a stream that stores the mapped field collides with the `-label-style` name: it replaces the added label in an answer without categorized labels, and stands beside it under `parsed` in a categorized one), and a grouping by the `-label-style` name reads the parsed alias, not the parsed `-label-style` key, where the stream lacks the mapped field (known issues);
 - answers grow by the added labels, and the route reads the whole JSON answer and writes it again once (no streaming in this mode; a cached answer is rewritten on each hit).
 
 The mode changes no VictoriaLogs request count. Replicas in `original`, `alias` or `both` keep their own cache entries (memory, disk and peers), which also carry the `-metadata-field-mode`; replicas that leave the flag unset share them with builds that predate the flag.
@@ -514,6 +519,30 @@ Tier0 is a separate in-memory cache instance that reuses the same cache implemen
 | `query_range`, `query` | 5m final-response cache; requests ending within `-recent-tail-refresh-window` (default `2m`) of now are refetched once the cached entry is older than `-recent-tail-refresh-max-staleness` (default `2s`) |
 | `index_stats`, `volume`, `volume_range` | 10s |
 
+### Shortening the Loki answer TTLs
+
+The TTLs of the table above can be shortened per class, never lengthened: an answer can only become fresher than with the built-in TTLs. A value longer than the built-in TTL, or a negative one, stops the start with an error naming the flag, its variable and the built-in TTL. `0` (the default) keeps the built-in TTL, and so does a value equal to it: TTLs, cache keys and answers are then exactly those of a proxy without the setting. `patterns` is not settable (its TTL keeps mined patterns until they are replaced, it is no freshness bound), nor are the classes that already have their own flags (`-labels-cache-ttl`, `-query-range-*-cache-ttl`, `-parse-risk-probe-cache-ttl`). The flag wins over its variable.
+
+| Flag | Env | Default | Built-in TTL, the longest accepted | What it shortens |
+|---|---|---|---|---|
+| `-cache-answer-ttl-query-range` | `CACHE_ANSWER_TTL_QUERY_RANGE` | `0` | 5m | `query_range` answers in the Loki answer cache; their multi-tenant merge keeps the shorter of this and its 10s. The split windows and extents keep `-query-range-recent-cache-ttl`, `-query-range-history-cache-ttl` and `-query-range-extent-cache-ttl` |
+| `-cache-answer-ttl-query` | `CACHE_ANSWER_TTL_QUERY` | `0` | 5m | instant `query` answers in the Loki answer cache; their multi-tenant merge keeps the shorter of this and its 10s |
+| `-cache-answer-ttl-labels` | `CACHE_ANSWER_TTL_LABELS` | `0` | 5m | `labels` answers in the Loki answer cache and their multi-tenant merge; the label handler cache keeps `-labels-cache-ttl` |
+| `-cache-answer-ttl-label-values` | `CACHE_ANSWER_TTL_LABEL_VALUES` | `0` | 5m | `label_values` answers in the Loki answer cache and their multi-tenant merge; the label handler cache keeps `-labels-cache-ttl` |
+| `-cache-answer-ttl-series` | `CACHE_ANSWER_TTL_SERIES` | `0` | 30s | `series` answers in the Loki answer cache and their multi-tenant merge |
+| `-cache-answer-ttl-detected-fields` | `CACHE_ANSWER_TTL_DETECTED_FIELDS` | `0` | 90s | `detected_fields` answers in the Loki answer cache, the read cache (still scaled with the request window, from the shortened base) and the field detection cache |
+| `-cache-answer-ttl-detected-field-values` | `CACHE_ANSWER_TTL_DETECTED_FIELD_VALUES` | `0` | 90s | `detected_field_values` answers in the Loki answer cache and the read cache (scaled the same way) |
+| `-cache-answer-ttl-detected-labels` | `CACHE_ANSWER_TTL_DETECTED_LABELS` | `0` | 90s | `detected_labels` answers in the Loki answer cache, the read cache (scaled the same way) and the label detection cache (30s, or this when shorter) |
+| `-cache-answer-ttl-index-stats` | `CACHE_ANSWER_TTL_INDEX_STATS` | `0` | 10s | `index_stats` answers in the Loki answer cache and the read cache |
+| `-cache-answer-ttl-volume` | `CACHE_ANSWER_TTL_VOLUME` | `0` | 10s | `volume` answers in the Loki answer cache and the read cache |
+| `-cache-answer-ttl-volume-range` | `CACHE_ANSWER_TTL_VOLUME_RANGE` | `0` | 10s | `volume_range` answers in the Loki answer cache and the read cache |
+
+`loki_vl_proxy_cache_ttl_seconds{class}` shows the TTL each class is stored with, the setting included. A setting bounds the caches its row names and nothing else: a `query_range` answer computed again after its Loki answer cache entry expired can still be assembled from windows and extents kept under their own TTLs.
+
+**Replicas with different settings, disks and restarts.** A cache entry carries its expiry, not its age, so a copy written under a longer TTL (by a peer with another setting, or by this replica's disk tier before a restart with a shorter setting) could otherwise be served past the shorter TTL. Once a class is shortened, its keys in the shared tiers (memory, disk and peers) carry the TTL (`@ttl=<ttl>`): replicas with the same setting share entries as before, replicas with different settings never serve each other's entries, and after a restart with a new setting the entries the old setting wrote to disk are not read (they expire on their own). Unset, the keys are unchanged. During a rolling restart that changes a setting, the class is therefore cold on the replicas with the new setting until they have answered it once, and replicas on the old setting keep sharing among themselves; rolling back is safe the same way. The memory-only answers a graceful shutdown keeps for the next start (`-cache-shutdown-flush-timeout`) are restored only by a process with the same flag values, settings included. The Loki answer cache itself is memory only and is empty after a restart.
+
+**Cost.** A shorter TTL means more VictoriaLogs reads for repeated requests: a repeat inside the TTL makes no VictoriaLogs call, a repeat after it makes the class's usual calls, on every replica that answers it, and a hit on the detected field and label or volume read caches starts a background refresh once a fifth of the shorter TTL has passed (as with the built-in TTL, so with a 2s TTL a hit 0.4s after the store starts one). A TTL under `-disk-cache-min-ttl` or `-peer-write-through-min-ttl` (30s by default) keeps the class's entries in memory only, as the built-in 10s classes already are. Empty label lists keep the negative TTL (max(30s, `-disk-cache-min-ttl`, `-peer-write-through-min-ttl`)) in the multi-tenant merge.
+
 ## Cache (L2 On-Disk)
 
 | Flag | Env | Default | Description |
@@ -529,6 +558,7 @@ Tier0 is a separate in-memory cache instance that reuses the same cache implemen
 | `-disk-cache-flush-interval` | — | `5s` | Write buffer flush interval |
 | `-disk-cache-min-ttl` | — | `30s` | Minimum TTL required before an entry is eligible for L2 disk-cache writes. Empty `/labels` and `/label/{name}/values` answers are cached for max(`30s`, this, `-peer-write-through-min-ttl`), so they still overwrite an older non-empty copy on disk and peers when either minimum is raised (new labels can then take that long to appear after an empty answer) |
 | `-disk-cache-max-bytes` | — | `0` | Logical encoded record and key byte cap (`0` disables the byte cap); bbolt retains free pages |
+| `-disk-cache-rebuild-readahead` | — | `true` | While the start-up index rebuild runs, read the cache file in file order into the page cache (eight 512 KiB reads at a time, stopped when the rebuild ends, before the listener opens); see [Disk cache: index rebuild](disk-cache.md#index-rebuild) |
 | `-cache-shutdown-flush-timeout` | — | `0` | Time budget for the restart hand-over a graceful shutdown writes to the disk cache (`0` writes none); keep it inside `terminationGracePeriodSeconds` |
 | `-cache-startup-warm-bytes` | — | `0` | Bytes the start-up warm-up loads into the memory cache from that hand-over, at most half of `-cache-max-bytes` (`0` loads none); also the most memory-only answer bytes the shutdown keeps |
 | `-cache-startup-warm-timeout` | — | `120s` | The replica reports ready when the warm-up finishes, or after this timeout, whichever comes first: the longest `/ready` answers 503. The warm-up stops at it with the hottest entries restored. See [Estimating the restore time](disk-cache.md#estimating-the-restore-time) |
@@ -537,6 +567,27 @@ Tier0 is a separate in-memory cache instance that reuses the same cache implemen
 | `-cache-startup-peer-restore-max-bytes-per-second` | — | `67108864` | Most bytes per second the restore reads from all its streams together (64 MiB/s), leaving its node's network to the pods beside it. `0` sets no cap |
 
 See [Disk cache](disk-cache.md) for memory accounting, format upgrades, purge behavior and the restart hand-over.
+
+### Index store
+
+The proxy keeps its own index store next to the disk cache: the label inventory's sealed buckets larger than 64 KiB, which are the values of a high-cardinality stream label such as a pod (about 0.4-0.6 MB an hour at the e2e stack's density). With the store on, the values warm keeps such names too, so a first 24h listing of a learned pod label merges stored hours instead of building every stream of the window.
+
+| Flag | Env | Default | Description |
+|------|-----|---------|-------------|
+| `-index-store-max-disk-bytes` | — | `1073741824` | Disk budget of the store's own file `<-disk-cache-path>.index` (the disk cache's codec and file mode); `0`, or no `-disk-cache-path`, turns it off |
+| `-index-store-memory-bytes` | — | `67108864` | Memory tier of the store; one segment holds at most a tenth of it |
+| `-index-store-tenant-max-bytes` | — | `67108864` | Bytes one tenant may take on a replica; a bucket past it takes the read cache's path (a user listing) or is skipped (a warm fill) |
+
+- **Answers and freshness** are the inventory's: the same buckets, the same row-count revalidation, the edges and the open hour read live.
+- **Isolation:** every key carries the tenant scope, the auth fingerprint and the tenant's epoch. Nothing stores a credential.
+- **Invalidation:** an admin cache flush purges the store. A delete request through the proxy drops its tenant's segments (and every multi-tenant scope that includes it) by a new epoch, an entry of the store kept on the replica's disk. With peer write-through the epoch also reaches its owner, and every replica rereads it within a minute plus the 30s peer shadow TTL; without write-through other replicas see the delete through the inventory's row-count revalidation, as for the read cache.
+- **Peers:** index keys go to the peer cache like read cache keys; the peer routes serve them from the store, so replicas read each other's segments.
+- **Restart and upgrades:** segments are read back from disk. The key prefix carries the format version, so another build ignores segments it does not know; after a rollback, newer segments stay unread until their 24h TTL.
+- **Disk cache off:** there is no store. Buckets take the read cache's path and the warm skips names over 64 KiB, as before.
+- **Disk failures:** a store file that cannot be opened at start (a full or read-only volume, a damaged or foreign file) turns the store off with a warning and `loki_vl_proxy_index_store_unavailable 1`; the proxy starts, the disk cache is unchanged, and listings take the read cache's path. A volume that fills while running goes through the disk cache's own code (the store's file is a disk cache file): its flushes fail with `disk cache flush failed` in the log, and the store is a cache, so a lost write only means a later VictoriaLogs read. The two files together use at most `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`: set the second to `0` to keep the volume's use at what it was without the store.
+- **Metrics:** `loki_vl_proxy_index_store_reads_total{result}`, `loki_vl_proxy_index_store_writes_total{result}`, `loki_vl_proxy_index_store_invalidations_total`, `loki_vl_proxy_index_store_ledger_bytes`, `loki_vl_proxy_index_store_ledger_tenants`, `loki_vl_proxy_index_store_bytes{tier}` (memory, disk), `loki_vl_proxy_index_store_unavailable` (1 when the file could not be opened).
+- **Sizing:** size the cache volume for `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`. The 64 MiB tenant cap holds a 24h warm of about six pod-sized labels (9.6 MB each on the e2e stack) and lets at least 16 tenants at their cap share the 1 GiB budget.
+- **Measured** (local bench stack, 2026-11-29, `72d8146ce`, one replica on the host; 7.4 million rows over 26 hours, 323,000 pod values a day; a measurement, not a regenerated figure): a 24h pod listing after the warm 0.28-0.31 s with the store and 0.83-0.88 s without it, a window moved by minutes 0.23-0.28 s against 0.29-0.41 s, a second replica's first listing 0.30-0.31 s against 1.06-1.18 s; Loki 1.10-1.15 s (Loki's answer lists about 9% more pods over the same window, as without the store: its label values listing returns every value of each index file overlapping the window, registry case `profiles/label-endpoints-window-and-data`; see [Real-life scenarios](real-life-scenarios.md#why-loki-lists-more-pods)).
 
 ## Cold Storage Backend
 
@@ -642,6 +693,11 @@ These flags control Loki-compatible `query_range` split/merge execution with per
 | Flag | Env | Default | Description |
 |---|---|---|---|
 | `-align-queries-with-step` | — | `true` | Move the `start` and `end` of a metric `query_range` request down to a multiple of its `step` before evaluating it, as Loki's query frontend does with `query_range.align_queries_with_step` (`(start_ms / step_ms) * step_ms` for both bounds, recorded in `internal/proxy/testdata/step_align_loki_answers.jsonl.gz`). Loki's flag defaults to `false`; its example configuration and Helm chart set `true`, and a Loki with its defaults floors the start to the step anyway when it splits a metric query by interval (`split_queries_by_interval`, 1h by default). The answer has that Loki's timestamps (with `step=137s` and a start 17s past a multiple of 137, the first sample is 17s before the start) and a refresh that moves the window by less than a step is the same request, served from the response cache and the extent cache. Log queries, instant queries and `/loki/api/v1/index/volume_range` keep their bounds, as in Loki. Unlike Loki, step-less requests, `/loki/api/v1/patterns` and Grafana Logs Drilldown query-split residual chunks keep theirs too. The 11,000-point limit and `max_query_length` are checked on the bounds the client sent, as in Loki. `false` evaluates at the start the client sent (`start+k*step`), the behaviour before this default. Loki has no per-tenant override for it, and neither does the proxy |
+| `-range-metric-step-mode` | — | `adaptive` | How a range metric `query_range` gets its step when a read at the requested step passes a bound the proxy sets itself. `adaptive`: the request is served as sent, byte for byte. Only when its answer is the limit error of such a read (the raw rows of a window past the 11,000-bucket bound, or a read past `-backend-max-buffered-response-bytes`, `-manual-range-metric-row-limit`, `-ordered-json-metric-max-bytes`/`-samples`, `-binary-metric-max-operand-bytes` or `-multi-tenant-max-merged-response-bytes`) is it served again at the smallest whole multiple of its step that fits, unless that multiple is more than twice the finest step (in whole milliseconds) that fits, in which case it is answered at that finest step. The answer is Loki's answer at the effective step, with timestamps anchored as Loki anchors a request at that step (its multiples inside the requested range: Loki's step alignment, and the floor its interval splitting applies by default), and Loki's `warnings` field, `step raised from 50ms to 400ms to fit the query limits`. Over 80 s with a `[1h]` window, 50 ms becomes 400 ms, a multiple whose points are also Loki's at 50 ms. 53 ms becomes 360 ms (223 points): no multiple of 53 ms below 19.08 s (5 points) shares a large enough factor with the hour. The step is remembered on the replica for 10 minutes per tenant, credentials, query, step and span. The answer of the effective request is cached under its own key; the warning answer is not cached. `floor`: a step below `-range-metric-min-step` is raised before any read. `off`: the step as sent. Loki's own limits and errors keep their answers. So do instant and log queries, `/index/volume_range` and `/patterns` (their points depend on the step), windows that follow the step (`$__auto`), and a failed read whose cost a coarser step does not lower (raw rows read for another reason than the step, one step's window, the series of a window). When the effective request fails with an error the step does not size (a parser error), that error is the answer. When no coarser step answers, the replica remembers it and serves repeats as sent. Metrics `loki_vl_proxy_step_adjusted_total{endpoint,mode,reason}` and `loki_vl_proxy_step_adjust_factor`, log line `query step adjusted`. Per tenant as `range_metric_step_mode` |
+| `-range-metric-min-step` | — | `0` | Floor of the step in `floor` and `adaptive` modes: a smaller step is raised before any read to the smallest multiple of it at or above the floor (53 ms with a 1s floor runs at 1.007 s, on Loki's grid), with Loki's warning `step raised from 50ms to 1s, the minimum step of range metric queries`. `0`: no floor. Per tenant as `range_metric_min_step` |
+| `-range-metric-max-step` | — | `0` | Largest step the adaptive mode raises a request to; a request that needs more answers its limit error. `0`: up to the request's range, two points at least. Per tenant as `range_metric_max_step` |
+| `-range-metric-step-budget-bytes` | — | `0` | After a read that failed within the bucket bound (a stats bucket read or the window grids of a recurrence), the next read holds at most this share of `-backend-max-buffered-response-bytes` of its buckets. `0`: half |
+| `-range-metric-max-points-per-series` | — | `0` | Buckets per series a read is aimed at after a read past the bucket bound read raw rows. `0`: 11,000, the bound itself; lower values pick coarser steps |
 | `-drilldown-scan-timeout` | — | `5s` | Per-request timeout for the `detected_fields` / `detected_field/{name}/values` log-scan path. `0` disables the cap |
 | `-exact-parser-series-identity` | — | `false` | Name the series of a metric over `\| json` or `\| logfmt` with the labels those parsers extracted, as Loki does. Loki's series identity is the stream labels plus every extracted label, so `count_over_time({app="x"} \| logfmt [1m])` returns one series per distinct set of parsed values (450 on a 30-stream minute of the e2e generator) where the proxy returns one per stream (30). Turning this on evaluates every such query from rows (bounded by the manual row budget) instead of pushing it down to VictoriaLogs stats, so it costs far more on wide ranges; leave it off unless a dashboard depends on those labels. Captures of `\| regexp` and `\| pattern` are always part of the identity, because the query names them and VictoriaLogs can group by them |
 | `-max-stats-query-series` | — | `0` (uses `1000`) | Maximum series a metric query may return (`count_over_time`, `rate`, `bytes_rate`, ...), the proxy's equivalent of Loki's `max_query_series`; `0` uses the built-in default of `1000`, above Loki's default of `500` because the proxy answers faster than Loki (set `500` to match Loki). Sizing: `-backend-max-buffered-response-bytes` (64 MiB by default) holds about 1,500 dense series over 1,000 steps, so 1,000 series over 1,000 steps (about 40 MB) fits; raise it with the cap. Above it the query is rejected with HTTP `400` and Loki's message `maximum number of series (N) reached for a single query`, on range and instant queries alike; the log line for the rejected request names this flag. Grafana Logs Drilldown requests receive a partial result (cut as `-drilldown-series-limit-mode` says, Loki's cut by default) with Loki's `... returning partial results` warning instead, as Loki does for that client (see [Fixed Execution Limits](#fixed-execution-limits)) |
@@ -771,7 +827,9 @@ A request for several tenants (`X-Scope-OrgID: a|b`) is held to them combined as
 
 `max_query_bytes_read`, `max_querier_bytes_read` and `volume_max_series` are published at Loki's disabled or default value (`0B`, `0B`, `1000`): VictoriaLogs reports no bytes read before a query runs, and the volume endpoints bound their answer by the request `limit`. Overriding them is rejected at startup, since nothing would apply the published value. The other published fields (`discover_log_levels`, `discover_service_name`, `log_level_fields`, `retention_period`, `otlp_config`, ...) are published as configured; they describe the deployment and do not change how the proxy derives `service_name` or `detected_level`. Label values requests are capped at the `-max-entries-limit-per-query` flag value, a proxy protection Loki does not have, whatever a tenant's `max_entries_limit_per_query`.
 
-One proxy limit is also settable per tenant in the same maps: `label_values_max_response_bytes` overrides `-label-values-max-response-bytes` (see [Fixed Execution Limits](#fixed-execution-limits)). Loki has no per-tenant equivalent (its bound is the querier's `grpc_server_max_send_msg_size`), so it is enforced but never published; a multi-tenant label values request fans out per tenant, and each tenant's read is bounded by that tenant's value.
+Proxy limits are also settable per tenant in the same maps: `label_values_max_response_bytes` overrides `-label-values-max-response-bytes` (see [Fixed Execution Limits](#fixed-execution-limits)). Loki has no per-tenant equivalent (its bound is the querier's `grpc_server_max_send_msg_size`), so it is enforced but never published; a multi-tenant label values request fans out per tenant, and each tenant's read is bounded by that tenant's value.
+
+The step layer is settable per tenant the same way: `range_metric_step_mode` (`"off"`, `"floor"` or `"adaptive"`), `range_metric_min_step` and `range_metric_max_step` (Loki durations) override `-range-metric-step-mode`, `-range-metric-min-step` and `-range-metric-max-step`. Loki has no such limit, so they are never published. A multi-tenant request takes the lowest mode (`off` < `floor` < `adaptive`), the highest floor and the lowest ceiling of its tenants.
 
 Invalid values are rejected at startup with a message naming the tenant and the field: `max_query_series` must be a positive integer, `max_entries_limit_per_query` `0` or positive, durations Loki duration strings (`"5m"`, `"30d1h"`, `"0s"`), `query_timeout` positive and not above `-backend-timeout`, `label_values_max_response_bytes` a positive number of bytes.
 
@@ -968,6 +1026,10 @@ All protection controls are tunable via CLI flags:
 | `-backend-metadata-scan-latency-tolerance` | — | `1.5` | How many times its no-load duration a long-range scan that ran beside others may take before the adaptive limit shrinks. Must be `>= 1` |
 | `-metadata-inventory-parallelism` | — | `4` | Bucket listings one label or field listing may have in flight while it is assembled from the time-bucketed inventory (see [Label inventory](#label-inventory)). `0` turns the inventory off: every listing is one VictoriaLogs call over the whole range |
 | `-metadata-inventory-prefetch` | — | `true` | After a `/labels` listing, read in the background the label inventory buckets a moved window needs to be answered from memory (with `-metadata-max-staleness` above 0): the hours holding the window's start and end and the hour before its start and, when the listing came before an earlier listing's background read it needed had finished, the hour two before it, at most three and the window's own width of hours per listing (see [Label inventory](#label-inventory)). `false` keeps memory answers to the buckets requests read |
+| `-metadata-inventory-max-concurrent-reads` | — | `8` | Most label inventory bucket scans in flight per replica across all requests and tenants, shared fairly by tenant. A request waits for a slot within its deadline and is never refused; background refreshes, prefetch, confirmations and warm-up take one only when one is free and are skipped otherwise. Row counts and the unaligned edges of near-now windows take no slot. `0` removes the bound |
+| `-metadata-inventory-warm-horizon` | — | `24h` | Keep the label inventory's sealed hour and day buckets of the last H warm in the background for each tenant that recently listed labels with no forwarded identity, so the first `/labels` of a new window inside H reads only its live pieces from VictoriaLogs (see [Warm horizon](#warm-horizon)). `0` turns it off |
+| `-metadata-inventory-warm-tenants` | — | `100` | Most tenants the warm horizon keeps per replica; the least recently seen leaves first, and one idle for the horizon leaves too |
+| `-metadata-inventory-warm-label-values` | — | `8` | Label names per tenant, its most requested through unscoped `/label/{name}/values`, whose unscoped values buckets the warm horizon keeps warm too; `0` warms names only |
 
 ### Identical requests and failed answers
 
@@ -1042,6 +1104,14 @@ With `-metadata-max-staleness` above 0 (default `10s`), `/labels` also answers a
 A sealed bucket changes only when rows arrive with old timestamps. Each bucket is revalidated after a delay that grows with its age: the labels TTL (`-labels-cache-ttl`, 5 minutes) for buckets from the last hour, three times that up to 6 hours old, ten times up to a day, twenty times beyond, at most an hour; a bucket of a countable query whose row count is known (every empty bucket, and every hour and day bucket that ended more than an hour ago) that ended within `-max-metadata-cache-freshness` is confirmed on every listing, so rows backfilled into it are listed on the next request as in Loki, whether it held data or not (one row count covers each contiguous run of such buckets, shared by concurrent listings and reused for `-recent-tail-refresh-max-staleness`, so a repeat within it sends none; it is cheap for `*` and stream filters, but with a field filter it reads the filtered column of every row in the run's range, so it is not free there; a run that counts more rows than its buckets held is halved to find the buckets to rescan, which are rescanned at once); a non-empty 5-minute or 1-minute bucket carries no row count and follows the age schedule, and an hour bucket with rows that ended within the last hour (where rows that shippers deliver a little late land) is revalidated every labels TTL instead of being rescanned on every listing; other empty buckets are revalidated after the negative TTL (30 s) within the last hour, and older ones follow the age schedule. Hour and day buckets of a query made only of stream and field filters (no pipes, no word or phrase filters, whose count would read every message) carry their row count, read before the scan: revalidating them is a count (0.03-0.2 s per day for `*` on the e2e stack, against 5-20 s for the scan), a changed count forces a rescan, and they are revalidated at least every three labels TTLs. Rows in VictoriaLogs are append-only and retention drops whole days, so an unchanged count means an unchanged listing.
 
 A bucket that fails (a 429, a backend error) stops the listing from starting new buckets but lets the scans already running finish and stay cached, so the retry continues where it stopped. A listing with a `limit`, a query that is not row-local (`stats`, `uniq`, `sort`, `limit`, subqueries, `_time` filters, query options), a window under 10 minutes, and a listing whose bucket is larger than the cache keeps are one full-range call, as before. `-metadata-inventory-parallelism=0` turns the inventory off. Its work is exported as `loki_vl_proxy_internal_operation_total{operation="metadata_inventory"}` with outcome `cached`, `revalidated`, `partial` or `scanned`.
+
+#### Warm horizon
+
+A first `/labels` of a window that no replica has listed before reads every hour of it from VictoriaLogs: about 63 calls and 0.8 s over 24 hours at the e2e stack's density. With `-metadata-inventory-warm-horizon=H` (default `24h`; `0` turns it off) the keep-warm loop keeps the sealed hour and day buckets of the last H warm for each tenant that recently listed labels, so such a listing finds every hour cached and reads only what no warm can hold: the row count that confirms the last `-max-metadata-cache-freshness` (Loki reads that window live), the unaligned edges and the pieces of the open hour. A window that ended before the open hour is answered from memory like a moved one. Answers are those of the listing without the warm.
+
+- **Who is warmed.** A tenant is recorded from a non-empty `/labels` or `/label/{name}/values` answer for one tenant to a request that forwarded no user identity; the warm then reads as a request carrying only that `X-Scope-OrgID`, so it fills the keys such a request reads and keeps no request, header or credential. At most `-metadata-inventory-warm-tenants` (100) per replica; a tenant not seen for H leaves. With `-forward-headers`, `-forward-cookies` or `-metrics-trust-proxy-headers` the requests that carry those have per-user keys and are not warmed.
+- **What is warmed.** The unscoped label names listing and, with `-metadata-inventory-warm-label-values=N` (default `8`), the unscoped values listings of the tenant's N most requested names (`service_name` through its derived-field listing; never `detected_level`). A name is learned from unscoped `/label/{name}/values` answers only (a listing under a selector or with a browse window reads other keys and records only its tenant), one ask a minute at most, and its asks halve once per horizon; a tie keeps the name already warmed, so names asked once each never push each other out, and at most eight names per keep-warm interval get their first warm. The first ask of a name is answered cold; its later windows find their hours warm.
+- **Cost and priority.** One row count and one hour listing per hour on a tenant's first warm, then one new hour per hour and the revalidation counts of the bucket schedule. One bucket at a time, after this replica's own VictoriaLogs calls drained (at most 1.6 s), never while VictoriaLogs is short of memory or select slots, and through the metadata-scan limiter as background work (skipped, never queued). The buckets go to the shared read cache, so a replica reads a peer's warm instead of VictoriaLogs. A new tenant is warmed a few seconds after its first listing; then on every keep-warm tick (75% of `-labels-cache-ttl`). The loop stops at shutdown.
 
 #### Adaptive admission
 
@@ -1259,3 +1329,152 @@ These Grafana Loki datasource settings now have a direct proxy-side mapping:
 Trusted user headers, `send_user_header`, what the request log records and what is forwarded to VictoriaLogs: see [Grafana user identity](tenancy-and-auth.md#5-grafana-user-identity). The recommended setup is `-log-user-header=X-Grafana-User` with `-log-user-header-trusted-cidrs`.
 
 Alerting is not finished: the proxy supports legacy Loki YAML rules reads and Prometheus-style JSON rules/alerts reads against a configured backend (a read bridge to vmalert), but it does not evaluate rules or implement Loki's ruler API. Loki-compatible rule evaluation, rule writes and full ruler parity are planned work, not shipped.
+
+## service_name stream filter
+
+Loki assigns `service_name` at ingest; the proxy derives it on the read path from what VictoriaLogs stores: the
+first non-empty of `service_name`, `service.name`, `service`, `app`, `application`, `app_name`, `name`,
+`app_kubernetes_io_name`, `container`, `container_name`, `k8s.container.name`, `k8s_container_name`, `component`,
+`workload`, `job`, `k8s.job.name`, `k8s_job_name`, else `unknown_service`. A `{service_name="x"}` selector is a
+filter over those fields, which VictoriaLogs evaluates on every stream of the window: Logs Drilldown sends every
+query of a service with that selector.
+
+Two ways let VictoriaLogs pick a service's streams from its stream index instead. Both are off by default:
+
+- `-service-name-stream-label-only` is a declaration. It needs no read beside each read and lowers VictoriaLogs'
+  work, but it is exact only while the declaration holds. Prefer it where the declaration holds.
+- `-service-name-stream-route` checks each read and is always exact, but adds a read and VictoriaLogs work. It is
+  for a large, mostly idle VictoriaLogs where the declaration cannot be made.
+
+### Automatic route: `-service-name-stream-route` (off by default, opt in)
+
+The automatic route is **off by default**. Turn it on with `-service-name-stream-route=true` (Helm
+`extraArgs.service-name-stream-route: "true"`); turn it off again by removing the flag or setting it to `false`.
+Off, every query text, cache key and VictoriaLogs call is what the proxy sends without it.
+
+**How it works.** For a log query of one service, each VictoriaLogs log read gets the stream filter
+`{service_name="x" or service_name="", service.name="x" or service_name="", service.name=""}` in `extra_filters`.
+That argument is ANDed with the query, so VictoriaLogs reads only the streams that can hold the service, through
+its stream index. At the same time, over the same window and tenant, the proxy reads the rows that filter leaves out
+and the derived filter keeps:
+
+```
+(service_name:="x" OR (service_name:="" "service.name":="x")) -{service_name="x" or service_name="", service.name="x" or service_name="", service.name=""} | limit 1
+```
+
+- The narrowed answer is used only when that read returns no row.
+- A row, an error, a timeout or a narrowed read VictoriaLogs refuses (400, 422) sends the read again without the
+  stream filter. That is the read the proxy makes with the route off, so every answer is the derived filter's.
+- A found row (or a refused narrowing) is remembered per tenant and service for
+  `-service-name-stream-route-violation-ttl` (default `1h`). It is kept in memory and pushed to every peer, so
+  every replica then sends that service's log reads once, unnarrowed, with no read beside them. A violation of a
+  request that forwards a user's credentials to VictoriaLogs stays on the replica that found it.
+- No verdict that a window is clean is ever kept: each request proves its own reads. A row written later, also
+  into an earlier window, is seen by the next request. A row that arrives while a request runs may be in or out
+  of its answer, as for any VictoriaLogs read.
+- A request makes at most two proof reads: its first window, then the rest of the request on that side.
+
+**What is eligible.**
+- `query_range` log queries (no metric function).
+- The selector has a positive `service_name="x"` matcher with a value, and no matcher of a declared
+  `-stream-fields` label.
+- Only log reads (`/select/logsql/query`, and the `/select/logsql/hits` prefilter of a split read) at least
+  `-service-name-stream-route-min-window` (default `30m`) long are narrowed.
+- Everything else keeps the derived filter alone, with no read beside it:
+  - metric queries and instant queries;
+  - detected fields and labels, volume, patterns, label values and tail;
+  - `!=`, `=~`, `!~` and empty matchers;
+  - shorter reads;
+  - reads the handler makes before the log read, such as the parser probe of `| json | logfmt`.
+
+**What it costs.** Measured on 2026-11-26 on an isolated stack: VictoriaLogs v1.54.0, 598k rows, 28k streams, 15 services,
+`service_name` a stream label on every row.
+
+- **Bytes read.** The read beside the narrowed one processes every row the derived filter processes. Per read,
+  narrowed plus proof read 1.20x to 1.46x the bytes of the derived filter alone, for example 6.2 MB instead of
+  4.9 MB for a 1h read of the largest service.
+- **Calls.** One more VictoriaLogs call per narrowed read: 2 instead of 1 for a plain log query, 3 instead of 2
+  with `| json`. An exact repeat is answered from the cache with 0 calls either way.
+- **Load.** With 8 concurrent clients for 60 s, mostly cache misses:
+
+  | route | requests/s | p50 | p95 | VictoriaLogs CPU-s per request | VictoriaLogs calls per request |
+  |---|---|---|---|---|---|
+  | off | 231 / 216 | 26 / 28 ms | 78 / 86 ms | 0.028 / 0.029 | 1.33 |
+  | on | 176 / 113 | 36 / 54 ms | 101 / 170 ms | 0.036 / 0.052 | 2.27 |
+
+  That is 24% to 48% lower throughput, 30% to 98% higher latency, and 29% to 77% more VictoriaLogs CPU per
+  request.
+- **Single requests on that stack** were the same or slower cold: up to 3x on 30m windows.
+- **In-process VictoriaLogs (v1.49.0 and v1.54.0, 11.5M rows, one service of 1200)**, with one read at a time,
+  showed the case it is built for: log and `| json | logfmt` reads of 30m to 24h, 1.5x to 3.4x faster on a first
+  read and 1.9x to 4.3x on repeats. Its sort and parser pipes run on the service's rows only. **That was not tested
+  under concurrent load.**
+
+**When to opt in.** All of these should hold:
+- VictoriaLogs is large and mostly idle, so a read beside each read costs latency but not throughput.
+- Log panels of one service read long windows with parser pipes.
+- `-service-name-stream-label-only` cannot be used, because its declaration is false for some tenant or cannot be
+  checked.
+
+**When not to opt in.** Do not turn it on when VictoriaLogs is busy or CPU-bound, when most reads are short, or
+when the declaration of `-service-name-stream-label-only` holds. In the last case prefer that flag: it narrows
+log and metric reads alike with no extra read, so it lowers VictoriaLogs' work (reads 1.3x to 3.7x faster on a first read and 3.7x to 9.4x on repeats, measured),
+while the route never does.
+
+**Check it on your own deployment.**
+1. Enable it on one replica, or in a staging stack, with `-debug-vl-calls-header`.
+2. Compare the same Logs Drilldown and Explore views with it on and off:
+   - `X-Loki-VL-Backend-Calls` per request;
+   - the request duration histograms (`loki_vl_proxy_request_duration_seconds{endpoint="query_range"}`);
+   - VictoriaLogs' own `process_cpu_seconds_total` and `vl_http_requests_total{path="/select/logsql/query"}`.
+3. Watch what the route decides, by outcome, in `loki_vl_proxy_internal_operation_total{operation="service_name_stream_route"}`
+   and its `_duration_seconds` histogram:
+
+   | outcome | meaning |
+   |---|---|
+   | `narrowed` | the proof was clean and the narrowed answer was used |
+   | `violation` | the proof found a row; the read went out again without the filter |
+   | `proof_failed` | the proof erred or timed out; the read went out again |
+   | `narrowed_read_failed` | the narrowed read failed; the read went out again |
+   | `narrowed_read_refused` | VictoriaLogs refused the filter; remembered |
+   | `proof_bound` | the request reached its proof bound; the read went out unnarrowed |
+   | `remembered_violation` | a held violation sent the request to the derived filter alone |
+   | `violation_sent_to_peers` / `peer_violation_received` / `peer_violation_rejected` | the peer push of a violation |
+
+   The per-request log line carries these as `proxy.operations_by_type` at `DEBUG` (see [observability](observability.md)).
+4. Keep it only if `narrowed` dominates, latency drops, and VictoriaLogs CPU per request does not rise beyond what
+   you accept. Many `violation` or `remembered_violation` outcomes mean the deployment stores `service_name` or
+   `service.name` as regular fields, and the route then only adds reads.
+
+### Declared: `-service-name-stream-label-only` (off by default)
+
+It writes the same stream filter into every
+plan-served selector with a positive matcher, log and metric queries alike, with no read beside it, and replaces
+the automatic route when set. It relies on a statement about how the deployment ingests; turn it on only when both
+hold for every tenant:
+
+- `service_name` is stored only as a stream label, or not at all: no structured metadata, OpenTelemetry log
+  attribute or JSON key named `service_name` outside the stream fields (the Loki push route keeps the
+  `service_name` label in the stream; OpenTelemetry ingestion stores `service.name`, not `service_name`);
+- `service.name` is never a regular field of a row whose stream has a `service.name` label (an OpenTelemetry log
+  attribute `service.name` beside the resource attribute). A `service.name` that is a regular field of streams
+  without that label is fine.
+
+Both can be checked in VictoriaLogs over a window (checked on v1.49.0 and v1.54.0); each query must return no
+rows. The first finds a regular `service_name` field, the second a regular `service_name` beside a stream label of
+another value, the third the same for `service.name` (a stream label value holding a `"` is reported too, which
+errs on the safe side):
+
+```
+service_name:* -{service_name=~".+"} | limit 1
+{service_name=~".+"} | extract_regexp `service_name="(?P<__sn_tag>[^"]*)"` from _stream | filter -service_name:eq_field(__sn_tag) | limit 1
+{service.name=~".+"} | extract_regexp `service\.name="(?P<__sd_tag>[^"]*)"` from _stream | filter -"service.name":eq_field(__sd_tag) | limit 1
+```
+
+With the flag the selector keeps its derived filter, so the rows kept are those it keeps without the flag; only
+the streams VictoriaLogs reads change. The stream filter is written for a positive matcher with a value; `!=`, `=~`, `!~`,
+`service_name=""`, a selector that already has a stream filter from `-stream-fields`, the delete API and queries
+the string translator serves keep the derived filter alone. Answers read with the flag are cached under keys of
+their own, so turning it off never serves one. With `service.name` stored as a regular field only, the flag has
+nothing to gain and costs VictoriaLogs about a millisecond more on the first read of a window.
+

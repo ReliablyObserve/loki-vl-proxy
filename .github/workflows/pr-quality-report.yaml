@@ -139,7 +139,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.4"
           cache: true  # zizmor: ignore[cache-poisoning] test run only, nothing from this job is published
@@ -236,7 +236,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.4"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
@@ -303,7 +303,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.4"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
@@ -382,7 +382,7 @@ jobs:
         if: needs.plan.outputs.query_corpus == 'true'
         env:
           LVP_RUN_ORACLES: "1"
-        run: go test ./internal/proxy -run '^(TestVLRefusalPredictionMatchesVictoriaLogs|TestMixedJSONRowClassActualVictoriaLogsPartition|TestMixedJSONRowClassRelevantAliasesActualVictoriaLogsAndLoki|TestOrderedMixedStatsActualRangeMatchesRecordedLoki|TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki|TestLabelsInventoryCoverOnVictoriaLogs)$' -count=1 -v -timeout=10m
+        run: go test ./internal/proxy -run '^(TestVLRefusalPredictionMatchesVictoriaLogs|TestMixedJSONRowClassActualVictoriaLogsPartition|TestMixedJSONRowClassRelevantAliasesActualVictoriaLogsAndLoki|TestOrderedMixedStatsActualRangeMatchesRecordedLoki|TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki|TestLabelsInventoryCoverOnVictoriaLogs|TestServiceNameStreamFilterAnswersOnVictoriaLogs|TestServiceNameStreamFilterRoundTripsOnVictoriaLogs|TestServiceNameRouteAnswersOnVictoriaLogs)$' -count=1 -v -timeout=10m
 
       - name: Upload quality diagnostics
         if: always()
@@ -402,7 +402,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.4"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
@@ -500,7 +500,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.4"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published

@@ -78,7 +78,7 @@ func LogStagesOf(names []string) LogStages {
 //     serves, a regexp or pattern parser with no blank before its expression (unless the set holds LogUnspacedParser)
 //     and a spaced one whose expression is not spelled plainly (plainParserArg), a line_format with no blank before
 //     its template, a line_format or label_format template that is more than text and {{.name}} fields
-//     (plainTemplate), and a keep of names and matchers together;
+//     (plainTemplate);
 //   - a filter on service_name (the lowering leaves it to the translator), and detected_level named by a drop or
 //     keep matcher, a label_format or an extraction list;
 //   - a comparison with a signed number;
@@ -217,7 +217,7 @@ func (s *metricScan) logKeyword(q, w string, j int) (done, ok bool) {
 		s.staged, s.names = true, w != "line_format"
 		parser := st&(LogJSON|LogLogfmt) != 0
 		s.parsed, s.flags = s.parsed || parser, parser
-		s.keepStage, s.template = w == "keep", st&(LogLabelFormat|LogLineFormat) != 0
+		s.template = st&(LogLabelFormat|LogLineFormat) != 0
 		s.stages |= st
 		return true, true
 	case "decolorize":
