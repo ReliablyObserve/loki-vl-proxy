@@ -15,6 +15,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
@@ -179,7 +180,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 		if a.Q != q {
 			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q)
 		}
-		if !strings.HasPrefix(q, "{") {
+		if isLevelMetricQuery(t, q) {
 			// A metric query stays with the translator for now (level_after_stage.go): its plan is not lowered.
 			cq := logql.CanonicalizeLogRanges(q)
 			var nl *NotLoweredError
@@ -247,7 +248,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 				counts[""]++
 			}
 		}
-		if !strings.HasPrefix(q, "{") {
+		if isLevelMetricQuery(t, q) {
 			kept = levelCounts(counts, grouped)
 		}
 		if kept == nil {
@@ -275,7 +276,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		// A metric query stays with the translator (level_after_stage.go): it has no plan text to record.
 		var texts []string
 		for _, q := range levelAfterStageQueries {
-			if !strings.HasPrefix(q, "{") {
+			if isLevelMetricQuery(t, q) {
 				continue
 			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
@@ -287,7 +288,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		}
 		n := 0
 		for i, q := range levelAfterStageQueries {
-			if !strings.HasPrefix(q, "{") {
+			if isLevelMetricQuery(t, q) {
 				continue
 			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
@@ -343,7 +344,7 @@ func levelCounts(counts map[string]int, grouped bool) []string {
 func levelStoreAnswer(t *testing.T, q string, rows [][]string) []string {
 	t.Helper()
 	_, grouped := levelLogQuery(q)
-	metric := !strings.HasPrefix(q, "{")
+	metric := isLevelMetricQuery(t, q)
 	ids, counts := []string{}, map[string]int{}
 	for _, r := range rows {
 		fields := map[string]string{}
@@ -384,4 +385,12 @@ func levelStoreAnswer(t *testing.T, q string, rows [][]string) []string {
 		return x - y
 	})
 	return ids
+}
+
+// isLevelMetricQuery reports a query whose plan root is not a log selection: a metric query, which stays with the
+// string translator (level_after_stage.go).
+func isLevelMetricQuery(t testing.TB, q string) bool {
+	t.Helper()
+	_, isLog := planOfTB(t, logql.CanonicalizeLogRanges(q)).Root.(*queryplan.LogSelect)
+	return !isLog
 }
