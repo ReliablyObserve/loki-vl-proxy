@@ -207,7 +207,14 @@ why: |
   request scope, cover only the part of a window older than five minutes, and
   expire five minutes after the check of their oldest part, so a refreshing
   dashboard checks the last five minutes on every refresh and the whole window
-  again every five minutes.
+  again every five minutes. A refresh whose window starts inside the remembered
+  presence reads at once with the remembered mask and checks the newer part
+  behind the read (detectedLevelMaskAhead, #1821): the witness flags a row of
+  that part holding a field or key the mask leaves out, which drops the mask
+  and reads the full chain, so the answer is exact either way and the
+  VictoriaLogs calls are the same; a Logs Drilldown level chart waits for one
+  VictoriaLogs round instead of two (8.0 s to 4.0 s per refresh with 4 s per
+  VictoriaLogs call).
 request:
   method: GET
   path: /loki/api/v1/query_range
