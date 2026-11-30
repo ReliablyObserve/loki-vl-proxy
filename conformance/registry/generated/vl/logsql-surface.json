@@ -47,7 +47,6 @@
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/patterns_counts.go",
-        "internal/proxy/unpack_split.go",
         "internal/translate/extracted_label.go",
         "internal/translate/line_format.go",
         "internal/translate/parsed_labels.go",
@@ -401,7 +400,8 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/ordered_json_mixed_class.go"
+        "internal/proxy/ordered_json_mixed_class.go",
+        "internal/proxy/unpack_split.go"
       ]
     },
     {
@@ -415,7 +415,6 @@
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/stream_grouped_parsers.go",
-        "internal/proxy/unpack_split.go",
         "internal/translate/unwrap_gate.go",
         "internal/translator/without_pushdown.go"
       ]

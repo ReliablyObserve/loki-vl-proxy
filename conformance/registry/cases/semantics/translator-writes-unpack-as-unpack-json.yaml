@@ -69,7 +69,9 @@ why: |
   label filter; returned lines: 3 for a log query) over an empty `_entry`, a
   nested string `_entry` next to a numeric top-level one, a duplicate key and
   values that are not strings. The unpack split (internal/proxy/unpack_split.go)
-  therefore pushes down only the lines it can prove: one stats read classifies
+  therefore pushes down only the lines it can prove. Its sentinel splice and
+  restore are the literal replacements of the parser error check's mark
+  (internal/logsql/json_mark.go). One stats read classifies
   the selected lines into plain lines (VictoriaLogs parses an object opening with
   a brace, no backslash, no `_entry` word: the line as it is), packed lines (the
   same with exactly one `_entry` word, a key followed by a string, and a non-empty
