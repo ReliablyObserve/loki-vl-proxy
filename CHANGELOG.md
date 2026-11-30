@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+
 ### Performance
 
 - A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
@@ -15,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A first view of a selector, a window that starts before the remembered part, and a busy replica (the background probe never queues for an admission slot) probe first as before.
   - Measured with every VictoriaLogs call delayed 4 s: the same chart refreshed every 30 s answered in 8.0 s on main and in 4.0 s with this change, with the same calls (one probe, one read). The answers for 3 services at 1h and 24h, cold and three refreshes, are identical to main's. With an undelayed VictoriaLogs the refresh p50 is 1.6-1.9 ms against 2.0 ms, at the same proxy CPU.
   - New internal operations: `detected_level_presence` (outcome `cached_ahead`) and `detected_level_presence_refresh` (`refreshed`, `covered`, `superseded`, `skipped`, `failed`, `stopped`) in `loki_vl_proxy_internal_operation_total` and `_duration_seconds`.
+
+## [2.398.0] - 2026-11-30
+
+### Performance
+
+- The label values warm now keeps each learned tenant's high-cardinality stream labels (a pod label) warm before anyone asks for them, and learned tenants survive a restart. With the index store on (a disk cache), a tenant's warm reads one VictoriaLogs streams listing of its last sealed hour (at most 1,000 streams), counts the distinct values of each stream field and adds the `-metadata-inventory-warm-high-cardinality` (default 2; 0 turns it off) fields with the most values over 64 to its warm set; those are the names whose first listing reads every stream of the window. Added names take only warm-set places no asked name holds and share the eight-first-warms budget; their segments go through the index store and peers. The probe's answer is kept in the index store for half the horizon, so a ring probes a tenant once per half horizon. Learned tenant IDs and last-seen times (no request or credential) are kept as one index store entry, so a starting replica warms them without waiting for their next listing. New outcomes of `loki_vl_proxy_internal_operation_total`: `metadata_inventory_warm_cardinality` (probed, cached, deferred, error) and `metadata_inventory_warm_tenants` (persisted, restored).
+
+## [2.397.0] - 2026-11-30
 
 ### Fixed
 
