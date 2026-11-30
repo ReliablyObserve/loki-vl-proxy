@@ -25,6 +25,8 @@ why: |
   payment-service and cache-redis level_extracted (logfmt); the fixed proxy
   lists the same objects, and service_name_extracted (from the line's
   service.name) is the only remaining difference on those rows.
+  Still open: a key named like a label that only other rows' streams
+  carry is left out, where Loki lists it under its plain name.
 request:
   method: GET
   path: /loki/api/v1/detected_fields
