@@ -51,6 +51,7 @@ type row struct {
 	ClickToVisibleMS  *float64 `json:"click_to_visible_ms"`
 	FirstToLastMS     *float64 `json:"first_to_last_response_ms"`
 	BackendRequests   int      `json:"backend_requests"`
+	FirstRequestMS    float64  `json:"first_request_start_ms"`
 	Not200            int      `json:"not_200"`
 	Requests          int      `json:"requests"`
 	MainVsPR          string   `json:"main_vs_pr"`
@@ -393,6 +394,9 @@ func pages(r records) string {
 	b.WriteString(provenance(rec.Meta))
 	table(&b, []string{"page", "main", "change", "Loki"}, append(rows, requests...))
 	fmt.Fprintf(&b, "\nBackend requests of these page loads that did not answer 200: %d of %d.\n\n", bad, total)
+	later := rec.pick(func(x row) bool { return x.Sample > 0 })
+	fmt.Fprintf(&b, "On later loads the first backend request starts %s s after navigation (Grafana's own start-up, part of the Logs Drilldown page times; the label browser is timed from its click).\n\n",
+		span(values(later, func(x row) float64 { return x.FirstRequestMS / 1000 }), seconds))
 	cmp := r["pages-compare-1885"]
 	var diff [][]string
 	for _, x := range cmp.Rows {

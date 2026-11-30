@@ -87,6 +87,8 @@ Measured 2026-11-29 for [#1885](https://github.com/ReliablyObserve/loki-vl-proxy
 
 Backend requests of these page loads that did not answer 200: 0 of 261.
 
+On later loads the first backend request starts 0.67-1.11 s after navigation (Grafana's own start-up, part of the Logs Drilldown page times; the label browser is timed from its click).
+
 Answer comparison of the page captures (a separate run on the same kind of stack; `n/a` means the answers were not compared with Loki):
 
 | page capture | run | main equals change, backend requests | change against Loki |
@@ -243,5 +245,19 @@ On the visual stack of 2026-11-29, a 6h window: Loki listed 323,558 values, the 
 
 ## Not shown here
 
-Figures quoted in the pull requests whose per-request record is not in the repository are not repeated on this page,
-among them the allocation totals and the summed disk-cache lookup time.
+Figures quoted in the pull requests of these changes that this page does not repeat.
+
+The record no longer exists:
+
+- #1887: the summed disk-cache lookup time of the window lookups (the per-lookup trace of the restart runs was
+  overwritten by later runs).
+- The pod-listing check: Loki's answer for single 1-hour windows, and the per-pod `/series` and log queries of sampled
+  extra pods.
+
+Not in the scope of this page:
+
+- #1885: allocation, memory and p95 latency under a fixed request rate.
+- #1880: the load run and the first-warm and idle costs.
+- #1875: standing cost, cost by number of warmed names, the many-tenant and load runs, and the earlier first-listing
+  tables of intermediate builds.
+- #1887: benchmarks, and the window-cache hits of the stack run.
