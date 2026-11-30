@@ -123,11 +123,14 @@ func TestDrilldownChart_PartialIsTheExactCutWindowWithAWarning(t *testing.T) {
 		// The landing page's level chart.
 		`sum by (detected_level) (count_over_time({app="api"} [10s]))`,
 	} {
-		t.Run(query, func(t *testing.T) { testDrilldownChartPartial(t, query) })
+		t.Run(query, func(t *testing.T) { testDrilldownChartPartial(t, query, 0) })
+		// With the previous answer's body kept: the cut window plus its
+		// points from the cut to its end.
+		t.Run(query+"/spliced", func(t *testing.T) { testDrilldownChartPartial(t, query, 256*1024) })
 	}
 }
 
-func testDrilldownChartPartial(t *testing.T, query string) {
+func testDrilldownChartPartial(t *testing.T, query string, chartMaxBytes int) {
 	now := time.Now().Truncate(time.Second)
 	rows := extentJSONFixture(now.Add(-6*time.Hour), 6*time.Hour)
 	newBackend := func() http.Handler {
@@ -140,7 +143,8 @@ func testDrilldownChartPartial(t *testing.T, query string) {
 	heldSrv := httptest.NewServer(held)
 	t.Cleanup(heldSrv.Close)
 	refSrv, _ := newExtentShim(t, newBackend())
-	_, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	p, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	p.drilldownChartMaxBytes = chartMaxBytes
 	_, ref := newChartTestProxy(t, refSrv.URL, 0)
 
 	step := 10 * time.Second
@@ -159,15 +163,44 @@ func testDrilldownChartPartial(t *testing.T, query string) {
 	}
 	cut := moved.Add(-2 * time.Hour).Add((now.Add(-10*time.Minute).Sub(moved.Add(-2*time.Hour)) / step) * step)
 	want := chartRequest(t, ref, query, moved.Add(-2*time.Hour), cut, step, false)
+	newestAllowed := cut.Unix()
+	if chartMaxBytes > 0 {
+		// The previous answer's points after the cut, up to its end, join
+		// the exact cut window series by series.
+		newestAllowed = now.Unix()
+		at := map[string]int{}
+		for i, s := range want.result {
+			k, _ := json.Marshal(s.Metric)
+			at[string(k)] = i
+		}
+		for _, s := range first.result {
+			k, _ := json.Marshal(s.Metric)
+			for _, v := range s.Values {
+				if ts := int64(v[0].(float64)); ts > cut.Unix() && ts <= now.Unix() {
+					i, ok := at[string(k)]
+					if !ok {
+						t.Fatalf("series %s has points after the cut only", k)
+					}
+					want.result[i].Values = append(want.result[i].Values, v)
+				}
+			}
+		}
+	}
 	gotJSON, _ := json.Marshal(got.result)
 	wantJSON, _ := json.Marshal(want.result)
 	if string(gotJSON) != string(wantJSON) {
-		t.Fatalf("cut answer differs from the exact answer of [start, %s]:\n got %s\nwant %s", cut, gotJSON, wantJSON)
+		t.Fatalf("partial answer differs from the exact answer of [start, %s] (plus the previous answer's points after it: %v):\n got %s\nwant %s", cut, chartMaxBytes > 0, gotJSON, wantJSON)
 	}
+	newest := int64(0)
 	for _, s := range got.result {
-		if last := s.Values[len(s.Values)-1][0].(float64); int64(last) > cut.Unix() {
-			t.Fatalf("a point at %v after the cut %v", last, cut.Unix())
-		}
+		newest = max(newest, int64(s.Values[len(s.Values)-1][0].(float64)))
+	}
+	firstNewest := int64(0)
+	for _, s := range first.result {
+		firstNewest = max(firstNewest, int64(s.Values[len(s.Values)-1][0].(float64)))
+	}
+	if newest > newestAllowed || (chartMaxBytes > 0 && newest != firstNewest) {
+		t.Fatalf("newest point %d, want at most %d and, spliced, the previous answer's newest %d (cut %d)", newest, newestAllowed, firstNewest, cut.Unix())
 	}
 	// Only the held full read reached VictoriaLogs.
 	await(t, "the full read at VictoriaLogs", func() bool { return held.calls.Load() > before })

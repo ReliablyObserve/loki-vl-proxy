@@ -18,15 +18,17 @@ import (
 // TestFleet_DrilldownChartPartialFromPeers: a Logs Drilldown chart
 // (quality/drilldown-answer-budget) whose window moved answers on the other
 // replicas, while VictoriaLogs does not answer, with the exact answer of its
-// window cut at the newest settled step of replica a's previous answer. It runs
+// window cut at the newest settled step of replica a's previous answer, plus
+// a's points from the cut to a's end (its body kept in the record). It runs
 // on the Drilldown ring (compose profile "ddlast": three replicas over a
 // VictoriaLogs of their own, which the test pauses). Replica a reads the level
 // chart of a new app for Drilldown's last 3h; with VictoriaLogs paused, b and
 // c get the chart moved by at least one step (another response cache key)
-// within about -drilldown-answer-budget: points up to a's read minus
-// -query-range-freshness (10m), each equal to a's, none after the cut, Loki's
-// warning "still loading, refresh to see more", marked
-// X-Proxy-Stale-Response. Both the chart's record (ddchart:v1:) and the
+// within about -drilldown-answer-budget: every point equal to a's, the newest
+// a's newest (nothing later, nothing zero-filled), Loki's warning "still
+// loading, refresh to see more", marked
+// X-Proxy-Stale-Response. Both the chart's record (ddchart:v1:, with a's
+// body) and the
 // settled steps come from the fleet cache tiers: no replica counts a
 // VictoriaLogs answer while it is paused. Once VictoriaLogs answers again the
 // read each of them left running fills the caches and the chart is exact.
@@ -185,8 +187,11 @@ func TestFleet_DrilldownChartPartialFromPeers(t *testing.T) {
 		if got.took > 5*time.Second {
 			t.Errorf("%s answered the moved chart in %s, want about -drilldown-answer-budget (1s)", rep.name, got.took)
 		}
-		if last := newest(got); last > cut || last < cut-int64(2*step/time.Second) {
-			t.Errorf("%s: newest point %d, want the cut %d (a's end minus 10m, at most one step earlier)", rep.name, last, cut)
+		// Up to the cut the window's exact answer, after it a's points up
+		// to a's end (-drilldown-chart-max-bytes keeps a's body): the
+		// newest point is a's, nothing later.
+		if last, want := newest(got), newest(first); last != want || want <= cut {
+			t.Errorf("%s: newest point %d, want replica a's newest %d (after the cut %d)", rep.name, last, want, cut)
 		}
 		points := 0
 		for level, series := range got.series {

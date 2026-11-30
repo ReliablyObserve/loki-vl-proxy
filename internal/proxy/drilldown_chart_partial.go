@@ -2,9 +2,15 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
+	"io"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,11 +37,12 @@ import (
 // request is answered with the exact answer of the same window cut at the
 // newest step whose buckets that previous answer left in the caches (its end
 // minus -query-range-freshness, on the request's step grid), evaluated with
-// no VictoriaLogs call at all (any attempt abandons it), with Loki's warning
-// drilldownPartialWarning and X-Proxy-Stale-Response (never kept by the
-// compatibility-edge or multi-tenant caches). The points after the cut are
-// left out, never zero-filled: the evaluation of the shorter window is the
-// proxy's usual one. The full read completes in the background and fills the
+// no VictoriaLogs call at all (any attempt abandons it), followed by that
+// previous answer's own points from the cut to its end when its body was kept
+// (-drilldown-chart-max-bytes), with Loki's warning drilldownPartialWarning
+// and X-Proxy-Stale-Response (never kept by the compatibility-edge or
+// multi-tenant caches). Nothing after the previous answer's end is shown and
+// nothing is zero-filled. The full read completes in the background and fills the
 // caches for the next request. Without a previous answer, or when the cut
 // window would read VictoriaLogs, the request waits for the full answer.
 
@@ -44,7 +51,7 @@ import (
 const drilldownPartialWarning = "still loading, refresh to see more"
 
 // drilldownChartEndPrefix starts the key of a chart's previous exact answer
-// record (its read start and window; no body).
+// record (its read start, window and, up to -drilldown-chart-max-bytes, body).
 const drilldownChartEndPrefix = "ddchart:v1:"
 
 // drilldownCutTimeout bounds the cache-only evaluation of a cut window, which
@@ -191,10 +198,14 @@ func drilldownStepNs(r *http.Request) (int64, bool) {
 func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next http.Handler, ref drilldownLastAnswerRef, stepNs int64) {
 	started := time.Now()
 	ctx := r.Context()
-	// record keeps the chart's previous exact answer (its read start and
-	// window, no body) for the next request.
-	record := func(readStart time.Time) {
-		if enc := encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, []byte{'1'}); enc != nil {
+	// record keeps the chart's previous exact answer for the next request:
+	// its read start, window and, up to -drilldown-chart-max-bytes, its body.
+	record := func(readStart time.Time, body []byte) {
+		kept := drilldownChartRecordBody(body, p.drilldownChartMaxBytes)
+		if kept == nil {
+			kept = drilldownChartNoBody
+		}
+		if enc := encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, kept); enc != nil {
 			p.cache.SetWithTTL(ref.key, enc, ref.bound)
 		}
 	}
@@ -209,18 +220,23 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 			rec.status = http.StatusOK
 		}
 		if rec.status == http.StatusOK && rec.header.Get(staleResponseHeader) == "" {
-			record(readStart)
+			record(readStart, rec.body.Bytes())
 		}
 		return &drilldownRecorded{status: rec.status, header: rec.header.Clone(), body: rec.body.Bytes()}, nil
 	}
-	// direct runs the request on w as it came (written as it is produced,
-	// never buffered) and records a 200 exact answer.
+	// direct runs the request on w as it came (written as it is produced;
+	// a copy of at most -drilldown-chart-max-bytes is kept for the record)
+	// and records a 200 exact answer.
 	direct := func(outcome string) {
 		readStart := time.Now()
-		sc := &statusCapture{ResponseWriter: w, code: http.StatusOK}
-		next.ServeHTTP(sc, r)
-		if sc.wroteHeader && sc.code == http.StatusOK && w.Header().Get(staleResponseHeader) == "" {
-			record(readStart)
+		tee := &drilldownTee{statusCapture: &statusCapture{ResponseWriter: w, code: http.StatusOK}, max: p.drilldownChartMaxBytes}
+		next.ServeHTTP(tee, r)
+		if tee.wroteHeader && tee.code == http.StatusOK && w.Header().Get(staleResponseHeader) == "" {
+			var body []byte
+			if !tee.over {
+				body = tee.buf.Bytes()
+			}
+			record(readStart, body)
 		}
 		if outcome != "" {
 			p.observeDrilldownChart(ctx, outcome, started)
@@ -265,11 +281,15 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 		}
 	}
 	if body, ok := p.drilldownCutAnswer(r, next, cut); ok {
+		newest := cut
+		if spliced, until, ok := p.drilldownChartSplice(body, ref, last, cut, stepNs); ok {
+			body, newest = spliced, max(newest, until)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		markStaleResponse(w.Header())
 		_, _ = w.Write(withLokiWarning(body, drilldownPartialWarning))
 		p.observeDrilldownChart(ctx, "partial", started)
-		p.observeInternalOperation(ctx, "drilldown_chart_lag", "partial", time.Duration(ref.endNs-cut))
+		p.observeInternalOperation(ctx, "drilldown_chart_lag", "partial", time.Duration(ref.endNs-newest))
 		return
 	}
 	if results == nil {
@@ -327,6 +347,8 @@ func (p *Proxy) drilldownCutAnswer(r *http.Request, next http.Handler, cut int64
 	only := &drilldownCacheOnly{cancel: cancel}
 	ctx = context.WithValue(ctx, drilldownCacheOnlyKey{}, only)
 	cutReq := r.Clone(ctx)
+	// The cut answer is rewritten (warning, spliced points): read it plain.
+	cutReq.Header.Del("Accept-Encoding")
 	q := cutReq.URL.Query()
 	q.Set("end", strconv.FormatInt(cut, 10))
 	cutReq.URL.RawQuery = q.Encode()
@@ -355,4 +377,186 @@ func (p *Proxy) writeDrilldownRecordedResult(w http.ResponseWriter, ctx context.
 
 func (p *Proxy) observeDrilldownChart(ctx context.Context, outcome string, started time.Time) {
 	p.observeInternalOperation(ctx, "drilldown_chart", outcome, time.Since(started))
+}
+
+// drilldownChartNoBody stands for the body of a chart record that keeps none
+// (the answer was larger than -drilldown-chart-max-bytes, encoded otherwise
+// than gzip, or the flag is 0): only its read start and window are used.
+var drilldownChartNoBody = []byte{'-'}
+
+// drilldownTee is a statusCapture that keeps a copy of what it writes, up to
+// max bytes; over reports a body larger than that (nothing kept).
+type drilldownTee struct {
+	*statusCapture
+	max  int
+	buf  bytes.Buffer
+	over bool
+}
+
+func (t *drilldownTee) Write(b []byte) (int, error) {
+	n, err := t.statusCapture.Write(b)
+	if !t.over {
+		if t.buf.Len()+n > t.max {
+			t.over = true
+			t.buf = bytes.Buffer{}
+		} else {
+			t.buf.Write(b[:n])
+		}
+	}
+	return n, err
+}
+
+// drilldownChartRecordBody is the plain JSON of a chart's 200 answer to keep
+// in its record: nil when maxBytes is 0 or the answer is larger than maxBytes
+// (uncompressed). The bytes are read as they are: a gzip stream (an answer
+// the response cache stored compressed) is decompressed, a JSON object kept,
+// anything else dropped. The header is not consulted: a compressing writer
+// outside the chart layer sets Content-Encoding on bytes it has not
+// compressed yet.
+func drilldownChartRecordBody(body []byte, maxBytes int) []byte {
+	if maxBytes <= 0 || len(body) == 0 {
+		return nil
+	}
+	if len(body) > 2 && body[0] == 0x1f && body[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil
+		}
+		plain, err := io.ReadAll(io.LimitReader(zr, int64(maxBytes)+1))
+		if err != nil || len(plain) == 0 {
+			return nil
+		}
+		body = plain
+	}
+	if len(body) > maxBytes || body[0] != '{' {
+		return nil
+	}
+	return body
+}
+
+// drilldownChartSplice adds to cut, the exact answer of the request's window
+// up to cutNs, the points of the chart's previous exact answer (last) after
+// cutNs up to its end, when last kept its body and answered on the request's
+// step grid. It returns the newest point added; false leaves cut alone.
+func (p *Proxy) drilldownChartSplice(cut []byte, ref drilldownLastAnswerRef, last drilldownLastAnswer, cutNs, stepNs int64) ([]byte, int64, bool) {
+	if len(last.body) == 0 || last.body[0] != '{' || stepNs <= 0 || (ref.startNs-last.startNs)%stepNs != 0 {
+		return nil, 0, false
+	}
+	until := last.endNs
+	if ref.endNs < until {
+		until = ref.endNs
+	}
+	return spliceDrilldownChart(cut, last.body, cutNs, until, stepNs)
+}
+
+// drilldownSeries is one series of a matrix answer, kept as written.
+type drilldownSeries struct {
+	Metric json.RawMessage   `json:"metric"`
+	Values []json.RawMessage `json:"values"`
+}
+
+// spliceDrilldownChart appends to each series of cut (a matrix answer) the
+// points of the same series of prev with a timestamp after cutNs and not
+// after untilNs (half a step of tolerance either way: points sit on the step
+// grid); a series only prev has there is added, and the series keep Loki's
+// order by label set. It returns the newest timestamp added, and false when
+// either body is not a matrix answer or nothing was added.
+func spliceDrilldownChart(cut, prev []byte, cutNs, untilNs, stepNs int64) ([]byte, int64, bool) {
+	matrix := func(body []byte) (top, data map[string]json.RawMessage, series []drilldownSeries, ok bool) {
+		var resultType string
+		if json.Unmarshal(body, &top) != nil || json.Unmarshal(top["data"], &data) != nil ||
+			json.Unmarshal(data["resultType"], &resultType) != nil || resultType != "matrix" ||
+			json.Unmarshal(data["result"], &series) != nil {
+			return nil, nil, nil, false
+		}
+		return top, data, series, true
+	}
+	top, data, out, ok1 := matrix(cut)
+	_, _, older, ok2 := matrix(prev)
+	if !ok1 || !ok2 {
+		return nil, 0, false
+	}
+	labelsOf := func(raw json.RawMessage) (map[string]string, string) {
+		var m map[string]string
+		_ = json.Unmarshal(raw, &m)
+		names := make([]string, 0, len(m))
+		for name := range m {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var key strings.Builder
+		for _, name := range names {
+			key.WriteString(name)
+			key.WriteByte(0)
+			key.WriteString(m[name])
+			key.WriteByte(0)
+		}
+		return m, key.String()
+	}
+	at := make(map[string]int, len(out))
+	for i, s := range out {
+		_, key := labelsOf(s.Metric)
+		at[key] = i
+	}
+	half := stepNs / 2
+	var newest int64
+	added := false
+	for _, s := range older {
+		var points []json.RawMessage
+		for _, point := range s.Values {
+			var pair [2]json.RawMessage
+			if json.Unmarshal(point, &pair) != nil {
+				return nil, 0, false
+			}
+			sec, err := strconv.ParseFloat(string(pair[0]), 64)
+			if err != nil {
+				return nil, 0, false
+			}
+			ts := int64(math.Round(sec * 1e9))
+			if ts > cutNs+half && ts <= untilNs+half {
+				points = append(points, point)
+				newest = max(newest, ts)
+			}
+		}
+		if len(points) == 0 {
+			continue
+		}
+		added = true
+		_, key := labelsOf(s.Metric)
+		if i, ok := at[key]; ok {
+			out[i].Values = append(out[i].Values, points...)
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, drilldownSeries{Metric: s.Metric, Values: points})
+	}
+	if !added {
+		return nil, 0, false
+	}
+	order := make([]orderedLabelSet, len(out))
+	for i, s := range out {
+		m, _ := labelsOf(s.Metric)
+		order[i] = prepareLabelOrder(m)
+	}
+	idx := make([]int, len(out))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool { return order[idx[a]].compare(order[idx[b]]) < 0 })
+	sorted := make([]drilldownSeries, len(out))
+	for i, j := range idx {
+		sorted[i] = out[j]
+	}
+	var err error
+	if data["result"], err = json.Marshal(sorted); err != nil {
+		return nil, 0, false
+	}
+	if top["data"], err = marshalOrderedJSONObject(data, []string{"resultType", "result", "stats"}); err != nil {
+		return nil, 0, false
+	}
+	body, err := marshalOrderedJSONObject(top, []string{"status", "data"})
+	if err != nil {
+		return nil, 0, false
+	}
+	return body, newest, true
 }
