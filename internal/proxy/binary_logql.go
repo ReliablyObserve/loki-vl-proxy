@@ -364,40 +364,10 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 		_, _ = w.Write(body)
 		return
 	}
-	var bodies [2][]byte
-	operands := [2]logqlpkg.Expr{expr.Left, expr.Right}
-	vectors := !leftScalar && !rightScalar
-	var deferred *binaryOperandResponse // the left operand's overflowing capture, joined after the right one
-	for i, operand := range operands {
-		if (i == 0 && leftScalar) || (i == 1 && rightScalar) {
-			continue
-		}
-		response := p.evaluateBinaryLogQLOperandFiltered(r, operand, resultType, nil, vectors && binaryOperandFilterable(expr, i))
-		if response.status >= 400 && response.overflowed {
-			switch {
-			case deferred != nil:
-				// Both operands overflow: the answer is the left one's, as without the filter.
-				response = deferred
-			case vectors && binaryOperandFilterable(expr, i) && i == 0:
-				deferred = response
-				continue
-			case vectors && binaryOperandFilterable(expr, i):
-				response = p.evaluateBinaryOperandForJoin(r, expr, 1, bodies[0], response, resultType)
-			}
-		}
-		if response.status >= 400 {
-			p.writeBinaryOperandFailure(w, response)
-			return
-		}
-		bodies[i] = response.body.Bytes()
-	}
-	if deferred != nil {
-		response := p.evaluateBinaryOperandForJoin(r, expr, 0, bodies[1], deferred, resultType)
-		if response.status >= 400 {
-			p.writeBinaryOperandFailure(w, response)
-			return
-		}
-		bodies[0] = response.body.Bytes()
+	bodies, failed := p.evaluateBinaryOperands(r, expr, resultType, leftScalar, rightScalar)
+	if failed != nil {
+		p.writeBinaryOperandFailure(w, failed)
+		return
 	}
 	var result []byte
 	var err error
@@ -422,6 +392,47 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(result)
+}
+
+// evaluateBinaryOperands captures the answers of expr's vector operands, or returns the failure that answers the
+// expression. An operand whose capture overflows -backend-max-buffered-response-bytes is read again through an
+// operandKeyFilter once the other operand's answer is in (binary_operand_filter.go); a left operand that overflows
+// waits for the right one.
+func (p *Proxy) evaluateBinaryOperands(r *http.Request, expr *logqlpkg.BinOpExpr, resultType string, leftScalar, rightScalar bool) (bodies [2][]byte, failed *binaryOperandResponse) {
+	operands := [2]logqlpkg.Expr{expr.Left, expr.Right}
+	vectors := !leftScalar && !rightScalar
+	var deferred *binaryOperandResponse // the left operand's overflowing capture, joined after the right one
+	for i, operand := range operands {
+		if (i == 0 && leftScalar) || (i == 1 && rightScalar) {
+			continue
+		}
+		filterable := vectors && binaryOperandFilterable(expr, i)
+		response := p.evaluateBinaryLogQLOperandFiltered(r, operand, resultType, nil, filterable)
+		if response.status >= 400 && response.overflowed {
+			switch {
+			case deferred != nil:
+				// Both operands overflow: the answer is the left one's, as without the filter.
+				response = deferred
+			case filterable && i == 0:
+				deferred = response
+				continue
+			case filterable:
+				response = p.evaluateBinaryOperandForJoin(r, expr, 1, bodies[0], response, resultType)
+			}
+		}
+		if response.status >= 400 {
+			return bodies, response
+		}
+		bodies[i] = response.body.Bytes()
+	}
+	if deferred != nil {
+		response := p.evaluateBinaryOperandForJoin(r, expr, 0, bodies[1], deferred, resultType)
+		if response.status >= 400 {
+			return bodies, response
+		}
+		bodies[0] = response.body.Bytes()
+	}
+	return bodies, nil
 }
 
 // writeBinaryOperandFailure answers an operand's failure as the expression's.

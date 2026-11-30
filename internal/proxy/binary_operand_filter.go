@@ -125,107 +125,129 @@ func (f *operandKeyFilter) complete() bool { return f.phase != 1 }
 
 // feed reads the next bytes of the answer and passes on, through emit, what is kept.
 func (f *operandKeyFilter) feed(data []byte, emit func([]byte) error) error {
-	run := 0 // start of the bytes kept as written (phases 0 and 2)
 	if f.phase == 2 {
 		return emit(data)
 	}
-	elemFrom := 0
+	elemFrom := 0 // where the current element starts in data
 	for i := 0; i < len(data); i++ {
-		c := data[i]
-		if f.phase == 1 && f.elemDepth > 0 {
-			if f.inStr {
-				f.scanString(c)
-				continue
+		var err error
+		switch {
+		case f.phase == 1 && f.elemDepth > 0:
+			err = f.elementByte(data, i, elemFrom, emit)
+		case f.phase == 1:
+			if data[i] == ']' {
+				f.phase = 2
+				return emit(data[i:])
 			}
-			switch c {
-			case '"':
-				f.inStr = true
-			case '{', '[':
-				f.elemDepth++
-			case '}', ']':
-				f.elemDepth--
-				if f.elemDepth == 0 {
-					f.elem = append(f.elem, data[elemFrom:i+1]...)
-					if err := f.element(emit); err != nil {
-						return err
-					}
-				}
-			}
-			continue
+			elemFrom, err = f.arrayByte(data[i], i, elemFrom)
+		default:
+			err = f.headByte(data, i, emit)
 		}
-		if f.phase == 1 {
-			switch c {
-			case '{':
-				f.elemDepth, elemFrom = 1, i
-				f.elem = f.elem[:0]
-			case ']':
-				f.phase, run = 2, i
-				return emit(data[run:])
-			case ',', ' ', '\n', '\r', '\t':
-			default:
-				return errOperandFilterShape
-			}
-			continue
-		}
-		// Phase 0: the structure up to the result array.
-		if f.inStr {
-			if f.collecting && !f.esc && c != '"' && c != '\\' {
-				if len(f.keyBuf) < 16 {
-					f.keyBuf = append(f.keyBuf, c)
-				} else {
-					f.keyLong = true
-				}
-			}
-			wasStr := f.inStr
-			f.scanString(c)
-			if wasStr && !f.inStr && f.collecting {
-				f.collecting = false
-				key := string(f.keyBuf)
-				if f.keyLong {
-					key = ""
-				}
-				f.stack[len(f.stack)-1].key = key
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			f.inStr = true
-			if n := len(f.stack); n > 0 && n <= 2 && f.stack[n-1].obj && f.stack[n-1].expectKey {
-				f.collecting, f.keyBuf, f.keyLong = true, f.keyBuf[:0], false
-			}
-		case '{':
-			f.stack = append(f.stack, operandFilterFrame{obj: true, expectKey: true})
-		case '[':
-			if len(f.stack) == 2 && f.stack[0].obj && f.stack[0].key == "data" && f.stack[1].obj && f.stack[1].key == "result" {
-				if err := emit(data[run : i+1]); err != nil {
-					return err
-				}
-				f.phase = 1
-				continue
-			}
-			f.stack = append(f.stack, operandFilterFrame{})
-		case '}', ']':
-			if len(f.stack) > 0 {
-				f.stack = f.stack[:len(f.stack)-1]
-			}
-		case ':':
-			if n := len(f.stack); n > 0 {
-				f.stack[n-1].expectKey = false
-			}
-		case ',':
-			if n := len(f.stack); n > 0 && f.stack[n-1].obj {
-				f.stack[n-1].expectKey = true
-			}
+		if err != nil {
+			return err
 		}
 	}
 	switch {
 	case f.phase == 0:
-		return emit(data[run:])
+		return emit(data)
 	case f.phase == 1 && f.elemDepth > 0:
 		f.elem = append(f.elem, data[elemFrom:]...)
 	}
 	return nil
+}
+
+// elementByte reads a byte of a series element; the element ends with its closing brace.
+func (f *operandKeyFilter) elementByte(data []byte, i, elemFrom int, emit func([]byte) error) error {
+	c := data[i]
+	if f.inStr {
+		f.scanString(c)
+		return nil
+	}
+	switch c {
+	case '"':
+		f.inStr = true
+	case '{', '[':
+		f.elemDepth++
+	case '}', ']':
+		f.elemDepth--
+		if f.elemDepth == 0 {
+			f.elem = append(f.elem, data[elemFrom:i+1]...)
+			return f.element(emit)
+		}
+	}
+	return nil
+}
+
+// arrayByte reads a byte of the result array between elements: an element starts, or a separator is skipped.
+func (f *operandKeyFilter) arrayByte(c byte, i, elemFrom int) (int, error) {
+	switch c {
+	case '{':
+		f.elemDepth = 1
+		f.elem = f.elem[:0]
+		return i, nil
+	case ',', ' ', '\n', '\r', '\t':
+		return elemFrom, nil
+	}
+	return elemFrom, errOperandFilterShape
+}
+
+// headByte reads a byte before the result array, tracking the structure to find `"result"` of `"data"`. The
+// bytes before the array are emitted when the array starts (or when the chunk ends).
+func (f *operandKeyFilter) headByte(data []byte, i int, emit func([]byte) error) error {
+	c := data[i]
+	if f.inStr {
+		f.keyByte(c)
+		return nil
+	}
+	n := len(f.stack)
+	switch c {
+	case '"':
+		f.inStr = true
+		if n > 0 && n <= 2 && f.stack[n-1].obj && f.stack[n-1].expectKey {
+			f.collecting, f.keyBuf, f.keyLong = true, f.keyBuf[:0], false
+		}
+	case '{':
+		f.stack = append(f.stack, operandFilterFrame{obj: true, expectKey: true})
+	case '[':
+		if n == 2 && f.stack[0].obj && f.stack[0].key == "data" && f.stack[1].obj && f.stack[1].key == "result" {
+			f.phase = 1
+			return emit(data[:i+1])
+		}
+		f.stack = append(f.stack, operandFilterFrame{})
+	case '}', ']':
+		if n > 0 {
+			f.stack = f.stack[:n-1]
+		}
+	case ':':
+		if n > 0 {
+			f.stack[n-1].expectKey = false
+		}
+	case ',':
+		if n > 0 && f.stack[n-1].obj {
+			f.stack[n-1].expectKey = true
+		}
+	}
+	return nil
+}
+
+// keyByte reads a byte inside a string before the result array, keeping the key being read.
+func (f *operandKeyFilter) keyByte(c byte) {
+	if f.collecting && !f.esc && c != '"' && c != '\\' {
+		if len(f.keyBuf) < 16 {
+			f.keyBuf = append(f.keyBuf, c)
+		} else {
+			f.keyLong = true
+		}
+	}
+	f.scanString(c)
+	if !f.inStr && f.collecting {
+		f.collecting = false
+		key := string(f.keyBuf)
+		if f.keyLong {
+			key = ""
+		}
+		f.stack[len(f.stack)-1].key = key
+	}
 }
 
 func (f *operandKeyFilter) scanString(c byte) {

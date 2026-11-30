@@ -2,11 +2,15 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/maphash"
+	"math/rand/v2"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -267,5 +271,132 @@ func BenchmarkOperandKeyFilter(b *testing.B) {
 		if _, err := runOperandFilter(newOperandKeyFilter(vm, keys, nil, true, seed), body.Bytes(), 32<<10); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// filterOperandForJoin is the filter as the binary route applies it (evaluateBinaryOperandForJoin): the operand on
+// side read through the other operand's keys, a second time with the keys the one side repeats.
+func filterOperandForJoin(t *testing.T, op string, vm *physical.Matching, side int, operand, other []byte) []byte {
+	t.Helper()
+	keys, err := binaryOperandKeys(other, vm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oneSide := operandKeyFilterSide(op, vm, side)
+	seed := maphash.MakeSeed()
+	f := newOperandKeyFilter(vm, keys, nil, oneSide, seed)
+	out, err := runOperandFilter(f, operand, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oneSide && len(f.repeated) > 0 {
+		again := newOperandKeyFilter(vm, keys, f.repeated, true, seed)
+		if out, err = runOperandFilter(again, operand, 7); err != nil || len(again.repeated) > 0 {
+			t.Fatalf("second pass: %v, %d keys repeated again", err, len(again.repeated))
+		}
+	}
+	return out
+}
+
+// generatedOperand is a matrix answer of up to six series over labels a, b and c with values from a small set
+// (so keys repeat and collide), at some of four timestamps.
+func generatedOperand(rng *rand.Rand) []byte {
+	var b strings.Builder
+	b.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
+	n := rng.IntN(7)
+	seen := map[string]bool{}
+	written := 0
+	for i := 0; i < n; i++ {
+		labels := map[string]string{}
+		for _, name := range []string{"a", "b", "c"} {
+			if v := rng.IntN(4); v > 0 {
+				labels[name] = strconv.Itoa(v)
+			}
+		}
+		key := binaryLabelKey(labels)
+		if seen[key] {
+			continue // one series per label set, as an answer holds
+		}
+		seen[key] = true
+		if written > 0 {
+			b.WriteByte(',')
+		}
+		written++
+		b.WriteString(`{"metric":` + key + `,"values":[`)
+		points := 0
+		for ts := 1; ts <= 4; ts++ {
+			if rng.IntN(3) == 0 {
+				continue
+			}
+			if points > 0 {
+				b.WriteByte(',')
+			}
+			points++
+			b.WriteString(`[` + strconv.Itoa(ts) + `,"` + strconv.Itoa(rng.IntN(5)) + `"]`)
+		}
+		b.WriteString(`]}`)
+	}
+	b.WriteString(`]}}`)
+	return []byte(b.String())
+}
+
+// TestOperandKeyFilter_GeneratedJoinsAnswerAsTheWholeOperand: for generated operands under every operator and every
+// matching (none, on(), on(a), on(a, b), ignoring(c), group_left and group_right with and without included labels,
+// bool), the join of the filtered operand (either side the route filters) gives the same answer, or the same error,
+// as the join of the whole operand. This is the filter's correctness, derived from the join's own key and rules,
+// independent of any query shape.
+//
+// conformance: semantics/json-count-mixed-window-binary-failures
+func TestOperandKeyFilter_GeneratedJoinsAnswerAsTheWholeOperand(t *testing.T) {
+	matchings := []*physical.Matching{
+		nil,
+		{MatchOn: true},
+		{MatchOn: true, On: []string{"a"}},
+		{MatchOn: true, On: []string{"a", "b"}},
+		{Ignoring: []string{"c"}},
+		{MatchOn: true, On: []string{"a"}, GroupSide: "group_left"},
+		{MatchOn: true, On: []string{"a"}, GroupSide: "group_left", GroupLeft: []string{"c"}},
+		{MatchOn: true, On: []string{"a"}, GroupSide: "group_right"},
+		{Ignoring: []string{"b"}, GroupSide: "group_right", GroupRight: []string{"b"}},
+	}
+	ops := []string{"+", "-", "*", "/", "==", "!=", ">", "<=", "and", "unless", "or"}
+	rng := rand.New(rand.NewPCG(1859, 1900))
+	ctx := context.Background()
+	compared, filtered := 0, 0
+	for round := 0; round < 400; round++ {
+		left, right := generatedOperand(rng), generatedOperand(rng)
+		for _, op := range ops {
+			for _, vm := range matchings {
+				for _, returnBool := range []bool{false, true} {
+					if returnBool && op != "==" && op != "!=" && op != ">" && op != "<=" {
+						continue
+					}
+					want, wantErr := matchBinaryMetricResultsContext(ctx, left, right, op, "matrix", vm, returnBool)
+					for side := 0; side < 2; side++ {
+						if ok, _ := operandKeyFilterSide(op, vm, side); !ok {
+							continue
+						}
+						l, r := left, right
+						if side == 0 {
+							l = filterOperandForJoin(t, op, vm, 0, left, right)
+						} else {
+							r = filterOperandForJoin(t, op, vm, 1, right, left)
+						}
+						if len(l) < len(left) || len(r) < len(right) {
+							filtered++
+						}
+						got, gotErr := matchBinaryMetricResultsContext(ctx, l, r, op, "matrix", vm, returnBool)
+						compared++
+						if fmt.Sprint(gotErr) != fmt.Sprint(wantErr) || !bytes.Equal(got, want) {
+							t.Fatalf("%s %+v bool=%v side %d:\nleft  %s\nright %s\nwhole: %s %v\nfiltered: %s %v", op, vm, returnBool, side, left, right, want, wantErr, got, gotErr)
+						}
+					}
+				}
+			}
+		}
+	}
+	t.Logf("%d joins compared, %d with a filtered operand smaller than the whole", compared, filtered)
+	if filtered == 0 {
+		t.Fatal("no generated join dropped a series")
 	}
 }
