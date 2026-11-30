@@ -22,7 +22,10 @@ why: |
   daily A/B runs against an idle VictoriaLogs.
 
   The gate counts instead of timing. A whole proxy runs inside a
-  testing/synctest bubble with a virtual clock, with every flag at its
+  testing/synctest bubble with a virtual clock moved to 2026-01-01 UTC
+  before each scenario (at the bubble's start, 2000-01-01, nanosecond
+  timestamps have 18 digits and the proxy reads them as microseconds, so
+  short listings looked like long metadata scans), with every flag at its
   shipped default (internal/proxy/testdata/drilldown_gate_defaults.json,
   held equal to the flags by cmd/proxy TestDrilldownGateDefaultsMatchFlags),
   behind an in-memory VictoriaLogs that answers every call in exactly 4 s

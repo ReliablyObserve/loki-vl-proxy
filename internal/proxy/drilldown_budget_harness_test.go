@@ -26,8 +26,9 @@ import (
 // every VictoriaLogs call takes exactly ddCallLatency (4 s, the per-call latency
 // of a slow federated VictoriaLogs select) and a request's serial rounds and
 // answer time are exact multiples of it, at no wall-clock cost. The bubble's
-// clock starts at 2000-01-01 00:00:00 UTC; a scenario first sleeps to the
-// position in the hour and UTC day it runs at, so where "now" lies is pinned.
+// clock starts at 2000-01-01 00:00:00 UTC; a scenario first sleeps to ddEpoch
+// (2026-01-01, so timestamps have the 19 digits of real requests) and then to
+// the position in the hour and UTC day it runs at, so where "now" lies is pinned.
 //
 // VictoriaLogs is ddFakeVL, an in-memory backend behind ddLatencyTransport (no
 // sockets, which a bubble cannot wait on). It answers every endpoint a

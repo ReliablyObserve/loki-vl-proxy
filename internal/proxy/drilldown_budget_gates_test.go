@@ -145,11 +145,20 @@ var ddPages = []ddPage{
 	}},
 }
 
+// ddEpoch is the UTC midnight every scenario starts from. A bubble's clock
+// starts at 2000-01-01, where Unix nanoseconds have 18 digits; the proxy reads
+// a numeric time below 1e18 (before 2001-09-09) as microseconds
+// (normalizeUnixNanos), so at 2000 every 5-minute inventory piece looked like
+// an 83-hour metadata scan and queued for the metadata-scan limiter. Today's
+// clock has 19 digits, as every real request does.
+var ddEpoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // ddPosition is where "now" lies when a scenario runs: mid-hour, and just
-// after a UTC midnight (the bubble's clock starts at 2000-01-01 00:00 UTC).
+// after a UTC midnight (each scenario first moves the bubble's clock to
+// ddEpoch, a UTC midnight).
 type ddPosition struct {
 	name  string
-	since time.Duration // after the bubble's midnight
+	since time.Duration // after ddEpoch
 }
 
 var ddPositions = []ddPosition{{"12:26", 12*time.Hour + 26*time.Minute + 50*time.Second}, {"00:07", 7*time.Minute + 50*time.Second}}
@@ -198,7 +207,7 @@ func ddRunScenario(t *testing.T, d ddDefaults, pos ddPosition, rg ddRange, pg dd
 	out := ddSample{}
 	ddWarmGlobals()
 	synctest.Test(t, func(t *testing.T) {
-		time.Sleep(pos.since)
+		time.Sleep(time.Until(ddEpoch) + pos.since)
 		vl := &ddFakeVL{}
 		ddSeed(vl, time.Now())
 		prefix := pos.name + "/" + rg.name + "/" + pg.name + "/"
