@@ -918,7 +918,7 @@ func detectedLevelRefreshAhead(t *testing.T, query string) {
 	if len(chain) != 2 || !strings.Contains(chain[1], "__lw") || strings.Contains(chain[1], levelChain) {
 		t.Fatalf("expected two pruned reads carrying the witness: %q", chain)
 	}
-	entry, ok := p.levelPresenceEntry(context.Background(), detectedLevelTestBase(t, fake))
+	entry, ok := p.levelPresenceEntry(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), detectedLevelTestBase(t, fake))))
 	if !ok || !entry.to.Equal(end.Add(time.Nanosecond)) {
 		t.Fatalf("the background probe did not extend the entry to the refresh's end: %+v (ok %v), end %v", entry, ok, end)
 	}
@@ -967,7 +967,7 @@ func TestDetectedLevelRefreshAheadCatchesANewKey(t *testing.T) {
 	if len(chain) != 3 || !strings.Contains(chain[1], "__lw") || !strings.Contains(chain[2], levelChain) {
 		t.Fatalf("expected a pruned read, the refresh flagged, and the full chain: %q", chain)
 	}
-	if _, ok := p.levelPresenceEntry(context.Background(), detectedLevelTestBase(t, fake)); ok {
+	if _, ok := p.levelPresenceEntry(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), detectedLevelTestBase(t, fake)))); ok {
 		t.Fatal("the dropped mask came back")
 	}
 }
@@ -1017,7 +1017,8 @@ func TestLevelPresenceRefreshStopsWithTheProxy(t *testing.T) {
 	fake.mu.Lock()
 	probes := len(fake.presenceCalls)
 	fake.mu.Unlock()
-	p.refreshLevelPresence(context.Background(), detectedLevelTestBase(t, fake), end.Add(2*time.Second))
+	base := detectedLevelTestBase(t, fake)
+	p.refreshLevelPresence(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), base)), base, end.Add(2*time.Second))
 	p.levelPresenceAhead.wg.Wait()
 	fake.mu.Lock()
 	after := len(fake.presenceCalls)

@@ -21,7 +21,6 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
-	"golang.org/x/sync/singleflight"
 )
 
 // The pipes that derive detected_level (translate.BuildDetectedLevelChain)
@@ -458,9 +457,10 @@ func (p *Proxy) detectedLevelMask(ctx context.Context, base string, start, end t
 // ends, and probing first sends the calls the background would.
 func (p *Proxy) detectedLevelMaskAhead(ctx context.Context, base string, start, end time.Time) string {
 	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 && !deterministicProbes(ctx) {
-		if entry, ok := p.levelPresenceEntry(ctx, base); ok && !start.Before(entry.from) && !start.After(entry.to) && end.After(entry.to) {
+		key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
+		if entry, ok := p.levelPresenceEntry(ctx, key); ok && !start.Before(entry.from) && !start.After(entry.to) && end.After(entry.to) {
 			p.observeInternalOperation(ctx, levelPresenceOperation, "cached_ahead", 0)
-			p.refreshLevelPresence(ctx, base, end)
+			p.refreshLevelPresence(ctx, key, base, end)
 			return entry.mask
 		}
 	}
@@ -483,8 +483,8 @@ type levelPresenceCached struct {
 	ttl      time.Duration // what is left of the entry's life
 }
 
-func (p *Proxy) levelPresenceEntry(ctx context.Context, base string) (levelPresenceCached, bool) {
-	raw, remaining, ok := p.cacheGetWithTTL(ctx, p.cache, p.windowProbeKey(ctx, levelPresenceKey(ctx, base)))
+func (p *Proxy) levelPresenceEntry(ctx context.Context, key string) (levelPresenceCached, bool) {
+	raw, remaining, ok := p.cacheGetWithTTL(ctx, p.cache, key)
 	if !ok {
 		return levelPresenceCached{}, false
 	}
@@ -509,8 +509,8 @@ func (p *Proxy) levelPresenceEntry(ctx context.Context, base string) (levelPrese
 // (coveredWindowProbe's rules). An entry that changed while the probe ran is
 // left as it is: the witness may have dropped it for a row the mask missed,
 // and the extension must not bring that mask back.
-func (p *Proxy) extendLevelPresence(ctx context.Context, base string, end time.Time) string {
-	entry, ok := p.levelPresenceEntry(ctx, base)
+func (p *Proxy) extendLevelPresence(ctx context.Context, key, base string, end time.Time) string {
+	entry, ok := p.levelPresenceEntry(ctx, key)
 	if !ok {
 		return "superseded"
 	}
@@ -527,7 +527,7 @@ func (p *Proxy) extendLevelPresence(ctx context.Context, base string, end time.T
 		}
 		return "failed"
 	}
-	now, ok := p.levelPresenceEntry(ctx, base)
+	now, ok := p.levelPresenceEntry(ctx, key)
 	if !ok || now.raw != entry.raw {
 		return "superseded"
 	}
@@ -536,7 +536,6 @@ func (p *Proxy) extendLevelPresence(ctx context.Context, base string, end time.T
 		coveredTo = settled
 	}
 	if coveredTo.After(entry.to) && now.ttl > 0 {
-		key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
 		p.cache.SetLocalOnlyWithTTL(key, []byte(fmt.Sprintf("%d %d %s", entry.from.UnixNano(), coveredTo.UnixNano(), orMasks(entry.mask, found))), now.ttl)
 	}
 	return "refreshed"
@@ -546,43 +545,49 @@ func (p *Proxy) extendLevelPresence(ctx context.Context, base string, end time.T
 // (detectedLevelMaskAhead): one at a time per cached entry, stopped when the
 // proxy shuts down.
 type levelPresenceRefreshes struct {
-	mu      sync.Mutex
-	stopped context.Context
-	stop    context.CancelFunc
-	wg      sync.WaitGroup
-	group   singleflight.Group
+	mu       sync.Mutex
+	stopped  context.Context
+	stop     context.CancelFunc
+	wg       sync.WaitGroup
+	inFlight map[string]struct{} // entry keys with a probe running
 }
 
 // refreshLevelPresence runs extendLevelPresence in the background. The probe
 // is the one the read would have made before (no VictoriaLogs call is added);
-// it does not count against the request, never waits for an admission slot,
-// and requests asking while one runs for the same entry share it.
-func (p *Proxy) refreshLevelPresence(ctx context.Context, base string, end time.Time) {
+// it does not count against the request and never waits for an admission
+// slot. A read whose entry already has a probe running starts none: that
+// probe covers the window up to its own end, and the next read probes the rest.
+func (p *Proxy) refreshLevelPresence(ctx context.Context, key, base string, end time.Time) {
 	s := &p.levelPresenceAhead
 	s.mu.Lock()
 	if s.stopped == nil {
 		s.stopped, s.stop = context.WithCancel(context.Background())
 	}
 	stopped := s.stopped
-	if stopped.Err() != nil {
+	if _, running := s.inFlight[key]; running || stopped.Err() != nil {
 		s.mu.Unlock()
 		return
 	}
+	if s.inFlight == nil {
+		s.inFlight = make(map[string]struct{})
+	}
+	s.inFlight[key] = struct{}{}
 	s.wg.Add(1)
 	s.mu.Unlock()
-	key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
 	detached := withBackgroundInventory(context.WithValue(context.WithoutCancel(ctx), requestTelemetryKey, (*requestTelemetry)(nil)))
 	go func() {
 		defer s.wg.Done()
-		_, _, _ = s.group.Do(key, func() (interface{}, error) {
-			started := time.Now()
-			bg, cancel := context.WithTimeout(detached, p.labelBackgroundTimeout())
-			defer cancel()
-			defer context.AfterFunc(stopped, cancel)()
-			outcome := p.extendLevelPresence(bg, base, end)
-			p.observeInternalOperation(bg, levelPresenceOperation+"_refresh", outcome, time.Since(started))
-			return nil, nil
-		})
+		defer func() {
+			s.mu.Lock()
+			delete(s.inFlight, key)
+			s.mu.Unlock()
+		}()
+		started := time.Now()
+		bg, cancel := context.WithTimeout(detached, p.labelBackgroundTimeout())
+		defer cancel()
+		defer context.AfterFunc(stopped, cancel)()
+		outcome := p.extendLevelPresence(bg, key, base, end)
+		p.observeInternalOperation(bg, levelPresenceOperation+"_refresh", outcome, time.Since(started))
 	}()
 }
 
