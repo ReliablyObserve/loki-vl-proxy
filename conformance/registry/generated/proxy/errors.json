@@ -261,7 +261,7 @@
       "message": null,
       "status": 400,
       "status_token": "http.StatusBadRequest",
-      "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperand",
+      "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperandFiltered",
       "writer": "writeError"
     },
     {
@@ -273,7 +273,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperand",
+      "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperandFiltered",
       "writer": "writeErr"
     },
     {
@@ -286,6 +286,18 @@
       "status": null,
       "status_token": null,
       "where": "internal/proxy/binary_logql.go finishBinaryOperandResponse",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "ctx, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/binary_logql.go answerPendingOperand",
       "writer": "writeErr"
     },
     {
@@ -2817,11 +2829,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 194,
+        "count": 195,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 190,
+        "layer_sites": 191,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2829,6 +2841,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 227
+    "call_sites": 228
   }
 }

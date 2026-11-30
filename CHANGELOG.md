@@ -7,9 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+
 ### Fixed
 
 - A `detected_level` filter behind a stage selects the entries Loki selects. Loki attaches `detected_level` at ingest, so a `json`, `logfmt`, `regexp` or `pattern` parser, a line filter, `line_format`, `decolorize`, and a `drop`, `keep` or `label_format` that does not name it leave it unchanged. The proxy filtered the level field those stages leave instead: after `| json` or `| logfmt` it kept entries by the line's own `level` key, and after `drop` or `decolorize` it read the line as logfmt. Such a filter is now written ahead of the stages from the query plan; behind a `drop detected_level`, or a `keep` without it, it compares the empty value. A `sum by (detected_level)` over a filter behind a parser groups by the ingest level even when the line has a `detected_level` key. Log queries with `decolorize` are now served from the query plan (same VictoriaLogs query). A line holding a key called `detected_level` is no longer dropped by a filter on the label, with or without a stage ahead of it. Still read as before: the response labels of a `detected_level` entry behind `| json` or `| logfmt` on a line with a level key, a filter behind a stage that writes the label, and a metric query behind a stage that does not group by `detected_level` and is not evaluated from ordered JSON rows. Cached answers of affected queries are fenced (`@level-filter-after-stage-v1:`).
+
+## [2.398.0] - 2026-11-30
+
+### Performance
+
+- The label values warm now keeps each learned tenant's high-cardinality stream labels (a pod label) warm before anyone asks for them, and learned tenants survive a restart. With the index store on (a disk cache), a tenant's warm reads one VictoriaLogs streams listing of its last sealed hour (at most 1,000 streams), counts the distinct values of each stream field and adds the `-metadata-inventory-warm-high-cardinality` (default 2; 0 turns it off) fields with the most values over 64 to its warm set; those are the names whose first listing reads every stream of the window. Added names take only warm-set places no asked name holds and share the eight-first-warms budget; their segments go through the index store and peers. The probe's answer is kept in the index store for half the horizon, so a ring probes a tenant once per half horizon. Learned tenant IDs and last-seen times (no request or credential) are kept as one index store entry, so a starting replica warms them without waiting for their next listing. New outcomes of `loki_vl_proxy_internal_operation_total`: `metadata_inventory_warm_cardinality` (probed, cached, deferred, error) and `metadata_inventory_warm_tenants` (persisted, restored).
+
+## [2.397.0] - 2026-11-30
+
+### Fixed
+
+- A binary metric expression one of whose operands answers more than `-backend-max-buffered-response-bytes` once encoded, while the VictoriaLogs read under it fits, now answers what Loki answers instead of 500 `rpc error: code = ResourceExhausted ... (67108865 vs. 67108864)`. Example: `rate({service_name="api-gateway"}[5m]) + count_over_time({service_name="api-gateway"} | json [1h])` at a 60 s step, whose JSON side has one series per distinct label set (Loki answers no series). When an operand's captured answer overflows, the binary route evaluates the other operand, then reads the overflowing one again through a streaming filter that keeps only the series the join reads:
+  - the series whose match key the other operand has;
+  - on the "one" side of an arithmetic or comparison join, the series whose key another series repeats (Loki rejects those duplicates whether or not they match).
+
+  A union (`or`) is never filtered, and `unless` only on its right side. The join itself is unchanged, so Loki's matching errors still answer where Loki raises them. No limit is raised. A request that fits is served exactly as before, with the same VictoriaLogs calls; only a request that used to fail reads its operand a second time. The discarded first attempt is not logged, counted or held as a failure. Held by a Loki differential (recorded Loki engine answers against the proxy in front of VictoriaLogs v1.49.0 and v1.54.0: 11 shapes at the default and a 256 KiB bound, on and off the step grid), unit tests at every chunking, and `FuzzOperandKeyFilter` in fuzz-smoke. Registry: `semantics/json-count-mixed-window-binary-failures` (fixed).
 
 ## [2.396.0] - 2026-11-29
 
