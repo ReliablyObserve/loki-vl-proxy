@@ -420,7 +420,7 @@ func hoistedPair(q string, op physical.Op, caps logsql.Capabilities) (typed, bui
 	if strings.HasPrefix(built, "|") {
 		built = "* " + built
 	}
-	return guardedPair(withoutKeptOriginals(vq.Text), withoutKeptOriginals(lower.QuoteKeywordFieldText(built)))
+	return guardedPair(withoutKeptOriginals(leadingFilterMerged(vq.Text)), withoutKeptOriginals(lower.QuoteKeywordFieldText(built)))
 }
 
 // spelledAsTranslatorReads is q in the spelling the string translator reads as Loki does: each run of the blanks Loki's
