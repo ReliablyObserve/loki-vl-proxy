@@ -159,25 +159,21 @@ func unpackedLine(line string) string {
 }
 
 // unpackSplitPipes classify the selected lines (see above): jsonRawField on a line read as a raw row, and a packed
-// line's _msg replaced with its `_entry`. On a line without the `_entry` word the sentinel member is spliced into _msg
-// after its first brace and taken out again after the unpack, with literal replacements as the parser error check's
-// mark does (logsql.JSONMark): a line opening with no brace is no object for Loki's unpack, so it is no plain or packed
-// line whatever the splice did.
+// line's _msg replaced with its `_entry`. The sentinel member is spliced into _msg after its first brace and taken out
+// again after the unpack, with literal replacements as the parser error check's mark does (logsql.JSONMark): a line
+// opening with no brace is no object for Loki's unpack, so it is no plain or packed line whatever the splice did.
 func (p *Proxy) unpackSplitPipes() []logsql.Pipe {
 	member := "{\"" + jsonValidField + "\":1"
 	plain := logsql.AnyOf{logsql.FieldExact("_msg", ""), logsql.FieldExact("_msg", vlDefaultMsgValue)}
 	if v := p.defaultMsgValue(); v != "" && v != vlDefaultMsgValue {
 		plain = append(plain, logsql.FieldExact("_msg", v))
 	}
-	// A line with the `_entry` word gets no sentinel: it is plain or packed only when VictoriaLogs unpacked a
-	// non-empty top-level `_entry` from it, which only a line it parses as one object yields, so the unpacked `_entry`
-	// witnesses that parse as the sentinel does (and the sentinel's replaces skip those lines).
-	entry := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: "_entry"}
 	plain = append(plain, logsql.Group{Expr: logsql.AllOf{
-		logsql.Group{Expr: logsql.AnyOf{logsql.FieldAny(unpackSplitValid), logsql.FieldAny(unpackSplitEntry)}},
+		logsql.FieldAny(unpackSplitValid),
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExactPrefix, Value: "{"},
 		logsql.Not(logsql.FieldSubstring("_msg", `\`)),
 	}})
+	entry := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: "_entry"}
 	packed := logsql.AllOf{
 		logsql.FieldAny(unpackSplitEntry),
 		logsql.Not(logsql.Sequence{Field: "_msg", Parts: []string{"_entry", "_entry"}}),
@@ -185,13 +181,15 @@ func (p *Proxy) unpackSplitPipes() []logsql.Pipe {
 		// colon on the lines left.
 		logsql.Group{Expr: logsql.AnyOf{logsql.FieldSubstring("_msg", `"_entry":"`), logsql.FieldRegexp("_msg", `"_entry"\s*:\s*"`)}},
 	}
-	noEntry := logsql.Not(entry)
+	// The splice runs on every line: a condition on it (skipping lines with an `_entry` word, whose unpacked `_entry`
+	// would witness the parse too) is faster on a block of packed lines only, and twice as slow on a block mixing
+	// packed and plain lines (measured on VictoriaLogs v1.54.0).
 	return []logsql.Pipe{
-		logsql.PipeReplace{Field: "_msg", Old: "{", New: member + ",", If: noEntry, Limit: 1},
-		logsql.PipeReplace{Field: "_msg", Old: member + ",}", New: member + "}", If: noEntry, Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: "{", New: member + ",", Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: member + ",}", New: member + "}", Limit: 1},
 		logsql.PipeUnpackJSON{Fields: []string{jsonValidField, "_entry"}, ResultPrefix: "__vlu"},
-		logsql.PipeReplace{Field: "_msg", Old: member + ",", New: "{", If: noEntry, Limit: 1},
-		logsql.PipeReplace{Field: "_msg", Old: member + "}", New: "{}", If: noEntry, Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: member + ",", New: "{", Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: member + "}", New: "{}", Limit: 1},
 		logsql.PipeFormat{Template: "1", ResultField: jsonRawField, If: logsql.AnyOf{
 			logsql.Not(logsql.Group{Expr: plain}),
 			logsql.Group{Expr: logsql.AllOf{entry, logsql.Not(logsql.Group{Expr: packed})}},

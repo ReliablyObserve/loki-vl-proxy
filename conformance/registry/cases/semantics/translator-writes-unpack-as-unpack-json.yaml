@@ -71,9 +71,7 @@ why: |
   values that are not strings. The unpack split (internal/proxy/unpack_split.go)
   therefore pushes down only the lines it can prove. Its sentinel splice and
   restore are the literal replacements of the parser error check's mark
-  (internal/logsql/json_mark.go), done only on lines without the `_entry` word:
-  on the others the unpacked non-empty top-level `_entry` witnesses that
-  VictoriaLogs parsed one object, and a plain substring finds the usual
+  (internal/logsql/json_mark.go); a plain substring finds the usual
   `"_entry":"` spelling before the regular expression reads the rest (the same
   classes, cheaper for VictoriaLogs). One stats read classifies
   the selected lines into plain lines (VictoriaLogs parses an object opening with
@@ -87,6 +85,18 @@ why: |
   bytes_rate over an unpack (bare or under a sum by labels) and a count or rate
   with a line filter or `__error__=""` after the unpack, with no extra
   VictoriaLogs call where no line needs a raw read.
+
+  Cost of the exact answer (owner decision 2026-11-30, accepted): measured on
+  VictoriaLogs v1.54.0 and v1.49.0 in-process (300k lines over 24h, medians),
+  the split's read costs 1.2-1.7x the VictoriaLogs time of main's
+  `unpack_json` text, which answers differently from Loki; the parser error
+  check's mark costs 15-25% on an unpack metric, all of it the sentinel splice
+  (grouping by the sentinel costs nothing). A condition on the splice is
+  twice as slow on a block mixing packed and plain lines, and a separate probe
+  read adds 65-87% of the metric's own VictoriaLogs time to every request, so
+  neither is used. Follow-up: a per-stream index (lines known to be valid JSON,
+  packed or plain) would let both skip the splice where a stream's lines are
+  known.
 
   The proxy's own evaluation of an unwrapped value reads an unpack as a json
   parser: an unwrap_over_time over a line that is not packed reads a value Loki
