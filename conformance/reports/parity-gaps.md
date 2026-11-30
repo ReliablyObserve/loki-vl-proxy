@@ -297,7 +297,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/ip-label-filter-missing-label` — An ip() label filter on a label the line does not have keeps the line; Loki drops it (fixed) | #1105 | 0 | 0 |
 | `semantics/ip-line-filter-ipv4-like-loki` — An IPv4 ip() line filter keeps the lines Loki's keeps, never a substring of a longer number (fixed) | #1234 | 0 | 0 |
 | `semantics/json-error-filter-metric-split-pushdown` — A `\| json \| __error__=""` metric counts Loki's accepted lines from VictoriaLogs stats, reading only the doubtful lines raw (fixed) | #758 | 0 | 0 |
-| `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | pending | 0 | 0 |
+| `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | #1923 | 0 | 0 |
 | `semantics/json-extracted-metric-pushdown` — A metric filtered or grouped on a name_extracted label after `\| json` is answered from VictoriaLogs stats (fixed) | #690 | 0 | 0 |
 | `semantics/json-metric-detected-level-derivation` — sum by (detected_level) over a JSON pipeline follows the level Loki's ingest gave each line, by level key in document order, by keyword s... | #760 | 0 | 0 |
 | `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | TBD-PR | 0 | 0 |

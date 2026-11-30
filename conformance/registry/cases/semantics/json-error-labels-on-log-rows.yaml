@@ -76,7 +76,7 @@ compare:
     Loki writes them.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: '#1923'
   impact: explore-visible
   effort: M
   area: 'internal/proxy/log_parse_error_labels.go (logParseErrorLabels, setJSONLineErrorLabels), called from vlReaderToLokiStreams and the windowed log converter'
