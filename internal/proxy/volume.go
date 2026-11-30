@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -230,7 +231,38 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 	}
 	p.metrics.RecordCacheMiss()
 
-	result, err := p.computeVolume(r.Context(), req)
+	// The service list of Drilldown's landing page is an instant volume: a
+	// moved window may be answered from its last answer (range volume is a
+	// time axis, never shifted).
+	var lastAnswer drilldownLastAnswerRef
+	if !rangeQuery {
+		lastAnswer = p.drilldownLastAnswerFor(r, endpoint, orgID)
+	}
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			result, err := p.computeVolume(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			body, err := json.Marshal(result)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL(endpoint, cacheKey, body, p.endpointTTL(endpoint))
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
+	if edge.served {
+		return
+	}
+	var result map[string]interface{}
+	err = edge.err
+	if err == nil {
+		result, err = p.computeVolume(r.Context(), req)
+	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, endpoint, cacheKey, start, err) {
 			return
@@ -239,8 +271,8 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 		p.metrics.RecordRequest(endpoint, status, time.Since(start))
 		return
 	}
-	p.setEndpointJSONCacheWithTTL(endpoint, cacheKey, p.endpointTTL(endpoint), result)
-	p.writeJSON(w, result)
+	p.observeDrilldownWait(r.Context(), lastAnswer, start)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, endpoint, cacheKey, p.endpointTTL(endpoint), result)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
 }
 
