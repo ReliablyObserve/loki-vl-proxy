@@ -150,8 +150,8 @@ func TestQueryRangeSpanReadsRealVictoriaLogs(t *testing.T) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "VictoriaLogs answers through the serve oracle, delay %s per call, median of %d cold runs (fresh proxy each), %d rows\n", delay, runs, len(rows))
-	fmt.Fprintln(&b, "| VictoriaLogs | query | range | answer off vs on | calls off → on | VL bytes off → on | VL busy off → on | wall off → on |")
-	fmt.Fprintln(&b, "|---|---|---|---|---|---|---|---|")
+	fmt.Fprintln(&b, "| VictoriaLogs | query | range | answer off vs on | calls off → on | peak in flight off → on | VL bytes off → on | VL busy off → on | wall off → on |")
+	fmt.Fprintln(&b, "|---|---|---|---|---|---|---|---|---|")
 	for _, v := range versions {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{{Tenant: 0, Rows: rows}})
 		if err != nil {
@@ -163,6 +163,7 @@ func TestQueryRangeSpanReadsRealVictoriaLogs(t *testing.T) {
 		type result struct {
 			body       []byte
 			calls      int
+			peak       int64
 			bytes      int64
 			busy, wall time.Duration
 		}
@@ -231,6 +232,7 @@ func TestQueryRangeSpanReadsRealVictoriaLogs(t *testing.T) {
 					t.Errorf("%s %s %s span=%s: answers differ between runs", v.name, q.name, rng, spanMax)
 				}
 				out.body, out.calls, out.bytes = body, calls, bytes
+				out.peak = max(out.peak, counter.peak.Load())
 			}
 			med := func(ds []time.Duration) time.Duration {
 				sort.Slice(ds, func(a, b int) bool { return ds[a] < ds[b] })
@@ -248,8 +250,8 @@ func TestQueryRangeSpanReadsRealVictoriaLogs(t *testing.T) {
 					answer = "DIFFERS"
 					t.Errorf("%s %s %s: span reads changed the answer\noff: %.400s\non:  %.400s", v.name, q.name, rng, off.body, on.body)
 				}
-				fmt.Fprintf(&b, "| %s | %s | %s | %s | %d → %d | %d → %d | %s → %s | %s → %s |\n", v.name, q.name, rng, answer,
-					off.calls, on.calls, off.bytes, on.bytes, off.busy.Round(time.Millisecond), on.busy.Round(time.Millisecond),
+				fmt.Fprintf(&b, "| %s | %s | %s | %s | %d → %d | %d → %d | %d → %d | %s → %s | %s → %s |\n", v.name, q.name, rng, answer,
+					off.calls, on.calls, off.peak, on.peak, off.bytes, on.bytes, off.busy.Round(time.Millisecond), on.busy.Round(time.Millisecond),
 					off.wall.Round(time.Millisecond), on.wall.Round(time.Millisecond))
 			}
 		}

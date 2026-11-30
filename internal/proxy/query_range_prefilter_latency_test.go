@@ -32,6 +32,7 @@ type slowVL struct {
 	selectorRows []int64 // ascending: lines of the selected streams
 	undecodable  map[int64]bool
 	failOver     time.Duration // reads spanning more than this answer 503
+	spanDelay    time.Duration // reads spanning more than one hour take this long first
 	spanReads    atomic.Int64  // reads spanning more than one hour
 
 	inflight, maxInflight atomic.Int64
@@ -68,6 +69,13 @@ func (f *slowVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
 		if end-start > int64(time.Hour) {
 			f.spanReads.Add(1)
+			if f.spanDelay > 0 {
+				select {
+				case <-time.After(f.spanDelay):
+				case <-r.Context().Done():
+					return
+				}
+			}
 		}
 		if f.failOver > 0 && end-start > int64(f.failOver) {
 			http.Error(w, "the request couldn't be executed in 30.000 seconds", http.StatusServiceUnavailable)

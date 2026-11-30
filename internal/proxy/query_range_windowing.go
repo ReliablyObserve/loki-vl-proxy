@@ -233,6 +233,10 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		spanWindows = int(p.queryRangeSpanMax / p.queryRangeSplitInterval)
 	}
 	rereadBoundary := false
+	var spanProbes map[string]queryRangeWindowProbe
+	if spanWindows >= 2 {
+		spanProbes = make(map[string]queryRangeWindowProbe, len(windows))
+	}
 	prefiltered := false
 	remaining := limitValue
 	// Keep preallocation constant-sized to avoid any user-influenced allocation growth.
@@ -259,11 +263,12 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		}
 		batchSize := 1 // the first window is read alone
 		spanBatch := false
-		if i > 0 && !rereadBoundary {
+		boundary := rereadBoundary // the window where a span stopped is read alone
+		rereadBoundary = false
+		if i > 0 && !boundary {
 			batchSize, spanBatch = p.queryRangeSpanBatch(windows, i, len(collected), remaining, spanWindows)
 		}
-		rereadBoundary = false
-		if i > 0 && !spanBatch {
+		if i > 0 && !spanBatch && !boundary {
 			batchSize = min(p.queryRangeWindowBatchParallelLimit(windows[i], windowHitEstimate), len(windows)-i)
 			if i == 1 && len(collected) > 0 {
 				// The lines the first window held size the next batch: a
@@ -282,17 +287,31 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		var results []queryRangeWindowCacheEntry
 		var err error
 		consumed := batchSize
+		stopped := false
 		for {
 			batch := windows[i : i+batchSize]
 			limitForBatch := remaining
 			if spanBatch {
-				results, consumed, err = p.fetchQueryRangeWindowSpans(r, logsqlQuery, queryLimit, batch, spanWindows, limitForBatch, limitValue, shape, categorizedLabels, emitStructuredMetadata)
+				results, consumed, stopped, err = p.fetchQueryRangeWindowSpans(r, logsqlQuery, queryLimit, batch, spanWindows, limitForBatch, limitValue, spanProbes, shape, categorizedLabels, emitStructuredMetadata)
 			} else {
 				results, err = p.fetchQueryRangeWindowBatch(r, logsqlQuery, queryLimit, batch, limitForBatch, limitValue, batchSize, shape, categorizedLabels, emitStructuredMetadata)
 				consumed = batchSize
 			}
 			if err == nil {
 				break
+			}
+			if spanBatch && shouldRetryQueryRangeWindow(err) && r.Context().Err() == nil {
+				// VictoriaLogs could not answer a span in time: the rest of
+				// the request reads window by window, as before.
+				p.metrics.RecordQueryRangeWindowRetry()
+				p.log.Warn("query_range span read failed; reading windows one by one",
+					"error", err,
+					"batch_start", i,
+					"span_windows", batchSize,
+				)
+				spanBatch, spanWindows = false, 0
+				batchSize = max(1, min(p.queryRangeWindowBatchParallelLimit(windows[i], windowHitEstimate), len(windows)-i))
+				continue
 			}
 
 			retryable := shouldRetryQueryRangeWindow(err) && p.windowRetryAllowed()
@@ -375,7 +394,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 			}
 			remaining = limitValue - len(collected)
 		}
-		if consumed < batchSize {
+		if stopped {
 			// A span stopped at its limit inside window i+consumed: that
 			// window is read on its own next, as before.
 			rereadBoundary = true
@@ -561,15 +580,25 @@ func (p *Proxy) queryRangeSpanBatch(windows []queryRangeWindow, i, lines, remain
 	return min(left, spanWindows), true
 }
 
-// fetchQueryRangeWindowSpans reads a batch of windows in order: a window the
-// cache keeps comes from the cache, and each run of uncached windows is read
-// with one VictoriaLogs call per spanWindows windows (limit = the lines still
-// missing). A span read below its limit holds every row of its windows; one
-// that reached it holds every row of the windows before the one of its last
-// row. Those windows are complete: each is kept in the window cache as a
-// read of its own would keep it. It returns the results of the leading
-// complete windows and how many they are; the caller reads the next window on
-// its own.
+// queryRangeWindowProbe is a window cache lookup made once per request.
+type queryRangeWindowProbe struct {
+	entry queryRangeWindowCacheEntry
+	hit   bool
+}
+
+// fetchQueryRangeWindowSpans reads the windows of a batch in order with at
+// most one VictoriaLogs call: the leading windows the cache keeps come from
+// the cache, then the run of uncached windows after them (up to spanWindows
+// windows, ending at the next cached one) is read with one call for the
+// lines still missing, or as a single window read when it is one window. A
+// span read below its limit holds every row of its windows; one that
+// reached it holds every row of the windows before the one of its last row.
+// Windows read in full are kept in the window cache as a read of each alone
+// would keep them.
+// It returns the results of the leading answered windows, how many they
+// are, and whether a span stopped inside its windows (the caller then reads
+// the next window on its own). probes holds the request's cache lookups so
+// a window is looked up once.
 func (p *Proxy) fetchQueryRangeWindowSpans(
 	r *http.Request,
 	logsqlQuery string,
@@ -578,73 +607,77 @@ func (p *Proxy) fetchQueryRangeWindowSpans(
 	spanWindows int,
 	limitForBatch int,
 	fullLimit int,
+	probes map[string]queryRangeWindowProbe,
 	shape logQueryShape,
 	categorizedLabels bool,
 	emitStructuredMetadata bool,
-) ([]queryRangeWindowCacheEntry, int, error) {
+) ([]queryRangeWindowCacheEntry, int, bool, error) {
 	if limitForBatch <= 0 {
 		limitForBatch = 1
 	}
-	parallel := min(max(1, p.queryRangeWindowParallelLimit()), len(windows))
+	ctx := r.Context()
 	keys := make([]string, len(windows))
 	limits := make([]int, len(windows))
-	results := make([]queryRangeWindowCacheEntry, len(windows))
-	complete := make([]bool, len(windows))
-	probe, pctx := errgroup.WithContext(r.Context())
-	probe.SetLimit(parallel)
+	var missing []int
 	for j, window := range windows {
 		limits[j] = p.queryRangeWindowReadLimit(window, limitForBatch, fullLimit)
 		keys[j] = p.queryRangeWindowCacheKey(r, logsqlQuery, queryLimit, limits[j], window, shape, categorizedLabels, emitStructuredMetadata)
-		probe.Go(func() error {
-			results[j], complete[j] = p.cachedQueryRangeWindow(pctx, keys[j])
-			return nil
-		})
+		if _, ok := probes[keys[j]]; !ok {
+			missing = append(missing, j)
+		}
 	}
-	_ = probe.Wait()
-
-	g, ctx := errgroup.WithContext(r.Context())
-	g.SetLimit(parallel)
-	for from := 0; from < len(windows); {
-		if complete[from] {
-			from++
-			continue
-		}
-		to := from + 1
-		for to < len(windows) && !complete[to] && to-from < spanWindows {
-			to++
-		}
-		lo, hi := from, to
-		if hi-lo == 1 {
-			g.Go(func() error {
-				entry, err := p.fetchQueryRangeWindowUncached(ctx, r, logsqlQuery, limits[lo], windows[lo], keys[lo], shape, categorizedLabels, emitStructuredMetadata)
-				if err != nil {
-					return err
-				}
-				results[lo], complete[lo] = entry, true
+	if len(missing) > 0 {
+		found := make([]queryRangeWindowProbe, len(missing))
+		probe, pctx := errgroup.WithContext(ctx)
+		probe.SetLimit(min(max(1, p.queryRangeWindowParallelLimit()), len(missing)))
+		for k, j := range missing {
+			probe.Go(func() error {
+				found[k].entry, found[k].hit = p.cachedQueryRangeWindow(pctx, keys[j])
 				return nil
 			})
-		} else {
-			g.Go(func() error {
-				return p.readQueryRangeSpan(ctx, r, logsqlQuery, limitForBatch, windows[lo:hi], keys[lo:hi], results[lo:hi], complete[lo:hi], shape, categorizedLabels, emitStructuredMetadata)
-			})
 		}
-		from = to
+		_ = probe.Wait()
+		for k, j := range missing {
+			probes[keys[j]] = found[k]
+		}
 	}
-	if err := g.Wait(); err != nil {
-		return nil, 0, err
+
+	results := make([]queryRangeWindowCacheEntry, 0, len(windows))
+	from := 0
+	for from < len(windows) && probes[keys[from]].hit {
+		results = append(results, probes[keys[from]].entry)
+		from++
+	}
+	if from > 0 || from == len(windows) {
+		return results, from, false, nil
+	}
+	to := 1
+	for to < len(windows) && to < spanWindows && !probes[keys[to]].hit {
+		to++
+	}
+	if to == 1 {
+		entry, err := p.fetchQueryRangeWindowUncached(ctx, r, logsqlQuery, limits[0], windows[0], keys[0], shape, categorizedLabels, emitStructuredMetadata)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		return append(results, entry), 1, false, nil
+	}
+	spanResults := make([]queryRangeWindowCacheEntry, to)
+	complete := make([]bool, to)
+	if err := p.readQueryRangeSpan(ctx, r, logsqlQuery, limitForBatch, windows[:to], keys[:to], spanResults, complete, shape, categorizedLabels, emitStructuredMetadata); err != nil {
+		return nil, 0, false, err
 	}
 	consumed := 0
-	for consumed < len(windows) && complete[consumed] {
+	for consumed < to && complete[consumed] {
 		consumed++
 	}
-	return results[:consumed], consumed, nil
+	return spanResults[:consumed], consumed, consumed < to, nil
 }
 
 // readQueryRangeSpan reads consecutive uncached windows (in the request's
 // direction) with one VictoriaLogs call for the want lines still missing and
-// fills results and complete for the windows the request needs nothing more
-// of: the ones it read in full (kept in the window cache) and, when the cut
-// is clean, the rest of the span.
+// fills results and complete for the windows it read in full, keeping them in
+// the window cache.
 func (p *Proxy) readQueryRangeSpan(
 	ctx context.Context,
 	r *http.Request,
@@ -669,9 +702,10 @@ func (p *Proxy) readQueryRangeSpan(
 	}
 	p.metrics.RecordQueryRangeSpanRead(len(span))
 	ctx, built := withWorkScope(ctx)
-	// One row past the lines still missing shows whether the cut falls
-	// between two timestamps.
-	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want+1, startNs, endNs, p.queryRangeWindowTimeout*time.Duration(len(span)), shape, categorizedLabels, emitStructuredMetadata)
+	// A span gets the per-window timeout (VictoriaLogs' own
+	// -search.maxQueryDuration bounds it too); one that fails makes the rest
+	// of the request read window by window (proxyLogQueryWindowed).
+	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
 		return err
 	}
@@ -683,64 +717,35 @@ func (p *Proxy) readQueryRangeSpan(
 			ts[i], win[i] = t, queryRangeSpanWindowIndex(span, t)
 		}
 	}
-	proven := len(span)   // windows the span read in full
-	answered := len(span) // windows this request needs no further rows of
-	use := len(entries)
-	if rows > want {
+	proven := len(span) // windows the span read in full
+	if rows >= want {
 		// VictoriaLogs stopped at the limit: the windows before the one of
-		// the last row it answered are complete; that window and the later
-		// ones may hold more rows.
+		// the last row it answered are complete. That window is then read
+		// on its own with the request's whole limit, as before, so it is
+		// kept and equal timestamps at the cut resolve as they did.
 		proven = 0
 		if n := len(entries); n > 0 {
 			proven = max(win[n-1], 0)
 		}
-		answered = proven
-		if len(entries) == rows && queryRangeSpanCutIsClean(span, ts, win, want) {
-			// The first `want` rows are the newest (forward: oldest) of the
-			// span with no tie at the cut: they fill the request exactly as
-			// window reads would.
-			use, answered = want, len(span)
-		}
-		// Otherwise the window of the cut is read on its own next, as
-		// before.
 	}
-	for i := 0; i < use; i++ {
+	for i, e := range entries {
 		j := win[i]
 		// A read of the window alone sends end = its last nanosecond, which
 		// VictoriaLogs leaves out; the span holds that row, so drop it.
-		if j < 0 || j >= answered || ts[i] == span[j].endNs {
+		if j < 0 || j >= proven || ts[i] == span[j].endNs {
 			continue
 		}
-		results[j].Entries = append(results[j].Entries, entries[i])
+		results[j].Entries = append(results[j].Entries, e)
 	}
 	work := built.work()
-	for j := 0; j < answered; j++ {
+	for j := 0; j < proven; j++ {
 		complete[j] = true
-		if j < proven {
-			// The span's work is recorded once, on its first window, so
-			// reuse of its windows never claims it more than once.
-			p.keepQueryRangeWindow(keys[j], span[j], results[j], work, j == 0)
-		}
+		// The span's work is recorded once, on its first window, so reuse
+		// of its windows never claims it more than once.
+		p.keepQueryRangeWindow(keys[j], span[j], results[j], work, j == 0)
 	}
 	p.metrics.RecordQueryRangeSpanOutcome(proven, len(span)-proven)
 	return nil
-}
-
-// queryRangeSpanCutIsClean reports whether the first want rows of a span
-// answer (in its order, with row want+1 after them) can stand for the rows
-// window reads would give: every one decoded inside a window and not on a
-// window's last nanosecond, and row want+1 at another timestamp than row
-// want.
-func queryRangeSpanCutIsClean(span []queryRangeWindow, ts []int64, win []int, want int) bool {
-	if want < 1 || len(ts) <= want || ts[want] < 0 || ts[want] == ts[want-1] {
-		return false
-	}
-	for i := 0; i < want; i++ {
-		if win[i] < 0 || ts[i] == span[win[i]].endNs {
-			return false
-		}
-	}
-	return true
 }
 
 // queryRangeSpanWindowIndex returns the index of the window of span holding

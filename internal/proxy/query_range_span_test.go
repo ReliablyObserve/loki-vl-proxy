@@ -241,8 +241,10 @@ func TestQueryRangeSpanKeepsWindowsAsWindowReads(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("status %d", got.Code)
 	}
+	// Only the two edge windows: the window where the span reached the
+	// request's limit was read on its own and kept.
 	if reads := vl.reads.Load(); reads > 2 {
-		t.Fatalf("window reads after a span read %d windows (and %d /hits calls), want only the two edge windows", reads, vl.hits.Load())
+		t.Fatalf("window reads after a span read %d windows (and %d /hits calls), want at most the two edge windows", reads, vl.hits.Load())
 	}
 
 	freshVL := &slowVL{rows: rows, selectorRows: rows, undecodable: undecodable}
@@ -254,11 +256,11 @@ func TestQueryRangeSpanKeepsWindowsAsWindowReads(t *testing.T) {
 	}
 }
 
-// TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp holds a span VictoriaLogs
-// cannot answer in time (its -search.maxQueryDuration answers 503) to the
-// existing batch halving: smaller spans, then single windows, same answer.
+// TestQueryRangeSpanFallsBackWhenVictoriaLogsGivesUp holds a span VictoriaLogs
+// cannot answer in time (its -search.maxQueryDuration answers 503) to
+// window reads for the rest of the request, with the same answer.
 // conformance: semantics/query-range-span-reads
-func TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp(t *testing.T) {
+func TestQueryRangeSpanFallsBackWhenVictoriaLogsGivesUp(t *testing.T) {
 	now := time.Now().UTC()
 	rng := rand.New(rand.NewSource(11))
 	rows, _ := spanTestRows(rng, now.Add(-30*time.Hour), now)
@@ -277,7 +279,7 @@ func TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp(t *testing.T) {
 	want, _ := ask(0, 0)
 	got, vl := ask(24*time.Hour, 5*time.Hour)
 	if got != want {
-		t.Fatalf("answer after halving differs\nwant %.400s\ngot  %.400s", want, got)
+		t.Fatalf("answer after falling back differs\nwant %.400s\ngot  %.400s", want, got)
 	}
 	if vl.spanReads.Load() == 0 {
 		t.Fatal("no span was tried")
@@ -443,4 +445,84 @@ func newSpanBenchProxy(b *testing.B, backendURL string, spanMax time.Duration) *
 		b.Fatal(err)
 	}
 	return p
+}
+
+// TestQueryRangeSpanRereadsOnlyTheWindowOfATiedCut pins the read after a span
+// whose cut falls on equal timestamps: only the window of the cut is read
+// on its own (full limit), never the windows after it.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanRereadsOnlyTheWindowOfATiedCut(t *testing.T) {
+	end := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Hour)
+	var rows []int64
+	for h := 1; h <= 24; h++ {
+		base := end.Add(-time.Duration(h) * time.Hour)
+		for m := 1; m <= 10; m++ {
+			rows = append(rows, base.Add(time.Duration(m)*time.Minute).UnixNano())
+		}
+	}
+	// Window 6 (the seventh newest) holds two lines at minute 6: with a
+	// limit of 65 the 55th and 56th lines the span answers share that
+	// timestamp.
+	rows = append(rows, end.Add(-7*time.Hour+6*time.Minute).UnixNano())
+	sort.Slice(rows, func(i, j int) bool { return rows[i] < rows[j] })
+	run := func(spanMax time.Duration) (string, *slowVL) {
+		vl := &slowVL{rows: rows, selectorRows: rows}
+		srv := httptest.NewServer(vl)
+		defer srv.Close()
+		p := newSpanTestProxy(t, srv.URL, spanMax, nil, nil)
+		rec := spanAsk(t, context.Background(), p, `{app="svc"}`, end.Add(-24*time.Hour), end, 65, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		return spanCanonicalAnswer(rec.Body.Bytes()), vl
+	}
+	want, _ := run(0)
+	got, vl := run(24 * time.Hour)
+	if got != want {
+		t.Fatalf("answer differs\nwant %.300s\ngot  %.300s", want, got)
+	}
+	if reads, spans, hits := vl.reads.Load(), vl.spanReads.Load(), vl.hits.Load(); reads != 3 || spans != 1 || hits != 0 {
+		t.Fatalf("got %d reads (%d spans), %d /hits calls; want the first window, one span and the window of the cut", reads, spans, hits)
+	}
+}
+
+// TestQueryRangeSpanTimesOutLikeAWindow holds a span VictoriaLogs does not
+// answer to the per-window timeout (-query-range-window-timeout): the span
+// gives up as a window read would, the batch back-off narrows it to window
+// reads, and the answer (with or without -query-range-partial-responses) is
+// the one window reads give.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanTimesOutLikeAWindow(t *testing.T) {
+	now := time.Now().UTC()
+	rng := rand.New(rand.NewSource(5))
+	rows, _ := spanTestRows(rng, now.Add(-30*time.Hour), now)
+	end := now.Add(-time.Hour)
+	for _, partial := range []bool{false, true} {
+		ask := func(spanMax time.Duration) (*httptest.ResponseRecorder, *slowVL) {
+			vl := &slowVL{rows: rows, selectorRows: rows, spanDelay: 2 * time.Second}
+			srv := httptest.NewServer(vl)
+			defer srv.Close()
+			p := newSpanTestProxy(t, srv.URL, spanMax, nil, func(cfg *Config) {
+				cfg.QueryRangeWindowTimeout = 150 * time.Millisecond
+				cfg.QueryRangePartialResponses = partial
+			})
+			return spanAsk(t, context.Background(), p, `{app="svc"} |= "line"`, end.Add(-20*time.Hour), end, 5000, ""), vl
+		}
+		want, _ := ask(0)
+		began := time.Now()
+		got, vl := ask(24 * time.Hour)
+		took := time.Since(began)
+		if got.Code != want.Code || spanCanonicalAnswer(got.Body.Bytes()) != spanCanonicalAnswer(want.Body.Bytes()) {
+			t.Fatalf("partial=%v: span path answered %d, window reads %d\ngot  %.300s\nwant %.300s", partial, got.Code, want.Code, got.Body.String(), want.Body.String())
+		}
+		if got.Header().Get("X-Loki-VL-Partial-Response") != want.Header().Get("X-Loki-VL-Partial-Response") {
+			t.Fatalf("partial=%v: partial-response header differs", partial)
+		}
+		if vl.spanReads.Load() == 0 {
+			t.Fatalf("partial=%v: no span was tried", partial)
+		}
+		if took > 15*time.Second {
+			t.Fatalf("partial=%v: took %s", partial, took)
+		}
+	}
 }
