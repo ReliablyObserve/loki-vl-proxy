@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
   - A span gets the per-window timeout (`-query-range-window-timeout`); one that VictoriaLogs does not answer in time (or answers with 503) makes the rest of the request read window by window, as before.
   - Queries whose label filter refills dropped rows per window keep window reads.
-  - Behind a VictoriaLogs select at 4 s per call, a sparse 24h query went from about 25 `/hits` calls and up to 25 reads in 16-37 serial round trips (65-151 s) to 2 reads (8 s); over 7 days, from 211-269 calls (433-756 s) to 8 (20 s).
+  - Behind a VictoriaLogs select at 4 s per call, a sparse or filtered 24h log query went from 30-49 calls (24 `/hits` calls and 6-25 reads) in 16-37 serial round trips (65-150 s) to 2 reads (8 s); over 7 days, from 210-268 calls (428-744 s) to 7-8 reads (28-32 s). Ranges shorter than `-query-range-prefilter-min-windows` windows are unchanged.
   - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
