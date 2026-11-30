@@ -186,7 +186,7 @@ func (f *ddFakeVL) keep(r ddRow, filters []ddFilter) bool {
 		case "=", ":":
 			ok = has && v == flt.value || !has && flt.value == ""
 		case "!=":
-			ok = !(has && v == flt.value || !has && flt.value == "")
+			ok = (!has || v != flt.value) && (has || flt.value != "")
 		case "=~":
 			ok = f.re("^(?:" + flt.value + ")$").MatchString(v)
 		case "!~":
