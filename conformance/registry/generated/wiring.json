@@ -567,6 +567,7 @@
       "test/e2e-compat/tenant_limits_published_test.go"
     ],
     "loki_api_v1_index_stats": [
+      "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/flight_cancel_test.go",
       "internal/proxy/gaps_test.go",
       "internal/proxy/index_stats_window_test.go",
@@ -586,6 +587,7 @@
       "test/e2e-compat/labels_alias_test.go"
     ],
     "loki_api_v1_label_name_values": [
+      "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/index_store_oracle_test.go",
@@ -604,6 +606,7 @@
     ],
     "loki_api_v1_labels": [
       "internal/proxy/backend_heavy_test.go",
+      "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/label_browse_cache_key_test.go",
@@ -1338,6 +1341,10 @@
     "prometheus_api_v1_rules": [
       "internal/proxy/alerting_tenant_label_test.go",
       "test/e2e-compat/tenant_label_isolation_test.go"
+    ],
+    "quality/drilldown-answer-budget": [
+      "internal/proxy/drilldown_answer_budget_test.go",
+      "test/e2e-fleet/drilldown_last_answer_test.go"
     ],
     "quality/edge-cache-oversized-reply": [
       "internal/proxy/compat_oversized_reply_test.go",
@@ -3529,7 +3536,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 798,
+  "registry_items": 799,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4357,6 +4364,12 @@
     "internal/proxy/detected_level_unknown_differential_test.go": [
       "semantics/detected-level-missing-from-stats-answers",
       "severity-exposure-surfaces"
+    ],
+    "internal/proxy/drilldown_answer_budget_test.go": [
+      "loki_api_v1_index_stats",
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "quality/drilldown-answer-budget"
     ],
     "internal/proxy/drilldown_breakdown_exact_test.go": [
       "limits/drilldown-breakdown-exact",
@@ -7828,6 +7841,9 @@
     "test/e2e-compat/vl_zstd_response_window_test.go": [
       "vl-zstd-response-window"
     ],
+    "test/e2e-fleet/drilldown_last_answer_test.go": [
+      "quality/drilldown-answer-budget"
+    ],
     "test/e2e-fleet/field_mapping_label_mode_test.go": [
       "field-mapping-label-names",
       "semantics/field-mapping-label-modes"
@@ -7920,7 +7936,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 957,
+  "tests_with_markers": 959,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8080,5 +8096,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 527
+  "wired_items": 528
 }

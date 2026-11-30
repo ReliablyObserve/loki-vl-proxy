@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,10 @@ func TestLabelBrowseParamsShareOneAnswer(t *testing.T) {
 // conformance: profiles/label-browse-params-ignored, loki_api_v1_labels, loki_api_v1_label_name_values
 func TestLabelBrowseCacheKeys(t *testing.T) {
 	stub := browseKeyStub(t)
-	off, _ := newFlightProxy(t, stub.srv.URL, lokiBrowseProfile)
+	off, _ := newFlightProxy(t, stub.srv.URL, func(cfg *Config) {
+		lokiBrowseProfile(cfg)
+		cfg.DrilldownMaxStaleness = time.Minute
+	})
 	on, _ := newFlightProxy(t, stub.srv.URL, func(cfg *Config) {
 		lokiBrowseProfile(cfg)
 		cfg.LabelBrowseExtensions = CompatOn
@@ -117,6 +121,21 @@ func TestLabelBrowseCacheKeys(t *testing.T) {
 	if got, want := off.canonicalReadCacheKey("labels", "team-a", post(browseKeyWindow+"&search=alp&limit=3")),
 		off.canonicalReadCacheKey("labels", "team-a", post(browseKeyWindow)); got != want {
 		t.Fatalf("off POST: browse key %q, plain %q", got, want)
+	}
+	// The Logs Drilldown last-answer key of the label endpoints follows.
+	drilldown := func(extra string) string {
+		now := time.Now()
+		r := get("/loki/api/v1/labels?start=" + strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10) +
+			"&end=" + strconv.FormatInt(now.UnixNano(), 10) + extra)
+		r.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+		ref := off.drilldownLastAnswerFor(r, "labels", "team-a")
+		if !ref.ok {
+			t.Fatal("no last-answer key for a Logs Drilldown request")
+		}
+		return ref.key
+	}
+	if plainKey, browseKey := drilldown(""), drilldown("&search=bet&limit=1"); plainKey != browseKey {
+		t.Fatalf("last-answer keys differ: %q, %q", plainKey, browseKey)
 	}
 	// Other endpoints read limit, so their keys keep it.
 	if key := off.canonicalReadCacheKey("volume", "team-a", get(browse)); !strings.Contains(key, "limit=1") ||
