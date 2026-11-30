@@ -101,7 +101,7 @@ func TestInventoryListing_RefreshOneRoundWhileHealthy(t *testing.T) {
 			p.metadataMaxStaleness = 0 // the refresh reads VictoriaLogs, not memory
 			_ = askLabels(t, p, "1", "", now.Add(-time.Hour), now)
 			settleBackground(t, p)
-			restore := cache.AdvanceClockForTesting(6 * time.Minute) // past the labels TTL
+			restore := cache.AdvanceClockForTesting(61 * time.Minute) // past the revalidation of buckets this old (an hour)
 			defer restore()
 			if tc.healthy {
 				p.inventoryListingOK.Store(cache.Now().UnixNano())
