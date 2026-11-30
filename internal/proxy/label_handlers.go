@@ -601,16 +601,19 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.FormValue("query")
 	lastAnswer := p.drilldownLastAnswerFor(r, "index_stats", orgID)
-	edge := p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
-		readStart := time.Now()
-		result, err := p.computeIndexStatsResult(ctx, query, qStart, qEnd)
-		if err != nil {
-			return nil, err
-		}
-		p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
-		p.storeDrilldownLastAnswer(lastAnswer, readStart, result)
-		return result, nil
-	})
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			result, err := p.computeIndexStatsResult(ctx, query, qStart, qEnd)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, result)
+			return result, nil
+		})
+	}
 	if edge.served {
 		return
 	}
@@ -855,20 +858,23 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		return detectedFieldsPayload(fields), nil
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_fields", orgID)
-	edge := p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
-		readStart := time.Now()
-		payload, err := detectedFieldsFor(ctx)
-		if err != nil {
-			return nil, err
-		}
-		p.setEndpointJSONCacheWithTTL("detected_fields", cacheKey, detectedFieldsTTL, payload)
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
-		return body, nil
-	})
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			payload, err := detectedFieldsFor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("detected_fields", cacheKey, body, detectedFieldsTTL)
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
 	if edge.served {
 		return
 	}
@@ -885,10 +891,8 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		p.metrics.RecordRequest("detected_fields", status, time.Since(start))
 		return
 	}
-	p.setEndpointJSONCacheWithTTL("detected_fields", cacheKey, detectedFieldsTTL, payload)
-	p.storeDrilldownLastAnswerJSON(lastAnswer, start, payload)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.writeJSON(w, payload)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_fields", cacheKey, detectedFieldsTTL, payload)
 	p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
 }
 

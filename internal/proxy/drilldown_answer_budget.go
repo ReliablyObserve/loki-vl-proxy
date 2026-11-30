@@ -184,17 +184,25 @@ func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart t
 	p.setEndpointReadCacheWithTTL(ref.endpoint, ref.key, encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, body), ref.bound)
 }
 
-// storeDrilldownLastAnswerJSON is storeDrilldownLastAnswer for an answer
-// written with writeJSON.
-func (p *Proxy) storeDrilldownLastAnswerJSON(ref drilldownLastAnswerRef, readStart time.Time, value any) {
+// storeAndWriteJSONAnswer stores value as endpoint's answer under cacheKey
+// and writes it, as setEndpointJSONCacheWithTTL and writeJSON do; for a
+// request with a last-answer reference it encodes value once and keeps the
+// bytes as the last answer too.
+func (p *Proxy) storeAndWriteJSONAnswer(w http.ResponseWriter, ref drilldownLastAnswerRef, readStart time.Time, endpoint, cacheKey string, ttl time.Duration, value any) {
 	if !ref.ok {
+		p.setEndpointJSONCacheWithTTL(endpoint, cacheKey, ttl, value)
+		p.writeJSON(w, value)
 		return
 	}
 	body, err := json.Marshal(value)
 	if err != nil {
+		p.writeJSON(w, value)
 		return
 	}
+	p.setEndpointReadCacheWithTTL(endpoint, cacheKey, body, ttl)
 	p.storeDrilldownLastAnswer(ref, readStart, body)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
 }
 
 // drilldownAnswerEmpty reports an answer that lists nothing: such an answer

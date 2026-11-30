@@ -1618,21 +1618,24 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_labels", orgID)
-	edge := p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
-		readStart := time.Now()
-		detectedLabels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
-		if err != nil {
-			return nil, err
-		}
-		payload := detectedLabelsPayload(detectedLabels)
-		p.setEndpointJSONCacheWithTTL("detected_labels", cacheKey, detectedLabelsTTL, payload)
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
-		return body, nil
-	})
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			detectedLabels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+			if err != nil {
+				return nil, err
+			}
+			payload := detectedLabelsPayload(detectedLabels)
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("detected_labels", cacheKey, body, detectedLabelsTTL)
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
 	if edge.served {
 		return
 	}
@@ -1651,10 +1654,8 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := detectedLabelsPayload(detectedLabels)
-	p.setEndpointJSONCacheWithTTL("detected_labels", cacheKey, detectedLabelsTTL, payload)
-	p.storeDrilldownLastAnswerJSON(lastAnswer, start, payload)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.writeJSON(w, payload)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_labels", cacheKey, detectedLabelsTTL, payload)
 	p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))
 }
 

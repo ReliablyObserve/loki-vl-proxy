@@ -238,20 +238,23 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 	if !rangeQuery {
 		lastAnswer = p.drilldownLastAnswerFor(r, endpoint, orgID)
 	}
-	edge := p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
-		readStart := time.Now()
-		result, err := p.computeVolume(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		p.setEndpointJSONCacheWithTTL(endpoint, cacheKey, p.endpointTTL(endpoint), result)
-		body, err := json.Marshal(result)
-		if err != nil {
-			return nil, err
-		}
-		p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
-		return body, nil
-	})
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			result, err := p.computeVolume(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			body, err := json.Marshal(result)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL(endpoint, cacheKey, body, p.endpointTTL(endpoint))
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
 	if edge.served {
 		return
 	}
@@ -268,10 +271,8 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 		p.metrics.RecordRequest(endpoint, status, time.Since(start))
 		return
 	}
-	p.setEndpointJSONCacheWithTTL(endpoint, cacheKey, p.endpointTTL(endpoint), result)
-	p.storeDrilldownLastAnswerJSON(lastAnswer, start, result)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.writeJSON(w, result)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, endpoint, cacheKey, p.endpointTTL(endpoint), result)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
 }
 

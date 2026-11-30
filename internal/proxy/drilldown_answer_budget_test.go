@@ -24,6 +24,7 @@ type drilldownProxyOptions struct {
 	refreshes         int
 	cache             *cache.Cache
 	backendURL        string // shared by replicas: the backend is part of the auth scope
+	forwardHeaders    []string
 }
 
 func newDrilldownProxy(t *testing.T, backend http.Handler, o drilldownProxyOptions) (*Proxy, *http.ServeMux) {
@@ -50,6 +51,7 @@ func newDrilldownProxy(t *testing.T, backend http.Handler, o drilldownProxyOptio
 		DrilldownMaxStaleness:           o.staleness,
 		DrilldownAnswerBudget:           o.budget,
 		DrilldownMaxBackgroundRefreshes: o.refreshes,
+		ForwardHeaders:                  o.forwardHeaders,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -466,5 +468,45 @@ func TestDrilldownAnswer_IdentityKeepsEverythingButThePosition(t *testing.T) {
 		if off.ok {
 			t.Errorf("%s got a last-answer reference", name)
 		}
+	}
+}
+
+// Two callers of one tenant with different forwarded credentials never share
+// a last answer: the auth scope is part of the view.
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownAnswer_AuthScopesNeverShareALastAnswer(t *testing.T) {
+	vl := &edgeVL{base: []string{"app", "pod"}}
+	_, mux := newDrilldownProxy(t, vl, drilldownProxyOptions{staleness: 5 * time.Minute, budget: 20 * time.Millisecond, forwardHeaders: []string{"Authorization"}})
+	now := time.Now()
+	send := func(auth string, end time.Time) *httptest.ResponseRecorder {
+		q := url.Values{"start": {strconv.FormatInt(end.Add(-3*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/labels?"+q.Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", "1")
+		req.Header.Set("X-Query-Tags", drilldownQueryTags)
+		req.Header.Set("Authorization", auth)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := send("Bearer alice", now.Add(-4*time.Minute)); rec.Code != http.StatusOK {
+		t.Fatalf("alice's first answer %d", rec.Code)
+	}
+	vl.close()
+	t.Cleanup(vl.open)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- send("Bearer bob", now) }()
+	select {
+	case rec := <-done:
+		t.Fatalf("bob answered (%d, stale %q) from alice's last answer while VictoriaLogs held every read", rec.Code, rec.Header().Get(staleResponseHeader))
+	case <-time.After(200 * time.Millisecond):
+	}
+	vl.open()
+	if rec := <-done; rec.Code != http.StatusOK || rec.Header().Get(staleResponseHeader) != "" {
+		t.Fatalf("bob's answer %d stale %q, want exact", rec.Code, rec.Header().Get(staleResponseHeader))
+	}
+	vl.close()
+	if rec := within(t, 5*time.Second, func() *httptest.ResponseRecorder { return send("Bearer alice", now) }); rec.Header().Get(staleResponseHeader) == "" {
+		t.Fatal("alice's moved window did not answer from her own last answer")
 	}
 }
