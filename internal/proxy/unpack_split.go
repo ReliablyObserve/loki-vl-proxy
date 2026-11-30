@@ -280,7 +280,7 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		return false
 	}
 	buffered := &bufferedResponseWriter{header: make(http.Header)}
-	if !p.serveUnpackSplitMetric(buffered, cloneMetricQueryRequest(r, postAgg.inner), requestStart, postAgg.inner, isRange, plan) {
+	if !p.serveUnpackSplitMetric(buffered, withFoldedSeries(cloneMetricQueryRequest(r, postAgg.inner)), requestStart, postAgg.inner, isRange, plan) {
 		return false
 	}
 	body := buffered.body
@@ -290,6 +290,12 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		} else {
 			body = applyInstantVectorPostAggregation(body, postAgg)
 		}
+		capped, err := capSeriesToLimit(r.Context(), body, p.resolvedMaxStatsQuerySeries(r.Context()))
+		if err != nil {
+			p.writeErr(w, r.Context(), err)
+			return true
+		}
+		body = capped
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
 	setReplayContentType(w, buffered.code)
@@ -371,9 +377,14 @@ func (p *Proxy) unpackSplitBuckets(ctx context.Context, plan *orderedJSONMetricP
 		merged = plan.mergeGroups(series)
 	}
 	dropSeriesWithoutPoints(merged, start, end, step, plan.window)
+	// The operand of a ranking is limited by the ranking's answer (serveRankedUnpackSplit), as Loki limits the whole query.
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if outerSeriesFolded(ctx) {
+		limit = 0
+	}
 	if len(rowEdges) > 0 {
 		if !requestKeepsPartialSeries(ctx) {
-			if _, err = capSeriesForRequest(ctx, merged, p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
+			if _, err = capSeriesForRequest(ctx, merged, limit); err != nil {
 				return nil, false, err
 			}
 		}
@@ -395,7 +406,7 @@ func (p *Proxy) unpackSplitBuckets(ctx context.Context, plan *orderedJSONMetricP
 		}
 		mergeOrderedJSONRowSeries(merged, rows, bytesMetric)
 	}
-	if merged, err = capSeriesForRequest(ctx, merged, p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
+	if merged, err = capSeriesForRequest(ctx, merged, limit); err != nil {
 		return nil, false, err
 	}
 	var body []byte

@@ -251,3 +251,59 @@ func TestUnpackSplitRequestShapes(t *testing.T) {
 		}
 	}
 }
+
+// A ranking over an unpack split is answered from the split and limited as Loki limits the whole query: a topk keeping
+// fewer series than the limit answers although its operand holds more, and a sort holding more fails.
+//
+// conformance: semantics/translator-writes-unpack-as-unpack-json
+func TestRankedUnpackSplitSeriesLimit(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(2*time.Minute), s0.Add(3*time.Minute)
+	bucket := s0.Add(2 * time.Minute).Unix()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path != "/select/logsql/stats_query_range" || !strings.Contains(r.Form.Get("query"), jsonInvalidRowsName) {
+			return
+		}
+		var series []string
+		for i, app := range []string{"a", "b", "c"} {
+			m := fmt.Sprintf(`"_stream":%q`, `{app="`+app+`"}`)
+			series = append(series,
+				fmt.Sprintf(`{"metric":{"__name__":"c",%s},"values":[[%d,"%d"]]}`, m, bucket, 10*(i+1)),
+				fmt.Sprintf(`{"metric":{"__name__":"__sample_count",%s},"values":[[%d,"1"]]}`, m, bucket))
+		}
+		fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		query string
+		code  int
+		want  []string
+	}{
+		{`topk(1, bytes_over_time({app=~"a|b|c"} | unpack [1m]))`, http.StatusOK, []string{`{app="c",detected_level="unknown",service_name="c"}`}},
+		{`sort(bytes_over_time({app=~"a|b|c"} | unpack [1m]))`, http.StatusBadRequest, nil},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			p := newFilterPushdownProxy(t, srv.URL)
+			p.maxStatsQuerySeries = 2
+			code, got, body := runSplitQuery(t, p, tc.query, start, end, time.Minute)
+			if code != tc.code {
+				t.Fatalf("status %d %.300s, want %d", code, body, tc.code)
+			}
+			if code != http.StatusOK {
+				if !strings.Contains(body, "maximum number of series (2) reached") {
+					t.Fatalf("error %.300s, want Loki's series limit", body)
+				}
+				return
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("series %v, want %v", got, tc.want)
+			}
+			for _, key := range tc.want {
+				if _, ok := got[key]; !ok {
+					t.Fatalf("series %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}
