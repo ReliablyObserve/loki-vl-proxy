@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/grafana/jsonparser"
@@ -259,6 +260,43 @@ func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, r
 	}
 	p.recordRangeRequest(r.Context(), endpoint, status, time.Since(requestStart))
 	p.queryTracker.Record(endpoint, query, time.Since(requestStart), status >= 400)
+	return true
+}
+
+// serveRankedUnpackSplit answers a ranking (sort, sort_desc, topk, bottomk) whose operand an unpack split answers
+// (compileUnpackSplitMetric): the split answers the operand, as Loki evaluates it, and the ranking runs on that
+// answer, step by step. Any other query, a ranking under other aggregations among them, keeps its route; false when
+// the split leaves the operand to its route.
+func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, requestStart time.Time, query string, isRange bool) bool {
+	if !strings.Contains(query, "unpack") {
+		return false
+	}
+	postAgg, ok := parseInstantMetricPostAggQuery(query)
+	if !ok || postAgg.outer != nil || postAgg.name == "stddev" || postAgg.name == "stdvar" {
+		return false
+	}
+	plan, ok := compileOrderedMetric(postAgg.inner, true)
+	if !ok || plan.split != jsonSplitUnpack {
+		return false
+	}
+	buffered := &bufferedResponseWriter{header: make(http.Header)}
+	if !p.serveUnpackSplitMetric(buffered, cloneMetricQueryRequest(r, postAgg.inner), requestStart, postAgg.inner, isRange, plan) {
+		return false
+	}
+	body := buffered.body
+	if buffered.code == 0 || buffered.code == http.StatusOK {
+		if isRange {
+			body = applyMatrixPostAggregation(body, postAgg)
+		} else {
+			body = applyInstantVectorPostAggregation(body, postAgg)
+		}
+	}
+	copyBackendHeaders(w.Header(), buffered.Header())
+	setReplayContentType(w, buffered.code)
+	if buffered.code != 0 {
+		w.WriteHeader(buffered.code)
+	}
+	_, _ = w.Write(body)
 	return true
 }
 

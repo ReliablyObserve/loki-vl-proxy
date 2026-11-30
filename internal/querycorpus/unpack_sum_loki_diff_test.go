@@ -60,9 +60,6 @@ var unpackSumKnown = func() map[string]unpackSumOpen {
 		// A sum over a maximum adds the maxima of Loki's series, which the promoted labels split.
 		`sum(max_over_time({job="uw"} | unpack | unwrap a [1m]))`:    {unpackSumCase, ranged},
 		`sum(max_over_time({job="uwbad"} | unpack | unwrap a [1m]))`: {unpackSumCase, []string{"v1.54.0 step<range", "v1.49.0 step<range"}},
-		// A ranking translates its operand as a query of its own, which the unpack split does not answer yet.
-		`sort(bytes_over_time({job="pk"} | unpack [1m]))`:         {unpackSumCase, all},
-		`sort(count_over_time({job="bad"} | unpack != "k" [1m]))`: {unpackSumCase, ranged},
 		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it and the check does not mark it
 		// (open: a term that marks it costs VictoriaLogs about 25 ms of regular expression setup on every marked read).
 		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/json-parser-error-hazard-lines-not-marked", all},

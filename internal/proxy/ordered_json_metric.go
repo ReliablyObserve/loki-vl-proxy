@@ -209,6 +209,9 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if p.serveStreamGroupedParsers(w, r, query, isRange) {
 		return true
 	}
+	if p.serveRankedUnpackSplit(w, r, requestStart, query, isRange) {
+		return true
+	}
 	plan, ok := compileOrderedMetric(query, true)
 	if ok && plan.split == jsonSplitUnpack {
 		if p.serveUnpackSplitMetric(w, r, requestStart, query, isRange, plan) {
