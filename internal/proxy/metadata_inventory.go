@@ -611,6 +611,11 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	coarse, fine := make(chan struct{}, limit), make(chan struct{}, limit)
 	healthy := make(chan struct{})
 	var healthyOnce sync.Once
+	if p.inventoryReadsHealthy() {
+		// A listing read of this replica succeeded a moment ago and none failed
+		// since: a refresh starts its pieces at once, in one round.
+		healthyOnce.Do(func() { close(healthy) })
+	}
 	var failed atomic.Bool
 	var tally inventoryTally
 	reread := 0
@@ -1954,6 +1959,19 @@ func (p *Proxy) countInventoryRowsOnce(ctx context.Context, query string, seg in
 	return strconv.ParseInt(row.Rows, 10, 64)
 }
 
+// inventoryHealthyFor is how long after a listing read VictoriaLogs answered
+// a listing of this replica starts its 5-minute and minute buckets and edges
+// all at once, without first waiting for one of its own reads to succeed
+// (fetchVLListing). Any failed listing read ends it at once.
+const inventoryHealthyFor = time.Minute
+
+// inventoryReadsHealthy reports whether a listing read of this replica
+// succeeded within inventoryHealthyFor and none failed since.
+func (p *Proxy) inventoryReadsHealthy() bool {
+	at := p.inventoryListingOK.Load()
+	return at > 0 && cache.Now().UnixNano()-at < int64(inventoryHealthyFor)
+}
+
 // fetchVLListingOnce is one VictoriaLogs listing call over the params' range.
 func (p *Proxy) fetchVLListingOnce(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	status, body, err := p.vlGetMetadataCoalesced(ctx, path, params)
@@ -1962,13 +1980,20 @@ func (p *Proxy) fetchVLListingOnce(ctx context.Context, path string, params url.
 		// that request went away; this one is still alive.
 		status, body, err = p.vlGetMetadataCoalesced(ctx, path, params)
 	}
-	if err != nil {
-		return nil, err
+	if err == nil && status >= 400 {
+		err = p.redactedBackendStatusError("", status, body)
 	}
-	if status >= 400 {
-		return nil, p.redactedBackendStatusError("", status, body)
+	var items []vlValueHits
+	if err == nil {
+		items, err = decodeVLValueHits(body)
 	}
-	return decodeVLValueHits(body)
+	switch {
+	case err == nil:
+		p.inventoryListingOK.Store(cache.Now().UnixNano())
+	case ctx.Err() == nil:
+		p.inventoryListingOK.Store(0)
+	}
+	return items, err
 }
 
 func withTimeRange(params url.Values, start, end int64) url.Values {
