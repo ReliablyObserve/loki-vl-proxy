@@ -24,6 +24,7 @@
     "pr-labeler.yaml": {"group": "maintenance", "required": false, "verifies": "Labels pull requests from their changed paths."},
     "pr-quality-report.yaml": {"group": "pr-gates", "required": true, "verifies": "Base against head quality report: coverage floor, tests, query corpus, compatibility scores and tracked performance."},
     "query-corpus.yaml": {"group": "daily", "required": false, "verifies": "Builds the query corpus of main and re-verifies the recorded Loki and VictoriaLogs answers, differentials and the grammar sweep with the live oracles."},
+    "release-metadata-merge.yaml": {"group": "pr-gates", "required": false, "verifies": "On the pull request and on every push to main: the CHANGELOG a release metadata pull request's merge with the current main would produce files under a release only entries its tag contains."},
     "release-pr-validation.yaml": {"group": "pr-gates", "required": false, "verifies": "The bot's release metadata and report pull requests carry only the files the bot may write."},
     "release.yaml": {"group": "release", "required": false, "verifies": "Manual republish of a release tag: binaries, SBOMs, provenance, signatures, images (GHCR and Docker Hub), Helm chart and release assets."},
     "scorecard.yaml": {"group": "weekly", "required": false, "verifies": "Publishes the OpenSSF Scorecard result of main."},

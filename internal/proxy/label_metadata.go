@@ -580,6 +580,53 @@ func (p *Proxy) fetchPreferredLabelNamesCached(ctx context.Context, params url.V
 }
 
 func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string, params url.Values) ([]string, error) {
+	// Under a selector, the field names that resolve the label are first read
+	// unscoped: the unscoped listing of the window is shared by every selector
+	// and kept warm, while the selector's own is a new listing for each
+	// selector. The unscoped names are a superset of the selector's, and a
+	// candidate they resolve to that is not among the selector's names has no
+	// row under the selector, so it lists no value. Any non-empty answer is
+	// therefore the one the selector's names give (see
+	// TestLabelValuesUnscopedResolution*); an empty one is resolved again with
+	// the selector's names.
+	if unscoped, ok := p.unscopedResolutionParams(ctx, params); ok {
+		values, err := p.fetchPreferredLabelValuesResolved(ctx, labelName, params, unscoped)
+		if err != nil || len(values) > 0 {
+			return values, err
+		}
+	}
+	return p.fetchPreferredLabelValuesResolved(ctx, labelName, params, params)
+}
+
+// unscopedResolutionParams returns the params of the unscoped listing of the
+// same window, tenant and options, when params are scoped by a selector.
+func (p *Proxy) unscopedResolutionParams(ctx context.Context, params url.Values) (url.Values, bool) {
+	if isInventoryWarm(ctx) || !p.supportsStreamMetadataEndpoints() {
+		return nil, false
+	}
+	candidates := metadataQueryCandidates("")
+	if len(candidates) == 0 {
+		return nil, false
+	}
+	unscoped, err := p.translateQueryWithContext(ctx, candidates[0])
+	if err != nil || strings.TrimSpace(unscoped) == strings.TrimSpace(params.Get("query")) {
+		return nil, false
+	}
+	out := make(url.Values, len(params))
+	for k, vs := range params {
+		out[k] = vs
+	}
+	out.Set("query", unscoped)
+	return out, true
+}
+
+// fetchPreferredLabelValuesResolved lists the values of labelName over
+// params, resolving the label's VictoriaLogs fields from the field names of
+// namesParams.
+func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName string, params, namesParams url.Values) ([]string, error) {
+	// The field names resolve candidates by membership and the values are
+	// sorted below: neither listing's hits nor its order reach the client.
+	ctx = withNamesOnlyListing(ctx)
 	// Use cached field_names for candidate resolution (fast: 0.25s cold, instant cached).
 	// Candidate resolution only needs to discover VL field aliases (e.g. k8s_namespace_name →
 	// k8s.namespace.name); field_names provides this at much lower cost than stream_field_names.
@@ -588,7 +635,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 	// only, field_values lists any field.
 	streamFields := []string{}
 	if p.supportsStreamMetadataEndpoints() {
-		fields, err := p.fetchAllFieldNamesCached(ctx, params)
+		fields, err := p.fetchAllFieldNamesCached(ctx, namesParams)
 		if err != nil && !shouldFallbackToGenericMetadata(err) {
 			return nil, err
 		}
@@ -616,8 +663,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 	streamEndpoints := p.supportsStreamMetadataEndpoints()
 	columnIndexed := p.supportsColumnIndexedFields()
 
-	seen := make(map[string]struct{}, 16)
-	values := make([]string, 0, 16)
+	var values []string
 	for _, candidate := range resolution.candidates {
 		queryParams := url.Values{}
 		for key, items := range params {
@@ -633,7 +679,11 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		if !streamEndpoints || isDeclared && columnIndexed {
 			fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
 		} else {
-			fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/stream_field_values", queryParams)
+			if proved, ok := p.streamLabelValuesByProof(ctx, candidate, params); ok {
+				fieldValues = proved // label_values_stream_proof.go
+			} else {
+				fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/stream_field_values", queryParams)
+			}
 			if fieldErr != nil && shouldFallbackToGenericMetadata(fieldErr) {
 				streamEndpoints = false // the backend has no stream endpoints: the rest of the lookup does not try them
 				fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
@@ -644,21 +694,21 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		if fieldErr != nil {
 			return nil, fieldErr
 		}
+		if values == nil {
+			values = make([]string, 0, len(fieldValues))
+		}
 		for _, value := range fieldValues {
 			// field_values counts the rows that lack the field as the empty value; Loki has no label with an empty
 			// value (a label with no value is not there), so it is not listed.
-			if value == "" {
-				continue
+			if value != "" {
+				values = append(values, value)
 			}
-			if _, ok := seen[value]; ok {
-				continue
-			}
-			seen[value] = struct{}{}
-			values = append(values, value)
 		}
 	}
+	// Sorted, a value listed twice (by two candidates) is adjacent to its
+	// copy: compacting gives the sorted set without a set of seen values.
 	sort.Strings(values)
-	return values, nil
+	return slices.Compact(values), nil
 }
 
 func (p *Proxy) shouldRefreshLabelsInBackground(remaining, ttl time.Duration) bool {

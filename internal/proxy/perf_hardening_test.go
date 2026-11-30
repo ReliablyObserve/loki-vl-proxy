@@ -343,6 +343,7 @@ func TestLabelValues_StripsFieldStagesForDrilldownQueries(t *testing.T) {
 	defer backend.Close()
 
 	p := newTestProxy(t, backend.URL)
+	p.streamLabelProofOff = true // the stream_field_values path
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(
 		http.MethodGet,

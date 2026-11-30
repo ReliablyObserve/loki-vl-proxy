@@ -186,7 +186,8 @@ decisions:
       the user listing path for a synthetic request that carries only the
       tenant's X-Scope-OrgID in a warm mode that fills buckets only; at most
       -metadata-inventory-warm-tenants (100) tenants, and the values of the
-      -metadata-inventory-warm-label-values (0) most recently asked names. One
+      -metadata-inventory-warm-label-values (8, decision
+      metadata-inventory-warm-label-values) most requested names. One
       bucket at a time, after this replica's select calls drained, deferred
       while VictoriaLogs is short of memory or select slots, through the
       metadata-scan limiter as background work.
@@ -203,6 +204,35 @@ decisions:
     quality: 'answers unchanged (random differential, stack samples equal to main); tenant and auth scope of on-demand reads; no stored credential; on by default (24h), 0 turns it off.'
     performance:
       tracked: ['metadata-inventory explore labels (label browser)', 'metadata-inventory explore label values env']
+      bound: 'perf block of semantics/label-browser-cold-first-listing; held to the base build by cold_vs_base'
+    pending: true
+  - id: metadata-inventory-warm-label-values
+    chosen: |
+      -metadata-inventory-warm-label-values=8 by default (0 names only): the
+      warm horizon also fills the unscoped /label/{name}/values buckets of
+      each tenant's 8 most requested names, learned from unscoped values
+      answers only (one ask per name and minute, halved once per horizon, at
+      most 32 candidates, a tie keeping the name already warmed), skipping a
+      name whose answer is over 64 KiB, with at most eight first name warms
+      per keep-warm tick over all tenants.
+    over: ['the 8 most recently asked names (the previous rule: a client stepping through names churns the set, and every new name costs a full-horizon fill)', 'a fixed list of names (service_name, namespace, ...): costs every tenant the names it never browses, and misses the ones it does', 'warming every name of a tenant (tens to hundreds of OTel stream labels, about 24 calls and 1-3 VictoriaLogs seconds each per day of horizon)', 'warming (name, selector) pairs learned from scoped listings (dashboards'' chained variables, the query builder): stores and replays user selector text, one field-name fill per selector; left to an owner decision with the measured cost below', 'keeping 0 (names only): first 24h values listings stay at 4-6x Loki']
+    why: |
+      Owner approved warming label values (2026-11-28, #1821 item 3): the
+      first 24h unscoped /label/{name}/values of a browsed name answered at
+      Loki's speed or better. The previous rule (most recently asked) let a
+      client that steps through many names turn each into a full-horizon
+      fill; the most requested names with an incumbent tie and a per-tick
+      budget bound that work. A name's values are worth warming only where
+      the listing is slow: stream_field_values over 24 h costs about the
+      same for every name (VictoriaLogs builds every stream of the window),
+      while a high-cardinality name's answer is megabytes and Loki is slower
+      on it too.
+    evidence: 'Isolated stack 2026-11-29 (VictoriaLogs v1.54.0, Loki 3.7.10 defaults, 7.4M lines over 26 h; main 9313259e7, a fresh process per sample, the names asked once outside the horizon first): first unscoped /label/env/values 24h of a warmed name 0.06-0.08 s / 33-41 calls against 0.8-1.4 s / 78-86 on main and with values 0 (Loki 0.08-0.21 s over the runs); 6h 0.11-0.20 s against 0.27-0.41 s (Loki 0.06-0.19 s); service_name 24h 0.01 s against 0.13-0.15 s; answers equal a main proxy''s in every sample; unwarmed names and selector listings unchanged (namespace {cluster=...} 24h 1.0-1.4 s with values 8 and with 0). First warm of one tenant over 24h by values cap N (two runs): 0 names 48 calls / 1.8-2.3 VictoriaLogs s; 1 (env) 96 / 3.6-5.0 s; 2 (+service_name) 120 / 3.8-5.9 s; 5 192 / 8.0-15.0 s; 8 264 / 12.2-17.8 s; read cache +18 KB, +45 KB, +71 KB, +104 KB, +133 KB; a pod label (351,098 values) added 9.5 MB, hence the 64 KiB answer bound. Idle 65 min across an hour boundary: names only 104 calls / 1.67 s, values 8 on replica A 101 / 1.53 s and its peer B 74 / 1.06 s (mostly bucket revalidation counts; the new hour''s value listings made once for the pair); the peer''s first warm made 0 calls. e2e-fleet TestFleet_InventoryWarmHorizonSharedThroughPeers: b learns the name and lists no value hour a warmed.'
+    code: [internal/proxy/metadata_inventory_warm.go, cmd/proxy/main.go]
+    tests: [TestInventoryWarmRegistry_MostRequestedNames, TestInventoryWarmHorizon_NameSweepBounded, TestInventoryWarmHorizon_NameSweepThroughRequestsBounded, TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly, TestInventoryWarmHorizon_LabelValuesOnlyWhenAsked, TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces, TestFleet_InventoryWarmHorizonSharedThroughPeers, BenchmarkInventoryWarmObserveName]
+    quality: 'answers unchanged (the warm fills inventory buckets only; stack samples equal to main); learned only from header-free unscoped answers; bounded names, candidates and first warms per tick.'
+    performance:
+      tracked: ['metadata-inventory explore label values env', 'metadata-inventory refresh label values env']
       bound: 'perf block of semantics/label-browser-cold-first-listing; held to the base build by cold_vs_base'
     pending: true
   - id: metadata-inventory-read-bound

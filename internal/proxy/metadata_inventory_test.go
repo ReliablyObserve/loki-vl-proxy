@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,18 +122,126 @@ func TestInventoryQueryShape(t *testing.T) {
 }
 
 // conformance: semantics/label-inventory-exact-and-incremental
-func TestLessNatural_MatchesVictoriaLogsOrder(t *testing.T) {
+func TestCompareNatural_MatchesVictoriaLogsOrder(t *testing.T) {
 	sorted := []string{"", "0", "00", "1", "01", "2", "10", "a", "a1", "a2", "a10", "a10b", "a010c", "ab", "b", "pod-2", "pod-10", "z"}
 	for i := range sorted {
 		for j := range sorted {
-			if got, want := lessNatural(sorted[i], sorted[j]), i < j; got != want {
-				t.Fatalf("lessNatural(%q, %q) = %v, want %v", sorted[i], sorted[j], got, want)
+			if got, want := compareNatural(sorted[i], sorted[j]), cmp.Compare(i, j); got != want {
+				t.Fatalf("compareNatural(%q, %q) = %d, want %d", sorted[i], sorted[j], got, want)
 			}
 		}
 	}
 	huge := "x" + strings.Repeat("9", 25)
-	if !lessNatural(huge+"0", huge+"1") || lessNatural(huge+"1", huge+"0") {
+	if compareNatural(huge+"0", huge+"1") != -1 || compareNatural(huge+"1", huge+"0") != 1 {
 		t.Fatal("digit runs past uint64 must fall back to byte order")
+	}
+}
+
+// lessNaturalTwoWay is the earlier two-way comparison the listings were
+// sorted with (twice per pair): the reference compareNatural is held to.
+func lessNaturalTwoWay(a, b string) bool {
+	reverse := false
+	for {
+		if len(a) > len(b) {
+			a, b = b, a
+			reverse = !reverse
+		}
+		i := 0
+		for i < len(a) {
+			ca, cb := a[i], b[i]
+			da, db := isASCIIDigit(ca), isASCIIDigit(cb)
+			if da && db {
+				break
+			}
+			if da {
+				return !reverse
+			}
+			if db {
+				return reverse
+			}
+			if ca != cb {
+				return (ca < cb) != reverse
+			}
+			i++
+		}
+		a, b = a[i:], b[i:]
+		if len(a) == 0 {
+			return !reverse && len(b) > 0
+		}
+		na, la, okA := leadingNumber(a)
+		nb, lb, okB := leadingNumber(b)
+		if !okA || !okB {
+			if reverse {
+				return b < a
+			}
+			return a < b
+		}
+		if na != nb {
+			return (na < nb) != reverse
+		}
+		if la != lb {
+			return (la < lb) != reverse
+		}
+		a, b = a[la:], b[lb:]
+	}
+}
+
+// Random values (digit runs, leading zeros, runs past uint64, shared
+// prefixes) and listings with repeated items: compareNatural agrees with the
+// two-way comparison, is 0 only for equal strings, and the three-way sort
+// orders every listing exactly as the two comparisons did.
+// conformance: semantics/label-inventory-exact-and-incremental, semantics/label-values-index-store
+func TestSortVLValueHitsMatchesTwoWayOrder(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 11))
+	alphabet := []string{"0", "1", "9", "00", "a", "b", "-", "pod-", "Z", "~", strings.Repeat("9", 21)}
+	value := func() string {
+		var sb strings.Builder
+		for n := rng.IntN(6); n >= 0; n-- {
+			sb.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		return sb.String()
+	}
+	for i := 0; i < 200000; i++ {
+		a, b := value(), value()
+		if i%2 == 1 { // a shared prefix, cut anywhere (inside a digit run too)
+			b = a[:rng.IntN(len(a)+1)] + b
+		}
+		got := compareNatural(a, b)
+		want := 0
+		if lessNaturalTwoWay(a, b) {
+			want = -1
+		} else if lessNaturalTwoWay(b, a) {
+			want = 1
+		}
+		if got != want || (got == 0) != (a == b) {
+			t.Fatalf("compareNatural(%q, %q) = %d, two-way %d", a, b, got, want)
+		}
+	}
+	for round := 0; round < 200; round++ {
+		items := make([]vlValueHits, rng.IntN(300))
+		for i := range items {
+			items[i] = vlValueHits{Value: value(), Hits: int64(rng.IntN(4))}
+		}
+		want := slices.Clone(items)
+		slices.SortStableFunc(want, func(a, b vlValueHits) int {
+			switch {
+			case a.Hits != b.Hits:
+				return cmp.Compare(b.Hits, a.Hits)
+			case lessNaturalTwoWay(a.Value, b.Value):
+				return -1
+			case lessNaturalTwoWay(b.Value, a.Value):
+				return 1
+			}
+			return 0
+		})
+		sortVLValueHits(items)
+		if !slices.Equal(items, want) {
+			for i := range items {
+				if items[i] != want[i] {
+					t.Fatalf("round %d at %d: three-way %+v, two-way %+v; next %+v %+v", round, i, items[i], want[i], items[min(i+1, len(items)-1)], want[min(i+1, len(want)-1)])
+				}
+			}
+		}
 	}
 }
 
@@ -870,4 +980,23 @@ func TestMetadataInventory_FailedBucketKeepsRunningScans(t *testing.T) {
 	if cancelled.Load() != 0 || completed.Load() == 0 {
 		t.Fatalf("%d running bucket scans were cancelled by a sibling's failure (%d completed)", cancelled.Load(), completed.Load())
 	}
+}
+
+// FuzzCompareNatural holds compareNatural to the two-way comparison on any pair, and to 0 only for equal strings.
+func FuzzCompareNatural(f *testing.F) {
+	for _, seed := range [][2]string{{"pod-10", "pod-9"}, {"a01", "a1"}, {"~999999999999999999999aa-", "~999999999999999999999aa9"}, {"x1y", "x1"}, {"", "0"}} {
+		f.Add(seed[0], seed[1])
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		got := compareNatural(a, b)
+		want := 0
+		if lessNaturalTwoWay(a, b) {
+			want = -1
+		} else if lessNaturalTwoWay(b, a) {
+			want = 1
+		}
+		if got != want || (got == 0) != (a == b) || compareNatural(b, a) != -got {
+			t.Fatalf("compareNatural(%q, %q) = %d, two-way %d", a, b, got, want)
+		}
+	})
 }

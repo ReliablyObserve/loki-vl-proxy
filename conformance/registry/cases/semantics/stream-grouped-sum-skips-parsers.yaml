@@ -48,6 +48,32 @@ why: |
   sentinel splice of jsonValidityPipes) or one of the hazards Loki's parser
   may reject (jsonLokiRejectHazardFilter); a found line sends the request to
   the evaluator, which answers Loki's 400.
+  A replica remembers, per check, tenant and credentials, a window a check
+  found no row in (streamGroupedCleanMemo), and reads that check only outside
+  it later. A check is never older than the answer it vouches for: every
+  range the cut query's answer reads from VictoriaLogs rather than a cache (a
+  new step, buckets evicted or expired, an instant query, a read joined in
+  flight) is checked again whatever the memo holds
+  (streamGroupedFreshReads), so a line written late reaches both. No part
+  newer than now minus -query-range-freshness (at least 2 minutes) is
+  remembered, a remembered part expires 5 minutes after the check that first
+  read it (a repeat does not extend it), and a check that finds a row drops
+  the entry. Decision (owner, 2026-11-28, accepted): one case is left. Another
+  request of the same sum with no parser, at the same step, can fill the
+  shared answer caches with data newer than the checks read. A line more
+  than -query-range-freshness late is then seen by the checks within the
+  5-minute expiry. Closing it needs the read time of served extent chunks
+  and response cache entries, or a separate cache namespace for the cut
+  query. Measured, VictoriaLogs v1.54.0, Loki 3.7.10, a late line every
+  round: main wrong in every round for as long as requests kept coming
+  (31/31 over 10 minutes); this fix and a build without the memo wrong in
+  none. The 5-minute expiry costs one full read of each check per replica
+  every 5 minutes (24h: 0.36 s with the drop, 0.73 s without)
+  (TestStreamGroupedChecksReadWhatTheAnswerReadFresh;
+  TestCompat_StreamGroupedChecksSeeLateLines: a line Loki's JSON parser
+  rejects, 3 minutes late; before, the memo kept all but the last 2 minutes
+  and renewed itself on every request, and the proxy answered 200 where Loki
+  answered 400).
   Every other outcome goes on to the ordered JSON evaluator, as before. A
   ranking (topk, bottomk, sort, sort_desc) of such a sum is the ranking of the
   checked cut query; an operand of a binary operation or of label_replace is
@@ -106,7 +132,7 @@ gap:
   area: 'internal/queryplan/lower/stream_grouping.go StreamGroupedParsersAt; internal/proxy/stream_grouped_parsers.go serveStreamGroupedParsers, streamGroupedValuesStored'
   loki: 'a parsed key named like a stream label or structured metadata becomes name_extracted (recorded with the Loki engine, TestStreamGroupedParsersMatchLoki)'
   proxy: 'the cut query counted by VictoriaLogs stats, served after the answer and stream value checks'
-  planned_test: 'TestStreamGroupedParsersMatchLoki (internal/querycorpus); TestStreamGroupedParsersAt (internal/queryplan/lower); TestStreamGroupedParsersRoute, TestStreamGroupedAnswerValues, TestStreamGroupedCutOf (internal/proxy)'
+  planned_test: 'TestStreamGroupedParsersMatchLoki (internal/querycorpus); TestStreamGroupedParsersAt (internal/queryplan/lower); TestStreamGroupedParsersRoute, TestStreamGroupedAnswerValues, TestStreamGroupedCutOf, TestStreamGroupedCleanMemo, TestStreamGroupedChecksReadTheFreshnessWindowAgain, TestStreamGroupedChecksReadWhatTheAnswerReadFresh (internal/proxy); TestCompat_StreamGroupedChecksSeeLateLines (test/e2e-compat)'
   clusters: []
   visual: none
   visual_reason: 'the wrong answer is the 24h 400 past -manual-range-metric-row-limit, outside the ranges a PR visual run captures; at 1h and 6h main and the PR render the same series (explore-stream-grouped-parsers holds them), the gain there is time, measured by the perf A/B set parser-stream-grouped'

@@ -2651,3 +2651,91 @@ func TestBuildRuntime_CacheRetention(t *testing.T) {
 		t.Fatalf("retention log (no disk cache: demotion off): %s", buf.String())
 	}
 }
+
+// The index store's disk file failing to open never stops the proxy: the store
+// is off with a warning and loki_vl_proxy_index_store_unavailable 1, the disk
+// cache works as without the store. Cases: the path taken by a directory
+// (a foreign file), an unwritable directory, and a damaged file.
+func TestBuildIndexStoreLayer_OpenFailureTurnsTheStoreOff(t *testing.T) {
+	opts := func(path string) runtimeOptions {
+		return runtimeOptions{diskCfg: cache.DiskCacheConfig{Path: path, FlushSize: 1, FlushInterval: time.Second},
+			indexStoreMaxDiskBytes: proxy.DefaultIndexStoreMaxDiskBytes, indexStoreMemoryBytes: proxy.DefaultIndexStoreMemoryBytes}
+	}
+	t.Run("path is a directory", func(t *testing.T) {
+		buf := &bytes.Buffer{}
+		path := filepath.Join(t.TempDir(), "cache.db")
+		if err := os.Mkdir(path+".index", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		c, cleanup, unavailable := buildIndexStoreLayer(opts(path), slog.New(slog.NewJSONHandler(buf, nil)))
+		defer cleanup()
+		if c != nil || !unavailable || !strings.Contains(buf.String(), "index store disabled") {
+			t.Fatalf("store %v unavailable %v, log %s", c, unavailable, buf.String())
+		}
+	})
+	t.Run("unwritable directory", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes anywhere")
+		}
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		c, cleanup, unavailable := buildIndexStoreLayer(opts(filepath.Join(dir, "cache.db")), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+		defer cleanup()
+		if c != nil || !unavailable {
+			t.Fatalf("store %v unavailable %v", c, unavailable)
+		}
+	})
+	t.Run("damaged file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "cache.db")
+		if err := os.WriteFile(path+".index", bytes.Repeat([]byte{0xff, 0x00, 'x'}, 4096), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, cleanup, unavailable := buildIndexStoreLayer(opts(path), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+		defer cleanup()
+		// Either the file is rebuilt (a working store) or the store is off; never a failed start.
+		if c == nil && !unavailable {
+			t.Fatal("no store and not reported unavailable")
+		}
+		if c != nil {
+			c.SetWithTTL("idx:v1:lv:a:0:k", []byte("v"), time.Hour)
+			if v, ok := c.Get("idx:v1:lv:a:0:k"); !ok || string(v) != "v" {
+				t.Fatal("a rebuilt store does not keep entries")
+			}
+		}
+	})
+}
+
+func TestBuildRuntime_IndexStoreUnavailableStillStarts(t *testing.T) {
+	buf := &bytes.Buffer{}
+	path := filepath.Join(t.TempDir(), "cache.db")
+	if err := os.Mkdir(path+".index", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := buildRuntime(runtimeOptions{
+		cacheTTL: 10 * time.Second, cacheMax: 50, cacheMaxBytes: defaultCacheMaxBytes,
+		diskCfg:                cache.DiskCacheConfig{Path: path, FlushSize: 1, FlushInterval: time.Second},
+		indexStoreMaxDiskBytes: proxy.DefaultIndexStoreMaxDiskBytes, indexStoreMemoryBytes: proxy.DefaultIndexStoreMemoryBytes,
+		proxyCfg: proxyRuntimeConfig{backendURL: "http://example.com", logLevel: "info", labelStyle: "passthrough",
+			metadataFieldMode: "hybrid", metricsMaxTenants: 10, metricsMaxClients: 10},
+		maxBodyBytes: 1024, responseCompression: "auto",
+		serverOpts: serverRuntimeOptions{listenAddr: ":0", readTimeout: time.Second, writeTimeout: 2 * time.Second, idleTimeout: 3 * time.Second, maxHeaderBytes: 4096},
+	}, slog.New(slog.NewJSONHandler(buf, nil)), func(chan<- os.Signal, ...os.Signal) {}, func(metrics.OTLPConfig, *metrics.Metrics) otlpMetricsPusher { return &fakeOTLPPusher{} })
+	if err != nil {
+		t.Fatalf("buildRuntime: %v", err)
+	}
+	defer rt.cacheCleanup()
+	defer rt.stopOTLP()
+	if !strings.Contains(buf.String(), "disk cache enabled") || !strings.Contains(buf.String(), "index store disabled") {
+		t.Fatalf("logs: %s", buf.String())
+	}
+	mux := http.NewServeMux()
+	rt.proxy.RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), "loki_vl_proxy_index_store_unavailable 1\n") {
+		t.Fatalf("metrics lack the unavailable gauge (status %d)", rec.Code)
+	}
+}

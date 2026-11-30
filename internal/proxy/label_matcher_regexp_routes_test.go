@@ -77,6 +77,9 @@ func TestLabelMatcherRegexpAnchoredOnEveryRoute(t *testing.T) {
 				t.Fatalf("no VictoriaLogs query sent (status %d: %s)", w.Code, w.Body.String())
 			}
 			for _, sent := range queries {
+				if strings.HasPrefix(route, "/loki/api/v1/label/") && sent == "/select/logsql/field_names *" {
+					continue // the unscoped field names that resolve the label (fetchPreferredLabelValues); no value is read with them
+				}
 				if strings.Contains(sent, `app:~"api|web"`) || strings.Contains(sent, `env:~"prod"`) {
 					t.Errorf("unanchored matcher reached VictoriaLogs: %s", sent)
 				}

@@ -141,8 +141,20 @@ func TestLabelValues_DeclaredNonStreamFieldListsItsValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			p.streamLabelProofOff = true // the stream_field_values path
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			p.storeBackendVersion(tc.version, tc.version)
+			// With the stream proof on (label_values_stream_proof.go) the answer is the same.
+			proved, err := New(Config{BackendURL: newValuesVL().server(t).URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+				StreamFields: []string{"job"}, ExtraLabelFields: []string{"level", "k8s.pod.name"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = proved.Shutdown(context.Background()) })
+			proved.storeBackendVersion(tc.version, tc.version)
+			if got := labelValuesOf(t, proved, tc.label); strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("proof on: values = %v, want %v", got, tc.want)
+			}
 			got := labelValuesOf(t, p, tc.label)
 			if len(got) != len(tc.want) {
 				t.Fatalf("values = %v, want %v", got, tc.want)
