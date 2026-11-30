@@ -1305,7 +1305,15 @@ func (p *Proxy) warmLabelWindows(ctx context.Context, minRemaining, ttl time.Dur
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithValue(withBackgroundInventory(ctx), origRequestKey, w.req), 60*time.Second)
 		fetchCtx = context.WithValue(fetchCtx, labelCacheBypassKey{}, true)
 		readStarted := time.Now()
-		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, w.endStr, "", false)
+		// The window's end is rounded up to its cache key's bucket (up to six
+		// hours ahead for the 7-day preset). VictoriaLogs is read only up to
+		// now, as the /labels request of a user at this moment reads it; that
+		// request's key is the same.
+		readEnd := w.endStr
+		if endNs, ok := parseLokiTimeToUnixNano(w.endStr); ok && endNs > readStarted.UnixNano() {
+			readEnd = strconv.FormatInt(readStarted.UnixNano(), 10)
+		}
+		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, readEnd, "", false)
 		fetchCancel()
 		if fetchErr != nil {
 			if ctx.Err() != nil {
