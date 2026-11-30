@@ -38,13 +38,11 @@ import (
 const jsonSplitUnpack jsonSplitMode = jsonSplitErrors + 1
 
 const (
-	// unpackSplitValid is set on a line VictoriaLogs parses as one JSON object opening with a brace: the sentinel
-	// member spliced in after the brace, unpacked under the split's prefix.
+	// unpackSplitValid is set on a line VictoriaLogs parses as one JSON object: the sentinel member spliced in after
+	// its first brace, unpacked under the split's prefix.
 	unpackSplitValid = "__vlu" + jsonValidField
 	// unpackSplitEntry is the top-level `_entry` VictoriaLogs unpacked.
 	unpackSplitEntry = "__vlu_entry"
-	// unpackSplitSafe marks a valid line with no backslash.
-	unpackSplitSafe = "__vls"
 )
 
 // compileUnpackSplitMetric is the plan of a count, a rate or a byte count over a log query whose only parser is an
@@ -150,14 +148,21 @@ func unpackedLine(line string) string {
 	return entry
 }
 
-// unpackSplitPipes classify the selected lines (see above): unpackSplitSafe on a line VictoriaLogs and Loki both
-// parse as one object, jsonRawField on a line read as a raw row, and a packed line's _msg replaced with its `_entry`.
+// unpackSplitPipes classify the selected lines (see above): jsonRawField on a line read as a raw row, and a packed
+// line's _msg replaced with its `_entry`. The sentinel member is spliced into _msg after its first brace and taken out
+// again after the unpack, with literal replacements as the parser error check's mark does (logsql.JSONMark): a line
+// opening with no brace is no object for Loki's unpack, so it is no plain or packed line whatever the splice did.
 func (p *Proxy) unpackSplitPipes() []logsql.Pipe {
-	const copied = "__vlm"
-	missing := logsql.AnyOf{logsql.FieldExact("_msg", ""), logsql.FieldExact("_msg", vlDefaultMsgValue)}
+	member := "{\"" + jsonValidField + "\":1"
+	plain := logsql.AnyOf{logsql.FieldExact("_msg", ""), logsql.FieldExact("_msg", vlDefaultMsgValue)}
 	if v := p.defaultMsgValue(); v != "" && v != vlDefaultMsgValue {
-		missing = append(missing, logsql.FieldExact("_msg", v))
+		plain = append(plain, logsql.FieldExact("_msg", v))
 	}
+	plain = append(plain, logsql.Group{Expr: logsql.AllOf{
+		logsql.FieldAny(unpackSplitValid),
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExactPrefix, Value: "{"},
+		logsql.Not(logsql.FieldSubstring("_msg", `\`)),
+	}})
 	entry := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: "_entry"}
 	packed := logsql.AllOf{
 		logsql.FieldAny(unpackSplitEntry),
@@ -165,16 +170,13 @@ func (p *Proxy) unpackSplitPipes() []logsql.Pipe {
 		logsql.FieldRegexp("_msg", `"_entry"\s*:\s*"`),
 	}
 	return []logsql.Pipe{
-		logsql.PipeCopy{Pairs: [][2]string{{"_msg", copied}}},
-		logsql.PipeReplaceRegexp{Field: copied, Regex: `^\{`, Replacement: "{\"" + jsonValidField + "\":1,"},
-		logsql.PipeUnpackJSON{From: copied, Fields: []string{jsonValidField, "_entry"}, ResultPrefix: "__vlu"},
-		logsql.PipeDelete{Labels: []string{copied}},
-		logsql.PipeFormat{Template: "1", ResultField: unpackSplitValid, If: logsql.Group{Expr: missing}},
-		logsql.PipeFormat{Template: "1", ResultField: unpackSplitSafe, If: logsql.AllOf{
-			logsql.FieldAny(unpackSplitValid), logsql.Not(logsql.FieldSubstring("_msg", `\`)),
-		}},
+		logsql.PipeReplace{Field: "_msg", Old: "{", New: member + ",", Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: member + ",}", New: member + "}", Limit: 1},
+		logsql.PipeUnpackJSON{Fields: []string{jsonValidField, "_entry"}, ResultPrefix: "__vlu"},
+		logsql.PipeReplace{Field: "_msg", Old: member + ",", New: "{", Limit: 1},
+		logsql.PipeReplace{Field: "_msg", Old: member + "}", New: "{}", Limit: 1},
 		logsql.PipeFormat{Template: "1", ResultField: jsonRawField, If: logsql.AnyOf{
-			logsql.Not(logsql.FieldAny(unpackSplitSafe)),
+			logsql.Not(logsql.Group{Expr: plain}),
 			logsql.Group{Expr: logsql.AllOf{entry, logsql.Not(logsql.Group{Expr: packed})}},
 		}},
 		logsql.PipeFormat{Template: unpackSplitEntryTemplate, If: logsql.AllOf{logsql.Not(logsql.FieldAny(jsonRawField)), entry}},
@@ -311,7 +313,7 @@ func (p *Proxy) unpackSplitBuckets(ctx context.Context, plan *orderedJSONMetricP
 			}
 		}
 		rowQuery := unpackSplitText(rowBase, append(classify, logsql.PipeFilter{Expr: raw},
-			logsql.PipeDelete{Labels: []string{unpackSplitValid, unpackSplitEntry, unpackSplitSafe, jsonRawField}})...)
+			logsql.PipeDelete{Labels: []string{unpackSplitValid, unpackSplitEntry, jsonRawField}})...)
 		rows, err := p.collectOrderedJSONRowSpans(ctx, plan, rowQuery, orderedJSONRowSpans(rowEdges, bucket), start, end, step)
 		if err != nil {
 			return nil, false, err
