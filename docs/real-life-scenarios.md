@@ -57,6 +57,49 @@ Proxy samples in this table that answered 200 with the same answer as a referenc
 
 [//]: # (scenario:values-index:end)
 
+### Logs Drilldown when VictoriaLogs is slow
+
+Logs Drilldown asks for its windows relative to now, so every visit and every refresh moves them and misses the
+response cache. With VictoriaLogs answering each call in 4 seconds, the landing page waited for its service list
+before it asked for any chart, and the service page waited for its labels and fields. With `-drilldown-max-staleness`
+(default `5m`) such a request reads VictoriaLogs in the background and waits at most `-drilldown-answer-budget`
+(default `1s`); when the read is slower it gets the last answer of the same view, marked `X-Proxy-Stale-Response`
+([configuration](configuration.md)). A first visit has no last answer and waits, as before. The level charts and log
+samples of the landing page are not covered by this and set its complete time.
+
+[//]: # (scenario:drilldown-answer-budget:start)
+
+Measured 2026-11-30 for [#1909](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1909). Main `b24472860`, change `1ee2ed9a7` (Grafana pages); API requests: main `13245095c`, change `448580268`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build), proxies as host processes with a disk cache, Grafana 13.3.1 with Logs Drilldown 3.2.0. Data: 800,000 generated rows over 26 hours, 40 services, written once (no new rows during the runs); API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s (measured again on a new 800,000-row set; the same requests to both builds behind undelayed VictoriaLogs answered equal bodies, query statistics left out; detected_labels and detected_fields were response-cache hits in the rounds before, so at the round 5 minutes after the first ask both builds read VictoriaLogs again; a run of the change's earlier head 1ee2ed9a7 against 448580268 matched round by round); Grafana pages: a first visit, a second visit once the first finished, and a third visit more than 5 minutes after the second, main and change in parallel; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
+
+| Drilldown request, 3h | first ask: main | first ask: change | refreshed every 60 s: main | refreshed every 60 s: change |
+| --- | --- | --- | --- | --- |
+| `index/volume` (service list) | 8.04 s, 6 VL calls | 8.04 s, 6 VL calls | 4.01-4.02 s | 1.00 s |
+| `labels?query=…` | 8.02 s, 22 VL calls | 8.02 s, 22 VL calls | 8.11 s | 1.00 s |
+| `label/pod/values?query=…` | 16.06 s, 45 VL calls | 16.06 s, 45 VL calls | 20.02-20.04 s | 1.00 s |
+| `detected_labels` | 12.05 s, 3 VL calls | 12.05 s, 3 VL calls | 0.000-12.01 s | 0.000-12.01 s |
+| `detected_fields` | 4.02 s, 1 VL calls | 4.02 s, 1 VL calls | 0.000-4.02 s | 0.000-4.02 s |
+| `index/stats` | 4.01 s, 1 VL calls | 4.01 s, 1 VL calls | 4.01-4.02 s | 1.00 s |
+
+| Logs Drilldown page in Grafana (first chart / complete) | main, first visit | change, first visit | main, second visit | change, second visit | main, past 5 minutes | change, past 5 minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| landing | 17.33 / 61.81 s | 17.33 / 61.81 s | 9.28 / 37.48 s | 6.17 / 34.48 s | 13.33 / 49.35 s | 13.24 / 49.35 s |
+| service-logs | 5.28 / 13.21 s | 5.19 / 13.16 s | 5.22 / 9.20 s | 5.16 / 9.15 s | 5.20 / 13.15 s | 5.19 / 13.16 s |
+| service-labels | 5.25 / 9.38 s | 5.25 / 9.38 s | 5.21 / 9.34 s | 5.17 / 9.32 s | 17.19 / 17.18 s | 6.24 / 13.19 s |
+| service-fields | 5.20 / 9.30 s | 5.20 / 9.30 s | 5.18 / 9.14 s | 5.17 / 9.15 s | 5.17 / 13.13 s | 5.14 / 13.12 s |
+| service-patterns | - / 9.14 s | - / 9.14 s | - / 9.14 s | - / 9.15 s | - / 13.14 s | - / 13.15 s |
+
+Answers differ from the exact answer for that request in 7 places (requests of 430 checked):
+
+- change, second visit, landing: 1 of 43 (index/volume)
+- main, second visit, service-labels: 1 of 10 (detected_labels)
+- change, second visit, service-labels: 1 of 10 (detected_labels)
+- main, second visit, service-fields: 1 of 8 (detected_labels)
+- change, second visit, service-fields: 1 of 8 (detected_labels)
+- main, second visit, service-patterns: 1 of 5 (detected_labels)
+- change, second visit, service-patterns: 1 of 5 (detected_labels)
+
+[//]: # (scenario:drilldown-answer-budget:end)
+
 ### Pod values warmed before anyone asks
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
