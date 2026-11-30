@@ -41,6 +41,7 @@ var binaryOperandFilterQueries = []string{
 	`avg by (a, b) (count_over_time({app="bin-json"}[1m])) ^ ignoring () ` + binaryWide,
 	binaryWide + ` / bool on (a) sum_over_time({app="bin-json"} | unwrap c [5m])`,
 	binaryWide + ` * on (client_ip) group_left sum by (client_ip) (count_over_time({app="bin-json"} | json | client_ip="hot" [1h]))`,
+	`sum by (peer_ip) (` + binaryWide + ` * on (client_ip) group_left sum by (client_ip) (count_over_time({app="bin-json"} | json | client_ip="hot" [1h])))`,
 	binaryWide + ` and on (client_ip) sum by (client_ip) (count_over_time({app="bin-json"} | json | client_ip="hot" [1h]))`,
 	`sum by (client_ip) (count_over_time({app="bin-json"} | json | client_ip=~"hot|solo|none" [1h])) unless on (client_ip) ` + binaryWide,
 	`sum by (client_ip) (count_over_time({app="bin-json"} | json | client_ip="hot" [1h])) + on (client_ip) ` + binaryWide,
