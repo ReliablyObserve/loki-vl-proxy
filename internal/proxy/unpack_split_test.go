@@ -290,6 +290,10 @@ func TestRankedUnpackSplitSeriesLimit(t *testing.T) {
 			if code != tc.code {
 				t.Fatalf("status %d %.300s, want %d", code, body, tc.code)
 			}
+			// The request counts once, under the status the client got.
+			if got := downstreamRequestStatuses(p, "query_range"); len(got) != 1 || got[strconv.Itoa(tc.code)] != 1 {
+				t.Fatalf("recorded requests by status %v, want one %d", got, tc.code)
+			}
 			if code != http.StatusOK {
 				if !strings.Contains(body, "maximum number of series (2) reached") {
 					t.Fatalf("error %.300s, want Loki's series limit", body)
@@ -306,4 +310,29 @@ func TestRankedUnpackSplitSeriesLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// downstreamRequestStatuses is the proxy's client request counter of endpoint by status (/metrics).
+func downstreamRequestStatuses(p *Proxy, endpoint string) map[string]int {
+	rec := httptest.NewRecorder()
+	p.metrics.Handler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	out := map[string]int{}
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "loki_vl_proxy_requests_total{") || !strings.Contains(line, `direction="downstream"`) ||
+			!strings.Contains(line, `endpoint="`+endpoint+`"`) {
+			continue
+		}
+		at := strings.Index(line, `status="`)
+		if at < 0 {
+			continue
+		}
+		status := line[at+len(`status="`):]
+		status = status[:strings.IndexByte(status, '"')]
+		var v int
+		fmt.Sscanf(line[strings.LastIndexByte(line, ' ')+1:], "%d", &v)
+		if v > 0 { // the counter is pre-seeded with zeros
+			out[status] += v
+		}
+	}
+	return out
 }

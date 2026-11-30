@@ -261,13 +261,24 @@ func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, r
 	if run := queryStepsRunFor(r); run != nil && run.inner {
 		return true
 	}
+	if ranked, _ := r.Context().Value(rankedSplitOperandKey{}).(bool); ranked {
+		return true // serveRankedUnpackSplit records the request with the ranking's answer
+	}
+	p.recordUnpackSplitRequest(r.Context(), query, isRange, status, requestStart)
+	return true
+}
+
+// rankedSplitOperandKey marks the operand request of a ranking over an unpack split (serveRankedUnpackSplit).
+type rankedSplitOperandKey struct{}
+
+// recordUnpackSplitRequest records the request an unpack split answered, with the status the client got.
+func (p *Proxy) recordUnpackSplitRequest(ctx context.Context, query string, isRange bool, status int, requestStart time.Time) {
 	endpoint := "query"
 	if isRange {
 		endpoint = "query_range"
 	}
-	p.recordRangeRequest(r.Context(), endpoint, status, time.Since(requestStart))
+	p.recordRangeRequest(ctx, endpoint, status, time.Since(requestStart))
 	p.queryTracker.Record(endpoint, query, time.Since(requestStart), status >= 400)
-	return true
 }
 
 // serveRankedUnpackSplit answers a ranking (sort, sort_desc, topk, bottomk) whose operand an unpack split answers
@@ -287,9 +298,12 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		return false
 	}
 	buffered := &bufferedResponseWriter{header: make(http.Header)}
-	if !p.serveUnpackSplitMetric(buffered, withFoldedSeries(cloneMetricQueryRequest(r, postAgg.inner)), requestStart, postAgg.inner, isRange, plan) {
+	operand := withFoldedSeries(cloneMetricQueryRequest(r, postAgg.inner))
+	operand = operand.WithContext(context.WithValue(operand.Context(), rankedSplitOperandKey{}, true))
+	if !p.serveUnpackSplitMetric(buffered, operand, requestStart, postAgg.inner, isRange, plan) {
 		return false
 	}
+	recorded := queryStepsRunFor(r) == nil || !queryStepsRunFor(r).inner
 	body := buffered.body
 	if buffered.code == 0 || buffered.code == http.StatusOK {
 		if isRange {
@@ -299,7 +313,10 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		}
 		capped, err := capSeriesToLimit(r.Context(), body, p.resolvedMaxStatsQuerySeries(r.Context()))
 		if err != nil {
-			p.writeErr(w, r.Context(), err)
+			status := p.writeErr(w, r.Context(), err)
+			if recorded {
+				p.recordUnpackSplitRequest(r.Context(), query, isRange, status, requestStart)
+			}
 			return true
 		}
 		body = capped
@@ -310,6 +327,13 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		w.WriteHeader(buffered.code)
 	}
 	_, _ = w.Write(body)
+	if recorded {
+		status := buffered.code
+		if status == 0 {
+			status = http.StatusOK
+		}
+		p.recordUnpackSplitRequest(r.Context(), query, isRange, status, requestStart)
+	}
 	return true
 }
 
