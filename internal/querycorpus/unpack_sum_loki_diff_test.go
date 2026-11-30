@@ -62,6 +62,19 @@ var unpackSumKnown = func() map[string]unpackSumOpen {
 		// A sum over a maximum adds the maxima of Loki's series, which the promoted labels split.
 		`sum(max_over_time({job="uw"} | unpack | unwrap a [1m]))`:    {unpackSumCase, ranged},
 		`sum(max_over_time({job="uwbad"} | unpack | unwrap a [1m]))`: {unpackSumCase, []string{"v1.54.0 step<range", "v1.49.0 step<range"}},
+		// A byte count reads the packed line where Loki reads the `_entry` it replaced the line with (an ungrouped sum
+		// matches: Loki parses no line for it).
+		`bytes_over_time({job="pk"} | unpack [1m])`:                  {unpackSumCase, all},
+		`bytes_rate({job="pk"} | unpack [1m])`:                       {unpackSumCase, all},
+		`sum by (app) (bytes_over_time({job="pk"} | unpack [5m]))`:   {unpackSumCase, all},
+		`bytes_over_time({job="pk"} |= "a" | unpack | drop a [1m])`:  {unpackSumCase, all},
+		`bytes_over_time({job="adv"} | unpack [1m])`:                 {unpackSumCase, all},
+		`bytes_rate({job="adv"} | unpack [1m])`:                      {unpackSumCase, all},
+		`sum by (app) (bytes_over_time({job="adv"} | unpack [5m]))`:  {unpackSumCase, all},
+		`bytes_over_time({job="adv"} |= "a" | unpack | drop a [1m])`: {unpackSumCase, all},
+		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it, and the check does not mark
+		// escapes (their filter costs every read a regular expression per line).
+		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/unpack-parser-error-not-raised", all},
 	}
 }()
 
@@ -169,9 +182,37 @@ func unpackSumQueries() []string {
 		`sort_desc(count_over_time({job="pk"} | json | keep job, service_name [1m]))`,
 		`topk(1, rate({job="pk"} | json | keep service_name [1m]))`,
 	)
+	// A byte count reads the line the unpack replaced: `_entry` on a packed line, the whole line on any other.
+	for _, job := range []string{`{job="pk"}`, `{job="adv"}`} {
+		out = append(out,
+			`bytes_over_time(`+job+` | unpack [1m])`,
+			`bytes_rate(`+job+` | unpack [1m])`,
+			`sum(bytes_over_time(`+job+` | unpack [1m]))`,
+			`sum by (app) (bytes_over_time(`+job+` | unpack [5m]))`,
+			`bytes_over_time(`+job+` |= "a" | unpack | drop a [1m])`,
+		)
+	}
+	// A line Loki's unpack rejects for an escape VictoriaLogs accepts.
+	out = append(out, `count_over_time({job="esc"} | unpack [1m])`)
 	// absent_over_time reads the same count at an instant.
 	return append(out, `sum(absent_over_time({job="none"} | unpack [1m]))`,
 		`absent_over_time({job="none"} | unpack [1m])`, `absent_over_time({job="pk"} | unpack [1m])`)
+}
+
+// unpackAdversarialLines are the lines of job=adv: JSON objects whose `_entry` a byte count over an unpack must read as
+// Loki's unpack does (its decoded string when it is a top-level string, else the whole line).
+var unpackAdversarialLines = []string{
+	`{"_entry":"x\u00e9y","a":"1"}`,
+	`{"\u005fentry":"k","a":"1"}`,
+	`{"_entry":"a","_entry":"bb"}`,
+	`{"_entry" : "spaced", "a" : "2"}`,
+	`{"n":{"_entry":"deep"},"_entry":7}`,
+	`{"_entry":"","a":"3"}`,
+	`{"_entry":"tab\there \"q\" \/"}`,
+	`{"m":"_entry","_entry":"v"}`,
+	`{"m":"\"_entry\":\"w\"","x":1}`,
+	`{"a":"plain line, no entry"}`,
+	`{"_entry":"\ud83d\ude00 pair"}`,
 }
 
 func unpackSumFixture() metricFixture {
@@ -184,6 +225,8 @@ func unpackSumFixture() metricFixture {
 		{"job": "uwbad", "app": "api", "pod": "f", "service_name": "api"},
 		{"job": "uwline", "app": "api", "pod": "g", "service_name": "api"},
 		{"job": "rs", "app": "api", "pod": "h", "service_name": "api"},
+		{"job": "adv", "app": "web", "pod": "i", "service_name": "web"},
+		{"job": "esc", "app": "api", "pod": "j", "service_name": "api"},
 	}}
 	valid := []string{
 		`{"a":"1","b":"x","_entry":"hello world k"}`,
@@ -219,6 +262,13 @@ func unpackSumFixture() metricFixture {
 				line = []string{`{"a":"2","_entry":"x"}`, `{"a":"1000"}`, `{"a":"1","_entry":""}`}[i%3]
 			case "uwbad":
 				line = []string{`{"a":"2","_entry":"x"}`, `not json`}[i%2]
+			case "adv":
+				// Packed lines a byte count must read as Loki does: escapes, an escaped key, a duplicate key, blanks
+				// around the colon, a nested or numeric `_entry`, an empty one and `_entry` named inside a value.
+				line = unpackAdversarialLines[i%len(unpackAdversarialLines)]
+			case "esc":
+				// A lone surrogate escape: VictoriaLogs parses the line as one object, Loki's unpack rejects it.
+				line = []string{`{"_entry":"k","a":"1"}`, `{"_entry":"\ud800 lone"}`}[i%2]
 			case "rs":
 				// Packed lines whose keys are VictoriaLogs' own field names, which an unpack_json pipe would write.
 				line = []string{`{"_time":"2020-01-01T00:00:00Z","_entry":"k"}`, `{"_stream":"{x=\"y\"}","a":"1","_entry":"k"}`,
