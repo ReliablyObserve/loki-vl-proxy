@@ -656,7 +656,9 @@ func drilldownBudget(r records) string {
 	var rows [][]string
 	for _, cell := range drilldownBudgetCells {
 		of := func(build string, cold bool) []row {
-			return rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build && x.Page == "" && (x.Phase == "cold") == cold })
+			return rec.pick(func(x row) bool {
+				return x.Cell == cell && x.Build == build && x.Page == "" && (x.Phase == "cold") == cold
+			})
 		}
 		c := []string{names[cell]}
 		for _, build := range []string{"main", "pr"} {
