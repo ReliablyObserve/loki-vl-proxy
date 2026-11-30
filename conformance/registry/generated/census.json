@@ -1680,7 +1680,6 @@
     "internal/logsql/append_pipe_test.go | architecture-syntax-package-layering",
     "internal/logsql/field_names_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/logsql/ip_range_vl_test.go | architecture-syntax-package-layering",
-    "internal/logsql/json_mark_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/logsql/json_mark_test.go | semantics/json-parser-error-under-wrappers",
     "internal/logsql/json_mark_test.go | semantics/unpack-parser-error-not-raised",
     "internal/logsql/keyword_fields_test.go | semantics/translator-writes-keyword-field-names-bare",
@@ -2887,7 +2886,6 @@
     "internal/proxy/typed_fold_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/unknown_logql_names_test.go | semantics/comments-signed-compound-offsets",
     "internal/proxy/unknown_logql_names_test.go | semantics/proxy-accepts-operators-not-in-loki",
-    "internal/proxy/unpack_escape_reject_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/proxy/unpack_parser_error_test.go | loki_api_v1_query_range",
     "internal/proxy/unpack_parser_error_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/unpack_parser_error_test.go | semantics/unpack-parser-error-not-raised",
@@ -4014,7 +4012,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 953,
+      "go": 952,
       "playwright": 3
     },
     "page_kinds": {

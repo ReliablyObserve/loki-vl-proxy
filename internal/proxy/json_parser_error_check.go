@@ -302,8 +302,8 @@ func (j *jsonErrorCheck) markSpec() (logsql.JSONMark, string) {
 		return jsonErrorMarkSpec, ""
 	}
 	spec := jsonErrorMarkSpec
-	spec.Parsed, spec.Reject = j.parsedLines, unpackErrorReject
-	return spec, "u2" + strings.Join(j.parsedLines, "\x00") + "\x00"
+	spec.Parsed = j.parsedLines
+	return spec, "u" + strings.Join(j.parsedLines, "\x00") + "\x00"
 }
 
 // jsonErrorMarkSpec marks, around a query's own unpack_json, the lines
@@ -317,32 +317,6 @@ func (j *jsonErrorCheck) markSpec() (logsql.JSONMark, string) {
 // and a regular expression per line, which is the success path's cost, and the
 // lines are not JSON a logger writes (semantics/json-parser-error-under-wrappers).
 var jsonErrorMarkSpec = logsql.JSONMark{Sentinel: jsonValidField, Flag: jsonErrorField}
-
-// unpackErrorReject is the Reject term of the unpack checks' mark (markSpec): an escape Loki's unpack cannot decode
-// and VictoriaLogs keeps (a lone UTF-16 surrogate, an unknown escape, a short \u). Only the lines holding a
-// backslash run its regular expression.
-var unpackErrorReject = jsonEscapeReject()
-
-// jsonEscapeRejectPattern matches a line whose escapes, read from its start, reach one Loki's parser (grafana/jsonparser)
-// cannot decode: a backslash before a character no JSON escape names, a \u with fewer than four hex digits, or a
-// UTF-16 surrogate (D800-DFFF) not followed by a \u of DC00 or above, which it takes as the pair's second half.
-// The escapes before it are read one by one (a backslash always starts one, a surrogate followed by its second half
-// is one), so the backslashes of an escaped backslash are never read as an escape's start. It reads every string of
-// the line, nested ones too, where Loki's unpack decodes only top-level values: a match is a mark the lookup
-// confirms or drops (orderedJSONRowPipelineError).
-const jsonEscapeRejectPattern = `^(?:[^\\]|\\[^u]|\\u(?:[0-9a-cA-CeEfF][0-9a-fA-F]{3}|[dD][0-7][0-9a-fA-F]{2})` +
-	`|\\u[dD][89a-fA-F][0-9a-fA-F]{2}\\u(?:[dD][c-fC-F]|[eEfF][0-9a-fA-F])[0-9a-fA-F]{2})*` +
-	`\\(?:[^"\\/bfnrtu]|u[0-9a-fA-F]{0,3}(?:[^0-9a-fA-F]|$)` +
-	`|u[dD][89a-fA-F][0-9a-fA-F]{2}(?:$|[^\\]|\\[^u]|\\u(?:[0-9a-cA-C]|[dD][0-9abAB])|\\u[0-9a-fA-F]{0,3}(?:[^0-9a-fA-F]|$)))`
-
-// jsonEscapeReject is the mark's Reject filter: a backslash substring (a scan VictoriaLogs runs without a regular
-// expression), then jsonEscapeRejectPattern.
-func jsonEscapeReject() logsql.FilterExpr {
-	return logsql.AllOf{
-		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: `\`},
-		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: jsonEscapeRejectPattern},
-	}
-}
 
 // jsonMarkedTexts remembers the marked text of a query, by the read it is
 // for: a metric sends the same few texts on every request, and the mark is a
