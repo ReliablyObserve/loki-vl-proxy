@@ -7,9 +7,14 @@ evidence: needs recording
 why: |
   Loki answers detected_labels from the streams its ingesters hold, whatever
   the requested window. The proxy lists the labels of every stream in the
-  requested window and counts their values over that window (one
-  stream_field_names call and one field_values call per label over the whole
-  window; TestDetectedLabelsListsTheWholeWindowsLabels). Before, it sampled the
+  requested window and counts their values over that window: one /streams
+  listing over the whole window on every VictoriaLogs release, capped at
+  10,000 streams on v1.50+, where a listing that reaches the cap falls back
+  to one stream_field_names call and one field_values call per label
+  (TestDetectedLabelsListsTheWholeWindowsLabels). VictoriaLogs answers
+  stream_field_names from the same stream listing, so the per-label reads
+  cost one scan more per label and, from -backend-heavy-query-min-range,
+  one metadata-scan admission each. Before, it sampled the
   window's last 5 minutes, so a service quiet for 5 minutes lost its labels.
   Measured against Loki 3.7.10 over 3h, the names and cardinalities match;
   the difference left is a window with no line of the streams at all, where

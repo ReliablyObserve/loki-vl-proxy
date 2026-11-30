@@ -7,8 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,63 +22,102 @@ import (
 // carries is listed, and a label's cardinality counts every stream of the
 // window, not only those of its last minutes.
 //
+// Each backend is read over the whole window: VictoriaLogs v1.50+ with one
+// /streams listing capped at detectedLabelsStreamListLimit, falling back to
+// per-label reads (stream_field_names, field_values) when the listing reaches
+// the cap; v1.49 with one uncapped /streams listing.
+//
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
-	const start, end = int64(1705314600), int64(1705318200) // 1h; the sample is its last 5 minutes
+	const start, end = int64(1705314600), int64(1705318200) // 1h; the old sample was its last 5 minutes
+	// Streams of the whole window; the last 5 minutes hold the first `recent` of them.
+	all := []string{`{app="api",env="prod",pod="api-0"}`, `{app="api",env="prod",pod="api-1"}`, `{app="api",pod="api-2"}`}
 	for _, tc := range []struct {
-		name string
-		// recent are the labels the last 5 minutes hold (nil: the service is quiet there).
-		recent []string
-		want   map[string]int
+		name    string
+		recent  int // streams with lines in the window's last 5 minutes
+		release string
+		// overflow makes the capped /streams listing answer the cap's count of streams.
+		overflow  bool
+		wantPaths []string // the VictoriaLogs reads, in order, without the line scan
 	}{
-		{name: "quiet service", recent: nil, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
-		{name: "a label only earlier streams carry", recent: []string{"app", "env"}, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
-		{name: "every label recent", recent: []string{"app", "env", "pod"}, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
+		{name: "v1.50 quiet service", recent: 0, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
+		{name: "v1.50 a label only earlier streams carry", recent: 1, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
+		{name: "v1.50 every stream recent", recent: 3, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
+		{name: "v1.50 more streams than the listing cap", recent: 1, release: "v1.50.0", overflow: true,
+			wantPaths: []string{"streams limit=10000", "field_values app", "field_values env", "field_values pod", "field_values service_name", "stream_field_names"}},
+		{name: "v1.49 quiet service", recent: 0, release: "v1.49.0", wantPaths: []string{"streams"}},
+		{name: "v1.49 a label only earlier streams carry", recent: 1, release: "v1.49.0", wantPaths: []string{"streams"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var nameReads atomic.Int64
+			var mu sync.Mutex
+			var paths []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
 				from, _ := parseLokiTimeToUnixNano(r.Form.Get("start"))
-				sampleOnly := from >= (end-300)*int64(time.Second)
-				names := []string{"app", "env", "pod"}
-				if sampleOnly {
-					names = tc.recent
+				if strings.HasPrefix(r.URL.Path, "/select/logsql/") && !strings.HasSuffix(r.URL.Path, "/query") {
+					if from != start*int64(time.Second) {
+						t.Errorf("%s read from %d, not the window's start", r.URL.Path, from)
+					}
 				}
-				has := func(name string) bool {
-					for _, n := range names {
-						if n == name {
-							return true
+				streams := all
+				if from >= (end-300)*int64(time.Second) {
+					streams = all[:tc.recent]
+				}
+				labelValues := map[string]map[string]bool{}
+				for _, s := range streams {
+					for k, v := range parseStreamLabels(s) {
+						if labelValues[k] == nil {
+							labelValues[k] = map[string]bool{}
+						}
+						labelValues[k][v] = true
+					}
+				}
+				listing := func(values []string) {
+					items := make([]string, 0, len(values))
+					for _, v := range values {
+						items = append(items, fmt.Sprintf(`{"value":%q,"hits":1}`, v))
+					}
+					_, _ = fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(items, ","))
+				}
+				name := strings.TrimPrefix(r.URL.Path, "/select/logsql/")
+				switch name {
+				case "streams":
+					read := name
+					if l := r.Form.Get("limit"); l != "" {
+						read += " limit=" + l
+					}
+					mu.Lock()
+					paths = append(paths, read)
+					mu.Unlock()
+					out := streams
+					if tc.overflow {
+						n, _ := strconv.Atoi(r.Form.Get("limit"))
+						out = make([]string, n)
+						for i := range out {
+							out[i] = fmt.Sprintf(`{app="api",pod="api-%d"}`, i)
 						}
 					}
-					return false
-				}
-				switch {
-				case strings.HasSuffix(r.URL.Path, "/stream_field_names"):
-					if from == start*int64(time.Second) {
-						nameReads.Add(1) // a read of the window's oldest part: the whole window's names
+					listing(out)
+				case "stream_field_names":
+					mu.Lock()
+					paths = append(paths, name)
+					mu.Unlock()
+					names := make([]string, 0, len(labelValues))
+					for k := range labelValues {
+						names = append(names, k)
 					}
-					var vals []string
-					for _, n := range names {
-						vals = append(vals, fmt.Sprintf(`{"value":%q,"hits":3}`, n))
+					sort.Strings(names)
+					listing(names)
+				case "field_values":
+					mu.Lock()
+					paths = append(paths, name+" "+r.Form.Get("field"))
+					mu.Unlock()
+					values := []string{}
+					for v := range labelValues[r.Form.Get("field")] {
+						values = append(values, v)
 					}
-					_, _ = fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(vals, ","))
-				case strings.HasSuffix(r.URL.Path, "/field_values"):
-					field := r.Form.Get("field")
-					if !has(field) {
-						_, _ = fmt.Fprint(w, `{"values":[]}`)
-						return
-					}
-					switch {
-					case field == "app":
-						_, _ = fmt.Fprint(w, `{"values":[{"value":"api","hits":3}]}`)
-					case field == "env":
-						_, _ = fmt.Fprint(w, `{"values":[{"value":"prod","hits":3}]}`)
-					case sampleOnly:
-						_, _ = fmt.Fprint(w, `{"values":[{"value":"api-0","hits":3}]}`)
-					default:
-						_, _ = fmt.Fprint(w, `{"values":[{"value":"api-0","hits":3},{"value":"api-1","hits":2},{"value":"api-2","hits":1}]}`)
-					}
+					sort.Strings(values)
+					listing(values)
 				default:
 					// The line scan of the level and service_name supplement: no line.
 					w.WriteHeader(http.StatusOK)
@@ -91,7 +131,7 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 				t.Fatalf("new proxy: %v", err)
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			p.setReleaseForTest("v1.50.0")
+			p.setReleaseForTest(tc.release)
 			mux := http.NewServeMux()
 			p.RegisterRoutes(mux)
 			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf(`/loki/api/v1/detected_labels?query={app="api"}&start=%d&end=%d`, start, end), nil)
@@ -116,16 +156,17 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 					got[l.Label] = l.Cardinality
 				}
 			}
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				keys := make([]string, 0, len(body.DetectedLabels))
-				for _, l := range body.DetectedLabels {
-					keys = append(keys, l.Label)
-				}
-				sort.Strings(keys)
-				t.Fatalf("labels %v (all %v), want %v", got, keys, tc.want)
+			if want := map[string]int{"app": 1, "env": 1, "pod": 3}; fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("labels %v, want %v", got, want)
 			}
-			if nameReads.Load() == 0 {
-				t.Errorf("no stream_field_names read of the window's oldest part: the names are not the whole window's")
+			mu.Lock()
+			gotPaths := append([]string(nil), paths...)
+			mu.Unlock()
+			if len(gotPaths) > 1 {
+				sort.Strings(gotPaths[1:]) // the per-label reads run in parallel after the first
+			}
+			if fmt.Sprint(gotPaths) != fmt.Sprint(tc.wantPaths) {
+				t.Errorf("VictoriaLogs reads %q, want %q", gotPaths, tc.wantPaths)
 			}
 		})
 	}

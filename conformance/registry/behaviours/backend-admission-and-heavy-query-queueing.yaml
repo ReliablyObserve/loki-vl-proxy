@@ -89,3 +89,14 @@ perf:
   locked: false
   locked_since: null
   effort_exception: null
+decisions:
+  - id: detected-labels-one-stream-listing
+    chosen: 'detected_labels reads every stream label of the whole window from one /streams listing, capped at 10,000 streams on VictoriaLogs v1.50+; a capped listing that reaches the cap falls back to stream_field_names plus one field_values per label'
+    over: [one stream_field_names call plus one field_values call per label over the whole window, the window's last 5 minutes only]
+    why: 'VictoriaLogs answers stream_field_names from the same stream listing (lib/logstorage GetStreamFieldNames calls GetStreams), so the per-label reads cost that scan plus one field_values scan per label, and over -backend-heavy-query-min-range each waits for its own metadata-scan admission: a class nobody has measured runs alone, so the value reads ran one after another. The last 5 minutes lost the labels of a quiet service. The cap bounds the stream label sets one request holds.'
+    evidence: 'In-process VictoriaLogs v1.54.0 and v1.49.0, 7-day set of 1M rows (40 services of 18 streams, one of 30,000 streams), 2026-11-30: direct calls per service cost the same for streams and stream_field_names at 3h, 24h and 7d (about 0.6x the level chart over the same window in VictoriaLogs CPU); every call delayed 4 s: cold detected_labels 8.0 s at 3h, 24h and 7d on both releases (per-label reads on v1.50+: 12.0 s at 3h, 16.3 s at 24h and 7d); 30,000 streams: 20.7 s through the fallback, 8.3 s and +20 MB proxy RSS for the uncapped listing on v1.49.'
+    code: [internal/proxy/drilldown.go]
+    tests: [TestDetectedLabelsListsTheWholeWindowsLabels]
+    quality: 'Names and cardinalities of every stream of the window, on v1.49 and v1.50+, through the listing and through the fallback.'
+    performance: 'One VictoriaLogs scan and one admission per cold detected_labels request below the cap; 0 calls on an exact repeat (response cache).'
+    pending: true

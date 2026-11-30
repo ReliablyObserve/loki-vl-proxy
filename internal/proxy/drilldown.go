@@ -2198,7 +2198,7 @@ func (p *Proxy) fetchNativeFieldNames(ctx context.Context, query, start, end str
 }
 
 func (p *Proxy) fetchNativeStreamLabelSet(ctx context.Context, query, start, end string) (map[string]string, error) {
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end)
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -2420,16 +2420,35 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 	return "", false, nil
 }
 
+// detectedLabelsStreamListLimit is how many streams one detected_labels
+// /streams read may list on VictoriaLogs v1.50+. A query with fewer streams in
+// the window is answered from that one read; one with more is read per label
+// (stream_field_names, then field_values for each name), whose answers hold
+// values instead of whole stream label sets.
+const detectedLabelsStreamListLimit = 10000
+
+// detectNativeLabels reads the stream labels of query's streams in the whole
+// window, as Loki lists them. One /streams read gives every label's names and
+// values: VictoriaLogs answers stream_field_names from the same stream listing,
+// so the per-label reads cost that listing plus one field_values scan per label,
+// and over -backend-heavy-query-min-range each of them waits for its own
+// metadata-scan admission.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
-	// VL v1.50+: stream label values are in the column index.
-	// Replace O(stream-scan) streams call (~1s) with stream_field_names (~300ms)
-	// + parallel field_values (~40ms each) for a ~3x speedup on detected_labels.
+	limit := 0
 	if p.supportsColumnIndexedFields() {
-		if summaries, err := p.detectNativeLabelsViaFieldValues(ctx, query, start, end); err == nil {
+		limit = detectedLabelsStreamListLimit
+	}
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, limit)
+	if limit > 0 && (err != nil || len(parsed.Values) == 0 || len(parsed.Values) >= limit) {
+		// VL v1.50+: stream label values are in the column index, so a query
+		// with more streams than the list limit is read per label. So is one
+		// whose first candidate has no stream: the per-label read moves on to
+		// the relaxed candidate, as it did before.
+		if summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end); ferr == nil {
 			return summaries, nil
 		}
+		parsed, err = p.fetchNativeStreams(ctx, query, start, end, 0)
 	}
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -2575,7 +2594,9 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 	return summaries, nil
 }
 
-func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string) (*vlStreamsResponse, error) {
+// fetchNativeStreams lists the streams of the first detection candidate of
+// query VictoriaLogs answers; limit > 0 caps the listing at limit streams.
+func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int) (*vlStreamsResponse, error) {
 	var lastErr error
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
@@ -2593,6 +2614,9 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 		}
 		if end != "" {
 			params.Set("end", end)
+		}
+		if limit > 0 {
+			params.Set("limit", strconv.Itoa(limit))
 		}
 		body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("native_streams", ctx, params), "/select/logsql/streams", params)
 		if err != nil {
