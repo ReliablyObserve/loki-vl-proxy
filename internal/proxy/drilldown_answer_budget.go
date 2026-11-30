@@ -183,9 +183,23 @@ func decodeDrilldownLastAnswer(raw []byte) (drilldownLastAnswer, bool) {
 // VictoriaLogs starting at readStart. Empty answers are not kept. The entry
 // goes through the endpoint's cache tiers (memory, disk, peers) and lives as
 // long as the tenant's bound.
+//
+// A last answer is never replaced by a poorer one: when the entry this replica
+// holds is still within the bound and lists every item of body and more (a
+// label, value or field body lacks) and no delete was requested since, it
+// is kept. Within the bound the newer
+// read can only lack items by reading less than the older one did, and a
+// stale answer must never list less than an exact one did.
 func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart time.Time, body []byte) {
 	if !ref.ok || readStart.IsZero() || drilldownAnswerEmpty(ref.endpoint, body) {
 		return
+	}
+	if raw, ok := p.cache.GetLocal(ref.key); ok {
+		if old, ok := decodeDrilldownLastAnswer(raw); ok && time.Since(old.readStart) <= ref.bound && drilldownAnswerPoorer(ref.endpoint, body, old.body) &&
+			!p.drilldownDeletedAfter(context.Background(), ref.orgID, old.readStart) {
+			p.observeInternalOperation(context.Background(), "drilldown_answer", "kept_richer", 0)
+			return
+		}
 	}
 	if enc := encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, body); enc != nil {
 		p.setEndpointReadCacheWithTTL(ref.endpoint, ref.key, enc, ref.bound)
@@ -242,6 +256,71 @@ func drilldownAnswerEmpty(endpoint string, body []byte) bool {
 			Entries int64 `json:"entries"`
 		}
 		return json.Unmarshal(body, &v) != nil || v.Entries == 0
+	}
+	return true
+}
+
+// drilldownAnswerItems lists the items of a list answer (label names, label
+// values, detected label or field names); ok is false for other endpoints and
+// bodies it cannot read.
+func drilldownAnswerItems(endpoint string, body []byte) ([]string, bool) {
+	switch endpoint {
+	case "labels", "label_values":
+		var v struct {
+			Data []string `json:"data"`
+		}
+		if json.Unmarshal(body, &v) != nil {
+			return nil, false
+		}
+		return v.Data, true
+	case "detected_labels":
+		var v struct {
+			DetectedLabels []struct {
+				Label string `json:"label"`
+			} `json:"detectedLabels"`
+		}
+		if json.Unmarshal(body, &v) != nil {
+			return nil, false
+		}
+		out := make([]string, 0, len(v.DetectedLabels))
+		for _, l := range v.DetectedLabels {
+			out = append(out, l.Label)
+		}
+		return out, true
+	case "detected_fields":
+		var v struct {
+			Fields []struct {
+				Label string `json:"label"`
+			} `json:"fields"`
+		}
+		if json.Unmarshal(body, &v) != nil {
+			return nil, false
+		}
+		out := make([]string, 0, len(v.Fields))
+		for _, f := range v.Fields {
+			out = append(out, f.Label)
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// drilldownAnswerPoorer reports a list answer that lists a strict subset of
+// the items of old.
+func drilldownAnswerPoorer(endpoint string, body, old []byte) bool {
+	items, ok1 := drilldownAnswerItems(endpoint, body)
+	oldItems, ok2 := drilldownAnswerItems(endpoint, old)
+	if !ok1 || !ok2 || len(items) >= len(oldItems) {
+		return false
+	}
+	held := make(map[string]struct{}, len(oldItems))
+	for _, item := range oldItems {
+		held[item] = struct{}{}
+	}
+	for _, item := range items {
+		if _, ok := held[item]; !ok {
+			return false
+		}
 	}
 	return true
 }
