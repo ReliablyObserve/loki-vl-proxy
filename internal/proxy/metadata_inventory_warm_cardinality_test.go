@@ -298,3 +298,18 @@ func TestMergeWarmTenants(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// BenchmarkHighCardinalityNames is the probe's counting over a full answer of 1,000 streams with six stream fields
+// (one unique per stream), as the e2e stack's last sealed hour gives it.
+func BenchmarkHighCardinalityNames(b *testing.B) {
+	p := &Proxy{labelTranslator: NewLabelTranslator("underscores", nil)}
+	streams := make([]vlValueHits, inventoryWarmProbeStreams)
+	for i := range streams {
+		streams[i] = vlValueHits{Value: `{app="a` + strconv.Itoa(i%15) + `",cluster="c` + strconv.Itoa(i%2) + `",container="k` + strconv.Itoa(i%15) +
+			`",env="prod",namespace="n` + strconv.Itoa(i%6) + `",pod="api-gateway-` + strconv.Itoa(i) + `-7f9c"}`}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = p.highCardinalityNames(streams, 2)
+	}
+}
