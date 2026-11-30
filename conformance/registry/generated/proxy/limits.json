@@ -157,6 +157,20 @@
       "sizing": "8 (the default) covers the names a label browser user picks; 0 warms names only. A tenant's cost grows with the names it actually asks, not with the cap: over a 24h horizon its first warm of a stream label's values is about 24 value listings and 1-3 s of VictoriaLogs time at the e2e stack's density (the first name adds 24 field-name listings shared by all names), then one listing per name per new hour, and about 10 KB of read cache per name. The first unscoped values listing of a warmed name over 24h then reads only its edges and finer pieces (0.07 s instead of 0.8-1.0 s on that stack). Values requests that carry a query selector or a browse limit read other keys and gain nothing; raise the cap for tenants that browse many names, lower it (or 0) to bound background work on a busy VictoriaLogs."
     },
     {
+      "flag": "metadata-inventory-warm-high-cardinality",
+      "helm_value": "extraArgs.metadata-inventory-warm-high-cardinality",
+      "type": "Int",
+      "default": "2",
+      "unit": "label names per tenant",
+      "bounds": "stream label names per learned tenant, chosen by their distinct values (over 64, the stream proof's bound) in one VictoriaLogs streams listing of the tenant's last sealed hour capped at 1,000 streams, whose unscoped values the warm keeps warm through the index store without waiting for an ask. Seeded names take only warm-set places of -metadata-inventory-warm-label-values that no asked name holds and share its fresh-name budget (eight first warms per replica and keep-warm tick); the probe's answer is kept in the index store for half the horizon (one probe per tenant and half horizon for a ring). Learned tenant IDs and last-seen times (no request or credential) are kept in the index store too, so a starting replica warms them without waiting for their next listing. Needs the index store (a disk cache) and -metadata-inventory-warm-label-values above 0; detected_level and service_name are never chosen",
+      "error": "none: a probe that fails is retried on the next keep-warm tick",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"metadata_inventory_warm_cardinality\"} (outcome probed, cached, deferred or error) and its duration; {operation=\"metadata_inventory_warm_tenants\",outcome=\"persisted\"|\"restored\"}",
+      "alert": "none",
+      "loki_parity": "none: Loki answers label values from its index for any name; this keeps the proxy's index of the largest ones ready",
+      "per_tenant": false,
+      "sizing": "2 (the default) covers a pod and one more per-instance label; 0 turns it off. The probe costs 0.01-0.02 s of VictoriaLogs time per tenant and half horizon on the e2e stack (13,460 streams an hour); each seeded name's first warm costs what an asked name's does (about 24 hour listings and 2-3 s of VictoriaLogs time for a 323,000-value pod label over 24 h), then one listing per new hour, and its segments count against -index-store-tenant-max-bytes. Raise it for tenants whose users browse several per-instance labels; lower it to bound background work on a busy VictoriaLogs."
+    },
+    {
       "flag": "index-store-max-disk-bytes",
       "helm_value": "extraArgs.index-store-max-disk-bytes",
       "type": "Int64",

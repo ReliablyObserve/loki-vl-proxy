@@ -367,6 +367,19 @@ func (f *fakeVictoriaLogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				hits[v]++
 			}
 		}
+	case "/select/logsql/streams":
+		for _, row := range rows {
+			keys := make([]string, 0, len(row.stream))
+			for k := range row.stream {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			pairs := make([]string, len(keys))
+			for i, k := range keys {
+				pairs[i] = k + "=" + strconv.Quote(row.stream[k])
+			}
+			hits["{"+strings.Join(pairs, ",")+"}"]++
+		}
 	default:
 		_, _ = w.Write([]byte(`{"values":[]}`))
 		return
@@ -376,6 +389,12 @@ func (f *fakeVictoriaLogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items = append(items, vlValueHits{Value: v, Hits: h})
 	}
 	sortVLValueHits(items)
+	if limit, _ := strconv.Atoi(r.Form.Get("limit")); r.URL.Path == "/select/logsql/streams" && limit > 0 && len(items) > limit {
+		items = items[:limit] // VictoriaLogs keeps the first limit values and drops their hits
+		for i := range items {
+			items[i].Hits = 0
+		}
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"values": items})
 }
 
