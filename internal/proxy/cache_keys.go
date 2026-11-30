@@ -174,6 +174,14 @@ func buildCanonicalReadCacheMemoKey(endpoint, orgID string, r *http.Request, ext
 }
 
 func computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exactWindow bool, extraParts ...string) string {
+	params := readCacheRequestParams(r)
+	normalizeReadCacheParams(endpoint, params, exactWindow)
+	return readCacheKeyFromParams(endpoint, orgID, r, params, extraParts...)
+}
+
+// readCacheRequestParams is a copy of the request's parameters as the read
+// cache keys read them.
+func readCacheRequestParams(r *http.Request) url.Values {
 	params := r.URL.Query()
 	if r.Method == http.MethodPost {
 		// Match FormValue's body-before-URL precedence, including partial forms
@@ -184,7 +192,13 @@ func computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exact
 			params[name] = append([]string(nil), values...)
 		}
 	}
-	normalizeReadCacheParams(endpoint, params, exactWindow)
+	return params
+}
+
+// readCacheKeyFromParams is computeCanonicalReadCacheKey after the window
+// normalisation: the endpoint's own parameter forms, the key version, the
+// extra parts and the encoded parameters.
+func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.Values, extraParts ...string) string {
 	switch endpoint {
 	case "detected_fields", "detected_field_values", "detected_labels":
 		params.Set("limit", strconv.Itoa(parseDetectedLineLimit(r)))

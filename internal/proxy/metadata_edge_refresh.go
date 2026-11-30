@@ -47,6 +47,10 @@ type metadataEdgeState struct {
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
 	refreshes singleflight.Group
+	// Detached Drilldown refreshes running (drilldown_answer_budget.go):
+	// view (last-answer key) -> its read, and the count per tenant.
+	ddInflight       map[string]drilldownInflight
+	ddTenantInflight map[string]int
 }
 
 // metadataEdgePruneFloor is the map size below which the record is not pruned.
@@ -99,6 +103,16 @@ func (p *Proxy) lastMetadataEdgeRead(key string) (time.Time, bool) {
 // Shutdown. ctx carries the request's tenant, routing and auth scope; the
 // refresh keeps them, gets the background timeout, and ends at Shutdown.
 func (p *Proxy) startMetadataEdgeRefresh(ctx context.Context, r *http.Request, key string, answer func(context.Context) ([]byte, error)) <-chan singleflight.Result {
+	return p.startDetachedRefresh(ctx, r, key, "metadata_edge_refresh", p.labelBackgroundTimeout(), func(c context.Context) (any, error) {
+		return answer(c)
+	})
+}
+
+// startDetachedRefresh runs run for key detached from r within timeout, or
+// joins the run already going for key, and returns its result channel; nil
+// after Shutdown. The run keeps ctx's tenant, routing and auth scope, ends at
+// Shutdown, and is observed as the internal operation op.
+func (p *Proxy) startDetachedRefresh(ctx context.Context, r *http.Request, key, op string, timeout time.Duration, run func(context.Context) (any, error)) <-chan singleflight.Result {
 	s := &p.metadataEdges
 	s.mu.Lock()
 	if s.base == nil {
@@ -120,16 +134,16 @@ func (p *Proxy) startMetadataEdgeRefresh(ctx context.Context, r *http.Request, k
 		s.mu.Unlock()
 		defer s.wg.Done()
 		started := time.Now()
-		refreshCtx, cancel := context.WithTimeout(context.WithValue(detached.Context(), origRequestKey, detached), p.labelBackgroundTimeout())
+		refreshCtx, cancel := context.WithTimeout(context.WithValue(detached.Context(), origRequestKey, detached), timeout)
 		defer cancel()
 		defer context.AfterFunc(base, cancel)()
-		body, err := answer(refreshCtx)
+		val, err := run(refreshCtx)
 		outcome := "ok"
 		if err != nil {
 			outcome = "error"
 		}
-		p.observeInternalOperation(refreshCtx, "metadata_edge_refresh", outcome, time.Since(started))
-		return body, err
+		p.observeInternalOperation(refreshCtx, op, outcome, time.Since(started))
+		return val, err
 	})
 }
 
