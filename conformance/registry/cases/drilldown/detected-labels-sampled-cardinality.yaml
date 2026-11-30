@@ -12,10 +12,12 @@ why: |
   v1.50+ at -detected-labels-max-streams (default 50,000) and on every release
   at -backend-max-buffered-response-bytes; a v1.50+ listing that reaches either
   is read per label instead (one stream_field_names call and one field_values
-  call per label), never with an uncapped listing
+  call per label), never with an uncapped listing; one above the bytes that
+  those reads do not replace (always on v1.49) is read again as a stream
   (TestDetectedLabelsListsTheWholeWindowsLabels,
   TestDetectedLabelsCappedListingNeverUncapped,
   TestDetectedLabelsV149ListingAboveBufferedBytes,
+  TestDetectedLabelsOversizeListingStreamsWhenPerLabelReadsFail,
   TestDrilldown_DetectedLabelsWholeWindowLikeLoki against Loki). VictoriaLogs answers
   stream_field_names from the same stream listing, so the per-label reads
   cost one scan more per label and, from -backend-heavy-query-min-range,

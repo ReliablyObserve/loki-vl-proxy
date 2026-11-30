@@ -80,12 +80,6 @@ func TestDetectedRoutesBackendFailureAnswersLokisError(t *testing.T) {
 					if mode == "oversize" && rec.Code != http.StatusOK {
 						// A route that buffers its body is held to the cap and answers Loki's 500.
 						w = want{http.StatusInternalServerError, "internal", lokiErrInternal}
-						if rt.name == "detected_labels" {
-							// detected_labels decodes its stream listing only up to
-							// -backend-max-buffered-response-bytes (4096 here): Loki's
-							// message-size error, never a sampled list.
-							w.text = "rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (4097 vs. 4096)"
-						}
 					}
 					if rec.Code != w.status {
 						t.Fatalf("status %d, want %d; body %.200q", rec.Code, w.status, body)

@@ -1902,11 +1902,6 @@ func (p *Proxy) detectLabelsFor(ctx context.Context, query, start, end string, l
 		return cachedLabels, cachedSummaries, nil
 	}
 	summaries, err := p.detectNativeLabels(ctx, query, start, end)
-	if errors.Is(err, errBodyTooLarge) {
-		// A listing above -backend-max-buffered-response-bytes is a limit:
-		// Loki's message-size error naming the flag, never a sampled answer.
-		return nil, nil, err
-	}
 	if err != nil {
 		summaries, err = p.detectScannedLabels(ctx, query, start, end, lineLimit)
 		if err != nil {
@@ -2443,8 +2438,9 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 // VictoriaLogs v1.49 has no stream label values in the column index, so its
 // listing is not capped by count (the per-label reads are no exact answer
 // there), only by -backend-max-buffered-response-bytes. A listing above those
-// bytes answers Loki's message-size error naming the flag (detectLabelsFor
-// never samples instead), on v1.50+ when the per-label reads fail too.
+// bytes that the per-label reads do not replace (always on v1.49) is read
+// again as a stream (streamNativeStreamLabels): one stream's labels at a time,
+// so the proxy holds the label values, never the listing.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
 	limit := 0
 	if p.supportsColumnIndexedFields() {
@@ -2466,26 +2462,97 @@ func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string
 			return nil, ferr
 		}
 	}
+	var oversize *oversizeStreamListing
+	if errors.As(err, &oversize) {
+		return p.streamNativeStreamLabels(ctx, oversize.params)
+	}
 	if err != nil {
 		return nil, err
 	}
 	summaries := map[string]*detectedLabelSummary{}
 	for _, item := range parsed.Values {
-		labels := parseStreamLabels(item.Value)
-		ensureSyntheticServiceName(labels)
-		var one [1]string
-		for key, value := range labels {
-			for _, lokiLabel := range p.labelTranslator.listedNames(key, &one) {
-				if lokiLabel == "" {
-					continue
-				}
-				summary := summaries[lokiLabel]
-				if summary == nil {
-					summary = &detectedLabelSummary{label: lokiLabel, values: map[string]struct{}{}}
-					summaries[lokiLabel] = summary
-				}
-				summary.values[value] = struct{}{}
+		p.addDetectedStreamLabels(summaries, item.Value)
+	}
+	return summaries, nil
+}
+
+// addDetectedStreamLabels counts one listed stream's labels into summaries.
+func (p *Proxy) addDetectedStreamLabels(summaries map[string]*detectedLabelSummary, stream string) {
+	labels := parseStreamLabels(stream)
+	ensureSyntheticServiceName(labels)
+	var one [1]string
+	for key, value := range labels {
+		for _, lokiLabel := range p.labelTranslator.listedNames(key, &one) {
+			if lokiLabel == "" {
+				continue
 			}
+			summary := summaries[lokiLabel]
+			if summary == nil {
+				summary = &detectedLabelSummary{label: lokiLabel, values: map[string]struct{}{}}
+				summaries[lokiLabel] = summary
+			}
+			summary.values[value] = struct{}{}
+		}
+	}
+}
+
+// oversizeStreamListing is a whole-window /streams listing whose answer is
+// above -backend-max-buffered-response-bytes; params is the read that answered
+// it, so it can be read again as a stream.
+type oversizeStreamListing struct {
+	params url.Values
+	err    error
+}
+
+func (e *oversizeStreamListing) Error() string { return e.err.Error() }
+func (e *oversizeStreamListing) Unwrap() error { return e.err }
+
+// streamNativeStreamLabels reads the /streams listing of params as a stream and
+// counts each stream's labels as it is decoded, so a listing above the bytes
+// the proxy buffers answers exactly with the memory of its label values (what
+// the per-label reads would hold), never the listing itself. It is a second
+// read of the same listing, taken only for such a listing.
+func (p *Proxy) streamNativeStreamLabels(ctx context.Context, params url.Values) (map[string]*detectedLabelSummary, error) {
+	resp, err := p.vlGet(ctx, "/select/logsql/streams", params)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusBadRequest {
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return nil, p.redactedBackendStatusError("", resp.StatusCode, body)
+	}
+	dec := stdjson.NewDecoder(resp.Body)
+	if _, err := dec.Token(); err != nil { // {
+		return nil, err
+	}
+	summaries := map[string]*detectedLabelSummary{}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		if key != "values" {
+			var skip stdjson.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := dec.Token(); err != nil { // [
+			return nil, err
+		}
+		for dec.More() {
+			var item struct {
+				Value string `json:"value"`
+			}
+			if err := dec.Decode(&item); err != nil {
+				return nil, err
+			}
+			p.addDetectedStreamLabels(summaries, item.Value)
+		}
+		if _, err := dec.Token(); err != nil { // ]
+			return nil, err
 		}
 	}
 	return summaries, nil
@@ -2615,8 +2682,9 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 // query VictoriaLogs answers; limit > 0 caps the listing at limit streams, and
 // recentOnly reads only the window's last metadataMaxFieldNamesWindow (the
 // detected_fields listing); a whole-window listing (detected_labels) above
-// -backend-max-buffered-response-bytes is not decoded and fails with Loki's
-// message-size error.
+// -backend-max-buffered-response-bytes is not decoded: it fails with an
+// oversizeStreamListing naming the read, for detectNativeLabels to read it
+// again as a stream.
 func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int, recentOnly bool) (*vlStreamsResponse, error) {
 	var lastErr error
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
@@ -2651,7 +2719,7 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 			// The whole window's listing (detected_labels) is decoded only up to
 			// the bytes the proxy buffers; a relaxed candidate lists more.
 			if maxBytes := int64(p.limits().BufferedBackendBodyBytes); maxBytes > 0 && int64(len(body)) > maxBytes {
-				return &vlStreamsResponse{}, newBackendBodyTooLarge(maxBytes)
+				return &vlStreamsResponse{}, &oversizeStreamListing{params: params, err: newBackendBodyTooLarge(maxBytes)}
 			}
 		}
 		var parsed vlStreamsResponse

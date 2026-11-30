@@ -241,26 +241,25 @@ func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
 }
 
 // On VictoriaLogs v1.49 the whole window's listing is not capped by count, so
-// -backend-max-buffered-response-bytes bounds it: a listing above it is never
-// decoded, no relaxed candidate's listing follows it, and detected_labels
-// answers Loki's message-size error (500) instead of a sampled answer, which is
-// not cached: a repeat reads VictoriaLogs again.
+// -backend-max-buffered-response-bytes bounds what is buffered: a listing above
+// it is never decoded whole and no relaxed candidate's listing follows it; the
+// same listing is read again as a stream, one stream at a time, and answers
+// exactly what Loki and the buffered read answer (200, every value counted).
+// The answer is cached as any other.
 //
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
 	var mu sync.Mutex
-	listings, scans := 0, 0
+	listings := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/select/logsql/") {
 		case "streams":
 			mu.Lock()
 			listings++
 			mu.Unlock()
-			_, _ = fmt.Fprint(w, `{"values":[{"value":"{app=\"api\",pod=\"api-0\"}","hits":1},{"value":"{app=\"api\",pod=\"api-1\"}","hits":1},{"value":"{app=\"api\",pod=\"api-2\"}","hits":1}]}`)
+			_, _ = fmt.Fprint(w, `{"values":[{"value":"{app=\"api\",env=\"prod\",pod=\"api-0\"}","hits":1},{"value":"{app=\"api\",pod=\"api-1\"}","hits":1},{"value":"{app=\"api\",pod=\"api-2\"}","hits":1}]}`)
 		default:
-			mu.Lock()
-			scans++
-			mu.Unlock()
+			// The line scan of the level and service_name supplement: no line.
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -281,16 +280,74 @@ func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
 		req.Header.Set("X-Scope-OrgID", "0")
 		rec := httptest.NewRecorder()
 		shippedChain(mux).ServeHTTP(rec, req)
-		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "trying to send message larger than max") {
-			t.Fatalf("attempt %d: a listing above the buffered bytes must answer Loki's message-size error, got %d %.300s", attempt, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("attempt %d: detected_labels: %d %.300s", attempt, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			DetectedLabels []struct {
+				Label       string `json:"label"`
+				Cardinality int    `json:"cardinality"`
+			} `json:"detectedLabels"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]int{}
+		for _, l := range body.DetectedLabels {
+			if l.Label == "app" || l.Label == "env" || l.Label == "pod" {
+				got[l.Label] = l.Cardinality
+			}
+		}
+		if want := map[string]int{"app": 1, "env": 1, "pod": 3}; fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("attempt %d: labels %v, want %v", attempt, got, want)
 		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if listings != 2 {
-		t.Fatalf("%d /streams listings for two requests, want one each (no relaxed candidate, nothing cached)", listings)
+		t.Fatalf("%d /streams listings, want the buffered one over the bytes and its streamed read, then a cached repeat", listings)
 	}
-	if scans != 0 {
-		t.Fatalf("%d line scans: the limit must not be answered with a sample", scans)
+}
+
+// On VictoriaLogs v1.50+ a listing above the buffered bytes is read per label
+// first; when those reads fail, the listing is read again as a stream, never as
+// an answer from a sample and never an uncapped listing.
+//
+// conformance: drilldown/detected-labels-sampled-cardinality
+func TestDetectedLabelsOversizeListingStreamsWhenPerLabelReadsFail(t *testing.T) {
+	var mu sync.Mutex
+	var listings []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if strings.TrimPrefix(r.URL.Path, "/select/logsql/") == "streams" {
+			mu.Lock()
+			listings = append(listings, "limit="+r.Form.Get("limit"))
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, `{"values":[{"value":"{app=\"api\",pod=\"api-0\"}","hits":1},{"value":"{app=\"api\",pod=\"api-1\"}","hits":1}]}`)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	c := cache.New(time.Minute, 100)
+	t.Cleanup(c.Close)
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second,
+		ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: 64}})
+	if err != nil {
+		t.Fatalf("new proxy: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.setReleaseForTest("v1.50.0")
+	summaries, err := p.detectNativeLabels(context.Background(), `{app="api"}`, "1705314600", "1705318200")
+	if err != nil {
+		t.Fatalf("detectNativeLabels: %v", err)
+	}
+	if got := len(summaries["pod"].values); got != 2 {
+		t.Fatalf("pod cardinality %d, want 2", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"limit=50000", "limit=50000"}; fmt.Sprint(listings) != fmt.Sprint(want) {
+		t.Fatalf("listings %q, want the buffered one and its streamed read, both capped (%q)", listings, want)
 	}
 }
