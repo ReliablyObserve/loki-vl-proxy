@@ -525,6 +525,13 @@
   "shape": "E8 instant logfmt by level_extracted"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "field-mapping-alias-collision",
+  "shape": "FA1 breakdown of a renamed key, logfmt count"
+ },
+ {
   "added": "2026-11-09",
   "commit": "0843224237dabca214c3d136a9d1db1c100e5987",
   "range": "1h",
@@ -544,6 +551,13 @@
   "range": "6h",
   "set": "ip-label-filter",
   "shape": "BL1 ratio, json status>=4e2 / all"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "ip-label-filter",
+  "shape": "IP4 count, json ip=ip(CIDR)"
  },
  {
   "added": "2026-11-08",
@@ -987,6 +1001,83 @@
   "shape": "I grafana volume of B"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "keep-matchers",
+  "shape": "KM3 count by level over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "keep-matchers",
+  "shape": "KM3 count by level over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "keep-matchers",
+  "shape": "KM3 count by level over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "keep-matchers",
+  "shape": "KM4 count over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "keep-matchers",
+  "shape": "KM4 count over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "keep-matchers",
+  "shape": "KM4 count over a matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "keep-matchers",
+  "shape": "KM5 count over a detected_level matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "keep-matchers",
+  "shape": "KM5 count over a detected_level matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "keep-matchers",
+  "shape": "KM5 count over a detected_level matcher keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "keep-matchers",
+  "shape": "KM6 logs, filter after a drop matcher"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "keep-matchers",
+  "shape": "KM6 logs, filter after a drop matcher"
+ },
+ {
   "added": "2026-11-06",
   "commit": "c4769d56d5c7a2ab85caaedf1e5c91285a8d8799",
   "range": "1h",
@@ -1211,6 +1302,13 @@
   "shape": "L4 label_replace over bare count_over_time, instant"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "label-replace",
+  "shape": "L5 label_replace over json sum by, instant"
+ },
+ {
   "added": "2026-10-29",
   "commit": "9aa207755fd60f77fe01ffaa48238528d721508f",
   "range": "1h",
@@ -1237,6 +1335,13 @@
   "range": "instant",
   "set": "label-replace",
   "shape": "L8 label_replace over sum by level count, instant"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "label-replace",
+  "shape": "L9 label_replace around topk over sum by rate, instant"
  },
  {
   "added": "2026-11-05",
@@ -1370,6 +1475,13 @@
   "range": "6h",
   "set": "level-filter",
   "shape": "LF15 drilldown field breakdown, level filter"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "level-filter",
+  "shape": "LF16 drilldown label breakdown, level filter"
  },
  {
   "added": "2026-10-27",
@@ -2002,6 +2114,27 @@
   "shape": "DL6 explore volume, level filter before json"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "mixed-parser-metrics",
+  "shape": "logfmt then JSON grouped count"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "mixed-parser-metrics",
+  "shape": "logfmt then JSON grouped count"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "mixed-parser-metrics",
+  "shape": "logfmt then JSON grouped count"
+ },
+ {
   "added": "2026-10-28",
   "commit": "507915a5d2cf350efe907aa11ada7ae5c22ca0a5",
   "range": "1h",
@@ -2436,6 +2569,202 @@
   "shape": "PR7 instant, parenthesised line filter"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "parser-probe-drop",
+  "shape": "PD1 instant count, json then logfmt last before the range"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-probe-drop",
+  "shape": "PD2 count, json then logfmt last before the range"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-probe-drop",
+  "shape": "PD2 count, json then logfmt last before the range"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-probe-drop",
+  "shape": "PD2 count, json then logfmt last before the range"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "parser-probe-drop",
+  "shape": "PD3 instant Drilldown count, json, logfmt, drop (control)"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG1 grouped count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-stream-grouped",
+  "shape": "SG1 grouped count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG1 grouped count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG2 grouped count, logfmt, json, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-stream-grouped",
+  "shape": "SG2 grouped count, logfmt, json, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG2 grouped count, logfmt, json, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG3 grouped rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-stream-grouped",
+  "shape": "SG3 grouped rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG3 grouped rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "parser-stream-grouped",
+  "shape": "SG4 instant grouped count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG5 grouped count, json, logfmt, no drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-stream-grouped",
+  "shape": "SG5 grouped count, json, logfmt, no drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG5 grouped count, json, logfmt, no drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-sum",
+  "shape": "PS1 Drilldown count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-sum",
+  "shape": "PS1 Drilldown count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-sum",
+  "shape": "PS1 Drilldown count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "parser-sum",
+  "shape": "PS2 instant Drilldown count, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-sum",
+  "shape": "PS3 rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-sum",
+  "shape": "PS3 rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-sum",
+  "shape": "PS3 rate, json, logfmt, drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "parser-sum",
+  "shape": "PS4 count over logfmt alone"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "parser-sum",
+  "shape": "PS4 count over logfmt alone"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "parser-sum",
+  "shape": "PS4 count over logfmt alone"
+ },
+ {
   "added": "2026-11-07",
   "commit": "422a7d8827793d480fad33c2f34f90cf5baaa762",
   "range": "1h",
@@ -2581,6 +2910,48 @@
   "range": "instant",
   "set": "plain-name-after-parser",
   "shape": "P9 instant logfmt by level"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "5m-200ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP1 topk status by regexp, 1h window, fine step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "80s-50ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP1 topk status by regexp, 1h window, fine step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "5m-200ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP2 topk status by pattern, 1h window, fine step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "80s-50ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP2 topk status by pattern, 1h window, fine step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "5m-200ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP3 sum by method of a pattern, 1h window, fine step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "80s-50ms",
+  "set": "ranked-parser-fine-step",
+  "shape": "RP3 sum by method of a pattern, 1h window, fine step"
  },
  {
   "added": "2026-10-30",
@@ -2996,6 +3367,146 @@
   "shape": "SS3 rate by service, 1s window on a 200ms step"
  },
  {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP1 sum count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP1 sum count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP1 sum count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "unpack-sum",
+  "shape": "UP2 sum count_over_time over unpack and a drop, instant"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP4 sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP4 sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP4 sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP5 sum by () count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP5 sum by () count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP5 sum by () count_over_time over unpack"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP6 sum count_over_time over unpack times two"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP6 sum count_over_time over unpack times two"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP6 sum count_over_time over unpack times two"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP7 label_replace of a sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP7 label_replace of a sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP7 label_replace of a sum rate over unpack and a drop"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP8 sum count_over_time over unpack and a keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP8 sum count_over_time over unpack and a keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP8 sum count_over_time over unpack and a keep"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "instant",
+  "set": "unpack-sum",
+  "shape": "UP9 sort of a sum rate over unpack and a keep, instant"
+ },
+ {
   "added": "2026-10-29",
   "commit": "9aa207755fd60f77fe01ffaa48238528d721508f",
   "range": "1h",
@@ -3211,6 +3722,13 @@
   "range": "6h",
   "set": "unwrap-first-last",
   "shape": "F2 logfmt amount first_over_time by service, range = step"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "6h",
+  "set": "unwrap-first-last",
+  "shape": "F3 logfmt amount last_over_time, 5m range over a shorter step"
  },
  {
   "added": "2026-11-16",
@@ -3771,5 +4289,12 @@
   "range": "1h",
   "set": "unwrap-validity",
   "shape": "U8 rate of an unwrapped label"
+ },
+ {
+  "added": "2026-11-30",
+  "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
+  "range": "1h",
+  "set": "unwrap-validity",
+  "shape": "U9 bytes() conversion"
  }
 ]
