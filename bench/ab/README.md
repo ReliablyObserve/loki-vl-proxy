@@ -893,7 +893,9 @@ names. A `topk` or `bottomk` answer is compared by the ranked values at every st
 several series tied at the cutoff was kept: Loki's own pick between them changes with the spelling of an equivalent
 query (`bench/parity/differ.py diff_ranked`; a wrong value, a missing or extra step and a different number of ranked
 series still differ). A shape may name, in `shapes.json` as `documented_values`, the registry deviation its *value*
-differences come from (B2, a count of series: `metric-identity/structured-metadata-splits-series`, owner-accepted);
+differences come from (B2 and F1-F4, counts of series: `metric-identity/structured-metadata-splits-series`,
+owner-accepted; for F1-F4 the Loki engine oracle over a real window's lines gives Loki's answer with their
+structured metadata and the proxy's without it);
 only a `values differ` facet of a range or instant query is covered, and only while the registry case is documented,
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.

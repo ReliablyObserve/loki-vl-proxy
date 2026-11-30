@@ -67,9 +67,11 @@ def quote(value):
 
 
 def pinned_query(log_query, labels, pin_error_labels):
-    """The shape's log query with a label filter per label of the series."""
+    """The shape's log query with a label filter per label of the series. __error_details__ is never pinned: a Loki
+    label filter on it selects no line (recorded on the stack's Loki 3.7.10); the answer's labels are compared whole
+    instead (check)."""
     pins = "".join(f" | {name}={quote(value)}" for name, value in sorted(labels.items())
-                   if pin_error_labels or name not in ERROR_LABELS)
+                   if name != "__error_details__" and (pin_error_labels or name not in ERROR_LABELS))
     return log_query + pins
 
 

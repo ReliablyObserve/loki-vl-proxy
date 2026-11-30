@@ -107,7 +107,9 @@ class ErrorSeriesTest(unittest.TestCase):
 
     def test_error_labels_are_pinned_where_the_log_query_sees_them(self):
         labels = {"__error__": "JSONParserErr", "__error_details__": "x", "app": "a"}
-        self.assertIn('__error_details__="x"', error_series.pinned_query("{a=\"b\"} | json", labels, True))
+        pinned = error_series.pinned_query("{a=\"b\"} | json", labels, True)
+        self.assertIn('__error__="JSONParserErr"', pinned)
+        self.assertNotIn("__error_details__", pinned)  # Loki's label filter on it selects nothing
         self.assertNotIn("__error__", error_series.pinned_query("{a=\"b\"} | logfmt", labels, False))
 
     def test_labels_read_as_loki_writes_them(self):
