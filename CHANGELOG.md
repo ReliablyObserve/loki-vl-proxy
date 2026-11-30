@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
   - Now a Drilldown request (`X-Query-Tags: Source=grafana-lokiexplore-app`) to `/labels`, `/label/{name}/values`, `/detected_labels`, `/detected_fields`, instant `/index/volume` or `/index/stats` that misses the cache reads VictoriaLogs and waits at most `-drilldown-answer-budget` (default `1s`): in time, the exact answer; otherwise the last answer of the same view (same tenant, auth scope, query, parameters and window length; window moved forward by at most the bound; read at most `-drilldown-max-staleness`, default `5m`, ago), marked `X-Proxy-Stale-Response: true` with the body unchanged, while the read completes in the background and the next request gets the exact answer.
   - Never served this way: empty answers, answers read before a delete request of the tenant, historic windows, another window length, other clients, range volume and query_range charts. Without such an answer the request waits for VictoriaLogs as before.
+  - A last answer is never replaced by a poorer one: an exact label, label value, detected label or detected field answer that lists only part of what the replica's last answer (still within the bound, no delete since) listed leaves that answer in place, so a stale answer never lists less than an exact answer did.
   - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
   - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
   - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
@@ -24,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
+
+## [2.398.2] - 2026-11-30
+
+### Performance
 
 - A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
   - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.

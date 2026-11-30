@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -520,5 +521,72 @@ func TestDrilldownAnswer_DetachedReadKeepsTheBackendTimeout(t *testing.T) {
 	p, _ := newDrilldownProxy(t, http.NotFoundHandler(), drilldownProxyOptions{staleness: 5 * time.Minute, budget: time.Second})
 	if got, short := p.drilldownReadTimeout(), p.labelBackgroundTimeout(); got < p.backendTimeout() || got <= short {
 		t.Fatalf("detached read timeout %s, want the backend timeout %s (label background timeout %s)", got, p.backendTimeout(), short)
+	}
+}
+
+// A last answer is never replaced by a poorer one: an exact answer that lists
+// fewer detected labels (a narrower read) leaves the richer last answer in
+// place, so a stale answer never lists less than an exact one did. A richer or
+// different answer replaces it, and so does any answer after a delete request.
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownAnswer_LastAnswerNeverReplacedByAPoorerOne(t *testing.T) {
+	p, _ := newDrilldownProxy(t, http.NotFoundHandler(), drilldownProxyOptions{staleness: 5 * time.Minute, budget: 50 * time.Millisecond})
+	body := func(labels ...string) []byte {
+		var items []string
+		for _, l := range labels {
+			items = append(items, `{"label":"`+l+`","cardinality":1}`)
+		}
+		return []byte(`{"status":"success","detectedLabels":[` + strings.Join(items, ",") + `]}`)
+	}
+	now := time.Now()
+	q := url.Values{"query": {`{service_name="svc-01"}`}, "start": {strconv.FormatInt(now.Add(-3*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/detected_labels?"+q.Encode(), nil)
+	req.Header.Set("X-Scope-OrgID", "1")
+	req.Header.Set("X-Query-Tags", drilldownQueryTags)
+	ref := p.drilldownLastAnswerFor(req, "detected_labels", "1")
+	if !ref.ok {
+		t.Fatal("no last-answer reference for a Drilldown request")
+	}
+	last := func() string {
+		t.Helper()
+		got, ok := p.usableDrilldownLastAnswer(context.Background(), ref)
+		if !ok {
+			t.Fatal("no usable last answer")
+		}
+		items, _ := drilldownAnswerItems("detected_labels", got.body)
+		return strings.Join(items, ",")
+	}
+	rich := []string{"cluster", "level", "namespace", "pod", "service_name"}
+	p.storeDrilldownLastAnswer(ref, time.Now(), body(rich...))
+	p.storeDrilldownLastAnswer(ref, time.Now(), body("level", "service_name"))
+	if got := last(); got != strings.Join(rich, ",") {
+		t.Fatalf("a poorer answer replaced the last answer: %s", got)
+	}
+	p.storeDrilldownLastAnswer(ref, time.Now(), body("level", "service_name", "zone"))
+	if got := last(); got != "level,service_name,zone" {
+		t.Fatalf("a different answer did not replace the last answer: %s", got)
+	}
+	p.storeDrilldownLastAnswer(ref, time.Now(), body(append(rich, "zone")...))
+	p.noteDrilldownDelete("1")
+	time.Sleep(time.Millisecond)
+	p.storeDrilldownLastAnswer(ref, time.Now(), body("service_name"))
+	if got := last(); got != "service_name" {
+		t.Fatalf("an answer after a delete request did not replace the last answer: %s", got)
+	}
+	for _, tc := range []struct {
+		endpoint  string
+		body, old string
+		poorer    bool
+	}{
+		{"labels", `{"status":"success","data":["app"]}`, `{"status":"success","data":["app","pod"]}`, true},
+		{"labels", `{"status":"success","data":["app","pod"]}`, `{"status":"success","data":["app","pod"]}`, false},
+		{"label_values", `{"status":"success","data":["b"]}`, `{"status":"success","data":["a","c"]}`, false},
+		{"detected_fields", `{"fields":[{"label":"msg"}]}`, `{"fields":[{"label":"msg"},{"label":"user"}]}`, true},
+		{"volume", `{"data":{"result":[]}}`, `{"data":{"result":[{}]}}`, false},
+	} {
+		if got := drilldownAnswerPoorer(tc.endpoint, []byte(tc.body), []byte(tc.old)); got != tc.poorer {
+			t.Errorf("%s %s vs %s: poorer %v, want %v", tc.endpoint, tc.body, tc.old, got, tc.poorer)
+		}
 	}
 }
