@@ -156,7 +156,7 @@ func TestDetectedLevelStagesEdges(t *testing.T) {
 		{`{a="b"} | decolorize | detected_level="x"`, false, ""},
 		{`{a="b"} | json | detected_level=""`, false, ""},
 		{`{a="b"} | drop detected_level | detected_level=""`, false, ""},
-		{`{a="b"} | keep a | detected_level!~"x.*"`, true, levelAfterStageConstruct},
+		{`{a="b"} | keep a | detected_level!~"x.*"`, true, ""},
 		{`{a="b"} | keep a | detected_level>1`, false, levelFormConstruct},
 		{`{a="b"} | json | detected_level>1`, false, levelFormConstruct},
 		{`{a="b"} | json | detected_level=~"("`, false, levelFormConstruct},

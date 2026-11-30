@@ -196,10 +196,12 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 			// A parser, a drop, a keep and decolorize are pipes (stagePipes); a drop of matchers and a
 			// wildcard pattern write none.
 			if len(staged) > 0 && len(staged[i]) > 0 {
+				pipes := staged[i]
 				if _, ok := st.(*queryplan.Parse); ok {
 					afterParser = true
+					pipes = level.guard(pipes)
 				}
-				q.pipe(staged[i]...)
+				q.pipe(pipes...)
 			}
 			continue
 		}
