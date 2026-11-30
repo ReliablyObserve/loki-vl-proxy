@@ -598,25 +598,40 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	}
 	// Hour and day buckets are read -metadata-inventory-parallelism at a
 	// time. The 5-minute and minute buckets and the edges of the window (at
-	// most about fifteen on each side of its hours) all start at once: each
-	// is a few minutes of data, and reading them four at a time made a cold
-	// or revalidated near-now window ceil(n/4) rounds of VictoriaLogs calls.
-	// Bucket scans still take the replica's inventory read slots
+	// most about fifteen on each side of its hours) start the same number at
+	// a time until the first VictoriaLogs read of the listing succeeds, and
+	// then all at once: each is a few minutes of data, and reading them four
+	// at a time made a cold or revalidated near-now window ceil(n/4) rounds
+	// of VictoriaLogs calls. While VictoriaLogs fails, a listing still sends
+	// at most -metadata-inventory-parallelism calls before the failure stops
+	// it. Bucket scans still take the replica's inventory read slots
 	// (-metadata-inventory-max-concurrent-reads).
 	var group errgroup.Group
-	coarse := make(chan struct{}, max(p.metadataInventoryParallelism, 1))
+	limit := max(p.metadataInventoryParallelism, 1)
+	coarse, fine := make(chan struct{}, limit), make(chan struct{}, limit)
+	healthy := make(chan struct{})
+	var healthyOnce sync.Once
 	var failed atomic.Bool
 	var scanned, reused, revalidated, edges, reread int
 	var statsMu sync.Mutex
 	for i, seg := range plan {
 		group.Go(func() error {
-			if seg.level == 0 || seg.level == 1 {
+			switch {
+			case seg.level == 0 || seg.level == 1:
 				select {
 				case coarse <- struct{}{}:
 				case <-ctx.Done():
 					return ctx.Err()
 				}
 				defer func() { <-coarse }()
+			default:
+				select {
+				case <-healthy:
+				case fine <- struct{}{}:
+					defer func() { <-fine }()
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
 			if failed.Load() {
 				return nil
@@ -632,6 +647,10 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 			if err != nil {
 				failed.Store(true)
 				return err
+			}
+			if outcome != "cached" {
+				// A VictoriaLogs read of this listing succeeded.
+				healthyOnce.Do(func() { close(healthy) })
 			}
 			parts[i] = items
 			statsMu.Lock()

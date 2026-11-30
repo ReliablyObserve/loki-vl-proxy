@@ -29,7 +29,8 @@ const (
 	inventoryReadsLimitWork = "metadata inventory listing reads"
 	// DefaultMetadataInventoryMaxConcurrentReads is the flag's default: two
 	// cold near-now listings, whose 5-minute and minute buckets (about
-	// sixteen for a window that ends now) are read in one round.
+	// fifteen for a window that ends now) are read all at once after the
+	// first read of the listing succeeded.
 	DefaultMetadataInventoryMaxConcurrentReads = 32
 )
 
