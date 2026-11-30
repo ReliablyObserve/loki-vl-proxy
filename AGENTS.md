@@ -585,7 +585,12 @@ and last answer, in `conformance/registry/drilldown-request-budgets.json`
 measures them with the shipped flag defaults behind a VictoriaLogs that
 answers every select in 4 s of virtual time (testing/synctest), so they are
 counts, not timings. They are recorded and checked with `-race` and four
-scheduler threads, as CI runs the package (without `-race` the test skips). A change that makes a request cost more fails; one that
+scheduler threads, as CI runs the package (without `-race` the test skips).
+The proxy runs inside a synctest bubble there: a `sync.Mutex` or `sync.Once`
+held across a VictoriaLogs call, or a lazily built package-level value first
+used inside the bubble (the shared zstd encoder), stalls or breaks it. Wait on
+a channel or a `sync.WaitGroup` across calls, and warm such globals in
+`ddWarmGlobals`. A change that makes a request cost more fails; one that
 makes it cheaper fails until it lowers the budget with
 `LVP_DRILLDOWN_BUDGETS_UPDATE=1`, which never raises one. Raising a budget is
 the maintainers' decision. A changed flag default fails
