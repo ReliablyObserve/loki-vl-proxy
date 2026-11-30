@@ -2420,14 +2420,6 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 	return "", false, nil
 }
 
-// detectedLabelsStreamListLimit is how many streams one detected_labels
-// /streams read may list on VictoriaLogs v1.50+. A query with fewer streams in
-// the window is answered from that one read; one with more is read per label
-// (stream_field_names, then field_values for each name), whose answers hold
-// values instead of whole stream label sets, so a request never holds more
-// stream label sets than this.
-const detectedLabelsStreamListLimit = 10000
-
 // detectNativeLabels reads the stream labels of query's streams in the whole
 // window, as Loki lists them. One /streams read gives every label's names and
 // values: VictoriaLogs answers stream_field_names from the same stream listing,
@@ -2435,12 +2427,23 @@ const detectedLabelsStreamListLimit = 10000
 // and over -backend-heavy-query-min-range each of them waits for its own
 // metadata-scan admission.
 //
+// On VictoriaLogs v1.50+ the listing is capped at -detected-labels-max-streams
+// streams, and its body at -backend-max-buffered-response-bytes: a query with
+// more streams, or whose listing is larger, is read per label
+// (stream_field_names, then field_values for each name), whose answers hold
+// values instead of whole stream label sets. A capped listing is never followed
+// by an uncapped one, so a request never decodes more stream label sets than
+// the cap.
+//
 // VictoriaLogs v1.49 has no stream label values in the column index, so its
-// listing is not capped: the per-label reads are no exact answer there.
+// listing is not capped by count (the per-label reads are no exact answer
+// there), only by -backend-max-buffered-response-bytes. A listing that fails
+// either way is an error here, which detectLabelsFor answers from its bounded
+// line scan, as for any failed native read.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
 	limit := 0
 	if p.supportsColumnIndexedFields() {
-		limit = detectedLabelsStreamListLimit
+		limit = p.limits().DetectedLabelsStreams
 	}
 	parsed, err := p.fetchNativeStreams(ctx, query, start, end, limit, false)
 	if limit > 0 && (err != nil || len(parsed.Values) == 0 || len(parsed.Values) >= limit) {
@@ -2448,8 +2451,8 @@ func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string
 		// with more streams than the list limit is read per label: a capped
 		// listing undercounts. So is one whose first candidate has no stream:
 		// the per-label read moves on to the relaxed candidate, as it did
-		// before. A failed listing tries them too, as the per-label reads
-		// fell back to the listing before.
+		// before. A failed or oversized listing tries them too, as the
+		// per-label reads fell back to the listing before.
 		summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end)
 		if ferr == nil {
 			return summaries, nil
@@ -2605,7 +2608,10 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 
 // fetchNativeStreams lists the streams of the first detection candidate of
 // query VictoriaLogs answers; limit > 0 caps the listing at limit streams, and
-// recentOnly reads only the window's last metadataMaxFieldNamesWindow.
+// recentOnly reads only the window's last metadataMaxFieldNamesWindow (the
+// detected_fields listing); a whole-window listing (detected_labels) above
+// -backend-max-buffered-response-bytes is not decoded and fails with Loki's
+// message-size error.
 func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int, recentOnly bool) (*vlStreamsResponse, error) {
 	var lastErr error
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
@@ -2635,6 +2641,13 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 		if err != nil {
 			lastErr = err
 			continue
+		}
+		if !recentOnly {
+			// The whole window's listing (detected_labels) is decoded only up to
+			// the bytes the proxy buffers; a relaxed candidate lists more.
+			if maxBytes := int64(p.limits().BufferedBackendBodyBytes); maxBytes > 0 && int64(len(body)) > maxBytes {
+				return &vlStreamsResponse{}, newBackendBodyTooLarge(maxBytes)
+			}
 		}
 		var parsed vlStreamsResponse
 		if err := stdjson.Unmarshal(body, &parsed); err != nil {

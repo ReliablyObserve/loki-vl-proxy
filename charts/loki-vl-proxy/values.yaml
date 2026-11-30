@@ -251,6 +251,7 @@ extraArgs:
   # patterns-full-range: "true"                          # /patterns ranges longer than Loki's 3h retention charted over all of the range (older samples counted onto Loki's patterns); "false" answers the last 3h alone, as Loki
   # patterns-scope: "stream"                             # selector: mine all a selector's streams together (not Loki's answer)
   # patterns-max-counts-rows: "250000"                  # rows the /patterns counts query reads before sampling instead
+  # detected-labels-max-streams: "50000"                # streams one detected_labels /streams listing reads over the window on VictoriaLogs v1.50+ (about 1.1-1.5 KB of proxy memory each); a query with more is read per label
   # max-zero-fill-buckets: "32768"                      # buckets the proxy zero-fills in a metric response
   # max-query-length-bytes: "131072"                    # LogQL query length; the default is Loki's own syntax.maxInputSize
   # max-query-ast-nodes: "0"                            # nodes (expressions, pipeline stages, selector matchers) of a parsed query; 0 = the query length limit, which no query exceeds; HTTP 400 above it

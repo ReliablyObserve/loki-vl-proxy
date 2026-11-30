@@ -302,6 +302,7 @@ type proxyRuntimeConfig struct {
 	patternsSecondPassMaxRows           int
 	patternsSecondPassMaxWindows        int
 	patternsMaxCountsRows               int
+	detectedLabelsMaxStreams            int
 	drilldownMaxStatsBuckets            int
 	maxZeroFillBuckets                  int
 	maxQueryLengthBytes                 int
@@ -693,6 +694,7 @@ func run(
 	patternsSecondPassMaxRows := fs.Int("patterns-second-pass-max-rows", proxy.DefaultPatternsSecondPassMaxRows, "Maximum log lines the /patterns second pass reads when the first pass mined too few patterns. 0 uses the built-in default of 8000")
 	patternsSecondPassMaxWindows := fs.Int("patterns-second-pass-max-windows", proxy.DefaultPatternsSecondPassMaxWindows, "Maximum windows the /patterns second pass re-reads. 0 uses the built-in default of 8")
 	patternsMaxCountsRows := fs.Int("patterns-max-counts-rows", proxy.DefaultPatternsMaxCountsRows, "Maximum rows (distinct step, level and collapsed message groups) the /patterns counts query may return; past it the request samples lines instead. 0 uses the built-in default of 250000")
+	detectedLabelsMaxStreams := fs.Int("detected-labels-max-streams", proxy.DefaultDetectedLabelsMaxStreams, "Maximum streams one detected_labels /streams listing reads over the whole window on VictoriaLogs v1.50+; a query with more streams is read per label (stream_field_names, then field_values per name), never with an uncapped listing. 0 uses the built-in default of 50000")
 	drilldownMaxStatsBuckets := fs.Int("drilldown-max-stats-buckets", proxy.DefaultDrilldownMaxStatsBuckets, "Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working")
 	maxZeroFillBuckets := fs.Int("max-zero-fill-buckets", proxy.DefaultMaxZeroFillBuckets, "Maximum buckets the proxy zero-fills in a metric response. 0 uses the built-in default of 32768")
 	labelValuesMaxResponseBytes := fs.Int("label-values-max-response-bytes", proxy.DefaultLabelValuesMaxResponseBytes, "Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/{name}/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB")
@@ -1304,6 +1306,7 @@ func run(
 			patternsSecondPassMaxRows:           *patternsSecondPassMaxRows,
 			patternsSecondPassMaxWindows:        *patternsSecondPassMaxWindows,
 			patternsMaxCountsRows:               *patternsMaxCountsRows,
+			detectedLabelsMaxStreams:            *detectedLabelsMaxStreams,
 			drilldownMaxStatsBuckets:            *drilldownMaxStatsBuckets,
 			maxZeroFillBuckets:                  *maxZeroFillBuckets,
 			maxQueryLengthBytes:                 *maxQueryLengthBytes,
@@ -2805,6 +2808,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			PatternsSecondPassMaxRows:         cfg.patternsSecondPassMaxRows,
 			PatternsSecondPassMaxWindows:      cfg.patternsSecondPassMaxWindows,
 			PatternsMaxCountsRows:             cfg.patternsMaxCountsRows,
+			DetectedLabelsMaxStreams:          cfg.detectedLabelsMaxStreams,
 			DrilldownMaxStatsBuckets:          cfg.drilldownMaxStatsBuckets,
 			MaxZeroFillBuckets:                cfg.maxZeroFillBuckets,
 			MaxQueryLengthBytes:               cfg.maxQueryLengthBytes,
@@ -2885,6 +2889,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-patterns-second-pass-max-rows", cfg.patternsSecondPassMaxRows},
 		{"-patterns-second-pass-max-windows", cfg.patternsSecondPassMaxWindows},
 		{"-patterns-max-counts-rows", cfg.patternsMaxCountsRows},
+		{"-detected-labels-max-streams", cfg.detectedLabelsMaxStreams},
 		{"-drilldown-max-stats-buckets", cfg.drilldownMaxStatsBuckets},
 		{"-max-zero-fill-buckets", cfg.maxZeroFillBuckets},
 		{"-max-query-length-bytes", cfg.maxQueryLengthBytes},

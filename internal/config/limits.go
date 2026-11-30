@@ -694,6 +694,16 @@ var Limits = []Limit{
 		Sizing:     "Rows grow with distinct collapsed messages times steps; a templated service needs a few thousand per hour, a high-cardinality generator about 100000 per hour. Each row is a few hundred bytes from VictoriaLogs and one map lookup in the proxy (a message is mined once), so raising it costs transfer, not memory per raw line.",
 	},
 	{
+		Flag:       "detected-labels-max-streams",
+		Unit:       "streams",
+		Bounds:     "streams one Logs Drilldown detected_labels request lists from VictoriaLogs v1.50+ in one /streams read over the whole requested window, to count every label's values as Loki does; the read is also bounded by -backend-max-buffered-response-bytes. VictoriaLogs v1.49 has no stream label values in its column index, so its listing is bounded by those bytes only",
+		Error:      "none: a query with this many streams or more, or whose listing is larger than -backend-max-buffered-response-bytes, is read per label instead (stream_field_names, then field_values for each name; same answer, one more VictoriaLogs round and one call per label); a capped listing is never followed by an uncapped one. On v1.49 a listing above the bytes is not decoded and the request answers from its bounded line scan, as for any failed native read",
+		Metric:     "none",
+		Alert:      "none",
+		LokiParity: "Loki lists the labels of every stream in the window from its index; there is no Loki limit on it",
+		Sizing:     "Proxy memory per request grows with the streams listed: measured 44 MB of heap at 30,000 six-label streams, 55 MB at 50,000 and 79 MB at 100,000 (BenchmarkDetectedLabelsStreamListing; about 1.1-1.5 KB per stream, 160 bytes of it the VictoriaLogs answer). Windows of -backend-heavy-query-min-range (6h) or more wait for metadata-scan admission (at most -backend-max-concurrent-metadata-scans, 8, per replica), so the worst case per replica is about that many listings at once; identical requests share one read and the answer is cached. VictoriaLogs' work is the same either way (it answers stream_field_names from the same stream listing); only the transfer and proxy memory grow. Raise it for services with more streams on replicas with memory to spare; lower it on small replicas: services above it are read per label, which is slower when every VictoriaLogs call is slow.",
+	},
+	{
 		Flag:       "patterns-exact-max-lines",
 		Unit:       "lines",
 		Bounds:     "log lines the /patterns exact reading takes from VictoriaLogs for a stream selector's range, to mine Loki's patterns from the lines themselves, each stream and level apart; a range with more lines is answered from VictoriaLogs' counts instead, which mines a level's streams together",

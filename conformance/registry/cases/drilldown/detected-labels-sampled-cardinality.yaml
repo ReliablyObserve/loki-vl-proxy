@@ -8,15 +8,23 @@ why: |
   Loki answers detected_labels from the streams its ingesters hold, whatever
   the requested window. The proxy lists the labels of every stream in the
   requested window and counts their values over that window: one /streams
-  listing over the whole window on every VictoriaLogs release, capped at
-  10,000 streams on v1.50+, where a listing that reaches the cap is read per
-  label instead (one stream_field_names call and one field_values call per
-  label; TestDetectedLabelsListsTheWholeWindowsLabels,
+  listing over the whole window on every VictoriaLogs release, capped on
+  v1.50+ at -detected-labels-max-streams (default 50,000) and on every release
+  at -backend-max-buffered-response-bytes; a v1.50+ listing that reaches either
+  is read per label instead (one stream_field_names call and one field_values
+  call per label), never with an uncapped listing
+  (TestDetectedLabelsListsTheWholeWindowsLabels,
   TestDetectedLabelsCappedListingNeverUncapped,
+  TestDetectedLabelsV149ListingAboveBufferedBytes,
   TestDrilldown_DetectedLabelsWholeWindowLikeLoki against Loki). VictoriaLogs answers
   stream_field_names from the same stream listing, so the per-label reads
   cost one scan more per label and, from -backend-heavy-query-min-range,
-  one metadata-scan admission each. Before, it sampled the
+  one metadata-scan admission each. The default is set from
+  BenchmarkDetectedLabelsStreamListing (six-label streams, Apple M-series,
+  GOMAXPROCS 3, 2026-11-30): 44 MB of proxy heap per request at 30,000
+  streams, 55 MB at 50,000, 79 MB at 100,000; with the 10,000 cap a
+  30,000-stream service over 7 days took the per-label reads, 20.7 s against
+  main's 12.0 s when every VictoriaLogs call takes 4 s. Before, it sampled the
   window's last 5 minutes, so a service quiet for 5 minutes lost its labels.
   Measured against Loki 3.7.10 over 3h, the names and cardinalities match;
   the difference left is a window with no line of the streams at all, where

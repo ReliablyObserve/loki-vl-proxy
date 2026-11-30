@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (344), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (345), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -195,6 +195,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-binary-metric-max-operand-bytes` | int | `268435456` | `extraArgs.binary-metric-max-operand-bytes` | Maximum bytes of operand responses one binary metric expression may capture. 0 uses the built-in default of 256 MiB |
 | `-default-max-query-length` | duration | `721h0m0s` | `extraArgs.default-max-query-length` | Loki's max_query_length for every tenant without a per-tenant limit: a query_range, series, labels, label values, detected labels, detected fields, detected field values, index stats or volume request whose range is longer fails with Loki's 400. The default is Loki's (721h, published as 30d1h); 0 turns the limit off |
 | `-detected-fields-max-scan-lines` | int | `2000` | `extraArgs.detected-fields-max-scan-lines` | Maximum log lines the detected_fields / detected_field values scan reads per request. 0 uses the built-in default of 2000 |
+| `-detected-labels-max-streams` | int | `50000` | `extraArgs.detected-labels-max-streams` | Maximum streams one detected_labels /streams listing reads over the whole window on VictoriaLogs v1.50+; a query with more streams is read per label (stream_field_names, then field_values per name), never with an uncapped listing. 0 uses the built-in default of 50000 |
 | `-drilldown-max-stats-buckets` | int | `120` | `extraArgs.drilldown-max-stats-buckets` | Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working |
 | `-http-conn-max-age` | duration | `10m0s` | `extraArgs.http-conn-max-age` | Maximum lifetime for downstream HTTP/1.x keepalive connections before responding with Connection: close (0 disables) |
 | `-http-conn-max-age-jitter` | duration | `2m0s` | `extraArgs.http-conn-max-age-jitter` | Jitter applied to downstream HTTP/1.x connection age rotation to avoid synchronized reconnects |

@@ -23,9 +23,10 @@ import (
 // window, not only those of its last minutes.
 //
 // Each backend is read over the whole window: VictoriaLogs v1.50+ with one
-// /streams listing capped at detectedLabelsStreamListLimit, falling back to
+// /streams listing capped at -detected-labels-max-streams, falling back to
 // per-label reads (stream_field_names, field_values) when the listing reaches
-// the cap; v1.49 with one uncapped /streams listing.
+// the cap or its body is above -backend-max-buffered-response-bytes; v1.49
+// with one /streams listing uncapped by count.
 //
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
@@ -37,16 +38,23 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 		recent  int // streams with lines in the window's last 5 minutes
 		release string
 		// overflow makes the capped /streams listing answer the cap's count of streams.
-		overflow  bool
-		wantPaths []string // the VictoriaLogs reads, in order, without the line scan
+		overflow bool
+		// maxStreams is -detected-labels-max-streams (0: the default), maxBytes
+		// -backend-max-buffered-response-bytes (0: the default).
+		maxStreams, maxBytes int
+		wantPaths            []string // the VictoriaLogs reads, in order, without the line scan
 	}{
-		{name: "v1.50 quiet service", recent: 0, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
-		{name: "v1.50 a label only earlier streams carry", recent: 1, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
-		{name: "v1.50 every stream recent", recent: 3, release: "v1.50.0", wantPaths: []string{"streams limit=10000"}},
-		{name: "v1.50 more streams than the listing cap", recent: 1, release: "v1.50.0", overflow: true,
-			wantPaths: []string{"streams limit=10000", "field_values app", "field_values env", "field_values pod", "field_values service_name", "stream_field_names"}},
+		{name: "v1.50 quiet service", recent: 0, release: "v1.50.0", wantPaths: []string{"streams limit=50000"}},
+		{name: "v1.50 a label only earlier streams carry", recent: 1, release: "v1.50.0", wantPaths: []string{"streams limit=50000"}},
+		{name: "v1.50 every stream recent", recent: 3, release: "v1.50.0", wantPaths: []string{"streams limit=50000"}},
+		{name: "v1.50 the configured cap", recent: 1, release: "v1.50.0", maxStreams: 50, wantPaths: []string{"streams limit=50"}},
+		{name: "v1.50 more streams than the listing cap", recent: 1, release: "v1.50.0", overflow: true, maxStreams: 50,
+			wantPaths: []string{"streams limit=50", "field_values app", "field_values env", "field_values pod", "field_values service_name", "stream_field_names"}},
+		{name: "v1.50 a listing above the buffered bytes", recent: 1, release: "v1.50.0", maxBytes: 64,
+			wantPaths: []string{"streams limit=50000", "field_values app", "field_values env", "field_values pod", "field_values service_name", "stream_field_names"}},
 		{name: "v1.49 quiet service", recent: 0, release: "v1.49.0", wantPaths: []string{"streams"}},
 		{name: "v1.49 a label only earlier streams carry", recent: 1, release: "v1.49.0", wantPaths: []string{"streams"}},
+		{name: "v1.49 the stream cap does not apply", recent: 1, release: "v1.49.0", maxStreams: 2, wantPaths: []string{"streams"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -126,7 +134,8 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 			t.Cleanup(srv.Close)
 			c := cache.New(time.Minute, 100)
 			t.Cleanup(c.Close)
-			p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second})
+			p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second,
+				ExecutionLimits: ExecutionLimitsConfig{DetectedLabelsMaxStreams: tc.maxStreams, BackendMaxBufferedResponseBytes: tc.maxBytes}})
 			if err != nil {
 				t.Fatalf("new proxy: %v", err)
 			}
@@ -179,6 +188,7 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 //
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
+	const cappedListingTestStreams = 50
 	var mu sync.Mutex
 	var reads []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +201,7 @@ func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
 		case "streams":
 			n, _ := strconv.Atoi(r.Form.Get("limit"))
 			if n == 0 {
-				n = detectedLabelsStreamListLimit + 1
+				n = cappedListingTestStreams + 1
 			}
 			items := make([]string, n)
 			for i := range items {
@@ -205,7 +215,8 @@ func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := cache.New(time.Minute, 100)
 	t.Cleanup(c.Close)
-	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second})
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second,
+		ExecutionLimits: ExecutionLimitsConfig{DetectedLabelsMaxStreams: cappedListingTestStreams}})
 	if err != nil {
 		t.Fatalf("new proxy: %v", err)
 	}
@@ -226,5 +237,55 @@ func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
 		if read == "streams limit=" {
 			t.Fatalf("an uncapped listing followed the capped one: %q", reads)
 		}
+	}
+}
+
+// On VictoriaLogs v1.49 the whole window's listing is not capped by count, so
+// -backend-max-buffered-response-bytes bounds it: a listing above it is never
+// decoded and no relaxed candidate's listing follows it; detected_labels then
+// answers from its bounded line scan, as for any failed native read.
+//
+// conformance: drilldown/detected-labels-sampled-cardinality
+func TestDetectedLabelsV149ListingAboveBufferedBytes(t *testing.T) {
+	var mu sync.Mutex
+	listings := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/select/logsql/") {
+		case "streams":
+			mu.Lock()
+			listings++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, `{"values":[{"value":"{app=\"api\",pod=\"api-0\"}","hits":1},{"value":"{app=\"api\",pod=\"api-1\"}","hits":1},{"value":"{app=\"api\",pod=\"api-2\"}","hits":1}]}`)
+		default:
+			// The line scan: no line.
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := cache.New(time.Minute, 100)
+	t.Cleanup(c.Close)
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second,
+		ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: 64}})
+	if err != nil {
+		t.Fatalf("new proxy: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.setReleaseForTest("v1.49.0")
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, `/loki/api/v1/detected_labels?query={app="api"}&start=1705314600&end=1705318200`, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	rec := httptest.NewRecorder()
+	shippedChain(mux).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detected_labels: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), `"pod"`) {
+		t.Fatalf("a listing above the buffered bytes was decoded: %s", rec.Body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if listings != 1 {
+		t.Fatalf("%d /streams listings, want the one that went over the bytes", listings)
 	}
 }
