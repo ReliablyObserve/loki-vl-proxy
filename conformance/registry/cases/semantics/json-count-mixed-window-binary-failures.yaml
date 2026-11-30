@@ -71,3 +71,5 @@ gap:
     - cfd26b1b
     - ca1b622a
     - 1f565419
+  visual: none
+  visual_reason: 'the failure needs an operand whose encoded answer passes -backend-max-buffered-response-bytes (64 MiB by default, a JSON count with tens of thousands of series over an hour); the visual stack data and its default bound never reach it. The fix is proven on the API: the Loki differential at a 256 KiB bound against recorded Loki engine and VictoriaLogs answers'
