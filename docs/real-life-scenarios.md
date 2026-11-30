@@ -115,42 +115,46 @@ Logs Drilldown 3.2.0 does not display it. A chart whose background read finds no
 
 [//]: # (scenario:drilldown-chart-partial:start)
 
-Measured 2026-11-30 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `e5e2efa67`, change `530be01a9`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build); Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: 800,000 generated rows over 26 hours, 40 services, their timestamps reaching one hour past the start of the runs, so rows become visible as time passes; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit once the first finished, main, #1909 (1847b7582) and change one after another; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
+Measured 2026-12-01 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `e9cc82e65`, change `4a8b8911e`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build); Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: 800,000 generated rows over 26 hours, 40 services, their timestamps reaching about 20 minutes past the start of the runs, so rows become visible as time passes; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit once the first finished, main before #1909 (e5e2efa67), main with #1909 (e9cc82e65) and the change one after another, each proxy started with empty caches; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
 
-| Logs Drilldown page in Grafana (first chart / complete) | main, first visit | #1909, first visit | change, first visit | main, second visit | #1909, second visit | change, second visit |
+| Logs Drilldown page in Grafana (first chart / complete) | main before #1909, first visit | main, first visit | change, first visit | main before #1909, second visit | main, second visit | change, second visit |
 | --- | --- | --- | --- | --- | --- | --- |
-| landing | 17.27 / 61.68 s | 17.23 / 61.62 s | 17.23 / 61.68 s | 9.14 / 37.39 s | 6.13 / 35.17 s | 3.09 / 27.55 s |
-| service-logs | 5.26 / 13.21 s | 5.22 / 13.15 s | 5.24 / 13.17 s | 5.24 / 9.14 s | 5.24 / 9.15 s | 2.18 / 9.16 s |
-| service-labels | 5.23 / 9.35 s | 5.27 / 9.37 s | 5.21 / 9.33 s | 5.18 / 9.34 s | 5.22 / 9.33 s | 2.21 / 9.38 s |
-| service-fields | 5.23 / 9.27 s | 5.21 / 9.22 s | 5.22 / 9.25 s | 5.28 / 9.17 s | 5.26 / 9.12 s | 2.42 / 9.18 s |
-| service-patterns | - / 9.12 s | - / 9.12 s | - / 9.18 s | - / 9.14 s | - / 9.15 s | - / 9.13 s |
+| landing | 17.26 / 61.67 s | 17.20 / 61.65 s | 17.30 / 61.68 s | 9.15 / 45.21 s | 6.38 / 34.56 s | 3.15 / 24.21 s |
+| service-logs | 5.20 / 13.18 s | 5.31 / 13.26 s | 5.27 / 13.21 s | 5.25 / 13.13 s | 5.25 / 9.20 s | 2.24 / 9.23 s |
+| service-labels | 5.22 / 9.35 s | 5.29 / 9.41 s | 5.25 / 9.40 s | 5.25 / 9.39 s | 5.30 / 9.39 s | 2.25 / 9.23 s |
+| service-fields | 5.24 / 9.24 s | 5.35 / 9.42 s | 5.19 / 9.25 s | 5.25 / 9.13 s | 5.36 / 9.22 s | 2.23 / 9.20 s |
+| service-patterns | - / 9.12 s | - / 9.20 s | - / 9.15 s | - / 9.12 s | - / 9.22 s | - / 9.20 s |
 
 | Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the exact answer's (median / max) |
 | --- | --- | --- | --- | --- |
-| main, first visit | 20 | 0 | 11.70 / 11.70 s | 0.000 / 0.000 s |
-| #1909, first visit | 20 | 0 | 0.20 / 20.20 s | 0.000 / 0.000 s |
-| change, first visit | 20 | 0 | 6.40 / 6.40 s | 0.000 / 0.000 s |
-| main, second visit | 20 | 0 | 10.10 / 10.10 s | 0.000 / 0.000 s |
-| #1909, second visit | 20 | 0 | 18.60 / 18.60 s | 0.000 / 0.000 s |
-| change, second visit | 20 | 15 | 124.90 / 124.90 s | 120.00 / 120.00 s |
+| main before #1909, first visit | 20 | 0 | 6.70 / 26.70 s | 0.000 / 0.000 s |
+| main, first visit | 20 | 0 | 7.20 / 7.20 s | 0.000 / 0.000 s |
+| change, first visit | 20 | 0 | 14.00 / 14.00 s | 0.000 / 0.000 s |
+| main before #1909, second visit | 20 | 0 | 5.10 / 25.10 s | 0.000 / 0.000 s |
+| main, second visit | 20 | 0 | 6.50 / 26.50 s | 0.000 / 0.000 s |
+| change, second visit | 20 | 20 | 132.70 / 132.70 s | 120.00 / 120.00 s |
 
-Apart from the partial charts, answers differ from the exact answer for that request in 15 places (requests of 436 checked):
+Apart from the partial charts, answers differ from the exact answer for that request in 19 places (requests of 436 checked):
 
-- #1909, cold, landing: 1 of 43 (detected_labels)
-- change, cold, landing: 1 of 43 (detected_labels)
+- main, cold, landing: 1 of 43 (detected_labels)
+- main, cold, service-logs: 1 of 6 (detected_fields)
+- main, cold, service-labels: 1 of 11 (detected_fields)
+- main, cold, service-fields: 1 of 8 (detected_fields)
+- main, cold, service-patterns: 1 of 5 (detected_fields)
 - change, cold, service-logs: 1 of 6 (detected_fields)
 - change, cold, service-labels: 1 of 11 (detected_fields)
 - change, cold, service-fields: 1 of 8 (detected_fields)
 - change, cold, service-patterns: 1 of 5 (detected_fields)
-- main, second visit, service-labels: 1 of 10 (detected_labels)
-- main, second visit, service-fields: 1 of 8 (detected_labels)
-- main, second visit, service-patterns: 1 of 5 (detected_labels)
-- #1909, second visit, landing: 2 of 43 (detected_labels, index/volume)
-- #1909, second visit, service-labels: 2 of 10 (detected_fields, detected_labels)
-- #1909, second visit, service-fields: 2 of 8 (detected_fields, detected_labels)
-- #1909, second visit, service-patterns: 2 of 5 (detected_fields, detected_labels)
-- change, second visit, landing: 2 of 43 (detected_labels, index/volume)
-- change, second visit, service-logs: 2 of 6 (detected_fields, detected_labels)
+- main, second visit, landing: 2 of 43 (detected_labels, index/volume)
+- main, second visit, service-logs: 1 of 6 (detected_fields)
+- main, second visit, service-labels: 2 of 10 (detected_fields, detected_labels)
+- main, second visit, service-fields: 2 of 8 (detected_fields, detected_labels)
+- main, second visit, service-patterns: 1 of 5 (detected_fields)
+- change, second visit, landing: 1 of 43 (index/volume)
+- change, second visit, service-logs: 1 of 6 (detected_fields)
+- change, second visit, service-labels: 2 of 10 (detected_fields, detected_labels)
+- change, second visit, service-fields: 2 of 8 (detected_fields, detected_labels)
+- change, second visit, service-patterns: 2 of 5 (detected_fields, detected_labels)
 
 [//]: # (scenario:drilldown-chart-partial:end)
 
