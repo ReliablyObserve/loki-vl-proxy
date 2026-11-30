@@ -610,10 +610,15 @@ func run(root string, check bool) error {
 	if err != nil {
 		return err
 	}
+	// The pages are opened through an os.Root, so no path can leave the repository root.
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
 	var stale []string
 	for _, path := range []string{readme, docsPage} {
-		full := filepath.Join(root, path)
-		old, err := os.ReadFile(full)
+		old, err := dir.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -628,7 +633,7 @@ func run(root string, check bool) error {
 		case check:
 			stale = append(stale, path)
 		default:
-			if err := os.WriteFile(full, page, 0o644); err != nil {
+			if err := dir.WriteFile(path, page, 0o644); err != nil {
 				return err
 			}
 		}
