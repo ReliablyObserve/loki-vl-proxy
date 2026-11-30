@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
 
+## [2.398.2] - 2026-11-30
+
+### Performance
+
 - A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
   - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.
   - The answer stays exact: the read already carries the witness, which flags any row of the newer part holding a level field or key the mask leaves out; that drops the mask and reads the full chain, as for a late line inside the remembered part.
