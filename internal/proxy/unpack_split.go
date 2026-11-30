@@ -73,25 +73,23 @@ func compileUnpackSplitMetric(expr logqlpkg.Expr) (*orderedJSONMetricPlan, bool)
 	}
 	plan.function, plan.window = string(ra.Op), ra.RangeDuration
 	lq, ok := ra.Inner.(*logqlpkg.LogQuery)
-	if !ok {
+	if !ok || !plan.compileUnpackSplitPipeline(lq, bytesMetric) {
 		return nil, false
 	}
-	at := -1
-	for i, stage := range lq.Pipeline {
-		if p, isParser := stage.(*logqlpkg.ParserStage); isParser {
-			if p.Type != logqlpkg.ParserUnpack || at >= 0 {
-				return nil, false
-			}
-			at = i
-		}
-	}
+	return plan, true
+}
+
+// compileUnpackSplitPipeline compiles the pipeline of an unpack split's log query: the stages before its one unpack
+// into the fetch query, the stages after it into row stages. It is false for a pipeline the split does not answer.
+func (plan *orderedJSONMetricPlan) compileUnpackSplitPipeline(lq *logqlpkg.LogQuery, bytesMetric bool) bool {
+	at := soleUnpackStage(lq.Pipeline)
 	if at < 0 {
-		return nil, false
+		return false
 	}
 	plan.selector = unpackSelector(lq)
 	retained, _, _, ok := plan.compilePipeline(lq.Pipeline[:at])
 	if !ok || len(plan.preLevelFilters) > 0 {
-		return nil, false
+		return false
 	}
 	plan.fetchQuery = plan.selector + retained
 	plan.stages = append(plan.stages, orderedJSONStage{unpack: true, parser: true})
@@ -103,31 +101,42 @@ func compileUnpackSplitMetric(expr logqlpkg.Expr) (*orderedJSONMetricPlan, bool)
 			reads = true
 		case *logqlpkg.LabelFilterStage:
 			if e := s.Expr; e == nil || e.Name != "__error__" || e.Cmp != "=" || e.Value != "" {
-				return nil, false
+				return false
 			}
 			reads = true
 		case *logqlpkg.DropStage:
 			if len(s.Matchers) != 0 {
-				return nil, false
+				return false
 			}
 			for _, name := range s.Labels {
 				if plan.grouping != nil && containsString(plan.grouping.Labels, name) {
-					return nil, false
+					return false
 				}
 			}
 		default:
-			return nil, false
+			return false
 		}
 		compiled, ok := compileOrderedJSONStage(stage)
 		if !ok {
-			return nil, false
+			return false
 		}
 		plan.stages = append(plan.stages, compiled)
 	}
-	if !reads {
-		return nil, false
+	return reads
+}
+
+// soleUnpackStage is the index of the pipeline's only parser when that parser is an unpack, else -1.
+func soleUnpackStage(pipeline []logqlpkg.Stage) int {
+	at := -1
+	for i, stage := range pipeline {
+		if p, isParser := stage.(*logqlpkg.ParserStage); isParser {
+			if p.Type != logqlpkg.ParserUnpack || at >= 0 {
+				return -1
+			}
+			at = i
+		}
 	}
-	return plan, true
+	return at
 }
 
 // unpackedLine is the line Loki's unpack leaves of a line it accepts: the decoded string of the last top-level
