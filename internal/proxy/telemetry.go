@@ -33,8 +33,8 @@ type requestTelemetry struct {
 	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
 	// padding after the flag above.
 	inventory flowInventory
-	// inventorySlow is the slowest inventory piece of each kind (query_flow.go), nil until the first one.
-	inventorySlow          *flowInventorySlow
+	// callerResolved is set with callerAttrs (below), in the padding after the bucket plan.
+	callerResolved         bool
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
@@ -56,15 +56,13 @@ type requestTelemetry struct {
 	cacheReads flowReads
 	// callerAttrs are the caller's log fields, resolved by the first line that names the caller and shared by the
 	// request's later lines (query_caller.go); callerResolved is set with them.
-	callerAttrs    []any
-	callerResolved bool
-	// statsPrefixCapture: the response cache captures the gzip encoding of
-	// this answer up to its stats (query_stats_cache.go); statsSuffix holds
-	// the bytes the stats layer wrote after that point. It sits in the padding
-	// after the flag above.
-	statsPrefixCapture bool
-	// reuse counts the answers the request reused (vl_reuse.go), in the padding after the flags above.
-	reuse       flowReuse
+	callerAttrs []any
+	// inventorySlow is the slowest inventory piece of each kind (query_flow.go), nil until the first one. It takes
+	// the word that callerResolved, statsPrefixCapture and reuse used before they moved into padding, so the
+	// telemetry keeps its allocation size class.
+	inventorySlow *flowInventorySlow
+	// statsSuffix holds the bytes the stats layer wrote after the point up to which the response cache captures the
+	// gzip encoding of this answer (statsPrefixCapture, below).
 	statsSuffix []byte
 	// shared is the VictoriaLogs work the request received from calls it shared (vl_reuse.go), nil until it shares
 	// one.
@@ -95,7 +93,13 @@ type requestTelemetry struct {
 	planChecked bool // the request's first VictoriaLogs call has been checked against its planning budget
 	// traceCache is the cache steps kept, bounded by slowTraceMaxCacheSteps; a byte in the padding after the flags
 	// above leaves room for shared without a larger allocation of the telemetry.
-	traceCache   uint8
+	traceCache uint8
+	// statsPrefixCapture: the response cache captures the gzip encoding of
+	// this answer up to its stats (query_stats_cache.go). It and reuse sit in
+	// the padding after the trace flags above.
+	statsPrefixCapture bool
+	// reuse counts the answers the request reused (vl_reuse.go).
+	reuse        flowReuse
 	trace        []slowTraceStep
 	traceDropped int
 }
@@ -108,9 +112,7 @@ type requestTelemetrySnapshot struct {
 	upstreamErrorSeen bool
 	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
 	// padding after the flag above.
-	inventory flowInventory
-	// inventorySlow is the slowest inventory piece of each kind (query_flow.go), nil until the first one.
-	inventorySlow          *flowInventorySlow
+	inventory              flowInventory
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
@@ -313,11 +315,6 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 	for key, value := range rt.internalDurationByType {
 		internalDurationByType[key] = value
 	}
-	var inventorySlow *flowInventorySlow
-	if rt.inventorySlow != nil {
-		slow := *rt.inventorySlow
-		inventorySlow = &slow
-	}
 	return requestTelemetrySnapshot{
 		cacheResult:            rt.cacheResult,
 		upstreamCalls:          rt.upstreamCalls,
@@ -325,7 +322,6 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 		upstreamLastCode:       rt.upstreamLastCode,
 		upstreamErrorSeen:      rt.upstreamErrorSeen,
 		inventory:              rt.inventory,
-		inventorySlow:          inventorySlow,
 		upstreamCallsByType:    upstreamCallsByType,
 		upstreamDurationByType: upstreamDurationByType,
 		internalOpsByType:      internalOpsByType,

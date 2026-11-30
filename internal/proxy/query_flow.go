@@ -172,13 +172,20 @@ var inventorySlowNames = [inventoryPieceKinds]any{
 // holds it by a pointer, made by the first piece, so a request without one keeps its allocation size class.
 type flowInventorySlow [inventoryPieceKinds]time.Duration
 
-// appendLogAttrs appends the slowest pieces to a request or slow_request line: nothing when the request read no
-// inventory piece from VictoriaLogs.
-func (f *flowInventorySlow) appendLogAttrs(attrs []any) []any {
-	if f == nil {
+// appendInventorySlowLogAttrs appends the request's slowest pieces to its request or slow_request line: nothing when
+// the request read no inventory piece from VictoriaLogs. It reads the request's telemetry itself, so the snapshot
+// every request takes keeps its size.
+func appendInventorySlowLogAttrs(ctx context.Context, attrs []any) []any {
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
 		return attrs
 	}
-	for i, d := range f {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.inventorySlow == nil {
+		return attrs
+	}
+	for i, d := range rt.inventorySlow {
 		attrs = append(attrs, inventorySlowNames[i], d.Milliseconds())
 	}
 	return attrs
