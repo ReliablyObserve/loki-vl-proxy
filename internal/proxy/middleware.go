@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -11,9 +12,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/gorilla/websocket"
 )
@@ -26,6 +29,20 @@ type compatCacheActiveCtxKey struct{}
 func compatCacheIsActive(ctx context.Context) bool {
 	v, _ := ctx.Value(compatCacheActiveCtxKey{}).(bool)
 	return v
+}
+
+// compatNoStoreCtxKey holds the flag a handler sets when its answer must not be
+// stored by the compat cache middleware (skipCompatStore).
+type compatNoStoreCtxKey struct{}
+
+// skipCompatStore keeps the answer of the request ctx belongs to out of the
+// compat cache: it is complete for the client but not the answer a repeat
+// should get (a pattern read VictoriaLogs answered with fewer rows than asked,
+// readPatternRows).
+func skipCompatStore(ctx context.Context) {
+	if flag, _ := ctx.Value(compatNoStoreCtxKey{}).(*atomic.Bool); flag != nil {
+		flag.Store(true)
+	}
 }
 
 func setSecurityHeaders(header http.Header) {
@@ -763,6 +780,10 @@ func compatCacheCaptureAllowed(code int, flushed bool, header http.Header) bool 
 	if header.Get(staleResponseHeader) != "" {
 		return false
 	}
+	// An answer at a step the proxy raised carries a warning: the effective request's own answer is cached instead.
+	if header.Get(stepAdjustedHeader) != "" {
+		return false
+	}
 	// Drilldown's 200 partial reply represents an upstream failure, not a
 	// reusable answer. Caching it hides a later successful query for five minutes.
 	if header.Get(drilldownPartialUpstreamStatusHeader) != "" {
@@ -815,25 +836,26 @@ func (p *Proxy) compatCacheShouldBypassForFreshness(endpoint string, r *http.Req
 // compatCacheLookup checks the edge cache first, then the routing-scoped
 // shared cache for completed query and series replies. The same freshness
 // rule applies to both tiers, including replies recovered from disk or peers.
-func (p *Proxy) compatCacheLookup(endpoint string, r *http.Request, key string, ttl time.Duration) ([]byte, time.Duration, string, bool) {
+// A hit also reports the tier that answered it.
+func (p *Proxy) compatCacheLookup(endpoint string, r *http.Request, key string, ttl time.Duration) ([]byte, time.Duration, string, string, bool) {
 	value, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.compatCache, key)
 	if ok && !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
-		return value, remaining, "", true
+		return value, remaining, "", "l1_memory", true
 	}
 	if p.cache == nil {
-		return nil, 0, "", false
+		return nil, 0, "", "", false
 	}
 	switch endpoint {
 	case "query", "query_range", "series":
 	default:
-		return nil, 0, "", false
+		return nil, 0, "", "", false
 	}
 	sharedKey := key + ":routing:" + p.scopeFingerprint(r.Context(), r.Header.Get("X-Scope-OrgID"))
-	value, remaining, age, _, ok = p.cacheGetSharedWithAge(r.Context(), p.cache, sharedKey)
+	value, remaining, age, tier, ok := p.cacheGetSharedWithAge(r.Context(), p.cache, sharedKey)
 	if ok && !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
-		return value, remaining, sharedKey, true
+		return value, remaining, sharedKey, tier, true
 	}
-	return nil, 0, sharedKey, false
+	return nil, 0, sharedKey, "", false
 }
 
 func (p *Proxy) storeCompatSharedReply(key string, body []byte, ttl time.Duration) {
@@ -875,7 +897,7 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		cacheKey, cacheable := p.compatCacheKey(endpoint, r)
-		ttl := compatAnswerTTL(endpoint)
+		ttl := p.compatAnswerTTL(endpoint)
 		if !cacheable || ttl <= 0 {
 			setCacheResult(r.Context(), "bypass")
 			// No response cache: identical requests in flight still share one
@@ -907,11 +929,13 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 // serveCompatHit answers r from the edge cache or the routing-scoped shared
 // cache; it returns the shared key a miss stores under.
 func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r *http.Request, cacheKey string, ttl time.Duration, start time.Time) (bool, string) {
-	cached, remainingTTL, sharedKey, ok := p.compatCacheLookup(endpoint, r, cacheKey, ttl)
+	cached, remainingTTL, sharedKey, tier, ok := p.compatCacheLookup(endpoint, r, cacheKey, ttl)
 	if !ok {
 		return false, sharedKey
 	}
 	setCacheResult(r.Context(), "hit")
+	// The build work of a shared reply is recorded under both keys (compatCacheMiss).
+	p.noteCachedReuse(r.Context(), cmp.Or(sharedKey, cacheKey), metrics.ReuseResponse, tier)
 	// A query answer gets this request's stats (query_stats_cache.go).
 	if !p.serveCompatHitWithStats(w, r, cacheKey, cached, remainingTTL) {
 		w.Header().Set("Content-Type", "application/json")
@@ -965,10 +989,11 @@ func (p *Proxy) compatCacheMiss(endpoint string, w http.ResponseWriter, r *http.
 	// A miss that passed validation and limits: the exact bytes of a
 	// metric query are read next to it (query_stats_loki.go).
 	p.startExactMetricBytesFor(w, r)
-	rWithFlag := r.WithContext(context.WithValue(r.Context(), compatCacheActiveCtxKey{}, true))
+	noStore := new(atomic.Bool)
+	rWithFlag := r.WithContext(context.WithValue(context.WithValue(r.Context(), compatCacheActiveCtxKey{}, true), compatNoStoreCtxKey{}, noStore))
 	next(capture, rWithFlag)
 	p.deriveQueryStatsTotalsFromCapture(r, endpoint, capture)
-	if compatCacheCaptureAllowed(capture.code, capture.flushed, w.Header()) {
+	if compatCacheCaptureAllowed(capture.code, capture.flushed, w.Header()) && !noStore.Load() {
 		body := capture.CapturedBody()
 		captureBodyLen = len(body)
 		captureAllowed = captureBodyLen > 0
@@ -991,6 +1016,9 @@ func (p *Proxy) compatCacheMiss(endpoint string, w http.ResponseWriter, r *http.
 			p.storeCompatSharedReply(sharedKey, value, ttl)
 			p.storeCompatOversizedReply(sharedKey, cacheKey, value, ttl)
 			recordFlowCacheStore(r.Context(), cacheKey, len(value))
+			if rt := getRequestTelemetry(r.Context()); rt != nil {
+				p.noteBuilt(rt.buildWork(), cacheKey, sharedKey)
+			}
 			storedBody = body
 			lead.markStored()
 		}

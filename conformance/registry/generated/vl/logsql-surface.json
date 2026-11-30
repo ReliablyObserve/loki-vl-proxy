@@ -166,11 +166,13 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/detected_level_presence.go",
+        "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/patterns_exact.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/stream_grouped_parsers.go",
         "internal/translate/parser.go",
         "internal/translator/translator.go"
       ]
@@ -300,6 +302,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_keys.go",
@@ -309,6 +312,8 @@
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
+        "internal/proxy/service_name_route.go",
+        "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unwrap_conversion_error.go"
       ]
     },
@@ -407,6 +412,7 @@
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_valid_split.go",
+        "internal/proxy/stream_grouped_parsers.go",
         "internal/translate/unwrap_gate.go",
         "internal/translator/without_pushdown.go"
       ]
@@ -576,6 +582,7 @@
         "internal/proxy/ordered_json_mixed_keys.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unwrap_samples.go",
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
@@ -665,6 +672,7 @@
         "internal/proxy/label_handlers.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/metadata_inventory.go",
+        "internal/proxy/metadata_inventory_count_batch.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/ordered_json_metric.go",
@@ -878,6 +886,7 @@
         "internal/proxy/absent_over_time.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/nested_vector_fold.go",
+        "internal/proxy/query_lowering.go",
         "internal/proxy/query_translation.go",
         "internal/proxy/series_fold_read.go",
         "internal/proxy/unwrap_samples.go",

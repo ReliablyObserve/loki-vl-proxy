@@ -27,7 +27,7 @@ type minuteListingVL struct {
 	poisonHits atomic.Int64
 }
 
-func (m *minuteListingVL) server(t *testing.T) *httptest.Server {
+func (m *minuteListingVL) server(t testing.TB) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

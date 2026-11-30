@@ -242,6 +242,7 @@ func TestContract_LabelValues_UsesFieldValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)
 	}
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/loki/api/v1/label/k8s_namespace_name/values", nil)
@@ -322,6 +323,7 @@ func TestContract_LabelValues_JoinsAmbiguousStreamAliases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)
 	}
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/loki/api/v1/label/foo_bar/values", nil)
@@ -912,8 +914,9 @@ func TestContract_Patterns_StripsPipelineAndUsesLabelScope(t *testing.T) {
 	if strings.Contains(gotQuery, "extract") || strings.Contains(gotQuery, "filter") || strings.Contains(gotQuery, "json") {
 		t.Fatalf("expected /patterns backend query to be selector-scoped, got %q", gotQuery)
 	}
-	if gotQuery != `app:="web"` {
-		t.Fatalf("expected translated selector query app:=\"web\", got %q", gotQuery)
+	// The selector's filter and the fields the miner reads (patternRowsQuery).
+	if want := `app:="web" | fields ` + strings.Join(patternRowFields, ", "); gotQuery != want {
+		t.Fatalf("expected translated selector query %q, got %q", want, gotQuery)
 	}
 	var resp map[string]interface{}
 	mustUnmarshal(t, w.Body.Bytes(), &resp)
@@ -3520,6 +3523,7 @@ func TestCache_LabelValuesHitOnRepeat(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	w1 := httptest.NewRecorder()
 	p.handleLabelValues(w1, httptest.NewRequest("GET", "/loki/api/v1/label/app/values?start=1&end=2", nil))
@@ -3544,6 +3548,7 @@ func TestCache_QueryRangeHitOnRepeat(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	// Use timestamps in distinct 5-minute buckets (5min = 300_000_000_000 ns).
 	// r1/r2: 100s–200s past epoch → bucket 0. r3: 400s–600s → bucket 300s.

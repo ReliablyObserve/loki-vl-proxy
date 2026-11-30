@@ -75,7 +75,9 @@ var compatCaptureBufPool = sync.Pool{
 	},
 }
 
-const keepMetadataProjectionResponseVersion = "@keep-metadata-projection-v2:"
+// v3: a keep with matchers, several keeps, and a keep ahead of a parser answer Loki's labels and entries
+// (semantics/keep-names-and-matchers).
+const keepMetadataProjectionResponseVersion = "@keep-metadata-projection-v3:"
 
 // keepMetadataProjectionResponseKeyVersion fences pre-fix keep replies in
 // local and peer-fed response caches and in the log window fragments
@@ -160,19 +162,27 @@ const (
 )
 
 type Config struct {
-	BackendURL        string
-	RulerBackendURL   string
-	AlertsBackendURL  string
-	Cache             *cache.Cache
-	CompatCache       *cache.Cache
-	LogLevel          string
-	MaxConcurrent     int           // max concurrent backend queries (0=unlimited)
-	RatePerSecond     float64       // per-client rate limit (0=unlimited)
-	RateBurst         int           // per-client burst size
-	CBFailThreshold   int           // circuit breaker: failures within window before opening
-	CBOpenDuration    time.Duration // circuit breaker: how long to stay open before probing
-	CBWindowDuration  time.Duration // circuit breaker: sliding window for failure counting (default 30s)
-	CoalescerDisabled bool          // disable singleflight coalescing; every request makes its own backend call
+	BackendURL       string
+	RulerBackendURL  string
+	AlertsBackendURL string
+	Cache            *cache.Cache
+	CompatCache      *cache.Cache
+	// IndexStore is the index layer's store (index_store.go), nil when off.
+	IndexStore *cache.Cache
+	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
+	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
+	IndexStoreTenantMaxBytes int64
+	// IndexStoreUnavailable reports an index store whose disk file could not
+	// be opened (loki_vl_proxy_index_store_unavailable 1); the store is off.
+	IndexStoreUnavailable bool
+	LogLevel              string
+	MaxConcurrent         int           // max concurrent backend queries (0=unlimited)
+	RatePerSecond         float64       // per-client rate limit (0=unlimited)
+	RateBurst             int           // per-client burst size
+	CBFailThreshold       int           // circuit breaker: failures within window before opening
+	CBOpenDuration        time.Duration // circuit breaker: how long to stay open before probing
+	CBWindowDuration      time.Duration // circuit breaker: sliding window for failure counting (default 30s)
+	CoalescerDisabled     bool          // disable singleflight coalescing; every request makes its own backend call
 	// ErrorCache configures request flights and the error cache (error_flights.go).
 	ErrorCache ErrorCacheConfig
 	// VLRefusalPredictionDisabled sends every call, even one the detected
@@ -279,6 +289,20 @@ type Config struct {
 	// fallback, skipping the per-row scan of the line body. Zero value keeps
 	// Loki's full derivation.
 	DisableDetectedLevelBodyScan bool
+	// ServiceNameStreamLabelOnly is the operator's statement that VictoriaLogs stores service_name only as a stream
+	// label (if at all) and service.name never as a regular field of a row whose stream has a service.name label:
+	// a positive service_name selector matcher then also sends the stream filter of the streams that can hold its
+	// rows (translate.ServiceNameStreamFilter). Zero value: the derivation's filter alone.
+	ServiceNameStreamLabelOnly bool
+	// ServiceNameStreamRoute turns on the automatic service_name stream filter (service_name_route.go): a log query
+	// read narrowed to the streams that can hold its service, kept only when a VictoriaLogs read beside it finds no
+	// row the narrowing leaves out. -service-name-stream-route, off by default (as the zero value).
+	ServiceNameStreamRoute bool
+	// ServiceNameStreamRouteMinWindow is the shortest read window the automatic route narrows (0: every window).
+	ServiceNameStreamRouteMinWindow time.Duration
+	// ServiceNameStreamRouteViolationTTL is how long a found row the narrowing leaves out keeps a tenant's service on
+	// the derived filter alone (0: not remembered).
+	ServiceNameStreamRouteViolationTTL time.Duration
 	// TranslateShadowSample is the share (0-1) of the string translator's cache misses that the typed lowering
 	// also translates in the background to be compared with it (see lowering_shadow.go). 0 turns it off.
 	TranslateShadowSample float64
@@ -347,6 +371,16 @@ type Config struct {
 	// under query_range.align_queries_with_step (alignToStepMiddleware). The
 	// -align-queries-with-step flag defaults to true.
 	AlignQueriesWithStep bool
+	// RangeMetricStepMode is -range-metric-step-mode: adaptive (the default, also ""), floor or off
+	// (step_adapt.go). RangeMetricMinStep and RangeMetricMaxStep are -range-metric-min-step and
+	// -range-metric-max-step (0: none); RangeMetricStepBudgetBytes is -range-metric-step-budget-bytes (0: half of
+	// -backend-max-buffered-response-bytes); RangeMetricMaxPointsPerSeries is -range-metric-max-points-per-series
+	// (0: 11,000, the bucket bound of a read).
+	RangeMetricStepMode           string
+	RangeMetricMinStep            time.Duration
+	RangeMetricMaxStep            time.Duration
+	RangeMetricStepBudgetBytes    int64
+	RangeMetricMaxPointsPerSeries int
 	// PatternsCustom is a static list of patterns always prepended to
 	// /loki/api/v1/patterns responses.
 	PatternsCustom []string
@@ -407,6 +441,12 @@ type Config struct {
 	// cache entries. Defaults to 5 minutes when unset. Keep-warm interval and skip
 	// threshold are derived automatically from this value.
 	LabelCacheTTL time.Duration
+	// AnswerCacheTTLs shortens the built-in TTL of Loki answer classes
+	// (AnswerCacheTTLClasses, keyed by class): 0 or a missing class keeps the
+	// built-in TTL; a value longer than the built-in TTL, a negative value or
+	// an unknown class makes New fail. A shortened class's shared-tier keys
+	// carry its TTL (answerTTLKeyFence).
+	AnswerCacheTTLs map[string]time.Duration
 	// WarmupMaxJitter is the upper bound of the random delay added before the
 	// startup label cache warmup begins. Spreading the delay across a fleet of
 	// proxies (all restarting at once) prevents a thundering-herd of concurrent
@@ -664,6 +704,25 @@ type Config struct {
 	// bucket it needed still being read) and the sealed UTC days it only
 	// partly covers, at most the window's own width per listing.
 	MetadataInventoryPrefetch bool
+	// MetadataInventoryMaxConcurrentReads (-metadata-inventory-max-concurrent-reads)
+	// bounds the inventory's VictoriaLogs listing reads in flight per replica,
+	// shared fairly by tenant; requests wait for a slot, background work is
+	// skipped without one (metadata_inventory_reads.go). 0 removes the bound.
+	MetadataInventoryMaxConcurrentReads int
+	// MetadataInventoryWarmHorizon (-metadata-inventory-warm-horizon) keeps,
+	// in the keep-warm loop, the sealed hour and day buckets of the last H
+	// (rounded up to whole hours) warm for the tenants that recently listed
+	// labels with no forwarded identity (metadata_inventory_warm.go). 0, the
+	// zero value, turns it off; the flag defaults to 24h.
+	MetadataInventoryWarmHorizon time.Duration
+	// MetadataInventoryWarmTenants (-metadata-inventory-warm-tenants) caps
+	// the tenants the warm horizon keeps; 0 uses the default (100).
+	MetadataInventoryWarmTenants int
+	// MetadataInventoryWarmLabelValues (-metadata-inventory-warm-label-values)
+	// is how many label names per tenant, its most requested through unscoped
+	// value listings, also get their values listings warmed; 0, the zero
+	// value, warms names only; the flag defaults to 8.
+	MetadataInventoryWarmLabelValues int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
 	// are coalesced into a single fused VL conditional-stats call.
@@ -807,19 +866,29 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
-	backend                *url.URL
-	rulerBackend           *url.URL
-	alertsBackend          *url.URL
-	client                 *http.Client
-	backendBudget          chan struct{}
-	tailClient             *http.Client
-	cache                  *cache.Cache
-	compatCache            *cache.Cache
-	log                    *slog.Logger
-	metrics                *metrics.Metrics
-	queryTracker           *metrics.QueryTracker
-	coalescer              *mw.Coalescer
-	errorFlights           *cache.ErrorFlights
+	backend       *url.URL
+	rulerBackend  *url.URL
+	alertsBackend *url.URL
+	client        *http.Client
+	backendBudget chan struct{}
+	tailClient    *http.Client
+	cache         *cache.Cache
+	compatCache   *cache.Cache
+	indexStore    *indexStore
+	// indexStoreUnavailable: the store's disk file could not be opened.
+	indexStoreUnavailable bool
+	log                   *slog.Logger
+	metrics               *metrics.Metrics
+	queryTracker          *metrics.QueryTracker
+	coalescer             *mw.Coalescer
+	errorFlights          *cache.ErrorFlights
+	// buildCosts is the VictoriaLogs work measured while each cached answer was built (vl_reuse.go); nil without a
+	// cache.
+	buildCosts *buildCostLedger
+	// flightShares maps a request flight (*cache.Flight) its leader runs to the
+	// shared context the leader's handler runs on (leadFlight): a follower joins
+	// it, so the run ends only when the last of its requests went away.
+	flightShares           sync.Map
 	errorFlightCounters    errorFlightCounters
 	windowFreeHeldUntil    atomic.Int64 // latest expiry of a failure held for every window
 	windowFreeSeenUntil    atomic.Int64 // until when requests join a window-free probe
@@ -837,62 +906,73 @@ type Proxy struct {
 	refusalQueries         refusalQuerySet
 	refusalSeenUntil       atomic.Int64
 	vlRefusalCounters
-	limiter                               *mw.RateLimiter
-	admissionLog                          logGate // paces the log line of a request the limiter rejects
-	breaker                               *mw.CircuitBreaker
-	routingNamespace                      string       // immutable digest, replaced under configMu on reload
-	configMu                              sync.RWMutex // protects tenantMap and labelTranslator
-	tenantMap                             map[string]TenantMapping
-	tenantLabel                           string
-	authEnabled                           bool
-	requireTenantHeader                   bool
-	allowGlobalTenant                     bool
-	strictTenantRouting                   bool
-	tenantRefusals                        tenantRefusalLog
-	forwardTenantHeader                   bool
-	maxLines                              int
-	forwardHeaders                        []string          // headers to copy from client request to VL
-	forwardCookies                        map[string]bool   // cookie names to copy from client request to VL
-	backendHeaders                        map[string]string // static headers on all VL requests
-	backendHeadersInKeys                  map[string]string // backendHeaders with keyed digests for values, for the routing namespace
-	credentialDigest                      *credentialDigest // keys credential digests in cache keys
-	backendKeyText                        string            // urlInKeys(backend): the backend URL as cache keys spell it
-	backendCompression                    string
-	backendLoopback                       bool // true when backend host resolves to a loopback address
-	clientResponseCompression             string
-	clientResponseCompressionMinBytes     int
-	backendMinVersion                     string
-	backendAllowUnsupportedVersion        bool
-	backendVersionCheckTimeout            time.Duration
-	backendVersionStrict                  bool
-	derivedFields                         []DerivedField
-	streamResponse                        bool
-	emitStructuredMetadata                bool
-	backendDefaultMsgValue                string
-	jsonLineFieldsAsLineKeys              bool
-	detectedLevelBodyScan                 bool
-	patternsEnabled                       bool
-	deleteAPIEnabled                      bool
-	deleteAPIAuthToken                    string
-	clientAuth                            *clientauth.Authenticator // nil: caller authentication off
-	forwardsAuthorization                 bool                      // Authorization is in forwardHeaders
-	tenantMapFileSet                      bool
-	loweringShadow                        *loweringShadow // nil unless -translate-shadow-sample is set
-	queryPlanLowering                     bool            // serve the constructs the typed lowering covers from it
-	flippedConstructs                     []string        // QueryPlanFlippedConstructs, read once by New
-	flippedLogStages                      lower.LogStages // QueryPlanFlippedLogStages, read once by New
-	queryStatsVictoriaLogsMode            bool            // -query-stats-mode=victorialogs: measured stats, not Loki's accounting
-	queryStatsExactMetricBytes            bool            // -query-stats-exact-metric-bytes
-	queryStatsExactLogLines               bool            // -query-stats-exact-log-lines
-	meanLines                             meanLineTable   // the mean line size of log answers, for metric bytes (query_stats_totals.go)
-	patternsAutodetectFromQueries         bool
-	patternsCounts                        bool
-	patternsExactMaxLines                 int
-	patternState                          *patternStateStore
-	patternsFullRange                     bool
-	patternsSelectorScope                 bool
-	exactParserSeriesIdentity             bool
-	alignQueriesWithStep                  bool
+	limiter                           *mw.RateLimiter
+	admissionLog                      logGate // paces the log line of a request the limiter rejects
+	breaker                           *mw.CircuitBreaker
+	routingNamespace                  string       // immutable digest, replaced under configMu on reload
+	configMu                          sync.RWMutex // protects tenantMap and labelTranslator
+	tenantMap                         map[string]TenantMapping
+	tenantLabel                       string
+	authEnabled                       bool
+	requireTenantHeader               bool
+	allowGlobalTenant                 bool
+	strictTenantRouting               bool
+	tenantRefusals                    tenantRefusalLog
+	forwardTenantHeader               bool
+	maxLines                          int
+	forwardHeaders                    []string          // headers to copy from client request to VL
+	forwardCookies                    map[string]bool   // cookie names to copy from client request to VL
+	backendHeaders                    map[string]string // static headers on all VL requests
+	backendHeadersInKeys              map[string]string // backendHeaders with keyed digests for values, for the routing namespace
+	credentialDigest                  *credentialDigest // keys credential digests in cache keys
+	backendKeyText                    string            // urlInKeys(backend): the backend URL as cache keys spell it
+	backendCompression                string
+	backendLoopback                   bool // true when backend host resolves to a loopback address
+	clientResponseCompression         string
+	clientResponseCompressionMinBytes int
+	backendMinVersion                 string
+	backendAllowUnsupportedVersion    bool
+	backendVersionCheckTimeout        time.Duration
+	backendVersionStrict              bool
+	derivedFields                     []DerivedField
+	streamResponse                    bool
+	emitStructuredMetadata            bool
+	backendDefaultMsgValue            string
+	jsonLineFieldsAsLineKeys          bool
+	detectedLevelBodyScan             bool
+	serviceNameStreamLabelOnly        bool
+	serviceNameStreamRoute            bool
+	serviceNameRouteMinWindow         time.Duration
+	serviceNameRouteViolationTTL      time.Duration
+	patternsEnabled                   bool
+	deleteAPIEnabled                  bool
+	deleteAPIAuthToken                string
+	clientAuth                        *clientauth.Authenticator // nil: caller authentication off
+	forwardsAuthorization             bool                      // Authorization is in forwardHeaders
+	tenantMapFileSet                  bool
+	loweringShadow                    *loweringShadow // nil unless -translate-shadow-sample is set
+	queryPlanLowering                 bool            // serve the constructs the typed lowering covers from it
+	flippedConstructs                 []string        // QueryPlanFlippedConstructs, read once by New
+	flippedLogStages                  lower.LogStages // QueryPlanFlippedLogStages, read once by New
+	queryStatsVictoriaLogsMode        bool            // -query-stats-mode=victorialogs: measured stats, not Loki's accounting
+	queryStatsExactMetricBytes        bool            // -query-stats-exact-metric-bytes
+	queryStatsExactLogLines           bool            // -query-stats-exact-log-lines
+	meanLines                         meanLineTable   // the mean line size of log answers, for metric bytes (query_stats_totals.go)
+	patternsAutodetectFromQueries     bool
+	patternsCounts                    bool
+	patternsExactMaxLines             int
+	patternState                      *patternStateStore
+	patternsFullRange                 bool
+	patternsSelectorScope             bool
+	exactParserSeriesIdentity         bool
+	alignQueriesWithStep              bool
+	// The step layer's settings (step_adapt.go) and the steps it learned.
+	stepMode                              stepMode
+	stepFloor                             time.Duration
+	stepCeiling                           time.Duration
+	stepBudgetBytes                       int64
+	stepMaxPoints                         int
+	stepVerdicts                          *stepVerdicts
 	patternsCustom                        []string
 	labelTranslator                       *LabelTranslator
 	metadataFieldMode                     MetadataFieldMode
@@ -928,6 +1008,7 @@ type Proxy struct {
 	backendRetry                          *backendRetryPolicy
 	labelWarmBackoff                      *labelWarmBackoff  // per preset window retry delay after a failed warm
 	metadataInventoryParallelism          int                // bucket listings in flight per request; 0 = inventory off
+	streamLabelProofOff                   bool               // tests of the stream_field_values path only (label_values_stream_proof.go)
 	metadataInventoryPrefetch             bool               // -metadata-inventory-prefetch
 	inventoryBackgroundRunning            atomic.Int64       // background inventory reads running (runInventoryBackground)
 	inventoryInflight                     sync.Map           // bucket key -> chan closed when its background read ends
@@ -1007,6 +1088,8 @@ type Proxy struct {
 	mixedCertificates                  mixedCertMemo // derived mixed-parser certificates, re-checked by a fresh field-name listing after every scan
 	labelValuesIndexedCache            bool
 	labelValuesHotLimit                int
+	// streamGroupedClean holds the settled windows the stream grouped sum checks found clean (stream_grouped_parsers.go).
+	streamGroupedClean                 streamGroupedCleanMemo
 	labelValuesIndexMaxEntries         int
 	labelValuesIndexPersistPath        string
 	labelValuesIndexPersistInterval    time.Duration
@@ -1052,6 +1135,7 @@ type Proxy struct {
 	labelValuesIndexPersistDigestReady bool
 	readCacheKeyMemoMu                 sync.RWMutex
 	readCacheKeyMemo                   map[canonicalReadCacheMemoKey]string
+	answerCacheTTLs                    map[string]time.Duration
 	logSampleN                         uint64 // 0 = log all; N>1 = log 1 in N successful requests
 	logSampleCount                     atomic.Uint64
 	requestSampler                     *observability.RequestSampler
@@ -1081,6 +1165,12 @@ type Proxy struct {
 	// handler is the decomposed view of this Proxy's deps + config + state.
 	// Populated alongside the existing fields during the Task 9 migration.
 	handler *Handler
+	// inventoryReads bounds the inventory's listing reads per replica
+	// (-metadata-inventory-max-concurrent-reads); nil when unbounded.
+	inventoryReads *heavyQueryLimiter
+	// inventoryWarm is the warm horizon's tenant registry
+	// (-metadata-inventory-warm-horizon); nil when it is off.
+	inventoryWarm *inventoryWarmRegistry
 }
 
 const maxReadCacheKeyMemoEntries = 16384
@@ -1229,6 +1319,17 @@ func New(cfg Config) (*Proxy, error) {
 
 	if err := validateDeleteAPIConfig(cfg.DeleteAPIEnabled, cfg.DeleteAPIAuthToken); err != nil {
 		return nil, err
+	}
+	stepMode, stepModeOK := parseStepMode(cfg.RangeMetricStepMode)
+	if !stepModeOK {
+		return nil, ValidateRangeMetricStepMode(cfg.RangeMetricStepMode)
+	}
+	if cfg.RangeMetricMinStep < 0 || cfg.RangeMetricMaxStep < 0 || cfg.RangeMetricStepBudgetBytes < 0 || cfg.RangeMetricMaxPointsPerSeries < 0 {
+		return nil, fmt.Errorf("invalid -range-metric-min-step=%s / -range-metric-max-step=%s / -range-metric-step-budget-bytes=%d / -range-metric-max-points-per-series=%d (must be >= 0)",
+			cfg.RangeMetricMinStep, cfg.RangeMetricMaxStep, cfg.RangeMetricStepBudgetBytes, cfg.RangeMetricMaxPointsPerSeries)
+	}
+	if cfg.RangeMetricMaxStep > 0 && cfg.RangeMetricMinStep > cfg.RangeMetricMaxStep {
+		return nil, fmt.Errorf("invalid -range-metric-min-step=%s above -range-metric-max-step=%s", cfg.RangeMetricMinStep, cfg.RangeMetricMaxStep)
 	}
 	u, err := url.Parse(cfg.BackendURL)
 	if err != nil {
@@ -1535,6 +1636,10 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, fmt.Errorf("patterns persistence path %q is not writable: %w", patternsPersistPath, err)
 	}
 
+	answerCacheTTLs, err := newAnswerCacheTTLs(cfg.AnswerCacheTTLs)
+	if err != nil {
+		return nil, err
+	}
 	labelCacheTTL := CacheTTLs["labels"]
 	if cfg.LabelCacheTTL > 0 {
 		labelCacheTTL = cfg.LabelCacheTTL
@@ -1590,6 +1695,8 @@ func New(cfg Config) (*Proxy, error) {
 		},
 		cache:                                 cfg.Cache,
 		compatCache:                           cfg.CompatCache,
+		indexStore:                            newIndexStore(cfg.IndexStore, cfg.IndexStoreTenantMaxBytes),
+		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
 		metrics:                               proxyMetrics,
 		queryTracker:                          metrics.NewQueryTracker(10000),
@@ -1648,6 +1755,10 @@ func New(cfg Config) (*Proxy, error) {
 		backendDefaultMsgValue:                cfg.BackendDefaultMsgValue,
 		jsonLineFieldsAsLineKeys:              cfg.JSONLineFieldsAsLineKeys,
 		detectedLevelBodyScan:                 !cfg.DisableDetectedLevelBodyScan,
+		serviceNameStreamLabelOnly:            cfg.ServiceNameStreamLabelOnly,
+		serviceNameStreamRoute:                cfg.ServiceNameStreamRoute,
+		serviceNameRouteMinWindow:             cfg.ServiceNameStreamRouteMinWindow,
+		serviceNameRouteViolationTTL:          cfg.ServiceNameStreamRouteViolationTTL,
 		loweringShadow:                        newLoweringShadow(cfg.TranslateShadowSample),
 		queryPlanLowering:                     !cfg.DisableQueryPlanLowering,
 		flippedConstructs:                     QueryPlanFlippedConstructs,
@@ -1669,6 +1780,12 @@ func New(cfg Config) (*Proxy, error) {
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
 		alignQueriesWithStep:                  cfg.AlignQueriesWithStep,
+		stepMode:                              stepMode,
+		stepFloor:                             cfg.RangeMetricMinStep,
+		stepCeiling:                           cfg.RangeMetricMaxStep,
+		stepBudgetBytes:                       cfg.RangeMetricStepBudgetBytes,
+		stepMaxPoints:                         cfg.RangeMetricMaxPointsPerSeries,
+		stepVerdicts:                          newStepVerdicts(),
 		patternsCustom:                        patternsCustom,
 		labelTranslator:                       labelTranslator,
 		metadataFieldMode:                     metadataFieldMode,
@@ -1759,6 +1876,7 @@ func New(cfg Config) (*Proxy, error) {
 		coldRouter:                            coldRouter,
 		cacheTTLLabels:                        labelCacheTTL,
 		cacheTTLLabelValues:                   labelCacheTTL,
+		answerCacheTTLs:                       answerCacheTTLs,
 		metadataNegativeCacheTTL:              effectiveMetadataNegativeTTL(cfg.Cache.DiskMinTTL(), cfg.PeerCache.WriteThroughMinTTL()),
 		debugLogRawQueries:                    cfg.DebugLogRawQueries,
 		debugVLCallsHeader:                    cfg.DebugVLCallsHeader,
@@ -1791,6 +1909,13 @@ func New(cfg Config) (*Proxy, error) {
 		}
 	}
 	p.metrics.SetCoalescerStatsProvider(coalescerStats)
+	if _, _, on := cfg.Cache.Tiers(); on || cfg.CompatCache != nil {
+		p.buildCosts = newBuildCostLedger(cfg.Cache.MaxEntries() + cfg.CompatCache.MaxEntries())
+	}
+	p.coalescer.OnShare = p.coalescedCallShared
+	if p.drilldownCoalescer != nil {
+		p.drilldownCoalescer.onJoined = func(ctx context.Context) { p.noteSharedWork(ctx, metrics.ReuseBurst, metrics.VLWork{}, false) }
+	}
 	p.metrics.SetErrorFlightStatsProvider(p.errorFlightStats)
 	// A release leaves the capability window six re-probe intervals (and a probe round) after it was last seen: behind a
 	// load balancer each read reaches one random member, and a window this wide keeps the chance that an older member
@@ -1817,6 +1942,8 @@ func New(cfg Config) (*Proxy, error) {
 	p.backendRetry = newBackendRetryPolicy(cfg.BackendRetryAttempts, cfg.BackendRetryMaxWait, cfg.BackendRetryBudgetRatio)
 	p.metadataInventoryParallelism = resolveMetadataInventoryParallelism(cfg.MetadataInventoryParallelism)
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
+	p.inventoryReads = newInventoryReadLimiter(cfg.MetadataInventoryMaxConcurrentReads)
+	p.inventoryWarm = newInventoryWarmRegistry(cfg.MetadataInventoryWarmHorizon, cfg.MetadataInventoryWarmTenants, cfg.MetadataInventoryWarmLabelValues)
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)
 	}
@@ -2003,8 +2130,9 @@ func New(cfg Config) (*Proxy, error) {
 		p.peerCache.SetPushFilter(peerPushAllowed)
 		// Memory-only answers go to a restoring peer of the same scope only.
 		p.peerCache.SetBulkScope(p.cacheHandover.scope)
-		// Held VictoriaLogs refusals pushed by peers (vl_refusal.go).
-		p.peerCache.HandleEverywhere(p.receiveRefusal)
+		// Held VictoriaLogs refusals (vl_refusal.go) and service_name route violations (service_name_route.go)
+		// pushed by peers.
+		p.peerCache.HandleEverywhere(p.receiveEverywhere)
 	}
 	if p.clientAuth != nil {
 		p.metrics.EnableAuthMetrics()
@@ -2171,8 +2299,12 @@ func (p *Proxy) Init() {
 	// Without an org the warm-up scans carry no tenant to filter on, so in label
 	// mode and in strict tenant routing (which refuses an absent org) they would
 	// only run unfiltered under allow-global.
-	if p.labelsCacheWarm && ((p.tenantLabel == "" && !p.strictTenantRouting) || p.allowGlobalTenant) {
+	if p.presetLabelWarmAllowed() {
 		p.warmMetadataCacheOnStartup()
+	}
+	// The warm horizon reads as each tenant's own header-free request, so it
+	// runs in label mode and under strict tenant routing too.
+	if p.presetLabelWarmAllowed() || p.inventoryWarm != nil {
 		p.startLabelCacheKeepWarmLoop()
 	}
 	if p.coldRouter != nil {
@@ -2308,6 +2440,11 @@ func (p *Proxy) GetQueryTracker() *metrics.QueryTracker { return p.queryTracker 
 // headers → tenant auth → rate limiter → request logger → query stats →
 // compat cache.
 func (p *Proxy) routeHandler(endpoint, route string, h http.HandlerFunc) http.Handler {
+	inner := p.requestTimeBounds(endpoint, h)
+	if endpoint == "query_range" {
+		// The step layer (step_adapt.go) serves an effective request through the compatibility cache of its own key.
+		inner = p.rangeStepLayer(inner, p.compatCacheMiddleware(endpoint, route, inner))
+	}
 	return p.routeGate(endpoint, route, querycorpus.Handler(securityHeaders(
 		p.tenantMiddleware(
 			p.limiter.Middleware(
@@ -2316,7 +2453,7 @@ func (p *Proxy) routeHandler(endpoint, route string, h http.HandlerFunc) http.Ha
 						p.tenantLimitsMiddleware(endpoint,
 							p.alignToStepMiddleware(endpoint,
 								p.bothNamesLayer(endpoint, p.compatCacheMiddleware(endpoint, route,
-									p.requestTimeBounds(endpoint, h))))))))), p.rejectAdmission)))))
+									inner)))))))), p.rejectAdmission)))))
 }
 
 // RegisterRoutes wires every proxy, admin, debug, and metrics route onto the
@@ -2410,7 +2547,7 @@ func (p *Proxy) RegisterProxyRoutes(mux RouteMux) {
 	// other proxy pods, not constrained to the loopback admin listener.
 	if p.peerCache != nil {
 		peerCacheHandler := securityHeaders(p.peerCacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p.peerCache.ServeHTTP(w, r, p.cache)
+			p.peerCache.ServeHTTP(w, r, p.peerServedCache(r))
 		})))
 		mux.Handle("/_cache/get", peerCacheHandler)
 		mux.Handle("/_cache/set", peerCacheHandler)
@@ -2471,6 +2608,8 @@ func (p *Proxy) purgeLocalCaches() {
 	if p.compatCache != nil {
 		p.compatCache.PurgeAll()
 	}
+	p.indexStore.purge()
+	p.streamGroupedClean.purge()
 }
 
 func (p *Proxy) handleCacheFlush(w http.ResponseWriter, r *http.Request) {
@@ -2588,6 +2727,24 @@ func (p *Proxy) purgeOnePeer(ctx context.Context, addr string) string {
 // handlePeerCachePurge is the peer-side endpoint hit by purgePeerCaches. Gated by
 // peerCacheMiddleware (shared X-Peer-Token), it purges THIS node's caches only —
 // it never fans out, preventing recursion across the ring.
+// peerServedCache is the cache a peer request reads or writes: the index
+// store for its keys (index_store.go), the read cache otherwise. A request
+// names one key (get, set) or a list whose first key decides (has).
+func (p *Proxy) peerServedCache(r *http.Request) *cache.Cache {
+	if p.indexStore == nil {
+		return p.cache
+	}
+	q := r.URL.Query()
+	key := q.Get("key")
+	if key == "" {
+		key, _, _ = strings.Cut(q.Get("keys"), ",")
+	}
+	if ownsIndexKey(key) {
+		return p.indexStore.c
+	}
+	return p.cache
+}
+
 func (p *Proxy) handlePeerCachePurge(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -2617,6 +2774,11 @@ func (p *Proxy) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.metrics.Handler(w, r)
+	_, _ = io.WriteString(w, p.indexStore.metricsText())
+	if p.indexStoreUnavailable {
+		_, _ = io.WriteString(w, "# HELP loki_vl_proxy_index_store_unavailable 1 when the index store's disk file could not be opened and the store is off.\n"+
+			"# TYPE loki_vl_proxy_index_store_unavailable gauge\nloki_vl_proxy_index_store_unavailable 1\n")
+	}
 	if p.peerCache != nil {
 		_, _ = io.WriteString(w, p.peerCacheMetrics())
 	}
@@ -2848,7 +3010,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// before it was moved (alignToStepMiddleware).
 	if !requestStepAligned(r) && exceedsLokiRangeResolution(r, start) {
 		status := p.fail(w, r, lokierr.TooManyPoints())
-		p.metrics.RecordRequest("query_range", status, time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 		return
 	}
 	// Loki evaluates a range query on its step in whole milliseconds, after the
@@ -2858,7 +3020,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if wholeMs, subMs := lokiWholeMillisecondStep(r); subMs {
 		if wholeMs == 0 {
 			p.writeError(w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
-			p.metrics.RecordRequest("query_range", http.StatusInternalServerError, time.Since(start))
+			p.recordRangeRequest(r.Context(), "query_range", http.StatusInternalServerError, time.Since(start))
 			return
 		}
 		r = withLokiStep(r, wholeMs)
@@ -2898,7 +3060,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("X-Proxy-Drilldown-Path", "hits-leftover-suppressed")
 				_, _ = w.Write(emptyLokiMatrix)
-				p.metrics.RecordRequest("query_range", http.StatusOK, time.Since(start))
+				p.recordRangeRequest(r.Context(), "query_range", http.StatusOK, time.Since(start))
 				return
 			}
 		}
@@ -2924,7 +3086,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write(cached)
 				elapsed := time.Since(start)
-				p.metrics.RecordRequest("query_range", http.StatusOK, elapsed)
+				p.recordRangeRequest(r.Context(), "query_range", http.StatusOK, elapsed)
 				p.metrics.RecordTupleMode(tupleMode)
 				p.metrics.RecordCacheHit()
 				p.queryTracker.Record("query_range", logqlQuery, elapsed, false)
@@ -2955,6 +3117,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A range request may leave start or end out: Loki reads it with end now and start an hour (or since) before.
+	// Every read below, the parser probe's too, uses that window (a log query is not moved by the step alignment).
+	r = withLokiRangeBounds(r, time.Now())
+
 	logqlQuery = resolveGrafanaRangeTemplateTokens(logqlQuery, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 
 	// Extract and apply LogQL offset: strip the offset clause and shift start/end
@@ -2983,7 +3149,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			}
 			if !isMixedOffset || !isBinaryForOffset {
 				status := p.fail(w, r, offsetRefusal(offsetErr))
-				p.metrics.RecordRequest("query_range", status, time.Since(start))
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 				return
 			}
 			// Mixed-offset binary: proceed without time-shifting; binary routing handles it.
@@ -3031,7 +3197,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		if endNs, okE := parseLokiTimeToUnixNano(r.FormValue("end")); okE {
 			if errMsg := p.checkQueryRangeLength(r.Context(), startNs, endNs); errMsg != "" {
 				p.writeError(w, http.StatusBadRequest, errMsg)
-				p.metrics.RecordRequest("query_range", http.StatusBadRequest, time.Since(start))
+				p.recordRangeRequest(r.Context(), "query_range", http.StatusBadRequest, time.Since(start))
 				return
 			}
 		}
@@ -3082,7 +3248,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
-			p.metrics.RecordRequest("query_range", status, time.Since(start))
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
 		p.proxyBareParserMetricQueryRange(w, r, start, logqlQuery, resolvedSpec)
@@ -3107,7 +3273,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))
-		p.metrics.RecordRequest("query_range", status, time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 		return
 	}
 	// Extract without() labels and label_replace markers for post-processing.
@@ -3120,7 +3286,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	for _, spec := range labelReplaceSpecs {
 		if _, err := regexp.Compile("^(?:" + spec.Regex + ")$"); err != nil {
 			status := p.fail(w, r, labelReplaceRegexError(err))
-			p.metrics.RecordRequest("query_range", status, time.Since(start))
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
 	}
@@ -3152,7 +3318,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if bareMetricRefused {
 		// A bare metric function carries no label transform, so the routed query is the query itself.
 		status := p.fail(w, r, bareMetricRefusal(parsedForRouting))
-		p.metrics.RecordRequest("query_range", status, time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 		return
 	}
 	if _, _, aggregated := binaryAggregationChain(parsedForRouting); routedQuery == logqlQuery && (aggregated || isBinaryExpr(parsedForRouting)) {
@@ -3211,6 +3377,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		stepsRun.arm()
 		p.proxyStatsQueryRange(sc, r, stats)
 	} else {
+		// A log query of one service reads the streams that can hold it when VictoriaLogs shows, beside each read,
+		// that the narrowing leaves out no row (service_name_route.go).
+		r = p.withServiceNameRoute(r, parsedForRouting)
 		if !p.proxyLogQueryWindowed(sc, r, logsqlQuery) {
 			if p.coldRouter != nil {
 				p.proxyLogQueryWithCold(sc, r, logsqlQuery)
@@ -3272,7 +3441,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if stepsRun != nil && stepsRun.inner {
 		return // serveQueryRangeSteps records the request
 	}
-	p.metrics.RecordRequest("query_range", code, elapsed)
+	p.recordRangeRequest(r.Context(), "query_range", code, elapsed)
 	p.queryTracker.Record("query_range", logqlQuery, elapsed, code >= 400)
 }
 
@@ -3346,6 +3515,13 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 			dst = append(dst, "/ms-"...)
 			dst = strconv.AppendInt(dst, int64(limits.MaxQuerySeries), 10)
 		}
+	}
+	// An answer read through the service_name stream filter (-service-name-stream-label-only) is kept apart from
+	// one read without it, so turning the flag off never serves an answer the operator's statement decided. Every
+	// query with a service_name matcher spells these bytes; other queries, and every query while the flag is off,
+	// keep their keys.
+	if p.serviceNameStreamLabelOnly && strings.Contains(r.FormValue("query"), "service_name") {
+		dst = append(dst, "/sn-stream"...)
 	}
 	return dst
 }
@@ -3486,7 +3662,16 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 
 	// An instant query carries time, not start and end: the probe reads the
 	// window the query evaluates at that time.
-	logqlQuery = p.preferWorkingParserAt(r.Context(), logqlQuery, r.FormValue("time"))
+	probed := p.preferWorkingParserAt(r.Context(), logqlQuery, r.FormValue("time"))
+	if probed != logqlQuery && unwrapLookup == nil && hasParserStage(probed, "json") != hasParserStage(probed, "logfmt") &&
+		p.handleOrderedJSONMetric(w, r, start, probed, false) {
+		// The probe kept one parser (a query it gave no verdict keeps both, its flags aside): the query it left is
+		// answered by the route that answers that query sent as it
+		// is (the ordered JSON evaluator answers `sum(count_over_time({…} | json [r]))` from VictoriaLogs stats),
+		// which the query naming both parsers was not offered before the probe.
+		return
+	}
+	logqlQuery = probed
 	unwrapLookup.setQuery(logqlQuery)
 
 	if spec, ok := p.bareParserMetricSpec(logqlQuery); ok {

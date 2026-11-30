@@ -166,10 +166,25 @@ func unpackAgainstLoki(t *testing.T, query, endpoint string, at time.Time) {
 // with one series per stream there. A count over a line an unpack rejects fails with Loki's pipeline error under any
 // function but a sum with no grouping, where the proxy answered.
 //
-// conformance: semantics/unpack-instant-sum-rate-per-stream, semantics/unpack-instant-grouped-sum-reads-every-line, semantics/unpack-parser-error-not-raised, semantics/unwrap-conversion-check-reads-unpack-unlike-loki, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/unpack-instant-sum-rate-per-stream, semantics/unpack-instant-grouped-sum-reads-every-line, semantics/unpack-parser-error-not-raised, semantics/unwrap-conversion-check-reads-unpack-unlike-loki, semantics/ungrouped-sum-skips-unpack, loki_api_v1_query_range, loki_api_v1_query
 func TestCompat_UnpackSumsLikeLoki(t *testing.T) {
 	app, now := unpackFixture(t, "unpacksum")
 	selector := fmt.Sprintf(`{app=%q}`, app)
+	// A sum with no clause of a count or a rate reads no line for the unpack (semantics/ungrouped-sum-skips-unpack):
+	// over a stream that also holds lines that are no JSON object, which Loki parses for none of these sums.
+	skipApp, skipNow := unpackFixture(t, "unpackskip", `not json %d`, `{"agent":"c","_entry":"cut %d"`)
+	skip := fmt.Sprintf(`{app=%q}`, skipApp)
+	for i, query := range []string{
+		`sum(count_over_time(` + skip + ` | unpack [5m]))`,
+		`sum(rate(` + skip + ` | unpack | drop agent [5m]))`,
+		`sum(count_over_time(` + skip + ` |= "packed" | unpack | drop agent, sample [5m] offset 2m))`,
+	} {
+		for _, endpoint := range []string{"query", "query_range"} {
+			t.Run("skipped/"+endpoint+"/"+strconv.Itoa(i), func(t *testing.T) {
+				unpackAgainstLoki(t, query, endpoint, skipNow)
+			})
+		}
+	}
 	badApp, badNow := unpackFixture(t, "unpackbad", `not json %d`, `["%d"]`, `{"a":"%d"`)
 	bad := fmt.Sprintf(`count_over_time({app=%q} | unpack [5m])`, badApp)
 	for i, query := range []string{

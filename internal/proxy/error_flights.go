@@ -18,6 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
 
@@ -322,6 +323,8 @@ type flightLead struct {
 	answerCode   int
 	answerHeader http.Header
 	answerClass  cache.ErrorClass
+	// rt is the leader's request telemetry: the answer's build cost (vl_reuse.go).
+	rt *requestTelemetry
 }
 
 // BuildAnswer is the leader's answer, carrying its exact key when the flight
@@ -333,6 +336,10 @@ func (l *flightLead) BuildAnswer() *cache.Answer {
 	// and builds no exact key.
 	if l.key.r != nil && l.answerClass != cache.ErrorRequest {
 		a.Key = l.key.exactKey()
+	}
+	if l.rt != nil {
+		w := l.rt.buildWork()
+		a.Cost = cache.BuildCost{Calls: w.Calls, Nanos: int64(w.Duration), Bytes: w.Bytes, Rows: w.Rows, Recorded: true}
 	}
 	return a
 }
@@ -582,7 +589,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 		// A failure of this pre-key is held: read it under the exact key.
 		if held := ef.Peek(k.exactKey()); held != nil {
 			p.errorFlightCounters.held[held.Class].Add(1)
-			p.writeFlightAnswer(endpoint, route, w, r, held, start)
+			p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 			return
 		}
 	}
@@ -593,7 +600,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 		if p.windowFreeHeldUntil.Load() > now {
 			if held := ef.Peek(wk); held != nil {
 				p.errorFlightCounters.held[held.Class].Add(1)
-				p.writeFlightAnswer(endpoint, route, w, r, held, start)
+				p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 				return
 			}
 		}
@@ -608,7 +615,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 	if held := p.heldRefusal(k.prefix, endpoint, r); held != nil {
 		// VictoriaLogs refuses this query whatever its window (vl_refusal.go).
 		p.errorFlightCounters.held[held.Class].Add(1)
-		p.writeFlightAnswer(endpoint, route, w, r, held, start)
+		p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 		return
 	}
 	for round := 0; round < maxFlightRounds; round++ {
@@ -616,7 +623,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 		held, f, leads := ef.Join(key, &lead.fl)
 		if held != nil {
 			p.errorFlightCounters.held[held.Class].Add(1)
-			p.writeFlightAnswer(endpoint, route, w, r, held, start)
+			p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 			return
 		}
 		if leads {
@@ -628,7 +635,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 				if held := ef.Peek(k.exactKey()); held != nil {
 					ef.Finish(key, f, cache.OutcomeUnshared, nil, cache.Policy{})
 					p.errorFlightCounters.held[held.Class].Add(1)
-					p.writeFlightAnswer(endpoint, route, w, r, held, start)
+					p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 					return
 				}
 			}
@@ -636,7 +643,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 			p.leadFlight(endpoint, w, r, lead, run)
 			return
 		}
-		outcome, answer, ok := f.Wait(r.Context())
+		outcome, answer, ok := p.waitFlight(r, f)
 		if !ok {
 			// This client went away while it waited: its own cancellation.
 			status := p.fail(w, r, r.Context().Err())
@@ -652,15 +659,22 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 		switch outcome {
 		case cache.OutcomeFailed:
 			p.errorFlightCounters.coalesced[answer.Class].Add(1)
-			p.writeFlightAnswer(endpoint, route, w, r, answer, start)
+			p.writeFlightAnswer(endpoint, route, w, r, answer, start, metrics.ReuseRequestFlight)
 			return
 		case cache.OutcomeSucceeded:
 			p.errorFlightCounters.succeeded.Add(1)
-			p.writeFlightAnswer(endpoint, route, w, r, answer, start)
+			p.writeFlightAnswer(endpoint, route, w, r, answer, start, metrics.ReuseRequestFlight)
 			return
 		case cache.OutcomeStored:
-			p.errorFlightCounters.succeeded.Add(1)
 			run(w, r, nil)
+			// The leader's answer is in the response cache: a follower the
+			// cache answered read it instead of running (counted there as a
+			// response reuse); one whose read missed ran on its own.
+			if cacheResultOf(r.Context()) == "hit" {
+				p.errorFlightCounters.succeeded.Add(1)
+				// It waited for the leader: served as shared, not as a cache hit's latency.
+				markShared(r.Context())
+			}
 			return
 		case cache.OutcomeReleased:
 			run(w, r, nil)
@@ -672,6 +686,40 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 	run(w, r, nil)
 }
 
+// flightContext is the context a flight's leader runs its handler on: the
+// shared context of the flight's requests (leadFlight). While no other
+// request joined the flight, its error is the leader's own as soon as the
+// leader's context ends, so a handler that checks it right after its client
+// went away (not to store a cancelled answer) sees the cancellation before
+// the shared context's Done channel closes.
+type flightContext struct {
+	context.Context
+	leader context.Context
+	shared *mw.SharedContext
+}
+
+func (c *flightContext) Err() error {
+	if err := c.Context.Err(); err != nil {
+		return err
+	}
+	if err := c.leader.Err(); err != nil && !c.shared.Joined() {
+		return err
+	}
+	return nil
+}
+
+// waitFlight waits for the flight f a request follows, a waiter of the context
+// its leader runs on while it waits (leadFlight); ok is false when the
+// request went away first.
+func (p *Proxy) waitFlight(r *http.Request, f *cache.Flight) (cache.Outcome, *cache.Answer, bool) {
+	if v, found := p.flightShares.Load(f); found {
+		if shared := v.(*mw.SharedContext); shared.Join() {
+			defer shared.Leave()
+		}
+	}
+	return f.Wait(r.Context())
+}
+
 // serveWindowFreeProbe runs r through the probe flight of its window-free key
 // wk; it reports whether r was answered (as the probe, or by the probe's
 // window-free failure).
@@ -680,7 +728,7 @@ func (p *Proxy) serveWindowFreeProbe(endpoint, route string, w http.ResponseWrit
 	held, f, leads := p.errorFlights.Join(wk, &probe.fl)
 	if held != nil {
 		p.errorFlightCounters.held[held.Class].Add(1)
-		p.writeFlightAnswer(endpoint, route, w, r, held, start)
+		p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
 		return true
 	}
 	if leads {
@@ -688,7 +736,7 @@ func (p *Proxy) serveWindowFreeProbe(endpoint, route string, w http.ResponseWrit
 		p.leadFlight(endpoint, w, r, probe, run)
 		return true
 	}
-	outcome, answer, ok := f.Wait(r.Context())
+	outcome, answer, ok := p.waitFlight(r, f)
 	if !ok {
 		status := p.fail(w, r, r.Context().Err())
 		p.metrics.RecordRequestWithRoute(endpoint, route, status, time.Since(start))
@@ -696,7 +744,7 @@ func (p *Proxy) serveWindowFreeProbe(endpoint, route string, w http.ResponseWrit
 	}
 	if outcome == cache.OutcomeFailed {
 		p.errorFlightCounters.coalesced[answer.Class].Add(1)
-		p.writeFlightAnswer(endpoint, route, w, r, answer, start)
+		p.writeFlightAnswer(endpoint, route, w, r, answer, start, metrics.ReuseRequestFlight)
 		return true
 	}
 	return false // the backend answered the probe: this request runs as usual
@@ -718,12 +766,33 @@ func probeMarkerKey(wk string) string { return wk + "\x00probe" }
 // it would have run.
 func (p *Proxy) leadFlight(endpoint string, w http.ResponseWriter, r *http.Request, lead *flightLead, run func(http.ResponseWriter, *http.Request, *flightLead)) {
 	key, f := lead.key.join, lead.f
+	lead.rt = getRequestTelemetry(r.Context())
 	outcome := cache.OutcomeReleased
 	var (
 		build      cache.AnswerBuilder
 		pol        cache.Policy
 		windowFree bool
 	)
+	// The handler runs on a context the flight's requests share: the leader's
+	// client going away leaves it, and it is cancelled when the last request
+	// waiting on it went away, so a follower is not left to start the run
+	// again because the request that started it was cancelled. It keeps the
+	// leader's deadline.
+	leaderCtx := r.Context()
+	shared := mw.NewSharedContext(leaderCtx, true)
+	p.flightShares.Store(f, shared)
+	stopLeave := context.AfterFunc(leaderCtx, func() {
+		if !errors.Is(leaderCtx.Err(), context.DeadlineExceeded) {
+			// The shared context ends at the leader's deadline on its own.
+			shared.Leave()
+		}
+	})
+	defer func() {
+		stopLeave()
+		p.flightShares.Delete(f)
+		shared.Close()
+	}()
+	r = r.WithContext(&flightContext{Context: shared.Context(), leader: leaderCtx, shared: shared})
 	defer func() {
 		// A panic in the handler ends the flight too: its followers run on their own.
 		answer, ttl := p.errorFlights.Finish(key, f, outcome, build, pol)
@@ -741,7 +810,9 @@ func (p *Proxy) leadFlight(endpoint string, w http.ResponseWriter, r *http.Reque
 	}()
 	run(w, r, lead)
 	if r.Context().Err() != nil {
-		outcome = cache.OutcomeUnshared // the leader's own cancellation or deadline: nothing to hand
+		// Every request of the flight went away, or the leader's deadline
+		// passed: nothing to hand.
+		outcome = cache.OutcomeUnshared
 		return
 	}
 	code := lead.code
@@ -911,8 +982,16 @@ func flightHeader(h http.Header) http.Header {
 }
 
 // writeFlightAnswer writes an answer another request produced, as it wrote it.
-func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter, r *http.Request, a *cache.Answer, start time.Time) {
+// layer is how the answer was reused: an identical request's answer in flight
+// (request_flight) or a held failure (held_failure).
+func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter, r *http.Request, a *cache.Answer, start time.Time, layer metrics.ReuseLayer) {
 	setCacheResult(r.Context(), "hit")
+	built := metrics.VLWork{Calls: a.Cost.Calls, Duration: time.Duration(a.Cost.Nanos), Bytes: a.Cost.Bytes, Rows: a.Cost.Rows}
+	if layer == metrics.ReuseRequestFlight {
+		p.noteSharedWork(r.Context(), layer, built, a.Cost.Recorded)
+	} else {
+		p.noteReuse(r.Context(), layer, metrics.ReuseL1Memory, built, a.Cost.Recorded)
+	}
 	h := w.Header()
 	for name, values := range a.Header {
 		if name != "Content-Type" && name != "X-Content-Type-Options" {

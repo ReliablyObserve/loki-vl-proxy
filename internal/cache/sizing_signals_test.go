@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,6 +45,94 @@ func sampledKeys(c *Cache, format string, n int) int64 {
 		}
 	}
 	return k
+}
+
+// sizingUniverse is n keys fmt.Sprintf(format, i), in the order of i, of which exactly n/sizingSampleRate are in the
+// signals' sample. The hash seed is random per process, so the share of sampled keys among the first n varies (about
+// 150 ± 12 of 2400), and a 2x_bytes ghost of a tier holding 1600 entries keeps 3200/sizingSampleRate = 200 sampled
+// keys: with 201 or more of them, a cycle over the universe misses every lookup in the ghost too, and the ghost hits
+// are 0 (about one run in 43,000). A fixed share keeps the cycle inside the ghost whatever the seed.
+func sizingUniverse(c *Cache, format string, n int) []string {
+	sampledWant := n / sizingSampleRate
+	keys := make([]string, 0, n)
+	sampled := 0
+	for i := 0; len(keys) < n; i++ {
+		key := fmt.Sprintf(format, i)
+		if _, ok := c.sizing.sampled(key); ok {
+			if sampled == sampledWant {
+				continue
+			}
+			sampled++
+		} else if len(keys)-sampled == n-sampledWant {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// sampledIn is how many of keys the signals sample.
+func sampledIn(c *Cache, keys []string) int64 {
+	k := int64(0)
+	for _, key := range keys {
+		if _, ok := c.sizing.sampled(key); ok {
+			k++
+		}
+	}
+	return k
+}
+
+// sizingDiagnostics is what explains a sizing figure that is off: the sample, the ghosts, the events the signals'
+// buffer dropped, the clock offset and, with a disk tier (dc), its lookups, admissions, rejections and evictions by
+// reason, flushes and entries. Call it after sizingFlush: the ghosts are then read while the signals' goroutine
+// applies no event.
+func sizingDiagnostics(c *Cache, dc *DiskCache, keys []string) string {
+	var b strings.Builder
+	s := c.SizingStats()
+	fmt.Fprintf(&b, "sampled keys %d of %d; sampled lookups %d; events dropped l1 %d l2 %d; clock offset %v\n",
+		sampledIn(c, keys), len(keys), c.sizing.sampledLookups.Load(), s.Dropped[sizingTierL1], s.Dropped[sizingTierL2],
+		time.Duration(clockOffsetNs.Load()))
+	for t, ghosts := range c.sizing.ghosts {
+		for g, ghost := range ghosts {
+			if ghost != nil {
+				fmt.Fprintf(&b, "ghost %s %s: %d of %d entries, %d of %d bytes, hits %d\n", SizingTiers[t], GhostScenario(g),
+					len(ghost.index), ghost.maxEntries, ghost.bytes, ghost.maxBytes, s.GhostHits[t][g])
+			}
+		}
+	}
+	entries, bytes := c.Size()
+	fmt.Fprintf(&b, "memory: %d entries, %d bytes, hits %d, misses %d\n", entries, bytes, c.Hits.Load(), c.Misses.Load())
+	if dc == nil {
+		return b.String()
+	}
+	entries, diskBytes := dc.Size()
+	dc.flushMu.Lock()
+	flushErr := dc.lastFlushErr
+	dc.flushMu.Unlock()
+	fmt.Fprintf(&b, "disk: %d entries, %d bytes; hits %d, misses %d, writes %d, evictions %d, rejected writes %d, flushes %d, last flush error %v\n",
+		entries, diskBytes, dc.Hits.Load(), dc.Misses.Load(), dc.Writes.Load(), dc.Evictions.Load(), dc.RejectedWrites.Load(),
+		dc.FlushCount.Load(), flushErr)
+	stats, signals := dc.LayerStats(), dc.SignalStats()
+	for l := LayerUnknown; l < LayerCount; l++ {
+		l2, sig := stats[l].L2, signals[l].L2
+		if l2 == (LayerTierStatsSnapshot{}) && sig.Evictions == [EvictionReasonCount]int64{} && sig.Rejections == [RejectionReasonCount]int64{} {
+			continue
+		}
+		fmt.Fprintf(&b, "disk layer %s: lookups %d, hits %d, misses %d, admissions %d, rejections %d, evictions %d, entries %d",
+			l, l2.Requests, l2.Hits, l2.Misses, l2.Admissions, l2.Rejections, l2.Evictions, l2.Entries)
+		for r, n := range sig.Rejections {
+			if n != 0 {
+				fmt.Fprintf(&b, ", rejected %s %d", RejectionReason(r), n)
+			}
+		}
+		for r, n := range sig.Evictions {
+			if n != 0 {
+				fmt.Fprintf(&b, ", evicted %s %d", EvictionReason(r), n)
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // conformance: cache-sizing-signals
@@ -133,9 +222,10 @@ func TestSizingGhostDoubleBytes(t *testing.T) {
 	const entries, universe, rounds = 1600, 2400, 4
 	c := sizingCache(t, entries, 1<<30)
 	value := make([]byte, 64)
+	keys := sizingUniverse(c, "query_range:k%d", universe)
 	for r := 0; r < rounds; r++ {
-		for i := 0; i < universe; i++ {
-			sizingRequest(c, fmt.Sprintf("query_range:k%d", i), value, time.Hour)
+		for i, key := range keys {
+			sizingRequest(c, key, value, time.Hour)
 			if i%256 == 0 {
 				c.sizing.flush()
 			}
@@ -143,9 +233,9 @@ func TestSizingGhostDoubleBytes(t *testing.T) {
 	}
 	s := sizingFlush(c)
 	// Every sampled lookup after the first round, scaled; about 7200.
-	want := sampledKeys(c, "query_range:k%d", universe) * sizingSampleRate * (rounds - 1)
+	want := sampledIn(c, keys) * sizingSampleRate * (rounds - 1)
 	if got := s.GhostHits[sizingTierL1][GhostDoubleBytes]; got != want || !near(got, (rounds-1)*universe, 0.4) {
-		t.Fatalf("2x_bytes ghost hits %d, want %d", got, want)
+		t.Fatalf("2x_bytes ghost hits %d, want %d\n%s", got, want, sizingDiagnostics(c, nil, keys))
 	}
 	if got := s.GhostHits[sizingTierL1][GhostDoubleTTL]; got != 0 {
 		t.Fatalf("2x_ttl ghost hits %d", got)
@@ -190,9 +280,10 @@ func TestSizingGhostDisk(t *testing.T) {
 	dc := policyDisk(t, DiskCacheConfig{MaxEntries: 1600})
 	c.SetL2(dc)
 	c.EnableSizingSignals()
+	keys := sizingUniverse(c, "query_range:d%d", universe)
 	for r := 0; r < rounds; r++ {
-		for i := 0; i < universe; i++ {
-			sizingRequest(c, fmt.Sprintf("query_range:d%d", i), make([]byte, 64), time.Hour)
+		for i, key := range keys {
+			sizingRequest(c, key, make([]byte, 64), time.Hour)
 			if i%200 == 0 {
 				dc.Flush()
 				c.sizing.flush()
@@ -201,9 +292,9 @@ func TestSizingGhostDisk(t *testing.T) {
 		dc.Flush()
 	}
 	s := sizingFlush(c)
-	want := sampledKeys(c, "query_range:d%d", universe) * sizingSampleRate * (rounds - 1)
+	want := sampledIn(c, keys) * sizingSampleRate * (rounds - 1)
 	if got := s.GhostHits[sizingTierL2][GhostDoubleBytes]; got != want || !near(got, (rounds-1)*universe, 0.4) {
-		t.Fatalf("L2 2x_bytes ghost hits %d, want %d", got, want)
+		t.Fatalf("L2 2x_bytes ghost hits %d, want %d\n%s", got, want, sizingDiagnostics(c, dc, keys))
 	}
 }
 

@@ -184,6 +184,7 @@ func TestLabelSurface_LabelValuesIndexedBrowseUsesHotsetAndOffsetWithoutBackendR
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)
 	}
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	w1 := httptest.NewRecorder()
 	r1 := httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/app/values", nil)
@@ -249,6 +250,7 @@ func TestLabelSurface_LabelValuesIndexedBrowseSearchUsesIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)
 	}
+	p.streamLabelProofOff = true // the stream_field_values path
 
 	seedW := httptest.NewRecorder()
 	seedReq := httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/app/values", nil)

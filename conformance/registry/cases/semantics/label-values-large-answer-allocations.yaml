@@ -1,0 +1,50 @@
+id: semantics/label-values-large-answer-allocations
+title: A large label values answer is decoded, deduplicated and encoded with sized buffers, byte for byte as before
+proves:
+  - loki_api_v1_label_name_values
+consumer: explore
+pending: true
+why: |
+  Decision (2026-11-29). A /label/{name}/values answer for a high-cardinality
+  label (a day of pods: about 324,000 values) spent most of its allocation
+  on buffer growth and a set of seen values, not on the values themselves.
+  Allocation profile of a fixed-rate load (100 requests/s for 60 s, the
+  label browser mix) on the bench stack at main b9849ba88:
+  - Decoding cached bucket entries grew Values/Hits value by value: 28%.
+  - The answer's json.Marshal: 18%. The listing size check
+    (json.Marshal of every value, only to measure it): 6%.
+  - The set of seen values in the label values lookup: 18%.
+  Chosen:
+  - decodeInventoryEntry sizes both slices from the entry's "h" array
+    before decoding. The hits are integers, so the array's commas count
+    them. The hint is capped at a fifth of the input, so a crafted entry
+    cannot size past it. Decoding appends into the sized slices.
+  - lokiLabelsResponse writes {"data":[...],"status":"success"} into one
+    buffer sized from the values. A value that is printable ASCII without
+    '"', '\\', '<', '>' or '&' is written between quotes; any other value
+    goes through json.Marshal. The bytes equal json.Marshal of the old map.
+  - vlListingEncodedSize counts a plain value's quoted length without
+    encoding it; any other value is measured by json.Marshal.
+  - The values of all candidates are collected, sorted and compacted. A
+    value listed twice is adjacent once sorted, so the answer is the sorted
+    distinct values, as with the set.
+  Over: a binary segment codec (a format version bump for stored entries)
+  and changing the merge parts' type (items() copies, 2.5%). Both are larger
+  changes for a smaller share.
+request:
+  method: GET
+  path: /loki/api/v1/label/pod/values
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: proxy_only
+    reason: "an allocation property of the proxy; the answer is pinned byte for byte by unit tests and the fuzz target"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The same bytes as before for every answer: json.Marshal's encoding of
+    {"data": values, "status": "success"}, values sorted and distinct.

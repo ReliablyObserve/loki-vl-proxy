@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +24,9 @@ import (
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/observability"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
@@ -68,6 +71,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		flow := telemetry.flow.metricsFlow(elapsed)
 		flow.CacheReads = telemetry.cacheReads.counts()
 		p.metrics.RecordRequestFlow(endpoint, route, flow)
+		served := servedClass(sc.code, telemetry.flow.vlCalls, telemetry.flow.cacheHits(), telemetry.reuse)
+		p.metrics.RecordServedRequest(endpoint, route, served, elapsed, int64(sc.bytesWritten), metrics.VLWork{
+			Calls: int64(telemetry.flow.vlCalls), Duration: telemetry.flow.vlDur, Bytes: telemetry.flow.vlBytes, Rows: telemetry.flow.vlRows})
 
 		// Per-tenant metrics
 		p.metrics.RecordTenantRequestWithRoute(tenant, endpoint, route, sc.code, elapsed)
@@ -161,7 +167,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		for key, value := range telemetry.internalDurationByType {
 			internalDurationByTypeMs[key] = value.Milliseconds()
 		}
-		logAttrs := make([]interface{}, 0, 80)
+		logAttrs := make([]interface{}, 0, 88) // 88 values: 1408 B, a size class
 		logAttrs = append(logAttrs,
 			"http.route", route,
 			"url.path", r.URL.Path,
@@ -182,6 +188,15 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			"upstream.error", telemetry.upstreamErrorSeen,
 		)
 		logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
+		// The rows and reuse counts are written only when the request had them, so other lines keep their size.
+		logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
+		if telemetry.flow.vlRows > 0 {
+			logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
+		}
+		if telemetry.reuse.recorded > 0 || telemetry.reuse.unknown > 0 {
+			logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
+		}
+		logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
 		logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
 		if len(telemetry.upstreamCallsByType) > 0 {
 			logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))
@@ -492,6 +507,11 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// text, kept apart from the lowering's.
 		cacheKey = "\x00stream-identity\x00" + cacheKey
 	}
+	if absentPresence(ctx) {
+		// The presence query of an absent_over_time: the translator's text over an unpack, kept apart from a client's
+		// sum, which the lowering writes with no unpack (absentPresenceKey).
+		cacheKey = "\x00absent-presence\x00" + cacheKey
+	}
 	ahead := !baseIdentity && identityAhead(ctx)
 	if ahead {
 		// A root dynamic identity over a range longer than the step (dynamicIdentityWindows): the lowering's text with
@@ -537,6 +557,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			prof = p.labelTranslator.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
+			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
+			prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
 			// The planning budget (query_budget.go) stops the lowering at a node; a stopped lowering must not fall back
 			// to the string translator, which would do the work again.
 			seg := p.beginPlan(ctx, p.limits())
@@ -671,35 +693,6 @@ func pipelineHasParserStageOf(pipeline []logqlpkg.Stage, jsonStage, logfmtStage 
 	return false
 }
 
-func removeParserStage(query, parser string) string {
-	lq, err := parseLogQLQuery(noFlowCtx, query)
-	if err != nil {
-		// Fall back to regex on parse failure.
-		re := jsonParserStageRE
-		if parser == "logfmt" {
-			re = logfmtParserStageRE
-		}
-		result := re.ReplaceAllString(query, "")
-		for strings.Contains(result, "  ") {
-			result = strings.ReplaceAll(result, "  ", " ")
-		}
-		return strings.TrimSpace(result)
-	}
-	remove := logqlpkg.ParserJSON
-	if parser == "logfmt" {
-		remove = logqlpkg.ParserLogfmt
-	}
-	filtered := lq.Pipeline[:0]
-	for _, stage := range lq.Pipeline {
-		if ps, ok := stage.(*logqlpkg.ParserStage); ok && ps.Type == remove {
-			continue
-		}
-		filtered = append(filtered, stage)
-	}
-	lq.Pipeline = filtered
-	return lq.String()
-}
-
 // extractLogQLOffset finds a LogQL offset modifier (e.g. "[5m] offset 1h"),
 // strips all occurrences from the query, and returns the offset duration.
 //
@@ -756,8 +749,7 @@ func extractLogQLOffset(logql string) (time.Duration, string, error) {
 // evaluates it (a step evaluator per side). A wrapper over an ordered mixed parser
 // metric also keeps its stages until its inner evaluator reads them.
 // Dropping one parser from the whole query would take it from the operand
-// that needs it, and the text rewrite of a metric query (removeParserStage)
-// cuts everything after a stage that is the last before its range.
+// that needs it.
 func operandsKeepTheirParsers(logql string) bool {
 	expr, err := parseLogQLExpr(noFlowCtx, stripLabelTransforms(logql))
 	if err != nil {
@@ -773,33 +765,111 @@ func (p *Proxy) preferWorkingParser(ctx context.Context, logql, start, end strin
 		p.observeInternalOperation(ctx, "prefer_working_parser", "bypass", time.Since(opStart))
 		return logql
 	}
+	if p.planSkipsParsers(logql) && p.translationRunsNoParser(ctx, logql) {
+		// The plan writes no parser for the query and the request's translation is that text: neither parser is
+		// run, so there is nothing to choose.
+		p.observeInternalOperation(ctx, "prefer_working_parser", "parsers_unread", time.Since(opStart))
+		return logql
+	}
 
 	// Mixed metric requests retain logfmt flags until typed admission above.
 	// The existing sampled fallback evaluates them as unflagged logfmt.
 	logql = logqlpkg.StripParserFlags(logql)
-	baseQuery := extractParserProbeQuery(logql)
+	// One read of the query gives the log query the probe reads and where the stage the probe does not keep
+	// stands; that stage is removed from the text where the parser read it, the rest of the query as written. A
+	// text pattern used to remove a metric query's stage with everything up to the next `|`, so a stage that was
+	// the last one before its range took the range and the closing parentheses with it (#1821), and read a
+	// quantile_over_time's parameter into the probe's log query.
+	stages := logqlpkg.ReadParserStages(logql)
+	baseQuery := stages.LogQuery()
+	if baseQuery == "" {
+		baseQuery = parserProbeLogQuery(logql)
+	}
+	if baseQuery == "" {
+		baseQuery = extractParserProbeQuery(logql)
+	}
 	if baseQuery == "" {
 		baseQuery = logql
 	}
 	baseQuery = defaultFieldDetectionQuery(baseQuery)
 
 	probeKey := baseQuery + "\x00" + start + "\x00" + end
-	v, _, _ := p.parserProbeGroup.Do(probeKey, func() (interface{}, error) {
-		return p.probePreferredParser(ctx, baseQuery, start, end), nil
-	})
-	preferred := v.(string)
+	// Requests that need the same probe at the same moment share it, read under
+	// the context of the one that started it. When that request went away, the
+	// read was cancelled and gave no verdict: a request that only followed it and
+	// is still alive probes again (twice at most) rather than take the missing
+	// verdict as its own.
+	var preferred string
+	for attempt := 0; ; attempt++ {
+		led := false
+		v, err, _ := p.parserProbeGroup.Do(probeKey, func() (interface{}, error) {
+			led = true
+			return p.probePreferredParser(ctx, baseQuery, start, end), ctx.Err()
+		})
+		if err != nil && !led && attempt < 2 && ctx.Err() == nil {
+			continue
+		}
+		preferred, _ = v.(string)
+		break
+	}
 
 	switch preferred {
 	case "json":
 		p.observeInternalOperation(ctx, "prefer_working_parser", "prefer_json", time.Since(opStart))
-		return removeParserStage(logql, "logfmt")
+		return stages.Drop(logqlpkg.ParserLogfmt)
 	case "logfmt":
 		p.observeInternalOperation(ctx, "prefer_working_parser", "prefer_logfmt", time.Since(opStart))
-		return removeParserStage(logql, "json")
+		return stages.Drop(logqlpkg.ParserJSON)
 	default:
 		p.observeInternalOperation(ctx, "prefer_working_parser", "no_parser_signal", time.Since(opStart))
 		return logql
 	}
+}
+
+// planSkipsParsers reports a query the typed lowering serves with no stage from its first parser on
+// (lower.SkipsParsers: a sum that needs no label of a count or a rate over bare json and logfmt parsers, or over an
+// unpack), also under a ranking, which translates the sum as a query of its own: Loki runs no parser for it, so the
+// parser probe has nothing to choose (semantics/ungrouped-sum-skips-parsers). It reads the query's shared plan, and
+// holds only where the lowering serves such a sum (the VectorAgg flip, -query-plan-lowering on, a text the
+// translator's readers accept); everywhere else the probe runs as before.
+func (p *Proxy) planSkipsParsers(query string) bool {
+	if !p.queryPlanLowering || !slices.Contains(p.flippedConstructs, "VectorAgg") {
+		return false
+	}
+	plan := resolvedPlan(strings.TrimSpace(query))
+	if plan == nil {
+		return false
+	}
+	if rank, ok := plan.Root.(*queryplan.Rank); ok {
+		plan = &queryplan.Plan{Root: rank.In}
+	}
+	return (lower.SkipsParsers(plan) || lower.SkipsParsersWrapped(plan)) && writesTranslatorText(plan, lower.Profile{})
+}
+
+// translationRunsNoParser reports a query whose translation for this request, under its own profile (label mode,
+// stream fields, capabilities, aliases), holds no unpack_json or unpack_logfmt pipe:
+// the lowering served the sum with no parser. Where it did not (a profile the lowering turns away, a text it leaves
+// to the string translator), the query keeps today's probe, so the probe is skipped only where no parser runs. The
+// translation is cached, so the handler's own translation of the same text that follows is a cache hit.
+func (p *Proxy) translationRunsNoParser(ctx context.Context, query string) bool {
+	// Under rankings and label_replace calls the handlers translate the sum as a query of its own: its text is
+	// the one to read.
+	if expr, ok := sharedLogQLExpr(strings.TrimSpace(query)); ok {
+		inner := underRankings(expr)
+		if _, sum := inner.(*logqlpkg.VectorAggregation); !sum {
+			return false
+		}
+		if inner != expr {
+			query = logqlpkg.CanonicalSpelling(inner.String())
+		}
+	}
+	text, err := p.translateQueryWithContext(ctx, query)
+	if err != nil {
+		return false
+	}
+	// The LogsQL the proxy is about to send, not the client's query: a pipe is always printed by its name, so a text
+	// without either name holds no unpack pipe. A quoted value that holds a name only keeps the probe, today's path.
+	return !strings.Contains(text, "unpack_json") && !strings.Contains(text, "unpack_logfmt")
 }
 
 // preferWorkingParserAt is preferWorkingParser for an instant query evaluated
@@ -895,6 +965,47 @@ func saturatingSub(a, b int64) int64 {
 		return math.MinInt64
 	}
 	return a - b
+}
+
+// parserProbeLogQuery is the log query the parser probe reads for a query: the query itself when it is a log query,
+// or the log query of its first range aggregation, read from the parsed tree (through vector aggregations, binary
+// operands and a typed label_replace). The text pattern it replaces read a quantile_over_time's parameter into the
+// log query (`0.9, {a="b"} | json ...`), and missed a range with an offset; the probe then read nothing useful.
+// It is "" for a query that does not parse or holds no log query the tree reaches (a call kept as text).
+func parserProbeLogQuery(logql string) string {
+	expr, ok := sharedLogQLExpr(logql)
+	if !ok {
+		return ""
+	}
+	var find func(logqlpkg.Expr) *logqlpkg.LogQuery
+	find = func(e logqlpkg.Expr) *logqlpkg.LogQuery {
+		switch n := e.(type) {
+		case *logqlpkg.LogQuery:
+			return n
+		case *logqlpkg.RangeAggregation:
+			lq, _ := n.Inner.(*logqlpkg.LogQuery)
+			return lq
+		case *logqlpkg.VectorAggregation:
+			return find(n.Inner)
+		case *logqlpkg.BinOpExpr:
+			if lq := find(n.Left); lq != nil {
+				return lq
+			}
+			return find(n.Right)
+		case *logqlpkg.OpaqueMetricExpr:
+			if n.Typed && n.Inner != nil {
+				return find(n.Inner)
+			}
+		}
+		return nil
+	}
+	if _, isLog := expr.(*logqlpkg.LogQuery); isLog {
+		return logql
+	}
+	if lq := find(expr); lq != nil {
+		return lq.String()
+	}
+	return ""
 }
 
 var metricParserProbeRE = regexp.MustCompile(`(?s)(?:count_over_time|bytes_over_time|rate|bytes_rate|rate_counter|sum_over_time|avg_over_time|max_over_time|min_over_time|first_over_time|last_over_time|stddev_over_time|stdvar_over_time|quantile_over_time)\((.*?)\[[^][]+\]\)`)
@@ -1579,7 +1690,7 @@ func (p *Proxy) addBareParserMetricFields(metric map[string]string, entry map[st
 		// an unrelated per-line id into a metric series label.
 		_, metadataFields, parsedFields, _ = p.classifyEntryFieldsWithFlags(entry, desc.rawLabels, true, exposure, exposureCache, smBuf, pfBuf)
 	} else {
-		_, parsedFields = p.classifyEntryMetadataFields(entry, desc.rawLabels, desc.streamLabels, desc.translatedLabels, exposure, true, exposureCache, smBuf, pfBuf)
+		_, parsedFields = p.classifyEntryMetadataFields(entry, desc.rawLabels, desc.streamLabels, desc.finalLabels(), exposure, true, exposureCache, smBuf, pfBuf)
 	}
 	addParsedSeriesLabels(metric, parsedFields, unwrapField, captureLabels, includeParsed)
 	if includeParsed {
@@ -2083,7 +2194,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	startNanos, ok := parseFlexibleUnixNanos(r.FormValue("start"))
 	if !ok {
 		status := p.fail(w, r, timestampParamError("start", r.FormValue("start")))
-		p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
 	endNanos, ok := parseFlexibleUnixNanos(r.FormValue("end"))
@@ -2095,13 +2206,13 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 			err = lokierr.EndBeforeStart()
 		}
 		status := p.fail(w, r, err)
-		p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
 	stepNanos, ok := parseStepToNanos(r.FormValue("step"))
 	if !ok {
 		status := p.fail(w, r, stepParamError(r.FormValue("step")))
-		p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
 
@@ -2137,7 +2248,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, fetchStart, r.FormValue("end"))
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
-		p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
+		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		p.queryTracker.Record("query_range", originalQuery, time.Since(start), true)
 		return
 	}
@@ -2197,7 +2308,7 @@ func (p *Proxy) tryBareParserLogRangeBuckets(w http.ResponseWriter, r *http.Requ
 	}
 	status := p.writeHitsRangeMetricMatrix(w, spec.funcName, series, time.Unix(0, startNanos), time.Unix(0, endNanos), time.Duration(stepNanos), spec.rangeWindow)
 	elapsed := time.Since(start)
-	p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), status), elapsed)
+	p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, status != http.StatusOK)
 	return true
 }
@@ -2270,7 +2381,7 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter
 	elapsed := time.Since(start)
-	p.metrics.RecordRequest("query_range", unwrapRecordedStatus(r.Context(), http.StatusOK), elapsed)
+	p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), http.StatusOK), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, false)
 	return true
 }

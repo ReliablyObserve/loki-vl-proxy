@@ -25,11 +25,14 @@ const (
 type requestTelemetry struct {
 	mu sync.Mutex
 
-	cacheResult            string
-	upstreamCalls          int
-	upstreamDuration       time.Duration
-	upstreamLastCode       int
-	upstreamErrorSeen      bool
+	cacheResult       string
+	upstreamCalls     int
+	upstreamDuration  time.Duration
+	upstreamLastCode  int
+	upstreamErrorSeen bool
+	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
+	// padding after the flag above.
+	inventory              flowInventory
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
@@ -41,6 +44,8 @@ type requestTelemetry struct {
 	// failure is the failure the request answered through the error layer,
 	// for the error cache (error_flights.go).
 	failure flightFailure
+	// stepAdapt is the step layer's view of the request's current attempt (step_adapt.go).
+	stepAdapt *stepAttempt
 	// predictedRefusal: a call of the request was answered by a predicted
 	// VictoriaLogs refusal instead of being sent (vl_refusal.go).
 	predictedRefusal bool
@@ -51,14 +56,20 @@ type requestTelemetry struct {
 	// request's later lines (query_caller.go); callerResolved is set with them.
 	callerAttrs    []any
 	callerResolved bool
+	// statsPrefixCapture: the response cache captures the gzip encoding of
+	// this answer up to its stats (query_stats_cache.go); statsSuffix holds
+	// the bytes the stats layer wrote after that point. It sits in the padding
+	// after the flag above.
+	statsPrefixCapture bool
+	// reuse counts the answers the request reused (vl_reuse.go), in the padding after the flags above.
+	reuse       flowReuse
+	statsSuffix []byte
+	// shared is the VictoriaLogs work the request received from calls it shared (vl_reuse.go), nil until it shares
+	// one.
+	shared *sharedWork
 	// statsWriter fills the stats of a query or query_range answer while the
 	// handler runs (query_stats.go).
 	statsWriter *queryStatsWriter
-	// statsPrefixCapture: the response cache captures the gzip encoding of
-	// this answer up to its stats (query_stats_cache.go); statsSuffix holds
-	// the bytes the stats layer wrote after that point.
-	statsPrefixCapture bool
-	statsSuffix        []byte
 	// statsTotals are the Loki-meaning totals derived for this answer
 	// (query_stats_totals.go).
 	statsTotals statsTotals
@@ -76,27 +87,33 @@ type requestTelemetry struct {
 	inventoryAdmissionDeadline time.Time
 	// The slow-query log's trace of the request (slow_query_log.go): kept when traceOn, from start, until
 	// traceClosed (the request's log line).
-	start        time.Time
-	traceOn      bool
-	traceClosed  bool
-	planChecked  bool // the request's first VictoriaLogs call has been checked against its planning budget
+	start       time.Time
+	traceOn     bool
+	traceClosed bool
+	planChecked bool // the request's first VictoriaLogs call has been checked against its planning budget
+	// traceCache is the cache steps kept, bounded by slowTraceMaxCacheSteps; a byte in the padding after the flags
+	// above leaves room for shared without a larger allocation of the telemetry.
+	traceCache   uint8
 	trace        []slowTraceStep
 	traceDropped int
-	traceCache   int // cache steps kept, bounded by slowTraceMaxCacheSteps
 }
 
 type requestTelemetrySnapshot struct {
-	cacheResult            string
-	upstreamCalls          int
-	upstreamDuration       time.Duration
-	upstreamLastCode       int
-	upstreamErrorSeen      bool
+	cacheResult       string
+	upstreamCalls     int
+	upstreamDuration  time.Duration
+	upstreamLastCode  int
+	upstreamErrorSeen bool
+	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
+	// padding after the flag above.
+	inventory              flowInventory
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
 	internalDurationByType map[string]time.Duration
 	flow                   flowCounters
 	cacheReads             flowReads
+	reuse                  flowReuse
 }
 
 type requestRouteMeta struct {
@@ -154,6 +171,17 @@ func setCacheResult(ctx context.Context, result string) {
 	rt.mu.Lock()
 	rt.cacheResult = result
 	rt.mu.Unlock()
+}
+
+// cacheResultOf is the request's cache result so far ("bypass" outside a request).
+func cacheResultOf(ctx context.Context) string {
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
+		return "bypass"
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.cacheResult
 }
 
 func splitHostPortValue(addr string) (string, int) {
@@ -287,12 +315,14 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 		upstreamDuration:       rt.upstreamDuration,
 		upstreamLastCode:       rt.upstreamLastCode,
 		upstreamErrorSeen:      rt.upstreamErrorSeen,
+		inventory:              rt.inventory,
 		upstreamCallsByType:    upstreamCallsByType,
 		upstreamDurationByType: upstreamDurationByType,
 		internalOpsByType:      internalOpsByType,
 		internalDurationByType: internalDurationByType,
 		flow:                   rt.flow,
 		cacheReads:             rt.cacheReads,
+		reuse:                  rt.reuse,
 	}
 }
 

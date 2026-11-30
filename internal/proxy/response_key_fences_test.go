@@ -24,6 +24,7 @@ func oldCompatQueryFences(r *http.Request, query string) string {
 		bareJSONMetricResponseKeyVersion(r, query) +
 		detectedLevelMutationResponseKeyVersion(query) +
 		keepMetadataProjectionResponseKeyVersion(query) +
+		dropReadResponseKeyVersion(query, spelledOtherwise(query)) +
 		ipLabelFilterResponseKeyVersion(query) +
 		repeatedLabelFilterResponseKeyVersion(query) +
 		keywordLabelResponseKeyVersion(query) +
@@ -47,6 +48,22 @@ func unpackFence(query string) string {
 	return unpackMetricResponseKeyVersion(query, spelledOtherwise(query))
 }
 
+// twoParserFence is the fence of a metric query naming both parsers, after the unpack fence on every key.
+func twoParserFence(query string) string {
+	other := spelledOtherwise(query)
+	return twoParserMetricResponseKeyVersion(containsWord(query, "json", other), containsWord(query, "logfmt", other), query, other)
+}
+
+// skippedParsersFence is the fence of a sum that needs no label over bare json and logfmt parsers
+// (semantics/ungrouped-sum-skips-parsers), read on its own after the two-parser fence.
+func skippedParsersFence(query string) string {
+	other := spelledOtherwise(query)
+	if !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
+		return ""
+	}
+	return skippedParsersResponseKeyVersion(query)
+}
+
 // rankOverBinaryLabelReplaceFence is the instant compat site's fence before the rune fence
 // (semantics/rank-binary-operand-label-replace-once), read on its own.
 func rankOverBinaryLabelReplaceFence(query string) string {
@@ -67,6 +84,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	key.WriteString(logfmtPresenceResponseKeyVersion(r, query))
 	key.WriteString(detectedLevelMutationResponseKeyVersion(query))
 	key.WriteString(keepMetadataProjectionResponseKeyVersion(query))
+	key.WriteString(dropReadResponseKeyVersion(query, spelledOtherwise(query)))
 	key.WriteString(ipLabelFilterResponseKeyVersion(query))
 	key.WriteString(repeatedLabelFilterResponseKeyVersion(query))
 	key.WriteString(keywordLabelResponseKeyVersion(query))
@@ -222,7 +240,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			endpoint := strings.TrimSuffix(strings.TrimPrefix(shape.path, "/loki/api/v1/"), "_nostep")
 
 			// The rune fence (rune_response_fence.go) ends the compat chains and is empty for a valid query.
-			oldCompatQuery, oldCompatRange, oldInner := oldCompatQueryFences(r, query)+rankOverBinaryLabelReplaceFence(query)+unpackFence(query)+runeResponseKeyVersion(query), oldCompatQueryRangeFences(r, query)+unpackFence(query)+runeResponseKeyVersion(query), oldInnerQueryRangeFences(r, query)+unpackFence(query)
+			oldCompatQuery, oldCompatRange, oldInner := oldCompatQueryFences(r, query)+rankOverBinaryLabelReplaceFence(query)+unpackFence(query)+twoParserFence(query)+skippedParsersFence(query)+runeResponseKeyVersion(query), oldCompatQueryRangeFences(r, query)+unpackFence(query)+twoParserFence(query)+skippedParsersFence(query)+runeResponseKeyVersion(query), oldInnerQueryRangeFences(r, query)+unpackFence(query)+twoParserFence(query)+skippedParsersFence(query)
 			if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && containsMixedParserMetric(expr) {
 				oldCompatQuery += mixedParserMetricResponseVersion
 				oldCompatRange += mixedParserMetricResponseVersion
@@ -243,14 +261,14 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			if got := responseKeyFences(r, query, responseKeyInnerQueryRange); got != oldInner {
 				t.Errorf("inner query_range fences differ for %q (%s): got %q want %q", query, shape.name, got, oldInner)
 			}
-			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query); got != want {
+			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query); got != want {
 				t.Errorf("window shape fences differ for %q: got %q want %q", query, got, want)
 			}
 			for _, f := range []string{
 				orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion,
+				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
