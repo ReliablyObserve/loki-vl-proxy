@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- A label listing whose window is not cached reads its 5-minute and minute buckets in two rounds of VictoriaLogs calls instead of four (#1821). A 1h window ending now is about fifteen such buckets and two edges. With `-metadata-inventory-parallelism` (default 4) bounding every piece, a cold `/labels` made its 16 calls in four rounds, and a `/label/{name}/values` under a selector, which resolves its field names first, made 32 in eight. Each listing therefore waited four or eight times the latency of one call. Behind a backend that answers every call in seconds, that was 18 s for a Drilldown label tab and 36 s or more for its values. Now the first four pieces go as before, and all the rest at once as soon as one read of the listing succeeded. While VictoriaLogs fails, a listing still stops after four calls. Measured with every call delayed 4.5 s, a 1h window ending now:
+  - one replica, cold, one request at a time:
+    - `/labels`: 18.0 s → 9.0 s;
+    - `/label/service_name/values`: 18.0 s → 9.0 s;
+    - `/label/pod/values` under a selector: 36.0 s → 18.0 s;
+  - five Drilldown listings opened at once: the slowest 54.0 s → 18.2 s on one replica and 54.1 s → 22.6 s on three.
+
+  The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
+
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
