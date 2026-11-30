@@ -179,12 +179,13 @@ func hoistLevelFilters(sel *queryplan.LogSelect, levels *levelStages, first int)
 	return &queryplan.LogSelect{Matchers: sel.Matchers, Stages: stages, Sem: sel.Sem}
 }
 
-// guard is the pipes of a parser behind the derivation of detected_level in a metric row: a grouping reads the
-// derived value from the field of that name, which the parser must not overwrite with a line's own key of the name
-// (Loki's detected_level_extracted). VictoriaLogs' keep_original_fields keeps every field already set, as Loki keeps
-// a stream label or structured metadata over a parsed key.
+// guard is the pipes of a parser behind the derivation of detected_level in a metric row whose level filter the
+// lowering moved ahead of the stages it followed: a grouping reads the derived value from the field of that name,
+// which the parser must not overwrite with a line's own key of the name (Loki's detected_level_extracted).
+// VictoriaLogs' keep_original_fields keeps every field already set, as Loki keeps a stream label or structured
+// metadata over a parsed key. A query that wrote its filter ahead of the parser itself keeps the text it had.
 func (w *levelWriter) guard(pipes []logsql.Pipe) []logsql.Pipe {
-	if !w.wrote || w.levels.mode != translate.DetectedLevelFilterMetric {
+	if !w.wrote || w.levels.mode != translate.DetectedLevelFilterMetric || w.levels.hoistTo <= w.levels.hoistFrom {
 		return pipes
 	}
 	out := slices.Clone(pipes)
