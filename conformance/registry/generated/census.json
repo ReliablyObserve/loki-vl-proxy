@@ -610,7 +610,7 @@
     "semantics/ip-line-filter-ipv4-like-loki | gap:fixed",
     "semantics/ip-line-filter-ipv4-like-loki | query",
     "semantics/json-count-mixed-window-binary-failures | compare:observed",
-    "semantics/json-count-mixed-window-binary-failures | gap:open",
+    "semantics/json-count-mixed-window-binary-failures | gap:fixed",
     "semantics/json-count-mixed-window-binary-failures | query",
     "semantics/json-detected-level-error-split | compare:exact",
     "semantics/json-detected-level-error-split | gap:fixed",
@@ -1820,6 +1820,7 @@
     "internal/proxy/binary_matching_differential_test.go | semantics/binary-ignoring-matching",
     "internal/proxy/binary_matching_test.go | loki_api_v1_query",
     "internal/proxy/binary_matching_test.go | semantics/scalar-sample-time-units",
+    "internal/proxy/binary_operand_filter_test.go | semantics/json-count-mixed-window-binary-failures",
     "internal/proxy/binary_operand_test.go | architecture-syntax-package-layering",
     "internal/proxy/binary_operator_loki_answers_test.go | semantics/binary-division-by-zero-nan",
     "internal/proxy/binary_outer_sum_ignoring_test.go | loki_api_v1_query",
@@ -3026,6 +3027,7 @@
     "internal/proxy/without_pushdown_differential_test.go | semantics/without-sliding-sum-folded-buckets",
     "internal/proxy/zero_range_test.go | semantics/range-duration-grammar-wider-than-loki",
     "internal/proxy/zero_range_test.go | semantics/zero-range-metric",
+    "internal/querycorpus/binary_operand_filter_loki_diff_test.go | semantics/json-count-mixed-window-binary-failures",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-and",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-eq",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-group-left",
@@ -4003,7 +4005,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 949,
+      "go": 951,
       "playwright": 3
     },
     "page_kinds": {
@@ -4024,8 +4026,8 @@
     },
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
-    "unwired_items": 157,
-    "wired_items": 525
+    "unwired_items": 156,
+    "wired_items": 526
   },
   "gates": [
     "A/B shape selection",

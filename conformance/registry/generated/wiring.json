@@ -1914,6 +1914,10 @@
       "internal/translate/linefilter_test.go",
       "test/e2e-compat/ip_line_filter_test.go"
     ],
+    "semantics/json-count-mixed-window-binary-failures": [
+      "internal/proxy/binary_operand_filter_test.go",
+      "internal/querycorpus/binary_operand_filter_loki_diff_test.go"
+    ],
     "semantics/json-detected-level-error-split": [
       "internal/proxy/ordered_json_detected_level_split_test.go",
       "internal/proxy/ordered_json_stats_join_test.go",
@@ -4121,6 +4125,9 @@
       "loki_api_v1_query",
       "semantics/scalar-sample-time-units"
     ],
+    "internal/proxy/binary_operand_filter_test.go": [
+      "semantics/json-count-mixed-window-binary-failures"
+    ],
     "internal/proxy/binary_operand_test.go": [
       "architecture-syntax-package-layering"
     ],
@@ -6155,6 +6162,9 @@
       "semantics/range-duration-grammar-wider-than-loki",
       "semantics/zero-range-metric"
     ],
+    "internal/querycorpus/binary_operand_filter_loki_diff_test.go": [
+      "semantics/json-count-mixed-window-binary-failures"
+    ],
     "internal/querycorpus/binary_ops_loki_diff_test.go": [
       "operator-and",
       "operator-eq",
@@ -7884,7 +7894,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 952,
+  "tests_with_markers": 954,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -7965,7 +7975,6 @@
     "semantics/extraction-list-empty-label",
     "semantics/format-query-canonical-form-like-loki",
     "semantics/ip-filter-keeps-parser-error-lines",
-    "semantics/json-count-mixed-window-binary-failures",
     "semantics/json-empty-value-label-series",
     "semantics/keep-composition-retains-discarded-identity-in-count-metrics",
     "semantics/keep-derived-matcher-behind-parser",
@@ -8045,5 +8054,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 525
+  "wired_items": 526
 }
