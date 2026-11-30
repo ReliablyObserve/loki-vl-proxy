@@ -625,7 +625,8 @@ func (p *Proxy) warmInventoryHorizon(ctx context.Context, onlyNew bool) {
 			return // VictoriaLogs or this replica is busy: the next tick continues
 		}
 	}
-	if !onlyNew && ctx.Err() == nil {
+	if ctx.Err() == nil {
+		// Writes only a changed tenant set, or an unchanged one hourly.
 		p.persistInventoryWarmTenants(ctx)
 	}
 }
