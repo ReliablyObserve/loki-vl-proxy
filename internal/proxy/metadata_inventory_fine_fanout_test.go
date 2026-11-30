@@ -35,11 +35,11 @@ func TestInventoryListing_FinePiecesFanOutAfterFirstRead(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		reads int
-		peak  int64 // bucket listings (a minute or longer) in flight at once, at least
+		peak  int64 // bucket listings (a minute or longer) in flight at once, at least: the eleven left after the first four
 		round int   // rounds of the 100 ms call, at most
 	}{
-		{"unbounded replica", 0, 12, 2},
-		{"default read bound", DefaultMetadataInventoryMaxConcurrentReads, 12, 2},
+		{"unbounded replica", 0, 11, 2},
+		{"default read bound", DefaultMetadataInventoryMaxConcurrentReads, 11, 2},
 		{"bound of 8", 8, 8, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1378,6 +1378,12 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 		outcome string
 	}
 	fill := func() (interface{}, error) {
+		// Another listing's fill of this bucket may have ended between the
+		// lookup above and this flight: use the entry it stored instead of
+		// reading the bucket again.
+		if again, found := p.peekLocalInventoryEntry(ctx, key); found && !forced && (!ok || again.Checked > entry.Checked) && p.inventoryEntryFresh(path, seg, again) {
+			return result{again.items(), "cached"}, nil
+		}
 		if ok {
 			if !forced {
 				if confirmed := p.revalidateInventoryEntry(ctx, key, entry, seg, params, countable); confirmed {
