@@ -400,6 +400,31 @@ class CallsHeaderFlagTest(unittest.TestCase):
             self.assertFalse(by[("base", profile)].sm_series)
             self.assertIn("-structured-metadata-series-identity=false", by[("base", profile)].args)  # not touched
 
+    def test_start_proxies_runs_without_the_metadata_series_flag_unless_opted_in(self):
+        class P(stack.Proxy):
+            def start(self):
+                pass
+
+        specs = [("base", "/bin/base", "/t1", 1000), ("pr", "/bin/pr", "/t2", 1002)]
+        for env, want in (({}, False), ({stack.SM_SERIES_OPT_IN: "0"}, False), ({stack.SM_SERIES_OPT_IN: "1"}, True)):
+            proxies = []
+            with tempfile.TemporaryDirectory() as out, \
+                    mock.patch.dict(os.environ, env, clear=False), \
+                    mock.patch.object(stack, "proxy_command", return_value=(["-backend=x"], {})), \
+                    mock.patch.object(stack, "source_align_default", return_value=False), \
+                    mock.patch.object(stack, "probe_sm_series_support", side_effect=lambda b: b == "/bin/pr") as probe, \
+                    mock.patch.object(stack, "Proxy", P):
+                if stack.SM_SERIES_OPT_IN not in env:
+                    os.environ.pop(stack.SM_SERIES_OPT_IN, None)
+                stack.start_proxies(specs, out, mock.Mock(vl="http://vl"), "svc", proxies,
+                                    supported={"base": False, "pr": False})
+            by = {p.name: p for p in proxies}
+            self.assertEqual(by["pr"].sm_series, want, env)
+            self.assertEqual(stack.SM_SERIES_ENABLED in by["pr"].args, want, env)
+            self.assertFalse(by["base"].sm_series, env)
+            self.assertNotIn(stack.SM_SERIES_ENABLED, by["base"].args)
+            self.assertEqual(probe.called, want, env)  # off: no build is even probed
+
     def test_metadata_series_probe(self):
         with tempfile.TemporaryDirectory() as d:
             record = os.path.join(d, "argv")

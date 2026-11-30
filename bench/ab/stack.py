@@ -70,9 +70,12 @@ CALLS_HEADER_ENABLED = f"{CALLS_HEADER_FLAG}=true"
 # Loki's series per structured-metadata set (-structured-metadata-series-identity, internal/proxy/metadata_series.go):
 # the generator pushes every row to VictoriaLogs through the Loki push API with disable_message_parsing=1, so every
 # field VictoriaLogs stores beside a row's stream fields is its structured metadata, the declaration the flag makes.
-# Both Loki profiles run it on every build that knows it (probe_sm_series_support); a build without it runs as it is.
+# The flag is off by default, so the A/B and visual runs compare every build as an operator runs it (like with like).
+# A flag-on proof opts in with LVP_AB_SM_SERIES=1: then every build that knows it runs with it in both Loki profiles
+# (probe_sm_series_support); a build without it runs as it is.
 SM_SERIES_FLAG = "-structured-metadata-series-identity"
 SM_SERIES_ENABLED = f"{SM_SERIES_FLAG}=true"
+SM_SERIES_OPT_IN = "LVP_AB_SM_SERIES"
 GENERATOR = "test/e2e-compat/log-generator.py"
 # Data profile of the backfill. Fixed so every run measures the same density:
 # about 75 lines/s across the generator's services (the live generator's rate
@@ -542,13 +545,16 @@ def start_proxies(specs, out, st, service, proxies, profile="aligned", supported
     probe_calls_header_support first: an unknown flag makes the process exit), so each of its answers carries the
     request's own VictoriaLogs call count; a build not listed, or all of them when it is not given, runs without
     it and is counted by the process-wide metrics. Only the daily run reads the count, so it alone opts in; each
-    Proxy records what it got. sm_series maps a build's name to whether it knows -structured-metadata-series-identity
-    (probe_sm_series_support when not given): every build that does runs with it in both profiles (SM_SERIES_FLAG), and
-    each Proxy records whether it did.
+    Proxy records what it got. sm_series maps a build's name to whether it runs with
+    -structured-metadata-series-identity (SM_SERIES_FLAG, both profiles); when not given, no build does unless
+    LVP_AB_SM_SERIES=1 opts in, and then every build that knows it does (probe_sm_series_support). Each Proxy records
+    whether it did.
     """
     supported = supported if supported is not None else {name: probe_align_support(binary) for name, binary, _, _ in specs}
     calls_header = calls_header or {}
-    sm_series = sm_series if sm_series is not None else {name: probe_sm_series_support(binary) for name, binary, _, _ in specs}
+    if sm_series is None:
+        opted_in = os.environ.get(SM_SERIES_OPT_IN) == "1"
+        sm_series = {name: opted_in and probe_sm_series_support(binary) for name, binary, _, _ in specs}
     for name, binary, tree, port in specs:
         work = os.path.join(out, f"work-{name}-{profile}")
         os.makedirs(work, exist_ok=True)
