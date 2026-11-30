@@ -3960,6 +3960,7 @@
     "test/e2e-compat/vl_stream_grouped_checks_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/vl_stream_grouped_checks_test.go | vl-stream-grouped-label-checks",
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
+    "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/field_mapping_label_mode_test.go | field-mapping-label-names",
     "test/e2e-fleet/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
     "test/e2e-fleet/inventory_warm_horizon_test.go | peer-cache-fleet-recovery",
@@ -4016,7 +4017,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 953,
+      "go": 954,
       "playwright": 3
     },
     "page_kinds": {
