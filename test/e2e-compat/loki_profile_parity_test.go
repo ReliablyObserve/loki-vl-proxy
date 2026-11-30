@@ -104,6 +104,11 @@ func TestCompat_DottedNameParseErrorsMatchLoki(t *testing.T) {
 	}
 }
 
+// nearNowListingMaxStaleness is the stack proxies' -recent-tail-refresh-max-staleness (the flag's default; the
+// compose file does not set it): the longest a cached label listing ending near now is served before a request
+// reads it again.
+const nearNowListingMaxStaleness = 2 * time.Second
+
 // Loki reads only start, end and query on the label endpoints, so limit,
 // offset and search change nothing there. The Grafana-facing
 // Loki-compatible proxies (no -label-values-indexed-cache opt-in) must
@@ -142,8 +147,16 @@ func TestCompat_LabelBrowseParamsIgnoredLikeLoki(t *testing.T) {
 			// The window ends now, so a row an earlier test wrote can become visible between two reads: the browse
 			// answer is held to the plain answer read before and after it, and only when those two agree (the data
 			// did not move in between); a window whose data keeps moving is retried, never passed.
-			stable := false
-			for attempt := 0; attempt < 5 && !stable; attempt++ {
+			//
+			// The proxies key their response cache on the whole query string, so the browse read and the plain
+			// reads use two entries: the plain reads can both be served a listing stored a moment ago while the
+			// browse read goes to VictoriaLogs and already holds a newer row's label (41 entries vs 39 in CI). A
+			// near-now listing is reused for at most -recent-tail-refresh-max-staleness, so a difference is read
+			// again once both entries are older than that. Parameters the handler honoured would give the same
+			// difference on every read: the test fails unless one stable read agrees.
+			stable, agreed := false, false
+			var differences []string
+			for attempt := 0; attempt < 5 && !agreed; attempt++ {
 				plain := get(target.base, path, nil)
 				if len(plain) < 2 {
 					t.Fatalf("%s %s: need at least two entries to prove limit/offset are ignored, got %v", target.name, path, plain)
@@ -154,12 +167,18 @@ func TestCompat_LabelBrowseParamsIgnoredLikeLoki(t *testing.T) {
 					continue
 				}
 				stable = true
-				if fmt.Sprint(withBrowse) != fmt.Sprint(plain) {
-					t.Errorf("%s %s: limit/offset/search changed the answer: %d entries vs %d without", target.name, path, len(withBrowse), len(plain))
+				if fmt.Sprint(withBrowse) == fmt.Sprint(plain) {
+					agreed = true
+					continue
 				}
+				differences = append(differences, fmt.Sprintf("%d entries vs %d without", len(withBrowse), len(plain)))
+				time.Sleep(nearNowListingMaxStaleness + time.Second)
 			}
 			if !stable {
 				t.Fatalf("%s %s: the plain answer changed between every pair of reads over 5 tries", target.name, path)
+			}
+			if !agreed {
+				t.Errorf("%s %s: limit/offset/search changed the answer on every stable read: %s", target.name, path, strings.Join(differences, "; "))
 			}
 		}
 	}
