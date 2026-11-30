@@ -641,9 +641,8 @@ func run(root string, check bool) error {
 
 func main() {
 	check := flag.Bool("check", false, "fail when a page differs from its records")
-	root := flag.String("root", ".", "repository root")
 	flag.Parse()
-	if err := run(*root, *check); err != nil {
+	if err := run(".", *check); err != nil { // the repository root: both documented commands run there
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
