@@ -39,9 +39,17 @@ why: |
   -drilldown-max-background-refreshes per replica, half per tenant) and
   stores the exact answer for the next request. The last answer carries
   its read start and window inside the entry, through the memory, disk and
-  peer tiers, so another replica or a restarted one uses it too. The owner
-  approved the deviation on 2026-11-30 (Drilldown answers within 1s from
-  cache, stale up to 5m, marked by header).
+  peer tiers, so another replica or a restarted one uses it too. A last
+  answer is never replaced by one that lists a strict subset of it while it
+  is within the bound (the never-poorer guard), so for up to the bound after
+  a label, value or service leaves the window, a request answered from the
+  last answer still lists it while an exactly answered one does not: lists
+  may alternate within the bound. A view answered from the response cache
+  starts no read, so its last answer ages from its last VictoriaLogs read:
+  one refreshed only from that cache for the bound waits for VictoriaLogs
+  once again. The owner approved the deviation on
+  2026-11-30 (Drilldown answers within 1s from cache, stale up to 5m, marked
+  by header) and accepted the guard and its alternation the same day.
 request:
   method: GET
   path: /loki/api/v1/index/volume

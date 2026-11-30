@@ -12,10 +12,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
   - Now a Drilldown request (`X-Query-Tags: Source=grafana-lokiexplore-app`) to `/labels`, `/label/{name}/values`, `/detected_labels`, `/detected_fields`, instant `/index/volume` or `/index/stats` that misses the cache reads VictoriaLogs and waits at most `-drilldown-answer-budget` (default `1s`): in time, the exact answer; otherwise the last answer of the same view (same tenant, auth scope, query, parameters and window length; window moved forward by at most the bound; read at most `-drilldown-max-staleness`, default `5m`, ago), marked `X-Proxy-Stale-Response: true` with the body unchanged, while the read completes in the background and the next request gets the exact answer.
   - Never served this way: empty answers, answers read before a delete request of the tenant, historic windows, another window length, other clients, range volume and query_range charts. Without such an answer the request waits for VictoriaLogs as before.
+  - A view answered from the response cache starts no read, so its last answer ages from its last VictoriaLogs read: a `detected_labels` or `detected_fields` view refreshed only from the response cache for 5 minutes waits for VictoriaLogs once again (measured: 12.0 s and 4.0 s at the round 5 minutes after the first ask, as main; whether that round hits the cache or the last answer depends on when the cached entry expires).
   - A last answer is never replaced by a poorer one: an exact label, label value, detected label or detected field answer that lists only part of what the replica's last answer (still within the bound, no delete since) listed leaves that answer in place, so a stale answer never lists less than an exact answer did.
   - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
   - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
   - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
+
+## [2.399.2] - 2026-11-30
+
+### Fixed
+
+- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
+## [2.399.1] - 2026-11-30
+
+### Performance
+
+- A label listing whose window is not cached reads its 5-minute and minute buckets in two rounds of VictoriaLogs calls instead of four (#1821). A 1h window ending now is about fifteen such buckets and two edges. With `-metadata-inventory-parallelism` (default 4) bounding every piece, a cold `/labels` made its 16 calls in four rounds, and a `/label/{name}/values` under a selector, which resolves its field names first, made 32 in eight. Each listing therefore waited four or eight times the latency of one call. Behind a backend that answers every call in seconds, that was 18 s for a Drilldown label tab and 36 s or more for its values. Now the first four pieces go as before, and all the rest at once as soon as one read of the listing succeeded. While VictoriaLogs fails, a listing still stops after four calls. Measured with every call delayed 4.5 s, a 1h window ending now:
+  - one replica, cold, one request at a time:
+    - `/labels`: 18.0 s → 9.0 s;
+    - `/label/service_name/values`: 18.0 s → 9.0 s;
+    - `/label/pod/values` under a selector: 36.0 s → 18.0 s;
+  - five Drilldown listings opened at once: the slowest 54.0 s → 18.2 s on one replica and 54.1 s → 22.6 s on three.
+
+  The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
+
+## [2.399.0] - 2026-11-30
+
+### Performance
+
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.

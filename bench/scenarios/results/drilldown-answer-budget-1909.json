@@ -3,10 +3,12 @@
   "pr": 1909,
   "date": "2026-11-30",
   "merged": "",
-  "main": "fd5dd4ba1",
-  "build": "aa38f9bdb",
+  "main": "b24472860",
+  "build": "1ee2ed9a7",
   "stack": "local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build), proxies as host processes with a disk cache, Grafana 13.3.1 with Logs Drilldown 3.2.0",
-  "data": "800,000 generated rows over 26 hours, 40 services; API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s; Grafana pages: first visit and a second visit once the first finished, measured on main ce20c1a06 and change 6d5083e42 (the same request paths); Loki not measured (the data is not in Loki)"
+  "data": "800,000 generated rows over 26 hours, 40 services, written once (no new rows during the runs); API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s (measured again on a new 800,000-row set; the same requests to both builds behind undelayed VictoriaLogs answered equal bodies, query statistics left out; detected_labels and detected_fields were response-cache hits in the rounds before, so at the round 5 minutes after the first ask both builds read VictoriaLogs again; a run of the change's earlier head 1ee2ed9a7 against 448580268 matched round by round); Grafana pages: a first visit, a second visit once the first finished, and a third visit more than 5 minutes after the second, main and change in parallel; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki)",
+  "api_main": "13245095c",
+  "api_build": "448580268"
  },
  "rows": [
   {
@@ -23,7 +25,7 @@
    "cell": "detected_labels",
    "phase": "cold",
    "round": 0,
-   "secs": 12.02,
+   "secs": 12.05,
    "status": 200,
    "vl_calls": 3
   },
@@ -32,7 +34,7 @@
    "cell": "index_stats",
    "phase": "cold",
    "round": 0,
-   "secs": 4.04,
+   "secs": 4.01,
    "status": 200,
    "vl_calls": 1
   },
@@ -41,34 +43,34 @@
    "cell": "labels",
    "phase": "cold",
    "round": 0,
-   "secs": 20.04,
+   "secs": 8.02,
    "status": 200,
-   "vl_calls": 18
+   "vl_calls": 22
   },
   {
    "build": "pr",
    "cell": "values_pod",
    "phase": "cold",
    "round": 0,
-   "secs": 40.05,
+   "secs": 16.06,
    "status": 200,
-   "vl_calls": 37
+   "vl_calls": 45
   },
   {
    "build": "pr",
    "cell": "volume",
    "phase": "cold",
    "round": 0,
-   "secs": 8.05,
+   "secs": 8.04,
    "status": 200,
-   "vl_calls": 7
+   "vl_calls": 6
   },
   {
    "build": "main",
    "cell": "detected_fields",
    "phase": "cold",
    "round": 0,
-   "secs": 4.03,
+   "secs": 4.02,
    "status": 200,
    "vl_calls": 1
   },
@@ -77,7 +79,7 @@
    "cell": "detected_labels",
    "phase": "cold",
    "round": 0,
-   "secs": 12.01,
+   "secs": 12.05,
    "status": 200,
    "vl_calls": 3
   },
@@ -86,7 +88,7 @@
    "cell": "index_stats",
    "phase": "cold",
    "round": 0,
-   "secs": 4.03,
+   "secs": 4.01,
    "status": 200,
    "vl_calls": 1
   },
@@ -95,27 +97,27 @@
    "cell": "labels",
    "phase": "cold",
    "round": 0,
-   "secs": 20.04,
+   "secs": 8.02,
    "status": 200,
-   "vl_calls": 18
+   "vl_calls": 22
   },
   {
    "build": "main",
    "cell": "values_pod",
    "phase": "cold",
    "round": 0,
-   "secs": 40.06,
+   "secs": 16.06,
    "status": 200,
-   "vl_calls": 37
+   "vl_calls": 45
   },
   {
    "build": "main",
    "cell": "volume",
    "phase": "cold",
    "round": 0,
-   "secs": 8.03,
+   "secs": 8.04,
    "status": 200,
-   "vl_calls": 7
+   "vl_calls": 6
   },
   {
    "build": "pr",
@@ -203,7 +205,7 @@
    "cell": "labels",
    "phase": "exact",
    "round": 1,
-   "secs": 8.1,
+   "secs": 8.11,
    "status": 200,
    "vl_calls": 5
   },
@@ -212,9 +214,9 @@
    "cell": "values_pod",
    "phase": "exact",
    "round": 1,
-   "secs": 20.01,
+   "secs": 20.02,
    "status": 200,
-   "vl_calls": 11
+   "vl_calls": 10
   },
   {
    "build": "main",
@@ -228,20 +230,20 @@
   {
    "build": "pr",
    "cell": "detected_fields",
-   "phase": "stale",
+   "phase": "exact",
    "round": 2,
-   "secs": 1.0,
+   "secs": 0.0,
    "status": 200,
-   "vl_calls": 1
+   "vl_calls": 0
   },
   {
    "build": "pr",
    "cell": "detected_labels",
-   "phase": "stale",
+   "phase": "exact",
    "round": 2,
-   "secs": 1.0,
+   "secs": 0.0,
    "status": 200,
-   "vl_calls": 1
+   "vl_calls": 0
   },
   {
    "build": "pr",
@@ -277,11 +279,29 @@
    "round": 2,
    "secs": 1.0,
    "status": 200,
-   "vl_calls": 4
+   "vl_calls": 3
   },
   {
    "build": "main",
    "cell": "detected_fields",
+   "phase": "exact",
+   "round": 2,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 2,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
    "phase": "exact",
    "round": 2,
    "secs": 4.01,
@@ -290,243 +310,9 @@
   },
   {
    "build": "main",
-   "cell": "detected_labels",
-   "phase": "exact",
-   "round": 2,
-   "secs": 12.02,
-   "status": 200,
-   "vl_calls": 3
-  },
-  {
-   "build": "main",
-   "cell": "index_stats",
-   "phase": "exact",
-   "round": 2,
-   "secs": 4.02,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "main",
    "cell": "labels",
    "phase": "exact",
    "round": 2,
-   "secs": 12.11,
-   "status": 200,
-   "vl_calls": 10
-  },
-  {
-   "build": "main",
-   "cell": "values_pod",
-   "phase": "exact",
-   "round": 2,
-   "secs": 24.03,
-   "status": 200,
-   "vl_calls": 15
-  },
-  {
-   "build": "main",
-   "cell": "volume",
-   "phase": "exact",
-   "round": 2,
-   "secs": 4.02,
-   "status": 200,
-   "vl_calls": 4
-  },
-  {
-   "build": "pr",
-   "cell": "detected_fields",
-   "phase": "exact",
-   "round": 3,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "pr",
-   "cell": "detected_labels",
-   "phase": "exact",
-   "round": 3,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "pr",
-   "cell": "index_stats",
-   "phase": "stale",
-   "round": 3,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "pr",
-   "cell": "labels",
-   "phase": "stale",
-   "round": 3,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 3
-  },
-  {
-   "build": "pr",
-   "cell": "values_pod",
-   "phase": "stale",
-   "round": 3,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "pr",
-   "cell": "volume",
-   "phase": "stale",
-   "round": 3,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 3
-  },
-  {
-   "build": "main",
-   "cell": "detected_fields",
-   "phase": "exact",
-   "round": 3,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "main",
-   "cell": "detected_labels",
-   "phase": "exact",
-   "round": 3,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "main",
-   "cell": "index_stats",
-   "phase": "exact",
-   "round": 3,
-   "secs": 4.02,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "main",
-   "cell": "labels",
-   "phase": "exact",
-   "round": 3,
-   "secs": 4.11,
-   "status": 200,
-   "vl_calls": 3
-  },
-  {
-   "build": "main",
-   "cell": "values_pod",
-   "phase": "exact",
-   "round": 3,
-   "secs": 12.01,
-   "status": 200,
-   "vl_calls": 7
-  },
-  {
-   "build": "main",
-   "cell": "volume",
-   "phase": "exact",
-   "round": 3,
-   "secs": 4.02,
-   "status": 200,
-   "vl_calls": 3
-  },
-  {
-   "build": "pr",
-   "cell": "detected_fields",
-   "phase": "exact",
-   "round": 4,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "pr",
-   "cell": "detected_labels",
-   "phase": "exact",
-   "round": 4,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "pr",
-   "cell": "index_stats",
-   "phase": "stale",
-   "round": 4,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "pr",
-   "cell": "labels",
-   "phase": "stale",
-   "round": 4,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 4
-  },
-  {
-   "build": "pr",
-   "cell": "values_pod",
-   "phase": "stale",
-   "round": 4,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "pr",
-   "cell": "volume",
-   "phase": "stale",
-   "round": 4,
-   "secs": 1.0,
-   "status": 200,
-   "vl_calls": 4
-  },
-  {
-   "build": "main",
-   "cell": "detected_fields",
-   "phase": "exact",
-   "round": 4,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "main",
-   "cell": "detected_labels",
-   "phase": "exact",
-   "round": 4,
-   "secs": 0.0,
-   "status": 200,
-   "vl_calls": 0
-  },
-  {
-   "build": "main",
-   "cell": "index_stats",
-   "phase": "exact",
-   "round": 4,
-   "secs": 4.03,
-   "status": 200,
-   "vl_calls": 1
-  },
-  {
-   "build": "main",
-   "cell": "labels",
-   "phase": "exact",
-   "round": 4,
    "secs": 8.11,
    "status": 200,
    "vl_calls": 6
@@ -535,8 +321,8 @@
    "build": "main",
    "cell": "values_pod",
    "phase": "exact",
-   "round": 4,
-   "secs": 20.03,
+   "round": 2,
+   "secs": 20.02,
    "status": 200,
    "vl_calls": 11
   },
@@ -544,16 +330,16 @@
    "build": "main",
    "cell": "volume",
    "phase": "exact",
-   "round": 4,
-   "secs": 4.03,
+   "round": 2,
+   "secs": 4.01,
    "status": 200,
-   "vl_calls": 4
+   "vl_calls": 3
   },
   {
    "build": "pr",
    "cell": "detected_fields",
    "phase": "exact",
-   "round": 5,
+   "round": 3,
    "secs": 0.0,
    "status": 200,
    "vl_calls": 0
@@ -562,10 +348,226 @@
    "build": "pr",
    "cell": "detected_labels",
    "phase": "exact",
-   "round": 5,
+   "round": 3,
    "secs": 0.0,
    "status": 200,
    "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 3,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 3,
+   "secs": 8.11,
+   "status": 200,
+   "vl_calls": 7
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 3,
+   "secs": 20.03,
+   "status": 200,
+   "vl_calls": 12
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 3,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 4,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 8.11,
+   "status": 200,
+   "vl_calls": 8
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 4,
+   "secs": 20.02,
+   "status": 200,
+   "vl_calls": 13
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 4,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 5,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 5,
+   "secs": 12.01,
+   "status": 200,
+   "vl_calls": 3
   },
   {
    "build": "pr",
@@ -601,25 +603,25 @@
    "round": 5,
    "secs": 1.0,
    "status": 200,
-   "vl_calls": 3
+   "vl_calls": 4
   },
   {
    "build": "main",
    "cell": "detected_fields",
    "phase": "exact",
    "round": 5,
-   "secs": 0.0,
+   "secs": 4.02,
    "status": 200,
-   "vl_calls": 0
+   "vl_calls": 1
   },
   {
    "build": "main",
    "cell": "detected_labels",
    "phase": "exact",
    "round": 5,
-   "secs": 0.0,
+   "secs": 12.01,
    "status": 200,
-   "vl_calls": 0
+   "vl_calls": 3
   },
   {
    "build": "main",
@@ -637,16 +639,16 @@
    "round": 5,
    "secs": 8.11,
    "status": 200,
-   "vl_calls": 6
+   "vl_calls": 15
   },
   {
    "build": "main",
    "cell": "values_pod",
    "phase": "exact",
    "round": 5,
-   "secs": 20.02,
+   "secs": 20.04,
    "status": 200,
-   "vl_calls": 10
+   "vl_calls": 28
   },
   {
    "build": "main",
@@ -655,14 +657,14 @@
    "round": 5,
    "secs": 4.02,
    "status": 200,
-   "vl_calls": 3
+   "vl_calls": 4
   },
   {
    "build": "main",
    "page": "landing",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 17363,
+   "ms": 17329,
    "status": 200
   },
   {
@@ -670,16 +672,27 @@
    "page": "landing",
    "phase": "cold",
    "cell": "complete",
-   "ms": 61779,
+   "ms": 61811,
    "requests": 43,
    "status": 200
   },
   {
    "build": "main",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 43,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
    "page": "service-logs",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 9289,
+   "ms": 5275,
    "status": 200
   },
   {
@@ -687,16 +700,27 @@
    "page": "service-logs",
    "phase": "cold",
    "cell": "complete",
-   "ms": 13253,
+   "ms": 13206,
    "requests": 6,
    "status": 200
   },
   {
    "build": "main",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
    "page": "service-labels",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 5296,
+   "ms": 5253,
    "status": 200
   },
   {
@@ -704,16 +728,27 @@
    "page": "service-labels",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9223,
-   "requests": 8,
+   "ms": 9385,
+   "requests": 11,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 11,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "main",
    "page": "service-fields",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 5271,
+   "ms": 5202,
    "status": 200
   },
   {
@@ -721,25 +756,47 @@
    "page": "service-fields",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9333,
+   "ms": 9298,
    "requests": 8,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "main",
    "page": "service-patterns",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9200,
+   "ms": 9142,
    "requests": 5,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 5,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "landing",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 17372,
+   "ms": 17329,
    "status": 200
   },
   {
@@ -747,16 +804,27 @@
    "page": "landing",
    "phase": "cold",
    "cell": "complete",
-   "ms": 61815,
+   "ms": 61811,
    "requests": 43,
    "status": 200
   },
   {
    "build": "pr",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 43,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
    "page": "service-logs",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 9366,
+   "ms": 5191,
    "status": 200
   },
   {
@@ -764,16 +832,27 @@
    "page": "service-logs",
    "phase": "cold",
    "cell": "complete",
-   "ms": 13263,
+   "ms": 13164,
    "requests": 6,
    "status": 200
   },
   {
    "build": "pr",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
    "page": "service-labels",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 5248,
+   "ms": 5251,
    "status": 200
   },
   {
@@ -781,16 +860,27 @@
    "page": "service-labels",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9219,
-   "requests": 8,
+   "ms": 9384,
+   "requests": 11,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 11,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "service-fields",
    "phase": "cold",
    "cell": "first chart",
-   "ms": 5278,
+   "ms": 5203,
    "status": 200
   },
   {
@@ -798,25 +888,47 @@
    "page": "service-fields",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9343,
+   "ms": 9301,
    "requests": 8,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "service-patterns",
    "phase": "cold",
    "cell": "complete",
-   "ms": 9205,
+   "ms": 9142,
    "requests": 5,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "cold",
+   "cell": "answers",
+   "requests": 5,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   },
   {
    "build": "main",
    "page": "landing",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 13320,
+   "ms": 9275,
    "status": 200
   },
   {
@@ -824,16 +936,27 @@
    "page": "landing",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 57778,
+   "ms": 37483,
    "requests": 43,
    "status": 200
   },
   {
    "build": "main",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 43,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
    "page": "service-logs",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 9722,
+   "ms": 5218,
    "status": 200
   },
   {
@@ -841,16 +964,27 @@
    "page": "service-logs",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 13538,
+   "ms": 9204,
    "requests": 6,
    "status": 200
   },
   {
    "build": "main",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
    "page": "service-labels",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 5443,
+   "ms": 5209,
    "status": 200
   },
   {
@@ -858,16 +992,27 @@
    "page": "service-labels",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 9389,
-   "requests": 8,
+   "ms": 9338,
+   "requests": 10,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 10,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
   },
   {
    "build": "main",
    "page": "service-fields",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 5773,
+   "ms": 5183,
    "status": 200
   },
   {
@@ -875,25 +1020,47 @@
    "page": "service-fields",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 9700,
+   "ms": 9144,
    "requests": 8,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 8,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
   },
   {
    "build": "main",
    "page": "service-patterns",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 10114,
+   "ms": 9137,
    "requests": 5,
    "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 5,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "landing",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 10308,
+   "ms": 6172,
    "status": 200
   },
   {
@@ -901,16 +1068,27 @@
    "page": "landing",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 54434,
+   "ms": 34484,
    "requests": 43,
    "status": 200
   },
   {
    "build": "pr",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 43,
+   "items": 1,
+   "equal_ref": false,
+   "path": "index/volume",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
    "page": "service-logs",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 10377,
+   "ms": 5158,
    "status": 200
   },
   {
@@ -918,8 +1096,27 @@
    "page": "service-logs",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 10220,
+   "ms": 9154,
    "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 5165,
    "status": 200
   },
   {
@@ -927,16 +1124,27 @@
    "page": "service-labels",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 9585,
-   "requests": 5,
+   "ms": 9323,
+   "requests": 10,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 10,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "service-fields",
    "phase": "second visit",
    "cell": "first chart",
-   "ms": 5448,
+   "ms": 5165,
    "status": 200
   },
   {
@@ -944,18 +1152,304 @@
    "page": "service-fields",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 9345,
+   "ms": 9147,
    "requests": 8,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 8,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
   },
   {
    "build": "pr",
    "page": "service-patterns",
    "phase": "second visit",
    "cell": "complete",
-   "ms": 9302,
+   "ms": 9150,
    "requests": 5,
    "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "second visit",
+   "cell": "answers",
+   "requests": 5,
+   "items": 1,
+   "equal_ref": false,
+   "path": "detected_labels",
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 13326,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 49346,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 43,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 5196,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13149,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 17194,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 17183,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 5170,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13135,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13144,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 5,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 13243,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 49346,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 43,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 5192,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13160,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 6,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 6236,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13187,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "first chart",
+   "ms": 5145,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13121,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 8,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "past 5 minutes",
+   "cell": "complete",
+   "ms": 13149,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "past 5 minutes",
+   "cell": "answers",
+   "requests": 5,
+   "items": 0,
+   "equal_ref": true,
+   "path": "",
+   "not_200": 0
   }
  ]
 }
