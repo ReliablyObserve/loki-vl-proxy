@@ -673,24 +673,46 @@ func drilldownBudget(r records) string {
 	}
 	table(&b, []string{"Drilldown request, 3h", "first ask: main", "first ask: change", "refreshed every 60 s: main", "refreshed every 60 s: change"}, rows)
 	b.WriteString("\n")
+	phases := []string{"cold", "second visit", "past 5 minutes"}
 	var pages [][]string
-	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields"} {
+	var differ []string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
 		c := []string{page}
-		for _, phase := range []string{"cold", "second visit"} {
+		for _, phase := range phases {
 			for _, build := range []string{"main", "pr"} {
+				of := func(cell string) []row {
+					return rec.pick(func(x row) bool { return x.Page == page && x.Phase == phase && x.Build == build && x.Cell == cell })
+				}
 				get := func(cell string) string {
-					x := rec.pick(func(x row) bool { return x.Page == page && x.Phase == phase && x.Build == build && x.Cell == cell })
-					if len(x) == 0 {
-						return "-"
+					if x := of(cell); len(x) > 0 {
+						return seconds(x[0].MS / 1000)
 					}
-					return seconds(x[0].MS / 1000)
+					return "-"
 				}
 				c = append(c, get("first chart")+" / "+get("complete")+" s")
+				for _, x := range of("answers") {
+					if x.Items > 0 {
+						differ = append(differ, fmt.Sprintf("%s, %s, %s: %d of %d (%s)", map[string]string{"main": "main", "pr": "change"}[build], phase, page, x.Items, x.Requests, x.Path))
+					}
+				}
 			}
 		}
 		pages = append(pages, c)
 	}
-	table(&b, []string{"Logs Drilldown page in Grafana (first chart / complete)", "main, first visit", "change, first visit", "main, second visit", "change, second visit"}, pages)
+	table(&b, []string{"Logs Drilldown page in Grafana (first chart / complete)", "main, first visit", "change, first visit", "main, second visit", "change, second visit", "main, past 5 minutes", "change, past 5 minutes"}, pages)
+	checked := rec.pick(func(x row) bool { return x.Cell == "answers" })
+	total := 0
+	for _, x := range checked {
+		total += x.Requests
+	}
+	if len(differ) == 0 {
+		fmt.Fprintf(&b, "\nEvery one of the %d requests Grafana sent got the exact answer for that request.\n", total)
+	} else {
+		fmt.Fprintf(&b, "\nAnswers differ from the exact answer for that request in %d places (requests of %d checked):\n\n", len(differ), total)
+		for _, d := range differ {
+			b.WriteString("- " + d + "\n")
+		}
+	}
 	return b.String()
 }
 
