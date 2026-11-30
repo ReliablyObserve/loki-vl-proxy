@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
+  - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
+  - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
+  - A span that VictoriaLogs answers with a timeout or 503 is halved by the existing batch back-off.
+  - Queries whose label filter refills dropped rows per window keep window reads.
+  - Behind a VictoriaLogs select at 4 s per call, a sparse 24h query went from about 25 `/hits` calls and up to 25 reads in 16-37 serial round trips (65-151 s) to 2 reads (8 s); over 7 days, from 211-269 calls (433-756 s) to 8 (20 s).
+  - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
+  - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
+  - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
+
 ### Fixed
 
 - A binary metric expression one of whose operands answers more than `-backend-max-buffered-response-bytes` once encoded, while the VictoriaLogs read under it fits, now answers what Loki answers instead of 500 `rpc error: code = ResourceExhausted ... (67108865 vs. 67108864)`. Example: `rate({service_name="api-gateway"}[5m]) + count_over_time({service_name="api-gateway"} | json [1h])` at a 60 s step, whose JSON side has one series per distinct label set (Loki answers no series). When an operand's captured answer overflows, the binary route evaluates the other operand, then reads the overflowing one again through a streaming filter that keeps only the series the join reads:

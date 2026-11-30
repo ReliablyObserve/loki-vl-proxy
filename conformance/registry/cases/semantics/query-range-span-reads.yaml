@@ -1,0 +1,66 @@
+id: semantics/query-range-span-reads
+title: A sparse windowed log query reads its uncached windows in spans, answering as window reads do (fixed)
+proves:
+  - window-bounds-and-step-alignment
+  - loki_api_v1_query_range
+consumer: drilldown
+why: |
+  A windowed log query whose first window did not hold the limit sent one
+  /select/logsql/hits call per remaining window (the prefilter, at most four
+  at once) and then read the kept windows in batches of the adaptive
+  parallelism, which stays at its minimum (2) when VictoriaLogs answers
+  slower than -query-range-latency-backoff. Hits estimates above
+  -query-range-expensive-hit-threshold cut those batches to one window. Behind
+  a VictoriaLogs select answering every call in about 4 s, a sparse or
+  filtered 24h query made about 25 /hits calls and up to 25 reads in 16-37
+  serial round trips (one to two and a half minutes) where Loki answers in
+  seconds.
+
+  Fixed (-query-range-span-max, default 24h): in place of the prefilter
+  (where it would run, so never more calls than with it), when the lines of the windows
+  read so far show that the limit needs more windows than one parallel batch
+  reads, the next uncached windows are read with one VictoriaLogs query per
+  span, limit = the lines still missing, and the /hits prefilter is skipped.
+  A span answered below its limit holds every row of its windows; one that
+  reached it holds every row of the windows before the one of its last row.
+  Those windows are kept in the window cache under the keys and with the
+  rows a read of each window alone keeps (rows on a window's last
+  nanosecond, which a window read's exclusive end leaves out, are dropped).
+  The window holding the cut is read on its own, as before, so equal
+  timestamps at the cut resolve as they did. A span VictoriaLogs answers with
+  a timeout or 503 is halved by the batch back-off. Queries whose label
+  filter refills rows per window keep window reads.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |= "needle"'
+    start: 'now-24h'
+    end: 'now'
+    limit: '1000'
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    The newest 1000 matching lines of the range, as Loki answers them and as
+    window-by-window reads answer them, read from VictoriaLogs with the first
+    window and one span read, no /hits call.
+gap:
+  status: fixed
+  fixed_by: null
+  impact: drilldown-visible
+  visual: none
+  visual_reason: 'a latency and call-count change: every answer is the one window-by-window reads give (random differential over ties, window-end rows and undecodable rows; real VictoriaLogs v1.49.0 and v1.54.0 comparison), so panels are unchanged'
+  effort: M
+  area: 'internal/proxy/query_range_windowing.go proxyLogQueryWindowed, queryRangeSpanBatch, fetchQueryRangeWindowSpans, readQueryRangeSpan'
+  loki: 'the newest (forward: oldest) limit lines of the range; Loki reads its splits until the limit is met'
+  proxy: 'first window alone, then one VictoriaLogs read per span of uncached windows for sparse queries; complete windows kept per window'
+  planned_test: 'TestQueryRangeSpanReadsAnswerLikeWindowReads, TestQueryRangeSpanReadsSparseRangeCalls, TestQueryRangeSpanKeepsWindowsAsWindowReads, TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp, TestQueryRangeSpanStopsOnCancel, TestQueryRangeSpanSkipsLabelFilterRefill (internal/proxy); TestQueryRangeSpanReadsRealVictoriaLogs and TestQueryRangePrefilterLatencyReport (measurements)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

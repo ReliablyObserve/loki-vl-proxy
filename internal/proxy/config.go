@@ -68,6 +68,7 @@ type HandlerConfig struct {
 	queryRangeHistoryCacheTTL             time.Duration
 	queryRangePrefilterIndexStats         bool
 	queryRangePrefilterMinWindows         int
+	queryRangeSpanMax                     time.Duration
 	queryRangeStreamAwareBatching         bool
 	queryRangeExpensiveWindowHitThreshold int64
 	queryRangeExpensiveWindowMaxParallel  int

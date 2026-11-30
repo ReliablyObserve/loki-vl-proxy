@@ -165,6 +165,7 @@ type proxyRuntimeConfig struct {
 	queryRangeHistoryTTL                time.Duration
 	queryRangePrefilterIndexStats       bool
 	queryRangePrefilterMinWindows       int
+	queryRangeSpanMax                   time.Duration
 	queryRangeStreamAwareBatching       bool
 	queryRangeExpensiveHitThreshold     int64
 	queryRangeExpensiveMaxParallel      int
@@ -780,6 +781,7 @@ func run(
 	queryRangeHistoryTTL := fs.Duration("query-range-history-cache-ttl", 24*time.Hour, "Cache TTL for historical query_range windows older than -query-range-freshness")
 	queryRangePrefilterIndexStats := fs.Bool("query-range-prefilter-index-stats", true, "Use /select/logsql/hits preflight to skip empty query_range windows before log fanout")
 	queryRangePrefilterMinWindows := fs.Int("query-range-prefilter-min-windows", 8, "Minimum split windows required before enabling query_range prefilter")
+	queryRangeSpanMax := fs.Duration("query-range-span-max", 24*time.Hour, "Longest time range one VictoriaLogs read covers for several uncached query_range windows of a sparse log query. Where the /hits prefilter would run (-query-range-prefilter-index-stats, at least -query-range-prefilter-min-windows windows) and the lines the first window held show the limit needs more windows than one parallel batch reads, the next uncached windows are read with one /select/logsql/query (limit = the lines still missing) instead of one call per window, the /hits prefilter is skipped, and every window the read proves complete is kept in the window cache as if read on its own. Answers are the same and a request never makes more VictoriaLogs calls than with the prefilter; calls drop from one per window to one per span, which matters most when each call is slow (a federated or remote select). Larger values save more calls and round trips on long ranges; smaller values bound how much one read scans (a span that times out is halved). 0 reads every window on its own and keeps the /hits prefilter")
 	queryRangeStreamAwareBatching := fs.Bool("query-range-stream-aware-batching", true, "Reduce query_range batch parallelism for expensive windows estimated from prefilter hits")
 	queryRangeExpensiveHitThreshold := fs.Int64("query-range-expensive-hit-threshold", 2000, "Prefilter hit threshold above which a query_range window is treated as expensive")
 	queryRangeExpensiveMaxParallel := fs.Int("query-range-expensive-max-parallel", 1, "Maximum window parallelism for expensive query_range windows")
@@ -1162,6 +1164,7 @@ func run(
 			queryRangeHistoryTTL:                *queryRangeHistoryTTL,
 			queryRangePrefilterIndexStats:       *queryRangePrefilterIndexStats,
 			queryRangePrefilterMinWindows:       *queryRangePrefilterMinWindows,
+			queryRangeSpanMax:                   *queryRangeSpanMax,
 			queryRangeStreamAwareBatching:       *queryRangeStreamAwareBatching,
 			queryRangeExpensiveHitThreshold:     *queryRangeExpensiveHitThreshold,
 			queryRangeExpensiveMaxParallel:      *queryRangeExpensiveMaxParallel,
@@ -2693,6 +2696,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		QueryRangeHistoryCacheTTL:          cfg.queryRangeHistoryTTL,
 		QueryRangePrefilterIndexStats:      cfg.queryRangePrefilterIndexStats,
 		QueryRangePrefilterMinWindows:      cfg.queryRangePrefilterMinWindows,
+		QueryRangeSpanMax:                  cfg.queryRangeSpanMax,
 		QueryRangeStreamAwareBatching:      cfg.queryRangeStreamAwareBatching,
 		QueryRangeExpensiveHitThreshold:    cfg.queryRangeExpensiveHitThreshold,
 		QueryRangeExpensiveMaxParallel:     cfg.queryRangeExpensiveMaxParallel,
@@ -3184,6 +3188,7 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 			"history_cache_ttl", proxyCfg.QueryRangeHistoryCacheTTL,
 			"prefilter_index_stats", proxyCfg.QueryRangePrefilterIndexStats,
 			"prefilter_min_windows", proxyCfg.QueryRangePrefilterMinWindows,
+			"span_max", proxyCfg.QueryRangeSpanMax.String(),
 			"stream_aware_batching", proxyCfg.QueryRangeStreamAwareBatching,
 			"expensive_hit_threshold", proxyCfg.QueryRangeExpensiveHitThreshold,
 			"expensive_max_parallel", proxyCfg.QueryRangeExpensiveMaxParallel,

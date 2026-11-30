@@ -676,6 +676,7 @@ These flags control Loki-compatible `query_range` split/merge execution with per
 | `-parse-risk-probe-settle` | — | `5m` | The part of a window newer than now minus this is never remembered by `-parse-risk-probe-cache-ttl` and is probed on every request, so lines that arrive late for recent timestamps are still seen |
 | `-query-range-prefilter-index-stats` | — | `true` | Use `/select/logsql/hits` preflight to skip empty split windows before expensive log fanout |
 | `-query-range-prefilter-min-windows` | — | `8` | Minimum split-window count required before prefilter is enabled |
+| `-query-range-span-max` | — | `24h` | Longest time range one VictoriaLogs read covers for several uncached windows of a sparse log query. Where the `/hits` prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows) and the lines of the first window show the limit needs more windows than one parallel batch reads, the next uncached windows (up to this range) are read with one `/select/logsql/query` whose limit is the lines still missing, and the `/hits` prefilter is skipped. Every window the read proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges and other replicas reuse it. Answers are the same as reading window by window and a request never makes more VictoriaLogs calls than with the prefilter: one call per span instead of one per window plus one `/hits` per window, which matters most when each call is slow (a federated or remote select). A span VictoriaLogs answers with a timeout is halved like a window batch. Queries whose label filter refills rows per window keep window reads. `0s` restores window-by-window reads and the prefilter. See [slow backends](#slow-victorialogs-select) |
 | `-query-range-stream-aware-batching` | — | `true` | Reduce parallelism for windows estimated as expensive from prefilter hits |
 | `-query-range-expensive-hit-threshold` | — | `2000` | Prefilter hit threshold above which a window is treated as expensive |
 | `-query-range-expensive-max-parallel` | — | `1` | Maximum parallel fetches for expensive windows |
@@ -754,12 +755,34 @@ Use these metrics to tune safely:
 - `loki_vl_proxy_window_prefilter_attempt_total`, `loki_vl_proxy_window_prefilter_error_total` (counters)
 - `loki_vl_proxy_window_prefilter_kept_total`, `loki_vl_proxy_window_prefilter_skipped_total` (counters)
 - `loki_vl_proxy_window_prefilter_duration_seconds` (histogram)
+- `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total`, `loki_vl_proxy_window_span_unproven_total` (counters): span reads (`-query-range-span-max`), the windows they answered in full and kept, and the windows past the row where a span reached its limit (read on their own next)
 
 Recommended loop:
 
 1. Increase `-query-range-adaptive-max-parallel` only if latency EWMA stays below target and error EWMA stays near zero during peak load.
 2. Increase `-query-range-history-cache-ttl` only if disk utilization and cache hit ratio justify it.
 3. Set `-disk-cache-max-bytes` before increasing TTL windows beyond 24h.
+
+### Slow VictoriaLogs select
+
+When every VictoriaLogs call is slow but VictoriaLogs is not loaded (a federated or remote `vlselect`, a few seconds per
+call), the number of calls one log query makes, and how many of them must wait for each other, sets its time. With the
+1h split a log query is up to one call per hour of its range. The latency EWMA then stays above
+`-query-range-latency-backoff`, so windows are read `-query-range-adaptive-min-parallel` at a time.
+
+- `-query-range-span-max` (default `24h`) reads the uncached windows of a sparse log query with one call per span
+  instead of one per window, and skips the `/hits` prefilter, on ranges of at least `-query-range-prefilter-min-windows`
+  windows. A sparse query over 24 hours is then two calls (the first window, then one span), over 7 days about eight.
+  Shorter ranges keep window reads. Dense queries, whose first windows hold the limit, keep reading window
+  by window. Raising it to `168h` makes a sparse 7-day query two calls; each call then scans up to that range, and a
+  span VictoriaLogs answers with a timeout (`-search.maxQueryDuration`) is halved.
+- With `-query-range-span-max=0` (window-by-window reads), `-query-range-prefilter-index-stats=false` removes one `/hits`
+  call per window; `-query-range-split-interval=24h` cuts the windows (and the window-cache granularity) to days.
+- `-query-range-latency-target` and `-query-range-latency-backoff` above the backend's normal latency let the adaptive
+  parallelism grow instead of staying at its minimum.
+
+`loki_vl_proxy_window_span_read_total` counts the span reads and `loki_vl_proxy_window_fetch_seconds` shows the
+per-call latency.
 
 ### Metadata vs Live Query Freshness
 

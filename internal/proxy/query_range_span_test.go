@@ -1,0 +1,391 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+)
+
+// newSpanTestProxy runs the windowed log path with the production defaults
+// (newLeadWindowProxy) and -query-range-span-max=spanMax.
+func newSpanTestProxy(t *testing.T, backendURL string, spanMax time.Duration, c *cache.Cache, mutate func(*Config)) *Proxy {
+	t.Helper()
+	if c == nil {
+		c = cache.New(60*time.Second, 50000)
+	}
+	cfg := Config{
+		BackendURL:                      backendURL,
+		Cache:                           c,
+		LogLevel:                        "error",
+		QueryRangeWindowingEnabled:      true,
+		QueryRangeSplitInterval:         time.Hour,
+		QueryRangeMaxParallel:           2,
+		QueryRangeAdaptiveParallel:      true,
+		QueryRangeParallelMin:           2,
+		QueryRangeParallelMax:           8,
+		QueryRangeLatencyTarget:         1500 * time.Millisecond,
+		QueryRangeLatencyBackoff:        3 * time.Second,
+		QueryRangeAdaptiveCooldown:      30 * time.Second,
+		QueryRangeErrorBackoffThreshold: 0.02,
+		QueryRangeFreshness:             10 * time.Minute,
+		QueryRangeHistoryCacheTTL:       24 * time.Hour,
+		QueryRangePrefilterIndexStats:   true,
+		QueryRangePrefilterMinWindows:   8,
+		QueryRangeStreamAwareBatching:   true,
+		QueryRangeExpensiveHitThreshold: 2000,
+		QueryRangeExpensiveMaxParallel:  1,
+		QueryRangeAlignWindows:          true,
+		QueryRangeWindowTimeout:         20 * time.Second,
+		QueryRangeSpanMax:               spanMax,
+	}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("failed to create proxy: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	return p
+}
+
+func spanAsk(t *testing.T, ctx context.Context, p *Proxy, query string, start, end time.Time, limit int, direction string) *httptest.ResponseRecorder {
+	t.Helper()
+	q := url.Values{}
+	q.Set("query", query)
+	q.Set("start", strconv.FormatInt(start.UnixNano(), 10))
+	q.Set("end", strconv.FormatInt(end.UnixNano(), 10))
+	q.Set("limit", strconv.Itoa(limit))
+	if direction != "" {
+		q.Set("direction", direction)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	p.handleQueryRange(rec, req)
+	return rec
+}
+
+// spanCanonicalAnswer is a query_range answer with its stream label maps in
+// key order (the proxy writes them in map order) and without the request's
+// own statistics: what two answers must share to be the same answer.
+func spanCanonicalAnswer(body []byte) string {
+	var v map[string]any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return string(body)
+	}
+	if data, ok := v["data"].(map[string]any); ok {
+		delete(data, "stats")
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
+// spanTestRows builds rows over [from, to) hour by hour, each hour empty,
+// sparse or dense, with rows on the last nanosecond of an hour, rows sharing
+// a timestamp and rows VictoriaLogs answers that the proxy cannot decode.
+func spanTestRows(rng *rand.Rand, from, to time.Time) ([]int64, map[int64]bool) {
+	var rows []int64
+	undecodable := map[int64]bool{}
+	for h := from.Truncate(time.Hour); h.Before(to); h = h.Add(time.Hour) {
+		n := 0
+		switch rng.Intn(4) {
+		case 1:
+			n = 1 + rng.Intn(5)
+		case 2:
+			n = 20 + rng.Intn(60)
+		case 3:
+			n = 300 + rng.Intn(900)
+		}
+		for k := 0; k < n; k++ {
+			ts := h.UnixNano() + rng.Int63n(int64(time.Hour))
+			rows = append(rows, ts)
+			switch rng.Intn(40) {
+			case 0:
+				rows = append(rows, ts) // a tie
+			case 1:
+				undecodable[ts] = true
+			}
+		}
+		if rng.Intn(3) == 0 {
+			rows = append(rows, h.Add(time.Hour).UnixNano()-1) // the hour's last nanosecond
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i] < rows[j] })
+	return rows, undecodable
+}
+
+// TestQueryRangeSpanReadsAnswerLikeWindowReads holds span reads to the
+// window reads they replace: over random data (empty, sparse and dense
+// hours, rows on a window's last nanosecond, equal timestamps, undecodable
+// rows), ranges, directions and limits, the answer is byte for byte the same
+// and VictoriaLogs gets no more calls.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanReadsAnswerLikeWindowReads(t *testing.T) {
+	now := time.Now().UTC()
+	limits := []int{1, 7, 100, 1000}
+	for seed := int64(1); seed <= 150; seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		rows, undecodable := spanTestRows(rng, now.Add(-80*time.Hour), now)
+		end := now.Add(-time.Duration(rng.Int63n(int64(30 * time.Hour))))
+		if rng.Intn(3) == 0 {
+			end = now
+		}
+		width := time.Duration(1+rng.Intn(48))*time.Hour + time.Duration(rng.Int63n(int64(time.Hour)))
+		start := end.Add(-width)
+		limit := limits[rng.Intn(len(limits))]
+		direction := ""
+		if rng.Intn(3) == 0 {
+			direction = "forward"
+		}
+		var bodies [2]string
+		var calls [2]int64
+		for k, spanMax := range []time.Duration{0, 24 * time.Hour} {
+			vl := &slowVL{rows: rows, selectorRows: rows, undecodable: undecodable}
+			srv := httptest.NewServer(vl)
+			p := newSpanTestProxy(t, srv.URL, spanMax, nil, nil)
+			rec := spanAsk(t, context.Background(), p, `{app="svc"}`, start, end, limit, direction)
+			srv.Close()
+			if rec.Code != http.StatusOK {
+				t.Fatalf("seed %d span=%s: status %d: %s", seed, spanMax, rec.Code, rec.Body.String())
+			}
+			bodies[k], calls[k] = spanCanonicalAnswer(rec.Body.Bytes()), vl.reads.Load()+vl.hits.Load()
+		}
+		if bodies[0] != bodies[1] {
+			t.Fatalf("seed %d (%s..%s, limit %d, %q): span reads answer differently\nwindow reads: %.600s\nspan reads:   %.600s",
+				seed, start.Format(time.RFC3339), end.Format(time.RFC3339), limit, direction, bodies[0], bodies[1])
+		}
+		if calls[1] > calls[0] {
+			t.Errorf("seed %d (%s, limit %d, %q): span reads made %d VictoriaLogs calls, window reads %d", seed, width, limit, direction, calls[1], calls[0])
+		}
+	}
+}
+
+// TestQueryRangeSpanReadsSparseRangeCalls pins the calls of a sparse 24h log
+// query: the first window, then one span read for the other 24 windows, no
+// /hits prefilter; and windows the span proved complete are reused.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanReadsSparseRangeCalls(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Hour).Add(30 * time.Minute)
+	var rows []int64
+	for h := now.Add(-48 * time.Hour).Truncate(time.Hour); h.Before(now); h = h.Add(4 * time.Hour) {
+		rows = append(rows, h.Add(7*time.Minute).UnixNano())
+	}
+	vl := &slowVL{rows: rows, selectorRows: rows}
+	srv := httptest.NewServer(vl)
+	defer srv.Close()
+	p := newSpanTestProxy(t, srv.URL, 24*time.Hour, nil, nil)
+	end := now.Add(-2 * time.Hour)
+	rec := spanAsk(t, context.Background(), p, `{app="svc"}`, end.Add(-24*time.Hour), end, 1000, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if reads, hits, spans := vl.reads.Load(), vl.hits.Load(), vl.spanReads.Load(); reads != 2 || hits != 0 || spans != 1 {
+		t.Fatalf("got %d reads (%d spans) and %d /hits calls, want the first window and one span", reads, spans, hits)
+	}
+	if !strings.Contains(collectMetricsText(t, p.metrics), "loki_vl_proxy_window_span_read_total 1") {
+		t.Fatalf("span read not counted")
+	}
+	// The same range moved by a minute: the response cache misses, every
+	// window the span proved complete comes from the window cache; only the
+	// first window (its start moved) and the new last one are read.
+	vl.resetCounts()
+	rec = spanAsk(t, context.Background(), p, `{app="svc"}`, end.Add(-24*time.Hour+time.Minute), end.Add(time.Minute), 1000, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if reads := vl.reads.Load(); reads > 2 {
+		t.Fatalf("moved range read %d windows, want at most the two edge windows", reads)
+	}
+}
+
+// TestQueryRangeSpanKeepsWindowsAsWindowReads holds the window cache entries a
+// span writes to the ones window reads write: a proxy reading windows one by
+// one (-query-range-span-max=0, as an older replica of the fleet does) that
+// shares the cache answers a moved range from the span's windows, reading
+// only the edge windows, and answers as it does from its own reads.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanKeepsWindowsAsWindowReads(t *testing.T) {
+	now := time.Now().UTC()
+	rng := rand.New(rand.NewSource(7))
+	rows, undecodable := spanTestRows(rng, now.Add(-40*time.Hour), now)
+	end := now.Add(-3 * time.Hour)
+	const query = `{app="svc"} |= "line"`
+	moved := func(p *Proxy) *httptest.ResponseRecorder {
+		return spanAsk(t, context.Background(), p, query, end.Add(-30*time.Hour+time.Minute), end.Add(time.Minute), 5000, "")
+	}
+
+	shared := cache.New(60*time.Second, 50000)
+	vl := &slowVL{rows: rows, selectorRows: rows, undecodable: undecodable}
+	srv := httptest.NewServer(vl)
+	defer srv.Close()
+	spanProxy := newSpanTestProxy(t, srv.URL, 24*time.Hour, shared, nil)
+	if rec := spanAsk(t, context.Background(), spanProxy, query, end.Add(-30*time.Hour), end, 5000, ""); rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if vl.spanReads.Load() == 0 {
+		t.Fatal("no span read")
+	}
+	vl.resetCounts()
+	windowProxy := newSpanTestProxy(t, srv.URL, 0, shared, nil)
+	got := moved(windowProxy)
+	if got.Code != http.StatusOK {
+		t.Fatalf("status %d", got.Code)
+	}
+	if reads := vl.reads.Load(); reads > 2 {
+		t.Fatalf("window reads after a span read %d windows (and %d /hits calls), want only the two edge windows", reads, vl.hits.Load())
+	}
+
+	freshVL := &slowVL{rows: rows, selectorRows: rows, undecodable: undecodable}
+	freshSrv := httptest.NewServer(freshVL)
+	defer freshSrv.Close()
+	want := moved(newSpanTestProxy(t, freshSrv.URL, 0, nil, nil))
+	if spanCanonicalAnswer(got.Body.Bytes()) != spanCanonicalAnswer(want.Body.Bytes()) {
+		t.Fatalf("answer from span-kept windows differs\nwant %.400s\ngot  %.400s", want.Body.String(), got.Body.String())
+	}
+}
+
+// TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp holds a span VictoriaLogs
+// cannot answer in time (its -search.maxQueryDuration answers 503) to the
+// existing batch halving: smaller spans, then single windows, same answer.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp(t *testing.T) {
+	now := time.Now().UTC()
+	rng := rand.New(rand.NewSource(11))
+	rows, _ := spanTestRows(rng, now.Add(-30*time.Hour), now)
+	end := now.Add(-time.Hour)
+	ask := func(spanMax, failOver time.Duration) (string, *slowVL) {
+		vl := &slowVL{rows: rows, selectorRows: rows, failOver: failOver}
+		srv := httptest.NewServer(vl)
+		defer srv.Close()
+		p := newSpanTestProxy(t, srv.URL, spanMax, nil, nil)
+		rec := spanAsk(t, context.Background(), p, `{app="svc"} |= "line"`, end.Add(-20*time.Hour), end, 5000, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("span=%s failOver=%s: status %d: %s", spanMax, failOver, rec.Code, rec.Body.String())
+		}
+		return spanCanonicalAnswer(rec.Body.Bytes()), vl
+	}
+	want, _ := ask(0, 0)
+	got, vl := ask(24*time.Hour, 5*time.Hour)
+	if got != want {
+		t.Fatalf("answer after halving differs\nwant %.400s\ngot  %.400s", want, got)
+	}
+	if vl.spanReads.Load() == 0 {
+		t.Fatal("no span was tried")
+	}
+}
+
+// TestQueryRangeSpanStopsOnCancel holds a span read to the request's context.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanStopsOnCancel(t *testing.T) {
+	now := time.Now().UTC()
+	vl := &slowVL{latency: 300 * time.Millisecond}
+	srv := httptest.NewServer(vl)
+	defer srv.Close()
+	p := newSpanTestProxy(t, srv.URL, 24*time.Hour, nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 450*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	rec := spanAsk(t, ctx, p, `{app="svc"}`, now.Add(-24*time.Hour), now.Add(-time.Hour), 1000, "")
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("cancelled request took %s", took)
+	}
+	if rec.Code == http.StatusOK {
+		t.Fatalf("cancelled request answered 200")
+	}
+}
+
+// TestQueryRangeSpanSkipsLabelFilterRefill keeps window reads for queries
+// whose label filter refills rows per window.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanSkipsLabelFilterRefill(t *testing.T) {
+	now := time.Now().UTC()
+	vl := &slowVL{}
+	srv := httptest.NewServer(vl)
+	defer srv.Close()
+	p := newSpanTestProxy(t, srv.URL, 24*time.Hour, nil, func(cfg *Config) {
+		cfg.LabelStyle, cfg.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
+	})
+	if !p.lokiCompatibleProfile() {
+		t.Fatal("not the Loki-compatible profile")
+	}
+	rec := spanAsk(t, context.Background(), p, `{app="svc"} | logfmt | pod="1"`, now.Add(-24*time.Hour), now.Add(-time.Hour), 1000, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if spans := vl.spanReads.Load(); spans != 0 {
+		t.Fatalf("label-filter query read %d spans", spans)
+	}
+}
+
+func TestQueryRangeSpanWindowIndex(t *testing.T) {
+	asc := []queryRangeWindow{{0, 9}, {10, 19}, {20, 29}}
+	desc := []queryRangeWindow{{20, 29}, {10, 19}, {0, 9}}
+	for _, c := range []struct {
+		ts        int64
+		asc, desc int
+	}{{-1, -1, -1}, {0, 0, 2}, {9, 0, 2}, {10, 1, 1}, {29, 2, 0}, {30, -1, -1}} {
+		if got := queryRangeSpanWindowIndex(asc, c.ts); got != c.asc {
+			t.Errorf("asc ts %d: got %d want %d", c.ts, got, c.asc)
+		}
+		if got := queryRangeSpanWindowIndex(desc, c.ts); got != c.desc {
+			t.Errorf("desc ts %d: got %d want %d", c.ts, got, c.desc)
+		}
+	}
+	if queryRangeSpanWindowIndex(nil, 1) != -1 {
+		t.Error("empty span")
+	}
+}
+
+func TestLineCountingReader(t *testing.T) {
+	for in, want := range map[string]int{"": 0, "\n\n": 0, "{}\n": 1, "{}\n{}": 2, "{}\n \n{}\n": 2, "{}\r\n{}\r\n": 2} {
+		c := &lineCountingReader{r: strings.NewReader(in)}
+		buf := make([]byte, 1)
+		for {
+			if _, err := c.Read(buf); err != nil {
+				break
+			}
+		}
+		if c.rows() != want {
+			t.Errorf("%q: got %d rows want %d", in, c.rows(), want)
+		}
+	}
+}
+
+func TestQueryRangeSpanBatch(t *testing.T) {
+	p := newSpanTestProxy(t, "http://127.0.0.1:1", 24*time.Hour, nil, nil) // parallel 2
+	h := int64(time.Hour)
+	windows := make([]queryRangeWindow, 30)
+	for i := range windows {
+		windows[i] = queryRangeWindow{startNs: int64(30-i) * h, endNs: int64(31-i)*h - 1}
+	}
+	for _, c := range []struct {
+		name                     string
+		i, lines, remaining, win int
+		size                     int
+		span                     bool
+	}{
+		{"no lines yet: one full span", 1, 0, 1000, 24, 24, true},
+		{"short tail: the windows left", 20, 0, 1000, 24, 10, true},
+		{"one span covers the need", 1, 100, 1000, 24, 24, true},
+		{"dense: window reads", 1, 600, 1000, 24, 0, false},
+		{"need equals parallel: window reads", 1, 500, 1000, 24, 0, false},
+		{"spans of one window: off", 1, 0, 1000, 1, 0, false},
+		{"one window left", 29, 0, 1000, 24, 0, false},
+		{"limit met", 1, 0, 0, 24, 0, false},
+	} {
+		size, span := p.queryRangeSpanBatch(windows, c.i, c.lines, c.remaining, c.win)
+		if size != c.size || span != c.span {
+			t.Errorf("%s: got (%d, %v) want (%d, %v)", c.name, size, span, c.size, c.span)
+		}
+	}
+}
