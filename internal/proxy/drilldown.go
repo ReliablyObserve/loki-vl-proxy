@@ -2456,10 +2456,10 @@ func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string
 }
 
 // detectedLabelNames reads the stream label names of the first detection
-// candidate of query that has any: those of the sample window (cappedParams)
-// and of the whole window (wholeParams), read side by side. sampled holds the
-// names the sample has when the whole window is wider; nil otherwise.
-func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string) (labelNames []string, cappedParams, wholeParams url.Values, sampled map[string]bool) {
+// candidate of query that has any, over the whole window (params), in one
+// VictoriaLogs call: the label inventory's buckets would read a long window in
+// many.
+func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string) ([]string, url.Values) {
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
 		if err != nil {
@@ -2473,65 +2473,29 @@ func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string
 		if end != "" {
 			params.Set("end", end)
 		}
-		capped := capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
-		wider := capped.Get("start") != params.Get("start")
-		var whole []string
-		var wholeErr error
-		var done chan struct{}
-		if wider {
-			// The whole window's names, read beside the capped ones.
-			done = make(chan struct{})
-			go func() {
-				defer close(done)
-				// One call over the whole window: the label inventory's
-				// buckets would read it in many.
-				items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
-				if err != nil {
-					wholeErr = err
-					return
-				}
-				whole = listingValues(items)
-				p.labelTranslator.LearnFieldAliases(whole)
-			}()
-		}
-		names, err := p.fetchStreamFieldNamesCached(ctx, capped)
-		if wider {
-			<-done
-			if err == nil && wholeErr != nil {
-				err = wholeErr
-			}
-			if err == nil {
-				sampled = make(map[string]bool, len(names))
-				for _, name := range names {
-					sampled[name] = true
-				}
-				names = names[:len(names):len(names)] // never append into a shared slice
-				for _, name := range whole {
-					if !sampled[name] {
-						names = append(names, name)
-					}
-				}
-			}
-		}
-		if err != nil || len(names) == 0 {
+		items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
+		if err != nil {
 			continue
 		}
-		return names, capped, params, sampled
+		names := listingValues(items)
+		if len(names) == 0 {
+			continue
+		}
+		p.labelTranslator.LearnFieldAliases(names)
+		return names, params
 	}
-	return nil, nil, nil, nil
+	return nil, nil
 }
 
 // detectNativeLabelsViaFieldValues fetches stream label names via stream_field_names
 // then their values in parallel via field_values. Returns only stream labels (not all
 // indexed fields) to match Loki's detected_labels semantics.
 //
-// Values are sampled from the window's last minutes (metadataMaxFieldNamesWindow),
-// but the label names are those of every stream in the whole window, as Loki lists
-// them: the names of the capped and of the whole window are read in parallel, and a
-// label only the whole window holds (a stream quiet in the last minutes, or a service
-// with no line there at all) gets its values from the whole window.
+// Names and values are those of every stream in the whole window, as Loki lists
+// them, so a service with no line in the window's last minutes keeps its labels and
+// a label's cardinality counts every stream of the window.
 func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
-	labelNames, cappedParams, wholeParams, sampled := p.detectedLabelNames(ctx, query, start, end)
+	labelNames, baseParams := p.detectedLabelNames(ctx, query, start, end)
 	if len(labelNames) == 0 {
 		return nil, fmt.Errorf("no stream label names found")
 	}
@@ -2557,22 +2521,11 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			var vals []string
-			var err error
-			if sampled != nil && !sampled[vlName] {
-				// A label only the whole window holds: its values in one call
-				// over the whole window.
-				queryParams := cloneURLValues(wholeParams)
-				queryParams.Set("field", vlName)
-				var items []vlValueHits
-				if items, err = p.fetchVLListingOnce(ctx, "/select/logsql/field_values", queryParams); err == nil {
-					vals = listingValues(items)
-				}
-			} else {
-				queryParams := cloneURLValues(cappedParams)
-				queryParams.Set("field", vlName)
-				vals, err = p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
-			}
+			queryParams := cloneURLValues(baseParams)
+			queryParams.Set("field", vlName)
+			// One call over the whole window, as the names.
+			items, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_values", queryParams)
+			vals := listingValues(items)
 			if err != nil {
 				failMu.Lock()
 				if firstErr == nil {
@@ -2641,7 +2594,6 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 		if end != "" {
 			params.Set("end", end)
 		}
-		params = capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
 		body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("native_streams", ctx, params), "/select/logsql/streams", params)
 		if err != nil {
 			lastErr = err

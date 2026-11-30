@@ -1,20 +1,19 @@
 id: drilldown/detected-labels-sampled-cardinality
-title: detected_labels cardinality is sampled from the window's last minutes; Loki counts every stream its ingesters hold (documented)
+title: detected_labels counts label values over the requested window; Loki counts every stream its ingesters hold (documented)
 proves:
   - loki_api_v1_detected_labels
 consumer: drilldown
 evidence: needs recording
 why: |
   Loki answers detected_labels from the streams its ingesters hold, whatever
-  the requested window; the proxy
-  samples the window's last 5 minutes (metadataMaxFieldNamesWindow). The label
-  names must match: the proxy reads the names of the whole window beside the
-  sample (one stream_field_names call, in parallel), so a service quiet in the
-  last minutes keeps its labels, and a label only the whole window holds gets
-  its values from the whole window (one field_values call each)
-  (TestDetectedLabelsListsTheWholeWindowsLabels). Only the cardinality numbers
-  of labels the sample holds are covered by this case (bench/visual's compare
-  rule says the same).
+  the requested window. The proxy lists the labels of every stream in the
+  requested window and counts their values over that window (one
+  stream_field_names call and one field_values call per label over the whole
+  window; TestDetectedLabelsListsTheWholeWindowsLabels). Before, it sampled the
+  window's last 5 minutes, so a service quiet for 5 minutes lost its labels.
+  Measured against Loki 3.7.10 over 3h, the names and cardinalities match;
+  the difference left is a window with no line of the streams at all, where
+  Loki can still list what its ingesters hold and the proxy lists nothing.
 request:
   method: GET
   path: /loki/api/v1/detected_labels
@@ -28,13 +27,14 @@ compare:
   mode: observed
   fields: [detectedLabels.cardinality]
   expect: |
-    Same label names; cardinality differs by design.
+    Same label names and cardinalities over a window holding the streams' lines;
+    a window with none of their lines can differ (Loki lists ingester streams).
 gap:
   status: documented
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/patterns.go handleDetectedLabels'
   loki: 'cardinality over every stream the ingesters hold, whatever the requested window'
-  proxy: 'sampled cardinality'
+  proxy: 'cardinality over the requested window'
   planned_test: 'bench/parity diff rule (documented facet)'
   clusters: []

@@ -15,11 +15,11 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
-// detected_labels lists the labels of every stream in the requested window, as
-// Loki does, even when the window's last minutes (where the values are sampled)
-// hold no line of them: a service quiet for the last minutes keeps its labels,
-// and a label only an earlier stream carries is listed with its values from the
-// whole window. Labels the last minutes hold keep their sampled values.
+// detected_labels lists the labels of every stream in the requested window and
+// counts their values over the whole window, as Loki does: a service quiet for
+// the window's last minutes keeps its labels, a label only an earlier stream
+// carries is listed, and a label's cardinality counts every stream of the
+// window, not only those of its last minutes.
 //
 // conformance: drilldown/detected-labels-sampled-cardinality
 func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
@@ -32,7 +32,7 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 	}{
 		{name: "quiet service", recent: nil, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
 		{name: "a label only earlier streams carry", recent: []string{"app", "env"}, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
-		{name: "every label recent", recent: []string{"app", "env", "pod"}, want: map[string]int{"app": 1, "env": 1, "pod": 1}},
+		{name: "every label recent", recent: []string{"app", "env", "pod"}, want: map[string]int{"app": 1, "env": 1, "pod": 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var nameReads atomic.Int64

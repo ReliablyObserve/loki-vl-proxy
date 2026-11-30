@@ -429,11 +429,6 @@ func (p *Proxy) cachedFieldNames(ctx context.Context, cacheKey string) ([]string
 	return fields, true
 }
 
-// metadataMaxFieldNamesWindow bounds the Drilldown detected_labels sampling calls
-// (stream listing and per-label field_values in drilldown.go). It is NOT applied
-// to /labels or /label/{name}/values, which always cover the full requested range.
-const metadataMaxFieldNamesWindow = 5 * time.Minute
-
 // capMetadataStartOnly caps the start of the time range to at most maxWindow before
 // end, without bucketing either timestamp. This preserves the original end value so
 // that recently-ingested data (within the last bucket interval) is never excluded,

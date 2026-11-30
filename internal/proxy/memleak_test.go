@@ -669,7 +669,7 @@ func TestMemLeak_CapMetadataStartOnly_HighVolume(t *testing.T) {
 
 	before := mlHeapBefore()
 	for i := 0; i < cycles; i++ {
-		_ = capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
+		_ = capMetadataStartOnly(params, 5*time.Minute)
 	}
 	mlAssert(t, "label-metadata/cap-time-range", before, mlHeapAfter(), cycles, boundMB)
 }
