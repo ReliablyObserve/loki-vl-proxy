@@ -510,3 +510,15 @@ func TestDrilldownAnswer_AuthScopesNeverShareALastAnswer(t *testing.T) {
 		t.Fatal("alice's moved window did not answer from her own last answer")
 	}
 }
+
+// A detached Drilldown read gets the request's backend timeout, never the
+// shorter label background timeout that cut slow listings before they stored
+// an answer.
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownAnswer_DetachedReadKeepsTheBackendTimeout(t *testing.T) {
+	p, _ := newDrilldownProxy(t, http.NotFoundHandler(), drilldownProxyOptions{staleness: 5 * time.Minute, budget: time.Second})
+	if got, short := p.drilldownReadTimeout(), p.labelBackgroundTimeout(); got < p.backendTimeout() || got <= short {
+		t.Fatalf("detached read timeout %s, want the backend timeout %s (label background timeout %s)", got, p.backendTimeout(), short)
+	}
+}

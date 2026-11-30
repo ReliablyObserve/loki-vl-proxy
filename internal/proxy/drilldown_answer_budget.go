@@ -380,7 +380,7 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		p.observeInternalOperation(ctx, "drilldown_answer", "busy", time.Since(started))
 		return metadataEdgeAnswer{}
 	case drilldownRefreshStart:
-		results = p.startMetadataEdgeRefresh(ctx, r, cacheKey, func(refreshCtx context.Context) ([]byte, error) {
+		results = p.startDetachedRefresh(ctx, r, cacheKey, "metadata_edge_refresh", p.drilldownReadTimeout(), func(refreshCtx context.Context) (any, error) {
 			defer p.trackDrilldownRefresh(ref.key, cacheKey, ref.orgID)()
 			return answer(refreshCtx)
 		})
@@ -434,4 +434,15 @@ func (p *Proxy) observeDrilldownWait(ctx context.Context, ref drilldownLastAnswe
 	if ref.ok {
 		p.observeInternalOperation(ctx, "drilldown_answer", "waited", time.Since(started))
 	}
+}
+
+// drilldownReadTimeout bounds a Drilldown request's detached read: the
+// backend timeout the request itself has, so a read that outlives its request
+// is never cut shorter than it would have run in the request (the label
+// background timeout, 10 s, cut slow listings before they stored an answer).
+func (p *Proxy) drilldownReadTimeout() time.Duration {
+	if d := p.backendTimeout(); d > 0 {
+		return d
+	}
+	return 2 * time.Minute
 }
