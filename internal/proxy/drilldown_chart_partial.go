@@ -46,9 +46,21 @@ const drilldownPartialWarning = "still loading, refresh to see more"
 // record (its read start and window; no body).
 const drilldownChartEndPrefix = "ddchart:v1:"
 
-// drilldownCutTimeout bounds the cache-only evaluation of a cut window: it
-// reads the caches only, so anything slower means it waits for something.
-const drilldownCutTimeout = 500 * time.Millisecond
+// drilldownCutTimeout bounds the cache-only evaluation of a cut window, which
+// runs once -drilldown-answer-budget has passed: half the budget, at least
+// 100 ms and at most 500 ms, so a partial answer comes at most 1.5 times the
+// budget (the budget plus 100 ms below 200 ms) after the request. It reads the
+// caches only, so anything slower means it waits for something.
+func drilldownCutTimeout(budget time.Duration) time.Duration {
+	switch cut := budget / 2; {
+	case cut < 100*time.Millisecond:
+		return 100 * time.Millisecond
+	case cut > 500*time.Millisecond:
+		return 500 * time.Millisecond
+	default:
+		return cut
+	}
+}
 
 // drilldownCacheOnlyKey marks a request that may not call VictoriaLogs.
 type drilldownCacheOnlyKey struct{}
@@ -172,8 +184,16 @@ func drilldownStepNs(r *http.Request) (int64, bool) {
 func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next http.Handler, ref drilldownLastAnswerRef, stepNs int64) {
 	started := time.Now()
 	ctx := r.Context()
-	// full runs the request as it came and records its answer; a 200 also
-	// records the chart's previous exact answer for the next request.
+	// record keeps the chart's previous exact answer (its read start and
+	// window, no body) for the next request.
+	record := func(readStart time.Time) {
+		if enc := encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, []byte{'1'}); enc != nil {
+			p.cache.SetWithTTL(ref.key, enc, ref.bound)
+		}
+	}
+	// full runs the request as it came, detached, and records its answer for
+	// the requests that wait for it; a 200 is recorded as the chart's exact
+	// answer.
 	full := func(runCtx context.Context) (*drilldownRecorded, error) {
 		readStart := time.Now()
 		rec := newDrilldownRecorder()
@@ -182,9 +202,22 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 			rec.status = http.StatusOK
 		}
 		if rec.status == http.StatusOK && rec.header.Get(staleResponseHeader) == "" {
-			p.cache.SetWithTTL(ref.key, encodeDrilldownLastAnswer(readStart, ref.startNs, ref.endNs, []byte{'1'}), ref.bound)
+			record(readStart)
 		}
 		return &drilldownRecorded{status: rec.status, header: rec.header.Clone(), body: rec.body.Bytes()}, nil
+	}
+	// direct runs the request on w as it came (written as it is produced,
+	// never buffered) and records a 200 exact answer.
+	direct := func(outcome string) {
+		readStart := time.Now()
+		sc := &statusCapture{ResponseWriter: w, code: http.StatusOK}
+		next.ServeHTTP(sc, r)
+		if sc.wroteHeader && sc.code == http.StatusOK && w.Header().Get(staleResponseHeader) == "" {
+			record(readStart)
+		}
+		if outcome != "" {
+			p.observeDrilldownChart(ctx, outcome, started)
+		}
 	}
 	last, usable := p.usableDrilldownChartEnd(ctx, ref)
 	cut := int64(0)
@@ -194,18 +227,14 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 	if cut == 0 {
 		// Nothing of this chart is known to be cached: the request waits for
 		// its read, as before, and records it.
-		rec, _ := full(ctx)
-		p.observeDrilldownChart(ctx, "waited", started)
-		rec.writeTo(w)
+		direct("waited")
 		return
 	}
 	runKey := ref.key + ":" + strconv.FormatInt(ref.startNs, 10) + ":" + strconv.FormatInt(ref.endNs, 10)
 	var results <-chan singleflight.Result
 	switch p.drilldownRefreshFor(ref.key, runKey, ref.orgID) {
 	case drilldownRefreshBusy:
-		rec, _ := full(ctx)
-		p.observeDrilldownChart(ctx, "busy", started)
-		rec.writeTo(w)
+		direct("busy")
 		return
 	case drilldownRefreshStart:
 		results = p.startDetachedRefresh(ctx, r, runKey, "drilldown_chart_refresh", p.drilldownReadTimeout(), func(refreshCtx context.Context) (any, error) {
@@ -213,8 +242,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 			return full(refreshCtx)
 		})
 		if results == nil {
-			rec, _ := full(ctx)
-			rec.writeTo(w)
+			direct("")
 			return
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
@@ -239,9 +267,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 	}
 	if results == nil {
 		// Another window of this chart is being read: wait for this one.
-		rec, _ := full(ctx)
-		p.observeDrilldownChart(ctx, "waited", started)
-		rec.writeTo(w)
+		direct("waited")
 		return
 	}
 	select {
@@ -289,7 +315,7 @@ func (p *Proxy) usableDrilldownChartEnd(ctx context.Context, ref drilldownLastAn
 // VictoriaLogs: the body of a 200 answer, or false when the evaluation needed
 // VictoriaLogs, failed or took longer than drilldownCutTimeout.
 func (p *Proxy) drilldownCutAnswer(r *http.Request, next http.Handler, cut int64) ([]byte, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), drilldownCutTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), drilldownCutTimeout(p.drilldownAnswerBudget))
 	defer cancel()
 	only := &drilldownCacheOnly{cancel: cancel}
 	ctx = context.WithValue(ctx, drilldownCacheOnlyKey{}, only)

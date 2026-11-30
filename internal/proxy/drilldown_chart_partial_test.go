@@ -218,3 +218,24 @@ func TestDrilldownChart_FirstViewAndOtherClientsWait(t *testing.T) {
 		held.hold()
 	}
 }
+
+// The cache-only evaluation of a cut window gets half the answer budget,
+// within [100 ms, 500 ms]: a partial chart answers within 1.5 times the budget
+// (the budget plus 100 ms below 200 ms).
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownChart_CutTimeoutFollowsTheBudget(t *testing.T) {
+	for budget, want := range map[time.Duration]time.Duration{
+		0:                      100 * time.Millisecond,
+		50 * time.Millisecond:  100 * time.Millisecond,
+		200 * time.Millisecond: 100 * time.Millisecond,
+		600 * time.Millisecond: 300 * time.Millisecond,
+		time.Second:            500 * time.Millisecond,
+		10 * time.Second:       500 * time.Millisecond,
+		-1 * time.Millisecond:  100 * time.Millisecond,
+	} {
+		if got := drilldownCutTimeout(budget); got != want {
+			t.Errorf("drilldownCutTimeout(%s) = %s, want %s", budget, got, want)
+		}
+	}
+}
