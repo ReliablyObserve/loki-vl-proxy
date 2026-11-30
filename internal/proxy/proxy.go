@@ -1095,6 +1095,7 @@ type Proxy struct {
 	parseRiskProbeCacheTTL             time.Duration
 	levelLessBases                     levelLessMemory // per-stream reads lately seen holding a stream without a level label
 	parseRiskProbeSettle               time.Duration
+	levelPresenceAhead                 levelPresenceRefreshes // presence probes moved off a read's path (detected_level_presence.go)
 	queryRangeWindowTimeout            time.Duration
 	queryRangePartialResponses         bool
 	queryRangeBackgroundWarm           bool
@@ -2389,6 +2390,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	waitKeepWarm(ctx, &p.keepWarmWG)
 	p.stopStreamLabelNames()
 	p.stopMetadataEdgeRefreshes(ctx)
+	p.stopLevelPresenceRefreshes(ctx)
 	if p.limiter != nil {
 		p.limiter.Stop()
 	}

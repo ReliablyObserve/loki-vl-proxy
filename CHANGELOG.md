@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
   - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
   - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
+- A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
+  - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.
+  - The answer stays exact: the read already carries the witness, which flags any row of the newer part holding a level field or key the mask leaves out; that drops the mask and reads the full chain, as for a late line inside the remembered part.
+  - A first view of a selector, a window that starts before the remembered part, and a busy replica (the background probe never queues for an admission slot) probe first as before.
+  - Measured with every VictoriaLogs call delayed 4 s: the same chart refreshed every 30 s answered in 8.0 s on main and in 4.0 s with this change, with the same calls (one probe, one read). The answers for 3 services at 1h and 24h, cold and three refreshes, are identical to main's. With an undelayed VictoriaLogs the refresh p50 is 1.6-1.9 ms against 2.0 ms, at the same proxy CPU.
+  - New internal operations: `detected_level_presence` (outcome `cached_ahead`) and `detected_level_presence_refresh` (`refreshed`, `covered`, `superseded`, `skipped`, `failed`, `stopped`) in `loki_vl_proxy_internal_operation_total` and `_duration_seconds`.
+
+## [2.398.1] - 2026-11-30
 
 ### Security
 
