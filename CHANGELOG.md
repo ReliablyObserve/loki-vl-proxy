@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.399.2] - 2026-11-30
+
 ### Fixed
 
 - The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
+## [2.399.1] - 2026-11-30
 
 ### Performance
 
@@ -29,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - five Drilldown listings opened at once: the slowest 54.0 s → 18.2 s on one replica and 54.1 s → 22.6 s on three.
 
   The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
+
+## [2.399.0] - 2026-11-30
+
+### Performance
 
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
