@@ -2455,19 +2455,11 @@ func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string
 	return summaries, nil
 }
 
-// detectNativeLabelsViaFieldValues fetches stream label names via stream_field_names
-// then their values in parallel via field_values. Returns only stream labels (not all
-// indexed fields) to match Loki's detected_labels semantics.
-//
-// Values are sampled from the window's last minutes (metadataMaxFieldNamesWindow),
-// but the label names are those of every stream in the whole window, as Loki lists
-// them: the names of the capped and of the whole window are read in parallel, and a
-// label only the whole window holds (a stream quiet in the last minutes, or a service
-// with no line there at all) gets its values from the whole window.
-func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
-	var labelNames []string
-	var cappedParams, wholeParams url.Values
-	var sampled map[string]bool
+// detectedLabelNames reads the stream label names of the first detection
+// candidate of query that has any: those of the sample window (cappedParams)
+// and of the whole window (wholeParams), read side by side. sampled holds the
+// names the sample has when the whole window is wider; nil otherwise.
+func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string) (labelNames []string, cappedParams, wholeParams url.Values, sampled map[string]bool) {
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
 		if err != nil {
@@ -2524,10 +2516,22 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 		if err != nil || len(names) == 0 {
 			continue
 		}
-		labelNames = names
-		cappedParams, wholeParams = capped, params
-		break
+		return names, capped, params, sampled
 	}
+	return nil, nil, nil, nil
+}
+
+// detectNativeLabelsViaFieldValues fetches stream label names via stream_field_names
+// then their values in parallel via field_values. Returns only stream labels (not all
+// indexed fields) to match Loki's detected_labels semantics.
+//
+// Values are sampled from the window's last minutes (metadataMaxFieldNamesWindow),
+// but the label names are those of every stream in the whole window, as Loki lists
+// them: the names of the capped and of the whole window are read in parallel, and a
+// label only the whole window holds (a stream quiet in the last minutes, or a service
+// with no line there at all) gets its values from the whole window.
+func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
+	labelNames, cappedParams, wholeParams, sampled := p.detectedLabelNames(ctx, query, start, end)
 	if len(labelNames) == 0 {
 		return nil, fmt.Errorf("no stream label names found")
 	}
