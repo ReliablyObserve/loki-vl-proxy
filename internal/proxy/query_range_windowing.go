@@ -705,7 +705,7 @@ func (p *Proxy) readQueryRangeSpan(
 	// A span gets the per-window timeout (VictoriaLogs' own
 	// -search.maxQueryDuration bounds it too); one that fails makes the rest
 	// of the request read window by window (proxyLogQueryWindowed).
-	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, shape, categorizedLabels, emitStructuredMetadata)
+	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
 		return err
 	}
@@ -822,7 +822,7 @@ func (p *Proxy) fetchQueryRangeWindowUncached(
 	p.metrics.RecordQueryRangeWindowCacheMiss()
 	// The window's VictoriaLogs work is its build cost (vl_reuse.go).
 	ctx, built := withWorkScope(ctx)
-	entries, _, err := p.readQueryRangeRows(ctx, r, logsqlQuery, windowLimit, window.startNs, window.endNs, p.queryRangeWindowTimeout, shape, categorizedLabels, emitStructuredMetadata)
+	entries, _, err := p.readQueryRangeRows(ctx, r, logsqlQuery, windowLimit, window.startNs, window.endNs, p.queryRangeWindowTimeout, false, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
 		return queryRangeWindowCacheEntry{}, err
 	}
@@ -851,8 +851,9 @@ func (p *Proxy) keepQueryRangeWindow(cacheKey string, window queryRangeWindow, e
 
 // readQueryRangeRows reads the log rows of [startNs, endNs) (VictoriaLogs
 // leaves the end out) with the given limit, sorted in the request's
-// direction, and converts them to window entries. rows is the number of rows
-// VictoriaLogs answered before any conversion or label-filter refill.
+// direction, and converts them to window entries. With countRows, rows is the
+// number of rows VictoriaLogs answered before any conversion or label-filter
+// refill.
 func (p *Proxy) readQueryRangeRows(
 	ctx context.Context,
 	r *http.Request,
@@ -860,6 +861,7 @@ func (p *Proxy) readQueryRangeRows(
 	limit int,
 	startNs, endNs int64,
 	timeout time.Duration,
+	countRows bool,
 	shape logQueryShape,
 	categorizedLabels bool,
 	emitStructuredMetadata bool,
@@ -899,12 +901,16 @@ func (p *Proxy) readQueryRangeRows(
 		if err == nil && resp.StatusCode < 400 {
 			p.breaker.RecordSuccess()
 			p.observeQueryRangeWindowFetch(fetchDuration, false)
-			counted := &lineCountingReader{r: resp.Body}
-			var body io.Reader = counted
+			var counted *lineCountingReader
+			var body io.Reader = resp.Body
+			if countRows {
+				counted = &lineCountingReader{r: resp.Body}
+				body = counted
+			}
 			if shape.parsed && shape.exposure.filtersLineFields() && p.lokiCompatibleProfile() {
 				// Rows a Loki label filter would not match are dropped
 				// before the window's limit, reading further pages to fill it.
-				filled, err := p.refillLineFieldRows(fetchCtx, counted, params, limit, r.FormValue("direction") == "forward", &shape.exposure,
+				filled, err := p.refillLineFieldRows(fetchCtx, body, params, limit, r.FormValue("direction") == "forward", &shape.exposure,
 					!categorizedLabels || !emitStructuredMetadata, func(ctx context.Context, next url.Values) (*http.Response, error) {
 						return p.vlPostHTTP(ctx, "/select/logsql/query", next)
 					})
@@ -919,7 +925,10 @@ func (p *Proxy) readQueryRangeRows(
 			if convErr != nil {
 				return nil, 0, convErr
 			}
-			return entries, counted.rows(), nil
+			if counted != nil {
+				rows = counted.rows()
+			}
+			return entries, rows, nil
 		}
 
 		var fetchErr error
@@ -963,8 +972,8 @@ func (p *Proxy) readQueryRangeRows(
 	return nil, 0, lastFetchErr
 }
 
-// lineCountingReader counts the non-empty lines read through it: the rows of
-// a VictoriaLogs JSON-lines answer.
+// lineCountingReader counts the lines read through it: the rows of a
+// VictoriaLogs JSON-lines answer (one row per line, no empty lines).
 type lineCountingReader struct {
 	r       io.Reader
 	n       int
@@ -973,17 +982,9 @@ type lineCountingReader struct {
 
 func (c *lineCountingReader) Read(b []byte) (int, error) {
 	n, err := c.r.Read(b)
-	for _, ch := range b[:n] {
-		switch ch {
-		case '\n':
-			if c.pending {
-				c.n++
-			}
-			c.pending = false
-		case ' ', '\t', '\r':
-		default:
-			c.pending = true
-		}
+	if n > 0 {
+		c.n += bytes.Count(b[:n], []byte{'\n'})
+		c.pending = b[n-1] != '\n'
 	}
 	return n, err
 }

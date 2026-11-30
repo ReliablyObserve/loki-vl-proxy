@@ -349,7 +349,7 @@ func TestQueryRangeSpanWindowIndex(t *testing.T) {
 }
 
 func TestLineCountingReader(t *testing.T) {
-	for in, want := range map[string]int{"": 0, "\n\n": 0, "{}\n": 1, "{}\n{}": 2, "{}\n \n{}\n": 2, "{}\r\n{}\r\n": 2} {
+	for in, want := range map[string]int{"": 0, "{}\n": 1, "{}\n{}": 2, "{}\n{}\n": 2, "{}\r\n{}\r\n": 2} {
 		c := &lineCountingReader{r: strings.NewReader(in)}
 		buf := make([]byte, 1)
 		for {
