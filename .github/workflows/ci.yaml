@@ -1168,6 +1168,11 @@ jobs:
       - name: Verify generated configuration and limits reference
         run: go run ./cmd/configdoc -check
 
+      - name: Real-life scenario tables match their measurement records
+        run: |
+          go run ./test/scenarios -check
+          go test ./test/scenarios -count=1
+
       # Every workflow has an inventory row, and docs/ci-workflows.md shows the triggers the files declare: a
       # pull request that adds, removes or renames a workflow, or changes its triggers, regenerates the page.
       # The package's tests also hold the wiring of the report workflows, which a workflow-only pull request

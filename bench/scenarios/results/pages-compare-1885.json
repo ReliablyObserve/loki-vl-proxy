@@ -1,0 +1,13 @@
+{
+ "meta": {"build": "bd6e3df3f", "date": "2026-11-29", "main": "b6ab19be7", "merged": "9e53785c2", "pr": 1885, "stack": "local visual stack (bench/visual/stack.py): VictoriaLogs and Loki seeded with 24 hours, Grafana with the pinned Logs Drilldown"},
+ "rows": [
+  {"main_vs_pr": "7/7", "page": "dd-label-pod-over-series-limit", "phase": "cold", "pr_vs_loki": "4/7 identical, 3 explained", "range": "1h", "requests": 7},
+  {"main_vs_pr": "16/16", "page": "dd-labels", "phase": "cold", "pr_vs_loki": "n/a", "range": "24h", "requests": 16},
+  {"main_vs_pr": "3/3", "page": "explore-label-browser-pod", "phase": "cold", "pr_vs_loki": "n/a", "range": "24h", "requests": 3},
+  {"main_vs_pr": "3/3", "page": "explore-label-browser", "phase": "cold", "pr_vs_loki": "n/a", "range": "24h", "requests": 3},
+  {"main_vs_pr": "7/7", "page": "dd-label-pod-over-series-limit", "phase": "warm", "pr_vs_loki": "4/7 identical, 3 explained", "range": "1h", "requests": 7},
+  {"main_vs_pr": "16/16", "page": "dd-labels", "phase": "warm", "pr_vs_loki": "n/a", "range": "24h", "requests": 16},
+  {"main_vs_pr": "3/3", "page": "explore-label-browser-pod", "phase": "warm", "pr_vs_loki": "n/a", "range": "24h", "requests": 3},
+  {"main_vs_pr": "3/3", "page": "explore-label-browser", "phase": "warm", "pr_vs_loki": "n/a", "range": "24h", "requests": 3}
+ ]
+}
