@@ -389,3 +389,58 @@ func TestQueryRangeSpanBatch(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkQueryRangeSpanSparse24h measures a cold sparse 24h log query
+// (4 lines in every 4th hour) through the proxy against an in-process fake
+// VictoriaLogs with no latency: window reads and the /hits prefilter
+// (span-max=0) against span reads (span-max=24h). Proxy setup is untimed.
+func BenchmarkQueryRangeSpanSparse24h(b *testing.B) {
+	now := time.Now().UTC()
+	var rows []int64
+	for h := now.Add(-30 * time.Hour).Truncate(time.Hour); h.Before(now); h = h.Add(4 * time.Hour) {
+		for k := 0; k < 4; k++ {
+			rows = append(rows, h.Add(time.Duration(k)*15*time.Minute+7*time.Second).UnixNano())
+		}
+	}
+	vl := &slowVL{rows: rows, selectorRows: rows}
+	srv := httptest.NewServer(vl)
+	defer srv.Close()
+	end := now.Add(-time.Hour)
+	for _, spanMax := range []time.Duration{0, 24 * time.Hour} {
+		b.Run("span-max="+spanMax.String(), func(b *testing.B) {
+			t := &testing.T{}
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				p := newSpanBenchProxy(b, srv.URL, spanMax)
+				b.StartTimer()
+				rec := spanAsk(t, context.Background(), p, `{app="svc"}`, end.Add(-24*time.Hour), end, 1000, "")
+				b.StopTimer()
+				if rec.Code != http.StatusOK {
+					b.Fatalf("status %d", rec.Code)
+				}
+				_ = p.Shutdown(context.Background())
+				b.StartTimer()
+			}
+		})
+	}
+}
+
+func newSpanBenchProxy(b *testing.B, backendURL string, spanMax time.Duration) *Proxy {
+	b.Helper()
+	p, err := New(Config{
+		BackendURL: backendURL, Cache: cache.New(60*time.Second, 50000), LogLevel: "error",
+		QueryRangeWindowingEnabled: true, QueryRangeSplitInterval: time.Hour, QueryRangeMaxParallel: 2,
+		QueryRangeAdaptiveParallel: true, QueryRangeParallelMin: 2, QueryRangeParallelMax: 8,
+		QueryRangeLatencyTarget: 1500 * time.Millisecond, QueryRangeLatencyBackoff: 3 * time.Second,
+		QueryRangeAdaptiveCooldown: 30 * time.Second, QueryRangeErrorBackoffThreshold: 0.02,
+		QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour,
+		QueryRangePrefilterIndexStats: true, QueryRangePrefilterMinWindows: 8, QueryRangeStreamAwareBatching: true,
+		QueryRangeExpensiveHitThreshold: 2000, QueryRangeExpensiveMaxParallel: 1, QueryRangeAlignWindows: true,
+		QueryRangeWindowTimeout: 20 * time.Second, QueryRangeSpanMax: spanMax,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return p
+}
