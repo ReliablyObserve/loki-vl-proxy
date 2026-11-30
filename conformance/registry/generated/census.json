@@ -3967,6 +3967,8 @@
     "test/e2e-compat/vl_stream_grouped_checks_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/vl_stream_grouped_checks_test.go | vl-stream-grouped-label-checks",
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
+    "test/e2e-fleet/drilldown_chart_partial_test.go | loki_api_v1_query_range",
+    "test/e2e-fleet/drilldown_chart_partial_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/field_mapping_label_mode_test.go | field-mapping-label-names",
     "test/e2e-fleet/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
@@ -4024,7 +4026,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 956,
+      "go": 957,
       "playwright": 3
     },
     "page_kinds": {
