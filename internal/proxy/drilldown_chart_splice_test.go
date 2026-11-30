@@ -74,6 +74,9 @@ func TestSpliceDrilldownChart(t *testing.T) {
 		"vector":        {cut, strings.Replace(prev, "matrix", "vector", 1)},
 		"broken cut":    {`{"status":`, prev},
 		"bad point":     {cut, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[["x","1"]]}]}}`},
+		// The cut window ranked other series than prev: the union (3) would
+		// hold more than prev (2).
+		"more series": {cut, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"detected_level":"error"},"values":[[120,"9"]]},{"metric":{"detected_level":"info"},"values":[[120,"3"]]}]}}`},
 	} {
 		if _, _, ok := spliceDrilldownChart([]byte(pair[0]), []byte(pair[1]), 110*s, 130*s, 10*s); ok {
 			t.Errorf("%s: spliced", name)

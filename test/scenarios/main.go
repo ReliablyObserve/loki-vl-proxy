@@ -723,7 +723,7 @@ func drilldownBudget(r records) string {
 	return b.String()
 }
 
-// drilldownChart renders #1922's record: real Grafana Logs Drilldown pages on main, #1909 and the change (first
+// drilldownChart renders #1922's record: real Grafana Logs Drilldown pages on main before #1909, main and the change (first
 // visit, second visit), how far each chart's newest point lies before its request's end and before the exact
 // answer's newest point, and which answers differ from the exact one.
 func drilldownChart(r records) string {
@@ -731,7 +731,7 @@ func drilldownChart(r records) string {
 	var b strings.Builder
 	b.WriteString(provenance(rec.Meta))
 	builds := []string{"main", "base", "pr"}
-	names := map[string]string{"main": "main", "base": "#1909", "pr": "change"}
+	names := map[string]string{"main": "main before #1909", "base": "main", "pr": "change"}
 	phases := []string{"cold", "second visit"}
 	var pages [][]string
 	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {

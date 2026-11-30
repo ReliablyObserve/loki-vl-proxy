@@ -21,7 +21,8 @@ func BenchmarkDrilldownChartLayer(b *testing.B) {
 	}))
 	defer backend.Close()
 	p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(time.Minute, 1000), CompatCache: cache.New(time.Minute, 1000), LogLevel: "error",
-		DrilldownMaxStaleness: 5 * time.Minute, DrilldownAnswerBudget: time.Second, DrilldownMaxBackgroundRefreshes: 16})
+		DrilldownMaxStaleness: 5 * time.Minute, DrilldownAnswerBudget: time.Second, DrilldownMaxBackgroundRefreshes: 16,
+		DrilldownChartMaxBytes: 256 * 1024})
 	if err != nil {
 		b.Fatal(err)
 	}

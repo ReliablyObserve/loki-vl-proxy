@@ -62,8 +62,8 @@ why: |
   the newest step that previous answer left settled in the caches (its read
   start or end, whichever is earlier, minus -query-range-freshness),
   evaluated without any VictoriaLogs call (a call abandons it), followed by
-  that previous answer's own points from the cut to its end (owner decision
-  39, 2026-11-30: its body kept up to -drilldown-chart-max-bytes; never a
+  that previous answer's own points from the cut to its end (owner decision,
+  2026-11-30: its body kept up to -drilldown-chart-max-bytes; never a
   point after its end, never zero-filled); Loki's warnings field carries
   "still loading, refresh to see more" and X-Proxy-Stale-Response: true is
   set. Its newest point is the previous answer's (about one refresh interval

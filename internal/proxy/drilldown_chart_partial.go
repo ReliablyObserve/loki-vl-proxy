@@ -467,7 +467,8 @@ type drilldownSeries struct {
 // after untilNs (half a step of tolerance either way: points sit on the step
 // grid); a series only prev has there is added, and the series keep Loki's
 // order by label set. It returns the newest timestamp added, and false when
-// either body is not a matrix answer or nothing was added.
+// either body is not a matrix answer, nothing was added, or the union holds
+// more series than prev.
 func spliceDrilldownChart(cut, prev []byte, cutNs, untilNs, stepNs int64) ([]byte, int64, bool) {
 	matrix := func(body []byte) (top, data map[string]json.RawMessage, series []drilldownSeries, ok bool) {
 		var resultType string
@@ -537,7 +538,10 @@ func spliceDrilldownChart(cut, prev []byte, cutNs, untilNs, stepNs int64) ([]byt
 		at[key] = len(out)
 		out = append(out, drilldownSeries{Metric: s.Metric, Values: points})
 	}
-	if !added {
+	if !added || len(out) > len(older) {
+		// Nothing to add, or the union would hold more series than either
+		// answer (a breakdown near the series limit ranked other series in
+		// the two windows): the cut answer alone.
 		return nil, 0, false
 	}
 	order := make([]orderedLabelSet, len(out))
