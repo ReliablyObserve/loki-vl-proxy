@@ -777,7 +777,7 @@ func drilldownChart(r records) string {
 				seconds(median(behind)) + " / " + seconds(percentile(behind, 1)) + " s"})
 		}
 	}
-	table(&b, []string{"Landing page charts", "charts", "answered partial", "newest point before the request's end (median / max)", "newest point before the exact answer's (median / max)"}, lags)
+	table(&b, []string{"Landing page charts", "charts", "answered partial", "newest point before the request's end (median / max)", "newest point before the reference answer's (median / max)"}, lags)
 	var differ []string
 	total := 0
 	for _, x := range rec.pick(func(x row) bool { return x.Cell == "answers" }) {
@@ -787,9 +787,9 @@ func drilldownChart(r records) string {
 		}
 	}
 	if len(differ) == 0 {
-		fmt.Fprintf(&b, "\nApart from the partial charts, every one of the %d requests Grafana sent got the exact answer for that request.\n", total)
+		fmt.Fprintf(&b, "\nApart from the partial charts, every one of the %d requests Grafana sent got the reference's answer for that request.\n", total)
 	} else {
-		fmt.Fprintf(&b, "\nApart from the partial charts, answers differ from the exact answer for that request in %d places (requests of %d checked):\n\n", len(differ), total)
+		fmt.Fprintf(&b, "\nApart from the partial charts, answers differ from the reference's answer for that request in %d places (requests of %d checked):\n\n", len(differ), total)
 		for _, d := range differ {
 			b.WriteString("- " + d + "\n")
 		}

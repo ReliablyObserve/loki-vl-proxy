@@ -115,7 +115,7 @@ Logs Drilldown 3.2.0 does not display it. A chart whose background read finds no
 
 [//]: # (scenario:drilldown-chart-partial:start)
 
-Measured 2026-12-01 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `e9cc82e65`, change `4a8b8911e`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build); Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: 800,000 generated rows over 26 hours, 40 services, their timestamps reaching about 20 minutes past the start of the runs, so rows become visible as time passes; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit once the first finished, main before #1909 (e5e2efa67), main with #1909 (e9cc82e65) and the change one after another, each proxy started with empty caches; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
+Measured 2026-12-01 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `e9cc82e65`, change `4a8b8911e`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build); Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: 800,000 generated rows over 26 hours, 40 services, their timestamps reaching about 20 minutes past the start of the runs, so rows become visible as time passes; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit once the first finished, main before #1909 (e5e2efa67), main with #1909 (e9cc82e65) and the change one after another, each proxy started with empty caches; every request Grafana sent was sent again unchanged to main before #1909 (e5e2efa67) behind an undelayed VictoriaLogs, the reference, and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
 
 | Logs Drilldown page in Grafana (first chart / complete) | main before #1909, first visit | main, first visit | change, first visit | main before #1909, second visit | main, second visit | change, second visit |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ Measured 2026-12-01 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy
 | service-fields | 5.24 / 9.24 s | 5.35 / 9.42 s | 5.19 / 9.25 s | 5.25 / 9.13 s | 5.36 / 9.22 s | 2.23 / 9.20 s |
 | service-patterns | - / 9.12 s | - / 9.20 s | - / 9.15 s | - / 9.12 s | - / 9.22 s | - / 9.20 s |
 
-| Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the exact answer's (median / max) |
+| Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the reference answer's (median / max) |
 | --- | --- | --- | --- | --- |
 | main before #1909, first visit | 20 | 0 | 6.70 / 26.70 s | 0.000 / 0.000 s |
 | main, first visit | 20 | 0 | 7.20 / 7.20 s | 0.000 / 0.000 s |
@@ -134,7 +134,7 @@ Measured 2026-12-01 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy
 | main, second visit | 20 | 0 | 6.50 / 26.50 s | 0.000 / 0.000 s |
 | change, second visit | 20 | 20 | 132.70 / 132.70 s | 120.00 / 120.00 s |
 
-Apart from the partial charts, answers differ from the exact answer for that request in 19 places (requests of 436 checked):
+Apart from the partial charts, answers differ from the reference's answer for that request in 19 places (requests of 436 checked):
 
 - main, cold, landing: 1 of 43 (detected_labels)
 - main, cold, service-logs: 1 of 6 (detected_fields)
