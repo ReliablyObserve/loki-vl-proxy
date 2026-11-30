@@ -1,0 +1,32 @@
+{
+ "meta": {"build": "bd6e3df3f", "date": "2026-11-29", "main": "b6ab19be7", "merged": "9e53785c2", "pr": 1885, "stack": "local visual stack (bench/visual/stack.py): VictoriaLogs and Loki seeded with 24 hours, Grafana with the pinned Logs Drilldown"},
+ "rows": [
+  {"ask": "first", "build": "main", "cell": "pod 24h", "items": 319735, "secs": 0.249, "sha": "21e11afe4a"},
+  {"ask": "first", "build": "pr", "cell": "pod 24h", "items": 319735, "secs": 0.197, "sha": "21e11afe4a"},
+  {"ask": "first", "build": "loki", "cell": "pod 24h", "items": 323558, "secs": 1.111, "sha": "8025144300"},
+  {"ask": "repeat", "build": "main", "cell": "pod 24h", "items": 319735, "secs": 0.002, "sha": "21e11afe4a"},
+  {"ask": "repeat", "build": "pr", "cell": "pod 24h", "items": 319735, "secs": 0.002, "sha": "21e11afe4a"},
+  {"ask": "repeat", "build": "loki", "cell": "pod 24h", "items": 323558, "secs": 1.471, "sha": "8025144300"},
+  {"ask": "moved 6 min", "build": "main", "cell": "pod 24h", "items": 321085, "secs": 0.256, "sha": "5fcde3aea3"},
+  {"ask": "moved 6 min", "build": "pr", "cell": "pod 24h", "items": 321085, "secs": 0.218, "sha": "5fcde3aea3"},
+  {"ask": "moved 6 min", "build": "loki", "cell": "pod 24h", "items": 323558, "secs": 1.096, "sha": "8025144300"},
+  {"ask": "first", "build": "main", "cell": "pod {service_name=api-gateway} 24h", "items": 46792, "secs": 0.154, "sha": "cd503c0211"},
+  {"ask": "first", "build": "pr", "cell": "pod {service_name=api-gateway} 24h", "items": 46792, "secs": 0.167, "sha": "cd503c0211"},
+  {"ask": "first", "build": "loki", "cell": "pod {service_name=api-gateway} 24h", "items": 47350, "secs": 0.544, "sha": "b8feab915b"},
+  {"ask": "repeat", "build": "main", "cell": "pod {service_name=api-gateway} 24h", "items": 46792, "secs": 0.001, "sha": "cd503c0211"},
+  {"ask": "repeat", "build": "pr", "cell": "pod {service_name=api-gateway} 24h", "items": 46792, "secs": 0.001, "sha": "cd503c0211"},
+  {"ask": "repeat", "build": "loki", "cell": "pod {service_name=api-gateway} 24h", "items": 47350, "secs": 0.742, "sha": "b8feab915b"},
+  {"ask": "moved 6 min", "build": "main", "cell": "pod {service_name=api-gateway} 24h", "items": 46986, "secs": 0.051, "sha": "92afe846f0"},
+  {"ask": "moved 6 min", "build": "pr", "cell": "pod {service_name=api-gateway} 24h", "items": 46986, "secs": 0.047, "sha": "92afe846f0"},
+  {"ask": "moved 6 min", "build": "loki", "cell": "pod {service_name=api-gateway} 24h", "items": 47350, "secs": 0.54, "sha": "b8feab915b"},
+  {"ask": "first", "build": "main", "cell": "pod 6h", "items": 81005, "secs": 0.055, "sha": "95abc1aee7"},
+  {"ask": "first", "build": "pr", "cell": "pod 6h", "items": 81005, "secs": 0.045, "sha": "95abc1aee7"},
+  {"ask": "first", "build": "loki", "cell": "pod 6h", "items": 323558, "secs": 1.04, "sha": "8025144300"},
+  {"ask": "repeat", "build": "main", "cell": "pod 6h", "items": 81005, "secs": 0.001, "sha": "95abc1aee7"},
+  {"ask": "repeat", "build": "pr", "cell": "pod 6h", "items": 81005, "secs": 0.001, "sha": "95abc1aee7"},
+  {"ask": "repeat", "build": "loki", "cell": "pod 6h", "items": 323558, "secs": 1.084, "sha": "8025144300"},
+  {"ask": "moved 6 min", "build": "main", "cell": "pod 6h", "items": 81008, "secs": 0.097, "sha": "2b8f09cc66"},
+  {"ask": "moved 6 min", "build": "pr", "cell": "pod 6h", "items": 81008, "secs": 0.086, "sha": "2b8f09cc66"},
+  {"ask": "moved 6 min", "build": "loki", "cell": "pod 6h", "items": 323558, "secs": 1.218, "sha": "8025144300"}
+ ]
+}
