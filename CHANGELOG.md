@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache, instead of reading VictoriaLogs again. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
+
 ## [2.399.2] - 2026-11-30
 
 ### Fixed
