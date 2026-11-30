@@ -744,12 +744,15 @@ SHARD_MIN_COST = 40
 
 def set_costs(sel, spec):
     """{set: estimated cost}: one pass per shape in loki-defaults, one more per range-metric shape in aligned,
-    times the set's `cost_factor` in shapes.json (default 1).
+    times the set's `cost_factor` in shapes.json (default 1), each shape's cells times its own `cost_factor` (default 1).
 
     A cell is not always as long as another. The unit is about 20 seconds on a hosted runner (a shard of 51 units
     ran 24 minutes with its stack and seed). A cell of series-level-fine-step (a sliding window at a 20 s step
     over 24h) took about 200 seconds and one of mixed-parser-metrics about 180, ten and nine units: shard 10 of a
-    run, holding four of the first, ran over an hour. A set is not split, so a heavy one counts as many units as it
+    run, holding four of the first, ran over an hour. A shape alone can be that heavy: B2 of aggregation-over-binary (a ratio of two per-stream
+    metrics) waits out Loki's 180 s timeout and a stitched answer at 6h and 24h, about 6 and 7.5 minutes a cell
+    against 25 seconds at 1h, so it carries a shape factor of 14 (its three ranges average 14 units a cell): shard 9
+    of a run, holding it beside 25 ordinary shapes, was cancelled at the job limit in its second profile. A set is not split, so a heavy one counts as many units as it
     takes, and the others are spread around it.
 
     Without a required runtime proof the run measures 1h, and its shards seed about an hour; a set whose shapes run
@@ -762,7 +765,7 @@ def set_costs(sel, spec):
         by_name = {sh["name"]: sh for sh in spec["sets"][name]["shapes"]}
         factor = spec["sets"][name].get("cost_factor", 1)
         costs[name] = factor * sum(max(1, len(cells.get(f"{name}/{n}", ["1h"]))) * (2 if range_metric(by_name[n]) else 1)
-                                   for n in shapes)
+                                   * by_name[n].get("cost_factor", 1) for n in shapes)
         if any(spec.get("ranges", {}).get(r, [0])[0] >= 86400 for n in shapes for r in own.get(f"{name}/{n}", [])):
             costs[name] += DAY_SEED_COST
     return costs

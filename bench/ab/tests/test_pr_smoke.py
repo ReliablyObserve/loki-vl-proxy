@@ -1216,6 +1216,27 @@ class ShardTest(unittest.TestCase):
         loads = [sum(costs[n] for n in shard["sets"]) for shard in shards]
         self.assertLessEqual(max(loads), 40 + 4)
 
+    def test_a_shape_cost_factor_multiplies_only_its_cells(self):
+        spec = {"sets": {"m": {"shapes": [{"name": "heavy", "cost_factor": 14}, {"name": "plain"}]},
+                         "f": {"cost_factor": 2, "shapes": [{"name": "heavy", "cost_factor": 3}]}}}
+        costs = pr_smoke.set_costs({"sets": {"m": ["heavy", "plain"], "f": ["heavy"]}}, spec)
+        self.assertEqual(costs, {"m": 14 * 2 + 2, "f": 2 * 3 * 2})  # range shapes count twice, both factors multiply
+        self.assertEqual(pr_smoke.set_costs({"sets": {"m": ["plain"]}}, spec), {"m": 2})  # unselected, uncounted
+
+    def test_b2_carries_its_measured_shape_factor_and_gets_a_shard_of_its_own(self):
+        with open(os.path.join(pr_smoke.HERE, "shapes.json")) as f:
+            spec = json.load(f)
+        b2 = next(sh for sh in spec["sets"]["aggregation-over-binary"]["shapes"] if sh["name"].startswith("B2 "))
+        self.assertGreaterEqual(b2.get("cost_factor", 1), 14)
+        # The #1770 shard that was cancelled: B2 beside control, extracted-pushdown and keep-matchers.
+        sel = {"run": True, "sets": {"control": [sh["name"] for sh in spec["sets"]["control"]["shapes"]],
+                                     "extracted-pushdown": [sh["name"] for sh in spec["sets"]["extracted-pushdown"]["shapes"]],
+                                     "aggregation-over-binary": [b2["name"]],
+                                     "keep-matchers": [sh["name"] for sh in spec["sets"]["keep-matchers"]["shapes"]]}}
+        shards = pr_smoke.split_selection(sel, 4, spec)
+        home = next(sh for sh in shards if "aggregation-over-binary" in sh["sets"])
+        self.assertEqual(list(home["sets"]), ["aggregation-over-binary"])
+
     def test_the_heavy_sets_of_the_real_shapes_carry_their_measured_factor(self):
         with open(os.path.join(pr_smoke.HERE, "shapes.json")) as f:
             spec = json.load(f)
