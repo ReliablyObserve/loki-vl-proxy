@@ -47,7 +47,7 @@ compare:
     window and one span read, no /hits call.
 gap:
   status: fixed
-  fixed_by: null
+  fixed_by: '#1903'
   impact: drilldown-visible
   visual: none
   visual_reason: 'a latency and call-count change: every answer is the one window-by-window reads give (random differential over ties, window-end rows and undecodable rows; real VictoriaLogs v1.49.0 and v1.54.0 comparison), so panels are unchanged'
@@ -57,10 +57,3 @@ gap:
   proxy: 'first window alone, then one VictoriaLogs read per span of uncached windows for sparse queries; complete windows kept per window'
   planned_test: 'TestQueryRangeSpanReadsAnswerLikeWindowReads, TestQueryRangeSpanReadsSparseRangeCalls, TestQueryRangeSpanKeepsWindowsAsWindowReads, TestQueryRangeSpanHalvesWhenVictoriaLogsGivesUp, TestQueryRangeSpanStopsOnCancel, TestQueryRangeSpanSkipsLabelFilterRefill (internal/proxy); TestQueryRangeSpanReadsRealVictoriaLogs and TestQueryRangePrefilterLatencyReport (measurements)'
   clusters: []
-perf:
-  max_ratio: 2.0
-  target_ratio: 1.0
-  modes: [cold, warm, refresh]
-  locked: false
-  locked_since: null
-  effort_exception: null
