@@ -1899,6 +1899,7 @@
     "internal/proxy/detected_fields_empty_answer_test.go | semantics/detected-fields-empty-answer",
     "internal/proxy/detected_fields_logfmt_tokens_test.go | semantics/detected-fields-no-logfmt-token-fields",
     "internal/proxy/detected_followups_test.go | semantics/error-layer-silent-success",
+    "internal/proxy/detected_labels_whole_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_level_cache_scope_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/detected_level_filter_test.go | loki_api_v1_query_range",
     "internal/proxy/detected_level_filter_test.go | severity-detected-level-derivation",
@@ -4009,7 +4010,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 952,
+      "go": 953,
       "playwright": 3
     },
     "page_kinds": {
@@ -4030,8 +4031,8 @@
     },
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
-    "unwired_items": 156,
-    "wired_items": 527
+    "unwired_items": 155,
+    "wired_items": 528
   },
   "gates": [
     "A/B shape selection",

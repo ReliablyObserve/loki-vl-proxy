@@ -243,6 +243,9 @@
       "internal/proxy/client_profile_capture_test.go",
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
+    "drilldown/detected-labels-sampled-cardinality": [
+      "internal/proxy/detected_labels_whole_window_test.go"
+    ],
     "drilldown/fields-pill-json-path-extracted-empty": [
       "internal/proxy/drilldown_fields_json_path_test.go",
       "internal/translator/json_bracket_path_test.go",
@@ -4280,6 +4283,9 @@
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
     ],
+    "internal/proxy/detected_labels_whole_window_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
     "internal/proxy/detected_level_cache_scope_test.go": [
       "semantics/json-metric-detected-level-derivation"
     ],
@@ -7900,7 +7906,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 955,
+  "tests_with_markers": 956,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -7916,7 +7922,6 @@
     "drilldown/detected-fields-type-inference",
     "drilldown/detected-labels-empty-for-visible-stream",
     "drilldown/detected-labels-lists-stored-field",
-    "drilldown/detected-labels-sampled-cardinality",
     "drilldown/fields-overview-heavy-fanout",
     "drilldown/pattern-response-set-residual",
     "drilldown/patterns-counts-tier-step-buckets",
@@ -8060,5 +8065,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 527
+  "wired_items": 528
 }
