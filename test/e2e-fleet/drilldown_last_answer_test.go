@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 // TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers: the last answer of
 // a Logs Drilldown view (quality/drilldown-answer-budget) answers the moved
 // window on the other replicas while VictoriaLogs does not answer. Replica a
-// lists a new tenant's labels for Drilldown's last 3h; with VictoriaLogs
+// lists a new app's labels for Drilldown's last 3h; with VictoriaLogs
 // paused, replicas b and c get the same view moved to now (another response
 // cache key) within the answer budget: a's answer, marked
 // X-Proxy-Stale-Response, read from the fleet cache tiers (a peer read, or the
@@ -31,23 +30,20 @@ import (
 //
 // conformance: quality/drilldown-answer-budget
 func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
-	org := strconv.Itoa(7_000_000 + rand.IntN(1_000_000))
+	app := fmt.Sprintf("dd-last-answer-%d", rand.IntN(1_000_000_000))
 	now := time.Now()
 	var rows strings.Builder
 	for ts := now.Add(-200 * time.Minute); ts.Before(now); ts = ts.Add(time.Minute) {
-		for i, app := range []string{"api", "web", "db"} {
+		for i := range 3 {
 			row, _ := json.Marshal(map[string]string{
 				"_time": ts.Add(time.Duration(i) * time.Second).UTC().Format(time.RFC3339Nano),
-				"_msg":  "drilldown last answer " + app, "app": app, "env": "prod", "zone": fmt.Sprintf("z%d", i),
+				"_msg":  "drilldown last answer", "app": app, "env": "prod", "zone": fmt.Sprintf("z%d", i),
 			})
 			rows.Write(row)
 			rows.WriteByte('\n')
 		}
 	}
-	req, _ := http.NewRequest(http.MethodPost, fleetVLURL+"/insert/jsonline?_stream_fields=app,env,zone", strings.NewReader(rows.String()))
-	req.Header.Set("AccountID", org)
-	req.Header.Set("ProjectID", "0")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.Post(fleetVLURL+"/insert/jsonline?_stream_fields=app,env,zone", "application/stream+json", strings.NewReader(rows.String()))
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
@@ -62,10 +58,8 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 	// Wait on VictoriaLogs itself, so no proxy caches an incomplete listing.
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		q := url.Values{"query": {"*"}, "start": {now.Add(-190 * time.Minute).UTC().Format(time.RFC3339)}, "end": {now.UTC().Format(time.RFC3339)}}
+		q := url.Values{"query": {`app:="` + app + `"`}, "start": {now.Add(-190 * time.Minute).UTC().Format(time.RFC3339)}, "end": {now.UTC().Format(time.RFC3339)}}
 		req, _ := http.NewRequest(http.MethodGet, fleetVLURL+"/select/logsql/stream_field_names?"+q.Encode(), nil)
-		req.Header.Set("AccountID", org)
-		req.Header.Set("ProjectID", "0")
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			raw, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -74,7 +68,7 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("VictoriaLogs does not list the fixture of tenant %s", org)
+			t.Fatalf("VictoriaLogs does not list the fixture of %s", app)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -84,11 +78,13 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 		stale bool
 		took  time.Duration
 	}
-	// ask is a Logs Drilldown /labels request for the 3h ending at end.
+	// ask is a Logs Drilldown /labels request of the fixture's app for the 3h
+	// ending at end.
 	ask := func(rep replica, end time.Time) answer {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, rep.addr+"/loki/api/v1/labels?"+fleetRange(end.Add(-3*time.Hour), end).Encode(), nil)
-		req.Header.Set("X-Scope-OrgID", org)
+		params := fleetRange(end.Add(-3*time.Hour), end)
+		params.Set("query", `{app="`+app+`"}`)
+		req, _ := http.NewRequest(http.MethodGet, rep.addr+"/loki/api/v1/labels?"+params.Encode(), nil)
 		req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
 		started := time.Now()
 		resp, err := fleetHTTP.Do(req)
