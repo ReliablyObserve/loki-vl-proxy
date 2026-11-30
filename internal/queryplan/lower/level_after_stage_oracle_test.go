@@ -263,12 +263,8 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		if v == "v1.49.0" {
 			modfile = "go.v1.49.0.mod"
 		}
-		// A metric query stays with the translator (level_after_stage.go): it has no plan text to record.
 		var texts []string
 		for _, q := range levelAfterStageQueries {
-			if isLevelMetricQuery(t, q) {
-				continue
-			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
 			texts = append(texts, plan, legacy)
 		}
@@ -278,9 +274,6 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		}
 		n := 0
 		for i, q := range levelAfterStageQueries {
-			if isLevelMetricQuery(t, q) {
-				continue
-			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
 			a := levelAfterStageVL{Plan: plan, Translator: legacy}
 			if e := got[2*n].Error; e != "" {
@@ -377,8 +370,8 @@ func levelStoreAnswer(t *testing.T, q string, rows [][]string) []string {
 	return ids
 }
 
-// isLevelMetricQuery reports a query whose plan root is not a log selection: a metric query, which stays with the
-// string translator (level_after_stage.go).
+// isLevelMetricQuery reports a query whose plan root is not a log selection: a metric query, whose answer is compared
+// as counts per detected_level.
 func isLevelMetricQuery(t testing.TB, q string) bool {
 	t.Helper()
 	_, isLog := planOfTB(t, logql.CanonicalizeLogRanges(q)).Root.(*queryplan.LogSelect)
