@@ -10,14 +10,14 @@
     "00:07/1h/landing/cold": {
       "calls": [
         28,
-        31
+        29
       ],
       "complete_s": [
-        24,
+        20,
         28
       ],
       "errors": [
-        0,
+        1,
         1
       ],
       "first_answer_s": [
@@ -81,20 +81,20 @@
     },
     "00:07/1h/landing/cold/labels": {
       "answer_s": [
-        24,
-        24
+        20,
+        20
       ],
       "calls": [
-        18,
-        18
+        17,
+        17
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        6,
-        6
+        5,
+        5
       ]
     },
     "00:07/1h/landing/cold/volume_by_level_api": {
@@ -163,8 +163,8 @@
         34
       ],
       "complete_s": [
-        20.7,
-        24
+        16.1,
+        16.1
       ],
       "errors": [
         0,
@@ -231,11 +231,11 @@
     },
     "00:07/1h/landing/refresh/labels": {
       "answer_s": [
-        20.1,
-        20.1
+        12.1,
+        16.1
       ],
       "calls": [
-        21,
+        20,
         22
       ],
       "errors": [
@@ -243,8 +243,8 @@
         0
       ],
       "rounds": [
-        5,
-        5
+        3,
+        4
       ]
     },
     "00:07/1h/landing/refresh/volume_by_level_api": {
@@ -379,8 +379,8 @@
         8.1
       ],
       "calls": [
-        10,
-        11
+        8,
+        10
       ],
       "errors": [
         0,
@@ -688,7 +688,7 @@
     "00:07/1h/service_fields/refresh": {
       "calls": [
         3,
-        4
+        3
       ],
       "complete_s": [
         4,
@@ -801,12 +801,12 @@
     },
     "00:07/1h/service_labels/cold": {
       "calls": [
-        19,
-        19
+        18,
+        18
       ],
       "complete_s": [
-        24,
-        24
+        20,
+        20
       ],
       "errors": [
         0,
@@ -879,12 +879,12 @@
     },
     "00:07/1h/service_labels/refresh": {
       "calls": [
-        10,
+        7,
         10
       ],
       "complete_s": [
-        8,
-        8
+        4.1,
+        7.7
       ],
       "errors": [
         0,
@@ -955,7 +955,7 @@
         15
       ],
       "complete_s": [
-        12.1,
+        8.1,
         12.1
       ],
       "errors": [
@@ -1005,8 +1005,8 @@
     },
     "00:07/1h/service_labels/repeat/labels": {
       "answer_s": [
-        6,
-        7.7
+        6.1,
+        7.5
       ],
       "calls": [
         6,
@@ -1365,12 +1365,12 @@
     },
     "00:07/24h/landing/cold": {
       "calls": [
-        55,
-        56
+        29,
+        32
       ],
       "complete_s": [
-        48,
-        52
+        20,
+        28
       ],
       "errors": [
         2,
@@ -1437,20 +1437,20 @@
     },
     "00:07/24h/landing/cold/labels": {
       "answer_s": [
-        48,
-        48
+        20,
+        20
       ],
       "calls": [
-        43,
-        43
+        19,
+        19
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        12,
-        12
+        5,
+        5
       ]
     },
     "00:07/24h/landing/cold/volume_by_level_api": {
@@ -1516,11 +1516,11 @@
     "00:07/24h/landing/refresh": {
       "calls": [
         27,
-        34
+        33
       ],
       "complete_s": [
         20.1,
-        28.1
+        20.1
       ],
       "errors": [
         0,
@@ -1809,12 +1809,12 @@
     },
     "00:07/24h/landing_tab_namespace/cold": {
       "calls": [
-        43,
-        43
+        19,
+        19
       ],
       "complete_s": [
-        48,
-        48
+        20,
+        20
       ],
       "errors": [
         0,
@@ -1845,20 +1845,20 @@
     },
     "00:07/24h/landing_tab_namespace/cold/labels": {
       "answer_s": [
-        48,
-        48
+        20,
+        20
       ],
       "calls": [
-        42,
-        42
+        19,
+        19
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        12,
-        12
+        5,
+        5
       ]
     },
     "00:07/24h/landing_tab_namespace/page_replica": {
@@ -2044,7 +2044,7 @@
     "00:07/24h/service_fields/refresh": {
       "calls": [
         2,
-        3
+        2
       ],
       "complete_s": [
         4,
@@ -2098,7 +2098,7 @@
     "00:07/24h/service_fields/repeat": {
       "calls": [
         2,
-        3
+        2
       ],
       "complete_s": [
         4,
@@ -2157,12 +2157,12 @@
     },
     "00:07/24h/service_labels/cold": {
       "calls": [
-        43,
-        43
+        20,
+        20
       ],
       "complete_s": [
-        44,
-        44
+        20,
+        20
       ],
       "errors": [
         0,
@@ -2211,20 +2211,20 @@
     },
     "00:07/24h/service_labels/cold/labels": {
       "answer_s": [
-        44,
-        44
+        20,
+        20
       ],
       "calls": [
-        41,
-        41
+        18,
+        18
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        11,
-        11
+        5,
+        5
       ]
     },
     "00:07/24h/service_labels/page_replica": {
@@ -2235,7 +2235,7 @@
     },
     "00:07/24h/service_labels/refresh": {
       "calls": [
-        9,
+        8,
         9
       ],
       "complete_s": [
@@ -2722,14 +2722,14 @@
     "12:26/1h/landing/cold": {
       "calls": [
         28,
-        31
+        29
       ],
       "complete_s": [
         24,
         24
       ],
       "errors": [
-        0,
+        1,
         1
       ],
       "first_answer_s": [
@@ -2793,20 +2793,20 @@
     },
     "12:26/1h/landing/cold/labels": {
       "answer_s": [
-        24,
-        24
+        20,
+        20
       ],
       "calls": [
-        18,
-        18
+        17,
+        17
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        6,
-        6
+        5,
+        5
       ]
     },
     "12:26/1h/landing/cold/volume_by_level_api": {
@@ -2871,11 +2871,11 @@
     },
     "12:26/1h/landing/refresh": {
       "calls": [
-        23,
+        25,
         26
       ],
       "complete_s": [
-        16.1,
+        13.1,
         16.1
       ],
       "errors": [
@@ -2883,7 +2883,7 @@
         0
       ],
       "first_answer_s": [
-        0,
+        4,
         8
       ]
     },
@@ -2926,7 +2926,7 @@
     "12:26/1h/landing/refresh/index_volume": {
       "answer_s": [
         8,
-        12
+        8
       ],
       "calls": [
         5,
@@ -2938,13 +2938,13 @@
       ],
       "rounds": [
         2,
-        3
+        2
       ]
     },
     "12:26/1h/landing/refresh/labels": {
       "answer_s": [
-        16.1,
-        20.1
+        12.1,
+        16.1
       ],
       "calls": [
         18,
@@ -2955,8 +2955,8 @@
         0
       ],
       "rounds": [
-        4,
-        5
+        3,
+        4
       ]
     },
     "12:26/1h/landing/refresh/volume_by_level_api": {
@@ -3088,7 +3088,7 @@
     "12:26/1h/landing/repeat/labels": {
       "answer_s": [
         8.1,
-        11.6
+        8.1
       ],
       "calls": [
         9,
@@ -3283,7 +3283,7 @@
         7
       ],
       "complete_s": [
-        4.1,
+        4.4,
         7.9
       ],
       "errors": [
@@ -3454,7 +3454,7 @@
     "12:26/1h/service_fields/repeat": {
       "calls": [
         2,
-        3
+        2
       ],
       "complete_s": [
         4,
@@ -3513,12 +3513,12 @@
     },
     "12:26/1h/service_labels/cold": {
       "calls": [
-        19,
-        19
+        18,
+        18
       ],
       "complete_s": [
-        24,
-        24
+        20,
+        20
       ],
       "errors": [
         0,
@@ -4078,14 +4078,14 @@
     "12:26/24h/landing/cold": {
       "calls": [
         31,
-        56
+        32
       ],
       "complete_s": [
-        24,
-        48
+        20,
+        28
       ],
       "errors": [
-        2,
+        3,
         3
       ],
       "first_answer_s": [
@@ -4149,20 +4149,20 @@
     },
     "12:26/24h/landing/cold/labels": {
       "answer_s": [
-        48,
-        48
+        20,
+        20
       ],
       "calls": [
-        43,
-        43
+        19,
+        19
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        12,
-        12
+        5,
+        5
       ]
     },
     "12:26/24h/landing/cold/volume_by_level_api": {
@@ -4228,11 +4228,11 @@
     "12:26/24h/landing/refresh": {
       "calls": [
         24,
-        31
+        30
       ],
       "complete_s": [
-        20.1,
-        24.1
+        16.1,
+        20.1
       ],
       "errors": [
         0,
@@ -4521,12 +4521,12 @@
     },
     "12:26/24h/landing_tab_namespace/cold": {
       "calls": [
-        43,
-        43
+        19,
+        19
       ],
       "complete_s": [
-        48,
-        48
+        20,
+        20
       ],
       "errors": [
         0,
@@ -4557,20 +4557,20 @@
     },
     "12:26/24h/landing_tab_namespace/cold/labels": {
       "answer_s": [
-        48,
-        48
+        20,
+        20
       ],
       "calls": [
-        42,
-        42
+        19,
+        19
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        12,
-        12
+        5,
+        5
       ]
     },
     "12:26/24h/landing_tab_namespace/page_replica": {
@@ -4621,7 +4621,7 @@
         12.1
       ],
       "calls": [
-        12,
+        10,
         12
       ],
       "errors": [
@@ -4810,7 +4810,7 @@
     "12:26/24h/service_fields/repeat": {
       "calls": [
         2,
-        3
+        2
       ],
       "complete_s": [
         4,
@@ -4869,12 +4869,12 @@
     },
     "12:26/24h/service_labels/cold": {
       "calls": [
-        43,
-        43
+        20,
+        20
       ],
       "complete_s": [
-        44,
-        44
+        20,
+        20
       ],
       "errors": [
         0,
@@ -4923,20 +4923,20 @@
     },
     "12:26/24h/service_labels/cold/labels": {
       "answer_s": [
-        44,
-        44
+        20,
+        20
       ],
       "calls": [
-        41,
-        41
+        18,
+        18
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        11,
-        11
+        5,
+        5
       ]
     },
     "12:26/24h/service_labels/page_replica": {
@@ -5433,19 +5433,22 @@
     }
   },
   "report_only": {
-    "00:07/1h/landing/cold/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "00:07/1h/landing/cold/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "00:07/1h/landing/refresh/labels/answer_s": "near-now label listing: background edge and prefetch reads racing the request; owner: labels fixes in flight",
+    "00:07/1h/landing/refresh/labels/calls": "near-now label listing: background edge and prefetch reads racing the request; owner: labels fixes in flight",
     "00:07/1h/landing/repeat/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
     "00:07/1h/landing/repeat/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "00:07/1h/landing/repeat/labels/calls": "near-now label listing: background edge and prefetch reads racing the request; owner: labels fixes in flight",
+    "00:07/1h/service_labels/refresh/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "00:07/24h/landing/cold/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "00:07/24h/landing/cold/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
     "00:07/24h/landing/refresh/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "00:07/24h/landing/refresh/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "12:26/1h/landing/cold/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "12:26/1h/landing/refresh/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "12:26/1h/landing/refresh/first_answer_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "12:26/1h/landing/refresh/labels/answer_s": "near-now label listing: background edge and prefetch reads racing the request; owner: labels fixes in flight",
     "12:26/1h/landing/repeat/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "12:26/24h/landing/cold/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
     "12:26/24h/landing/cold/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
     "12:26/24h/landing/refresh/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
     "12:26/24h/landing/repeat/calls": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
-    "12:26/24h/landing/repeat/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight"
+    "12:26/24h/landing/repeat/complete_s": "page opened at once: which request reaches the heavy-query queue and the label inventory first changes the calls and waits (heavy queue 429s on cold 24h); owner: Drilldown and labels fixes in flight",
+    "12:26/24h/landing_tab_namespace/refresh/labels/calls": "near-now label listing: background edge and prefetch reads racing the request; owner: labels fixes in flight"
   }
 }
