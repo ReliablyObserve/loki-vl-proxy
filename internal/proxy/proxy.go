@@ -402,6 +402,11 @@ type Config struct {
 	QueryRangeHistoryCacheTTL       time.Duration
 	QueryRangePrefilterIndexStats   bool
 	QueryRangePrefilterMinWindows   int
+	// QueryRangeSpanMax is the longest time range one VictoriaLogs read covers
+	// for several uncached windows of a sparse windowed log query (one read
+	// instead of one per window, and no /hits prefilter). 0 reads every window
+	// on its own as before.
+	QueryRangeSpanMax               time.Duration
 	QueryRangeStreamAwareBatching   bool
 	QueryRangeExpensiveHitThreshold int64
 	QueryRangeExpensiveMaxParallel  int
@@ -1063,6 +1068,7 @@ type Proxy struct {
 	queryRangeHistoryCacheTTL             time.Duration
 	queryRangePrefilterIndexStats         bool
 	queryRangePrefilterMinWindows         int
+	queryRangeSpanMax                     time.Duration
 	queryRangeStreamAwareBatching         bool
 	queryRangeExpensiveWindowHitThreshold int64
 	queryRangeExpensiveWindowMaxParallel  int
@@ -1848,6 +1854,7 @@ func New(cfg Config) (*Proxy, error) {
 		queryRangeHistoryCacheTTL:             queryRangeHistoryCacheTTL,
 		queryRangePrefilterIndexStats:         cfg.QueryRangePrefilterIndexStats,
 		queryRangePrefilterMinWindows:         queryRangePrefilterMinWindows,
+		queryRangeSpanMax:                     max(cfg.QueryRangeSpanMax, 0),
 		queryRangeStreamAwareBatching:         cfg.QueryRangeStreamAwareBatching,
 		queryRangeExpensiveWindowHitThreshold: queryRangeExpensiveHitThreshold,
 		queryRangeExpensiveWindowMaxParallel:  queryRangeExpensiveMaxParallel,
@@ -2057,6 +2064,7 @@ func New(cfg Config) (*Proxy, error) {
 			queryRangeHistoryCacheTTL:             p.queryRangeHistoryCacheTTL,
 			queryRangePrefilterIndexStats:         p.queryRangePrefilterIndexStats,
 			queryRangePrefilterMinWindows:         p.queryRangePrefilterMinWindows,
+			queryRangeSpanMax:                     p.queryRangeSpanMax,
 			queryRangeStreamAwareBatching:         p.queryRangeStreamAwareBatching,
 			queryRangeExpensiveWindowHitThreshold: p.queryRangeExpensiveWindowHitThreshold,
 			queryRangeExpensiveWindowMaxParallel:  p.queryRangeExpensiveWindowMaxParallel,

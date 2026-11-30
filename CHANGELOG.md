@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
+  - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
+  - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
+  - A span gets the per-window timeout (`-query-range-window-timeout`); one that VictoriaLogs does not answer in time (or answers with 503) makes the rest of the request read window by window, as before.
+  - Queries whose label filter refills dropped rows per window keep window reads.
+  - Behind a VictoriaLogs select at 4 s per call, a sparse or filtered 24h log query went from 30-49 calls (24 `/hits` calls and 6-25 reads) in 16-37 serial round trips (65-150 s) to 2 reads (8 s); over 7 days, from 210-268 calls (428-744 s) to 7-8 reads (28-32 s). Ranges shorter than `-query-range-prefilter-min-windows` windows are unchanged.
+  - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
+  - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
+  - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
+
 - A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
   - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.
   - The answer stays exact: the read already carries the witness, which flags any row of the newer part holding a level field or key the mask leaves out; that drops the mask and reads the full chain, as for a late line inside the remembered part.

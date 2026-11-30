@@ -2459,6 +2459,9 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
     ],
+    "semantics/query-range-span-reads": [
+      "internal/proxy/query_range_span_test.go"
+    ],
     "semantics/query-range-step-alignment": [
       "cmd/proxy/main_test.go",
       "internal/proxy/step_align_diff_test.go",
@@ -3518,7 +3521,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 797,
+  "registry_items": 798,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5417,6 +5420,9 @@
     ],
     "internal/proxy/query_plan_budget_corpus_test.go": [
       "query-complexity-limits"
+    ],
+    "internal/proxy/query_range_span_test.go": [
+      "semantics/query-range-span-reads"
     ],
     "internal/proxy/query_range_steps_harden_test.go": [
       "quality/query-range-settled-steps",
@@ -7894,7 +7900,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 954,
+  "tests_with_markers": 955,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8054,5 +8060,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 526
+  "wired_items": 527
 }

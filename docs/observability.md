@@ -1030,6 +1030,9 @@ These are the primary signals for long-range query performance and backend prote
 | `loki_vl_proxy_window_prefilter_kept_total` | counter | none | `Low` | split windows retained for real log fanout |
 | `loki_vl_proxy_window_prefilter_skipped_total` | counter | none | `Low` | split windows skipped as empty by prefilter |
 | `loki_vl_proxy_window_prefilter_hit_ratio` | gauge | none | `Low` | current prefilter kept/total ratio (0-1) |
+| `loki_vl_proxy_window_span_read_total` | counter | none | `Low` | VictoriaLogs reads covering several uncached windows of a sparse log query (`-query-range-span-max`) |
+| `loki_vl_proxy_window_span_complete_total` | counter | none | `Low` | windows a span read answered in full and kept in the window cache |
+| `loki_vl_proxy_window_span_unproven_total` | counter | none | `Low` | windows past the row where a span reached its limit (the window holding that row is read on its own next) |
 | `loki_vl_proxy_window_retry_total` | counter | none | `Low` | per-window retry attempts after retryable backend failures |
 | `loki_vl_proxy_window_degraded_batch_total` | counter | none | `Low` | batches that were downgraded to lower parallelism |
 | `loki_vl_proxy_window_partial_response_total` | counter | none | `Low` | partial query-range responses returned when slow windows exceed budget |
