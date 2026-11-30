@@ -312,7 +312,7 @@ The VictoriaLogs response carries a hit count per value, so it is about 1.7x the
 
 ### `-drilldown-chart-max-bytes`
 
-256 KiB: a level chart (about 5 series) over 3h at Grafana's step answers in about 20-60 KB of JSON, a field breakdown of 100 series over 3h in about 1 MB; each Drilldown chart view a replica answered within the bound holds one record. Raise it to splice wide breakdowns too; lower it on small replicas with many Drilldown users; 0 answers partial charts up to the cut only (without the newest 10 to 15 minutes at the default -query-range-freshness).
+256 KiB: an answer takes about 20 bytes per point. Measured over 3h at a 20 s step: a level chart (4 series, 1,292 points) 25.7 KB, a pod breakdown of 18 series 38.6 KB, of 180 series 347 KB (sparse data; a fully dense 5-series level chart is about 55 KB). Each Drilldown chart view a replica answered within the bound holds one record, and an answer being written to its client keeps a copy of at most this size while it is written. Raise it to splice wide breakdowns too; lower it on small replicas with many Drilldown users; 0 answers partial charts up to the cut only (without the newest 10 to 15 minutes at the default -query-range-freshness).
 
 ### `-tail.settle-delay`
 

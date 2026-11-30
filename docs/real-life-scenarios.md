@@ -64,8 +64,8 @@ response cache. With VictoriaLogs answering each call in 4 seconds, the landing 
 before it asked for any chart, and the service page waited for its labels and fields. With `-drilldown-max-staleness`
 (default `5m`) such a request reads VictoriaLogs in the background and waits at most `-drilldown-answer-budget`
 (default `1s`); when the read is slower it gets the last answer of the same view, marked `X-Proxy-Stale-Response`
-([configuration](configuration.md)). A first visit has no last answer and waits, as before. The level charts and log
-samples of the landing page are not covered by this and set its complete time.
+([configuration](configuration.md)). A first visit has no last answer and waits, as before. The landing page's
+level charts are answered as the next scenario shows; its log samples are not covered and still wait.
 
 [//]: # (scenario:drilldown-answer-budget:start)
 
@@ -99,6 +99,60 @@ Answers differ from the exact answer for that request in 7 places (requests of 4
 - change, second visit, service-patterns: 1 of 5 (detected_labels)
 
 [//]: # (scenario:drilldown-answer-budget:end)
+
+### Logs Drilldown charts while VictoriaLogs is slow
+
+Each service's level chart on the landing page, and the charts of the service page, are metric `query_range` requests
+over a window that moves with every visit and refresh. The settled part of the window is in the proxy's caches; only
+the newest minutes are read from VictoriaLogs, one call, which took 4 seconds here. With `-drilldown-max-staleness`
+(default `5m`) a chart seen before waits at most `-drilldown-answer-budget` (default `1s`) for that read; when it is
+slower, the chart gets the exact answer of its window up to the newest settled step, followed by its previous answer's
+own points up to that answer's end, with Loki's warning `still loading, refresh to see more`
+([configuration](configuration.md)). Nothing after the previous answer's end is shown and nothing is zero-filled; the
+read completes in the background for the next refresh. Grafana receives the warning as a notice on the chart's data;
+Logs Drilldown 3.2.0 does not display it. A level chart whose shorter window needs a VictoriaLogs read of its own (the
+level-presence probe) waits for the full read instead.
+
+[//]: # (scenario:drilldown-chart-partial:start)
+
+Measured 2026-11-30 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `e5e2efa67`, change `530be01a9`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build); Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: 800,000 generated rows over 26 hours, 40 services, their timestamps reaching one hour past the start of the runs, so rows become visible as time passes; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit once the first finished, main, #1909 (1847b7582) and change one after another; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
+
+| Logs Drilldown page in Grafana (first chart / complete) | main, first visit | #1909, first visit | change, first visit | main, second visit | #1909, second visit | change, second visit |
+| --- | --- | --- | --- | --- | --- | --- |
+| landing | 17.27 / 61.68 s | 17.23 / 61.62 s | 17.23 / 61.68 s | 9.14 / 37.39 s | 6.13 / 35.17 s | 3.09 / 27.55 s |
+| service-logs | 5.26 / 13.21 s | 5.22 / 13.15 s | 5.24 / 13.17 s | 5.24 / 9.14 s | 5.24 / 9.15 s | 2.18 / 9.16 s |
+| service-labels | 5.23 / 9.35 s | 5.27 / 9.37 s | 5.21 / 9.33 s | 5.18 / 9.34 s | 5.22 / 9.33 s | 2.21 / 9.38 s |
+| service-fields | 5.23 / 9.27 s | 5.21 / 9.22 s | 5.22 / 9.25 s | 5.28 / 9.17 s | 5.26 / 9.12 s | 2.42 / 9.18 s |
+| service-patterns | - / 9.12 s | - / 9.12 s | - / 9.18 s | - / 9.14 s | - / 9.15 s | - / 9.13 s |
+
+| Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the exact answer's (median / max) |
+| --- | --- | --- | --- | --- |
+| main, first visit | 20 | 0 | 11.70 / 11.70 s | 0.000 / 0.000 s |
+| #1909, first visit | 20 | 0 | 0.20 / 20.20 s | 0.000 / 0.000 s |
+| change, first visit | 20 | 0 | 6.40 / 6.40 s | 0.000 / 0.000 s |
+| main, second visit | 20 | 0 | 10.10 / 10.10 s | 0.000 / 0.000 s |
+| #1909, second visit | 20 | 0 | 18.60 / 18.60 s | 0.000 / 0.000 s |
+| change, second visit | 20 | 15 | 124.90 / 124.90 s | 120.00 / 120.00 s |
+
+Apart from the partial charts, answers differ from the exact answer for that request in 15 places (requests of 436 checked):
+
+- #1909, cold, landing: 1 of 43 (detected_labels)
+- change, cold, landing: 1 of 43 (detected_labels)
+- change, cold, service-logs: 1 of 6 (detected_fields)
+- change, cold, service-labels: 1 of 11 (detected_fields)
+- change, cold, service-fields: 1 of 8 (detected_fields)
+- change, cold, service-patterns: 1 of 5 (detected_fields)
+- main, second visit, service-labels: 1 of 10 (detected_labels)
+- main, second visit, service-fields: 1 of 8 (detected_labels)
+- main, second visit, service-patterns: 1 of 5 (detected_labels)
+- #1909, second visit, landing: 2 of 43 (detected_labels, index/volume)
+- #1909, second visit, service-labels: 2 of 10 (detected_fields, detected_labels)
+- #1909, second visit, service-fields: 2 of 8 (detected_fields, detected_labels)
+- #1909, second visit, service-patterns: 2 of 5 (detected_fields, detected_labels)
+- change, second visit, landing: 2 of 43 (detected_labels, index/volume)
+- change, second visit, service-logs: 2 of 6 (detected_fields, detected_labels)
+
+[//]: # (scenario:drilldown-chart-partial:end)
 
 ### Pod values warmed before anyone asks
 
