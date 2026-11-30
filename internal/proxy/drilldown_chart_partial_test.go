@@ -1,0 +1,220 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+)
+
+// holdingVL holds every call while closed.
+type holdingVL struct {
+	inner http.Handler
+	mu    sync.Mutex
+	gate  chan struct{}
+	calls atomic.Int64
+}
+
+func (h *holdingVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.calls.Add(1)
+	h.mu.Lock()
+	gate := h.gate
+	h.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	h.inner.ServeHTTP(w, r)
+}
+
+func (h *holdingVL) hold() {
+	h.mu.Lock()
+	h.gate = make(chan struct{})
+	h.mu.Unlock()
+}
+
+func (h *holdingVL) release() {
+	h.mu.Lock()
+	if h.gate != nil {
+		close(h.gate)
+		h.gate = nil
+	}
+	h.mu.Unlock()
+}
+
+func newChartTestProxy(t *testing.T, backendURL string, staleness time.Duration) (*Proxy, *http.ServeMux) {
+	t.Helper()
+	c := cache.New(time.Hour, 100000)
+	t.Cleanup(c.Close)
+	p, err := New(Config{
+		BackendURL: backendURL, Cache: c, LogLevel: "error", DisableLabelsCacheWarm: true,
+		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour,
+		DrilldownMaxStaleness: staleness, DrilldownAnswerBudget: 50 * time.Millisecond, DrilldownMaxBackgroundRefreshes: 16,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.storeBackendVersion("v1.50.0", "v1.50.0")
+	p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	return p, mux
+}
+
+type chartAnswer struct {
+	code     int
+	stale    bool
+	warnings []string
+	result   []struct {
+		Metric map[string]string `json:"metric"`
+		Values [][2]any          `json:"values"`
+	}
+	took time.Duration
+}
+
+func chartRequest(t *testing.T, mux *http.ServeMux, query string, start, end time.Time, step time.Duration, drilldown bool) chartAnswer {
+	t.Helper()
+	q := url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}, "step": {strconv.FormatFloat(step.Seconds(), 'f', -1, 64)}}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
+	req.Header.Set("X-Scope-OrgID", "1")
+	if drilldown {
+		req.Header.Set("X-Query-Tags", drilldownQueryTags)
+	}
+	rec := httptest.NewRecorder()
+	began := time.Now()
+	mux.ServeHTTP(rec, req)
+	out := chartAnswer{code: rec.Code, stale: rec.Header().Get(staleResponseHeader) != "", took: time.Since(began)}
+	var body struct {
+		Warnings []string `json:"warnings"`
+		Data     struct {
+			Result json.RawMessage `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("answer %d %s: %v", rec.Code, rec.Body.String(), err)
+	}
+	out.warnings = body.Warnings
+	_ = json.Unmarshal(body.Data.Result, &out.result)
+	return out
+}
+
+// A Drilldown chart whose window moved while VictoriaLogs holds every read is
+// answered within the budget with the exact answer of the window cut at the
+// newest step the previous answer left in the caches: no VictoriaLogs call,
+// no point after the cut (nothing zero-filled), Loki's warning, marked stale.
+// The full read completes in the background and the next request is exact.
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownChart_PartialIsTheExactCutWindowWithAWarning(t *testing.T) {
+	for _, query := range []string{
+		`sum by (app) (count_over_time({app="api"} [10s]))`,
+		// The landing page's level chart.
+		`sum by (detected_level) (count_over_time({app="api"} [10s]))`,
+	} {
+		t.Run(query, func(t *testing.T) { testDrilldownChartPartial(t, query) })
+	}
+}
+
+func testDrilldownChartPartial(t *testing.T, query string) {
+	now := time.Now().Truncate(time.Second)
+	rows := extentJSONFixture(now.Add(-6*time.Hour), 6*time.Hour)
+	newBackend := func() http.Handler {
+		srv, fake := newPushdownFakeVL(t, rows, nil)
+		fake.stored = NewLabelTranslator(LabelStyleUnderscores, nil).ToVL
+		return srv.Config.Handler
+	}
+	shimSrv, _ := newExtentShim(t, newBackend())
+	held := &holdingVL{inner: shimSrv.Config.Handler}
+	heldSrv := httptest.NewServer(held)
+	t.Cleanup(heldSrv.Close)
+	refSrv, _ := newExtentShim(t, newBackend())
+	_, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	_, ref := newChartTestProxy(t, refSrv.URL, 0)
+
+	step := 10 * time.Second
+	first := chartRequest(t, mux, query, now.Add(-2*time.Hour), now, step, true)
+	if first.code != http.StatusOK || first.stale || len(first.result) == 0 {
+		t.Fatalf("first answer %+v", first)
+	}
+
+	held.hold()
+	t.Cleanup(held.release)
+	before := held.calls.Load()
+	moved := now.Add(30 * time.Second)
+	got := within(t, 5*time.Second, func() chartAnswer { return chartRequest(t, mux, query, moved.Add(-2*time.Hour), moved, step, true) })
+	if got.code != http.StatusOK || !got.stale || len(got.warnings) != 1 || got.warnings[0] != drilldownPartialWarning {
+		t.Fatalf("moved chart answered %+v, want the cut window with the warning", got)
+	}
+	cut := moved.Add(-2 * time.Hour).Add((now.Add(-10*time.Minute).Sub(moved.Add(-2*time.Hour)) / step) * step)
+	want := chartRequest(t, ref, query, moved.Add(-2*time.Hour), cut, step, false)
+	gotJSON, _ := json.Marshal(got.result)
+	wantJSON, _ := json.Marshal(want.result)
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("cut answer differs from the exact answer of [start, %s]:\n got %s\nwant %s", cut, gotJSON, wantJSON)
+	}
+	for _, s := range got.result {
+		if last := s.Values[len(s.Values)-1][0].(float64); int64(last) > cut.Unix() {
+			t.Fatalf("a point at %v after the cut %v", last, cut.Unix())
+		}
+	}
+	// Only the held full read reached VictoriaLogs.
+	await(t, "the full read at VictoriaLogs", func() bool { return held.calls.Load() > before })
+
+	held.release()
+	await(t, "the exact answer", func() bool {
+		a := chartRequest(t, mux, query, moved.Add(-2*time.Hour), moved, step, true)
+		return a.code == http.StatusOK && !a.stale && len(a.warnings) == 0
+	})
+}
+
+// An Explore chart, and a Drilldown chart seen for the first time, wait for
+// VictoriaLogs and answer exactly.
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownChart_FirstViewAndOtherClientsWait(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	rows := extentJSONFixture(now.Add(-6*time.Hour), 6*time.Hour)
+	srv, fake := newPushdownFakeVL(t, rows, nil)
+	fake.stored = NewLabelTranslator(LabelStyleUnderscores, nil).ToVL
+	shimSrv, _ := newExtentShim(t, srv.Config.Handler)
+	held := &holdingVL{inner: shimSrv.Config.Handler}
+	heldSrv := httptest.NewServer(held)
+	t.Cleanup(heldSrv.Close)
+	_, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	query := `sum by (app) (count_over_time({app="api"} [10s]))`
+	step := 10 * time.Second
+	// Explore's chart first: it records nothing for Drilldown.
+	if a := chartRequest(t, mux, query, now.Add(-2*time.Hour), now, step, false); a.code != http.StatusOK {
+		t.Fatalf("explore answer %+v", a)
+	}
+	held.hold()
+	t.Cleanup(held.release)
+	for _, drilldown := range []bool{false, true} {
+		done := make(chan chartAnswer, 1)
+		go func() {
+			done <- chartRequest(t, mux, query, now.Add(-2*time.Hour+time.Minute), now.Add(time.Minute), step, drilldown)
+		}()
+		select {
+		case a := <-done:
+			t.Fatalf("drilldown=%v answered %+v while VictoriaLogs held every read", drilldown, a)
+		case <-time.After(200 * time.Millisecond):
+		}
+		held.release()
+		if a := <-done; a.code != http.StatusOK || a.stale || len(a.warnings) != 0 {
+			t.Fatalf("drilldown=%v answer %+v, want exact", drilldown, a)
+		}
+		held.hold()
+	}
+}
