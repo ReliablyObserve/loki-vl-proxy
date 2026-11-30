@@ -1184,6 +1184,8 @@ type Proxy struct {
 	inventoryWarmPersistMu     sync.Mutex
 	inventoryWarmPersistDigest string
 	inventoryWarmPersistAt     time.Time
+	// inventoryWarmRestored is set once the stored learned tenants were found.
+	inventoryWarmRestored atomic.Bool
 }
 
 const maxReadCacheKeyMemoEntries = 16384

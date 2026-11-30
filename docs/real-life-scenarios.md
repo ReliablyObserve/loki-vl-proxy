@@ -61,10 +61,12 @@ Proxy samples in this table that answered 200 with the same answer as a referenc
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
 the window. With the index store on, the proxy's warm finds those labels itself (one capped VictoriaLogs streams
-listing of the tenant's last sealed hour) and fills them before the first ask. A restarted or new replica warms the
-tenants the fleet already knows ([configuration](configuration.md#warm-horizon)). In every row below, `pod` was never
-asked on that proxy process before the timed request: "tenant learned" is a fresh process that answered one `/labels`,
-"after restart" the same disk after a restart, "replica B" a new replica on a two-replica ring.
+listing of the tenant's last sealed hour) and fills them before the first ask
+([configuration](configuration.md#warm-horizon)). In every row below, `pod` was never asked on that proxy process
+before the timed request: "tenant learned" is a fresh process that answered one `/labels`; "after restart" is a process
+that learned the tenant from `/labels`, warmed, and was restarted with its disk; "replica B" is a new replica on a
+two-replica ring whose other replica learned the tenant and warmed. In the last two rows the warm ran before the
+restart or on the other replica, and the timed process read its segments from its disk or from that replica.
 
 [//]: # (scenario:values-startup-warm:start)
 

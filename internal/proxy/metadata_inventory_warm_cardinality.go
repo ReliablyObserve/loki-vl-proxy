@@ -252,17 +252,16 @@ func mergeWarmTenants(now time.Time, idle time.Duration, maxTenants int, lists .
 }
 
 // readWarmTenants reads the stored learned tenants: memory, disk, then the
-// peers.
-func (p *Proxy) readWarmTenants() []warmTenantRecord {
+// peers. found reports whether the entry was there at all.
+func (p *Proxy) readWarmTenants() (list []warmTenantRecord, found bool) {
 	raw, ok := p.indexStore.c.Get(inventoryWarmTenantsKey)
 	if !ok {
-		return nil
+		return nil, false
 	}
-	var list []warmTenantRecord
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil
+		return nil, true
 	}
-	return list
+	return list, true
 }
 
 // persistInventoryWarmTenants merges this replica's learned tenants into the
@@ -286,7 +285,8 @@ func (p *Proxy) persistInventoryWarmTenants(ctx context.Context) {
 	if len(local) == 0 || (digest == p.inventoryWarmPersistDigest && now.Sub(p.inventoryWarmPersistAt) < inventoryWarmTenantsWriteEvery) {
 		return
 	}
-	merged := mergeWarmTenants(now, reg.idle, reg.maxTenants, p.readWarmTenants(), local)
+	stored, _ := p.readWarmTenants()
+	merged := mergeWarmTenants(now, reg.idle, reg.maxTenants, stored, local)
 	raw, err := json.Marshal(merged)
 	if err != nil {
 		return
@@ -296,14 +296,20 @@ func (p *Proxy) persistInventoryWarmTenants(ctx context.Context) {
 	p.observeInternalOperation(ctx, "metadata_inventory_warm_tenants", "persisted", 0)
 }
 
-// restoreInventoryWarmTenants records the stored learned tenants at startup
-// and kicks their first warm.
+// restoreInventoryWarmTenants records the stored learned tenants and kicks
+// their first warm. It runs at startup and on every keep-warm tick until it
+// has found the entry once (a peer that was not reachable at startup, or a
+// replica that wrote it later), then never again: one cache read per tick.
 func (p *Proxy) restoreInventoryWarmTenants(ctx context.Context) {
 	reg := p.inventoryWarm
-	if reg == nil || p.indexStore == nil {
+	if reg == nil || p.indexStore == nil || p.inventoryWarmRestored.Load() {
 		return
 	}
-	list := p.readWarmTenants()
+	list, found := p.readWarmTenants()
+	if !found {
+		return
+	}
+	p.inventoryWarmRestored.Store(true)
 	if len(list) == 0 {
 		return
 	}

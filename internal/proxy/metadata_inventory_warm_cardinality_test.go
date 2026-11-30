@@ -313,3 +313,30 @@ func BenchmarkHighCardinalityNames(b *testing.B) {
 		_ = p.highCardinalityNames(streams, 2)
 	}
 }
+
+// A replica that finds no stored tenant list at startup (its peer was not reachable yet) tries again on its keep-warm
+// ticks and restores the list once it appears; after it found the entry once it never reads it again.
+//
+// conformance: semantics/label-values-warm-high-cardinality
+func TestInventoryWarmTenants_RestoreRetriedUntilFound(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	vl := &fakeVictoriaLogs{}
+	p := newHighCardProxy(t, vl, now, 2, t.TempDir())
+	ctx := context.Background()
+	p.restoreInventoryWarmTenants(ctx)
+	if n, _ := p.inventoryWarm.size(); n != 0 || p.inventoryWarmRestored.Load() {
+		t.Fatalf("a missing list restored %d tenants (found %v)", n, p.inventoryWarmRestored.Load())
+	}
+	raw, _ := json.Marshal([]warmTenantRecord{{Org: "team-a", Seen: now.Add(-time.Hour).UnixNano()}})
+	p.indexStore.c.SetWithTTL(inventoryWarmTenantsKey, raw, time.Hour)
+	p.restoreInventoryWarmTenants(ctx) // a later tick
+	if n, _ := p.inventoryWarm.size(); n != 1 || !p.inventoryWarmRestored.Load() {
+		t.Fatalf("the list written later restored %d tenants", n)
+	}
+	raw, _ = json.Marshal([]warmTenantRecord{{Org: "team-b", Seen: now.UnixNano()}})
+	p.indexStore.c.SetWithTTL(inventoryWarmTenantsKey, raw, time.Hour)
+	p.restoreInventoryWarmTenants(ctx)
+	if p.inventoryWarm.tenants["team-b"] != nil {
+		t.Fatal("the list was read again after it was found")
+	}
+}

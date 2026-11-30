@@ -1419,6 +1419,7 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 				run(func(ctx context.Context) { p.warmInventoryHorizon(ctx, true) })
 			case <-timer.C:
 				run(func(ctx context.Context) {
+					p.restoreInventoryWarmTenants(ctx)
 					if p.presetLabelWarmAllowed() {
 						p.warmLabelWindows(ctx, skipIfRemaining, ttl, true, 0)
 					}
