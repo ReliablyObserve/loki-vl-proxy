@@ -30,8 +30,10 @@ func TestLevelAfterStageServedFromPlan(t *testing.T) {
 		{`{app="a"} | drop level | decolorize | detected_level="error"`, true},
 		{`{app="a"} | keep app | detected_level="error"`, true},
 		{`{app="a"} | json | detected_level=""`, true},
-		// A metric query stays with the translator for now (the stats route's level probe, a later change).
-		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | detected_level="error" [1m]))`, false},
+		// A metric query grouped by detected_level derives the label anyway: the plan filters the derived value, as
+		// Loki does; one that would add a level probe stays with the translator.
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | detected_level="error" [1m]))`, true},
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | detected_level!="info" [1m]))`, true},
 		{`count_over_time({app="a"} | logfmt | detected_level="error" [1m])`, false},
 		{`sum by (app) (rate({app="a"} | logfmt | detected_level="error" [1m]))`, false},
 		{`{app="a"} | label_format detected_level="x" | detected_level="x"`, false},
