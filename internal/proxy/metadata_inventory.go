@@ -616,11 +616,13 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	reread := 0
 	for i, seg := range plan {
 		group.Go(func() error {
-			release, err := waitListingPieceSlot(ctx, seg, coarse, fine, healthy)
+			slot, err := waitListingPieceSlot(ctx, seg, coarse, fine, healthy)
 			if err != nil {
 				return err
 			}
-			defer release()
+			if slot != nil {
+				defer func() { <-slot }()
+			}
 			if failed.Load() {
 				return nil
 			}
@@ -700,22 +702,23 @@ func (t *inventoryTally) add(seg inventorySegment, outcome string) {
 // waitListingPieceSlot waits until a piece of a listing may start: an hour
 // or day bucket for one of the listing's coarse slots, a 5-minute or minute
 // bucket or an edge for one of its fine slots, or for none once healthy is
-// closed (fetchVLListing). It returns the function that gives the slot back.
-func waitListingPieceSlot(ctx context.Context, seg inventorySegment, coarse, fine chan struct{}, healthy <-chan struct{}) (func(), error) {
+// closed (fetchVLListing). It returns the channel to receive from when the
+// piece is done, nil when it took no slot.
+func waitListingPieceSlot(ctx context.Context, seg inventorySegment, coarse, fine chan struct{}, healthy <-chan struct{}) (chan struct{}, error) {
 	switch seg.level {
 	case 0, 1:
 		select {
 		case coarse <- struct{}{}:
-			return func() { <-coarse }, nil
+			return coarse, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	default:
 		select {
 		case <-healthy:
-			return func() {}, nil
+			return nil, nil
 		case fine <- struct{}{}:
-			return func() { <-fine }, nil
+			return fine, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
