@@ -1,0 +1,652 @@
+{
+ "meta": {
+  "pr": 1898,
+  "date": "2026-11-30",
+  "merged": "",
+  "main": "0d01ea760",
+  "build": "9c1e5d6de",
+  "stack": "local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10, proxies as host processes with a disk cache, Grafana 13.3.1 with the stack's pinned plugins",
+  "data": "7.4 million rows over 26 hours, about 13,500 streams an hour, no writer during the runs; the host ran other Go test suites during the API runs (load average 6-30), so absolute times are noisy: compare columns of one table"
+ },
+ "rows": [
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "first warm after /labels",
+   "vl_calls": 48.0,
+   "vl_seconds": 3.085
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "pod 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 1.4183,
+   "vl_calls": 82,
+   "vl_seconds": 3.1377,
+   "items": 316802,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "env 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.5709,
+   "vl_calls": 8,
+   "vl_seconds": 0.4062,
+   "items": 1,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "namespace 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.3988,
+   "vl_calls": 10,
+   "vl_seconds": 0.479,
+   "items": 6,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "container 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.7674,
+   "vl_calls": 19,
+   "vl_seconds": 0.8396,
+   "items": 15,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "app {namespace=prod} 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.6279,
+   "vl_calls": 15,
+   "vl_seconds": 0.7312,
+   "items": 9,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "startup warm after restart",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "pod 24h first ask after restart",
+   "status": 200,
+   "secs": 2.1072,
+   "vl_calls": 83,
+   "vl_seconds": 5.4491,
+   "items": 317856,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "replica B startup warm",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "cell": "pod 24h first ask on replica B",
+   "status": 200,
+   "secs": 1.3444,
+   "vl_calls": 82,
+   "vl_seconds": 3.4,
+   "items": 316612,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "first warm after /labels",
+   "vl_calls": 93.0,
+   "vl_seconds": 4.467
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "pod 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.353,
+   "vl_calls": 25,
+   "vl_seconds": 0.1652,
+   "items": 316539,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "env 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.1686,
+   "vl_calls": 6,
+   "vl_seconds": 0.0771,
+   "items": 1,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "namespace 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0733,
+   "vl_calls": 10,
+   "vl_seconds": 0.0771,
+   "items": 6,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "container 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.1038,
+   "vl_calls": 20,
+   "vl_seconds": 0.1129,
+   "items": 15,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "app {namespace=prod} 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.1199,
+   "vl_calls": 13,
+   "vl_seconds": 0.1306,
+   "items": 9,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "startup warm after restart",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "pod 24h first ask after restart",
+   "status": 200,
+   "secs": 0.4609,
+   "vl_calls": 35,
+   "vl_seconds": 0.3291,
+   "items": 317558,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "replica B startup warm",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "cell": "pod 24h first ask on replica B",
+   "status": 200,
+   "secs": 0.4033,
+   "vl_calls": 22,
+   "vl_seconds": 0.2424,
+   "items": 316311,
+   "equal_ref": true
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "pod 24h first",
+   "status": 200,
+   "secs": 0.6773,
+   "items": 350788
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "pod 24h repeat",
+   "status": 200,
+   "secs": 0.7036,
+   "items": 350788
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "env 24h first",
+   "status": 200,
+   "secs": 0.0604,
+   "items": 1
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "env 24h repeat",
+   "status": 200,
+   "secs": 0.0587,
+   "items": 1
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "namespace 24h first",
+   "status": 200,
+   "secs": 0.068,
+   "items": 6
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "namespace 24h repeat",
+   "status": 200,
+   "secs": 0.0666,
+   "items": 6
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "container 24h first",
+   "status": 200,
+   "secs": 0.061,
+   "items": 15
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "container 24h repeat",
+   "status": 200,
+   "secs": 0.06,
+   "items": 15
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "app {namespace=prod} 24h first",
+   "status": 200,
+   "secs": 0.0488,
+   "items": 9
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "cell": "app {namespace=prod} 24h repeat",
+   "status": 200,
+   "secs": 0.0484,
+   "items": 9
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "first warm after /labels",
+   "vl_calls": 44.0,
+   "vl_seconds": 3.082
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "pod 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 1.3125,
+   "vl_calls": 82,
+   "vl_seconds": 3.6365,
+   "items": 316237,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "env 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.1123,
+   "vl_calls": 8,
+   "vl_seconds": 0.1098,
+   "items": 1,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "namespace 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0843,
+   "vl_calls": 11,
+   "vl_seconds": 0.0908,
+   "items": 6,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "container 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0903,
+   "vl_calls": 20,
+   "vl_seconds": 0.102,
+   "items": 15,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "app {namespace=prod} 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.1029,
+   "vl_calls": 14,
+   "vl_seconds": 0.1135,
+   "items": 9,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "startup warm after restart",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "pod 24h first ask after restart",
+   "status": 200,
+   "secs": 1.5413,
+   "vl_calls": 83,
+   "vl_seconds": 4.3826,
+   "items": 317291,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "replica B startup warm",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "cell": "pod 24h first ask on replica B",
+   "status": 200,
+   "secs": 1.3138,
+   "vl_calls": 82,
+   "vl_seconds": 3.1077,
+   "items": 316091,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "first warm after /labels",
+   "vl_calls": 93.0,
+   "vl_seconds": 4.202
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "pod 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.29,
+   "vl_calls": 23,
+   "vl_seconds": 0.1651,
+   "items": 315981,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "env 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.242,
+   "vl_calls": 6,
+   "vl_seconds": 0.0747,
+   "items": 1,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "namespace 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0675,
+   "vl_calls": 10,
+   "vl_seconds": 0.0705,
+   "items": 6,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "container 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0977,
+   "vl_calls": 20,
+   "vl_seconds": 0.1053,
+   "items": 15,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "app {namespace=prod} 24h first ask, tenant learned",
+   "status": 200,
+   "secs": 0.0881,
+   "vl_calls": 13,
+   "vl_seconds": 0.095,
+   "items": 9,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "startup warm after restart",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "pod 24h first ask after restart",
+   "status": 200,
+   "secs": 0.2854,
+   "vl_calls": 35,
+   "vl_seconds": 0.1963,
+   "items": 317028,
+   "equal_ref": true
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "replica B startup warm",
+   "vl_calls": 0,
+   "vl_seconds": 0.0
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "cell": "pod 24h first ask on replica B",
+   "status": 200,
+   "secs": 0.2893,
+   "vl_calls": 24,
+   "vl_seconds": 0.1682,
+   "items": 315794,
+   "equal_ref": true
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "pod 24h first",
+   "status": 200,
+   "secs": 0.4055,
+   "items": 350788
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "pod 24h repeat",
+   "status": 200,
+   "secs": 0.3828,
+   "items": 350788
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "env 24h first",
+   "status": 200,
+   "secs": 0.0423,
+   "items": 1
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "env 24h repeat",
+   "status": 200,
+   "secs": 0.0407,
+   "items": 1
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "namespace 24h first",
+   "status": 200,
+   "secs": 0.0527,
+   "items": 6
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "namespace 24h repeat",
+   "status": 200,
+   "secs": 0.0508,
+   "items": 6
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "container 24h first",
+   "status": 200,
+   "secs": 0.0446,
+   "items": 15
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "container 24h repeat",
+   "status": 200,
+   "secs": 0.0442,
+   "items": 15
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "app {namespace=prod} 24h first",
+   "status": 200,
+   "secs": 0.0363,
+   "items": 9
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "cell": "app {namespace=prod} 24h repeat",
+   "status": 200,
+   "secs": 0.0358,
+   "items": 9
+  },
+  {
+   "build": "main",
+   "sample": 0,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 1909,
+   "values_request_ms": 1614,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 102
+  },
+  {
+   "build": "pr",
+   "sample": 0,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 765,
+   "values_request_ms": 479,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 54
+  },
+  {
+   "build": "loki",
+   "sample": 0,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 1401,
+   "values_request_ms": 1110,
+   "backend_requests": 3,
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "sample": 1,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 2133,
+   "values_request_ms": 1824,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 102
+  },
+  {
+   "build": "pr",
+   "sample": 1,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 1257,
+   "values_request_ms": 1173,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 54
+  },
+  {
+   "build": "loki",
+   "sample": 1,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 4581,
+   "values_request_ms": 4430,
+   "backend_requests": 3,
+   "not_200": 0
+  },
+  {
+   "build": "main",
+   "sample": 2,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 2121,
+   "values_request_ms": 1823,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 102
+  },
+  {
+   "build": "pr",
+   "sample": 2,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 685,
+   "values_request_ms": 399,
+   "backend_requests": 3,
+   "not_200": 0,
+   "vl_calls": 54
+  },
+  {
+   "build": "loki",
+   "sample": 2,
+   "page": "label-browser-pod-24h",
+   "click_to_visible_ms": 2372,
+   "values_request_ms": 2076,
+   "backend_requests": 3,
+   "not_200": 0
+  }
+ ]
+}

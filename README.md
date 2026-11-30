@@ -218,8 +218,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 11 proven, 28 partial, 3 gaps |
-| Known differences from Loki (ranked) | **230**: 202 open, 16 documented, 7 owner-kept, 5 upstream |
-| Open differences visible in Grafana (registry impact) | **134 of 202**: 114 Explore, 18 Logs Drilldown, 2 Grafana datasource; 21 API only, 47 edge cases |
+| Known differences from Loki (ranked) | **229**: 201 open, 16 documented, 7 owner-kept, 5 upstream |
+| Open differences visible in Grafana (registry impact) | **133 of 201**: 113 Explore, 18 Logs Drilldown, 2 Grafana datasource; 21 API only, 47 edge cases |
 
 **Readiness by client**
 
@@ -227,7 +227,7 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 114 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 113 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 2 |
 | Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 21 |
@@ -347,6 +347,7 @@ What a user does, before and after a shipped change, and on Loki. A few runs on 
 | `pod` values over 24h, API, first listing after the warm | 0.85-0.88 s | 0.28-0.30 s | 1.10-1.15 s (lists more pods) | #1880, 2026-11-29 |
 | `namespace` values over 24h, API, first listing of a new window | 0.68-0.75 s | 0.079-0.10 s | 0.058-0.059 s | #1875, 2026-11-29 |
 | Explore label browser, `pod` over 24h, click to values, later loads | 0.56-0.58 s | 0.51 s | 1.71-1.93 s (lists more pods) | #1885, 2026-11-29 |
+| Explore label browser, `pod` over 24h, first pick after a proxy restart, never picked before | 1.91-2.13 s | 0.69-1.26 s | 1.40-4.58 s (lists more pods) | #1898, 2026-11-30 |
 | Logs Drilldown patterns request over 24h after a proxy restart | 196 ms (median) | 120 ms (median) | not measured on this data | #1887, 2026-11-29 |
 
 [//]: # (scenario:summary:end)

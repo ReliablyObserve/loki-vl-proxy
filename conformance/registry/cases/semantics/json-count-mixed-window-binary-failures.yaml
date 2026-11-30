@@ -1,32 +1,33 @@
 id: semantics/json-count-mixed-window-binary-failures
-title: Mixed-window binary expressions with a parsed JSON count fail where Loki answers (open)
+title: Binary expressions with a wide parsed JSON count answer like Loki instead of the message-size error (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
 consumer: explore
 why: |
-  Binary metrics combine a one-hour parsed JSON count with a different-window rate/unwrap and matching modifiers.
+  Binary metrics that join a one-hour parsed JSON count (`count_over_time({service_name="api-gateway"} | json [1h])`,
+  a series per distinct JSON label set) with a rate or unwrap of another window, under default, `ignoring()`,
+  `ignoring(a) group_left` and `on(a)` matching.
 
-  Loki 200 versus proxy Internal Server Error for explicit mixed-window binary compositions (+, / with group_left, ^ ignoring, / bool on). Root cause and individual operator parity remain to be proven independently.
+  Loki answers 200 (no series: the JSON side carries labels the other side never has). The proxy answered 500
+  `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (67108865 vs. 67108864)`
+  (parity run of main b1a3a528, 2026-11-29, under the signature of clusters 5f651f72, 8f239317, c701a9ec and
+  4f839a0f; the run of 4a63b99e recorded the same four queries as 500 Internal Server Error, the clusters below). Cause: the binary route captures each operand's
+  whole Loki-encoded answer before it joins them (binary_logql.go, binaryOperandResponse), bounded by
+  -backend-max-buffered-response-bytes. The VictoriaLogs read fitted (63.6 MB: one bucket per line), the encoded
+  answer did not (every step of the hour is a point). The adaptive step (#1854) did not apply: the failure is
+  classed as a read bound and no read grid was noted, and a coarser step would not be Loki's answer anyway.
 
-  Observed in the existing parity-discovery snapshot at ref 4a63b99e,
-  recorded 2026-11-21T14:20:35Z, over [1795265520, 1795269120].
-  The request below retains its actual bounds and encoding. The complete
-  query examples and facets remain in conformance/registry/generated/
-  parity-discovery.json; gap.clusters identifies this case's exact rows.
-  This case owns 4 clusters, 4 distinct query strings
-  and 8 confirmed request records (encodings: categorize, plain).
-  Loki answers 200; observed proxy statuses: 500.
-  Counts describe recorded requests, not added fixtures or passing coverage.
+  Fixed: when an operand's capture overflows, the route evaluates the other operand and reads the overflowing one
+  again through a streaming filter (binary_operand_filter.go) that keeps only the series the join reads: those
+  whose match key the other operand has, and on the "one" side of an arithmetic or comparison join the series
+  whose key another series repeats (Loki checks that side for duplicates whether or not they match). A union is
+  never filtered and `unless` only on its right side. The join is unchanged, so the answer, including Loki's
+  matching errors, is the one it gives the whole operand. No limit is raised; a request that fits is served as
+  before with the same VictoriaLogs calls; only a request that failed before reads its operand again.
 
-  The implementation cause is not established. Related fixed cases and
-  documented policies do not close these exact stage/order/content facets.
-  Ownership preserves a product difference; it neither waives a gate nor
-  claims a successful replay on a new data window.
-
-  Source evidence: GitHub Actions run 44910591975, parity-refresh artifact
-  14714026577 (original full request parameters and comparison facets):
-  https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/44910591975/artifacts/14714026577
+  Remaining: on the one side, keys that repeat among series the join never reads are kept for the duplicate
+  check; when those still pass the limit the request answers the message-size error as before.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -54,17 +55,21 @@ compare:
   expect: Loki's successful response, including the complete log entries or metric/pattern result for the exact
     source data. Preserve each recorded facet; HTTP 200 alone is insufficient.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#1900"
   impact: explore-visible
   effort: M
-  area: Typed AST/planner and existing query execution paths; exact cause requires source-controlled diagnosis
-  loki: HTTP 200 with the successful response recorded for the exact query, source profile and bounds; all content/selection/status
-    facets remain acceptance criteria.
-  proxy: The original parity snapshot records the status/content difference above; no fix is claimed.
-  planned_test: Extend the existing registry-driven Loki/VictoriaLogs replay and API comparison with the recorded
-    request facets; preserve original data and full error/result evidence.
+  area: internal/proxy binary route (binary_logql.go proxyBinaryLogQL, binary_operand_filter.go)
+  loki: HTTP 200 with the joined series (none for these four queries); Loki's matching errors where the join raises them.
+  proxy: the same answer; an operand above -backend-max-buffered-response-bytes is read again keeping only the series
+    the join reads.
+  planned_test: TestBinaryOperandFilterMatchesLoki (internal/querycorpus, with the premise that the wide operand passes the bound;
+    recorded Loki engine and VictoriaLogs v1.49.0/v1.54.0 answers); TestOperandKeyFilter_* and FuzzOperandKeyFilter
+    (internal/proxy, fuzz-smoke).
   clusters:
     - b4f9ee51
     - cfd26b1b
     - ca1b622a
     - 1f565419
+  visual: none
+  visual_reason: 'the failure needs an operand whose encoded answer passes -backend-max-buffered-response-bytes (64 MiB by default, a JSON count with tens of thousands of series over an hour); the visual stack data and its default bound never reach it. The fix is proven on the API: the Loki differential at a 256 KiB bound against recorded Loki engine and VictoriaLogs answers'
