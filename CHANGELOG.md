@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
 
+## [2.399.0] - 2026-11-30
+
+### Performance
+
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
