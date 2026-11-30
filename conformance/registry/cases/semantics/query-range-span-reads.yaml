@@ -32,6 +32,14 @@ why: |
   a timeout or 503 makes the rest of the request read window by window,
   as before. Queries whose label
   filter refills rows per window keep window reads.
+
+  Trade-off (owner decision 2026-11-30): the window of the cut is read
+  twice, partly by the span and in full alone, so that it is kept and
+  refreshes cost no more than window reads. A first request can therefore
+  get up to one limit's worth of rows more from VictoriaLogs than the
+  prefilter path, with far fewer calls; window-by-window batches in span
+  mode use -query-range-expensive-max-parallel, as no /hits estimates rule
+  out expensive windows.
 request:
   method: GET
   path: /loki/api/v1/query_range
