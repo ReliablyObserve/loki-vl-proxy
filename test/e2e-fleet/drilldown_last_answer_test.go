@@ -16,7 +16,9 @@ import (
 
 // TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers: the last answer of
 // a Logs Drilldown view (quality/drilldown-answer-budget) answers the moved
-// window on the other replicas while VictoriaLogs does not answer. Replica a
+// window on the other replicas while VictoriaLogs does not answer. It runs on
+// a ring of its own (compose profile "ddlast") over a VictoriaLogs of its own,
+// so pausing that VictoriaLogs touches no other test. Replica a
 // lists a new app's labels for Drilldown's last 3h; with VictoriaLogs
 // paused, replicas b and c get the same view moved to now (another response
 // cache key) within the answer budget: a's answer, marked
@@ -30,6 +32,17 @@ import (
 //
 // conformance: quality/drilldown-answer-budget
 func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
+	reps := []replica{
+		{name: "proxy-ddlast-a", addr: envOr("FLEET_PROXY_DDLAST_A_URL", "http://localhost:3117")},
+		{name: "proxy-ddlast-b", addr: envOr("FLEET_PROXY_DDLAST_B_URL", "http://localhost:3118")},
+		{name: "proxy-ddlast-c", addr: envOr("FLEET_PROXY_DDLAST_C_URL", "http://localhost:3119")},
+	}
+	vlURL := envOr("FLEET_VL_DDLAST_URL", "http://localhost:9438")
+	services := []string{"victorialogs-ddlast", reps[0].name, reps[1].name, reps[2].name}
+	fleetCompose(t, append([]string{"--profile", "ddlast", "up", "-d", "--no-build", "--wait", "--wait-timeout", "120"}, services...)...)
+	t.Cleanup(func() {
+		fleetCompose(t, append([]string{"--profile", "ddlast", "rm", "--stop", "--force", "--volumes"}, services...)...)
+	})
 	app := fmt.Sprintf("dd-last-answer-%d", rand.IntN(1_000_000_000))
 	now := time.Now()
 	var rows strings.Builder
@@ -43,7 +56,7 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 			rows.WriteByte('\n')
 		}
 	}
-	resp, err := http.Post(fleetVLURL+"/insert/jsonline?_stream_fields=app,env,zone", "application/stream+json", strings.NewReader(rows.String()))
+	resp, err := http.Post(vlURL+"/insert/jsonline?_stream_fields=app,env,zone", "application/stream+json", strings.NewReader(rows.String()))
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
@@ -52,14 +65,14 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 	if resp.StatusCode >= 300 {
 		t.Fatalf("ingest: %d", resp.StatusCode)
 	}
-	if resp, err := http.Post(fleetVLURL+"/internal/force_flush", "text/plain", nil); err == nil {
+	if resp, err := http.Post(vlURL+"/internal/force_flush", "text/plain", nil); err == nil {
 		resp.Body.Close()
 	}
 	// Wait on VictoriaLogs itself, so no proxy caches an incomplete listing.
 	deadline := time.Now().Add(60 * time.Second)
 	for {
 		q := url.Values{"query": {`app:="` + app + `"`}, "start": {now.Add(-190 * time.Minute).UTC().Format(time.RFC3339)}, "end": {now.UTC().Format(time.RFC3339)}}
-		req, _ := http.NewRequest(http.MethodGet, fleetVLURL+"/select/logsql/stream_field_names?"+q.Encode(), nil)
+		req, _ := http.NewRequest(http.MethodGet, vlURL+"/select/logsql/stream_field_names?"+q.Encode(), nil)
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			raw, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -107,7 +120,6 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 		time.Sleep(time.Until(bucket.Add(5*time.Minute + time.Second)))
 		bucket = bucket.Add(5 * time.Minute)
 	}
-	reps := fleetReplicas()
 	a, readers := reps[0], reps[1:]
 	start := settleFleet(t, reps)
 	first := ask(a, bucket.Add(-time.Second))
@@ -116,12 +128,12 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 	}
 	before := settleFleet(t, reps)
 
-	fleetCompose(t, "pause", "victorialogs")
+	fleetCompose(t, "--profile", "ddlast", "pause", "victorialogs-ddlast")
 	paused := true
 	unpause := func() {
 		if paused {
 			paused = false
-			fleetCompose(t, "unpause", "victorialogs")
+			fleetCompose(t, "--profile", "ddlast", "unpause", "victorialogs-ddlast")
 		}
 	}
 	t.Cleanup(unpause)
@@ -171,24 +183,4 @@ func TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers(t *testing.T) {
 			time.Sleep(500 * time.Millisecond)
 		}
 	}
-	// Leave the fleet as the next tests expect it: every replica answers a
-	// plain listing again and the reads left running have finished.
-	for _, rep := range reps {
-		deadline := time.Now().Add(60 * time.Second)
-		for {
-			resp, err := fleetHTTP.Get(rep.addr + "/loki/api/v1/labels")
-			if err == nil {
-				_, _ = io.Copy(io.Discard, resp.Body)
-				resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					break
-				}
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s does not answer /labels 60s after VictoriaLogs answered again", rep.name)
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-	}
-	settleFleet(t, reps)
 }
