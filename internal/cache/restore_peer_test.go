@@ -457,6 +457,40 @@ func TestPeerRestore_BusyPeerIsRetried(t *testing.T) {
 	}
 }
 
+// Several busy sources are pulled at once: the workers put each busy source
+// back on the shared queue while the others take from it (run with -race).
+//
+// conformance: cache-restart-handover
+func TestPeerRestore_ConcurrentBusySourcesShareTheQueue(t *testing.T) {
+	f := newReplFleet(t, 4, 4, true, time.Second)
+	fillFleet(t, f, 0, 40, 256, 10*time.Minute)
+	servers := f.nodes[:3]
+	for _, nd := range servers {
+		slots := make(chan struct{}, 1)
+		slots <- struct{}{} // one stream in use
+		nd.pc.bulk.slots = slots
+		go func() {
+			time.Sleep(1200 * time.Millisecond)
+			<-slots
+		}()
+	}
+	f.restart(3, true)
+	report := f.nodes[3].c.RestoreFromPeers(restoreCtx(t, 15*time.Second), PeerRestoreOptions{MaxBytes: 32 << 20, Concurrency: 3})
+	if report.Outcome != RestoreDone || report.Progress.RestoredEntries != 40 || len(report.Peers) != len(servers) {
+		t.Fatalf("outcome %q restored %d peers %+v", report.Outcome, report.Progress.RestoredEntries, report.Peers)
+	}
+	for _, p := range report.Peers {
+		if p.Attempts < 2 {
+			t.Fatalf("source %s not asked again after busy: %+v", p.Addr, report.Peers)
+		}
+	}
+	for i, nd := range servers {
+		if nd.pc.bulk.rejected[bulkRejectBusy].Load() == 0 {
+			t.Fatalf("node %d answered no busy", i)
+		}
+	}
+}
+
 // A replica that restores from peers refuses to serve a bulk stream, and one
 // that stops serving (its HTTP server shuts down) ends its streams.
 //
