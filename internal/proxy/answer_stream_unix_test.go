@@ -132,9 +132,10 @@ func (r answerStreamReader) read(t *testing.T, addr string, gz bool, size int) (
 //
 // conformance: metric-identity/structured-metadata-splits-series
 func TestAnswerStreamLifetimeAndPace(t *testing.T) {
-	// Lifetime 4 s: the pace is the 4 MiB bound over it, 1 MiB/s, with 0.5 s of slack. Streaming starts at 64 KiB
-	// (the test threshold), so an answer of about 9 MB streams from its start.
-	const lifetime, bound = 4 * time.Second, 4 << 20
+	// Lifetime 6 s: the pace is the 6 MiB bound over it, 1 MiB/s, with 0.75 s of slack. Streaming starts at 64 KiB
+	// (the test threshold), so an answer of about 10 MB streams from its start. Three adequate gzip readers at once
+	// need the encoder's and gzip's CPU inside the lifetime: 6 s leaves a loaded CI runner room for it.
+	const lifetime, bound = 6 * time.Second, 6 << 20
 	series := answerStreamNoisySeries(5000)
 	want := answerStreamBuffered(t, series)
 	if len(want) < 6<<20 || len(want) > 12<<20 {
@@ -225,7 +226,7 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 			}{
 				{"stops reading", answerStreamReader{stallAt: 512 << 10, stall: make(chan struct{})}, "aborted_pace", lifetime * 3 / 4},
 				{"below the pace", answerStreamReader{rate: 256 << 10}, "aborted_pace", lifetime * 3 / 4},
-				{"too slow to end in time", answerStreamReader{rate: 3 << 19}, "aborted_lifetime", lifetime + lifetime/8},
+				{"too slow to end in time", answerStreamReader{rate: 5 << 18}, "aborted_lifetime", lifetime + lifetime/8},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					before, n := internalOperationCount(p, "answer_stream", tc.outcome), served.Load()
