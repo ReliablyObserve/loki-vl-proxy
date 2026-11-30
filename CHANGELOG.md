@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   A union (`or`) is never filtered, and `unless` only on its right side. The join itself is unchanged, so Loki's matching errors still answer where Loki raises them. No limit is raised. A request that fits is served exactly as before, with the same VictoriaLogs calls; only a request that used to fail reads its operand a second time. The discarded first attempt is not logged, counted or held as a failure. Held by a Loki differential (recorded Loki engine answers against the proxy in front of VictoriaLogs v1.49.0 and v1.54.0: 11 shapes at the default and a 256 KiB bound, on and off the step grid), unit tests at every chunking, and `FuzzOperandKeyFilter` in fuzz-smoke. Registry: `semantics/json-count-mixed-window-binary-failures` (fixed).
 
+### Security
+
+- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+
 ## [2.396.0] - 2026-11-29
 
 ### Performance
