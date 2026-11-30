@@ -145,6 +145,67 @@ func (f flowInventory) appendLogAttrs(attrs []any) []any {
 	return attrs
 }
 
+// The VictoriaLogs pieces of a request's inventory listings whose slowest one the request line names (#1821): a
+// bucket scan, an unaligned edge, a row count (one bucket's or a run of hours'), and the wait for a slot of
+// -metadata-inventory-max-concurrent-reads before a scan. A listing behind a slow VictoriaLogs takes about one
+// slowest piece per round of calls, so these say which kind of call a slow label picker waited for.
+const (
+	inventoryPieceScan = iota
+	inventoryPieceEdge
+	inventoryPieceCount
+	inventoryPieceSlotWait
+	inventoryPieceKinds
+)
+
+// inventoryPieceOutcomes name the pieces in loki_vl_proxy_internal_operation_duration_seconds (operation
+// metadata_inventory_piece); the slot wait is that metric's metadata_inventory_read_admission "waited".
+var inventoryPieceOutcomes = [inventoryPieceKinds]string{"scan", "edge", "count", "slot_wait"}
+
+// inventorySlowNames are the request line's fields, held as interface values so a line appends them without
+// converting (and allocating) each.
+var inventorySlowNames = [inventoryPieceKinds]any{
+	"flow.inventory.slowest_scan_ms", "flow.inventory.slowest_edge_ms", "flow.inventory.slowest_count_ms",
+	"flow.inventory.slowest_slot_wait_ms",
+}
+
+// flowInventorySlow is the slowest piece of each kind of a request's inventory listings. The request's telemetry
+// holds it by a pointer, made by the first piece, so a request without one keeps its allocation size class.
+type flowInventorySlow [inventoryPieceKinds]time.Duration
+
+// appendLogAttrs appends the slowest pieces to a request or slow_request line: nothing when the request read no
+// inventory piece from VictoriaLogs.
+func (f *flowInventorySlow) appendLogAttrs(attrs []any) []any {
+	if f == nil {
+		return attrs
+	}
+	for i, d := range f {
+		attrs = append(attrs, inventorySlowNames[i], d.Milliseconds())
+	}
+	return attrs
+}
+
+// observeInventoryPiece records how long one inventory piece took: the request's slowest of its kind (for the
+// request line) and the internal operation metric. The slot wait is only kept for the request line; its metric is
+// metadata_inventory_read_admission.
+func (p *Proxy) observeInventoryPiece(ctx context.Context, kind int, d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	if kind != inventoryPieceSlotWait && p != nil && p.metrics != nil {
+		p.metrics.RecordInternalOperation("metadata_inventory_piece", inventoryPieceOutcomes[kind], d)
+	}
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	if rt.inventorySlow == nil {
+		rt.inventorySlow = &flowInventorySlow{}
+	}
+	rt.inventorySlow[kind] = max(rt.inventorySlow[kind], d)
+	rt.mu.Unlock()
+}
+
 // recordInventoryPlan counts one inventory listing of the request and how its pieces were answered.
 func recordInventoryPlan(ctx context.Context, memory bool, cached, revalidated, scanned, edges int) {
 	rt := getRequestTelemetry(ctx)

@@ -32,7 +32,9 @@ type requestTelemetry struct {
 	upstreamErrorSeen bool
 	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
 	// padding after the flag above.
-	inventory              flowInventory
+	inventory flowInventory
+	// inventorySlow is the slowest inventory piece of each kind (query_flow.go), nil until the first one.
+	inventorySlow          *flowInventorySlow
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
@@ -106,7 +108,9 @@ type requestTelemetrySnapshot struct {
 	upstreamErrorSeen bool
 	// inventory is the bucket plan of the request's metadata inventory listings (metadata_inventory.go), in the
 	// padding after the flag above.
-	inventory              flowInventory
+	inventory flowInventory
+	// inventorySlow is the slowest inventory piece of each kind (query_flow.go), nil until the first one.
+	inventorySlow          *flowInventorySlow
 	upstreamCallsByType    map[string]int
 	upstreamDurationByType map[string]time.Duration
 	internalOpsByType      map[string]int
@@ -309,6 +313,11 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 	for key, value := range rt.internalDurationByType {
 		internalDurationByType[key] = value
 	}
+	var inventorySlow *flowInventorySlow
+	if rt.inventorySlow != nil {
+		slow := *rt.inventorySlow
+		inventorySlow = &slow
+	}
 	return requestTelemetrySnapshot{
 		cacheResult:            rt.cacheResult,
 		upstreamCalls:          rt.upstreamCalls,
@@ -316,6 +325,7 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 		upstreamLastCode:       rt.upstreamLastCode,
 		upstreamErrorSeen:      rt.upstreamErrorSeen,
 		inventory:              rt.inventory,
+		inventorySlow:          inventorySlow,
 		upstreamCallsByType:    upstreamCallsByType,
 		upstreamDurationByType: upstreamDurationByType,
 		internalOpsByType:      internalOpsByType,

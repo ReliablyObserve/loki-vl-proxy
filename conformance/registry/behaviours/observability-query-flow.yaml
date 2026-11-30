@@ -40,7 +40,13 @@ proxy: |
   buckets_revalidated (confirmed by a row count), buckets_scanned (read from
   VictoriaLogs, with the pieces a covering hour made it read again) and
   flow.inventory.edges (unaligned edges, read on every listing). A request
-  with no such listing writes none of these fields.
+  with no such listing writes none of these fields. A request whose listings
+  read a piece from VictoriaLogs also names the slowest of each kind:
+  flow.inventory.slowest_scan_ms, slowest_edge_ms, slowest_count_ms and
+  slowest_slot_wait_ms (the longest wait for an inventory read slot), and
+  each scan, edge and row count is observed in
+  loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
+  outcome scan, edge or count).
 
 implementation:
   - internal/proxy/query_flow.go
@@ -110,6 +116,27 @@ decisions:
     performance:
       tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger']
       bound: 'no added allocation and no size class change of the request telemetry; a labels line with an inventory listing writes six more integer fields'
+    pending: true
+  - id: inventory-slowest-pieces-on-the-request-line
+    chosen: 'The slowest bucket scan, unaligned edge, row count and inventory read-slot wait of a request, kept in a [4]time.Duration the request telemetry holds by a pointer made by the first piece, written on the request and slow_request lines only when the request read an inventory piece from VictoriaLogs; every scan, edge and count also observed in loki_vl_proxy_internal_operation (operation metadata_inventory_piece)'
+    over: ['sums per kind (a listing behind a slow backend costs rounds x the slowest call, not the sum)', 'the durations inline in the request telemetry (760 -> 792 bytes, one allocation size class up on every request)', 'observeInternalOperation per piece (adds a slow-trace step and a per-request map entry for each of up to about 30 pieces of a listing)', 'a new histogram (the internal operation histogram already carries operation and outcome with bounded values)']
+    why: |
+      Issue #1821 (owner 2026-11-30): a slow label picker behind a slow
+      VictoriaLogs showed how many pieces it read (the bucket plan) but not
+      which kind of call it waited for: a bucket scan, an unaligned edge, a
+      row count, or a slot of -metadata-inventory-max-concurrent-reads.
+    evidence: |
+      TestLabelsRequestLineNamesTheSlowestInventoryPieces: with scans 40 ms,
+      edges 80 ms and counts 20 ms behind one read slot, a cold 6h /labels
+      names a slowest scan of at least 40 ms, edge at least 80 ms and slot
+      wait at least 40 ms, observes scan and edge pieces in the metric, and a
+      repeat with no VictoriaLogs call writes no field. The request telemetry
+      stays 768 bytes (unsafe.Sizeof, 760 before; same size class).
+    code: [internal/proxy/query_flow.go, internal/proxy/telemetry.go, internal/proxy/metadata_inventory.go, internal/proxy/metadata_inventory_reads.go, internal/proxy/metadata_inventory_count_batch.go]
+    tests: [TestLabelsRequestLineNamesTheSlowestInventoryPieces, TestLabelsRequestLineCarriesTheInventoryBucketPlan]
+    performance:
+      tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger']
+      bound: 'no size class change of the request telemetry; one allocation per request that reads an inventory piece; a labels line with such a piece writes four more integer fields'
     pending: true
   - id: cache-reads-counted-by-tier-reached
     chosen: 'A histogram per route and tier of the attached tiers each request lookup reached (hit or miss), derived in the proxy cache-read wrappers from the method and the answering tier'

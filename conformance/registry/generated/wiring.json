@@ -611,6 +611,7 @@
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_inventory_memory_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/labels_alias_test.go",
       "internal/proxy/labels_post_form_cache_test.go",
@@ -1019,6 +1020,7 @@
       "internal/metrics/request_flow_test.go",
       "internal/proxy/cache_reads_per_request_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
       "internal/proxy/query_lowering_test.go"
@@ -2051,6 +2053,7 @@
     ],
     "semantics/label-browser-cold-first-listing": [
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/label_values_stream_proof_oracle_test.go",
       "internal/proxy/label_values_stream_proof_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
@@ -4731,6 +4734,11 @@
       "semantics/label-inventory-exact-and-incremental"
     ],
     "internal/proxy/label_inventory_plan_log_test.go": [
+      "loki_api_v1_labels",
+      "observability-query-flow",
+      "semantics/label-browser-cold-first-listing"
+    ],
+    "internal/proxy/label_inventory_slow_pieces_test.go": [
       "loki_api_v1_labels",
       "observability-query-flow",
       "semantics/label-browser-cold-first-listing"
@@ -7900,7 +7908,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 955,
+  "tests_with_markers": 956,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
