@@ -208,7 +208,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 		rec.writeTo(w)
 		return
 	case drilldownRefreshStart:
-		results = p.startDetachedRefresh(ctx, r, runKey, "drilldown_chart_refresh", p.drilldownChartTimeout(), func(refreshCtx context.Context) (any, error) {
+		results = p.startDetachedRefresh(ctx, r, runKey, "drilldown_chart_refresh", p.drilldownReadTimeout(), func(refreshCtx context.Context) (any, error) {
 			defer p.trackDrilldownRefresh(ref.key, runKey, ref.orgID)()
 			return full(refreshCtx)
 		})
@@ -222,7 +222,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 		select {
 		case res := <-results:
 			p.observeDrilldownChart(ctx, "exact", started)
-			writeDrilldownRecordedResult(w, res)
+			p.writeDrilldownRecordedResult(w, ctx, res)
 			return
 		case <-ctx.Done():
 			return
@@ -247,7 +247,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 	select {
 	case res := <-results:
 		p.observeDrilldownChart(ctx, "waited", started)
-		writeDrilldownRecordedResult(w, res)
+		p.writeDrilldownRecordedResult(w, ctx, res)
 	case <-ctx.Done():
 	}
 }
@@ -307,24 +307,17 @@ func (p *Proxy) drilldownCutAnswer(r *http.Request, next http.Handler, cut int64
 }
 
 // writeDrilldownRecordedResult writes the detached run's recorded answer; a
-// run stopped by Shutdown or its timeout answers Loki's 500 through the error
-// layer's text for a failed backend.
-func writeDrilldownRecordedResult(w http.ResponseWriter, res singleflight.Result) {
+// run stopped by Shutdown or its timeout answers through the error layer.
+func (p *Proxy) writeDrilldownRecordedResult(w http.ResponseWriter, ctx context.Context, res singleflight.Result) {
 	if rec, ok := res.Val.(*drilldownRecorded); ok && rec != nil {
 		rec.writeTo(w)
 		return
 	}
-	w.WriteHeader(http.StatusInternalServerError)
-}
-
-// drilldownChartTimeout bounds a chart's detached read: the backend timeout a
-// request has, so the read is never cut shorter than when it ran in the
-// request.
-func (p *Proxy) drilldownChartTimeout() time.Duration {
-	if d := p.backendTimeout(); d > 0 {
-		return d
+	err := res.Err
+	if err == nil {
+		err = context.DeadlineExceeded
 	}
-	return 2 * time.Minute
+	p.writeErr(w, ctx, err)
 }
 
 func (p *Proxy) observeDrilldownChart(ctx context.Context, outcome string, started time.Time) {
