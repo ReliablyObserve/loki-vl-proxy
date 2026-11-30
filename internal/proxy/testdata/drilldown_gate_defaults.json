@@ -144,7 +144,7 @@
     "MetadataDefaultLookback": 43200000000000,
     "MetadataEdgeRefreshBudget": 100000000,
     "MetadataFieldMode": "translated",
-    "MetadataInventoryMaxConcurrentReads": 8,
+    "MetadataInventoryMaxConcurrentReads": 32,
     "MetadataInventoryParallelism": 4,
     "MetadataInventoryPrefetch": true,
     "MetadataInventoryWarmHighCard": 2,
