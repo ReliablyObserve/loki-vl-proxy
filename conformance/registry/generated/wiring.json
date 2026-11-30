@@ -613,6 +613,7 @@
       "internal/proxy/label_inventory_plan_log_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/labels_alias_test.go",
+      "internal/proxy/labels_cache_warm_test.go",
       "internal/proxy/labels_post_form_cache_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
@@ -2122,6 +2123,7 @@
       "internal/proxy/label_inventory_memory_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/labels_cache_warm_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_test.go",
@@ -4797,7 +4799,9 @@
       "loki_api_v1_labels"
     ],
     "internal/proxy/labels_cache_warm_test.go": [
+      "loki_api_v1_labels",
       "quality/label-cache-warm",
+      "semantics/label-inventory-exact-and-incremental",
       "tenant-label-isolation",
       "tenant-numeric-routing"
     ],
