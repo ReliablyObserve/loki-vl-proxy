@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
+- `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
+- `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
+
+## [2.399.2] - 2026-11-30
+
+### Fixed
+
+- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
+## [2.399.1] - 2026-11-30
+
 ### Performance
 
 - A label listing whose window is not cached reads its 5-minute and minute buckets in two rounds of VictoriaLogs calls instead of four (#1821). A 1h window ending now is about fifteen such buckets and two edges. With `-metadata-inventory-parallelism` (default 4) bounding every piece, a cold `/labels` made its 16 calls in four rounds, and a `/label/{name}/values` under a selector, which resolves its field names first, made 32 in eight. Each listing therefore waited four or eight times the latency of one call. Behind a backend that answers every call in seconds, that was 18 s for a Drilldown label tab and 36 s or more for its values. Now the first four pieces go as before, and all the rest at once as soon as one read of the listing succeeded. While VictoriaLogs fails, a listing still stops after four calls. Measured with every call delayed 4.5 s, a 1h window ending now:
@@ -18,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The calls and answers are the same, and the hour and day buckets keep `-metadata-inventory-parallelism`. Every bucket scan still takes a slot of `-metadata-inventory-max-concurrent-reads`, whose default rises from 8 to 32 so that two cold near-now listings still run at full speed; set 8 to keep the earlier bound. The flag's other rules are unchanged: a request waits for a slot, background work is skipped without one, and row counts and edges take none.
 
+## [2.399.0] - 2026-11-30
+
+### Performance
+
 - A windowed log query (`query_range` without a metric function) whose first window does not hold the limit reads the next uncached windows with one VictoriaLogs call per span of up to `-query-range-span-max` (new flag, default `24h`), instead of one `/select/logsql/hits` call per window followed by one read per window. This applies where the prefilter would run (`-query-range-prefilter-index-stats`, at least `-query-range-prefilter-min-windows` windows), in its place, so a request never makes more VictoriaLogs calls than before, and when the lines of the windows read so far show that the limit needs more windows than one parallel batch reads (sparse or filtered queries). The span's limit is the number of lines still missing.
   - Every window the span proves complete is kept in the window cache exactly as a read of that window alone keeps it, so moved ranges, refreshes and other replicas reuse it.
   - The window holding the row where a span reached its limit is read on its own, as before, so answers are byte for byte the same, including equal timestamps at the cut and rows on a window's last nanosecond.
@@ -27,12 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
-
-### Fixed
-
-- A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
-- `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
-- `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
 
 ## [2.398.2] - 2026-11-30
 
