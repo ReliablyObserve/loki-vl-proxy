@@ -469,8 +469,12 @@ func TestPeerRestore_ConcurrentBusySourcesShareTheQueue(t *testing.T) {
 		slots := make(chan struct{}, 1)
 		slots <- struct{}{} // one stream in use
 		nd.pc.bulk.slots = slots
-		go func() {
-			time.Sleep(1200 * time.Millisecond)
+		rejected := &nd.pc.bulk.rejected[bulkRejectBusy]
+		go func() { // free the stream once this source has answered busy
+			for rejected.Load() == 0 {
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(100 * time.Millisecond)
 			<-slots
 		}()
 	}
