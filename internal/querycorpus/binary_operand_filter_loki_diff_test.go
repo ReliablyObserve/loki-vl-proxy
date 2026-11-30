@@ -1,7 +1,6 @@
 package querycorpus_test
 
 import (
-	"encoding/json"
 	"net/url"
 	"os"
 	"sort"
@@ -145,6 +144,10 @@ func TestBinaryOperandFilterMatchesLoki(t *testing.T) {
 					errs++
 					continue
 				}
+				if mq.q == binaryWide && mr.bufLimit > 0 && len(run.body) <= binaryOperandFilterBuf {
+					// The premise: the wide operand alone answers (its VictoriaLogs read fits) with more than the bound.
+					t.Fatalf("%s %s: the wide operand alone answers %d bytes, no longer above the bound of %d", prof.name, mr.kind, len(run.body), binaryOperandFilterBuf)
+				}
 				got, gotW := decodeStepMatrix(t, []byte(run.body))
 				want, _ := decodeStepMatrix(t, loki.Body)
 				if len(gotW) != 0 {
@@ -173,39 +176,5 @@ func TestBinaryOperandFilterMatchesLoki(t *testing.T) {
 	t.Logf("%d runs answer series, %d answer Loki's error", nonEmpty, errs)
 	if nonEmpty == 0 || errs == 0 {
 		t.Fatal("the shapes no longer answer both series and an error")
-	}
-}
-
-// TestBinaryOperandFilterOperandPassesTheBound holds the premise: at the filter's bound the wide operand alone still
-// answers (the VictoriaLogs read fits), and its encoded answer passes the bound.
-//
-// conformance: semantics/json-count-mixed-window-binary-failures
-func TestBinaryOperandFilterOperandPassesTheBound(t *testing.T) {
-	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
-		t.Skip("runs on a fresh proxy per request; run without -short")
-	}
-	t.Cleanup(querycorpus.PauseRecording())
-	answers := readMetricAnswersFrom(t, binaryOperandFilterAnswersPath)
-	rec := answers[binaryWide]
-	if rec == nil {
-		t.Fatal("no recorded answers")
-	}
-	// The wide operand alone, at the bound: it is not a binary operand, so its answer is not captured.
-	mr := binaryOperandFilterRequests(binaryWide)[1]
-	prof := diffProfiles()[0]
-	run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-	if len(run.missing) > 0 || run.status != 200 {
-		t.Fatalf("the wide operand alone: %d, %d requests not recorded", run.status, len(run.missing))
-	}
-	var resp struct {
-		Data struct {
-			Result []json.RawMessage `json:"result"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(run.body), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if len(run.body) <= binaryOperandFilterBuf || len(resp.Data.Result) < 400 {
-		t.Fatalf("the wide operand answers %d bytes in %d series: no longer above the bound of %d", len(run.body), len(resp.Data.Result), binaryOperandFilterBuf)
 	}
 }

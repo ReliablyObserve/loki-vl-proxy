@@ -63,7 +63,7 @@ gap:
   loki: HTTP 200 with the joined series (none for these four queries); Loki's matching errors where the join raises them.
   proxy: the same answer; an operand above -backend-max-buffered-response-bytes is read again keeping only the series
     the join reads.
-  planned_test: TestBinaryOperandFilterMatchesLoki and TestBinaryOperandFilterOperandPassesTheBound (internal/querycorpus,
+  planned_test: TestBinaryOperandFilterMatchesLoki (internal/querycorpus, with the premise that the wide operand passes the bound;
     recorded Loki engine and VictoriaLogs v1.49.0/v1.54.0 answers); TestOperandKeyFilter_* and FuzzOperandKeyFilter
     (internal/proxy, fuzz-smoke).
   clusters:
