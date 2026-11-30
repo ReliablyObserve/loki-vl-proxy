@@ -9,9 +9,12 @@ why: |
   `| drop detected_level`, `| drop level`, and presence filters
   `| detected_level!=""` / `| detected_level=""` across stored level
   fields, stream labels, and ordinary or categorize-labels responses.
-  A value filter behind a parser, a formatting stage or a drop or keep that
-  leaves the label, and any value filter on a removed label, selects Loki's
-  entries (semantics/level-filter-after-stage). Value filters behind a stage
+  In a log query, a value filter behind a parser, a formatting stage or a drop
+  or keep that leaves the label, and any value filter on a removed label,
+  selects Loki's entries (semantics/level-filter-after-stage). A metric query
+  with such a filter behind a stage still filters the parsed or stored level
+  field (the query plan leaves it to the string translator: its exact text
+  makes the stats route send a level probe). Value filters behind a stage
   that writes the label remain open: a drop or keep matcher on it, a
   `label_format` from or to it, a parser after it was removed (the line's key
   of that name becomes the label) and unpack still filter the stored or parsed
@@ -30,11 +33,12 @@ why: |
   a different difference: Loki returns `detected_level` in the entries'
   structured metadata and the proxy does not (cluster a4c74036).
 corpus:
-  size: 2
+  size: 3
   dimensions:
     shapes:
       - query: '{service_name="worker-service"} | logfmt | detected_level="error"'
       - query: '{service_name="api-gateway"} | drop detected_level'
+      - query: 'sum by (detected_level) (count_over_time({service_name="api-gateway"} | logfmt | detected_level!="info" [5m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range
