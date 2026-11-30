@@ -612,27 +612,15 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	healthy := make(chan struct{})
 	var healthyOnce sync.Once
 	var failed atomic.Bool
-	var scanned, reused, revalidated, edges, reread int
-	var statsMu sync.Mutex
+	var tally inventoryTally
+	reread := 0
 	for i, seg := range plan {
 		group.Go(func() error {
-			switch {
-			case seg.level == 0 || seg.level == 1:
-				select {
-				case coarse <- struct{}{}:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-				defer func() { <-coarse }()
-			default:
-				select {
-				case <-healthy:
-				case fine <- struct{}{}:
-					defer func() { <-fine }()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+			release, err := waitListingPieceSlot(ctx, seg, coarse, fine, healthy)
+			if err != nil {
+				return err
 			}
+			defer release()
 			if failed.Load() {
 				return nil
 			}
@@ -653,25 +641,14 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 				healthyOnce.Do(func() { close(healthy) })
 			}
 			parts[i] = items
-			statsMu.Lock()
-			switch {
-			case seg.level < 0:
-				edges++
-			case outcome == "scanned":
-				scanned++
-			case outcome == "revalidated":
-				revalidated++
-			default:
-				reused++
-			}
-			statsMu.Unlock()
+			tally.add(seg, outcome)
 			return nil
 		})
 	}
 	if err := group.Wait(); err != nil {
 		// A listing that fails (most often a 429 or a timeout) still logs the
 		// pieces it answered before the failure.
-		recordInventoryPlan(ctx, false, reused, revalidated, scanned, edges)
+		recordInventoryPlan(ctx, false, tally.reused, tally.revalidated, tally.scanned, tally.edges)
 		if errors.Is(err, errInventoryBucketTooLarge) && ctx.Err() == nil {
 			// Remembered for an hour, so later listings of the same kind go
 			// straight to one call.
@@ -688,15 +665,61 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		reread = n
 	}
 	// An edge counts as scanned in the outcome, as it always has.
-	p.observeInternalOperation(ctx, "metadata_inventory", inventoryOutcome(scanned+edges, revalidated, reused), time.Since(now))
+	p.observeInternalOperation(ctx, "metadata_inventory", inventoryOutcome(tally.scanned+tally.edges, tally.revalidated, tally.reused), time.Since(now))
 	// The request line counts the pieces a covering hour made it read again as
 	// scanned buckets (the metric's outcome above is unchanged).
-	recordInventoryPlan(ctx, false, reused, revalidated, scanned+reread, edges)
+	recordInventoryPlan(ctx, false, tally.reused, tally.revalidated, tally.scanned+reread, tally.edges)
 	merged := mergeVLValueHits(parts...)
 	if err := p.checkMergedListingCap(ctx, path, merged); err != nil {
 		return nil, err
 	}
 	return merged, nil
+}
+
+// inventoryTally counts how a listing answered its pieces.
+type inventoryTally struct {
+	mu                                  sync.Mutex
+	scanned, reused, revalidated, edges int
+}
+
+func (t *inventoryTally) add(seg inventorySegment, outcome string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case seg.level < 0:
+		t.edges++
+	case outcome == "scanned":
+		t.scanned++
+	case outcome == "revalidated":
+		t.revalidated++
+	default:
+		t.reused++
+	}
+}
+
+// waitListingPieceSlot waits until a piece of a listing may start: an hour
+// or day bucket for one of the listing's coarse slots, a 5-minute or minute
+// bucket or an edge for one of its fine slots, or for none once healthy is
+// closed (fetchVLListing). It returns the function that gives the slot back.
+func waitListingPieceSlot(ctx context.Context, seg inventorySegment, coarse, fine chan struct{}, healthy <-chan struct{}) (func(), error) {
+	switch seg.level {
+	case 0, 1:
+		select {
+		case coarse <- struct{}{}:
+			return func() { <-coarse }, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	default:
+		select {
+		case <-healthy:
+			return func() {}, nil
+		case fine <- struct{}{}:
+			return func() { <-fine }, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // setListingCovers applies coverFinePieces to the field names and values a
