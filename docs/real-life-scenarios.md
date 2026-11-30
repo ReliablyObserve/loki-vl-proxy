@@ -293,8 +293,9 @@ matcher makes every sample cold, for Loki's results cache too).
 
 - The byte counts now equal Loki's; main's did not.
 - The `topk` row differs from Loki on main and on the change alike. Its operand (the `bytes_over_time` row) equals Loki
-  at every step on the change, so the difference is in the per-step ranking (open case
-  `semantics/topk-per-step-membership-differs`).
+  at every step on the change, and every step whose members differ holds an exact tie at the third place (11 of 2,161
+  steps at 6h, 4 of 1,440 at 24h, VictoriaLogs v1.54.0): Loki and the proxy keep another of the tied series (open
+  case `semantics/topk-per-step-membership-differs`).
 - On 120 streams at 6h the byte counts, the filtered count and the `topk` row take more than twice Loki's time on main
   and on the change (and the plain count on VictoriaLogs v1.49.0); the change reads more per line for the exact
   answer. At 24h the change is within 1.7x of Loki, and on 43,200 streams both builds are faster than Loki at every
