@@ -96,7 +96,9 @@ func isConstantLevelPlan(p *levelFilterNodes) bool { return p == levelAllRows ||
 // stage precedes (levelStage); a comparison with "" there, and any filter on a removed label, passes every entry or
 // none.
 func checkLevelAfterStage(e *logql.LabelFilterExpr, state levelState, prof Profile) (*levelFilterNodes, string) {
-	if state == levelOther {
+	// A metric query stays with the translator for now: its exact text makes the stats route send a level probe and
+	// is slower than the translator's text on a first ask over data with no stored level (a later change).
+	if state == levelOther || prof.metric {
 		return nil, levelAfterStageConstruct
 	}
 	if !e.IsLeaf() {
