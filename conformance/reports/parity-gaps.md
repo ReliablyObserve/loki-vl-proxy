@@ -262,7 +262,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/stddev-stdvar-grouped-values` — stddev and stdvar with by or without fold the series of each group, like Loki (fixed) | #738 | 4 | 12 |
 | `semantics/binary-ignoring-matching` — `+ ignoring(label)` between two sums joins the wrong series (fixed) | #741 | 2 | 9 |
 | `semantics/topk-grouped-spellings` — topk/bottomk with by()/without() rank k series per group at every step, in every spelling Loki accepts (fixed) | #736 | 1 | 8 |
-| `semantics/json-count-mixed-window-binary-failures` — Binary expressions with a wide parsed JSON count answer like Loki instead of the message-size error (fixed) | #PRNUM | 4 | 4 |
+| `semantics/json-count-mixed-window-binary-failures` — Binary expressions with a wide parsed JSON count answer like Loki instead of the message-size error (fixed) | #1900 | 4 | 4 |
 | `semantics/unwrap-sample-validity` — unwrap emits no sample for a missing label or a value that does not convert, and converts like Loki (fixed) | #680 | 2 | 4 |
 | `semantics/keep-before-unwrap-identity-in-operands` — Under label_replace, a keep before an unwrap decides the operand's series like Loki (fixed) | #1726 | 2 | 2 |
 | `semantics/label-replace-around-ranking-and-vector` — label_replace around topk, bottomk, sort or sort_desc answers the ranked series relabelled, like Loki (fixed; vector() is semantics/label... | #1726 | 2 | 2 |

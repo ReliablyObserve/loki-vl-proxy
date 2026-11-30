@@ -56,7 +56,7 @@ compare:
     source data. Preserve each recorded facet; HTTP 200 alone is insufficient.
 gap:
   status: fixed
-  fixed_by: "#PRNUM"
+  fixed_by: "#1900"
   impact: explore-visible
   effort: M
   area: internal/proxy binary route (binary_logql.go proxyBinaryLogQL, binary_operand_filter.go)
