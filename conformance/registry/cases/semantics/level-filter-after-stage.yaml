@@ -18,24 +18,28 @@ why: |
   leave: after `| json` or `| logfmt` it kept entries by their line's own
   level key, and after drop or decolorize it unpacked the line as logfmt.
 
-  For log queries the query plan now writes a filter on the ingest value
-  ahead of the stages (the filter written first reads the same rows; its
-  prefilter goes into a filter pipe of its own, which VictoriaLogs merges into
-  the query's filter, so the query_range window probes keep the selector as
-  before), and a constant filter for a removed label.
-  TestLevelFilterAfterStageMatchesLoki compares the entries with Loki's
-  pipeline on VictoriaLogs v1.49.0 and v1.54.0: 142 log queries, no
-  differences for the plan; its 16 metric queries are checked to stay with
-  the string translator.
+  The query plan now writes a filter on the ingest value ahead of the stages
+  (the filter written first reads the same rows; its prefilter goes into a
+  filter pipe of its own, which VictoriaLogs merges into the query's filter, so
+  the query_range window probes keep the selector as before), and a constant
+  filter for a removed label. In a metric query whose filter moved ahead of a
+  parser, the derived value is held across the parser, so `sum by
+  (detected_level)` groups by it and not by a key of that name on the line;
+  the proxy serves such metric queries from the plan when they group by
+  detected_level or are evaluated from ordered JSON rows (no level probe is
+  added). TestLevelFilterAfterStageMatchesLoki compares the entries (and the
+  counts per level) with Loki's pipeline on VictoriaLogs v1.49.0 and v1.54.0:
+  158 queries, 316 answers, no differences for the plan.
 
   Not covered, each still open (severity/detected-level-stage-side-effects): a
-  metric query with such a filter behind a stage (its exact text makes the
-  stats route send a level probe, a later change), a filter behind a stage
+  metric query with such a filter behind a stage that neither groups by
+  detected_level nor is evaluated from ordered JSON rows (its exact text makes
+  the stats route send a level probe, a later change), a filter behind a stage
   that writes the label (a drop or keep matcher on it, a label_format from or
   to it, a parser after it was removed, unpack), an and/or tree, a comparison
   or ip() form, and the labels of the response.
 corpus:
-  size: 7
+  size: 8
   dimensions:
     shapes:
       - query: '{service_name="worker-service"} | logfmt | detected_level="error"'
@@ -45,6 +49,7 @@ corpus:
       - query: '{namespace="prod"} | decolorize | detected_level="error"'
       - query: '{service_name="api-gateway"} | drop detected_level | detected_level=""'
       - query: '{service_name="api-gateway"} | keep app | detected_level="error"'
+      - query: 'sum by (detected_level) (count_over_time({service_name="api-gateway"} | logfmt | detected_level!="info" [5m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range
