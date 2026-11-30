@@ -36,6 +36,10 @@ type meta struct {
 	Build  string `json:"build"`
 	Stack  string `json:"stack"`
 	Data   string `json:"data"`
+	// APIMain and APIBuild are the builds of the record's API rows when they were measured apart from its page rows
+	// (Main and Build then name the page rows' builds).
+	APIMain  string `json:"api_main,omitempty"`
+	APIBuild string `json:"api_build,omitempty"`
 }
 
 // row holds the fields of every record kind; a file uses the ones it measured.
@@ -206,6 +210,9 @@ func provenance(m meta) string {
 	s += fmt.Sprintf(". Main `%s`", m.Main)
 	if m.Build != "" {
 		s += fmt.Sprintf(", change `%s`", m.Build)
+	}
+	if m.APIMain != "" {
+		s += fmt.Sprintf(" (Grafana pages); API requests: main `%s`, change `%s`", m.APIMain, m.APIBuild)
 	}
 	s += ". Stack: " + m.Stack + "."
 	if m.Data != "" {

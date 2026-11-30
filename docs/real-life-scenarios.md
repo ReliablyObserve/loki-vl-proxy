@@ -69,16 +69,16 @@ samples of the landing page are not covered by this and set its complete time.
 
 [//]: # (scenario:drilldown-answer-budget:start)
 
-Measured 2026-11-30 for [#1909](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1909). Main `b24472860`, change `1ee2ed9a7`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build), proxies as host processes with a disk cache, Grafana 13.3.1 with Logs Drilldown 3.2.0. Data: 800,000 generated rows over 26 hours, 40 services, written once (no new rows during the runs); API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s (main fd5dd4ba1, change aa38f9bdb); Grafana pages: a first visit, a second visit once the first finished, and a third visit more than 5 minutes after the second, main and change in parallel; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
+Measured 2026-11-30 for [#1909](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1909). Main `b24472860`, change `1ee2ed9a7` (Grafana pages); API requests: main `13245095c`, change `448580268`. Stack: local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build), proxies as host processes with a disk cache, Grafana 13.3.1 with Logs Drilldown 3.2.0. Data: 800,000 generated rows over 26 hours, 40 services, written once (no new rows during the runs); API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s (measured again on a new 800,000-row set; the same requests to both builds behind undelayed VictoriaLogs answered equal bodies, query statistics left out); Grafana pages: a first visit, a second visit once the first finished, and a third visit more than 5 minutes after the second, main and change in parallel; every request Grafana sent was sent again unchanged to main behind an undelayed VictoriaLogs and its answer compared with the one Grafana got (query statistics left out); Loki not measured (the data is not in Loki).
 
 | Drilldown request, 3h | first ask: main | first ask: change | refreshed every 60 s: main | refreshed every 60 s: change |
 | --- | --- | --- | --- | --- |
-| `index/volume` (service list) | 8.03 s, 7 VL calls | 8.05 s, 7 VL calls | 4.01-4.03 s | 1.00 s |
-| `labels?query=…` | 20.04 s, 18 VL calls | 20.04 s, 18 VL calls | 4.11-12.11 s | 1.00 s |
-| `label/pod/values?query=…` | 40.06 s, 37 VL calls | 40.05 s, 37 VL calls | 12.01-24.03 s | 1.00 s |
-| `detected_labels` | 12.01 s, 3 VL calls | 12.02 s, 3 VL calls | 0.000-12.02 s | 0.000-1.00 s |
-| `detected_fields` | 4.03 s, 1 VL calls | 4.02 s, 1 VL calls | 0.000-4.01 s | 0.000-1.00 s |
-| `index/stats` | 4.03 s, 1 VL calls | 4.04 s, 1 VL calls | 4.01-4.03 s | 1.00 s |
+| `index/volume` (service list) | 8.04 s, 6 VL calls | 8.04 s, 6 VL calls | 4.01-4.02 s | 1.00 s |
+| `labels?query=…` | 8.02 s, 22 VL calls | 8.02 s, 22 VL calls | 8.11 s | 1.00 s |
+| `label/pod/values?query=…` | 16.06 s, 45 VL calls | 16.06 s, 45 VL calls | 20.02-20.04 s | 1.00 s |
+| `detected_labels` | 12.05 s, 3 VL calls | 12.05 s, 3 VL calls | 0.000-12.01 s | 0.000-12.01 s |
+| `detected_fields` | 4.02 s, 1 VL calls | 4.02 s, 1 VL calls | 0.000-4.02 s | 0.000-4.02 s |
+| `index/stats` | 4.01 s, 1 VL calls | 4.01 s, 1 VL calls | 4.01-4.02 s | 1.00 s |
 
 | Logs Drilldown page in Grafana (first chart / complete) | main, first visit | change, first visit | main, second visit | change, second visit | main, past 5 minutes | change, past 5 minutes |
 | --- | --- | --- | --- | --- | --- | --- |
