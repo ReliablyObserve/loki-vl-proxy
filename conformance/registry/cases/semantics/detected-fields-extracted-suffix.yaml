@@ -41,7 +41,7 @@ compare:
     Loki's fields including level_extracted and version_extracted (service fields as the owner decided).
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: '#1928'
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/drilldown.go detectFieldSummariesStream (addExtractedCollision)'
