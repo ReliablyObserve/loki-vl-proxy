@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -54,27 +55,11 @@ var unpackSumKnown = func() map[string]unpackSumOpen {
 	ranged := []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
 	all := append([]string{"v1.54.0 instant", "v1.49.0 instant"}, ranged...)
 	return map[string]unpackSumOpen{
-		// A label filter on __error__ and a line filter after the unpack read what it made.
-		`count_over_time({job="bad"} | unpack | __error__="" [1m])`: {unpackSumCase, ranged},
-		`count_over_time({job="bad"} | unpack != "k" [1m])`:         {unpackSumCase, ranged},
 		// A value is unwrapped from a line that is not packed.
 		`sum_over_time({job="uwline"} | unpack | unwrap a [1m])`: {unpackSumCase, all},
 		// A sum over a maximum adds the maxima of Loki's series, which the promoted labels split.
 		`sum(max_over_time({job="uw"} | unpack | unwrap a [1m]))`:    {unpackSumCase, ranged},
 		`sum(max_over_time({job="uwbad"} | unpack | unwrap a [1m]))`: {unpackSumCase, []string{"v1.54.0 step<range", "v1.49.0 step<range"}},
-		// A byte count reads the packed line where Loki reads the `_entry` it replaced the line with (an ungrouped sum
-		// matches: Loki parses no line for it).
-		`bytes_over_time({job="pk"} | unpack [1m])`:                  {unpackSumCase, all},
-		`bytes_rate({job="pk"} | unpack [1m])`:                       {unpackSumCase, all},
-		`sum by (app) (bytes_over_time({job="pk"} | unpack [5m]))`:   {unpackSumCase, all},
-		`bytes_over_time({job="pk"} |= "a" | unpack | drop a [1m])`:  {unpackSumCase, all},
-		`bytes_over_time({job="adv"} | unpack [1m])`:                 {unpackSumCase, all},
-		`bytes_rate({job="adv"} | unpack [1m])`:                      {unpackSumCase, all},
-		`sum by (app) (bytes_over_time({job="adv"} | unpack [5m]))`:  {unpackSumCase, all},
-		`bytes_over_time({job="adv"} |= "a" | unpack | drop a [1m])`: {unpackSumCase, all},
-		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it and the check does not mark it
-		// (open, the owner's decision pending).
-		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/json-parser-error-hazard-lines-not-marked", all},
 	}
 }()
 
@@ -192,8 +177,8 @@ func unpackSumQueries() []string {
 			`bytes_over_time(`+job+` |= "a" | unpack | drop a [1m])`,
 		)
 	}
-	// A line Loki's unpack rejects for an escape VictoriaLogs accepts.
-	out = append(out, `count_over_time({job="esc"} | unpack [1m])`)
+	// A line Loki's unpack rejects for an escape VictoriaLogs accepts, and the JSON parser's valid lines over it.
+	out = append(out, `count_over_time({job="esc"} | unpack [1m])`, `count_over_time({job="esc"} | json | __error__="" [1m])`)
 	// absent_over_time reads the same count at an instant.
 	return append(out, `sum(absent_over_time({job="none"} | unpack [1m]))`,
 		`absent_over_time({job="none"} | unpack [1m])`, `absent_over_time({job="pk"} | unpack [1m])`)
@@ -342,6 +327,14 @@ func TestUnpackSumMatchesLoki(t *testing.T) {
 					skippedRuns++
 				}
 				diff := parserErrorDiff(loki, run, true)
+				if diff == "" && run.status == 200 && strings.Contains(mq.q, "| unpack") &&
+					(strings.HasPrefix(mq.q, "bytes_") || strings.Contains(mq.q, `| unpack | __error__=""`) || strings.Contains(mq.q, "| unpack !=")) {
+					// A bare metric the unpack split answers keeps the proxy's series identity, one series per stream: its
+					// raw rows join their stream's stats series (each fixture stream carries one level).
+					if pod := repeatedStream([]byte(run.body)); pod != "" {
+						t.Errorf("%s %s %s: the stream pod=%s answers more than one series", prof.name, mr.kind, mq.q, pod)
+					}
+				}
 				sum := strings.HasPrefix(mq.q, "sum(count") || strings.HasPrefix(mq.q, "sum(rate") || strings.HasPrefix(mq.q, "sum(absent") ||
 					strings.HasPrefix(mq.q, "sum by () (") || lower.WritesSkippedUnpack(mq.plan)
 				if sum && diff == "" && loki.Status == 200 {
@@ -383,6 +376,29 @@ func TestUnpackSumMatchesLoki(t *testing.T) {
 	if sums == 0 || failing == 0 {
 		t.Error("no sum, or no run Loki fails, reached the comparison")
 	}
+}
+
+// repeatedStream is the pod label two series of a metric answer share, "" when none does.
+func repeatedStream(body []byte) string {
+	var answer struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return ""
+	}
+	seen := map[string]bool{}
+	for _, series := range answer.Data.Result {
+		pod := series.Metric["pod"]
+		if seen[pod] {
+			return pod
+		}
+		seen[pod] = true
+	}
+	return ""
 }
 
 // skipsUnpackServed reports a query the proxy serves with no stage from the unpack on: the sum at the root, as the

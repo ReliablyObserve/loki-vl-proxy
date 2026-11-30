@@ -46,6 +46,37 @@ func TestJSONMarkParsedLines(t *testing.T) {
 	}
 }
 
+// rejectMark also clears the sentinel on the lines its Reject term matches (the unpack check's escape term).
+var rejectMark = logsql.JSONMark{Sentinel: "__vlp", Flag: "__lvp_perr", Reject: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: `\\`}}
+
+// The lines a mark's Reject term matches lose the sentinel right after the unpack, so the stats group them with the
+// marked lines, the raw-row read flags them and the lookup reads them; every text parses and is not marked twice.
+//
+// conformance: semantics/json-parser-error-hazard-lines-not-marked
+func TestJSONMarkRejectedLines(t *testing.T) {
+	const cleared = `format if (_msg:*"\\\\"*) "" as __vlp`
+	for _, tc := range []struct {
+		got  func() (string, bool)
+		want string
+	}{
+		{func() (string, bool) { return rejectMark.MarkStats(`job:="sp" | unpack_json | stats count() as c`) }, `| unpack_json | ` + cleared + ` | stats by (__vlp) count() as c`},
+		{func() (string, bool) { return rejectMark.MarkRows(`job:="sp" | unpack_json`) }, `| unpack_json | ` + cleared + ` | replace ("{\"__vlp\":1,", "{") at _msg limit 1`},
+		{func() (string, bool) { return rejectMark.Lookup(`job:="sp"`, 8) }, `unpack_json from __vlm fields (__vlp) | ` + cleared + ` | filter NOT __vlp:*`},
+	} {
+		got, ok := tc.got()
+		if !ok || !strings.Contains(got, tc.want) {
+			t.Errorf("got %s (%v)\nwant %s", got, ok, tc.want)
+			continue
+		}
+		if _, err := logsql.Parse(got); err != nil {
+			t.Errorf("%s does not parse: %v", got, err)
+		}
+		if _, twice := rejectMark.MarkStats(got); twice {
+			t.Errorf("%s: marked twice", got)
+		}
+	}
+}
+
 // A stats query gets the splice before its first unpack_json and the sentinel in every stats grouping, the line
 // restored only when a later pipe reads it; a shape the mark cannot follow is left alone, and every text it writes
 // parses back to the same query.

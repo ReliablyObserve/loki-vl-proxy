@@ -80,12 +80,7 @@ func unpackErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 		}
 		plan.aggregated, plan.grouping = true, parent.Grouping
 	}
-	matchers := make([]string, 0, len(lq.Selector.Matchers))
-	for _, m := range lq.Selector.Matchers {
-		op := []string{"=", "!=", "=~", "!~"}[int(m.Op)]
-		matchers = append(matchers, m.Name+op+strconv.Quote(m.Value))
-	}
-	plan.selector = "{" + strings.Join(matchers, ",") + "}"
+	plan.selector = unpackSelector(lq)
 	retained, _, _, ok := plan.compilePipeline(lq.Pipeline[:at])
 	if !ok {
 		return jsonErrorProbe{}, false
@@ -109,6 +104,16 @@ func unpackErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 		return jsonErrorProbe{}, false
 	}
 	return jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}, true
+}
+
+// unpackSelector is the stream selector of lq, its values quoted again (not the AST's display rendering).
+func unpackSelector(lq *logqlpkg.LogQuery) string {
+	matchers := make([]string, 0, len(lq.Selector.Matchers))
+	for _, m := range lq.Selector.Matchers {
+		op := []string{"=", "!=", "=~", "!~"}[int(m.Op)]
+		matchers = append(matchers, m.Name+op+strconv.Quote(m.Value))
+	}
+	return "{" + strings.Join(matchers, ",") + "}"
 }
 
 // unpacksLine reports a plan of the unpack error check (unpackErrorProbeFor), whose only parser is an unpack.

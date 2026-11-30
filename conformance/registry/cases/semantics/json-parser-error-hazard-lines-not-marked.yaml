@@ -17,9 +17,13 @@ why: |
   with Loki's engine, Loki 3.7.9: TestParserErrorsUnderWrappersMatchLoki lists the runs over the `{"status":NaN}`
   stream as this case.
 
-  The same holds for an unpack: a line holding a lone surrogate escape (`{"_entry":"\ud800 lone"}`) fails Loki's
-  unpack (400 JSONParserErr), VictoriaLogs parses it, and a count over it answers 200 (TestUnpackSumMatchesLoki,
-  job=esc, VictoriaLogs v1.49.0 and v1.54.0, listed in unpackSumKnown as this case).
+  An unpack's escape class is marked: the unpack check's mark clears the sentinel on a line whose escapes, read
+  from its start, reach one Loki's unpack cannot decode (a lone UTF-16 surrogate, an unknown escape, a short \u:
+  jsonEscapeRejectPattern, behind a backslash substring so only lines holding one run the regular expression), so
+  a count over `{"_entry":"\ud800 lone"}` answers Loki's 400 JSONParserErr (TestUnpackSumMatchesLoki, job=esc,
+  VictoriaLogs v1.49.0 and v1.54.0; TestJSONEscapeRejectPattern and FuzzJSONEscapeReject hold the term to the
+  unpack's decoding). `count_over_time({job="esc"} | json | __error__="" [1m])` matches Loki over the same lines.
+  The term covers escapes only: the NaN, Inf, `.5`, `e5` and `+1` values stay unmarked.
 
   Fix to make: mark such lines without a per-line regular expression on every read (a gated probe, as the stats
   split does, or a cheaper VictoriaLogs-side test).

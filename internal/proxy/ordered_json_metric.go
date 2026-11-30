@@ -148,6 +148,8 @@ type orderedJSONMetricPlan struct {
 	// line Loki's parser rejects does (jsonSplitMode). Every mode but
 	// jsonSplitValid groups by detected_level alone and filters nothing.
 	split jsonSplitMode
+	// afterUnpack are the line filters after the unpack of an unpack split plan (jsonSplitUnpack).
+	afterUnpack []*logqlpkg.LineFilterStage
 	// groupServiceName reports a validOnly plan grouped by service_name, the
 	// stream label Loki assigns at ingest from the other stream labels (a
 	// parsed service_name key becomes service_name_extracted): VictoriaLogs
@@ -207,7 +209,13 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if p.serveStreamGroupedParsers(w, r, query, isRange) {
 		return true
 	}
-	plan, ok := compileOrderedJSONMetric(query)
+	plan, ok := compileOrderedMetric(query, true)
+	if ok && plan.split == jsonSplitUnpack {
+		if p.serveUnpackSplitMetric(w, r, requestStart, query, isRange, plan) {
+			return true
+		}
+		ok = false
+	}
 	if !ok {
 		return p.handleOrderedJSONVectorMetric(w, r, requestStart, query, isRange)
 	}
@@ -409,11 +417,27 @@ func orderedJSONMetricTimes(r *http.Request, isRange bool) (time.Time, time.Time
 }
 
 func compileOrderedJSONMetric(query string) (*orderedJSONMetricPlan, bool) {
-	if !strings.Contains(query, "json") && !strings.Contains(query, "detected_level") {
+	return compileOrderedMetric(query, false)
+}
+
+// compileOrderedMetric is compileOrderedJSONMetric, and with unpack also the plan of an unpack split
+// (compileUnpackSplitMetric), from one parse.
+func compileOrderedMetric(query string, unpack bool) (*orderedJSONMetricPlan, bool) {
+	jsonText := strings.Contains(query, "json") || strings.Contains(query, "detected_level")
+	unpack = unpack && strings.Contains(query, "unpack")
+	if !jsonText && !unpack {
 		return nil, false
 	}
 	expr, err := parseLogQLExpr(noFlowCtx, query)
 	if err != nil {
+		return nil, false
+	}
+	if unpack {
+		if plan, ok := compileUnpackSplitMetric(expr); ok {
+			return plan, true
+		}
+	}
+	if !jsonText {
 		return nil, false
 	}
 	return compileOrderedJSONMetricExpr(expr)
@@ -3592,6 +3616,10 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 			if err := plan.applyRowStage(stage, line, labels, metadata); err != nil {
 				return nil, false, err
 			}
+			if stage.unpack && labels["__error__"] == "" {
+				// The stages after an unpack read the `_entry` it replaced a packed line with.
+				line = unpackedLine(line)
+			}
 		}
 	}
 	return labels, true, nil
@@ -4143,9 +4171,21 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			continue
 		}
 		if labels["__error__"] != "" && labels["__preserve_error__"] != "true" {
+			if plan.split == jsonSplitUnpack {
+				// Loki's error names the failing sample's labels, with the level its ingest set.
+				if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
+					return pipelineErr
+				}
+			}
 			return lokiPipelineError(labels)
 		}
-		labels = plan.groupLabels(labels)
+		if plan.split == jsonSplitUnpack && !plan.aggregated {
+			// The series of the stats read: one per stream and the level Loki's ingest gave the line.
+			level := reader.levels.stringRow(row, reader.levels.streamLabels(row["_stream"], desc.streamLabels)).String()
+			labels = p.buildMetricSeriesEntry(row["_stream"], "", &level, []string{"_stream"}, false, []string{"_stream"}).translated
+		} else {
+			labels = plan.groupLabels(labels)
+		}
 		accepted := true
 		for _, value := range labels {
 			// Recorded Loki 3.7.10 drops a sample only when a replacement
@@ -4170,6 +4210,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		value := 1.0
 		if plan.function == "bytes_rate" || plan.function == "bytes_over_time" {
 			value = float64(len(row["_msg"]))
+			if plan.unpacksLine() {
+				value = float64(len(unpackedLine(row["_msg"])))
+			}
 		}
 		entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
 		reader.series[key] = entry

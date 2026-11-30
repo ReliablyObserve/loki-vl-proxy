@@ -28,6 +28,17 @@ type JSONMark struct {
 	// Parsed are lines counted as parsed though they hold no JSON object: the sentinel is set on them after the
 	// unpack (a line exactly equal to one of them), so they are not marked.
 	Parsed []string
+	// Reject matches lines both parsers read as one JSON object and Loki's rejects (an escape it cannot decode): their
+	// sentinel is cleared after the unpack, so they are marked too. nil marks none.
+	Reject FilterExpr
+}
+
+// rejected is the pipe that clears the sentinel on the lines Reject matches, none without Reject.
+func (m JSONMark) rejected() []Pipe {
+	if m.Reject == nil {
+		return nil
+	}
+	return []Pipe{PipeFormat{Template: "", ResultField: m.Sentinel, If: m.Reject}}
 }
 
 // parsed is the pipe that sets the sentinel on the lines of field equal to one of Parsed, none without Parsed.
@@ -331,7 +342,7 @@ func (m JSONMark) markStats(query string) (string, string) {
 	if !stats {
 		return "", RefusedNoStats
 	}
-	after := m.parsed("_msg")
+	after := append(m.parsed("_msg"), m.rejected()...)
 	if readsLine {
 		// The line is restored only when a pipe after the unpack reads it (a line filter, the bytes of the line).
 		after = append(after, m.restore()...)
@@ -376,7 +387,7 @@ func (m JSONMark) markRows(query string) (string, string) {
 			k.keepField(i, m.Flag) // a keep stage: the mark stays on the row
 		}
 	}
-	tail := append(append(m.parsed("_msg"), m.restore()...),
+	tail := append(append(append(m.parsed("_msg"), m.rejected()...), m.restore()...),
 		PipeFormat{Template: "1", ResultField: m.Flag, If: Not(FieldAny(m.Sentinel))},
 		PipeDelete{Labels: []string{m.Sentinel}},
 	)
@@ -399,6 +410,7 @@ func (m JSONMark) Lookup(base string, limit int, drop ...string) (string, bool) 
 		PipeUnpackJSON{From: copied, Fields: []string{m.Sentinel}},
 	)
 	pipes = append(pipes, m.parsed(copied)...)
+	pipes = append(pipes, m.rejected()...)
 	pipes = append(pipes,
 		PipeFilter{Expr: Not(FieldAny(m.Sentinel))},
 		PipeDelete{Labels: append([]string{copied, m.Sentinel}, drop...)},
