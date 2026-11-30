@@ -155,6 +155,10 @@ func testDrilldownChartPartial(t *testing.T, query string, chartMaxBytes int) {
 
 	held.hold()
 	t.Cleanup(held.release)
+	// Every stats_query_range slot is taken (by the reads of other charts):
+	// the cache-only cut evaluation takes none.
+	slots := make(chan struct{}, 1)
+	p.statsQueryRangeSem = slots
 	before := held.calls.Load()
 	moved := now.Add(30 * time.Second)
 	got := within(t, 5*time.Second, func() chartAnswer { return chartRequest(t, mux, query, moved.Add(-2*time.Hour), moved, step, true) })
@@ -202,7 +206,8 @@ func testDrilldownChartPartial(t *testing.T, query string, chartMaxBytes int) {
 	if newest > newestAllowed || (chartMaxBytes > 0 && newest != firstNewest) {
 		t.Fatalf("newest point %d, want at most %d and, spliced, the previous answer's newest %d (cut %d)", newest, newestAllowed, firstNewest, cut.Unix())
 	}
-	// Only the held full read reached VictoriaLogs.
+	// Only the held full read reached VictoriaLogs, once a slot is free.
+	slots <- struct{}{}
 	await(t, "the full read at VictoriaLogs", func() bool { return held.calls.Load() > before })
 
 	held.release()
@@ -210,6 +215,15 @@ func testDrilldownChartPartial(t *testing.T, query string, chartMaxBytes int) {
 		a := chartRequest(t, mux, query, moved.Add(-2*time.Hour), moved, step, true)
 		return a.code == http.StatusOK && !a.stale && len(a.warnings) == 0
 	})
+
+	// The background read recorded the moved window's answer: the next
+	// refresh, while VictoriaLogs holds again, is answered from it.
+	held.hold()
+	again := moved.Add(30 * time.Second)
+	next := within(t, 5*time.Second, func() chartAnswer { return chartRequest(t, mux, query, again.Add(-2*time.Hour), again, step, true) })
+	if next.code != http.StatusOK || !next.stale || len(next.warnings) != 1 {
+		t.Fatalf("refresh after the background read answered %+v, want a partial answer from its record", next)
+	}
 }
 
 // An Explore chart, and a Drilldown chart seen for the first time, wait for

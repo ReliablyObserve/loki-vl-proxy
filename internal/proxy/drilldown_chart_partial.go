@@ -96,6 +96,13 @@ func refuseDrilldownCacheOnly(ctx context.Context) error {
 	return context.Canceled
 }
 
+// drilldownCacheOnlyCtx reports a cache-only evaluation: it takes no
+// VictoriaLogs concurrency slot (any call is refused anyway).
+func drilldownCacheOnlyCtx(ctx context.Context) bool {
+	_, ok := ctx.Value(drilldownCacheOnlyKey{}).(*drilldownCacheOnly)
+	return ok
+}
+
 func (c *drilldownCacheOnly) called() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

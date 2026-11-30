@@ -193,8 +193,9 @@ func (p *Proxy) proxyStatsQueryRangeDirectAnchored(w http.ResponseWriter, r *htt
 		// Logs Drilldown fires one breakdown per label or field at once; they share
 		// the stats_query_range slots (-stats-query-range-concurrency), and a slot
 		// is free again only after the pause (-stats-query-range-inter-query-delay-ms),
-		// which does not hold back this response.
-		if sem := p.statsQueryRangeSem; sem != nil {
+		// which does not hold back this response. A cache-only evaluation
+		// (drilldown_chart_partial.go) never calls VictoriaLogs and takes no slot.
+		if sem := p.statsQueryRangeSem; sem != nil && !drilldownCacheOnlyCtx(ctx) {
 			select {
 			case <-sem:
 				delay := p.statsQueryRangeInterQueryDelay
