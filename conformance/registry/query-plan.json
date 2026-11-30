@@ -125,14 +125,14 @@
     }
   },
   "loki_differential": {
-    "queries": 308,
-    "lines": 11745,
+    "queries": 319,
+    "lines": 12162,
     "profiles": {
       "v1.49 loki profile": {
         "compared": 283,
         "not_comparable": {
           "Loki rejects the query": 6,
-          "reads detected_level, which Loki derives at ingest": 14,
+          "reads detected_level, which Loki derives at ingest": 25,
           "the handler's options are not reproduced": 5
         },
         "plan_matches_loki": 185,
@@ -202,7 +202,7 @@
         "compared": 283,
         "not_comparable": {
           "Loki rejects the query": 6,
-          "reads detected_level, which Loki derives at ingest": 14,
+          "reads detected_level, which Loki derives at ingest": 25,
           "the handler's options are not reproduced": 5
         },
         "plan_matches_loki": 185,
