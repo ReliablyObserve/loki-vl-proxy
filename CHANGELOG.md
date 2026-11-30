@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a local VictoriaLogs (v1.49.0 and v1.54.0), calls, answer bytes and VictoriaLogs time were the same or lower for every shape measured.
   - New counters: `loki_vl_proxy_window_span_read_total`, `loki_vl_proxy_window_span_complete_total` and `loki_vl_proxy_window_span_unproven_total`.
   - `-query-range-span-max=0` restores window-by-window reads and the `/hits` prefilter.
+- The label values warm now keeps each learned tenant's high-cardinality stream labels (a pod label) warm before anyone asks for them, and learned tenants survive a restart. With the index store on (a disk cache), a tenant's warm reads one VictoriaLogs streams listing of its last sealed hour (at most 1,000 streams), counts the distinct values of each stream field and adds the `-metadata-inventory-warm-high-cardinality` (default 2; 0 turns it off) fields with the most values over 64 to its warm set; those are the names whose first listing reads every stream of the window. Added names take only warm-set places no asked name holds and share the eight-first-warms budget; their segments go through the index store and peers. The probe's answer is kept in the index store for half the horizon, so a ring probes a tenant once per half horizon. Learned tenant IDs and last-seen times (no request or credential) are kept as one index store entry, so a starting replica warms them without waiting for their next listing. New outcomes of `loki_vl_proxy_internal_operation_total`: `metadata_inventory_warm_cardinality` (probed, cached, deferred, error) and `metadata_inventory_warm_tenants` (persisted, restored).
+
+### Security
+
+- The open Semgrep code-scanning alerts are resolved by code changes, with no change to behaviour; all three were reviewed as false positives:
+  - `racy-append-to-slice` (code-scanning alert 778) in the peer restore's pull queue: the flagged append filled the queue before any worker started, and the workers' own append was already under the queue's mutex. Every append to the queue now goes through one locked `push`, next to the locked `pop`. A new test pulls from three busy sources at once with three workers and passes under the race detector.
+  - `iterate-over-empty-map` (alert 779) in the unwrap conversion-error check: the map is filled by the parser call before the loop. The loop that drops unread parsed names is now its own function, and the earlier inline `nosemgrep` comment is removed.
+  - `path-join-resolve-traversal` (alerts 781-784) in the visual capture harness (`bench/visual/capture.spec.ts`, CI tooling, not shipped): the page ids and ranges come from the repository's `spec.json`. They now pass through the same single-path-segment cleanup the live captures already use, in both the writer and the step-reference reader. Every current id and range is already a plain segment, so output paths do not change.
+
+## [2.397.0] - 2026-11-30
 
 ### Fixed
 

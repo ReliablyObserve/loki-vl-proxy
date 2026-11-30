@@ -19,8 +19,8 @@
 [![Helm Chart Pulls](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/ghcr-chart-pulls.json)](https://github.com/ReliablyObserve/Loki-VL-proxy/pkgs/container/charts%2Floki-vl-proxy)
 [![Source Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-code.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
 [![Test Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-tests.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
-[![Tests](https://img.shields.io/badge/tests-63544%20passed-brightgreen)](#tests)
-[![Coverage](https://img.shields.io/badge/coverage-92.0%25-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-63567%20passed-brightgreen)](#tests)
+[![Coverage](https://img.shields.io/badge/coverage-91.9%25-brightgreen)](#tests)
 [![LogQL Compatibility](https://img.shields.io/badge/LogQL%20compatibility-tested-blue)](#logql-compatibility)
 [![License](https://img.shields.io/github/license/ReliablyObserve/Loki-VL-proxy)](LICENSE)
 [![CodeQL](https://github.com/ReliablyObserve/Loki-VL-proxy/actions/workflows/codeql.yaml/badge.svg?branch=main&event=push)](https://github.com/ReliablyObserve/Loki-VL-proxy/actions/workflows/codeql.yaml)
@@ -347,6 +347,7 @@ What a user does, before and after a shipped change, and on Loki. A few runs on 
 | `pod` values over 24h, API, first listing after the warm | 0.85-0.88 s | 0.28-0.30 s | 1.10-1.15 s (lists more pods) | #1880, 2026-11-29 |
 | `namespace` values over 24h, API, first listing of a new window | 0.68-0.75 s | 0.079-0.10 s | 0.058-0.059 s | #1875, 2026-11-29 |
 | Explore label browser, `pod` over 24h, click to values, later loads | 0.56-0.58 s | 0.51 s | 1.71-1.93 s (lists more pods) | #1885, 2026-11-29 |
+| Explore label browser, `pod` over 24h, first pick after a proxy restart, never picked before | 1.91-2.13 s | 0.69-1.26 s | 1.40-4.58 s (lists more pods) | #1898, 2026-11-30 |
 | Logs Drilldown patterns request over 24h after a proxy restart | 196 ms (median) | 120 ms (median) | not measured on this data | #1887, 2026-11-29 |
 
 [//]: # (scenario:summary:end)

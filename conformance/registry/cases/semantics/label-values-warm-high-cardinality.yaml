@@ -1,0 +1,62 @@
+id: semantics/label-values-warm-high-cardinality
+title: The warm keeps a learned tenant's high-cardinality label values warm before any ask, and learned tenants survive a restart
+proves:
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: explore
+pending: true
+why: |
+  The values warm (semantics/label-values-warm-most-requested) learns a name
+  from an unscoped values ask, so the first ask of a high-cardinality name
+  such as a pod is never warm: VictoriaLogs reads every stream of the window
+  (stream_field_values) because the stream proof gives up past 64 values.
+
+  With -metadata-inventory-warm-high-cardinality=K (default 2; 0 turns it
+  off), the index store on (a disk cache) and the values warm on:
+  - A learned tenant's warm reads one VictoriaLogs streams listing of its
+    last sealed hour, capped at 1,000 streams, counts each stream field's
+    distinct values in it, and seeds the K fields with the most values over
+    64 (detected_level and service_name excluded) into the tenant's warm set.
+  - A seeded name has no asks: it takes only warm-set places no asked name
+    holds and never displaces one; it finds no place when the tenant's
+    candidates are full.
+  - Its first full-horizon warm takes the same fresh-name budget as an asked
+    name (eight per replica and keep-warm tick) and goes through the index
+    store, so the replicas of a ring read each other's segments.
+  - The probe's answer is kept in the index store (kind "hc", tenant scope
+    and epoch, peers) for half the horizon: one replica of a ring probes a
+    tenant once per half horizon, and each probe marks the seeded names seen.
+
+  Learned tenants survive a restart: tenant IDs and last-seen times only (no
+  request, header or credential) are kept as one index store entry, merged by
+  each replica on its keep-warm ticks (latest last-seen wins, idle and
+  multi-tenant scopes dropped, the most recently seen up to
+  -metadata-inventory-warm-tenants). A starting replica reads it (memory,
+  disk, then the peers) after a jitter of up to 5 s and warms those tenants
+  without waiting for their next listing.
+
+  What it must hold: everything semantics/label-inventory-warm-horizon holds
+  (answers unchanged, sealed buckets only, tenant and auth isolation, background
+  priority with backoff, peer sharing, stops at Shutdown), with the first
+  unscoped listing of a seeded name reading only the pieces no warm holds.
+request:
+  method: GET
+  path: /loki/api/v1/label/pod/values
+  params:
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A proxy with the defaults and a disk cache that answered one /labels of
+    the tenant (or restored it at startup) and ran its warm; pod was never
+    asked; the window asked is one no replica answered before.
+  verify:
+    blocked_by: proxy_only
+    reason: "needs a proxy whose background warm finished, then a first listing timed"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The values of one full-range listing, as without the warm; the request
+    path reads only the pieces no warm holds (run count, edges, open hour).

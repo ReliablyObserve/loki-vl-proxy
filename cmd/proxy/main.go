@@ -321,6 +321,7 @@ type proxyRuntimeConfig struct {
 	metadataInventoryWarmHorizon        time.Duration
 	metadataInventoryWarmTenants        int
 	metadataInventoryWarmLabelValues    int
+	metadataInventoryWarmHighCard       int
 	drilldownBurstWindowMs              int
 	drilldownBurstMaxFields             int
 	drilldownFieldBatchWindowMs         int
@@ -708,6 +709,7 @@ func run(
 	metadataInventoryWarmHorizon := fs.Duration("metadata-inventory-warm-horizon", proxy.DefaultMetadataInventoryWarmHorizon, "Keep the sealed hour and day buckets of the label inventory warm in the background for the last H (rounded up to whole hours) for each tenant that recently listed labels, so the first /labels of a new window within H reads only its live pieces from VictoriaLogs (the row count that confirms the last 24h, the unaligned edges and the open hour) instead of every hour. The warm runs in the keep-warm loop as each tenant's own header-free request (a tenant is recorded only from a /labels or /label/{name}/values answer that was not empty and forwarded no user identity), one bucket at a time in the background inventory lane after this replica's VictoriaLogs calls drained, skipped while VictoriaLogs is short of memory or select slots, and shared through the peer cache. About one row count and one hour listing per hour of horizon on a tenant's first warm, then one new hour per hour and the buckets' revalidation counts. 0 turns it off.")
 	metadataInventoryWarmTenants := fs.Int("metadata-inventory-warm-tenants", proxy.DefaultMetadataInventoryWarmTenants, "Most tenants -metadata-inventory-warm-horizon keeps warm per replica; the least recently seen leaves first, and a tenant not seen for the horizon leaves too. At most four new tenants get their first warm per keep-warm tick. 0 uses the default.")
 	metadataInventoryWarmLabelValues := fs.Int("metadata-inventory-warm-label-values", proxy.DefaultMetadataInventoryWarmLabelValues, "With -metadata-inventory-warm-horizon, also keep warm the unscoped /label/{name}/values buckets of up to this many label names per tenant, its most requested through unscoped /label/{name}/values (one ask a minute at most, halved every horizon; a tie keeps the name already warmed, and a name not asked for the horizon leaves). At most eight names per keep-warm interval get their first warm. Each name adds about one value listing per hour of horizon on its first warm, then one per new hour. 0 warms label names only.")
+	metadataInventoryWarmHighCard := fs.Int("metadata-inventory-warm-high-cardinality", proxy.DefaultMetadataInventoryWarmHighCardinality, "With -metadata-inventory-warm-label-values and the index store, also keep warm the unscoped values of each learned tenant's N stream label names with the most distinct values (over 64) in one VictoriaLogs streams listing of its last sealed hour, without waiting for an ask; seeded names take only warm-set places no asked name holds; 0 turns it off")
 	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many bucket listings one request may have in flight, and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
 	backendHeavyQueryMinRange := fs.Duration("backend-heavy-query-min-range", proxy.DefaultBackendHeavyQueryMinRange, "Time range from which VictoriaLogs stats, hits and unbounded raw calls count as heavy for -backend-max-concurrent-heavy-queries, and metadata listings count as long-range for -backend-max-concurrent-metadata-scans. Must be > 0")
 	cbFailThreshold := fs.Int("cb-fail-threshold", 5, "Circuit breaker: failures within -cb-window-duration before opening")
@@ -1321,6 +1323,7 @@ func run(
 			metadataInventoryWarmHorizon:        *metadataInventoryWarmHorizon,
 			metadataInventoryWarmTenants:        *metadataInventoryWarmTenants,
 			metadataInventoryWarmLabelValues:    *metadataInventoryWarmLabelValues,
+			metadataInventoryWarmHighCard:       *metadataInventoryWarmHighCard,
 			drilldownBurstWindowMs:              *drilldownBurstWindowMs,
 			drilldownBurstMaxFields:             *drilldownBurstMaxFields,
 			drilldownFieldBatchWindowMs:         *drilldownFieldBatchWindowMs,
@@ -2822,6 +2825,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetadataInventoryWarmHorizon:        cfg.metadataInventoryWarmHorizon,
 		MetadataInventoryWarmTenants:        cfg.metadataInventoryWarmTenants,
 		MetadataInventoryWarmLabelValues:    cfg.metadataInventoryWarmLabelValues,
+		MetadataInventoryWarmHighCard:       cfg.metadataInventoryWarmHighCard,
 		DrilldownBurstWindowMs:              cfg.drilldownBurstWindowMs,
 		DrilldownBurstMaxFields:             cfg.drilldownBurstMaxFields,
 		DrilldownFieldBatchWindowMs:         cfg.drilldownFieldBatchWindowMs,
