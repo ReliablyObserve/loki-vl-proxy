@@ -128,3 +128,54 @@ func (p *Proxy) unparsedLineRowFor(ctx context.Context, lookup string, from, to 
 	}
 	return p.readUnparsedLineRow(ctx, lookup, from, to)
 }
+
+// firstStepUnparsedLineRow returns a row of lookup from the first evaluation step whose window holds one, nil when
+// [from, last] holds none. Loki evaluates the steps in order and fails at the first one whose window holds a line its
+// parser rejects, naming a series of that step (at random among them: quality/pipeline-error-series-chosen-at-random),
+// so a line of a later step names a series Loki could not have named. The steps are start, start+step, ... last, each
+// window ending at its step; from is the first window's left end, and step is not wider than the window, so a row in
+// [from, start+k*step] but none in [from, start+(k-1)*step] lies in step k's window. A remembered row in the first
+// window answers without a read (the risk check's row usually is one: lines a parser rejects are dense); otherwise
+// [from, start+k*step] is asked for k doubling from 0, then halving between the last empty and the first found.
+func (p *Proxy) firstStepUnparsedLineRow(ctx context.Context, lookup string, from, start, last time.Time, step time.Duration) ([]byte, error) {
+	if row, ok := p.cachedUnparsedLineRow(ctx, lookup, from, start, false); ok {
+		return row, nil
+	}
+	n := int64(last.Sub(start) / step)
+	probe := func(k int64) ([]byte, error) {
+		return p.unparsedLineRowFor(ctx, lookup, from, start.Add(time.Duration(k)*step))
+	}
+	row, err := probe(0)
+	if err != nil || row != nil || n <= 0 {
+		return row, err
+	}
+	lo, hi := int64(0), int64(1)
+	for {
+		if hi > n {
+			hi = n
+		}
+		if row, err = probe(hi); err != nil {
+			return nil, err
+		}
+		if row != nil {
+			break
+		}
+		if hi == n {
+			return nil, nil
+		}
+		lo, hi = hi, hi*2
+	}
+	for hi-lo > 1 {
+		mid := lo + (hi-lo)/2
+		found, err := probe(mid)
+		if err != nil {
+			return nil, err
+		}
+		if found != nil {
+			hi, row = mid, found
+		} else {
+			lo = mid
+		}
+	}
+	return row, nil
+}

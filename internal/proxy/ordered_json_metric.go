@@ -3448,8 +3448,10 @@ func (plan *orderedJSONMetricPlan) failsOnUnparsedLine() bool {
 	return parsed
 }
 
-// unparsedLinePipelineError returns Loki's pipeline error for the first
-// selected line that is not a JSON object, or nil when there is none, so a
+// unparsedLinePipelineError returns Loki's pipeline error for a selected line
+// that is not a JSON object, of the first evaluation whose window holds one
+// (Loki fails at that step and names one of its series), or nil when there is
+// none, so a
 // query Loki fails is answered without reading the rows the raw evaluator
 // would otherwise scan up to the first such line. Only lines Loki evaluates
 // count: the lookup covers the windows of the evaluations at start,
@@ -3463,7 +3465,7 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	// The strict split's risk check may have read this row already
 	// (ordered_json_unparsed_row.go).
 	from, to := unparsedLineWindow(start, end, step, plan.window)
-	line, err := p.unparsedLineRowFor(ctx, unparsedLineLookup(query), from, to)
+	line, err := p.firstStepUnparsedLineRow(ctx, unparsedLineLookup(query), from, start, to, step)
 	if err != nil || line == nil {
 		return nil, err
 	}

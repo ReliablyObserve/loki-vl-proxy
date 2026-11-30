@@ -85,8 +85,14 @@ func (s *unparsedLineStub) server(t *testing.T) *httptest.Server {
 			}
 		}
 		if strings.HasSuffix(r.URL.Path, "/query") {
+			// The row is at the first instant of the window asked (lines a parser rejects are dense): it lies in
+			// the window of the request's first step, as on the bench stack.
+			at := "2023-11-14T22:20:00Z"
+			if v := form.Get("start"); v != "" {
+				at = v
+			}
 			w.Header().Set("Content-Type", "application/x-ndjson")
-			_, _ = w.Write([]byte(`{"_time":"2023-11-14T22:20:00Z","_stream":"{app=\"a\"}","_msg":"{\"a\":\"1\",\"b\":\"2\"}","a":"1"}` + "\n"))
+			_, _ = w.Write([]byte(`{"_time":"` + at + `","_stream":"{app=\"a\"}","_msg":"{\"a\":\"1\",\"b\":\"2\"}","a":"1"}` + "\n"))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
