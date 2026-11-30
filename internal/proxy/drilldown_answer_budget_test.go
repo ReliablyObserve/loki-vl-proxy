@@ -176,7 +176,9 @@ func TestDrilldownAnswer_OnlyTheSameViewWithinTheBound(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			done := make(chan edgeResponse, 1)
-			go func() { done <- ddAnswerRequest(t, mux, "/loki/api/v1/labels", tc.tenant, tc.end, tc.drilldown, tc.extra) }()
+			go func() {
+				done <- ddAnswerRequest(t, mux, "/loki/api/v1/labels", tc.tenant, tc.end, tc.drilldown, tc.extra)
+			}()
 			select {
 			case got := <-done:
 				t.Fatalf("answered %+v while VictoriaLogs held every read", got)
