@@ -121,6 +121,7 @@ extraArgs:
   # Long-range phase controls (defaults shown here; uncomment to override quickly):
   # query-range-prefilter-index-stats: "true"          # preflight /select/logsql/hits to skip empty windows
   # query-range-prefilter-min-windows: "8"             # prefilter engages only when split windows >= this threshold
+  # query-range-span-max: "24h"                        # one VictoriaLogs read per span of uncached windows of a sparse log query; 0 = window-by-window reads
   # query-range-stream-aware-batching: "true"          # reduce concurrency for expensive windows
   # query-range-expensive-hit-threshold: "2000"        # hits/window threshold considered expensive
   # query-range-expensive-max-parallel: "1"            # max parallelism for expensive windows

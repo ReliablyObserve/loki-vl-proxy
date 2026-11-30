@@ -1002,6 +1002,9 @@
     "semantics/quantile-over-time-parameter-required | compare:observed",
     "semantics/quantile-over-time-parameter-required | gap:fixed",
     "semantics/quantile-over-time-parameter-required | query",
+    "semantics/query-range-span-reads | compare:exact",
+    "semantics/query-range-span-reads | gap:fixed",
+    "semantics/query-range-span-reads | query",
     "semantics/query-range-step-alignment | compare:exact",
     "semantics/query-range-step-alignment | gap:fixed",
     "semantics/query-range-step-alignment | query",
@@ -2588,6 +2591,7 @@
     "internal/proxy/query_lowering_test.go | semantics/translator-writes-reserved-field-names",
     "internal/proxy/query_lowering_test.go | semantics/translator-writes-signed-number-with-blank",
     "internal/proxy/query_plan_budget_corpus_test.go | query-complexity-limits",
+    "internal/proxy/query_range_span_test.go | semantics/query-range-span-reads",
     "internal/proxy/query_range_steps_harden_test.go | quality/query-range-settled-steps",
     "internal/proxy/query_range_steps_harden_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/query_range_steps_harden_test.go | semantics/unwrap-over-time-range-windows",
@@ -4006,13 +4010,13 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 71,
+      "drilldown": 72,
       "explore": 286,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 952,
+      "go": 953,
       "playwright": 3
     },
     "page_kinds": {
@@ -4034,7 +4038,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 156,
-    "wired_items": 527
+    "wired_items": 528
   },
   "gates": [
     "A/B shape selection",
