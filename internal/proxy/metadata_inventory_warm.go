@@ -130,6 +130,7 @@ type inventoryWarmTenant struct {
 	warmed   time.Time                     // end of the last complete warm; zero: never
 	failures int
 	nextTry  time.Time
+	probed   time.Time // last stream-field cardinality probe (metadata_inventory_warm_cardinality.go); zero: never
 }
 
 // inventoryWarmName is one label name a tenant asked unscoped values for: how
@@ -315,6 +316,58 @@ func (r *inventoryWarmRegistry) observe(org, name string, now time.Time) (added,
 		}
 	}
 	return added, evicted
+}
+
+// seed adds names chosen by stream-field cardinality to org's candidates with
+// no asks, so they rank below every asked name and only take warm-set places
+// no asked name holds; a seeded name already a candidate is marked seen. A
+// name finds no place when the candidates are full. It reports whether a name
+// entered the warm set unwarmed, so its first warm can start soon.
+func (r *inventoryWarmRegistry) seed(org string, names []string, now time.Time) (added bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tenants[org]
+	if !ok || r.maxNames == 0 {
+		return false
+	}
+	if t.names == nil {
+		t.names = map[string]*inventoryWarmName{}
+		t.decayed = now
+	}
+	for _, name := range names {
+		n, known := t.names[name]
+		if !known {
+			if len(t.names) >= inventoryWarmNameCandidates(r.maxNames) {
+				continue
+			}
+			n = &inventoryWarmName{first: now}
+			t.names[name] = n
+		}
+		n.seen = now
+		if !n.warmed && t.inWarmSet(name, r.maxNames) {
+			added = true
+		}
+	}
+	return added
+}
+
+// probeDue reports whether org's cardinality probe is due: never run, or
+// older than half the horizon, so the seeded names are seen again before
+// they go idle.
+func (r *inventoryWarmRegistry) probeDue(org string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tenants[org]
+	return ok && (t.probed.IsZero() || now.Sub(t.probed) >= r.horizon/2)
+}
+
+// probeDone records org's probe at now.
+func (r *inventoryWarmRegistry) probeDone(org string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t, ok := r.tenants[org]; ok {
+		t.probed = now
+	}
 }
 
 // forget drops name from org's candidates.
@@ -572,6 +625,9 @@ func (p *Proxy) warmInventoryHorizon(ctx context.Context, onlyNew bool) {
 			return // VictoriaLogs or this replica is busy: the next tick continues
 		}
 	}
+	if !onlyNew && ctx.Err() == nil {
+		p.persistInventoryWarmTenants(ctx)
+	}
 }
 
 // warmInventoryTenant fills the horizon's sealed hour and day buckets of the
@@ -590,6 +646,9 @@ func (p *Proxy) warmInventoryTenant(ctx context.Context, target inventoryWarmTar
 	// end to the next millisecond (lokiLabelEndToVL): end-1ms reads [start, end).
 	startRaw, endRaw := strconv.FormatInt(start, 10), strconv.FormatInt(end-int64(time.Millisecond), 10)
 	if _, err := p.fetchScopedLabelNames(wctx, "", startRaw, endRaw, "", false); err != nil {
+		return err
+	}
+	if err := p.seedHighCardinality(wctx, target.org, end); err != nil && (ctx.Err() != nil || errors.Is(err, errInventoryWarmDeferred) || isHeavyQueryQueueFull(err)) {
 		return err
 	}
 	vctx := withLabelValuesResponseCap(wctx, p.labelValuesMaxResponseBytes(target.org))

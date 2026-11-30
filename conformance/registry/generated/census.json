@@ -782,6 +782,7 @@
     "semantics/label-values-declared-non-stream-fields | gap:fixed",
     "semantics/label-values-index-store | compare:observed",
     "semantics/label-values-large-answer-allocations | compare:observed",
+    "semantics/label-values-warm-high-cardinality | compare:observed",
     "semantics/label-values-warm-most-requested | compare:observed",
     "semantics/labels-end-inclusive-like-loki | compare:observed",
     "semantics/labels-end-inclusive-like-loki | gap:fixed",
@@ -2301,6 +2302,11 @@
     "internal/proxy/metadata_inventory_test.go | semantics/label-browser-latency-cold-and-refresh",
     "internal/proxy/metadata_inventory_test.go | semantics/label-inventory-exact-and-incremental",
     "internal/proxy/metadata_inventory_test.go | semantics/label-values-index-store",
+    "internal/proxy/metadata_inventory_warm_cardinality_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/metadata_inventory_warm_cardinality_test.go | semantics/label-inventory-warm-horizon",
+    "internal/proxy/metadata_inventory_warm_cardinality_test.go | semantics/label-values-warm-high-cardinality",
+    "internal/proxy/metadata_inventory_warm_cardinality_test.go | semantics/label-values-warm-most-requested",
+    "internal/proxy/metadata_inventory_warm_cardinality_test.go | tenant-label-isolation",
     "internal/proxy/metadata_inventory_warm_test.go | limits/metadata-scan-queue-429",
     "internal/proxy/metadata_inventory_warm_test.go | loki_api_v1_label_name_values",
     "internal/proxy/metadata_inventory_warm_test.go | loki_api_v1_labels",
@@ -3989,12 +3995,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 70,
-      "explore": 285,
+      "explore": 286,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 947,
+      "go": 948,
       "playwright": 3
     },
     "page_kinds": {
@@ -4016,7 +4022,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 157,
-    "wired_items": 524
+    "wired_items": 525
   },
   "gates": [
     "A/B shape selection",

@@ -1378,6 +1378,19 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 		defer p.keepWarmWG.Done()
 		timer := time.NewTimer(labelKeepWarmDelay(interval))
 		defer timer.Stop()
+		if kick != nil {
+			// The learned tenants kept by the fleet (index store: memory, disk,
+			// then the peers) are warmed from startup, after a jitter that
+			// spreads replicas started together.
+			restore := time.NewTimer(inventoryWarmKickDelay())
+			select {
+			case <-stop:
+				restore.Stop()
+				return
+			case <-restore.C:
+			}
+			p.restoreInventoryWarmTenants(context.Background())
+		}
 		// run is one warm pass, ended when Shutdown closes stop.
 		run := func(pass func(context.Context)) {
 			ctx, cancel := context.WithTimeout(context.Background(), interval)

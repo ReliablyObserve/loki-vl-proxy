@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- The label values warm now keeps each learned tenant's high-cardinality stream labels (a pod label) warm before anyone asks for them, and learned tenants survive a restart. With the index store on (a disk cache), a tenant's warm reads one VictoriaLogs streams listing of its last sealed hour (at most 1,000 streams), counts the distinct values of each stream field and adds the `-metadata-inventory-warm-high-cardinality` (default 2; 0 turns it off) fields with the most values over 64 to its warm set; those are the names whose first listing reads every stream of the window. Added names take only warm-set places no asked name holds and share the eight-first-warms budget; their segments go through the index store and peers. The probe's answer is kept in the index store for half the horizon, so a ring probes a tenant once per half horizon. Learned tenant IDs and last-seen times (no request or credential) are kept as one index store entry, so a starting replica warms them without waiting for their next listing. New outcomes of `loki_vl_proxy_internal_operation_total`: `metadata_inventory_warm_cardinality` (probed, cached, deferred, error) and `metadata_inventory_warm_tenants` (persisted, restored).
+
 ## [2.396.0] - 2026-11-29
 
 ### Performance

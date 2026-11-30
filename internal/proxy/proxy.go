@@ -723,6 +723,12 @@ type Config struct {
 	// value listings, also get their values listings warmed; 0, the zero
 	// value, warms names only; the flag defaults to 8.
 	MetadataInventoryWarmLabelValues int
+	// MetadataInventoryWarmHighCard
+	// (-metadata-inventory-warm-high-cardinality) is how many stream label
+	// names per tenant, chosen by their distinct values over the last sealed
+	// hour, the values warm also keeps warm without waiting for an ask (index
+	// store on); 0, the zero value, turns it off; the flag defaults to 2.
+	MetadataInventoryWarmHighCard int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
 	// are coalesced into a single fused VL conditional-stats call.
@@ -1171,6 +1177,13 @@ type Proxy struct {
 	// inventoryWarm is the warm horizon's tenant registry
 	// (-metadata-inventory-warm-horizon); nil when it is off.
 	inventoryWarm *inventoryWarmRegistry
+	// inventoryWarmHighCard is -metadata-inventory-warm-high-cardinality
+	// (metadata_inventory_warm_cardinality.go).
+	inventoryWarmHighCard int
+	// inventoryWarmPersist* track the last write of the learned tenants.
+	inventoryWarmPersistMu     sync.Mutex
+	inventoryWarmPersistDigest string
+	inventoryWarmPersistAt     time.Time
 }
 
 const maxReadCacheKeyMemoEntries = 16384
@@ -1944,6 +1957,7 @@ func New(cfg Config) (*Proxy, error) {
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
 	p.inventoryReads = newInventoryReadLimiter(cfg.MetadataInventoryMaxConcurrentReads)
 	p.inventoryWarm = newInventoryWarmRegistry(cfg.MetadataInventoryWarmHorizon, cfg.MetadataInventoryWarmTenants, cfg.MetadataInventoryWarmLabelValues)
+	p.inventoryWarmHighCard = cfg.MetadataInventoryWarmHighCard
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)
 	}
