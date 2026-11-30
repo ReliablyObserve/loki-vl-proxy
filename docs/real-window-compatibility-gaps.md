@@ -34,25 +34,25 @@ Verified 2026-11-29 on `c5311c4adeab` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.
 
 <!-- quality-summary:start -->
 
-Tested against Loki v3.7.10, the release the compatibility stack and CI pin. Timings were measured on 2026-11-23 at commit `895c23078f` on the project's A/B stack: the same data, the same hardware, the latest valid weekly run of each of 39 query-shape sets over 1h to 24h. A pair is one query shape over one time range; "comparable" means both sides answered 200 and Loki's results cache did not answer the first request. Faster and slower mean beyond 25% and 50 ms; everything else is on par. A `topk` or `bottomk` answer is compared by its ranked points and their sum, not by its series count.
+Tested against Loki v3.7.10, the release the compatibility stack and CI pin. Timings were measured on 2026-11-30 at commit `b357fcf355` on the project's A/B stack: the same data, the same hardware, the latest valid weekly run of each of 47 query-shape sets over 1h to 24h. A pair is one query shape over one time range; "comparable" means both sides answered 200 and Loki's results cache did not answer the first request. Faster and slower mean beyond 25% and 50 ms; everything else is on par. A `topk` or `bottomk` answer is compared by its ranked points and their sum, not by its series count.
 
 Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_with_step off, max_cache_freshness_per_query 10m); proxy builds run with their defaults. The `aligned` profile (the stack's Loki (align_queries_with_step on, max_cache_freshness_per_query 0s)) is measured too: the distribution table below shows both profiles, the rest of this section the one shown. The proxy serves Loki's read API; write endpoints such as push are not supported (ingest goes to VictoriaLogs directly). Optional deletion management is outside read API scores: its opt-in handler runs Loki's create and cancel as VictoriaLogs delete tasks, and answers Loki's 500 for the list and for queries a VictoriaLogs filter cannot select. The alerting-rules read API remains in scope, including `/api/prom/rules*` for vmalert. The deprecated read aliases `/api/prom/label`, `/api/prom/label/{name}/values`, `/api/prom/query`, `/api/prom/series` and `/api/prom/tail` are unsupported and excluded from totals, gaps and compatibility scores (owner 2026-10-31); use the corresponding `/loki/api/v1` routes. No other write endpoint is planned.
 
 **🟢 Where the proxy is better than Loki**
 
-- First request: **336 of 570** comparable pairs are faster (59%).
-- Drilldown and Explore pages: **84 of 118** faster (71%); median first request **0.13 s** against Loki's **0.42 s**.
-- Metric queries: **229 of 366** faster (63%); median first request **0.09 s** against **0.26 s**.
-- Label and label-value calls: median repeat **0.00 s** against Loki's **0.03 s**, over 36 pairs (36 of them answered by Loki's results cache).
-- Share of rows below Loki, first request: **59.2%** (336 of 568 rows); repeat: **12.0%** (92 of 765). The target is most queries below Loki (above 50%).
+- First request: **394 of 657** comparable pairs are faster (60%).
+- Drilldown and Explore pages: **84 of 123** faster (68%); median first request **0.06 s** against Loki's **0.22 s**.
+- Metric queries: **276 of 444** faster (62%); median first request **0.04 s** against **0.17 s**.
+- Label and label-value calls: median repeat **0.00 s** against Loki's **0.04 s**, over 36 pairs (36 of them answered by Loki's results cache).
+- Share of rows below Loki, first request: **60.2%** (394 of 655 rows); repeat: **23.1%** (199 of 862). The target is most queries below Loki (above 50%).
 
 **🟡 Where it is on par**
 
-- First request: **206 of 570** pairs are within noise (36%).
-- Log queries: **57 of 79** on par; metric queries: **121 of 366**; Drilldown and Explore pages: **25 of 118**.
-- Rows close to Loki (within the same noise): **206** on the first request, **671** on a repeat.
-- Repeat of the same query, median p50: Drilldown and Explore pages **0.01 s** against **0.04 s**; metric queries **0.01 s** against **0.02 s**; log queries **0.01 s** against **0.05 s**.
-- Answers: **730 of 785** pairs return the same result as Loki (93%).
+- First request: **249 of 657** pairs are within noise (38%).
+- Log queries: **50 of 82** on par; metric queries: **157 of 444**; Drilldown and Explore pages: **38 of 123**.
+- Rows close to Loki (within the same noise): **249** on the first request, **662** on a repeat.
+- Repeat of the same query, median p50: Drilldown and Explore pages **0.01 s** against **0.05 s**; metric queries **0.01 s** against **0.02 s**; log queries **0.01 s** against **0.06 s**.
+- Answers: **830 of 882** pairs return the same result as Loki (94%).
 - `sum_over_time`, `avg_over_time`, `max_over_time` and `min_over_time` over an unwrapped field answer Loki's window on `query_range` for a range longer or shorter than the step (some outer aggregations of them are still listed as open differences).
 - An unwrap metric moved forward by a refresh or a re-run reads from VictoriaLogs only the buckets it has not read before.
 - A zero divisor of `/` and `%` is NaN, like Loki.
@@ -61,12 +61,12 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 
 **🔴 Where it is worse**
 
-- First request: **28 of 570** pairs are slower (5%): log queries **0 of 79**, Drilldown and Explore pages **9 of 118**, metric queries **16 of 366**.
-- Between 1× and 2× Loki: **22** rows on the first request, **2** on a repeat; above 2× Loki: **4** on the first request and **0** on a repeat (the 2026-11-23 distribution).
-- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **3** on the first request, **0** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 30 of 125 covered registry items are locked at their bound (29 at 2×, 1 at 1×).
-- In the run shown, **2** of those rows measured above 2× Loki and **1** within 2×.
-- Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.51 s** against **0.18 s**; `LS8 json count by level_extracted, collision` over 1h, **0.10 s** against **0.04 s**.
-- Answers: **40 of 785** pairs return a different result from Loki, and **15** could not be compared.
+- First request: **14 of 657** pairs are slower (2%): log queries **0 of 82**, Drilldown and Explore pages **1 of 123**, metric queries **11 of 444**.
+- Between 1× and 2× Loki: **6** rows on the first request, **1** on a repeat; above 2× Loki: **6** on the first request and **0** on a repeat (the 2026-11-30 distribution).
+- **2 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **0** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 30 of 125 covered registry items are locked at their bound (29 at 2×, 1 at 1×).
+- In the run shown, **1** of those rows measured above 2× Loki and **1** within 2×.
+- Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.25 s** against **0.12 s**.
+- Answers: **37 of 882** pairs return a different result from Loki, and **15** could not be compared.
 
 **Distribution versus Loki in the run shown, both Loki profiles**
 
@@ -74,10 +74,10 @@ Rows compared: both sides answered 200 and, on a first request, Loki's results c
 
 | Loki profile | Request | Rows compared | 🟢 Below Loki | 🟡 Close to Loki | 🟠 1–2× Loki | 🔴 Above 2× Loki | Not judged: Loki not 200 / proxy not 200 / first request from Loki's cache |
 |---|---|---:|---:|---:|---:|---:|---|
-| `loki-defaults` | first | 568 | 336 (59.2%) | 206 (36.3%) | 22 (3.9%) | **4 (0.7%)** | 20 / 0 / 195 |
-| `loki-defaults` | repeat | 765 | 92 (12.0%) | 671 (87.7%) | 2 (0.3%) | **0 (0.0%)** | 20 / 0 / — |
-| `aligned` | first | 447 | 305 (68.2%) | 123 (27.5%) | 17 (3.8%) | **2 (0.4%)** | 19 / 0 / 82 |
-| `aligned` | repeat | 529 | 27 (5.1%) | 499 (94.3%) | 3 (0.6%) | **0 (0.0%)** | 19 / 0 / — |
+| `loki-defaults` | first | 655 | 394 (60.2%) | 249 (38.0%) | 6 (0.9%) | **6 (0.9%)** | 20 / 0 / 205 |
+| `loki-defaults` | repeat | 862 | 199 (23.1%) | 662 (76.8%) | 1 (0.1%) | **0 (0.0%)** | 20 / 0 / — |
+| `aligned` | first | 523 | 350 (66.9%) | 161 (30.8%) | 6 (1.1%) | **6 (1.1%)** | 19 / 0 / 85 |
+| `aligned` | repeat | 608 | 18 (3.0%) | 589 (96.9%) | 1 (0.2%) | **0 (0.0%)** | 19 / 0 / — |
 
 **By workload in the run shown**
 
@@ -85,10 +85,10 @@ First request and repeat of the comparable pairs of the `loki-defaults` run, as 
 
 | Workload | Pairs | 🟢 / 🟡 / 🔴 | First request: proxy | Loki | Repeat p50: proxy | Loki |
 |---|---:|:---:|---:|---:|---:|---:|
-| Metadata and label browser | 7 | 1 / 3 / 3 | **0.28 · 1.31 · 1.31 s** | 0.06 · 0.82 · 0.82 s | 🟡 **0.03 s** | 0.06 s |
-| Drilldown and Explore pages | 118 | 84 / 25 / 9 | **0.13 · 1.14 · 6.83 s** | 0.39 · 4.95 · 11.49 s | 🟡 **0.01 s** | 0.04 s |
-| Log queries | 79 | 22 / 57 / 0 | **0.01 · 0.07 · 0.15 s** | 0.05 · 0.21 · 1.14 s | 🟡 **0.01 s** | 0.05 s |
-| Metric queries | 366 | 229 / 121 / 16 | **0.09 · 1.07 · 6.27 s** | 0.26 · 4.17 · 41.66 s | 🟡 **0.01 s** | 0.02 s |
+| Metadata and label browser | 8 | 2 / 4 / 2 | **0.06 · 0.85 · 0.85 s** | 0.08 · 0.25 · 0.25 s | 🟢 **0.01 s** | 0.08 s |
+| Drilldown and Explore pages | 123 | 84 / 38 / 1 | **0.06 · 0.57 · 3.79 s** | 0.22 · 2.94 · 6.86 s | 🟡 **0.01 s** | 0.05 s |
+| Log queries | 82 | 32 / 50 / 0 | **0.01 · 0.04 · 0.10 s** | 0.06 · 0.23 · 1.23 s | 🟡 **0.01 s** | 0.06 s |
+| Metric queries | 444 | 276 / 157 / 11 | **0.04 · 0.54 · 3.24 s** | 0.16 · 2.79 · 30.07 s | 🟡 **0.01 s** | 0.02 s |
 
 **By time range, first request**
 
@@ -96,16 +96,16 @@ How each side grows with the range a user picks: p50 · p90 · slowest pair of e
 
 | Workload | Range | Pairs | 🟢 / 🟡 / 🔴 | Proxy | Loki |
 |---|---|---:|:---:|---:|---:|
-| Drilldown and Explore pages | 1h | 40 | 25 / 12 / 3 | **0.03 · 0.13 · 0.49 s** | 0.20 · 0.27 · 0.90 s |
-| Drilldown and Explore pages | 6h | 36 | 27 / 9 / 0 | **0.14 · 0.72 · 1.16 s** | 0.88 · 1.39 · 2.54 s |
-| Drilldown and Explore pages | 24h | 40 | 31 / 3 / 6 | **0.54 · 2.54 · 6.83 s** | 4.62 · 5.37 · 11.49 s |
-| Log queries | 1h | 31 | 2 / 29 / 0 | **0.04 · 0.09 · 0.11 s** | 0.04 · 0.08 · 0.21 s |
-| Log queries | 3h | 8 | 3 / 5 / 0 | **0.01 · 0.02 · 0.02 s** | 0.05 · 0.10 · 0.10 s |
-| Log queries | 6h | 20 | 9 / 11 / 0 | **0.01 · 0.04 · 0.05 s** | 0.06 · 0.18 · 0.41 s |
-| Log queries | 24h | 20 | 8 / 12 / 0 | **0.01 · 0.05 · 0.15 s** | 0.06 · 1.01 · 1.14 s |
-| Metric queries | 1h | 130 | 70 / 58 / 2 | **0.03 · 0.11 · 0.31 s** | 0.13 · 0.29 · 3.86 s |
-| Metric queries | 6h | 101 | 76 / 20 / 5 | **0.17 · 0.60 · 1.68 s** | 0.69 · 1.58 · 14.54 s |
-| Metric queries | 24h | 99 | 78 / 12 / 9 | **0.59 · 2.40 · 6.27 s** | 3.28 · 5.76 · 31.12 s |
+| Drilldown and Explore pages | 1h | 41 | 23 / 17 / 1 | **0.02 · 0.06 · 0.27 s** | 0.17 · 0.20 · 0.41 s |
+| Drilldown and Explore pages | 6h | 37 | 27 / 10 / 0 | **0.07 · 0.38 · 0.65 s** | 0.54 · 0.95 · 1.91 s |
+| Drilldown and Explore pages | 24h | 41 | 33 / 8 / 0 | **0.27 · 1.46 · 3.79 s** | 2.75 · 3.53 · 6.86 s |
+| Log queries | 1h | 32 | 4 / 28 / 0 | **0.03 · 0.05 · 0.06 s** | 0.05 · 0.09 · 0.10 s |
+| Log queries | 3h | 8 | 5 / 3 / 0 | **0.01 · 0.02 · 0.02 s** | 0.06 · 0.11 · 0.11 s |
+| Log queries | 6h | 21 | 11 / 10 / 0 | **0.01 · 0.01 · 0.02 s** | 0.06 · 0.23 · 0.41 s |
+| Log queries | 24h | 21 | 12 / 9 / 0 | **0.01 · 0.03 · 0.10 s** | 0.07 · 0.94 · 1.23 s |
+| Metric queries | 1h | 154 | 70 / 83 / 1 | **0.02 · 0.06 · 0.17 s** | 0.05 · 0.20 · 2.62 s |
+| Metric queries | 6h | 125 | 93 / 26 / 6 | **0.08 · 0.32 · 0.88 s** | 0.25 · 0.95 · 10.44 s |
+| Metric queries | 24h | 118 | 103 / 11 / 4 | **0.29 · 1.25 · 3.24 s** | 0.98 · 3.91 · 23.20 s |
 
 **The heaviest queries for Loki in the run shown**
 
@@ -113,16 +113,16 @@ The 10 comparable pairs Loki takes longest to answer on a first request: the que
 
 | Query shape | Range | Workload | Proxy | Loki | Proxy vs Loki |
 |---|---|---|---:|---:|---|
-| `F1 sum by over a ratio of two per-stream metrics, 20s step` | 24h-20s | Metric queries | **4.29 s** | 41.66 s | 🟢 9.7× faster |
-| `B2 sum by over a ratio of two per-stream metrics` | 24h | Metric queries | **3.96 s** | 31.12 s | 🟢 7.9× faster |
-| `F3 avg by service of rate, 20s step` | 24h-20s | Metric queries | **2.04 s** | 15.57 s | 🟢 7.6× faster |
-| `B2 sum by over a ratio of two per-stream metrics` | 6h | Metric queries | **1.04 s** | 14.54 s | 🟢 14.0× faster |
-| `F2 count by service of count_over_time, 20s step` | 24h-20s | Metric queries | **0.01 s** ‡ | 12.58 s | 🟢 1397.6× faster |
-| `F4 sum of max by service,app, 20s step` | 24h-20s | Metric queries | **4.29 s** | 12.04 s | 🟢 2.8× faster |
-| `DB1 label breakdown pod` | 24h | Drilldown and Explore pages | **1.32 s** | 11.49 s | 🟢 8.7× faster |
-| `logfmt volume` | 24h | Metric queries | **1.44 s** | 7.86 s | 🟢 5.5× faster |
-| `logfmt count by level, filter, drop` | 24h | Metric queries | **2.72 s** | 7.78 s | 🟢 2.9× faster |
-| `SF9 volume, logfmt label_format rename` | 24h | Metric queries | **3.52 s** | 7.15 s | 🟢 2.0× faster |
+| `F1 sum by over a ratio of two per-stream metrics, 20s step` | 24h-20s | Metric queries | **2.35 s** | 30.07 s | 🟢 12.8× faster |
+| `B2 sum by over a ratio of two per-stream metrics` | 24h | Metric queries | **2.19 s** | 23.20 s | 🟢 10.6× faster |
+| `F3 avg by service of rate, 20s step` | 24h-20s | Metric queries | **1.00 s** | 10.81 s | 🟢 10.8× faster |
+| `B2 sum by over a ratio of two per-stream metrics` | 6h | Metric queries | **0.55 s** | 10.44 s | 🟢 18.9× faster |
+| `F2 count by service of count_over_time, 20s step` | 24h-20s | Metric queries | **0.02 s** ‡ | 8.29 s | 🟢 360.7× faster |
+| `F4 sum of max by service,app, 20s step` | 24h-20s | Metric queries | **2.38 s** | 7.87 s | 🟢 3.3× faster |
+| `DB1 label breakdown pod` | 24h | Drilldown and Explore pages | **0.81 s** | 6.86 s | 🟢 8.5× faster |
+| `B4 outer sum over ignoring(machine)` | 24h | Metric queries | **0.57 s** | 5.40 s | 🟢 9.5× faster |
+| `logfmt volume` | 24h | Metric queries | **0.81 s** | 4.90 s | 🟢 6.1× faster |
+| `G10 logfmt latency_ms sum_over_time, production` | 24h | Metric queries | **0.97 s** | 4.75 s | 🟢 4.9× faster |
 
 ‡ The proxy answered a first request over 6h or more in under 50 ms: probably from its own cache, warmed by an earlier set of the weekly run that sent the same query. The run records Loki's cache counters but not the proxy's, so this row is not a cold proxy.
 
@@ -130,20 +130,20 @@ The 10 comparable pairs Loki takes longest to answer on a first request: the que
 
 | Query shape | Range | Workload | Proxy | Loki | Proxy vs Loki |
 |---|---|---|---:|---:|---|
-| `DP1 patterns of a plain-text service` | 1h | Metadata and label browser | **0.30 s** | 0.02 s | 🔴 13.5× slower |
-| `DP2 patterns of an environment` | 1h | Metadata and label browser | **1.31 s** | 0.28 s | 🔴 4.7× slower |
-| `LF10 drilldown logs, level pill multi-select, json service` | 1h | Drilldown and Explore pages | **0.13 s** | 0.03 s | 🔴 3.8× slower |
-| `LS8 json count by level_extracted, collision` | 6h | Metric queries | **0.51 s** | 0.18 s | 🔴 2.8× slower |
-| `LS8 json count by level_extracted, collision` | 1h | Metric queries | **0.10 s** | 0.04 s | 🔴 2.5× slower |
+| `DP1 patterns of a plain-text service` | 1h | Metadata and label browser | **0.20 s** | 0.02 s | 🔴 9.0× slower |
+| `SG6 count by a parsed key, json, logfmt, drop (control)` | 24h | Metric queries | **2.21 s** | 0.40 s | 🔴 5.5× slower |
+| `DP2 patterns of an environment` | 1h | Metadata and label browser | **0.85 s** | 0.17 s | 🔴 4.9× slower |
+| `SG6 count by a parsed key, json, logfmt, drop (control)` | 1h | Metric queries | **0.10 s** | 0.03 s | 🔴 3.3× slower |
+| `explicit JSON then logfmt grouped count` | 6h | Metric queries | **0.36 s** | 0.14 s | 🔴 2.5× slower |
 
 Label browser and Drilldown metadata calls: every pair both sides answered with 200, including the first requests Loki's results cache answered (counted in the third column; a Loki time near zero there is its cache). Medians.
 
 | Call | Pairs | Loki cache-answered | First request: proxy | Loki | Repeat: proxy | Loki |
 |---|---:|---:|---:|---:|---:|---:|
-| Drilldown detected labels and fields | 15 | 15 | 🟡 **0.02 s** | 0.03 s | 🟡 **0.00 s** | 0.01 s |
-| Label values | 18 | 18 | 🟡 **0.01 s** | 0.04 s | 🟡 **0.00 s** | 0.04 s |
-| Labels (label browser) | 18 | 18 | 🟡 **0.01 s** | 0.01 s | 🟡 **0.00 s** | 0.01 s |
-| Volume (Drilldown landing) | 9 | 2 | 🔴 **0.28 s** | 0.13 s | 🟡 **0.02 s** | 0.06 s |
+| Drilldown detected labels and fields | 15 | 15 | 🟡 **0.01 s** | 0.03 s | 🟡 **0.00 s** | 0.02 s |
+| Label values | 18 | 18 | 🟡 **0.01 s** | 0.05 s | 🟡 **0.00 s** | 0.05 s |
+| Labels (label browser) | 18 | 18 | 🟡 **0.01 s** | 0.00 s | 🟡 **0.00 s** | 0.00 s |
+| Volume (Drilldown landing) | 9 | 1 | 🟡 **0.15 s** | 0.14 s | 🟢 **0.01 s** | 0.08 s |
 
 **Quality of the Loki read API**
 
