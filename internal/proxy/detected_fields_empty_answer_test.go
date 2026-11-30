@@ -193,7 +193,7 @@ func TestDetectedFields_EmptyAnswerLikeLoki_EdgeTable(t *testing.T) {
 			`{service_name="db-postgres"} | detected_level="error"` + drilldownParserTail, func(string) bool { return true }, []string{"detected_level"}},
 		{"json lines matched", apiGatewayFakeLines(),
 			`{service_name="api-gateway"} | detected_level="error"` + drilldownParserTail, func(string) bool { return true },
-			[]string{"detected_level", "duration_ms", "error", "ip", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id"}},
+			[]string{"detected_level", "duration_ms", "error", "ip", "level_extracted", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id", "version_extracted"}},
 	}
 	for _, mode := range detectedFieldsModes {
 		for _, tc := range cases {

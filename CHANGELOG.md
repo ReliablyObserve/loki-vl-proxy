@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. `service` and `service_name` keep the owner's choice of no suffix. Cached `/detected_fields` answers from before the change are not reused.
+
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.

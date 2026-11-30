@@ -283,6 +283,19 @@ func addDetectedField(fields map[string]*detectedFieldSummary, label, parser, ty
 // addParsedAliasField is addDetectedField for a parsed label named like an
 // alias (-field-mapping-label-mode alias and both): Loki lists it whatever its
 // name, so the suppressed names (namespace, cluster, app) are listed too.
+// addExtractedCollision lists a parsed key named like a label of the row's own stream as Loki does: under
+// name_extracted, with the key's path. A key named like a label only other rows' streams carry is left out as before,
+// and so are the service names, which the owner's decision keeps without the suffix
+// (profiles/detected-fields-no-extracted-suffix covers service and service_name only).
+func addExtractedCollision(fields map[string]*detectedFieldSummary, rowNames map[string]struct{}, label, parser, typ string, jsonPath []string, value string) {
+	if label == "service" || label == "service_name" {
+		return
+	}
+	if _, own := rowNames[label]; own {
+		addDetectedField(fields, label+extractedSuffix, parser, typ, jsonPath, value)
+	}
+}
+
 func addParsedAliasField(fields map[string]*detectedFieldSummary, label, parser, typ string, jsonPath []string, value string) {
 	if label == "" || strings.TrimSpace(value) == "" {
 		return
@@ -1465,6 +1478,9 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 	// modes): a parsed key named like one is listed as name_extracted.
 	// Allocated on first use: only the alias and both modes write it.
 	var rowAliases map[string]struct{}
+	// rowNames holds the label names of the row's own stream: a parsed key named like one is listed as
+	// name_extracted, as Loki renames it (semantics/detected-fields-extracted-suffix).
+	rowNames := make(map[string]struct{}, 16)
 	rowLevels := p.newLogRowLevels()
 	badRows := 0
 
@@ -1499,6 +1515,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 			}
 		}
 		clear(rowAliases)
+		clear(rowNames)
 		for key, value := range rawStreamLabels {
 			lokiLabel := key
 			if p.labelTranslator != nil {
@@ -1515,6 +1532,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 				}
 			}
 			labelNames[lokiLabel] = struct{}{}
+			rowNames[lokiLabel] = struct{}{}
 			if strings.TrimSpace(value) != "" {
 				streamLabelSet[key] = value
 			}
@@ -1562,6 +1580,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 										return
 									}
 									if _, conflict := labelNames[label]; conflict {
+										addExtractedCollision(fields, rowNames, label, "json", inferDetectedTypeFJ(leaf), path, formatDetectedValueFJ(leaf))
 										return
 									}
 									addDetectedField(fields, label, "json", inferDetectedTypeFJ(leaf), path, formatDetectedValueFJ(leaf))
@@ -1593,6 +1612,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 						// keeps the key itself in jsonPath (-logql-dotted-names).
 						label := p.detectedFieldName(key)
 						if _, conflict := labelNames[label]; conflict {
+							addExtractedCollision(fields, rowNames, label, "json", inferDetectedTypeFJ(v), []string{key}, formatDetectedValueFJ(v))
 							return
 						}
 						addDetectedField(fields, label, "json", inferDetectedTypeFJ(v), []string{key}, formatDetectedValueFJ(v))
@@ -1692,6 +1712,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 			// Loki's logfmt parser sanitizes keys like its json parser does.
 			label := p.detectedFieldName(key)
 			if _, conflict := labelNames[label]; conflict {
+				addExtractedCollision(fields, rowNames, label, "logfmt", inferDetectedType(value), nil, value)
 				continue
 			}
 			addDetectedField(fields, label, "logfmt", inferDetectedType(value), nil, value)
@@ -2695,7 +2716,7 @@ type detectedLabelsCachePayload struct {
 }
 
 func (p *Proxy) detectedFieldsCacheKey(ctx context.Context, query, start, end string, lineLimit int) string {
-	prefix := "detect_fields:"
+	prefix := "detect_fields" + detectedFieldsExtractedSuffixVersion + ":"
 	if p.fieldsSampleOnly(ctx) {
 		prefix += sampledFieldCacheKeyVersion + ":"
 		query = strings.TrimSpace(query)

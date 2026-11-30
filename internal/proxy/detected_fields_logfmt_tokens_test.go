@@ -433,9 +433,11 @@ const drilldownParserTail = `    | json  | logfmt | drop __error__, __error_deta
 
 // conformance: semantics/detected-fields-no-logfmt-token-fields
 func TestDetectedFields_NoLogfmtTokenFields_EdgeTable(t *testing.T) {
-	apiJSON := []string{"detected_level", "duration_ms", "error", "ip", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id"}
+	// level and version are labels of the api-gateway streams: Loki lists the line's keys as level_extracted and
+	// version_extracted (recorded on the bench stack, Loki 3.7.10); the service names stay out (owner decision).
+	apiJSON := []string{"detected_level", "duration_ms", "error", "ip", "level_extracted", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id", "version_extracted"}
 	otelJSON := []string{"detected_level", "dropped", "export_ms", "message", "pipeline", "received"}
-	payment := []string{"attempt", "detected_level", "latency_ms", "msg", "provider", "tx_id"}
+	payment := []string{"attempt", "detected_level", "latency_ms", "level_extracted", "msg", "provider", "tx_id"}
 	cases := []struct {
 		name    string
 		lines   []fakeVLLine
@@ -716,7 +718,11 @@ func lokiDetectedFieldLabels(lines []fakeVLLine, queryHasParsers bool) map[strin
 			return
 		}
 		if _, clash := stream[key]; clash {
-			return // Loki: key_extracted
+			// Loki lists key_extracted; the service names stay out (profiles/detected-fields-no-extracted-suffix).
+			if key != "service" && key != "service_name" {
+				out[key+"_extracted"] = struct{}{}
+			}
+			return
 		}
 		out[key] = struct{}{}
 	}
