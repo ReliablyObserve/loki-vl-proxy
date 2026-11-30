@@ -105,6 +105,16 @@ why: |
   v1.49.0 and v1.54.0), and a sum over a max_over_time adds the
   proxy's per-stream maxima where Loki adds those of its series, split by the
   promoted labels. TestUnpackSumMatchesLoki lists these runs in unpackSumKnown.
+  TestUnpackUnwrapMatchesLoki (its own fixture and recorded answers, Loki's
+  engine and VictoriaLogs v1.49.0 and v1.54.0) holds the lines that tell the
+  two readings apart: a line with no `_entry`, a number on a packed line, a
+  string beside a numeric `_entry`, a nested object, promoted keys in another
+  order, another value of a promoted key, a member that is no string, a packed
+  key named like a stream label, an escaped value or key and a repeated key.
+  142 of its 184 runs differ from Loki (unpackUnwrapKnown): sum, max, min, avg
+  and last over time under sum, max by and sum by a promoted label, and a bare
+  sum over time over lines that are not packed. A sum over sum_over_time over
+  packed lines matches.
   A count after a label filter `__error__=""` and after a line filter that
   follows the unpack match Loki (the unpack split).
 

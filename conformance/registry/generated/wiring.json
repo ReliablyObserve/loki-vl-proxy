@@ -2819,6 +2819,7 @@
     "semantics/translator-writes-unpack-as-unpack-json": [
       "internal/proxy/unpack_split_test.go",
       "internal/querycorpus/unpack_sum_loki_diff_test.go",
+      "internal/querycorpus/unpack_unwrap_loki_diff_test.go",
       "internal/queryplan/lower/unpack_test.go"
     ],
     "semantics/tumbling-window-single-grid": [
@@ -3056,6 +3057,7 @@
       "internal/querycorpus/series_fold_bounds_vl_test.go",
       "internal/querycorpus/series_fold_loki_diff_test.go",
       "internal/querycorpus/stddev_stdvar_loki_diff_test.go",
+      "internal/querycorpus/unpack_unwrap_loki_diff_test.go",
       "internal/querycorpus/unwrap_dynamic_identity_loki_diff_test.go",
       "internal/querycorpus/unwrap_dynamic_value_forms_loki_diff_test.go",
       "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go",
@@ -6490,6 +6492,10 @@
       "semantics/unpack-parser-error-not-raised",
       "semantics/unwrap-conversion-check-reads-unpack-unlike-loki"
     ],
+    "internal/querycorpus/unpack_unwrap_loki_diff_test.go": [
+      "semantics/translator-writes-unpack-as-unpack-json",
+      "semantics/unwrap-per-series-identity-raw-rows"
+    ],
     "internal/querycorpus/unwrap_dynamic_identity_loki_diff_test.go": [
       "semantics/stdvar-grouped-pooled-variance",
       "semantics/unwrap-per-series-identity-label-filter",
@@ -7916,7 +7922,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 956,
+  "tests_with_markers": 957,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
