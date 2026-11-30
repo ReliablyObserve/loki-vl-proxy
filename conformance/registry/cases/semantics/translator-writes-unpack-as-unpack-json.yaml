@@ -115,6 +115,24 @@ why: |
   and last over time under sum, max by and sum by a promoted label, and a bare
   sum over time over lines that are not packed. A sum over sum_over_time over
   packed lines matches.
+
+  Decision (2026-11-30): the unwrapped functions over an unpack keep their
+  answers and stay open until a per-stream index of packed lines (the follow-up
+  above) can prove a stream's lines; no exact form is built before it. Measured
+  on VictoriaLogs v1.54.0 against Loki 3.7.10 (600,000 packed lines in 120
+  streams over 24h, `sum by (app) (max_over_time(... | unpack | unwrap a
+  [5m]))`, 9 cold runs, VictoriaLogs time of the text alone): Loki 36 ms at 6h
+  and 112 ms at 24h; the current text 83 / 147 ms; a series hash of every
+  unpacked key 140 / 250 ms (on half packed, half plain lines it splits into
+  37,590 series where Loki has 90); the gate that keeps only lines Loki's
+  unpack provably reads (one top-level string `_entry`, no escape, string
+  members only) 181 / 328 ms; hash and gate together, the exact form for the
+  lines it proves, 235 / 432 ms. On packed lines whose `_entry` is itself JSON
+  (escaped quotes) the gate proves none, so every row would be read raw (132 MB
+  at 24h). A probe of the packed lines' key set costs 0.25-0.5x the current
+  text and a read grouped by those keys 1.4-1.7x (VictoriaLogs serve oracle,
+  v1.49.0 and v1.54.0): with the index recording member types this is the
+  route under twice Loki's time.
   A count after a label filter `__error__=""` and after a line filter that
   follows the unpack match Loki (the unpack split).
 
