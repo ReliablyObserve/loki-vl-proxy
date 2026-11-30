@@ -615,7 +615,7 @@ func run(root string, check bool) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	var stale []string
 	for _, path := range []string{readme, docsPage} {
 		old, err := dir.ReadFile(path)
