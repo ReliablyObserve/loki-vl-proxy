@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -133,5 +135,119 @@ func TestUnpackSplitAddsRawRows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An unpack split keeps its settled steps: a window moved by a step reuses the steps it answered (a partial read),
+// with the answer of a proxy that keeps none, and a stream without a level label answers one series whatever
+// level key its raw line holds (the stats read groups it by stored level fields only).
+//
+// conformance: semantics/translator-writes-unpack-as-unpack-json
+func TestUnpackSplitKeepsSettledSteps(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	const stream = `{app="a"}`
+	bucket := s0.Add(2 * time.Minute).Unix()
+	var stats, rows atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		switch {
+		case r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(q, jsonInvalidRowsName):
+			stats.Add(1)
+			m := fmt.Sprintf(`"_stream":%q`, stream)
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[`+
+				`{"metric":{"__name__":"c",%s},"values":[[%d,"10"]]},`+
+				`{"metric":{"__name__":"__sample_count",%s},"values":[[%d,"1"]]},`+
+				`{"metric":{"__name__":%q,%s},"values":[[%d,"1"]]}]}}`, m, bucket, m, bucket, jsonInvalidRowsName, m, bucket)
+		case r.URL.Path == "/select/logsql/query" && strings.Contains(q, jsonRawField+":*"):
+			rows.Add(1)
+			fmt.Fprintf(w, `{"_time":%q,"_stream":%q,"_msg":%q}`+"\n", s0.Add(150*time.Second).Format(time.RFC3339Nano), stream, `{"level":"error","_entry":"aé"}`)
+		}
+	}))
+	defer srv.Close()
+	on, off := newDLVBaselineProxy(t, srv.URL, false), newDLVBaselineProxy(t, srv.URL, false)
+	for _, p := range []*Proxy{on, off} {
+		p.storeBackendVersion("v1.50.0", "v1.50.0")
+	}
+	on.queryRangeExtentCache, on.queryRangeExtentCacheTTL = true, time.Hour
+	query := `bytes_over_time({app="a"} | unpack [1m])`
+	for _, shift := range []time.Duration{0, time.Minute} {
+		start, end := s0.Add(time.Minute+shift), s0.Add(4*time.Minute+shift)
+		target := "/loki/api/v1/query_range?" + url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)},
+			"end": {strconv.FormatInt(end.UnixNano(), 10)}, "step": {"30"}}.Encode()
+		wantRec, gotRec := doCompatProxyRequest(off, target, nil), doCompatProxyRequest(on, target, nil)
+		if gotRec.Code != http.StatusOK || gotRec.Body.String() != wantRec.Body.String() {
+			t.Fatalf("shift %s: %d %s, want %s", shift, gotRec.Code, gotRec.Body, wantRec.Body)
+		}
+		got := decodeExtractedMatrix(t, gotRec.Body.Bytes())
+		if len(got) != 1 {
+			t.Fatalf("shift %s: series %v, want the stream's one series", shift, got)
+		}
+		on.statsExtentStores.wait()
+	}
+	if queryStepsOutcomes(t, on)["partial"] == 0 {
+		rec := httptest.NewRecorder()
+		on.metrics.Handler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		var lines []string
+		for _, l := range strings.Split(rec.Body.String(), "\n") {
+			if strings.Contains(l, "query_steps") {
+				lines = append(lines, l)
+			}
+		}
+		t.Fatalf("the moved window reused no settled step: %v", lines)
+	}
+}
+
+// The split's request shapes reach VictoriaLogs as one classifying stats read: an instant query, a sum by labels, a
+// line filter after the unpack (which keeps the raw-row lines), a step longer than the range (its window phase) and a
+// count behind `__error__=""`; a line filter the split cannot write as a filter leaves the query to its route.
+//
+// conformance: semantics/translator-writes-unpack-as-unpack-json
+func TestUnpackSplitRequestShapes(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	bucket := s0.Add(2 * time.Minute).Unix()
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(q, jsonInvalidRowsName) {
+			sent = append(sent, q)
+			m := `"_stream":"{app=\"a\",level=\"info\"}","level":"info","app":"a"`
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[`+
+				`{"metric":{"__name__":"c",%s},"values":[[%d,"10"]]},{"metric":{"__name__":"__sample_count",%s},"values":[[%d,"1"]]}]}}`, m, bucket, m, bucket)
+		}
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		query, step, want string
+		instant           bool
+	}{
+		{`bytes_over_time({app="a"} | unpack [1m])`, "", "sum_len(_msg)", true},
+		{`sum by (app) (bytes_rate({app="a"} | unpack [1m]))`, "30", "stats by (app)", false},
+		{`count_over_time({app="a"} | unpack != "k" [1m])`, "30", "| filter __vlr:* OR (NOT ~", false},
+		{`count_over_time({app="a"} | unpack | __error__="" [1m])`, "180", "__lvp_window_phase", false},
+	} {
+		sent = nil
+		p := newFilterPushdownProxy(t, srv.URL)
+		params := url.Values{"query": {tc.query}}
+		path := "/loki/api/v1/query_range?"
+		if tc.instant {
+			path = "/loki/api/v1/query?"
+			params.Set("time", strconv.FormatInt(s0.Add(3*time.Minute).UnixNano(), 10))
+		} else {
+			params.Set("start", strconv.FormatInt(s0.Add(time.Minute).UnixNano(), 10))
+			params.Set("end", strconv.FormatInt(s0.Add(4*time.Minute).UnixNano(), 10))
+			params.Set("step", tc.step)
+		}
+		rec := doCompatProxyRequest(p, path+params.Encode(), nil)
+		if rec.Code != http.StatusOK || len(sent) != 1 || !strings.Contains(sent[0], tc.want) {
+			t.Errorf("%s: status %d %.200s, sent %q, want one read holding %q", tc.query, rec.Code, rec.Body, sent, tc.want)
+		}
+	}
+	plan, ok := compileOrderedMetric(`count_over_time({app="a"} | unpack |> "<_> k" [1m])`, true)
+	if ok && plan.split == jsonSplitUnpack {
+		if _, written := unpackSplitLineFilter(plan); written {
+			t.Error("a pattern filter after the unpack is written as a filter")
+		}
 	}
 }

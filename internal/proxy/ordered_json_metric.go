@@ -164,7 +164,7 @@ type orderedJSONMetricPlan struct {
 // are applied to what it answered. A query it does not own, or whose transform
 // arguments are invalid, is left to the general path (which reports them).
 func (p *Proxy) handleOrderedJSONMetricUnderTransform(w http.ResponseWriter, r *http.Request, requestStart time.Time, query, inner string, isRange bool) bool {
-	if _, ok := compileOrderedJSONMetric(inner); !ok {
+	if _, ok := compileOrderedMetric(inner, true); !ok {
 		if plan, _, vector := orderedJSONVectorPlan(inner); !vector || !plan.mixedParsers {
 			return false
 		}
@@ -4180,8 +4180,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			return lokiPipelineError(labels)
 		}
 		if plan.split == jsonSplitUnpack && !plan.aggregated {
-			// The series of the stats read: one per stream and the level Loki's ingest gave the line.
-			level := reader.levels.stringRow(row, reader.levels.streamLabels(row["_stream"], desc.streamLabels)).String()
+			// The series of the stats read: one per stream and the level of its stored fields, which is all the
+			// stats read groups a stream without a level label by.
+			stored := reader.levels
+			stored.bodyScan = false
+			level := stored.stringRow(row, stored.streamLabels(row["_stream"], desc.streamLabels)).String()
 			labels = p.buildMetricSeriesEntry(row["_stream"], "", &level, []string{"_stream"}, false, []string{"_stream"}).translated
 		} else {
 			labels = plan.groupLabels(labels)

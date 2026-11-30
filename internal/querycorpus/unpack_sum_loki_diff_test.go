@@ -60,6 +60,9 @@ var unpackSumKnown = func() map[string]unpackSumOpen {
 		// A sum over a maximum adds the maxima of Loki's series, which the promoted labels split.
 		`sum(max_over_time({job="uw"} | unpack | unwrap a [1m]))`:    {unpackSumCase, ranged},
 		`sum(max_over_time({job="uwbad"} | unpack | unwrap a [1m]))`: {unpackSumCase, []string{"v1.54.0 step<range", "v1.49.0 step<range"}},
+		// A ranking translates its operand as a query of its own, which the unpack split does not answer yet.
+		`sort(bytes_over_time({job="pk"} | unpack [1m]))`:         {unpackSumCase, all},
+		`sort(count_over_time({job="bad"} | unpack != "k" [1m]))`: {unpackSumCase, ranged},
 		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it and the check does not mark it
 		// (open: a term that marks it costs VictoriaLogs about 25 ms of regular expression setup on every marked read).
 		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/json-parser-error-hazard-lines-not-marked", all},
@@ -180,6 +183,13 @@ func unpackSumQueries() []string {
 			`bytes_over_time(`+job+` |= "a" | unpack | drop a [1m])`,
 		)
 	}
+	// The byte count and the filtered count under the wrappers Loki keeps them through.
+	out = append(out,
+		`sort(bytes_over_time({job="pk"} | unpack [1m]))`,
+		`label_replace(bytes_over_time({job="pk"} | unpack [1m]), "dst", "$1", "app", "(.*)")`,
+		`sum by (app) (bytes_over_time({job="adv"} | unpack [5m])) * 2`,
+		`sort(count_over_time({job="bad"} | unpack != "k" [1m]))`,
+	)
 	// A line Loki's unpack rejects for an escape VictoriaLogs accepts, and the JSON parser's valid lines over it.
 	out = append(out, `count_over_time({job="esc"} | unpack [1m])`, `count_over_time({job="esc"} | json | __error__="" [1m])`)
 	// absent_over_time reads the same count at an instant.

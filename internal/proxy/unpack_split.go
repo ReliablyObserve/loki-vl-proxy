@@ -218,6 +218,7 @@ func unpackSplitText(base string, pipes ...logsql.Pipe) string {
 // grid finer than a millisecond, or line filters whose translation is no filter).
 func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, requestStart time.Time, query string, isRange bool, plan *orderedJSONMetricPlan) bool {
 	start, end, step, err := orderedJSONMetricTimes(r, isRange)
+	readAt := time.Now().UnixNano()
 	var body []byte
 	if err == nil {
 		var served bool
@@ -225,6 +226,10 @@ func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, r
 		if !served && err == nil {
 			return false
 		}
+	}
+	if isRange && err == nil {
+		// Each step's answer is exact on its own (stats buckets and raw rows of its windows), as the strict split's.
+		armUnpackSplitSteps(r, readAt)
 	}
 	p.metrics.RecordParserMetricEvaluator(rangeMetricEvaluatorStats, rangeMetricReasonPushdown)
 	traceStep(r.Context(), slowTraceStep{kind: "operation", route: "unpack_split_metric", outcome: rangeMetricEvaluatorStats + "/" + rangeMetricReasonPushdown})
@@ -246,6 +251,19 @@ func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, r
 	p.recordRangeRequest(r.Context(), endpoint, status, time.Since(requestStart))
 	p.queryTracker.Record(endpoint, query, time.Since(requestStart), status >= 400)
 	return true
+}
+
+// armUnpackSplitSteps keeps the steps of a complete unpack split answer (settled steps), as armOrderedJSONSteps does
+// for the ordered JSON evaluator, whose admission (queryStepsOrderedJSON) reads no unpack plan. A Drilldown result
+// ranked or truncated over the whole window is never kept.
+func armUnpackSplitSteps(r *http.Request, readAt int64) {
+	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
+	if run := queryStepsRunFor(r); run != nil && (scope == nil || scope.truncated.Load() == 0) {
+		run.arm()
+		markQueryStepsEvaluated(r.Context())
+		markQueryStepsRoute(r.Context(), "unpack-split")
+		noteQueryStepsRead(r.Context(), readAt)
+	}
 }
 
 // unpackSplitBuckets is the answer of an unpack split: one stats read of the plain and packed lines, with the buckets
