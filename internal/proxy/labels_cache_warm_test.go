@@ -37,9 +37,9 @@ func (l *readEndLog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // 1h and 6h presets, an hour for 24h and six hours for 7d. It read
 // VictoriaLogs up to that rounded end, so the 7-day preset asked for up to six
 // hours after now and listed the names of rows stamped in that future (a
-// shipper with a fast clock), which a user's request ending now does not list
-// (Loki lists none either). It now reads up to the moment of the read, under
-// the same key, with the bucket inventory on and off.
+// shipper with a fast clock), which a user's request ending now does not
+// list. It now reads up to the moment of the read, under the same key, with
+// the bucket inventory on and off.
 //
 // conformance: quality/label-cache-warm, semantics/label-inventory-exact-and-incremental, loki_api_v1_labels
 func TestLabelsCacheWarm_ReadsNoTimeAfterNow(t *testing.T) {
