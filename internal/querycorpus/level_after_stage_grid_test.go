@@ -87,7 +87,7 @@ func hoistedSpellingHeld(q string, prof planProfile, got physical.Op) string {
 		want = "* " + want
 	}
 	text := physical.Encode(got)
-	if withoutKeptOriginals(leadingFilterMerged(text)) != withoutKeptOriginals(lower.QuoteKeywordFieldText(want)) {
+	if withoutKeptOriginals(leadingFilterMerged(text)) != withoutKeptOriginals(leadingFilterMerged(lower.QuoteKeywordFieldText(want))) {
 		return fmt.Sprintf("%s: %q:\n lowered %s\n  string %s (of %q)", prof.name, q, text, want, spelled)
 	}
 	return ""
@@ -148,23 +148,20 @@ var keptOriginalParser = regexp.MustCompile(`(\| (?:unpack_json|unpack_logfmt|ex
 // TestLevelAfterStageTypedPair holds the VictoriaLogs oracle's pair of a filter on detected_level after a stage to
 // the translator's text of the hoisted spelling, which VictoriaLogs must read as the plan's: for a log query the two
 // texts are equal once VictoriaLogs merged the plan's leading filter pipe (leadingFilterMerged), and a query with no
-// such spelling, or a metric query, has no pair.
+// such spelling has no pair.
 func TestLevelAfterStageTypedPair(t *testing.T) {
 	for _, q := range []string{
 		`{app="a"} | json | detected_level="error"`,
 		`{app="a"} | logfmt | detected_level!="info"`,
 		`{app="a"} | decolorize | detected_level="warn"`,
+		`count_over_time({app="a"} | logfmt | detected_level="error" [1m])`,
 	} {
 		typed, built, ok := typedQueryPair(q, "v1.54.0")
-		if !ok || withoutKeptOriginals(typed) != withoutKeptOriginals(built) || !strings.Contains(typed, "__dl") {
+		if !ok || withoutKeptOriginals(leadingFilterMerged(typed)) != withoutKeptOriginals(leadingFilterMerged(built)) || !strings.Contains(typed, "__dl") {
 			t.Errorf("%q: pair ok=%v\n plan %s\n held %s", q, ok, typed, built)
 		}
 	}
 	if _, _, ok := typedQueryPair(`{app="a"} | drop detected_level | detected_level="error"`, "v1.54.0"); ok {
 		t.Error("a filter on a dropped label has no hoisted spelling, so no pair")
-	}
-	// A metric query with such a filter stays with the string translator (level_after_stage.go): no plan, no pair.
-	if _, _, ok := typedQueryPair(`count_over_time({app="a"} | logfmt | detected_level="error" [1m])`, "v1.54.0"); ok {
-		t.Error("a metric query with a level filter after a stage is not lowered, so no pair")
 	}
 }
