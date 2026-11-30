@@ -131,15 +131,19 @@ decisions:
       names a slowest scan of at least 40 ms, edge at least 80 ms and slot
       wait at least 40 ms, observes scan and edge pieces in the metric, and a
       repeat with no VictoriaLogs call writes no field. The request telemetry
-      stays 760 bytes and the snapshot 448 (unsafe.Sizeof). Benchstat on
-      BenchmarkRequestPath and BenchmarkRequestLogger: every path without an
-      inventory piece keeps its B/op and allocs/op; a labels miss that reads
-      VictoriaLogs adds 4 allocations (+0.5%) and up to 0.14% B/op.
-    code: [internal/proxy/query_flow.go, internal/proxy/telemetry.go, internal/proxy/metadata_inventory.go, internal/proxy/metadata_inventory_reads.go, internal/proxy/metadata_inventory_count_batch.go]
+      stays 760 bytes and the snapshot 448 (unsafe.Sizeof). Recording an
+      internal operation whose series exist no longer builds its key
+      (RecordInternalOperation looks the series up by operation and outcome),
+      so the per-piece observations allocate nothing: a cold 24h listing of
+      41 VictoriaLogs calls (BenchmarkLabelsShiftedWindow/cold, 200x, n=3)
+      makes 9868-9901 allocs/op against 9965-10053 on main, and every
+      BenchmarkRequestPath and BenchmarkRequestLogger path without an
+      inventory piece keeps its B/op and allocs/op.
+    code: [internal/proxy/query_flow.go, internal/proxy/telemetry.go, internal/proxy/metadata_inventory.go, internal/proxy/metadata_inventory_reads.go, internal/proxy/metadata_inventory_count_batch.go, internal/metrics/metrics.go]
     tests: [TestLabelsRequestLineNamesTheSlowestInventoryPieces, TestLabelsRequestLineCarriesTheInventoryBucketPlan]
     performance:
       tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger']
-      bound: 'no size class change of the request telemetry or its snapshot; no allocation on a request without an inventory piece; a labels miss that reads VictoriaLogs at most 4 more allocations; a labels line with such a piece writes four more integer fields'
+      bound: 'no size class change of the request telemetry or its snapshot; no allocation on a request without an inventory piece; one allocation per request that reads a piece (the slowest-piece holder) and none per piece; a labels line with such a piece writes four more integer fields'
     pending: true
   - id: cache-reads-counted-by-tier-reached
     chosen: 'A histogram per route and tier of the attached tiers each request lookup reached (hit or miss), derived in the proxy cache-read wrappers from the method and the answering tier'
