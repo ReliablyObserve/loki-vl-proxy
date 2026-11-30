@@ -1989,7 +1989,8 @@
       "test/e2e-compat/json_metric_step_wider_test.go"
     ],
     "semantics/json-parser-error-hazard-lines-not-marked": [
-      "internal/querycorpus/parser_error_wrappers_loki_diff_test.go"
+      "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
+      "internal/querycorpus/unpack_sum_loki_diff_test.go"
     ],
     "semantics/json-parser-error-under-wrappers": [
       "internal/logsql/json_mark_test.go",
@@ -6442,6 +6443,7 @@
       "semantics/unpack-parser-error-not-raised"
     ],
     "internal/querycorpus/unpack_sum_loki_diff_test.go": [
+      "semantics/json-parser-error-hazard-lines-not-marked",
       "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/ungrouped-sum-skips-unpack",
       "semantics/unpack-instant-grouped-sum-reads-every-line",

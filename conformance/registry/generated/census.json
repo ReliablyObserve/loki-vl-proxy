@@ -3185,6 +3185,7 @@
     "internal/querycorpus/typed_pair_blank_test.go | semantics/blank-before-call-parenthesis-read-unlike-loki",
     "internal/querycorpus/typed_pair_blank_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/querycorpus/unpack_error_lines_test.go | semantics/unpack-parser-error-not-raised",
+    "internal/querycorpus/unpack_sum_loki_diff_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/querycorpus/unpack_sum_loki_diff_test.go | semantics/translator-writes-unpack-as-unpack-json",
     "internal/querycorpus/unpack_sum_loki_diff_test.go | semantics/ungrouped-sum-skips-unpack",
     "internal/querycorpus/unpack_sum_loki_diff_test.go | semantics/unpack-instant-grouped-sum-reads-every-line",

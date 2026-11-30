@@ -17,6 +17,10 @@ why: |
   with Loki's engine, Loki 3.7.9: TestParserErrorsUnderWrappersMatchLoki lists the runs over the `{"status":NaN}`
   stream as this case.
 
+  The same holds for an unpack: a line holding a lone surrogate escape (`{"_entry":"\ud800 lone"}`) fails Loki's
+  unpack (400 JSONParserErr), VictoriaLogs parses it, and a count over it answers 200 (TestUnpackSumMatchesLoki,
+  job=esc, VictoriaLogs v1.49.0 and v1.54.0, listed in unpackSumKnown as this case).
+
   Fix to make: mark such lines without a per-line regular expression on every read (a gated probe, as the stats
   split does, or a cheaper VictoriaLogs-side test).
 request:

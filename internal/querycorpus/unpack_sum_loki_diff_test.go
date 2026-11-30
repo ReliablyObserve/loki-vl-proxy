@@ -72,9 +72,9 @@ var unpackSumKnown = func() map[string]unpackSumOpen {
 		`bytes_rate({job="adv"} | unpack [1m])`:                      {unpackSumCase, all},
 		`sum by (app) (bytes_over_time({job="adv"} | unpack [5m]))`:  {unpackSumCase, all},
 		`bytes_over_time({job="adv"} |= "a" | unpack | drop a [1m])`: {unpackSumCase, all},
-		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it, and the check does not mark
-		// escapes (their filter costs every read a regular expression per line).
-		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/unpack-parser-error-not-raised", all},
+		// A lone surrogate escape: Loki's unpack rejects the line, VictoriaLogs parses it and the check does not mark it
+		// (open, the owner's decision pending).
+		`count_over_time({job="esc"} | unpack [1m])`: {"semantics/json-parser-error-hazard-lines-not-marked", all},
 	}
 }()
 
@@ -294,7 +294,7 @@ func unpackSumFixture() metricFixture {
 
 // TestUnpackSumMatchesLoki replays the recorded answers through the handlers.
 //
-// conformance: semantics/translator-writes-unpack-as-unpack-json, semantics/ungrouped-sum-skips-unpack, semantics/unpack-parser-error-not-raised, semantics/unpack-instant-sum-rate-per-stream, semantics/unpack-instant-grouped-sum-reads-every-line, semantics/unwrap-conversion-check-reads-unpack-unlike-loki
+// conformance: semantics/translator-writes-unpack-as-unpack-json, semantics/ungrouped-sum-skips-unpack, semantics/unpack-parser-error-not-raised, semantics/unpack-instant-sum-rate-per-stream, semantics/unpack-instant-grouped-sum-reads-every-line, semantics/unwrap-conversion-check-reads-unpack-unlike-loki, semantics/json-parser-error-hazard-lines-not-marked
 func TestUnpackSumMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	fix := unpackSumFixture()

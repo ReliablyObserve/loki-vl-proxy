@@ -81,6 +81,15 @@ why: |
   with two more: a count after a label filter on __error__ and after a line
   filter that follows the unpack.
 
+  A byte count reads the packed line where Loki reads the `_entry` it replaced
+  the line with: bytes_over_time and bytes_rate over an unpack, alone, under a
+  sum by a stream label and behind a line filter and a drop, differ from Loki
+  over packed lines (job=pk) and over adversarial packed lines (job=adv: an
+  escaped `_entry` or key, a duplicate key, blanks around the colon, a nested,
+  numeric or empty `_entry`, `_entry` inside a value) on VictoriaLogs v1.49.0
+  and v1.54.0; TestUnpackSumMatchesLoki lists them in unpackSumKnown. An
+  ungrouped sum of a byte count matches: Loki parses no line for it.
+
   Twelve additional historical series facets exercise unsupported unpack compositions on
   both endpoints: unpack before named JSON/unwrap, before raw unwrap with filters, after
   line_format/label_format, and between keep and conditional drop. The original complete
