@@ -21,6 +21,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"golang.org/x/sync/singleflight"
 )
 
 // The pipes that derive detected_level (translate.BuildDetectedLevelChain)
@@ -257,7 +258,7 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 		return params, nil
 	}
 	base := translate.DetectedLevelProbeBase(strings.TrimSpace(query[:at]))
-	mask := p.detectedLevelMask(ctx, base, time.Unix(0, from), time.Unix(0, to))
+	mask := p.detectedLevelMaskAhead(ctx, base, time.Unix(0, from), time.Unix(0, to))
 	if mask == "" {
 		return params, nil
 	}
@@ -436,6 +437,166 @@ func (p *Proxy) detectedLevelMask(ctx context.Context, base string, start, end t
 		return ""
 	}
 	return mask
+}
+
+// detectedLevelMaskAhead is detectedLevelMask for a read that carries the
+// witness (pruneLevelChain). When the cached mask of base covers the window's
+// start and only the window's newer part is unchecked (a near-now chart whose
+// window moved since the last probe, which is every refresh: the last
+// -parse-risk-probe-settle is never remembered), the cached mask answers at
+// once and the probe of that part runs in the background, extending the entry
+// as the synchronous probe would. A Logs Drilldown level chart then waits for
+// one VictoriaLogs round instead of the probe's round and then the read's.
+//
+// The answer does not depend on the probe having run: a row of the unchecked
+// part holding a field or key the mask leaves out is flagged by the witness,
+// which drops the mask and reads the full chain (vlPostHTTP), exactly as for a
+// late line inside the checked part. Any other window probes first, as before.
+//
+// A request marked by the route parity harness (deterministicProbes) probes
+// first: its VictoriaLogs calls must not depend on when a background probe
+// ends, and probing first sends the calls the background would.
+func (p *Proxy) detectedLevelMaskAhead(ctx context.Context, base string, start, end time.Time) string {
+	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 && !deterministicProbes(ctx) {
+		if entry, ok := p.levelPresenceEntry(ctx, base); ok && !start.Before(entry.from) && !start.After(entry.to) && end.After(entry.to) {
+			p.observeInternalOperation(ctx, levelPresenceOperation, "cached_ahead", 0)
+			p.refreshLevelPresence(ctx, base, end)
+			return entry.mask
+		}
+	}
+	return p.detectedLevelMask(ctx, base, start, end)
+}
+
+// levelPresenceOperation names the presence probe's internal operation
+// (loki_vl_proxy_internal_operation_*): cached_ahead counts reads answered
+// from the cached mask with the probe moved to the background, whose outcome
+// (operation detected_level_presence_refresh) is refreshed, covered,
+// superseded, skipped or failed.
+const levelPresenceOperation = "detected_level_presence"
+
+// levelPresenceCached is the cached mask of a base and the window it covers,
+// as coveredWindowProbe stores it ("from to mask").
+type levelPresenceCached struct {
+	raw      string
+	from, to time.Time
+	mask     string
+	ttl      time.Duration // what is left of the entry's life
+}
+
+func (p *Proxy) levelPresenceEntry(ctx context.Context, base string) (levelPresenceCached, bool) {
+	raw, remaining, ok := p.cacheGetWithTTL(ctx, p.cache, p.windowProbeKey(ctx, levelPresenceKey(ctx, base)))
+	if !ok {
+		return levelPresenceCached{}, false
+	}
+	parts := strings.SplitN(string(raw), " ", 3)
+	if len(parts) != 3 || len(parts[2]) != levelPresenceMaskLen() {
+		return levelPresenceCached{}, false
+	}
+	fromNs, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return levelPresenceCached{}, false
+	}
+	toNs, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return levelPresenceCached{}, false
+	}
+	return levelPresenceCached{raw: string(raw), from: time.Unix(0, fromNs), to: time.Unix(0, toNs), mask: parts[2], ttl: remaining}, true
+}
+
+// extendLevelPresence probes the part of the window after the cached entry of
+// base, up to end, and extends the entry with what it found, keeping the
+// entry's expiry and never covering the last -parse-risk-probe-settle
+// (coveredWindowProbe's rules). An entry that changed while the probe ran is
+// left as it is: the witness may have dropped it for a row the mask missed,
+// and the extension must not bring that mask back.
+func (p *Proxy) extendLevelPresence(ctx context.Context, base string, end time.Time) string {
+	entry, ok := p.levelPresenceEntry(ctx, base)
+	if !ok {
+		return "superseded"
+	}
+	if !end.After(entry.to) {
+		return "covered"
+	}
+	found, err := p.levelPresenceMask(ctx, base, entry.to, end)
+	if err != nil {
+		if isHeavyQueryQueueFull(err) {
+			return "skipped" // a busy replica: the next read uses the entry as it is
+		}
+		if ctx.Err() != nil {
+			return "stopped"
+		}
+		return "failed"
+	}
+	now, ok := p.levelPresenceEntry(ctx, base)
+	if !ok || now.raw != entry.raw {
+		return "superseded"
+	}
+	coveredTo := end
+	if settled := cache.Now().Add(-p.parseRiskProbeSettle); coveredTo.After(settled) {
+		coveredTo = settled
+	}
+	if coveredTo.After(entry.to) && now.ttl > 0 {
+		key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
+		p.cache.SetLocalOnlyWithTTL(key, []byte(fmt.Sprintf("%d %d %s", entry.from.UnixNano(), coveredTo.UnixNano(), orMasks(entry.mask, found))), now.ttl)
+	}
+	return "refreshed"
+}
+
+// levelPresenceRefreshes runs the presence probes moved off a read's path
+// (detectedLevelMaskAhead): one at a time per cached entry, stopped when the
+// proxy shuts down.
+type levelPresenceRefreshes struct {
+	mu      sync.Mutex
+	stopped context.Context
+	stop    context.CancelFunc
+	wg      sync.WaitGroup
+	group   singleflight.Group
+}
+
+// refreshLevelPresence runs extendLevelPresence in the background. The probe
+// is the one the read would have made before (no VictoriaLogs call is added);
+// it does not count against the request, never waits for an admission slot,
+// and requests asking while one runs for the same entry share it.
+func (p *Proxy) refreshLevelPresence(ctx context.Context, base string, end time.Time) {
+	s := &p.levelPresenceAhead
+	s.mu.Lock()
+	if s.stopped == nil {
+		s.stopped, s.stop = context.WithCancel(context.Background())
+	}
+	stopped := s.stopped
+	if stopped.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
+	detached := withBackgroundInventory(context.WithValue(context.WithoutCancel(ctx), requestTelemetryKey, (*requestTelemetry)(nil)))
+	go func() {
+		defer s.wg.Done()
+		_, _, _ = s.group.Do(key, func() (interface{}, error) {
+			started := time.Now()
+			bg, cancel := context.WithTimeout(detached, p.labelBackgroundTimeout())
+			defer cancel()
+			defer context.AfterFunc(stopped, cancel)()
+			outcome := p.extendLevelPresence(bg, base, end)
+			p.observeInternalOperation(bg, levelPresenceOperation+"_refresh", outcome, time.Since(started))
+			return nil, nil
+		})
+	}()
+}
+
+// stopLevelPresenceRefreshes stops the background presence probes and waits
+// for them (bounded by ctx).
+func (p *Proxy) stopLevelPresenceRefreshes(ctx context.Context) {
+	s := &p.levelPresenceAhead
+	s.mu.Lock()
+	if s.stopped == nil {
+		s.stopped, s.stop = context.WithCancel(context.Background())
+	}
+	s.stop()
+	s.mu.Unlock()
+	waitKeepWarm(ctx, &s.wg)
 }
 
 func levelPresenceKey(ctx context.Context, base string) string {

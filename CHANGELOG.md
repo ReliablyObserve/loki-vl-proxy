@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A `detected_level` chart (Logs Drilldown's level chart of each service, Explore's logs volume) refreshed as its window moves now waits for one VictoriaLogs call instead of two (#1821). Before, every near-now chart first probed which level fields and body keys its newest minutes hold (the level-presence probe, never remembered for the last `-parse-risk-probe-settle`) and only then sent its read, so a slow VictoriaLogs answered each refresh in twice its call time.
+  - Now a window that starts inside the remembered presence reads at once with the remembered mask, and the probe of the newer part runs behind the read (the same call as before, none added) and extends the remembered window.
+  - The answer stays exact: the read already carries the witness, which flags any row of the newer part holding a level field or key the mask leaves out; that drops the mask and reads the full chain, as for a late line inside the remembered part.
+  - A first view of a selector, a window that starts before the remembered part, and a busy replica (the background probe never queues for an admission slot) probe first as before.
+  - Measured with every VictoriaLogs call delayed 4 s: the same chart refreshed every 30 s answered in 8.0 s on main and in 4.0 s with this change, with the same calls (one probe, one read). The answers for 3 services at 1h and 24h, cold and three refreshes, are identical to main's. With an undelayed VictoriaLogs the refresh p50 is 1.6-1.9 ms against 2.0 ms, at the same proxy CPU.
+  - New internal operations: `detected_level_presence` (outcome `cached_ahead`) and `detected_level_presence_refresh` (`refreshed`, `covered`, `superseded`, `skipped`, `failed`, `stopped`) in `loki_vl_proxy_internal_operation_total` and `_duration_seconds`.
+
 ### Fixed
 
 - A binary metric expression one of whose operands answers more than `-backend-max-buffered-response-bytes` once encoded, while the VictoriaLogs read under it fits, now answers what Loki answers instead of 500 `rpc error: code = ResourceExhausted ... (67108865 vs. 67108864)`. Example: `rate({service_name="api-gateway"}[5m]) + count_over_time({service_name="api-gateway"} | json [1h])` at a 60 s step, whose JSON side has one series per distinct label set (Loki answers no series). When an operand's captured answer overflows, the binary route evaluates the other operand, then reads the overflowing one again through a streaming filter that keeps only the series the join reads:
