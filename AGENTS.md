@@ -154,6 +154,21 @@ Every Loki error message is a registry item, every route x error kind is a cell 
   `queryRefusal` reads the failure's type, and offsets use `offsetError`. `TestErrorLayerSites` holds each file's count
   of free-text sites (no file may gain one) and `TestClientErrorTextsCarryNoInternalWording` the words of the sites left.
 
+### Limits go through the limit resolver
+
+Every bound the proxy holds a request to is a limits registry entry (`internal/config/limits.go`: flag, Helm value,
+per-tenant key where the others have one, Loki's answer, metric) and is checked through the limit resolver
+(`internal/proxy/limit_resolver.go`): a check site measures and calls `requestBoundsFrom(ctx).Check(id, measured)` (or,
+on a per-sample path, compares with a value resolved once and calls `limitExceeded` on the failing branch), with an
+`internal/limitspec` ID. The resolver knows the bound's value for the request (the flag or the tenant's override,
+resolved once per request) and its answer: where Loki answers 200, the operation's lower-memory strategy first (the
+matched-only read of a binary operand), then Loki's 400 `limit reached while evaluating the query` as a last resort
+recorded as a documented difference; every answer and fallback is counted in `loki_vl_proxy_limit_hits_total`. Never
+add an inline bound, a `fmt.Errorf` limit text or a local fallback branch on a limit error: `TestLimitSites` holds the
+limit decisions left outside the resolver (`conformance/registry/limit-sites.json`: limit answers built outside it,
+comparisons with a literal of 64 or more or a limit-named constant, local fallback branches) to counts that may only
+fall (`LVP_LIMIT_SITES_UPDATE=1` rewrites the file after a fall), and fails when a resolver bound has no check site.
+
 ### Error answers are proved like data, performance and visuals (hard rule)
 
 Every pull request proves the error answers of the query shapes it touches the way it proves their data, performance

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **The bounds of binary metric expressions and of proxy-evaluated metric windows answer Loki's limit text, and are flags.** Five bounds were hard-coded and answered with an untyped error. Their defaults are unchanged, so every request within them gets the same answer as before; only a request over one changes status or text:
+
+  | Bound (new flag, default) | Before | After |
+  |---|---|---|
+  | operand evaluations of one request's binary expressions (`-binary-metric-max-evaluations`, `1024`) | `400` with the proxy's text `binary expression evaluation limit exceeded`; `500 Internal Server Error` on the lowered binary route | `400` `limit reached while evaluating the query` |
+  | nesting depth of one request's binary expressions (`-binary-metric-max-depth`, `64`) | as above | `400` `limit reached while evaluating the query` |
+  | samples of one binary operand (`-binary-metric-max-operand-samples`, `1000000`) | `500 Internal Server Error` | the operand is read again keeping only the series the join matches (the read an operand over `-backend-max-buffered-response-bytes` already got) and the request is served; still over, `400` `limit reached while evaluating the query` |
+  | samples of the answers the proxy evaluates for one request, and of one encoded binary answer (`-binary-metric-max-output-samples`, `1000000`) | `500 Internal Server Error` | `400` `limit reached while evaluating the query` |
+  | evaluation points of one proxy-evaluated window: a scalar operand, a range metric over raw rows (`-metric-eval-max-points`, `1000000`) | `500 Internal Server Error` | `400` `limit reached while evaluating the query`; unreachable by a client request at the default (the request validation answers Loki's 11,000-point text first) |
+
+  Loki has none of these bounds and answers such queries `200`: the `400` is a last resort, listed as a known difference (registry case `semantics/limits-group-d-known-difference`). The body carries no flag; the `request error` log line names `limit_flag` and `limit_value`. The sample and point bounds are settable per tenant (`binary_metric_max_operand_samples`, `binary_metric_max_output_samples`, `metric_eval_max_points` in `-tenant-limits` / `-tenant-default-limits`, never published; a multi-tenant request takes the smallest value); the depth and evaluations are instance-wide. Helm: `extraArgs.<flag>`.
+  - The bounds are checked through one limit resolver (`internal/proxy/limit_resolver.go`) with typed IDs (`internal/limitspec`). New metric `loki_vl_proxy_limit_hits_total{limit,outcome}` counts every request answered over a registry bound (`answered`) and every one a lower-memory strategy served (`fallback`).
+  - `-manual-range-metric-row-limit` keeps its `1000000` default, now one constant instead of three copies.
+  - New CI ratchet `TestLimitSites` (`conformance/registry/limit-sites.json`): limit answers built outside the resolver, comparisons with a literal of 64 or more or a limit-named constant, and local fallback branches on limit errors may only fall.
+
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
