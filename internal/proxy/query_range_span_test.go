@@ -148,7 +148,7 @@ func TestQueryRangeSpanReadsAnswerLikeWindowReads(t *testing.T) {
 			direction = "forward"
 		}
 		var bodies [2]string
-		var calls [2]int64
+		var calls, rowsBack [2]int64
 		for k, spanMax := range []time.Duration{0, 24 * time.Hour} {
 			vl := &slowVL{rows: rows, selectorRows: rows, undecodable: undecodable}
 			srv := httptest.NewServer(vl)
@@ -158,11 +158,17 @@ func TestQueryRangeSpanReadsAnswerLikeWindowReads(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("seed %d span=%s: status %d: %s", seed, spanMax, rec.Code, rec.Body.String())
 			}
-			bodies[k], calls[k] = spanCanonicalAnswer(rec.Body.Bytes()), vl.reads.Load()+vl.hits.Load()
+			bodies[k], calls[k], rowsBack[k] = spanCanonicalAnswer(rec.Body.Bytes()), vl.reads.Load()+vl.hits.Load(), vl.rowsReturned.Load()
 		}
 		if bodies[0] != bodies[1] {
 			t.Fatalf("seed %d (%s..%s, limit %d, %q): span reads answer differently\nwindow reads: %.600s\nspan reads:   %.600s",
 				seed, start.Format(time.RFC3339), end.Format(time.RFC3339), limit, direction, bodies[0], bodies[1])
+		}
+		// A span that reaches the limit inside a window answers part of that
+		// window, which is then read on its own with the whole limit (so it is
+		// kept): at most one limit's worth of rows more than window reads.
+		if rowsBack[1] > rowsBack[0]+int64(limit) {
+			t.Errorf("seed %d (%s, limit %d, %q): span reads got %d rows from VictoriaLogs, window reads %d", seed, width, limit, direction, rowsBack[1], rowsBack[0])
 		}
 		if calls[1] > calls[0] {
 			t.Errorf("seed %d (%s, limit %d, %q): span reads made %d VictoriaLogs calls, window reads %d", seed, width, limit, direction, calls[1], calls[0])
@@ -216,9 +222,19 @@ func TestQueryRangeSpanReadsSparseRangeCalls(t *testing.T) {
 // conformance: semantics/query-range-span-reads
 func TestQueryRangeSpanKeepsWindowsAsWindowReads(t *testing.T) {
 	now := time.Now().UTC()
-	rng := rand.New(rand.NewSource(7))
-	rows, undecodable := spanTestRows(rng, now.Add(-40*time.Hour), now)
-	end := now.Add(-3 * time.Hour)
+	// 20 lines an hour with a few equal timestamps: the range holds fewer
+	// lines than the limit, so the span reads every window in full.
+	var rows []int64
+	for ts := now.Add(-40 * time.Hour); ts.Before(now); ts = ts.Add(3 * time.Minute) {
+		rows = append(rows, ts.UnixNano())
+		if ts.Minute()%30 == 0 {
+			rows = append(rows, ts.UnixNano())
+		}
+	}
+	undecodable := map[int64]bool{rows[len(rows)/2]: true}
+	// Half past the hour: the range moved by a minute keeps its window
+	// bounds, so only the two edge windows change.
+	end := now.Add(-3 * time.Hour).Truncate(time.Hour).Add(30 * time.Minute)
 	const query = `{app="svc"} |= "line"`
 	moved := func(p *Proxy) *httptest.ResponseRecorder {
 		return spanAsk(t, context.Background(), p, query, end.Add(-30*time.Hour+time.Minute), end.Add(time.Minute), 5000, "")
@@ -241,8 +257,7 @@ func TestQueryRangeSpanKeepsWindowsAsWindowReads(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("status %d", got.Code)
 	}
-	// Only the two edge windows: the window where the span reached the
-	// request's limit was read on its own and kept.
+	// Only the two edge windows: every other window comes from the span.
 	if reads := vl.reads.Load(); reads > 2 {
 		t.Fatalf("window reads after a span read %d windows (and %d /hits calls), want at most the two edge windows", reads, vl.hits.Load())
 	}
@@ -524,5 +539,49 @@ func TestQueryRangeSpanTimesOutLikeAWindow(t *testing.T) {
 		if took > 15*time.Second {
 			t.Fatalf("partial=%v: took %s", partial, took)
 		}
+	}
+}
+
+// TestQueryRangeSpanWindowReadsKeepTheExpensiveCap holds the window reads of
+// span mode (when the first window shows the limit needs few windows) to
+// -query-range-expensive-max-parallel: with no /hits estimates every window
+// may be expensive, so a quiet first window followed by dense hours never
+// gets more rows from VictoriaLogs or more reads at once than the
+// prefilter path.
+// conformance: semantics/query-range-span-reads
+func TestQueryRangeSpanWindowReadsKeepTheExpensiveCap(t *testing.T) {
+	end := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Hour).Add(20 * time.Minute)
+	var rows []int64
+	// The first (partial) window: 200 lines in 20 minutes, 600 lines/h.
+	for ts := end.Add(-20 * time.Minute); ts.Before(end); ts = ts.Add(6 * time.Second) {
+		rows = append(rows, ts.UnixNano())
+	}
+	// Older hours: 3000 lines/h.
+	for ts := end.Add(-12 * time.Hour); ts.Before(end.Add(-20 * time.Minute)); ts = ts.Add(1200 * time.Millisecond) {
+		rows = append(rows, ts.UnixNano())
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i] < rows[j] })
+	run := func(spanMax time.Duration) (string, *slowVL) {
+		vl := &slowVL{rows: rows, selectorRows: rows, latency: 20 * time.Millisecond}
+		srv := httptest.NewServer(vl)
+		defer srv.Close()
+		p := newSpanTestProxy(t, srv.URL, spanMax, nil, nil)
+		rec := spanAsk(t, context.Background(), p, `{app="svc"}`, end.Add(-10*time.Hour), end, 1000, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		return spanCanonicalAnswer(rec.Body.Bytes()), vl
+	}
+	want, off := run(0)
+	got, on := run(24 * time.Hour)
+	if got != want {
+		t.Fatalf("answer differs")
+	}
+	if on.rowsReturned.Load() > off.rowsReturned.Load() || on.maxInflight.Load() > off.maxInflight.Load() {
+		t.Fatalf("span mode got %d rows with %d reads at once, the prefilter path %d rows with %d at once",
+			on.rowsReturned.Load(), on.maxInflight.Load(), off.rowsReturned.Load(), off.maxInflight.Load())
+	}
+	if on.hits.Load() != 0 {
+		t.Fatalf("span mode sent %d /hits calls", on.hits.Load())
 	}
 }

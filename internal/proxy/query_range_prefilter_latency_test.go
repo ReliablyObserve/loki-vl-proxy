@@ -34,6 +34,7 @@ type slowVL struct {
 	failOver     time.Duration // reads spanning more than this answer 503
 	spanDelay    time.Duration // reads spanning more than one hour take this long first
 	spanReads    atomic.Int64  // reads spanning more than one hour
+	rowsReturned atomic.Int64  // rows the reads answered
 
 	inflight, maxInflight atomic.Int64
 	reads, hits           atomic.Int64
@@ -85,6 +86,7 @@ func (f *slowVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		in := f.between(f.rows, start, end)
 		forward := !strings.Contains(r.Form.Get("query"), "desc")
 		w.Header().Set("Content-Type", "application/stream+json")
+		f.rowsReturned.Add(int64(min(len(in), max(limit, 0))))
 		for i := 0; i < len(in) && (limit <= 0 || i < limit); i++ {
 			ts := in[len(in)-1-i]
 			if forward {

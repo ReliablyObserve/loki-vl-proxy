@@ -229,10 +229,11 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 	// keep window reads.
 	spanWindows := 0
 	if p.queryRangeSpanMax > 0 && p.queryRangeSplitInterval > 0 && p.queryRangePrefilterIndexStats && originalWindowCount >= p.queryRangePrefilterMinWindows &&
-		!(shape.parsed && shape.exposure.filtersLineFields() && p.lokiCompatibleProfile()) {
+		(!shape.parsed || !shape.exposure.filtersLineFields() || !p.lokiCompatibleProfile()) {
 		spanWindows = int(p.queryRangeSpanMax / p.queryRangeSplitInterval)
 	}
 	rereadBoundary := false
+	spanMode := spanWindows >= 2
 	var spanProbes map[string]queryRangeWindowProbe
 	if spanWindows >= 2 {
 		spanProbes = make(map[string]queryRangeWindowProbe, len(windows))
@@ -268,7 +269,13 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		if i > 0 && !boundary {
 			batchSize, spanBatch = p.queryRangeSpanBatch(windows, i, len(collected), remaining, spanWindows)
 		}
-		if i > 0 && !spanBatch && !boundary {
+		if i > 0 && !spanBatch && !boundary && spanMode && p.queryRangeStreamAwareBatching {
+			// Span mode reads no /hits estimates, so any window may be one
+			// the prefilter would have marked expensive: window reads go at
+			// -query-range-expensive-max-parallel, stopping once the limit
+			// is met.
+			batchSize = max(1, min(p.queryRangeExpensiveWindowMaxParallel, len(windows)-i))
+		} else if i > 0 && !spanBatch && !boundary {
 			batchSize = min(p.queryRangeWindowBatchParallelLimit(windows[i], windowHitEstimate), len(windows)-i)
 			if i == 1 && len(collected) > 0 {
 				// The lines the first window held size the next batch: a
@@ -311,6 +318,9 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				)
 				spanBatch, spanWindows = false, 0
 				batchSize = max(1, min(p.queryRangeWindowBatchParallelLimit(windows[i], windowHitEstimate), len(windows)-i))
+				if p.queryRangeStreamAwareBatching {
+					batchSize = max(1, min(p.queryRangeExpensiveWindowMaxParallel, batchSize))
+				}
 				continue
 			}
 
