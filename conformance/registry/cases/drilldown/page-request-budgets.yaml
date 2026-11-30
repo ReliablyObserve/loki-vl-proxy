@@ -1,0 +1,73 @@
+id: drilldown/page-request-budgets
+title: Every Logs Drilldown page request stays within its budget of VictoriaLogs calls, serial rounds and answer time
+proves:
+  - loki_api_v1_labels
+  - loki_api_v1_index_volume
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+  - loki_api_v1_query_range
+  - loki_api_v1_patterns
+  - loki_api_v1_drilldown_limits
+consumer: drilldown
+why: |
+  Loki answers the Logs Drilldown pages from its index and its own caches,
+  so a page paints in about a second whatever VictoriaLogs costs per call.
+  The proxy reads VictoriaLogs for every answer it has not cached, and the
+  page waits for the slowest of its requests. When a VictoriaLogs select
+  takes seconds (a federated or loaded cluster: 4-9 s per call was
+  measured in issue 1821), the number of calls a request makes one after
+  another decides how long the page waits: after an upgrade the label
+  picker waited up to 60 s, made of about 16 listing pieces read four at a
+  time. Wall-clock timings on a fast backend do not show this, and the
+  daily A/B runs against an idle VictoriaLogs.
+
+  The gate counts instead of timing. A whole proxy runs inside a
+  testing/synctest bubble with a virtual clock, with every flag at its
+  shipped default (internal/proxy/testdata/drilldown_gate_defaults.json,
+  held equal to the flags by cmd/proxy TestDrilldownGateDefaultsMatchFlags),
+  behind an in-memory VictoriaLogs that answers every call in exactly 4 s
+  of virtual time. For each page (landing, a landing tab, a service's
+  Logs, Labels and Fields), at 1h and 24h, with now mid-hour and just
+  after a UTC midnight, opened cold on a replica that just started,
+  repeated with the same window and refreshed a minute later, it records:
+  per request, the VictoriaLogs selects it started before its answer, the
+  serial rounds of those it waited for and its answer time; per page
+  opened at once, the calls, the time to the first answer and the time to
+  the last. Budgets live in conformance/registry/drilldown-request-budgets.json
+  as the band seen over 60 runs (most rows give one value; a few vary by
+  one call with the order of background work at the same instant).
+
+  The budgets start at the numbers of main on 2026-11-30 and only fall: a
+  change that adds a call, a round or answer time fails, and a change that
+  removes them fails until the budget is lowered with
+  LVP_DRILLDOWN_BUDGETS_UPDATE=1, which never raises one. The owner's
+  targets are recorded with them: first paint within 1 s and answers at
+  most 5 minutes stale.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: 'now-1h'
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  precondition: |
+    The Drilldown landing page opened on a replica that just started, then
+    the same page again and a minute later, behind a VictoriaLogs whose every
+    call takes 4 s.
+  verify:
+    blocked_by: proxy_only
+    reason: "counts the proxy's VictoriaLogs calls and rounds under a virtual clock; Loki makes no such calls"
+compare:
+  mode: observed
+  fields: [status]
+  expect: |
+    Every page request and every page stays within its band in
+    conformance/registry/drilldown-request-budgets.json (VictoriaLogs calls,
+    serial rounds, answer time; page calls, first and last answer), and
+    every request answers 200.
+loki_parity: |
+  Loki answers these pages from its index without per-request backend
+  rounds; the proxy's answers are held to Loki's by the other drilldown
+  cases, and this case holds the cost and the waiting of those answers.

@@ -265,6 +265,10 @@
       "test/e2e-compat/drilldown_chunked_merge_lock_test.go",
       "test/e2e-ui/tests/explore-long-range-pieces.spec.ts"
     ],
+    "drilldown/page-request-budgets": [
+      "cmd/proxy/drilldown_gate_defaults_test.go",
+      "internal/proxy/drilldown_budget_gates_test.go"
+    ],
     "drilldown/patterns-full-range-counts": [
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
@@ -549,6 +553,7 @@
     ],
     "loki_api_v1_detected_fields": [
       "internal/proxy/detected_fields_empty_answer_test.go",
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/drilldown_compat_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/stage_field_exposure_test.go",
@@ -559,10 +564,12 @@
       "test/e2e-compat/stage_field_exposure_test.go"
     ],
     "loki_api_v1_detected_labels": [
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/label_matcher_regexp_routes_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go"
     ],
     "loki_api_v1_drilldown_limits": [
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/tenant_query_limits_test.go",
       "test/e2e-compat/tenant_limits_published_test.go"
     ],
@@ -574,6 +581,7 @@
       "test/e2e-compat/line_fields_parity_test.go"
     ],
     "loki_api_v1_index_volume": [
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/volume_segments_test.go",
       "internal/proxy/volume_test.go",
       "test/e2e-compat/drilldown_volume_bytes_test.go",
@@ -603,6 +611,7 @@
     ],
     "loki_api_v1_labels": [
       "internal/proxy/backend_heavy_test.go",
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/label_browser_gates_test.go",
@@ -624,6 +633,7 @@
       "test/e2e-compat/metadata_scan_admission_test.go"
     ],
     "loki_api_v1_patterns": [
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/pattern_cluster_test.go",
       "internal/proxy/pattern_filter_valid_test.go",
       "internal/proxy/pattern_formats_test.go",
@@ -751,6 +761,7 @@
       "internal/proxy/detected_level_filter_test.go",
       "internal/proxy/drilldown_breakdown_exact_test.go",
       "internal/proxy/drilldown_breakdown_matrix_test.go",
+      "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/drilldown_fields_json_path_test.go",
       "internal/proxy/drilldown_longrange_survival_test.go",
       "internal/proxy/drilldown_series_limit_loki_test.go",
@@ -3518,7 +3529,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 797,
+  "registry_items": 798,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -3533,6 +3544,9 @@
     ],
     "cmd/proxy/delete_api_validation_test.go": [
       "delete-api-requires-token"
+    ],
+    "cmd/proxy/drilldown_gate_defaults_test.go": [
+      "drilldown/page-request-budgets"
     ],
     "cmd/proxy/field_mapping_label_mode_test.go": [
       "field-mapping-label-names",
@@ -4362,6 +4376,16 @@
       "limits/drilldown-breakdown-exact",
       "limits/drilldown-partial-with-warning",
       "limits/series-limit-error",
+      "loki_api_v1_query_range"
+    ],
+    "internal/proxy/drilldown_budget_gates_test.go": [
+      "drilldown/page-request-budgets",
+      "loki_api_v1_detected_fields",
+      "loki_api_v1_detected_labels",
+      "loki_api_v1_drilldown_limits",
+      "loki_api_v1_index_volume",
+      "loki_api_v1_labels",
+      "loki_api_v1_patterns",
       "loki_api_v1_query_range"
     ],
     "internal/proxy/drilldown_burst_cancel_test.go": [
@@ -7894,7 +7918,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 954,
+  "tests_with_markers": 956,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8054,5 +8078,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 526
+  "wired_items": 527
 }

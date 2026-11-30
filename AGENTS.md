@@ -578,6 +578,21 @@ its shape carries `first_ask_max_s` in `bench/ab/shapes.json` and is held to tha
 time; its repeats keep the 2× bound (`bench/ab/README.md`, "First ask, state not built"). The bound comes from
 measured stack runs, and only such a request gets one.
 
+Every Logs Drilldown page request has a budget of VictoriaLogs calls, serial
+rounds, answer time and failed answers, and every page one of calls, first
+and last answer, in `conformance/registry/drilldown-request-budgets.json`
+(registry `drilldown/page-request-budgets`). `TestDrilldownRequestBudgets`
+measures them with the shipped flag defaults behind a VictoriaLogs that
+answers every select in 4 s of virtual time (testing/synctest), so they are
+counts, not timings. They are recorded and checked with `-race` and four
+scheduler threads, as CI runs the package (without `-race` the test skips). A change that makes a request cost more fails; one that
+makes it cheaper fails until it lowers the budget with
+`LVP_DRILLDOWN_BUDGETS_UPDATE=1`, which never raises one. Raising a budget is
+the maintainers' decision. A changed flag default fails
+`TestDrilldownGateDefaultsMatchFlags` (cmd/proxy) until
+`internal/proxy/testdata/drilldown_gate_defaults.json` is rewritten with
+`LVP_DRILLDOWN_GATE_DEFAULTS_UPDATE=1` and the budgets are run again.
+
 Regexps sent to VictoriaLogs avoid character classes that are wide, hold the
 ASCII letters and are closed under case folding (`[^"]`, `[^"\\]`,
 `[^0-9.:]`). Go's regexp/syntax prints such a class in about a millisecond,
