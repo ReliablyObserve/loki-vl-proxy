@@ -103,6 +103,12 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 		}
 		shapes = kept
 	}
+	// LVP_SM_COST_FOLD_SHARE=n: a `without` the builder folds reads chunks of max-read-rows/n rows (1: the bound).
+	if v := os.Getenv("LVP_SM_COST_FOLD_SHARE"); v != "" {
+		share := metadataFoldChunkShare
+		_, _ = fmt.Sscan(v, &metadataFoldChunkShare)
+		defer func() { metadataFoldChunkShare = share }()
+	}
 	profiles := os.Getenv("LVP_SM_COST_PROFILE")
 	for _, s := range shapes {
 		for _, on := range []bool{false, true} {
@@ -131,6 +137,10 @@ func TestStructuredMetadataSeriesCost(t *testing.T) {
 				began := time.Now()
 				got := smCostRequest(p, target)
 				took := time.Since(began)
+				if dir := os.Getenv("LVP_SM_COST_BODIES"); dir != "" {
+					// LVP_SM_COST_BODIES=<dir>: each answer, to compare builds.
+					_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%dh-%v-%s.json", s.name, hours, on, run.label)), got.Body.Bytes(), 0o600)
+				}
 				// The VictoriaLogs calls of this request alone, before the heap passes below send their own.
 				vl := front.summary()
 				if on && run.label == "cold" {

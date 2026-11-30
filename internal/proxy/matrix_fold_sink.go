@@ -39,6 +39,10 @@ type matrixFold struct {
 	// answer stream, errFoldStaysBuffered keeps it buffered for the caller's own cap (Logs Drilldown's busiest series
 	// and warning), any other error is the answer (Loki's series limit error).
 	streamCheck func(series int) error
+	// chunkRows reads the fold's buckets in time chunks of at most metadataFoldChunkRows rows each, whatever the
+	// read's body (a `without` the builder folds under Loki's structured-metadata series): the request holds one
+	// chunk's read beside the fold's groups, never the whole range's read.
+	chunkRows bool
 	// folded is set by a builder that applied every level: the caller must not
 	// fold the body again (a second `count` of a folded count answers 1).
 	folded bool

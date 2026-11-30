@@ -397,6 +397,16 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 	}
 	limit := int64(p.seriesMetadataMaxReadRows)
 	bound := int64(p.limits().BufferedBackendBodyBytes)
+	if fold := matrixFoldFrom(ctx); fold != nil && fold.chunkRows && statsReadChunks(ctx) {
+		// A chunk of a fold that is always read in chunks (matrixFold.chunkRows): one over its share of the bound is
+		// not sent, the time chunks cut it (a chunk of one step is read up to the bound, as any read).
+		target := metadataFoldChunkRows(limit)
+		noteStatsReadRows(ctx, rows, target)
+		if rows > target {
+			p.observeInternalOperation(ctx, "metadata_series_identity", "fold_chunk_over_rows", time.Since(started))
+			return nil, true, lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(target), unit: "rows in one time chunk's VictoriaLogs read", matches: rows}})
+		}
+	}
 	if seriesFoldFrom(ctx) != nil {
 		noteStatsReadRows(ctx, rows, limit)
 		// A folded read (series_fold_stream.go) groups a series across the buckets of its read, so it is never cut into
@@ -675,6 +685,18 @@ const metadataSeriesRowBytes = 200
 // generator (about 700,000 groups) fit VictoriaLogs' 4 GiB, a day of it did not; a quarter of a million rows per read
 // leaves room for reads beside it.
 const defaultSeriesMetadataMaxReadRows = 250_000
+
+// metadataFoldChunkShare divides -structured-metadata-series-max-read-rows into the rows one time chunk of a fold that
+// is always read in chunks (matrixFold.chunkRows) reads: its read is held beside the fold's groups, which keep a
+// series per line, so a smaller read lowers the request's peak memory. Measured in process (a day of 241,666 lines
+// with a per-line trace_id, 2026-11-30): the read is about a tenth of the request's live heap (the groups hold the
+// rest), so the peak moves within noise; a quarter keeps the added VictoriaLogs reads few (6 against 2).
+var metadataFoldChunkShare int64 = 4
+
+// metadataFoldChunkRows is the rows one chunk of such a fold reads: a share of the bound, at least one row.
+func metadataFoldChunkRows(limit int64) int64 {
+	return max(1, limit/max(1, metadataFoldChunkShare))
+}
 
 func seriesMetadataReadRowsOrDefault(n int) int {
 	switch {

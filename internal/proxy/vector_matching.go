@@ -155,6 +155,8 @@ func (p *Proxy) withWithoutBuilderFold(r *http.Request, query string, labels []s
 		return r, nil
 	}
 	ctx, fold := withMatrixFold(r.Context(), []foldLevel{withoutFoldLevel(labels, op)})
+	// Its groups keep a series per line, so the request holds them and a read: the read is one time chunk's.
+	fold.chunkRows = true
 	limitCtx := context.WithValue(ctx, foldedSumKey{}, false) // as capWithoutFold reads it
 	limit := p.resolvedMaxStatsQuerySeries(limitCtx)
 	fold.streamCheck = func(series int) error {

@@ -263,7 +263,8 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 		case merge != nil && meter.overSeries:
 			return p.writeMergedSeriesLimit(w, ctx, err, limit), false
 		case meter.over && last > first:
-			size, halved = max(1, (last-first+1)/listedChunkShrinkFor(*meter)), true
+			// Always smaller than the chunk that passed its bound, so the chunks end.
+			size, halved = max(1, min64(last-first, (last-first+1)/listedChunkShrinkFor(*meter))), true
 			continue
 		case meter.over:
 			noteReadRoute(ctx, readRouteStepIndependent) // one step's window: no coarser step reads less of it
@@ -526,9 +527,10 @@ func (p *Proxy) noteWindowReadOverflow(r *http.Request, start, end time.Time, st
 // listedChunkShrinkFor divides a chunk whose read passed its bound: by listedChunkShrink, or for a folded read refused
 // over its row bound before it was sent, by what makes it fit.
 func listedChunkShrinkFor(m statsReadMeter) int64 {
-	if m.rowsLoad > 0 {
+	if m.rowsLoad > 1 && !m.overBytes && !m.overSeries {
 		// The chunk's read reaches back a range before its first step: a margin under the share it is sized to.
 		return max(1, int64(math.Ceil(m.rowsLoad/(listedRowsLoad*listedRowsShrinkMargin))))
 	}
+	// Over the body or the series (a read whose rows fit their bound, rowsLoad at most 1, is cut as any read).
 	return listedChunkShrink
 }

@@ -220,6 +220,10 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		// series (seriesChunkMerge), and streamed where it may.
 		chunked := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, StreamedAnswerWriteTimeout: time.Minute})
 		chunkedSame, chunkedRefused, chunkedRequests := 0, 0, 0
+		// A range `without` the builder folds is always read in time chunks of a share of the read-row bound
+		// (matrixFold.chunkRows): under a 400-row bound, chunks of 100 rows, each answer Loki's.
+		foldChunked := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, MetadataSeriesMaxReadRows: 400, StreamedAnswerWriteTimeout: time.Minute})
+		foldChunkedSame, foldChunkedRequests := 0, 0
 		matched, offDiffers, series := 0, 0, 0
 		for _, r := range requests {
 			want := loki[r.id]
@@ -311,6 +315,16 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 					}
 				}
 			}
+			if strings.Contains(r.query, " without (") && !r.instant {
+				foldChunkedRequests++
+				if part := smServedRequest(t, foldChunked, r.target); part.Code != http.StatusOK {
+					t.Errorf("%s %s: proxy reading the fold in chunks answered %d %s", v.version, r.target, part.Code, part.Body.String())
+				} else if diff := compare(wantResult, smResult(t, part.Body.Bytes())); diff != "" {
+					t.Errorf("%s %s read in fold chunks:\n%s", v.version, r.target, diff)
+				} else {
+					foldChunkedSame++
+				}
+			}
 			if part := doCompatProxyRequest(sliced, r.target, map[string]string{"X-Scope-OrgID": "0"}); part.Code == http.StatusBadRequest && strings.Contains(part.Body.String(), "limit reached") {
 				// A read over the bound that cannot be read in slices (an instant read, a folded read whose single step
 				// passes it) answers Loki's limit error: never an unbounded read.
@@ -388,6 +402,11 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		t.Logf("VictoriaLogs %s: streaming every answer it may, %d answers equal Loki's, %d of them streamed", v.version, streamedSame, streamedCount)
 		if streamedCount == 0 || streamedSame != matched {
 			t.Errorf("%s: %d of %d streaming answers equal Loki's, %d streamed", v.version, streamedSame, matched, streamedCount)
+		}
+		foldChunks := internalOperationCount(foldChunked, "metadata_series_identity", "fold_chunk_over_rows")
+		t.Logf("VictoriaLogs %s: %d of %d range `without` answers read in fold chunks equal Loki's (%v chunks cut over their rows)", v.version, foldChunkedSame, foldChunkedRequests, foldChunks)
+		if foldChunks == 0 || foldChunkedRequests == 0 || foldChunkedSame != foldChunkedRequests {
+			t.Errorf("%s: %d of %d answers read in fold chunks equal Loki's, %v chunks cut", v.version, foldChunkedSame, foldChunkedRequests, foldChunks)
 		}
 		merged := internalOperationCount(chunked, "metadata_series_identity", "chunks_merged")
 		t.Logf("VictoriaLogs %s: under a %d-byte stats body bound, %d of %d bare range and builder-folded answers equal Loki's (%v read in merged chunks), %d refused one step over it", v.version, smOracleChunkedBodyBound, chunkedSame, chunkedRequests, merged, chunkedRefused)
