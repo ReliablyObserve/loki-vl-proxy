@@ -118,6 +118,9 @@ type Metrics struct {
 	windowPrefilterErrors         atomic.Int64
 	windowPrefilterKept           atomic.Int64
 	windowPrefilterSkipped        atomic.Int64
+	windowSpanReads               atomic.Int64
+	windowSpanComplete            atomic.Int64
+	windowSpanUnproven            atomic.Int64
 	windowPrefilterHitRatioPpm    atomic.Int64
 	windowRetries                 atomic.Int64
 	windowDegradedBatches         atomic.Int64
@@ -1921,6 +1924,25 @@ func (m *Metrics) RecordQueryRangeWindowPrefilterError() {
 	m.windowPrefilterErrors.Add(1)
 }
 
+// RecordQueryRangeSpanRead records one VictoriaLogs read covering several
+// uncached query_range windows (-query-range-span-max).
+func (m *Metrics) RecordQueryRangeSpanRead(windows int) {
+	if windows > 0 {
+		m.windowSpanReads.Add(1)
+	}
+}
+
+// RecordQueryRangeSpanOutcome records the windows a span read proved complete
+// (answered and kept in the window cache) and the ones it left to later reads.
+func (m *Metrics) RecordQueryRangeSpanOutcome(complete, unproven int) {
+	if complete > 0 {
+		m.windowSpanComplete.Add(int64(complete))
+	}
+	if unproven > 0 {
+		m.windowSpanUnproven.Add(int64(unproven))
+	}
+}
+
 // RecordQueryRangeWindowPrefilterOutcome records kept/skipped windows after prefiltering.
 func (m *Metrics) RecordQueryRangeWindowPrefilterOutcome(kept, skipped int) {
 	if kept > 0 {
@@ -2640,6 +2662,18 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 	sb.WriteString("# HELP loki_vl_proxy_window_prefilter_skipped_total Query-range windows skipped after prefilter.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_window_prefilter_skipped_total counter\n")
 	fmt.Fprintf(&sb, "loki_vl_proxy_window_prefilter_skipped_total %d\n", m.windowPrefilterSkipped.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_read_total Query-range VictoriaLogs reads covering several uncached windows of a log query.\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_read_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_read_total %d\n", m.windowSpanReads.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_complete_total Query-range windows a span read answered in full (kept in the window cache).\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_complete_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_complete_total %d\n", m.windowSpanComplete.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_unproven_total Query-range windows of a span read past the row where it reached its limit.\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_unproven_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_unproven_total %d\n", m.windowSpanUnproven.Load())
 
 	sb.WriteString("# HELP loki_vl_proxy_window_prefilter_hit_ratio Prefilter hit ratio (kept / total windows).\n")
 	sb.WriteString("# TYPE loki_vl_proxy_window_prefilter_hit_ratio gauge\n")
