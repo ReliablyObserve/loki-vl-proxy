@@ -788,12 +788,19 @@ LONG_SHARD_COST = 60
 
 
 def long_history_sets(sel, spec):
-    """The selected sets with a cell over LONG_HISTORY_S: they decide how much history a shard has to seed."""
+    """The selected sets with a cell whose history is over LONG_HISTORY_S: they decide how much history a shard has
+    to seed. A cell's history is its range plus its shape's end_offset: metadata-freshness asks 24h ending two days
+    ago, so its shard seeded 72 hours (16 minutes on #1770's shard 12) for cells of at most 24h."""
     cells = selection.cells_of(sel)
     out = set()
     for name, shapes in sel.get("sets", {}).items():
-        ranges = {r for n in shapes for r in cells.get(f"{name}/{n}", [])} or set(spec["sets"][name].get("ranges", []))
-        if any(spec.get("ranges", {}).get(r, [0])[0] > LONG_HISTORY_S for r in ranges if r != "instant"):
+        offsets = {sh["name"]: int(sh.get("end_offset", 0)) for sh in spec["sets"][name].get("shapes", [])}
+        own = {n: cells.get(f"{name}/{n}", []) for n in shapes}
+        default = set(spec["sets"][name].get("ranges", []))
+        if not any(own.values()):
+            own = {n: default for n in shapes}
+        if any(spec.get("ranges", {}).get(r, [0])[0] + offsets.get(n, 0) > LONG_HISTORY_S
+               for n, ranges in own.items() for r in ranges if r != "instant"):
             out.add(name)
     return out
 

@@ -1237,6 +1237,17 @@ class ShardTest(unittest.TestCase):
         home = next(sh for sh in shards if "aggregation-over-binary" in sh["sets"])
         self.assertEqual(list(home["sets"]), ["aggregation-over-binary"])
 
+    def test_an_end_offset_counts_in_a_cells_history(self):
+        # 24h ending two days ago seeds 72 hours: a long-history set although no range is over 24h.
+        spec = {"ranges": {"1h": [3600, 5], "24h": [86400, 60]},
+                "sets": {"fresh": {"ranges": ["1h", "24h"], "shapes": [{"name": "now"}, {"name": "old", "end_offset": 172800}]},
+                         "plain": {"ranges": ["1h", "24h"], "shapes": [{"name": "s0"}]}}}
+        sel = {"run": True, "sets": {"fresh": ["now", "old"], "plain": ["s0"]},
+               "runtime_proof": {"required": True, "cells": {"fresh/now": ["1h", "24h"], "fresh/old": ["1h", "24h"], "plain/s0": ["1h", "24h"]}}}
+        self.assertEqual(pr_smoke.long_history_sets(sel, spec), {"fresh"})
+        sel["sets"]["fresh"] = ["now"]
+        self.assertEqual(pr_smoke.long_history_sets(sel, spec), set())
+
     def test_the_heavy_sets_of_the_real_shapes_carry_their_measured_factor(self):
         with open(os.path.join(pr_smoke.HERE, "shapes.json")) as f:
             spec = json.load(f)

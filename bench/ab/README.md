@@ -445,6 +445,9 @@ and `-probes.json`.
      `aggregation-over-binary` (14) waits out Loki's 180 s timeout and a stitched answer
      at 6h and 24h, so it gets a shard of its own instead of pushing a shard of 25
      ordinary shapes past the job limit.
+     A cell's history is its range plus its shape's `end_offset`, so a set that asks
+     24h ending two days ago (`metadata-freshness`, a 72-hour seed) counts as a
+     long-history set and gets the long-seed shards.
      A shard seeds the history its longest range needs: about 6 minutes for the 26 hours of
      the 24h ranges, about 40 for the 50 hours of a 7d range. Sets with a range over 24h
      therefore share as few shards as keep their measuring in reach, and that seed counts in
