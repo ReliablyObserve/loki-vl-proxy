@@ -120,35 +120,52 @@ func TestDrilldown_DetectedLabelsWholeWindowLikeLoki(t *testing.T) {
 	} {
 		t.Run(strings.TrimSuffix(tc.service, "-"+suffix), func(t *testing.T) {
 			query := fmt.Sprintf(`{service_name=%q}`, tc.service)
-			// Loki and VictoriaLogs list a pushed stream a moment later: wait until Loki answers the fixture.
-			var loki, proxy map[string]int
-			var lokiErr, proxyErr error
+			// Both stores list a pushed stream a moment later. Wait until VictoriaLogs lists every fixture
+			// stream of the service and Loki answers the fixture, and only then ask the proxy once: its first
+			// answer is the one Drilldown shows.
+			var loki map[string]int
+			var lokiErr error
 			deadline := time.Now().Add(120 * time.Second)
 			for {
+				streams := vlStreamCount(t, tc.service, start, end)
 				loki, lokiErr = detectedLabelCardinalities(t, lokiURL, query, start, end)
-				proxy, proxyErr = detectedLabelCardinalities(t, proxyURL, query, start, end)
-				if lokiErr == nil && proxyErr == nil && sameStreamLabels(loki, tc.want) && sameStreamLabels(proxy, tc.want) {
+				if streams == 3 && lokiErr == nil && sameStreamLabels(loki, tc.want) {
 					break
 				}
 				if time.Now().After(deadline) {
-					break
+					t.Fatalf("not ready: VictoriaLogs lists %d of 3 streams, Loki answers %v (%v), the fixture holds %v", streams, loki, lokiErr, tc.want)
 				}
-				time.Sleep(2 * time.Second)
+				time.Sleep(time.Second)
 			}
-			if lokiErr != nil {
-				t.Fatalf("Loki detected_labels: %v", lokiErr)
-			}
-			if !sameStreamLabels(loki, tc.want) {
-				t.Fatalf("Loki answers %v, the fixture holds %v: Loki is not ready, no comparison", loki, tc.want)
-			}
-			if proxyErr != nil {
-				t.Fatalf("proxy detected_labels: %v", proxyErr)
+			proxy, err := detectedLabelCardinalities(t, proxyURL, query, start, end)
+			if err != nil {
+				t.Fatalf("proxy detected_labels: %v", err)
 			}
 			if !sameStreamLabels(proxy, loki) {
 				t.Fatalf("proxy answers %v, Loki %v", proxy, loki)
 			}
 		})
 	}
+}
+
+// vlStreamCount is how many streams VictoriaLogs lists for service over [start, end].
+func vlStreamCount(t *testing.T, service string, start, end time.Time) int {
+	t.Helper()
+	params := url.Values{}
+	params.Set("query", fmt.Sprintf("service_name:=%q", service))
+	params.Set("start", strconv.FormatInt(start.Unix(), 10))
+	params.Set("end", strconv.FormatInt(end.Unix(), 10))
+	status, body := hardeningRequest(t, "GET", vlURL+"/select/logsql/streams?"+params.Encode(), "", nil)
+	if status != 200 {
+		return -1
+	}
+	var resp struct {
+		Values []json.RawMessage `json:"values"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return -1
+	}
+	return len(resp.Values)
 }
 
 // sameStreamLabels compares the fixture's stream labels of two answers

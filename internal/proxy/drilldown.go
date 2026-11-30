@@ -2198,7 +2198,7 @@ func (p *Proxy) fetchNativeFieldNames(ctx context.Context, query, start, end str
 }
 
 func (p *Proxy) fetchNativeStreamLabelSet(ctx context.Context, query, start, end string) (map[string]string, error) {
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end, 0)
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, 0, true)
 	if err != nil {
 		return nil, err
 	}
@@ -2424,7 +2424,8 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 // /streams read may list on VictoriaLogs v1.50+. A query with fewer streams in
 // the window is answered from that one read; one with more is read per label
 // (stream_field_names, then field_values for each name), whose answers hold
-// values instead of whole stream label sets.
+// values instead of whole stream label sets, so a request never holds more
+// stream label sets than this.
 const detectedLabelsStreamListLimit = 10000
 
 // detectNativeLabels reads the stream labels of query's streams in the whole
@@ -2433,23 +2434,28 @@ const detectedLabelsStreamListLimit = 10000
 // so the per-label reads cost that listing plus one field_values scan per label,
 // and over -backend-heavy-query-min-range each of them waits for its own
 // metadata-scan admission.
+//
+// VictoriaLogs v1.49 has no stream label values in the column index, so its
+// listing is not capped: the per-label reads are no exact answer there.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
 	limit := 0
 	if p.supportsColumnIndexedFields() {
 		limit = detectedLabelsStreamListLimit
 	}
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end, limit)
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, limit, false)
 	if limit > 0 && (err != nil || len(parsed.Values) == 0 || len(parsed.Values) >= limit) {
 		// VL v1.50+: stream label values are in the column index, so a query
-		// with more streams than the list limit is read per label. So is one
-		// whose first candidate has no stream: the per-label read moves on to
-		// the relaxed candidate, as it did before.
-		if summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end); ferr == nil {
+		// with more streams than the list limit is read per label: a capped
+		// listing undercounts. So is one whose first candidate has no stream:
+		// the per-label read moves on to the relaxed candidate, as it did
+		// before. A failed listing tries them too, as the per-label reads
+		// fell back to the listing before.
+		summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end)
+		if ferr == nil {
 			return summaries, nil
 		}
-		if err != nil || len(parsed.Values) >= limit {
-			// Last resort, as the per-label reads fell back before: the uncapped listing.
-			parsed, err = p.fetchNativeStreams(ctx, query, start, end, 0)
+		if err == nil && len(parsed.Values) >= limit {
+			return nil, ferr
 		}
 	}
 	if err != nil {
@@ -2598,8 +2604,9 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 }
 
 // fetchNativeStreams lists the streams of the first detection candidate of
-// query VictoriaLogs answers; limit > 0 caps the listing at limit streams.
-func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int) (*vlStreamsResponse, error) {
+// query VictoriaLogs answers; limit > 0 caps the listing at limit streams, and
+// recentOnly reads only the window's last metadataMaxFieldNamesWindow.
+func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int, recentOnly bool) (*vlStreamsResponse, error) {
 	var lastErr error
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
@@ -2617,6 +2624,9 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 		}
 		if end != "" {
 			params.Set("end", end)
+		}
+		if recentOnly {
+			params = capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
 		}
 		if limit > 0 {
 			params.Set("limit", strconv.Itoa(limit))

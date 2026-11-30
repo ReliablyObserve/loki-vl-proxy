@@ -9,9 +9,11 @@ why: |
   the requested window. The proxy lists the labels of every stream in the
   requested window and counts their values over that window: one /streams
   listing over the whole window on every VictoriaLogs release, capped at
-  10,000 streams on v1.50+, where a listing that reaches the cap falls back
-  to one stream_field_names call and one field_values call per label
-  (TestDetectedLabelsListsTheWholeWindowsLabels). VictoriaLogs answers
+  10,000 streams on v1.50+, where a listing that reaches the cap is read per
+  label instead (one stream_field_names call and one field_values call per
+  label; TestDetectedLabelsListsTheWholeWindowsLabels,
+  TestDetectedLabelsCappedListingNeverUncapped,
+  TestDrilldown_DetectedLabelsWholeWindowLikeLoki against Loki). VictoriaLogs answers
   stream_field_names from the same stream listing, so the per-label reads
   cost one scan more per label and, from -backend-heavy-query-min-range,
   one metadata-scan admission each. Before, it sampled the

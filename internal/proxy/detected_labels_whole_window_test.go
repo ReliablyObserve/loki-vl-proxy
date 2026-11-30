@@ -171,3 +171,60 @@ func TestDetectedLabelsListsTheWholeWindowsLabels(t *testing.T) {
 		})
 	}
 }
+
+// A listing that reached the cap is never the answer (it undercounts), and no
+// uncapped listing follows it: when the per-label reads fail, detected_labels
+// answers the error, so a request never holds more than the cap's stream label
+// sets.
+//
+// conformance: drilldown/detected-labels-sampled-cardinality
+func TestDetectedLabelsCappedListingNeverUncapped(t *testing.T) {
+	var mu sync.Mutex
+	var reads []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		name := strings.TrimPrefix(r.URL.Path, "/select/logsql/")
+		mu.Lock()
+		reads = append(reads, name+" limit="+r.Form.Get("limit"))
+		mu.Unlock()
+		switch name {
+		case "streams":
+			n, _ := strconv.Atoi(r.Form.Get("limit"))
+			if n == 0 {
+				n = detectedLabelsStreamListLimit + 1
+			}
+			items := make([]string, n)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"value":"{app=\"api\",pod=\"api-%d\"}","hits":1}`, i)
+			}
+			_, _ = fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(items, ","))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := cache.New(time.Minute, 100)
+	t.Cleanup(c.Close)
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second})
+	if err != nil {
+		t.Fatalf("new proxy: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.setReleaseForTest("v1.50.0")
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, `/loki/api/v1/detected_labels?query={app="api"}&start=1705314600&end=1705318200`, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	rec := httptest.NewRecorder()
+	shippedChain(mux).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("a capped listing whose per-label reads failed must answer the error, got %d %.200q", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, read := range reads {
+		if read == "streams limit=" {
+			t.Fatalf("an uncapped listing followed the capped one: %q", reads)
+		}
+	}
+}
