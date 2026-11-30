@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.399.2] - 2026-11-30
-
-### Fixed
-
-- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
-
-## [2.399.1] - 2026-11-30
-
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
@@ -25,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
   - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
   - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
+
+## [2.399.2] - 2026-11-30
+
+### Fixed
+
+- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
+## [2.399.1] - 2026-11-30
+
+### Performance
+
 - A label listing whose window is not cached reads its 5-minute and minute buckets in two rounds of VictoriaLogs calls instead of four (#1821). A 1h window ending now is about fifteen such buckets and two edges. With `-metadata-inventory-parallelism` (default 4) bounding every piece, a cold `/labels` made its 16 calls in four rounds, and a `/label/{name}/values` under a selector, which resolves its field names first, made 32 in eight. Each listing therefore waited four or eight times the latency of one call. Behind a backend that answers every call in seconds, that was 18 s for a Drilldown label tab and 36 s or more for its values. Now the first four pieces go as before, and all the rest at once as soon as one read of the listing succeeded. While VictoriaLogs fails, a listing still stops after four calls. Measured with every call delayed 4.5 s, a 1h window ending now:
   - one replica, cold, one request at a time:
     - `/labels`: 18.0 s → 9.0 s;
