@@ -57,14 +57,14 @@ func TestUnpackSplitEligibility(t *testing.T) {
 // conformance: semantics/translator-writes-unpack-as-unpack-json
 func TestUnpackedLine(t *testing.T) {
 	for line, want := range map[string]string{
-		`{"_entry":"xéy","a":"1"}`:      "xéy",
-		`{"_entry":"k","a":"1"}`:        "k",
+		`{"_entry":"xéy","a":"1"}`:           "xéy",
+		`{"_entry":"k","a":"1"}`:             "k",
 		`{"_entry":"a","_entry":"bb"}`:       "bb",
 		`{"_entry" : "spaced", "a" : "2"}`:   "spaced",
 		`{"n":{"_entry":"deep"},"_entry":7}`: `{"n":{"_entry":"deep"},"_entry":7}`,
 		`{"_entry":"","a":"3"}`:              "",
 		`{"a":"plain line, no entry"}`:       `{"a":"plain line, no entry"}`,
-		`{"_entry":"😀 pair"}`:     "😀 pair",
+		`{"_entry":"😀 pair"}`:                "😀 pair",
 		`not json`:                           `not json`,
 	} {
 		if got := unpackedLine(line); got != want {
