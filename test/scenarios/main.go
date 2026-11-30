@@ -77,7 +77,7 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
-	"label-values-startup-warm-1898",
+	"label-values-startup-warm-1898", "unpack-metrics-1770",
 }
 
 func load(root string) (records, error) {
@@ -644,6 +644,56 @@ func startupWarm(r records) string {
 	return b.String()
 }
 
+// unpackMetrics is a metric over `| unpack` asked cold through the API: per VictoriaLogs version, query and range the
+// median of the cold samples of each build and of Loki, the VictoriaLogs calls and bytes of the last cold sample, and
+// how many builds' answers equal Loki's (rows: Phase is the VictoriaLogs version, Cell the query, Bytes the
+// VictoriaLogs body bytes the proxy read).
+func unpackMetrics(r records) string {
+	rec := r["unpack-metrics-1770"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	type key struct{ vl, cell, rng string }
+	var order []key
+	seen := map[key]bool{}
+	for _, x := range rec.Rows {
+		k := key{x.Phase, x.Cell, x.Range}
+		if !seen[k] {
+			seen[k] = true
+			order = append(order, k)
+		}
+	}
+	var rows [][]string
+	for _, k := range order {
+		cell := func(build string) []row {
+			return rec.pick(func(x row) bool { return x.Phase == k.vl && x.Cell == k.cell && x.Range == k.rng && x.Build == build })
+		}
+		main, change, loki := cell("main"), cell("change"), cell("loki")
+		last := func(rs []row) row {
+			if len(rs) == 0 {
+				return row{}
+			}
+			return rs[len(rs)-1]
+		}
+		equal := func(rs []row) string {
+			if last(rs).EqualRef == nil {
+				return "-"
+			}
+			if *last(rs).EqualRef {
+				return "yes"
+			}
+			return "no"
+		}
+		rows = append(rows, []string{k.vl, cellName(strings.ReplaceAll(k.cell, "|", `\|`)), k.rng,
+			whole(median(values(main, ms))) + " ms", whole(median(values(change, ms))) + " ms", whole(median(values(loki, ms))) + " ms",
+			whole(last(main).VLCalls) + " / " + whole(last(change).VLCalls),
+			count(float64(last(main).Bytes)) + " / " + count(float64(last(change).Bytes)),
+			equal(main) + " / " + equal(change)})
+	}
+	table(&b, []string{"VictoriaLogs", "query", "range", "main (median cold)", "change (median cold)", "Loki (median)",
+		"VL calls main / change", "VL bytes main / change", "same answer as Loki, main / change"}, rows)
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -653,7 +703,7 @@ var blocks = map[string][]struct {
 	docsPage: {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
-		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm},
+		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
 	},
 }
 
