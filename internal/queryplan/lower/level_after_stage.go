@@ -172,7 +172,7 @@ func hoistLevelFilters(sel *queryplan.LogSelect, levels *levelStages, first int)
 		}
 	}
 	stages := append(append(append(make([]queryplan.Stage, 0, len(sel.Stages)), sel.Stages[:first]...), moved...), rest...)
-	ordered := levelStages{any: levels.any, mode: levels.mode}
+	ordered := levelStages{any: levels.any, mode: levels.mode, hoistFrom: len(ahead) - len(moved), hoistTo: len(ahead)}
 	for _, p := range append(ahead, behind...) {
 		ordered.add(p)
 	}

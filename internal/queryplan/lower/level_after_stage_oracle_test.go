@@ -272,8 +272,12 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		if v == "v1.49.0" {
 			modfile = "go.v1.49.0.mod"
 		}
+		// A metric query stays with the translator (level_after_stage.go): it has no plan text to record.
 		var texts []string
 		for _, q := range levelAfterStageQueries {
+			if !strings.HasPrefix(q, "{") {
+				continue
+			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
 			texts = append(texts, plan, legacy)
 		}
@@ -281,17 +285,22 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		n := 0
 		for i, q := range levelAfterStageQueries {
+			if !strings.HasPrefix(q, "{") {
+				continue
+			}
 			plan, legacy := levelAfterStageSentTexts(t, q, v)
 			a := levelAfterStageVL{Plan: plan, Translator: legacy}
-			if e := got[2*i].Error; e != "" {
+			if e := got[2*n].Error; e != "" {
 				t.Fatalf("%s on %s: VictoriaLogs rejects %s: %s", q, v, plan, e)
 			}
-			a.PlanRows = levelStoreAnswer(t, q, got[2*i].Rows)
-			if a.TranslatorErr = got[2*i+1].Error; a.TranslatorErr == "" {
-				a.TranslatorRows = levelStoreAnswer(t, q, got[2*i+1].Rows)
+			a.PlanRows = levelStoreAnswer(t, q, got[2*n].Rows)
+			if a.TranslatorErr = got[2*n+1].Error; a.TranslatorErr == "" {
+				a.TranslatorRows = levelStoreAnswer(t, q, got[2*n+1].Rows)
 			}
 			answers[i].VL[v] = a
+			n++
 		}
 	}
 	out, err := os.Create(levelAfterStageAnswers)

@@ -41,7 +41,12 @@ type levelStages struct {
 	n    int
 	room [4]*levelFilterNodes
 	more []*levelFilterNodes
+	// hoistFrom and hoistTo bound the filters moved ahead of the stages they followed (hoistLevelFilters).
+	hoistFrom, hoistTo int
 }
+
+// hoisted reports the k-th level filter as one moved ahead of the stages it followed.
+func (l *levelStages) hoisted(k int) bool { return k >= l.hoistFrom && k < l.hoistTo }
 
 // add records the plan of the next level filter.
 func (l *levelStages) add(p *levelFilterNodes) {
@@ -286,12 +291,16 @@ func (w *levelWriter) write(st queryplan.Stage, q *queryParts) bool {
 }
 
 // stage writes the next level filter: its prefilter, bare or, after a pipe, in a filter pipe of its own, as the
-// translator writes it; its pipes wait.
+// translator writes it; its pipes wait. The prefilter of a filter moved ahead of the stages it followed also goes into
+// a filter pipe of its own: VictoriaLogs merges a leading filter pipe into the query's filter, so it reads the same
+// rows, while the query_range window probes, which read the text in front of the first pipe, keep the selector the
+// stages behind it left them (a probe with the level prefilter scans every window's lines to skip few).
 func (w *levelWriter) stage(q *queryParts) {
 	plan := w.levels.plan(w.next)
+	hoisted := w.levels.hoisted(w.next)
 	w.next++
 	if f := levelPrefilter(plan); f != nil {
-		if q.lastPipe {
+		if q.lastPipe || hoisted {
 			q.own(f)
 		} else {
 			q.add(f)
