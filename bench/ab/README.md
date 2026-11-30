@@ -898,6 +898,15 @@ only a `values differ` facet of a range or instant query is covered, and only wh
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.
 
+A pipeline error (HTTP 400 `pipeline error: '<type>' for series: '<series>'`) quotes one series of Loki's first
+erroring step, chosen at random by Loki's engine (`quality/pipeline-error-series-chosen-at-random`). A shape that
+declares `error_series` in `shapes.json` (its log query, the metric's range in seconds and whether the error labels
+are visible to a log query) has a `400 with different text` facet checked against the same Loki
+(`bench/ab/error_series.py`): the same type and text after the series, the proxy's series carrying that `__error__`,
+Loki's first erroring step found by asking growing windows from the request's start, and a line with exactly the
+series' labels in that step's window. Only then is the facet marked with that case; anything else still differs.
+E6, E7 and the control's `json rate by level (no filter, no drop)` declare it.
+
 To clear a flagged row: fix the path so the shape is within 2× Loki (target 1×)
 on cold, warm and refresh, and check the comment's PR ÷ Loki column; a row the
 re-measure does not confirm is gone on the next push. A row that is above 2×

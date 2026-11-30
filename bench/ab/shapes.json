@@ -293,6 +293,11 @@
     },
     {
      "name": "json rate by level (no filter, no drop)",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))",
      "covers": [
       "parser-json",
@@ -1577,6 +1582,11 @@
     },
     {
      "name": "E6 logfmt ttl unit string (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"cache-redis\"} | logfmt",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
@@ -1587,6 +1597,11 @@
     },
     {
      "name": "E7 json hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
