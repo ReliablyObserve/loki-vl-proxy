@@ -77,6 +77,7 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
+	"label-values-startup-warm-1898",
 }
 
 func load(root string) (records, error) {
@@ -198,8 +199,11 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 }
 
 func provenance(m meta) string {
-	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d) (merged as `%s`). Main `%s`",
-		m.Date, m.PR, m.PR, m.Merged, m.Main)
+	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.Date, m.PR, m.PR)
+	if m.Merged != "" {
+		s += fmt.Sprintf(" (merged as `%s`)", m.Merged)
+	}
+	s += fmt.Sprintf(". Main `%s`", m.Main)
 	if m.Build != "" {
 		s += fmt.Sprintf(", change `%s`", m.Build)
 	}
@@ -571,6 +575,12 @@ func summary(r records) string {
 		return span(values(pageRows(page, "label-browser-pod-24h", build, true), pageTime), seconds) + " s"
 	}
 	add("Explore label browser, `pod` over 24h, click to values, later loads", src("pages-1885"), click("main"), click("pr"), click("loki")+" (lists more pods)")
+	sw := r["label-values-startup-warm-1898"]
+	pick := func(build string) string {
+		return span(values(sw.pick(func(x row) bool { return x.Page == "label-browser-pod-24h" && x.Build == build }), pageTime), seconds) + " s"
+	}
+	add("Explore label browser, `pod` over 24h, first pick after a proxy restart, never picked before", src("label-values-startup-warm-1898"),
+		pick("main"), pick("pr"), pick("loki")+" (lists more pods)")
 	pat := r["patterns-restart-1887"]
 	med := func(build string) string {
 		return whole(median(values(pat.pick(func(x row) bool { return x.Build == build && phaseOf(x) == "restart" && isPatterns(x) }), ms))) + " ms (median)"
@@ -578,6 +588,59 @@ func summary(r records) string {
 	add("Logs Drilldown patterns request over 24h after a proxy restart", src("patterns-restart-1887"), med("main"), med("pr"), "not measured on this data")
 	var b strings.Builder
 	table(&b, []string{"what the user does", "before", "after", "Loki", "change, date"}, rows)
+	return b.String()
+}
+
+// startupWarmCells are the first asks of #1898's record: pod never asked before on that process.
+var startupWarmCells = []string{
+	"pod 24h first ask, tenant learned", "pod 24h first ask after restart", "pod 24h first ask on replica B",
+	"env 24h first ask, tenant learned", "namespace 24h first ask, tenant learned", "container 24h first ask, tenant learned",
+	"app {namespace=prod} 24h first ask, tenant learned",
+}
+
+func startupWarm(r records) string {
+	rec := r["label-values-startup-warm-1898"]
+	var rows [][]string
+	var shown []row
+	for _, cell := range startupWarmCells {
+		of := func(build string) []row {
+			return rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build })
+		}
+		main, pr := of("main"), of("pr")
+		base, _, _ := strings.Cut(cell, " first ask")
+		loki := rec.pick(func(x row) bool { return x.Build == "loki" && (x.Cell == base+" first" || x.Cell == base+" repeat") })
+		shown = append(append(shown, main...), pr...)
+		rows = append(rows, []string{cellName(cell), proxyCell(main), proxyCell(pr), span(values(loki, secs), seconds) + " s",
+			items(main) + " / " + items(pr) + " / " + items(loki)})
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"values request", "main", "change", "Loki (first and repeat)", "values listed: main / change / Loki"}, rows)
+	equal, total := answers(shown)
+	fmt.Fprintf(&b, "\nProxy samples in this table that answered 200 with the same answer as a reference main proxy: %d of %d.\n\n", equal, total)
+	var cost [][]string
+	for _, cell := range []string{"first warm after /labels", "startup warm after restart", "replica B startup warm"} {
+		c := []string{cellName(cell)}
+		for _, build := range []string{"main", "pr"} {
+			x := rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build })
+			c = append(c, span(values(x, calls), whole)+" calls, "+span(values(x, func(x row) float64 { return x.VLSeconds }), seconds)+" VL s")
+		}
+		cost = append(cost, c)
+	}
+	table(&b, []string{"background warm (VictoriaLogs cost)", "main", "change"}, cost)
+	var clicks [][]string
+	c := []string{"Explore label browser, `pod` over 24h, first pick after a restart"}
+	for _, build := range []string{"main", "pr", "loki"} {
+		x := rec.pick(func(x row) bool { return x.Page == "label-browser-pod-24h" && x.Build == build })
+		v := each(values(x, pageTime), seconds) + " s"
+		if build != "loki" {
+			v += "; " + span(values(x, calls), whole) + " VL calls"
+		}
+		c = append(c, v)
+	}
+	clicks = append(clicks, c)
+	b.WriteString("\n")
+	table(&b, []string{"in Grafana (click to first value visible)", "main", "change", "Loki"}, clicks)
 	return b.String()
 }
 
@@ -590,7 +653,7 @@ var blocks = map[string][]struct {
 	docsPage: {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
-		{"loki-pods", lokiPods},
+		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm},
 	},
 }
 

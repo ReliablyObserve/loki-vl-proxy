@@ -57,6 +57,43 @@ Proxy samples in this table that answered 200 with the same answer as a referenc
 
 [//]: # (scenario:values-index:end)
 
+### Pod values warmed before anyone asks
+
+The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
+the window. With the index store on, the proxy's warm finds those labels itself (one capped VictoriaLogs streams
+listing of the tenant's last sealed hour) and fills them before the first ask. A restarted or new replica warms the
+tenants the fleet already knows ([configuration](configuration.md#warm-horizon)). In every row below, `pod` was never
+asked on that proxy process before the timed request: "tenant learned" is a fresh process that answered one `/labels`,
+"after restart" the same disk after a restart, "replica B" a new replica on a two-replica ring.
+
+[//]: # (scenario:values-startup-warm:start)
+
+Measured 2026-11-30 for [#1898](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1898). Main `0d01ea760`, change `9c1e5d6de`. Stack: local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10, proxies as host processes with a disk cache, Grafana 13.3.1 with the stack's pinned plugins. Data: 7.4 million rows over 26 hours, about 13,500 streams an hour, no writer during the runs; the host ran other Go test suites during the API runs (load average 6-30), so absolute times are noisy: compare columns of one table.
+
+| values request | main | change | Loki (first and repeat) | values listed: main / change / Loki |
+| --- | --- | --- | --- | --- |
+| `pod 24h first ask, tenant learned` | 1.42 / 1.31 s; 82 calls, 3.14-3.64 VL s | 0.35 / 0.29 s; 23-25 calls, 0.17 VL s | 0.38-0.70 s | 316,237-316,802 / 315,981-316,539 / 350,788 |
+| `pod 24h first ask after restart` | 2.11 / 1.54 s; 83 calls, 4.38-5.45 VL s | 0.46 / 0.29 s; 35 calls, 0.20-0.33 VL s | 0.38-0.70 s | 317,291-317,856 / 317,028-317,558 / 350,788 |
+| `pod 24h first ask on replica B` | 1.34 / 1.31 s; 82 calls, 3.11-3.40 VL s | 0.40 / 0.29 s; 22-24 calls, 0.17-0.24 VL s | 0.38-0.70 s | 316,091-316,612 / 315,794-316,311 / 350,788 |
+| `env 24h first ask, tenant learned` | 0.57 / 0.11 s; 8 calls, 0.11-0.41 VL s | 0.17 / 0.24 s; 6 calls, 0.075-0.077 VL s | 0.041-0.060 s | 1 / 1 / 1 |
+| `namespace 24h first ask, tenant learned` | 0.40 / 0.084 s; 10-11 calls, 0.091-0.48 VL s | 0.073 / 0.068 s; 10 calls, 0.070-0.077 VL s | 0.051-0.068 s | 6 / 6 / 6 |
+| `container 24h first ask, tenant learned` | 0.77 / 0.090 s; 19-20 calls, 0.10-0.84 VL s | 0.10 / 0.098 s; 20 calls, 0.11 VL s | 0.044-0.061 s | 15 / 15 / 15 |
+| `app {namespace=prod} 24h first ask, tenant learned` | 0.63 / 0.10 s; 14-15 calls, 0.11-0.73 VL s | 0.12 / 0.088 s; 13 calls, 0.095-0.13 VL s | 0.036-0.049 s | 9 / 9 / 9 |
+
+Proxy samples in this table that answered 200 with the same answer as a reference main proxy: 28 of 28.
+
+| background warm (VictoriaLogs cost) | main | change |
+| --- | --- | --- |
+| `first warm after /labels` | 44-48 calls, 3.08 VL s | 93 calls, 4.20-4.47 VL s |
+| `startup warm after restart` | 0 calls, 0.000 VL s | 0 calls, 0.000 VL s |
+| `replica B startup warm` | 0 calls, 0.000 VL s | 0 calls, 0.000 VL s |
+
+| in Grafana (click to first value visible) | main | change | Loki |
+| --- | --- | --- | --- |
+| Explore label browser, `pod` over 24h, first pick after a restart | 1.91 / 2.13 / 2.12 s; 102 VL calls | 0.77 / 1.26 / 0.69 s; 54 VL calls | 1.40 / 4.58 / 2.37 s |
+
+[//]: # (scenario:values-startup-warm:end)
+
 ### In Grafana
 
 The change measured here sizes the buffers of large value answers
