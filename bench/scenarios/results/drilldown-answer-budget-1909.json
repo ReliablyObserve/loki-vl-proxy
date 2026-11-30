@@ -1,0 +1,961 @@
+{
+ "meta": {
+  "pr": 1909,
+  "date": "2026-11-30",
+  "merged": "",
+  "main": "fd5dd4ba1",
+  "build": "aa38f9bdb",
+  "stack": "local host stack: VictoriaLogs v1.54.0 in process behind a shim delaying every call by 4 s (one shim per build), proxies as host processes with a disk cache, Grafana 13.3.1 with Logs Drilldown 3.2.0",
+  "data": "800,000 generated rows over 26 hours, 40 services; API: the Drilldown metadata requests over the last 3h, a cold round and then every 60 s; Grafana pages: first visit and a second visit once the first finished, measured on main ce20c1a06 and change 6d5083e42 (the same request paths); Loki not measured (the data is not in Loki)"
+ },
+ "rows": [
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "cold",
+   "round": 0,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "cold",
+   "round": 0,
+   "secs": 12.02,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "cold",
+   "round": 0,
+   "secs": 4.04,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "cold",
+   "round": 0,
+   "secs": 20.04,
+   "status": 200,
+   "vl_calls": 18
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "cold",
+   "round": 0,
+   "secs": 40.05,
+   "status": 200,
+   "vl_calls": 37
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "cold",
+   "round": 0,
+   "secs": 8.05,
+   "status": 200,
+   "vl_calls": 7
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "cold",
+   "round": 0,
+   "secs": 4.03,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "cold",
+   "round": 0,
+   "secs": 12.01,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "cold",
+   "round": 0,
+   "secs": 4.03,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "cold",
+   "round": 0,
+   "secs": 20.04,
+   "status": 200,
+   "vl_calls": 18
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "cold",
+   "round": 0,
+   "secs": 40.06,
+   "status": 200,
+   "vl_calls": 37
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "cold",
+   "round": 0,
+   "secs": 8.03,
+   "status": 200,
+   "vl_calls": 7
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 1,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 1,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 1,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 1,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 1,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 1,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 1,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 1,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 1,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 1,
+   "secs": 8.1,
+   "status": 200,
+   "vl_calls": 5
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 1,
+   "secs": 20.01,
+   "status": 200,
+   "vl_calls": 11
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 1,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 2,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 2,
+   "secs": 4.01,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 2,
+   "secs": 12.02,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 2,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 2,
+   "secs": 12.11,
+   "status": 200,
+   "vl_calls": 10
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 2,
+   "secs": 24.03,
+   "status": 200,
+   "vl_calls": 15
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 2,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 3,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 3,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 3,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 3,
+   "secs": 4.11,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 3,
+   "secs": 12.01,
+   "status": 200,
+   "vl_calls": 7
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 3,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 4,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 4,
+   "secs": 4.03,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 4,
+   "secs": 8.11,
+   "status": 200,
+   "vl_calls": 6
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 4,
+   "secs": 20.03,
+   "status": 200,
+   "vl_calls": 11
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 4,
+   "secs": 4.03,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 5,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 5,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "pr",
+   "cell": "index_stats",
+   "phase": "stale",
+   "round": 5,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "labels",
+   "phase": "stale",
+   "round": 5,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 4
+  },
+  {
+   "build": "pr",
+   "cell": "values_pod",
+   "phase": "stale",
+   "round": 5,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "pr",
+   "cell": "volume",
+   "phase": "stale",
+   "round": 5,
+   "secs": 1.0,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "cell": "detected_fields",
+   "phase": "exact",
+   "round": 5,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "detected_labels",
+   "phase": "exact",
+   "round": 5,
+   "secs": 0.0,
+   "status": 200,
+   "vl_calls": 0
+  },
+  {
+   "build": "main",
+   "cell": "index_stats",
+   "phase": "exact",
+   "round": 5,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 1
+  },
+  {
+   "build": "main",
+   "cell": "labels",
+   "phase": "exact",
+   "round": 5,
+   "secs": 8.11,
+   "status": 200,
+   "vl_calls": 6
+  },
+  {
+   "build": "main",
+   "cell": "values_pod",
+   "phase": "exact",
+   "round": 5,
+   "secs": 20.02,
+   "status": 200,
+   "vl_calls": 10
+  },
+  {
+   "build": "main",
+   "cell": "volume",
+   "phase": "exact",
+   "round": 5,
+   "secs": 4.02,
+   "status": 200,
+   "vl_calls": 3
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 17363,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 61779,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 9289,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 13253,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 5296,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9223,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 5271,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9333,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9200,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 17372,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 61815,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 9366,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 13263,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 5248,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9219,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "first chart",
+   "ms": 5278,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9343,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "cold",
+   "cell": "complete",
+   "ms": 9205,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 13320,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 57778,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 9722,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 13538,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 5443,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 9389,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 5773,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 9700,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "main",
+   "page": "service-patterns",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 10114,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 10308,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "landing",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 54434,
+   "requests": 43,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 10377,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-logs",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 10220,
+   "requests": 6,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-labels",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 9585,
+   "requests": 5,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "first chart",
+   "ms": 5448,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-fields",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 9345,
+   "requests": 8,
+   "status": 200
+  },
+  {
+   "build": "pr",
+   "page": "service-patterns",
+   "phase": "second visit",
+   "cell": "complete",
+   "ms": 9302,
+   "requests": 5,
+   "status": 200
+  }
+ ]
+}

@@ -77,7 +77,7 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
-	"label-values-startup-warm-1898",
+	"label-values-startup-warm-1898", "drilldown-answer-budget-1909",
 }
 
 func load(root string) (records, error) {
@@ -644,6 +644,56 @@ func startupWarm(r records) string {
 	return b.String()
 }
 
+// drilldownBudgetCells are the Drilldown metadata requests of #1909's record.
+var drilldownBudgetCells = []string{"volume", "labels", "values_pod", "detected_labels", "detected_fields", "index_stats"}
+
+func drilldownBudget(r records) string {
+	rec := r["drilldown-answer-budget-1909"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	names := map[string]string{"volume": "`index/volume` (service list)", "labels": "`labels?query=…`", "values_pod": "`label/pod/values?query=…`",
+		"detected_labels": "`detected_labels`", "detected_fields": "`detected_fields`", "index_stats": "`index/stats`"}
+	var rows [][]string
+	for _, cell := range drilldownBudgetCells {
+		of := func(build string, cold bool) []row {
+			return rec.pick(func(x row) bool {
+				return x.Cell == cell && x.Build == build && x.Page == "" && (x.Phase == "cold") == cold
+			})
+		}
+		c := []string{names[cell]}
+		for _, build := range []string{"main", "pr"} {
+			x := of(build, true)
+			c = append(c, span(values(x, secs), seconds)+" s, "+span(values(x, calls), whole)+" VL calls")
+		}
+		for _, build := range []string{"main", "pr"} {
+			x := of(build, false)
+			c = append(c, span(values(x, secs), seconds)+" s")
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request, 3h", "first ask: main", "first ask: change", "refreshed every 60 s: main", "refreshed every 60 s: change"}, rows)
+	b.WriteString("\n")
+	var pages [][]string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields"} {
+		c := []string{page}
+		for _, phase := range []string{"cold", "second visit"} {
+			for _, build := range []string{"main", "pr"} {
+				get := func(cell string) string {
+					x := rec.pick(func(x row) bool { return x.Page == page && x.Phase == phase && x.Build == build && x.Cell == cell })
+					if len(x) == 0 {
+						return "-"
+					}
+					return seconds(x[0].MS / 1000)
+				}
+				c = append(c, get("first chart")+" / "+get("complete")+" s")
+			}
+		}
+		pages = append(pages, c)
+	}
+	table(&b, []string{"Logs Drilldown page in Grafana (first chart / complete)", "main, first visit", "change, first visit", "main, second visit", "change, second visit"}, pages)
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -653,7 +703,7 @@ var blocks = map[string][]struct {
 	docsPage: {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
-		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm},
+		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"drilldown-answer-budget", drilldownBudget},
 	},
 }
 
