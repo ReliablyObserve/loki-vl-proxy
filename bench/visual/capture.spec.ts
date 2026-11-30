@@ -665,7 +665,8 @@ function lokiDurationMs(s: string): number {
 }
 
 async function stepReferences(browser: any, p: PageSpec, r: string) {
-  const ddir = path.join(OUT, "data", p.id, r);
+  // spec ids and ranges name directories under OUT: keep them single path segments (as the capture writes them)
+  const ddir = path.join(OUT, "data", p.id.replace(/[^A-Za-z0-9_-]/g, "_"), r.replace(/[^A-Za-z0-9_-]/g, "_"));
   const pr = dss.find((d) => d.id === "pr"), loki = dss.find((d) => d.id === "loki");
   const prFile = path.join(ddir, "pr.json"), lokiFile = path.join(ddir, "loki.json");
   if (!pr || !loki || !fs.existsSync(prFile) || !fs.existsSync(lokiFile)) return;
@@ -807,8 +808,10 @@ for (const p of spec.pages as PageSpec[]) {
         // load it again in a fresh browser context; the details and console errors of the last attempt are recorded.
         const pluginLoad = (await uiState(page)).banners.some((b) => /^Plugin (failed|unavailable|not found)/.test(b));
         if ((unavailable || incomplete || pluginLoad) && attempt < 2) { await ctx.close(); await new Promise((res) => setTimeout(res, 5000)); continue; }
-        const dir = path.join(OUT, "shots", p.id, r);
-        const ddir = path.join(OUT, "data", p.id, r);
+        // spec ids and ranges name directories under OUT: keep them single path segments (as stepReferences reads them)
+        const pid = p.id.replace(/[^A-Za-z0-9_-]/g, "_"), rid = r.replace(/[^A-Za-z0-9_-]/g, "_");
+        const dir = path.join(OUT, "shots", pid, rid);
+        const ddir = path.join(OUT, "data", pid, rid);
         fs.mkdirSync(dir, { recursive: true });
         fs.mkdirSync(ddir, { recursive: true });
         await page.screenshot({ path: path.join(dir, `${ds.id}.png`) });
