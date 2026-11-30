@@ -48,8 +48,8 @@ type metadataEdgeState struct {
 	wg        sync.WaitGroup
 	refreshes singleflight.Group
 	// Detached Drilldown refreshes running (drilldown_answer_budget.go):
-	// cache key -> tenant, and the count per tenant.
-	ddInflight       map[string]string
+	// view (last-answer key) -> its read, and the count per tenant.
+	ddInflight       map[string]drilldownInflight
 	ddTenantInflight map[string]int
 }
 

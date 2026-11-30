@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/clientprofile"
 )
 
@@ -280,41 +282,68 @@ func drilldownLastAnswerFits(ref drilldownLastAnswerRef, last drilldownLastAnswe
 	return moved >= 0 && moved <= int64(ref.bound) && movedStart >= 0 && movedStart <= int64(ref.bound)
 }
 
-// drilldownRefreshAllowed reports whether a Drilldown request may start (or
-// join) the detached refresh of key: one already runs for it, or the
-// replica's and the tenant's share of -drilldown-max-background-refreshes has
-// room. Concurrent starts may pass the check together, so the share can be
-// passed by the few requests that raced for its last slot.
-func (p *Proxy) drilldownRefreshAllowed(key, orgID string) bool {
-	limit := p.drilldownMaxBackgroundRefreshes
-	if limit <= 0 {
-		return true
-	}
+// drilldownRefreshPlan is what a Drilldown request with a usable last answer
+// does about its read.
+type drilldownRefreshPlan int
+
+const (
+	drilldownRefreshStart drilldownRefreshPlan = iota // start the detached read (or join it, same key)
+	drilldownRefreshStale                             // a read of the same view runs for another window: answer stale at once
+	drilldownRefreshBusy                              // no room: wait for VictoriaLogs as without the last answer
+)
+
+// drilldownRefreshFor decides the read of a request of view (its last-answer
+// key) whose response cache key is cacheKey. One detached read runs per view:
+// a request of the same window joins it, a request of a moved window (an
+// exact-window key, as volume and index stats have) answers from the last
+// answer at once and starts nothing, so reloads never pile reads up. A new
+// read needs room in the replica's and the tenant's share of
+// -drilldown-max-background-refreshes; concurrent starts may pass the check
+// together, so the share can be passed by the few requests that raced for its
+// last slot.
+func (p *Proxy) drilldownRefreshFor(view, cacheKey, orgID string) drilldownRefreshPlan {
 	s := &p.metadataEdges
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, running := s.ddInflight[key]; running {
-		return true
+	if running, ok := s.ddInflight[view]; ok {
+		if running.cacheKey == cacheKey {
+			return drilldownRefreshStart
+		}
+		return drilldownRefreshStale
 	}
-	return len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2)
+	limit := p.drilldownMaxBackgroundRefreshes
+	if limit <= 0 || (len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2)) {
+		return drilldownRefreshStart
+	}
+	return drilldownRefreshBusy
 }
 
-// trackDrilldownRefresh counts the detached refresh of key as running until
-// the returned func is called.
-func (p *Proxy) trackDrilldownRefresh(key, orgID string) func() {
+// drilldownInflight is the detached read running for a view.
+type drilldownInflight struct {
+	cacheKey, orgID string
+}
+
+// trackDrilldownRefresh counts the detached read of view (for cacheKey) as
+// running until the returned func is called.
+func (p *Proxy) trackDrilldownRefresh(view, cacheKey, orgID string) func() {
 	s := &p.metadataEdges
 	s.mu.Lock()
 	if s.ddInflight == nil {
-		s.ddInflight = map[string]string{}
+		s.ddInflight = map[string]drilldownInflight{}
 		s.ddTenantInflight = map[string]int{}
 	}
-	s.ddInflight[key] = orgID
+	if _, dup := s.ddInflight[view]; dup {
+		// Two reads of one view raced past the check: count the first only.
+		s.mu.Unlock()
+		return func() {}
+	}
+	s.ddInflight[view] = drilldownInflight{cacheKey: cacheKey, orgID: orgID}
 	s.ddTenantInflight[orgID]++
 	s.mu.Unlock()
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		delete(s.ddInflight, key)
+		delete(s.ddInflight, view)
 		if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
 			delete(s.ddTenantInflight, orgID)
 		}
@@ -337,28 +366,31 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return metadataEdgeAnswer{}
 	}
-	if !p.drilldownRefreshAllowed(cacheKey, ref.orgID) {
+	var results <-chan singleflight.Result
+	switch p.drilldownRefreshFor(ref.key, cacheKey, ref.orgID) {
+	case drilldownRefreshBusy:
 		p.observeInternalOperation(ctx, "drilldown_answer", "busy", time.Since(started))
 		return metadataEdgeAnswer{}
-	}
-	results := p.startMetadataEdgeRefresh(ctx, r, cacheKey, func(refreshCtx context.Context) ([]byte, error) {
-		defer p.trackDrilldownRefresh(cacheKey, ref.orgID)()
-		return answer(refreshCtx)
-	})
-	if results == nil {
-		return metadataEdgeAnswer{}
-	}
-	budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
-	defer budget.Stop()
-	select {
-	case res := <-results:
-		return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
-	case <-r.Context().Done():
-		return metadataEdgeAnswer{served: true}
-	case <-budget.C:
+	case drilldownRefreshStart:
+		results = p.startMetadataEdgeRefresh(ctx, r, cacheKey, func(refreshCtx context.Context) ([]byte, error) {
+			defer p.trackDrilldownRefresh(ref.key, cacheKey, ref.orgID)()
+			return answer(refreshCtx)
+		})
+		if results == nil {
+			return metadataEdgeAnswer{}
+		}
+		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
+		defer budget.Stop()
+		select {
+		case res := <-results:
+			return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
+		case <-r.Context().Done():
+			return metadataEdgeAnswer{served: true}
+		case <-budget.C:
+		}
 	}
 	staleness := time.Since(last.readStart)
-	if staleness > ref.bound {
+	if staleness > ref.bound && results != nil {
 		// The wait used up the rest of the bound: answer exactly.
 		select {
 		case res := <-results:

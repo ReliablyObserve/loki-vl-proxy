@@ -316,6 +316,20 @@ func TestDrilldownAnswer_IndexStatsAndTheBackgroundBound(t *testing.T) {
 	if !a.stale || !slices.Equal(a.data, []string{"7"}) {
 		t.Fatalf("moved window answer %+v, want the last answer marked stale", a)
 	}
+	// Reloads of a's view with windows moved again while its read is held
+	// answer stale at once and start no read of their own.
+	await(t, "a's read at VictoriaLogs", func() bool { return vl.calls.Load() == 3 })
+	for i := 1; i <= 3; i++ {
+		again := within(t, 5*time.Second, func() edgeResponse {
+			return ddAnswerRequest(t, mux, "/loki/api/v1/index/stats", "1", now.Add(time.Duration(i)*time.Second), true, url.Values{"query": {`{app="a"}`}})
+		})
+		if !again.stale || again.took > time.Second {
+			t.Fatalf("reload %d answered %+v, want the last answer at once", i, again)
+		}
+	}
+	if n := vl.calls.Load(); n != 3 {
+		t.Fatalf("reloads of one view sent %d VictoriaLogs reads in all, want 3 (two first answers and one refresh)", n)
+	}
 	// The one background slot holds a's read: b waits for VictoriaLogs.
 	done := make(chan edgeResponse, 1)
 	go func() {
