@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The label keep-warm (startup warm-up and keep-warm loop) no longer asks VictoriaLogs for time after now. Each preset window (1h, 6h, 24h, 7d) is cached under bounds whose end is rounded up to the cache key's bucket, and the warm read VictoriaLogs up to that rounded end: up to five minutes ahead for 1h and 6h, an hour for 24h and six hours for 7d (#1821). It now reads up to the moment of the read, as a user's `/labels` ending now does, under the same cache key. A name that only rows stamped after now hold (a shipper whose clock runs fast) is no longer kept in a warmed preset answer, matching what a user's request ending now reads. Measured on one replica over two warm passes: 5 warm calls reached up to 5.9 h past now before, none after.
+
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
