@@ -361,7 +361,7 @@
         8
       ],
       "calls": [
-        4,
+        3,
         5
       ],
       "errors": [
@@ -379,7 +379,7 @@
         8.1
       ],
       "calls": [
-        22,
+        21,
         25
       ],
       "errors": [
@@ -514,7 +514,7 @@
     "00:07/1h/landing_tab_namespace/refresh": {
       "calls": [
         19,
-        25
+        24
       ],
       "complete_s": [
         1,
@@ -937,7 +937,7 @@
         1
       ],
       "calls": [
-        22,
+        21,
         24
       ],
       "errors": [
@@ -974,7 +974,7 @@
       ],
       "calls": [
         1,
-        3
+        1
       ],
       "errors": [
         0,
@@ -1143,8 +1143,8 @@
     },
     "00:07/1h/service_logs/refresh": {
       "calls": [
-        8,
-        8
+        7,
+        7
       ],
       "complete_s": [
         8,
@@ -1197,20 +1197,20 @@
     },
     "00:07/1h/service_logs/refresh/logs": {
       "answer_s": [
-        8,
-        8
+        4,
+        4
       ],
       "calls": [
-        2,
-        2
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        1,
+        1
       ]
     },
     "00:07/1h/service_logs/refresh/patterns": {
@@ -1238,7 +1238,7 @@
       ],
       "calls": [
         2,
-        6
+        2
       ],
       "errors": [
         0,
@@ -1251,8 +1251,8 @@
     },
     "00:07/1h/service_logs/repeat": {
       "calls": [
-        8,
-        8
+        7,
+        7
       ],
       "complete_s": [
         8,
@@ -1592,7 +1592,7 @@
       ],
       "calls": [
         16,
-        25
+        23
       ],
       "errors": [
         0,
@@ -2893,8 +2893,8 @@
         8
       ],
       "calls": [
-        3,
-        3
+        2,
+        2
       ],
       "errors": [
         0,
