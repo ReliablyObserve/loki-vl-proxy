@@ -17,8 +17,10 @@ proxy: |
   Loki label x_y_z stands for a stored field x.y.z, and reads the label from it.
   The aliases are kept per tenant and per auth scope, the scope the field-name
   listings they come from are cached under (the org ID as sent and the request's
-  auth fingerprint: the routing digest of the org, and forwarded credentials
-  only as a keyed digest). A request reads only its own scope's aliases through
+  auth fingerprint: the routing digest of the org, forwarded credentials only
+  as a keyed digest, and the trusted user identity under
+  -metrics.trust-proxy-headers). A proxy with one scope (no tenancy, no
+  forwarded credentials or trusted identity) learns and reads as before. A request reads only its own scope's aliases through
   one view (labelsFor); the configured translator neither learns nor reads one.
   The in-memory memos of text computed through the aliases (the translation
   cache, the field-value translation memo, the grouping-name memo) carry the

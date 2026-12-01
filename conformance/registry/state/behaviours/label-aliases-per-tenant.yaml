@@ -8,9 +8,11 @@ reason: |
   for one tenant, a tenant that never listed, one tenant storing both spellings,
   the default tenant without a header both ways) asserts the field each tenant's
   query reads, with the tenant storing x.y.z as the positive control; a
-  multi-tenant a|b and b|a request reads each part's own aliases; with forwarded
-  credentials each user keeps its own aliases and no scope key holds credential
-  text; a field-name listing restored under one tenant's key teaches only that
+  multi-tenant a|b and b|a request reads each part's own aliases; tenant-label
+  mode (one VictoriaLogs tenant, a stream filter per org) keeps them per org;
+  with forwarded credentials, or a trusted user identity under
+  -metrics.trust-proxy-headers, each user keeps its own aliases and no scope key
+  holds credential text; a field-name listing restored under one tenant's key teaches only that
   tenant. The store bounds (scopes, names per scope, names in all, a dropped
   scope coming back empty under a new identity), settings changed after a view
   was made and a field-mapping reload are tested; a differential compares every

@@ -32,7 +32,17 @@ func newAliasBackend(t testing.TB, fields map[string][]string) (*aliasBackend, *
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		_ = r.ParseForm()
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			for k, v := range form {
+				if r.Form.Get(k) == "" {
+					r.Form[k] = v
+				}
+			}
+		}
 		account := r.Header.Get("AccountID")
+		if f := r.Form.Get("extra_stream_filters"); f != "" {
+			account = f // tenant-label mode: one VictoriaLogs tenant, each org confined by its stream filter
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "field_names") {
 			names, ok := b.fields[account+" "+r.Header.Get("Authorization")]
@@ -100,7 +110,7 @@ func newAliasProxy(t *testing.T, backend string, edit func(*Config)) (*Proxy, *h
 }
 
 // aliasCall sends one request as tenant (no header when empty) with an optional Authorization header.
-func aliasCall(t *testing.T, mux *http.ServeMux, tenant, auth, path string, extra url.Values) int {
+func aliasCall(t *testing.T, mux *http.ServeMux, tenant, auth, path string, extra url.Values, headers ...string) int {
 	t.Helper()
 	end := time.Now().Truncate(time.Minute)
 	v := url.Values{
@@ -116,6 +126,9 @@ func aliasCall(t *testing.T, mux *http.ServeMux, tenant, auth, path string, extr
 	}
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -251,6 +264,43 @@ func TestLearnedAliasesPerAuthScope(t *testing.T) {
 			t.Fatalf("a scope key holds credential text: %q", k.org+k.auth)
 		}
 	}
+}
+
+// In tenant-label mode every org reads one VictoriaLogs tenant through its own stream filter: the aliases are kept
+// per org all the same.
+//
+// conformance: label-aliases-per-tenant, semantics/learned-aliases-per-tenant, loki_api_v1_query_range
+func TestLearnedAliasesPerTenantLabelMode(t *testing.T) {
+	a, b := `{"tenant":"a"}`, `{"tenant":"b"}`
+	backend, srv := newAliasBackend(t, map[string][]string{a: {"x.y.z"}, b: {"x_y_z"}})
+	_, mux := newAliasProxy(t, srv.URL, func(c *Config) { c.TenantMap, c.TenantLabel = nil, "tenant" })
+	aliasList(t, mux, "a", "")
+	aliasQuery(t, mux, "b", "")
+	wantField(t, backend, b, "x_y_z")
+	aliasQuery(t, mux, "a", "")
+	wantField(t, backend, a, "x.y.z")
+}
+
+// With -metrics.trust-proxy-headers the trusted user identity is part of the auth scope, as it is of the field-name
+// listings the aliases come from: on a single-tenant proxy each user keeps the aliases its own listings taught. This
+// pins that trade-off (another user's first query reads the name as written until a listing of its own).
+//
+// conformance: label-aliases-per-tenant
+func TestLearnedAliasesTrustedIdentityKeepsAScopePerUser(t *testing.T) {
+	backend, srv := newAliasBackend(t, map[string][]string{"": {"x.y.z"}})
+	_, mux := newAliasProxy(t, srv.URL, func(c *Config) { c.TenantMap, c.MetricsTrustProxyHeaders = nil, true })
+	query := url.Values{"query": {`{x_y_z="v"}`}, "step": {"60"}}
+	if code := aliasCall(t, mux, "", "", "/loki/api/v1/labels", nil, "X-Grafana-User", "u1"); code != http.StatusOK {
+		t.Fatalf("labels answered %d", code)
+	}
+	if code := aliasCall(t, mux, "", "", "/loki/api/v1/query_range", query, "X-Grafana-User", "u2"); code != http.StatusOK {
+		t.Fatalf("query_range answered %d", code)
+	}
+	wantField(t, backend, "", "x_y_z")
+	if code := aliasCall(t, mux, "", "", "/loki/api/v1/query_range", query, "X-Grafana-User", "u1"); code != http.StatusOK {
+		t.Fatalf("query_range answered %d", code)
+	}
+	wantField(t, backend, "", "x.y.z")
 }
 
 func aliasScopeContext(t *testing.T, p *Proxy, tenant string) context.Context {
