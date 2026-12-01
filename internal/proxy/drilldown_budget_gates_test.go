@@ -174,6 +174,15 @@ type ddMode struct {
 
 var ddModes = []ddMode{{"cold", 0}, {"repeat", 0}, {"refresh", time.Minute}}
 
+// ddPageAt is when, after a scenario starts, its page phase opens: a fixed
+// instant, so the page's window sits at the same place against the label
+// inventory's pieces whatever the answer times of the per-request phase
+// before it (at most 13m39s on main of 2026-12-01, the 24h landing page,
+// behind a VictoriaLogs answering in 4 s). 14m11.2s is where the 1h landing
+// pages opened when the budgets were first recorded. A change
+// that makes the per-request phase run past it fails the gate.
+var ddPageAt = 14*time.Minute + 11200*time.Millisecond
+
 // ddSettle is how long the background work a page started runs before the
 // next page opens.
 const ddSettle = 30 * time.Second
@@ -208,6 +217,7 @@ func ddRunScenario(t *testing.T, d ddDefaults, pos ddPosition, rg ddRange, pg dd
 	ddWarmGlobals()
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(ddEpoch) + pos.since)
+		scenarioStart := time.Now()
 		vl := &ddFakeVL{}
 		ddSeed(vl, time.Now())
 		prefix := pos.name + "/" + rg.name + "/" + pg.name + "/"
@@ -227,6 +237,14 @@ func ddRunScenario(t *testing.T, d ddDefaults, pos ddPosition, rg ddRange, pg dd
 				out.put(key, "answer_s", ddSeconds(res.AnswerAt))
 				out.put(key, "errors", ddFailed(res))
 			}
+		}
+		// The page phase opens at a fixed instant of the scenario, whatever the
+		// answer times of the phase before: its window's position against the
+		// inventory pieces then never moves with them.
+		if wait := time.Until(scenarioStart.Add(ddPageAt)); wait > 0 {
+			time.Sleep(wait)
+		} else {
+			t.Fatalf("%s: the per-request phase ran past ddPageAt (%s)", prefix, ddPageAt)
 		}
 		page := ddNewReplica(t, d, vl, tune)
 		defer func() { out.put(prefix+"page_replica", "leaked_scan_slots", float64(page.close())) }()

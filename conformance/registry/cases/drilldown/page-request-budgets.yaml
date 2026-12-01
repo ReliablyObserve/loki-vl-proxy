@@ -36,7 +36,14 @@ why: |
   per request, the VictoriaLogs selects it started before its answer, the
   serial rounds of those it waited for and its answer time; per page
   opened at once, the calls, the time to the first answer and the time to
-  the last. Budgets live in conformance/registry/drilldown-request-budgets.json
+  the last. The page phase opens on its own replica at a fixed instant of
+  the scenario (14m11.2s after it starts, after the per-request phase in
+  every scenario), never when the requests before it happen to finish: a
+  change that answers those sooner would otherwise move the page's window
+  against the label inventory's pieces and change its calls (2026-12-01:
+  #1909 moved the 12:26 landing page 50 s earlier, 21 instead of 17
+  stream_field_names pieces at :40:11, the same calls at the same now with
+  its flag on and off). Budgets live in conformance/registry/drilldown-request-budgets.json
   as the band seen over 60 runs (most rows give one value; a few vary by
   one call with the order of background work at the same instant).
 

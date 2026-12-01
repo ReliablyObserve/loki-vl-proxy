@@ -1,7 +1,7 @@
 {
   "about": "Budgets of the Drilldown request gates (internal/proxy/drilldown_budget_gates_test.go, registry drilldown/page-request-budgets): per page request and per page, at each position of now, range and mode, the [lowest, highest] value seen over runs_per_update runs behind a VictoriaLogs answering every call in latency_per_call_s. Lowered by LVP_DRILLDOWN_BUDGETS_UPDATE=1, never raised without the owner. targets are the owner's goals the budgets move toward.",
   "latency_per_call_s": 4,
-  "runs_per_update": 30,
+  "runs_per_update": 60,
   "targets": {
     "first_paint_s": 1,
     "max_staleness_s": 300
@@ -159,38 +159,38 @@
     },
     "00:07/1h/landing/refresh": {
       "calls": [
-        27,
-        27
+        12,
+        12
       ],
       "complete_s": [
-        12.1,
-        16.1
+        8,
+        8
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        0,
+        0
       ]
     },
     "00:07/1h/landing/refresh/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        3,
-        3
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/1h/landing/refresh/drilldown_limits": {
@@ -213,38 +213,38 @@
     },
     "00:07/1h/landing/refresh/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/landing/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        19,
-        22
+        7,
+        7
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/landing/refresh/volume_by_level_api": {
@@ -303,12 +303,12 @@
     },
     "00:07/1h/landing/repeat": {
       "calls": [
-        20,
-        20
+        10,
+        10
       ],
       "complete_s": [
-        12.1,
-        16.1
+        8,
+        8
       ],
       "errors": [
         0,
@@ -321,20 +321,20 @@
     },
     "00:07/1h/landing/repeat/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/1h/landing/repeat/drilldown_limits": {
@@ -357,38 +357,38 @@
     },
     "00:07/1h/landing/repeat/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/landing/repeat/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        11,
-        11
+        7,
+        7
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/landing/repeat/volume_by_level_api": {
@@ -513,26 +513,26 @@
     },
     "00:07/1h/landing_tab_namespace/refresh": {
       "calls": [
-        13,
-        13
+        4,
+        4
       ],
       "complete_s": [
-        12.1,
-        16.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/1h/landing_tab_namespace/refresh/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -543,50 +543,50 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/landing_tab_namespace/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        11,
-        11
+        6,
+        7
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/landing_tab_namespace/repeat": {
       "calls": [
-        11,
-        11
+        3,
+        3
       ],
       "complete_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/1h/landing_tab_namespace/repeat/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -597,26 +597,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/landing_tab_namespace/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        8,
-        8
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/landing_tab_namespace/replica": {
@@ -699,8 +699,8 @@
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/1h/service_fields/refresh/breakdown_method": {
@@ -723,8 +723,8 @@
     },
     "00:07/1h/service_fields/refresh/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -735,8 +735,8 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/service_fields/repeat": {
@@ -879,20 +879,20 @@
     },
     "00:07/1h/service_labels/refresh": {
       "calls": [
-        11,
-        11
+        8,
+        8
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/1h/service_labels/refresh/breakdown_namespace": {
@@ -933,38 +933,38 @@
     },
     "00:07/1h/service_labels/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        9,
-        9
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/1h/service_labels/repeat": {
       "calls": [
-        9,
-        9
+        7,
+        7
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/1h/service_labels/repeat/breakdown_namespace": {
@@ -1005,20 +1005,20 @@
     },
     "00:07/1h/service_labels/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        7,
-        7
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/service_labels/replica": {
@@ -1143,26 +1143,26 @@
     },
     "00:07/1h/service_logs/refresh": {
       "calls": [
-        9,
-        9
+        6,
+        6
       ],
       "complete_s": [
-        12,
-        12
+        8,
+        8
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        0,
+        0
       ]
     },
     "00:07/1h/service_logs/refresh/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -1173,26 +1173,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/service_logs/refresh/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        3,
-        3
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/1h/service_logs/refresh/logs": {
@@ -1269,8 +1269,8 @@
     },
     "00:07/1h/service_logs/repeat/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -1281,26 +1281,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/1h/service_logs/repeat/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/1h/service_logs/repeat/logs": {
@@ -1515,12 +1515,12 @@
     },
     "00:07/24h/landing/refresh": {
       "calls": [
-        27,
-        33
+        13,
+        13
       ],
       "complete_s": [
-        20.1,
-        20.1
+        12,
+        12
       ],
       "errors": [
         0,
@@ -1569,38 +1569,38 @@
     },
     "00:07/24h/landing/refresh/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/24h/landing/refresh/labels": {
       "answer_s": [
-        16.1,
-        16.1
+        1,
+        1
       ],
       "calls": [
-        18,
-        18
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        4,
-        4
+        0,
+        0
       ]
     },
     "00:07/24h/landing/refresh/volume_by_level_api": {
@@ -1659,12 +1659,12 @@
     },
     "00:07/24h/landing/repeat": {
       "calls": [
-        26,
-        26
+        13,
+        13
       ],
       "complete_s": [
-        16.1,
-        20.1
+        12,
+        12
       ],
       "errors": [
         0,
@@ -1713,38 +1713,38 @@
     },
     "00:07/24h/landing/repeat/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/24h/landing/repeat/labels": {
       "answer_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "calls": [
-        14,
-        14
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/24h/landing/repeat/volume_by_level_api": {
@@ -1869,26 +1869,26 @@
     },
     "00:07/24h/landing_tab_namespace/refresh": {
       "calls": [
-        20,
-        20
+        5,
+        5
       ],
       "complete_s": [
-        20.1,
-        20.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/24h/landing_tab_namespace/refresh/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -1899,50 +1899,50 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/24h/landing_tab_namespace/refresh/labels": {
       "answer_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "calls": [
-        12,
-        12
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "00:07/24h/landing_tab_namespace/repeat": {
       "calls": [
-        14,
-        14
+        5,
+        5
       ],
       "complete_s": [
-        16.1,
-        16.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/24h/landing_tab_namespace/repeat/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -1953,26 +1953,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/24h/landing_tab_namespace/repeat/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        11,
-        11
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/24h/landing_tab_namespace/replica": {
@@ -2235,20 +2235,20 @@
     },
     "00:07/24h/service_labels/refresh": {
       "calls": [
-        9,
-        9
+        8,
+        8
       ],
       "complete_s": [
-        4.1,
-        4.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/24h/service_labels/refresh/breakdown_namespace": {
@@ -2289,38 +2289,38 @@
     },
     "00:07/24h/service_labels/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        8,
-        8
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "00:07/24h/service_labels/repeat": {
       "calls": [
-        15,
-        15
+        8,
+        8
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "00:07/24h/service_labels/repeat/breakdown_namespace": {
@@ -2361,20 +2361,20 @@
     },
     "00:07/24h/service_labels/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        7,
-        7
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "00:07/24h/service_labels/replica": {
@@ -2871,38 +2871,38 @@
     },
     "12:26/1h/landing/refresh": {
       "calls": [
-        23,
-        23
+        12,
+        12
       ],
       "complete_s": [
-        12.1,
-        16.1
+        8,
+        8
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        0,
+        0
       ]
     },
     "12:26/1h/landing/refresh/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        3,
-        3
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/1h/landing/refresh/drilldown_limits": {
@@ -2925,38 +2925,38 @@
     },
     "12:26/1h/landing/refresh/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/landing/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        18,
-        19
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/landing/refresh/volume_by_level_api": {
@@ -3015,12 +3015,12 @@
     },
     "12:26/1h/landing/repeat": {
       "calls": [
-        17,
-        17
+        10,
+        10
       ],
       "complete_s": [
-        12.1,
-        12.1
+        8,
+        8
       ],
       "errors": [
         0,
@@ -3033,20 +3033,20 @@
     },
     "12:26/1h/landing/repeat/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/1h/landing/repeat/drilldown_limits": {
@@ -3069,38 +3069,38 @@
     },
     "12:26/1h/landing/repeat/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/landing/repeat/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        8,
-        8
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/landing/repeat/volume_by_level_api": {
@@ -3225,26 +3225,26 @@
     },
     "12:26/1h/landing_tab_namespace/refresh": {
       "calls": [
-        9,
-        9
+        4,
+        4
       ],
       "complete_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/1h/landing_tab_namespace/refresh/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -3255,50 +3255,50 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/landing_tab_namespace/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        10,
-        10
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/landing_tab_namespace/repeat": {
       "calls": [
-        7,
-        7
+        3,
+        3
       ],
       "complete_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/1h/landing_tab_namespace/repeat/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -3309,26 +3309,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/landing_tab_namespace/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        7,
-        7
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/landing_tab_namespace/replica": {
@@ -3411,8 +3411,8 @@
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/1h/service_fields/refresh/breakdown_method": {
@@ -3435,8 +3435,8 @@
     },
     "12:26/1h/service_fields/refresh/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -3447,8 +3447,8 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/service_fields/repeat": {
@@ -3591,20 +3591,20 @@
     },
     "12:26/1h/service_labels/refresh": {
       "calls": [
-        15,
-        15
+        8,
+        8
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/1h/service_labels/refresh/breakdown_namespace": {
@@ -3645,38 +3645,38 @@
     },
     "12:26/1h/service_labels/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        9,
-        9
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/1h/service_labels/repeat": {
       "calls": [
-        8,
-        8
+        7,
+        7
       ],
       "complete_s": [
-        4.1,
-        4.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/1h/service_labels/repeat/breakdown_namespace": {
@@ -3717,20 +3717,20 @@
     },
     "12:26/1h/service_labels/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        7,
-        7
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/service_labels/replica": {
@@ -3873,8 +3873,8 @@
     },
     "12:26/1h/service_logs/refresh/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -3885,26 +3885,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/service_logs/refresh/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        3,
-        3
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/1h/service_logs/refresh/logs": {
@@ -3981,8 +3981,8 @@
     },
     "12:26/1h/service_logs/repeat/detected_fields": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -3993,26 +3993,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/1h/service_logs/repeat/detected_labels": {
       "answer_s": [
-        12,
-        12
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/1h/service_logs/repeat/logs": {
@@ -4227,12 +4227,12 @@
     },
     "12:26/24h/landing/refresh": {
       "calls": [
-        23,
-        24
+        12,
+        12
       ],
       "complete_s": [
-        16.1,
-        20.1
+        12,
+        12
       ],
       "errors": [
         0,
@@ -4281,38 +4281,38 @@
     },
     "12:26/24h/landing/refresh/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        6,
-        6
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/24h/landing/refresh/labels": {
       "answer_s": [
-        15.5,
-        16.1
+        1,
+        1
       ],
       "calls": [
-        18,
-        20
+        3,
+        3
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        4
+        0,
+        0
       ]
     },
     "12:26/24h/landing/refresh/volume_by_level_api": {
@@ -4371,12 +4371,12 @@
     },
     "12:26/24h/landing/repeat": {
       "calls": [
-        22,
-        22
+        12,
+        12
       ],
       "complete_s": [
-        16.1,
-        20.1
+        12,
+        12
       ],
       "errors": [
         0,
@@ -4425,38 +4425,38 @@
     },
     "12:26/24h/landing/repeat/index_volume": {
       "answer_s": [
-        8,
-        8
+        1,
+        1
       ],
       "calls": [
-        5,
-        5
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/24h/landing/repeat/labels": {
       "answer_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "calls": [
-        12,
-        12
+        3,
+        3
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/24h/landing/repeat/volume_by_level_api": {
@@ -4581,26 +4581,26 @@
     },
     "12:26/24h/landing_tab_namespace/refresh": {
       "calls": [
-        12,
-        12
+        4,
+        4
       ],
       "complete_s": [
-        16.1,
-        20.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/24h/landing_tab_namespace/refresh/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -4611,50 +4611,50 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/24h/landing_tab_namespace/refresh/labels": {
       "answer_s": [
-        12.1,
-        12.1
+        1,
+        1
       ],
       "calls": [
-        12,
-        12
+        3,
+        3
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        3
+        0,
+        0
       ]
     },
     "12:26/24h/landing_tab_namespace/repeat": {
       "calls": [
-        10,
-        10
+        4,
+        4
       ],
       "complete_s": [
-        16.1,
-        16.1
+        1,
+        1
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/24h/landing_tab_namespace/repeat/index_volume": {
       "answer_s": [
-        4,
-        4
+        1,
+        1
       ],
       "calls": [
         1,
@@ -4665,26 +4665,26 @@
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/24h/landing_tab_namespace/repeat/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        9,
-        9
+        3,
+        3
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/24h/landing_tab_namespace/replica": {
@@ -4947,20 +4947,20 @@
     },
     "12:26/24h/service_labels/refresh": {
       "calls": [
-        10,
-        10
+        8,
+        8
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/24h/service_labels/refresh/breakdown_namespace": {
@@ -5001,38 +5001,38 @@
     },
     "12:26/24h/service_labels/refresh/labels": {
       "answer_s": [
-        8.1,
-        8.1
+        1,
+        1
       ],
       "calls": [
-        8,
-        8
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        2,
-        2
+        0,
+        0
       ]
     },
     "12:26/24h/service_labels/repeat": {
       "calls": [
-        10,
-        10
+        8,
+        8
       ],
       "complete_s": [
-        8.1,
-        8.1
+        4,
+        4
       ],
       "errors": [
         0,
         0
       ],
       "first_answer_s": [
-        4,
-        4
+        1,
+        1
       ]
     },
     "12:26/24h/service_labels/repeat/breakdown_namespace": {
@@ -5073,20 +5073,20 @@
     },
     "12:26/24h/service_labels/repeat/labels": {
       "answer_s": [
-        4.1,
-        4.1
+        1,
+        1
       ],
       "calls": [
-        7,
-        7
+        6,
+        6
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        1,
-        1
+        0,
+        0
       ]
     },
     "12:26/24h/service_labels/replica": {
@@ -5169,11 +5169,11 @@
     },
     "12:26/24h/service_logs/cold/patterns": {
       "answer_s": [
-        16,
+        12,
         16
       ],
       "calls": [
-        8,
+        6,
         8
       ],
       "errors": [
@@ -5181,7 +5181,7 @@
         0
       ],
       "rounds": [
-        4,
+        3,
         4
       ]
     },
