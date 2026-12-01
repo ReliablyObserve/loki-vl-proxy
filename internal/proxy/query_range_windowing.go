@@ -242,6 +242,10 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		spanWindows = int(p.queryRangeSpanMax / p.queryRangeSplitInterval)
 	}
 	rereadBoundary := false
+	// After a span whose cut it could not place (rows the proxy drops ended
+	// it), the windows that span covered are read window by window: another
+	// span over them would answer the same dropped rows again.
+	windowReadsUntil := 0
 	spanMode := spanWindows >= 2
 	var spanProbes map[string]queryRangeWindowProbe
 	if spanWindows >= 2 {
@@ -275,7 +279,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		spanBatch := false
 		boundary := rereadBoundary // the window where a span stopped is read alone
 		rereadBoundary = false
-		if i > 0 && !boundary {
+		if i > 0 && !boundary && i >= windowReadsUntil {
 			batchSize, spanBatch = p.queryRangeSpanBatch(windows, i, len(collected), remaining, spanWindows)
 		}
 		if i > 0 && !spanBatch && !boundary && spanMode && p.queryRangeStreamAwareBatching {
@@ -304,11 +308,12 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 		var err error
 		consumed := batchSize
 		stopped := false
+		unplacedSpan := 0
 		for {
 			batch := windows[i : i+batchSize]
 			limitForBatch := remaining
 			if spanBatch {
-				results, consumed, stopped, err = p.fetchQueryRangeWindowSpans(r, logsqlQuery, queryLimit, batch, spanWindows, limitForBatch, limitValue, spanProbes, shape, categorizedLabels, emitStructuredMetadata)
+				results, consumed, stopped, unplacedSpan, err = p.fetchQueryRangeWindowSpans(r, logsqlQuery, queryLimit, batch, spanWindows, limitForBatch, limitValue, spanProbes, shape, categorizedLabels, emitStructuredMetadata)
 			} else {
 				results, err = p.fetchQueryRangeWindowBatch(r, logsqlQuery, queryLimit, batch, limitForBatch, limitValue, batchSize, shape, categorizedLabels, emitStructuredMetadata)
 				consumed = batchSize
@@ -417,6 +422,9 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 			// A span stopped at its limit inside window i+consumed: that
 			// window is read on its own next, as before.
 			rereadBoundary = true
+		}
+		if unplacedSpan > 0 {
+			windowReadsUntil = i + unplacedSpan
 		}
 		i += consumed
 	}
@@ -615,9 +623,10 @@ type queryRangeWindowProbe struct {
 // Windows read in full are kept in the window cache as a read of each alone
 // would keep them.
 // It returns the results of the leading answered windows, how many they
-// are, and whether a span stopped inside its windows (the caller then reads
-// the next window on its own). probes holds the request's cache lookups so
-// a window is looked up once.
+// are, whether a span stopped inside its windows (the caller then reads the
+// next window on its own) and, when the span could not place its cut, how
+// many windows it covered (the caller reads those window by window). probes
+// holds the request's cache lookups so a window is looked up once.
 func (p *Proxy) fetchQueryRangeWindowSpans(
 	r *http.Request,
 	logsqlQuery string,
@@ -630,7 +639,7 @@ func (p *Proxy) fetchQueryRangeWindowSpans(
 	shape logQueryShape,
 	categorizedLabels bool,
 	emitStructuredMetadata bool,
-) ([]queryRangeWindowCacheEntry, int, bool, error) {
+) ([]queryRangeWindowCacheEntry, int, bool, int, error) {
 	if limitForBatch <= 0 {
 		limitForBatch = 1
 	}
@@ -668,7 +677,7 @@ func (p *Proxy) fetchQueryRangeWindowSpans(
 		from++
 	}
 	if from > 0 || from == len(windows) {
-		return results, from, false, nil
+		return results, from, false, 0, nil
 	}
 	to := 1
 	for to < len(windows) && to < spanWindows && !probes[keys[to]].hit {
@@ -691,20 +700,25 @@ func (p *Proxy) fetchQueryRangeWindowSpans(
 			entry, err = p.fetchQueryRangeWindowUncached(ctx, r, logsqlQuery, limits[0], windows[0], keys[0], shape, categorizedLabels, emitStructuredMetadata)
 		}
 		if err != nil {
-			return nil, 0, false, err
+			return nil, 0, false, 0, err
 		}
-		return append(results, entry), 1, false, nil
+		return append(results, entry), 1, false, 0, nil
 	}
 	spanResults := make([]queryRangeWindowCacheEntry, to)
 	complete := make([]bool, to)
-	if err := p.readQueryRangeSpan(ctx, r, logsqlQuery, limitForBatch, windows[:to], keys[:to], cell, cellKey, spanResults, complete, shape, categorizedLabels, emitStructuredMetadata); err != nil {
-		return nil, 0, false, err
+	placed, err := p.readQueryRangeSpan(ctx, r, logsqlQuery, limitForBatch, windows[:to], keys[:to], cell, cellKey, spanResults, complete, shape, categorizedLabels, emitStructuredMetadata)
+	if err != nil {
+		return nil, 0, false, 0, err
 	}
 	consumed := 0
 	for consumed < to && complete[consumed] {
 		consumed++
 	}
-	return spanResults[:consumed], consumed, consumed < to, nil
+	unplaced := 0
+	if !placed {
+		unplaced = to
+	}
+	return spanResults[:consumed], consumed, consumed < to, unplaced, nil
 }
 
 // readQueryRangeSpan reads consecutive uncached windows (in the request's
@@ -713,7 +727,10 @@ func (p *Proxy) fetchQueryRangeWindowSpans(
 // the window cache. With cellKey set the last window is a head window read
 // newest first: the call also reads the rest of its split window cell, after
 // every row of the span, and the split window is kept under cellKey when the
-// call answered all of it.
+// call answered all of it. placed is false when the span stopped at its limit
+// on a row that did not become an entry (one the proxy cannot decode or
+// drops): the window of its last answered row is then unknown, so the cut
+// falls on the window of the last entry, or the span's first window.
 func (p *Proxy) readQueryRangeSpan(
 	ctx context.Context,
 	r *http.Request,
@@ -728,7 +745,7 @@ func (p *Proxy) readQueryRangeSpan(
 	shape logQueryShape,
 	categorizedLabels bool,
 	emitStructuredMetadata bool,
-) error {
+) (placed bool, err error) {
 	startNs, endNs := span[0].startNs, span[0].endNs
 	for _, w := range span[1:] {
 		if w.startNs < startNs {
@@ -747,9 +764,9 @@ func (p *Proxy) readQueryRangeSpan(
 	// A span gets the per-window timeout (VictoriaLogs' own
 	// -search.maxQueryDuration bounds it too); one that fails makes the rest
 	// of the request read window by window (proxyLogQueryWindowed).
-	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
+	entries, rows, lastKept, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
-		return err
+		return false, err
 	}
 	ts := make([]int64, len(entries))
 	win := make([]int, len(entries))
@@ -769,7 +786,9 @@ func (p *Proxy) readQueryRangeSpan(
 		}
 	}
 	proven := len(span) // windows the span read in full
+	placed = true
 	if rows >= want {
+		placed = lastKept
 		// VictoriaLogs stopped at the limit: the windows before the one of
 		// the last row it answered are complete. That window is then read
 		// on its own with the request's whole limit, as before, so it is
@@ -808,7 +827,7 @@ func (p *Proxy) readQueryRangeSpan(
 		p.keepQueryRangeWindow(cellKey, cell, queryRangeWindowCacheEntry{Entries: whole, Complete: true}, work, false)
 	}
 	p.metrics.RecordQueryRangeSpanOutcome(proven, len(span)-proven)
-	return nil
+	return placed, nil
 }
 
 // queryRangeSpanWindowIndex returns the index of the window of span holding
@@ -1203,7 +1222,7 @@ func (p *Proxy) readQueryRangeTailRun(
 	}
 	p.metrics.RecordQueryRangeWindowCacheMiss()
 	ctx, built := withWorkScope(ctx)
-	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
+	entries, rows, _, err := p.readQueryRangeRows(ctx, r, logsqlQuery, want, startNs, endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
 		return 0, metrics.VLWork{}, false, err
 	}
@@ -1297,7 +1316,7 @@ func (p *Proxy) fetchQueryRangeWindowUncached(
 	p.metrics.RecordQueryRangeWindowCacheMiss()
 	// The window's VictoriaLogs work is its build cost (vl_reuse.go).
 	ctx, built := withWorkScope(ctx)
-	entries, rows, err := p.readQueryRangeRows(ctx, r, logsqlQuery, windowLimit, window.startNs, window.endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
+	entries, rows, _, err := p.readQueryRangeRows(ctx, r, logsqlQuery, windowLimit, window.startNs, window.endNs, p.queryRangeWindowTimeout, true, shape, categorizedLabels, emitStructuredMetadata)
 	if err != nil {
 		return queryRangeWindowCacheEntry{}, err
 	}
@@ -1329,7 +1348,7 @@ func (p *Proxy) keepQueryRangeWindow(cacheKey string, window queryRangeWindow, e
 // leaves the end out) with the given limit, sorted in the request's
 // direction, and converts them to window entries. With countRows, rows is the
 // number of rows VictoriaLogs answered before any conversion or label-filter
-// refill.
+// refill, and lastKept whether the last of them became an entry.
 func (p *Proxy) readQueryRangeRows(
 	ctx context.Context,
 	r *http.Request,
@@ -1341,7 +1360,7 @@ func (p *Proxy) readQueryRangeRows(
 	shape logQueryShape,
 	categorizedLabels bool,
 	emitStructuredMetadata bool,
-) (entries []queryRangeWindowEntry, rows int, err error) {
+) (entries []queryRangeWindowEntry, rows int, lastKept bool, err error) {
 	fetchCtx := ctx
 	cancel := func() {}
 	if timeout > 0 {
@@ -1361,7 +1380,7 @@ func (p *Proxy) readQueryRangeRows(
 	// of one failing window count as one failure, not N. RecordSuccess/RecordFailure is
 	// called exactly once per window fetch at the bottom.
 	if !p.breaker.Allow() {
-		return nil, 0, fmt.Errorf("circuit breaker open — backend unavailable")
+		return nil, 0, false, fmt.Errorf("circuit breaker open — backend unavailable")
 	}
 
 	var lastFetchErr error
@@ -1392,19 +1411,19 @@ func (p *Proxy) readQueryRangeRows(
 					})
 				if err != nil {
 					_ = resp.Body.Close()
-					return nil, 0, err
+					return nil, 0, false, err
 				}
 				body = bytes.NewReader(filled)
 			}
-			entries, convErr := p.vlLogsToLokiWindowEntriesStream(ctx, body, shape, categorizedLabels, emitStructuredMetadata)
+			entries, convErr := p.vlLogsToLokiWindowEntriesStreamTail(ctx, body, shape, categorizedLabels, emitStructuredMetadata, &lastKept)
 			_ = resp.Body.Close()
 			if convErr != nil {
-				return nil, 0, convErr
+				return nil, 0, false, convErr
 			}
 			if counted != nil {
 				rows = counted.rows()
 			}
-			return entries, rows, nil
+			return entries, rows, lastKept, nil
 		}
 
 		var fetchErr error
@@ -1433,7 +1452,7 @@ func (p *Proxy) readQueryRangeRows(
 		)
 		select {
 		case <-fetchCtx.Done():
-			return nil, 0, fetchCtx.Err()
+			return nil, 0, false, fetchCtx.Err()
 		case <-time.After(backoff):
 		}
 	}
@@ -1445,7 +1464,7 @@ func (p *Proxy) readQueryRangeRows(
 	if shouldRecordBreakerFailure(fetchCtx, lastFetchErr) {
 		p.breaker.RecordFailure()
 	}
-	return nil, 0, lastFetchErr
+	return nil, 0, false, lastFetchErr
 }
 
 // lineCountingReader counts the lines read through it: the rows of a
@@ -1795,9 +1814,17 @@ func (p *Proxy) vlLogsToLokiWindowEntries(ctx context.Context, body []byte, orig
 // Uses fastjson (no map[string]interface{} allocation per line) and the same
 // stream descriptor cache as vlReaderToLokiStreams to amortize label parsing
 // and translation across entries from the same stream.
+func (p *Proxy) vlLogsToLokiWindowEntriesStream(ctx context.Context, r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool) ([]queryRangeWindowEntry, error) {
+	return p.vlLogsToLokiWindowEntriesStreamTail(ctx, r, shape, categorizedLabels, emitStructuredMetadata, nil)
+}
+
+// vlLogsToLokiWindowEntriesStreamTail is vlLogsToLokiWindowEntriesStream that
+// also reports, through lastKept when it is not nil, whether the last row of
+// the body became an entry (a row with no or an unreadable _time, or one the
+// row filter drops, does not).
 //
 //nolint:gocyclo // line-by-line VL→Loki window entry conversion with categorized labels, structured metadata, the Loki-profile row filter and stream merging; branching is inherent to the conversion contract, as in vlReaderToLokiStreams.
-func (p *Proxy) vlLogsToLokiWindowEntriesStream(ctx context.Context, r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool) ([]queryRangeWindowEntry, error) {
+func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(ctx context.Context, r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool, lastKept *bool) ([]queryRangeWindowEntry, error) {
 	entries := make([]queryRangeWindowEntry, 0, 64)
 	exposureCache := make(map[string][]metadataFieldExposure, 16)
 	streamDescriptorCache := make(map[string]cachedLogQueryStreamDescriptor, 16)
@@ -1852,6 +1879,9 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(ctx context.Context, r io.Reader
 		}
 		if len(line) == 0 {
 			continue
+		}
+		if lastKept != nil {
+			*lastKept = false
 		}
 
 		fjParser := vlFJParserPool.Get()
@@ -1933,6 +1963,9 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(ctx context.Context, r io.Reader
 			entry.Parsed = metadataFieldMap(parsedFields)
 		}
 		entries = append(entries, entry)
+		if lastKept != nil {
+			*lastKept = true
+		}
 		vlFJParserPool.Put(fjParser)
 	}
 	// A body that broke off or holds a row that is not JSON is a failed window, not a short one.

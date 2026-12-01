@@ -28,7 +28,11 @@ why: |
   rows a read of each window alone keeps (rows on a window's last
   nanosecond, which a window read's exclusive end leaves out, are dropped).
   The window holding the cut is read on its own, as before, so equal
-  timestamps at the cut resolve as they did. A span VictoriaLogs answers with
+  timestamps at the cut resolve as they did. A span that reached its limit
+  on rows the proxy drops (rows it cannot decode) cannot place its cut: its
+  cut falls on the window of its last decoded row (or its first window), and
+  the windows it covered are then read window by window, so no later span
+  answers the same dropped rows again. A span VictoriaLogs answers with
   a timeout or 503 makes the rest of the request read window by window,
   as before. Queries whose label
   filter refills rows per window keep window reads.
@@ -65,5 +69,5 @@ gap:
   area: 'internal/proxy/query_range_windowing.go proxyLogQueryWindowed, queryRangeSpanBatch, fetchQueryRangeWindowSpans, readQueryRangeSpan'
   loki: 'the newest (forward: oldest) limit lines of the range; Loki reads its splits until the limit is met'
   proxy: 'first window alone, then one VictoriaLogs read per span of uncached windows for sparse queries; complete windows kept per window'
-  planned_test: 'TestQueryRangeSpanReadsAnswerLikeWindowReads, TestQueryRangeSpanReadsSparseRangeCalls, TestQueryRangeSpanKeepsWindowsAsWindowReads, TestQueryRangeSpanFallsBackWhenVictoriaLogsGivesUp, TestQueryRangeSpanStopsOnCancel, TestQueryRangeSpanSkipsLabelFilterRefill (internal/proxy); TestQueryRangeSpanReadsRealVictoriaLogs and TestQueryRangePrefilterLatencyReport (measurements)'
+  planned_test: 'TestQueryRangeSpanReadsAnswerLikeWindowReads, TestQueryRangeSpanReadsUnplacedCut, TestQueryRangeSpanReadsSparseRangeCalls, TestQueryRangeSpanKeepsWindowsAsWindowReads, TestQueryRangeSpanFallsBackWhenVictoriaLogsGivesUp, TestQueryRangeSpanStopsOnCancel, TestQueryRangeSpanSkipsLabelFilterRefill (internal/proxy); TestQueryRangeSpanReadsRealVictoriaLogs and TestQueryRangePrefilterLatencyReport (measurements)'
   clusters: []
