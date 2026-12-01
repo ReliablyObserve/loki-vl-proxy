@@ -23,6 +23,7 @@ const (
 	DefaultPatternsSecondPassMaxRows         = 8_000     // -patterns-second-pass-max-rows
 	DefaultPatternsSecondPassMaxWindows      = 8         // -patterns-second-pass-max-windows
 	DefaultPatternsMaxCountsRows             = 250_000   // -patterns-max-counts-rows
+	DefaultDetectedLabelsMaxStreams          = 50_000    // -detected-labels-max-streams
 	DefaultDrilldownMaxStatsBuckets          = 120       // -drilldown-max-stats-buckets
 	DefaultMaxZeroFillBuckets                = 32_768    // -max-zero-fill-buckets
 	// DefaultLabelValuesMaxResponseBytes matches the per-response budget of
@@ -52,6 +53,7 @@ type executionLimits struct {
 	PatternsSecondPassRows    int
 	PatternsSecondPassWindows int
 	PatternsCountsRows        int
+	DetectedLabelsStreams     int
 	DrilldownStatsBuckets     int
 	ZeroFillBuckets           int
 	QueryLengthBytes          int
@@ -77,6 +79,7 @@ type ExecutionLimitsConfig struct {
 	PatternsSecondPassMaxRows         int
 	PatternsSecondPassMaxWindows      int
 	PatternsMaxCountsRows             int
+	DetectedLabelsMaxStreams          int
 	DrilldownMaxStatsBuckets          int
 	MaxZeroFillBuckets                int
 	MaxQueryLengthBytes               int
@@ -101,6 +104,7 @@ func defaultExecutionLimits() executionLimits {
 		PatternsSecondPassRows:    DefaultPatternsSecondPassMaxRows,
 		PatternsSecondPassWindows: DefaultPatternsSecondPassMaxWindows,
 		PatternsCountsRows:        DefaultPatternsMaxCountsRows,
+		DetectedLabelsStreams:     DefaultDetectedLabelsMaxStreams,
 		DrilldownStatsBuckets:     DefaultDrilldownMaxStatsBuckets,
 		ZeroFillBuckets:           DefaultMaxZeroFillBuckets,
 		QueryLengthBytes:          DefaultMaxQueryLengthBytes,
@@ -129,6 +133,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.PatternsSecondPassRows, cfg.PatternsSecondPassMaxRows)
 	set(&limits.PatternsSecondPassWindows, cfg.PatternsSecondPassMaxWindows)
 	set(&limits.PatternsCountsRows, cfg.PatternsMaxCountsRows)
+	set(&limits.DetectedLabelsStreams, cfg.DetectedLabelsMaxStreams)
 	set(&limits.DrilldownStatsBuckets, cfg.DrilldownMaxStatsBuckets)
 	set(&limits.ZeroFillBuckets, cfg.MaxZeroFillBuckets)
 	set(&limits.QueryLengthBytes, cfg.MaxQueryLengthBytes)

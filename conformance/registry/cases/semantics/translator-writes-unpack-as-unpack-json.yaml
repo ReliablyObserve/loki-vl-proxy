@@ -57,22 +57,46 @@ why: |
   series and values, over lines that are no JSON object too (Loki parses no
   line for a sum that needs no label).
 
-  Open in the served answers, its own case (the plan writes the translator's
-  text, so the lowering changes none of it):
-  semantics/unpack-parser-error-not-raised. The text screens of the query
-  handlers turn every other unpack away; a sum with no clause or an empty by
-  clause of a count or a rate, at the root, under a binary operation, a
-  label_replace call or a ranking, is served from the plan with no stage from
-  the unpack on (semantics/ungrouped-sum-skips-unpack).
+  The text screens of the query handlers turn every other unpack away; a sum
+  with no clause or an empty by clause of a count or a rate, at the root, under
+  a binary operation, a label_replace call or a ranking, is served from the plan
+  with no stage from the unpack on (semantics/ungrouped-sum-skips-unpack).
 
-  A pushdown of the packed rule is not exact: with `unpack_json fields
+  A pushdown of the packed rule alone is not exact: with `unpack_json fields
   (_entry)` guarded by a raw-line regexp for a string `_entry`, then a second
   unpack and a format of _msg, VictoriaLogs v1.49.0 and v1.54.0 still differ
   from Loki on 23 adversarial lines (kept lines: 2 for a line filter, 4 for a
   label filter; returned lines: 3 for a log query) over an empty `_entry`, a
   nested string `_entry` next to a numeric top-level one, a duplicate key and
-  values that are not strings, and it takes about twice the translator text's
-  time for a count over 600k packed rows.
+  values that are not strings. The unpack split (internal/proxy/unpack_split.go)
+  therefore pushes down only the lines it can prove. Its sentinel splice and
+  restore are the literal replacements of the parser error check's mark
+  (internal/logsql/json_mark.go); a plain substring finds the usual
+  `"_entry":"` spelling before the regular expression reads the rest (the same
+  classes, cheaper for VictoriaLogs). One stats read classifies
+  the selected lines into plain lines (VictoriaLogs parses an object opening with
+  a brace, no backslash, no `_entry` word: the line as it is), packed lines (the
+  same with exactly one `_entry` word, a key followed by a string, and a non-empty
+  top-level `_entry`: the line is replaced with it in _msg) and the rest, counted
+  per bucket; only the buckets holding the rest are read as raw rows and evaluated
+  by the row evaluator, whose unpack stage replaces the line with the last
+  top-level string `_entry` as Loki's recorded answers do and answers Loki's
+  pipeline error for a line the unpack rejects. It answers bytes_over_time and
+  bytes_rate over an unpack (bare or under a sum by labels) and a count or rate
+  with a line filter or `__error__=""` after the unpack, with no extra
+  VictoriaLogs call where no line needs a raw read.
+
+  Cost of the exact answer (owner decision 2026-11-30, accepted): measured on
+  VictoriaLogs v1.54.0 and v1.49.0 in-process (300k lines over 24h, medians),
+  the split's read costs 1.2-1.7x the VictoriaLogs time of main's
+  `unpack_json` text, which answers differently from Loki; the parser error
+  check's mark costs 15-25% on an unpack metric, all of it the sentinel splice
+  (grouping by the sentinel costs nothing). A condition on the splice is
+  twice as slow on a block mixing packed and plain lines, and a separate probe
+  read adds 65-87% of the metric's own VictoriaLogs time to every request, so
+  neither is used. Follow-up: a per-stream index (lines known to be valid JSON,
+  packed or plain) would let both skip the splice where a stream's lines are
+  known.
 
   The proxy's own evaluation of an unwrapped value reads an unpack as a json
   parser: an unwrap_over_time over a line that is not packed reads a value Loki
@@ -80,9 +104,28 @@ why: |
   answered 1003 where Loki answers 3 with Loki's engine and VictoriaLogs
   v1.49.0 and v1.54.0), and a sum over a max_over_time adds the
   proxy's per-stream maxima where Loki adds those of its series, split by the
-  promoted labels. TestUnpackSumMatchesLoki lists these runs in unpackSumKnown
-  with two more: a count after a label filter on __error__ and after a line
-  filter that follows the unpack.
+  promoted labels. TestUnpackSumMatchesLoki lists these runs in unpackSumKnown.
+  A count after a label filter `__error__=""` and after a line filter that
+  follows the unpack match Loki (the unpack split).
+
+  A byte count reads the `_entry` Loki replaced the line with: bytes_over_time
+  and bytes_rate over an unpack, alone, under a sum by a stream label and behind
+  a line filter and a drop, match Loki over packed lines (job=pk) and over
+  adversarial packed lines (job=adv: an escaped `_entry` or key, a duplicate key,
+  blanks around the colon, a nested, numeric or empty `_entry`, `_entry` inside a
+  value) on VictoriaLogs v1.49.0 and v1.54.0 (the unpack split). An ungrouped sum
+  of a byte count matches: Loki parses no line for it.
+
+  Lines stored as fields are a documented limit (owner decision 2026-11-30):
+  VictoriaLogs' Loki push endpoint with default settings stores a packed JSON
+  line's keys as fields, `_entry` among them, and keeps its -defaultMsgValue in
+  _msg, so the line Loki's unpack replaces is not stored; a line filter after
+  `| unpack` reads the placeholder and a byte count counts it. The proxy does not
+  rebuild packed lines from stored fields. The Loki-exact ingest setting is
+  `/insert/loki/api/v1/push?disable_message_parsing=1`, the
+  `VL-Loki-Disable-Message-Parsing: 1` header, or VictoriaLogs' flag
+  `-loki.disableMessageParsing`: _msg then holds the raw line, as in the
+  differential above (docs/KNOWN_ISSUES.md, docs/logging-for-compatibility.md).
 
   Twelve additional historical series facets exercise unsupported unpack compositions on
   both endpoints: unpack before named JSON/unwrap, before raw unwrap with filters, after
