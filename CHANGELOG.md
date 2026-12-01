@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
+
 ### Fixed
 
 - A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
@@ -17,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache. Label value requests that differ only in them no longer read VictoriaLogs again, and `/labels` ones no longer rebuild a separate answer. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
+
+## [2.402.1] - 2026-12-01
+
+### Performance
+
 - A label listing that reads 5-minute and minute buckets again on a replica whose listing reads are succeeding does it in one round of VictoriaLogs calls instead of two (#1821). Such a refresh happens on every label picker of a quiet service (its empty buckets are read again after the 30 s negative TTL) and on any listing after the labels TTL. A listing used to start four of those pieces and wait for one to succeed before starting the rest. Now, when a listing read of the replica succeeded within the last minute and none failed since, all of them start at once. Measured with every call delayed 4 s, `/labels` under the selector of a service that writes one row every 7 minutes, refreshed every 35 s over a 1h window ending now: each refresh 8.1 s → 4.1 s, with the same calls (8 to 11 per refresh) and byte-equal answers. The first listing of a fresh process still takes two rounds. A failed listing read ends the healthy state at once, so listings that start after it stop after four calls again; listings that started in the minute before an outage may each have sent all of their pieces, within the replica's `-metadata-inventory-max-concurrent-reads` slots. Hour and day buckets keep `-metadata-inventory-parallelism`.
 
 ## [2.402.0] - 2026-12-01

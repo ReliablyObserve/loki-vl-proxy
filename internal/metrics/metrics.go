@@ -47,9 +47,12 @@ type Metrics struct {
 	// Proxy-side internal operation visibility
 	internalOperationTotal     map[string]*atomic.Int64 // "operation<sep>outcome" → count
 	internalOperationDurations map[string]*histogram    // "operation<sep>outcome" → duration histogram
-	loweringShadowTotal        map[string]*atomic.Int64 // "result<sep>construct" → count
-	planDefectsTotal           map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
-	queryComplexity            queryComplexityRejections
+	// internalOperationSeries finds both series of an operation and outcome without building their key, so a
+	// recorded operation allocates nothing once its series exist.
+	internalOperationSeries map[internalOperationKey]internalOperationSeries
+	loweringShadowTotal     map[string]*atomic.Int64 // "result<sep>construct" → count
+	planDefectsTotal        map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
+	queryComplexity         queryComplexityRejections
 
 	// Per-request work and phase times, and per-lookup cache times (request_flow.go)
 	flow *flowMetrics
@@ -1843,6 +1846,14 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 	if d < 0 {
 		d = 0
 	}
+	m.mu.RLock()
+	series, found := m.internalOperationSeries[internalOperationKey{operation, outcome}]
+	m.mu.RUnlock()
+	if found {
+		series.counter.Add(1)
+		series.hist.observe(d.Seconds())
+		return
+	}
 	key := joinMetricKey(operation, outcome)
 	m.mu.RLock()
 	counter, cok := m.internalOperationTotal[key]
@@ -1866,8 +1877,23 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 		}
 		m.mu.Unlock()
 	}
+	m.mu.Lock()
+	if m.internalOperationSeries == nil {
+		m.internalOperationSeries = map[internalOperationKey]internalOperationSeries{}
+	}
+	m.internalOperationSeries[internalOperationKey{operation, outcome}] = internalOperationSeries{counter, hist}
+	m.mu.Unlock()
 	counter.Add(1)
 	hist.observe(d.Seconds())
+}
+
+// internalOperationKey is an operation and outcome of loki_vl_proxy_internal_operation.
+type internalOperationKey struct{ operation, outcome string }
+
+// internalOperationSeries are the counter and histogram of one internalOperationKey.
+type internalOperationSeries struct {
+	counter *atomic.Int64
+	hist    *histogram
 }
 
 // RecordCoalesced records a request that was served from a coalesced result.
