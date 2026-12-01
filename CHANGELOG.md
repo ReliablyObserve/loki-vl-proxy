@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
 - Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
   - `loki_vl_proxy_cache_hits_by_endpoint` and `loki_vl_proxy_cache_misses_by_endpoint` are recorded. They were exported but never counted. They now count the Loki answer cache's outcome of each client request once (the request line's `cache.result`) and leave `loki_vl_proxy_cache_hits_total` and `_misses_total` as they were.
   - `loki_vl_proxy_cache_freshness_bypass_total{endpoint}`: cached answers a near-now request found but fetched again, because they were older than `-recent-tail-refresh-max-staleness`.
@@ -24,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+
+## [2.404.0] - 2026-12-01
+
+### Added
+
+- The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
 
 ## [2.403.0] - 2026-12-01
 
