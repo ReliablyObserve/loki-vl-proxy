@@ -23,9 +23,9 @@ import (
 // the 900 lines, the hour before it the rest; every move takes ten matching
 // lines out of the newest hour, so the lines still missing after it change on
 // every request. A kept window is read with the request's whole limit, so
-// each moved request reads only its moved newest window from VictoriaLogs
-// (one window cache miss) and the hour before it from the cache, and every
-// answer is Loki's.
+// a moved request reads at most its moved newest piece from VictoriaLogs
+// (one window cache miss; none when the moved end is on a piece edge) and the
+// hour before it from the cache, and every answer is Loki's.
 // conformance: semantics/query-range-window-full-limit-reads, window-bounds-and-step-alignment, loki_api_v1_query_range
 func TestCompat_QueryRangeWindowMovedRangeReuse(t *testing.T) {
 	anchor := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Hour)
@@ -83,6 +83,9 @@ func TestCompat_QueryRangeWindowMovedRangeReuse(t *testing.T) {
 	hits := func() int64 {
 		return proxyMetricValue(t, proxyURL, "loki_vl_proxy_window_cache_hit_total ")
 	}
+	fetches := func() int64 {
+		return proxyMetricValue(t, proxyURL, "loki_vl_proxy_window_fetch_seconds_count ")
+	}
 
 	end := anchor.Add(40 * time.Minute)
 	want := query(lokiURL, end)
@@ -92,18 +95,31 @@ func TestCompat_QueryRangeWindowMovedRangeReuse(t *testing.T) {
 	if got := query(proxyURL, end); !reflect.DeepEqual(got, want) {
 		t.Fatalf("first range: proxy %d lines (first %v), Loki %d (first %v)", len(got), firstLines(got), len(want), firstLines(want))
 	}
-	for move := 1; move <= 5; move++ {
+	// The newest window is kept in 5-minute pieces. The anchor is on an hour,
+	// so moves of 1 to 4 minutes end inside a piece (one read) and the move of
+	// 5 minutes ends on a piece edge (every piece is kept: no read).
+	for _, tc := range []struct {
+		move  int
+		reads int64
+	}{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 0}} {
+		move := tc.move
 		moved := end.Add(-time.Duration(move) * time.Minute)
+		if onEdge := moved.Equal(moved.Truncate(5 * time.Minute)); onEdge != (tc.reads == 0) {
+			t.Fatalf("moved %dm: end %s on a piece edge = %v, want %v", move, moved, onEdge, tc.reads == 0)
+		}
 		want := query(lokiURL, moved)
-		missesBefore, hitsBefore := misses(), hits()
+		missesBefore, hitsBefore, fetchesBefore := misses(), hits(), fetches()
 		got := query(proxyURL, moved)
-		missesAfter, hitsAfter := misses(), hits()
+		missesAfter, hitsAfter, fetchesAfter := misses(), hits(), fetches()
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("moved %dm: proxy %d lines (first %v), Loki %d (first %v)", move, len(got), firstLines(got), len(want), firstLines(want))
 		}
-		if missesAfter-missesBefore != 1 {
-			t.Errorf("moved %dm: %d window cache misses, want 1 (the moved newest window); the hour before it was read by the first request",
-				move, missesAfter-missesBefore)
+		if missesAfter-missesBefore != tc.reads {
+			t.Errorf("moved %dm: %d window cache misses, want %d (the moved newest piece); the hour before it was read by the first request",
+				move, missesAfter-missesBefore, tc.reads)
+		}
+		if fetchesAfter-fetchesBefore != tc.reads {
+			t.Errorf("moved %dm: %d VictoriaLogs window reads, want %d", move, fetchesAfter-fetchesBefore, tc.reads)
 		}
 		if hitsAfter-hitsBefore < 1 {
 			t.Errorf("moved %dm: %d window cache hits, want the hour before the newest one from the cache", move, hitsAfter-hitsBefore)
