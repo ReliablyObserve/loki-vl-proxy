@@ -29,7 +29,11 @@ why: |
   detected_level or are evaluated from ordered JSON rows (no level probe is
   added). TestLevelFilterAfterStageMatchesLoki compares the entries (and the
   counts per level) with Loki's pipeline on VictoriaLogs v1.49.0 and v1.54.0:
-  158 queries, 316 answers, no differences for the plan.
+  270 queries, 540 answers, no differences for the queries the plan writes,
+  among them a drop or keep matcher on another label (a parsed or stored one;
+  `drop x != "j"` is a matcher, as Loki reads it) ahead of a parser. The 32
+  queries with a stage that writes the label stay with the string translator
+  and are recorded as differing from Loki (below).
 
   Not covered, each still open (severity/detected-level-stage-side-effects): a
   metric query with such a filter behind a stage that neither groups by

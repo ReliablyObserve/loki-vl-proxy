@@ -52,6 +52,20 @@ func queryWritesKeepBlank(q string) bool {
 	return WritesKeepBlank(p)
 }
 
+// queryWritesLevelAfterStage is WritesLevelAfterStage for a query text.
+func queryWritesLevelAfterStage(q string) bool {
+	expr, err := logql.Parse(q)
+	if err != nil {
+		return false
+	}
+	p, err := queryplan.Build(expr, queryplan.Inputs{})
+	if err != nil {
+		return false
+	}
+	queryplan.Resolve(p)
+	return WritesLevelAfterStage(p)
+}
+
 // queryWritesKeepStreamValue is WritesKeepStreamValue for a query text under the profile's label translator.
 func queryWritesKeepStreamValue(q string, label translate.LabelTranslateFunc) bool {
 	expr, err := logql.Parse(q)

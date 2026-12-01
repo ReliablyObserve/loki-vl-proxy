@@ -3,6 +3,7 @@ package lower
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -96,8 +97,46 @@ var levelAfterStageQueries = func() (out []string) {
 			out = append(out, `sum by (detected_level) (count_over_time(`+q+` [1h]))`, `count_over_time(`+q+` [1h])`)
 		}
 	}
+	// A drop or a keep with a matcher, ahead of a parser or not: on a label the line or the stored fields hold (a, level,
+	// x), the level stays as ingested. `drop x != "j"` is a drop matcher, not a line filter.
+	matchers := []string{
+		`drop x != "j" | logfmt`, `drop x!="j" | logfmt`, `drop a="1" | json`, `drop level="info" | json`,
+		`drop level=~"err.*", a | logfmt`, `json | drop a="1" | logfmt`, `json | drop level!="info" | logfmt`,
+		`logfmt | drop a=~"1|2", level="error" | json`, `drop a="1"`, `json | drop level="error"`,
+		`keep detected_level, a="1" | json`, `keep detected_level, level="info" | logfmt`,
+		`json | keep detected_level, a!="2" | logfmt`, `json | keep detected_level, level=~"err.*"`,
+	}
+	matchers = append(append(matchers, levelStagesLeftToTranslator...), `keep a="1"`)
+	for _, s := range matchers {
+		for _, f := range []string{`detected_level="error"`, `detected_level!="info"`, `detected_level=~"error|warn"`, `detected_level=""`} {
+			out = append(out, `{app="g"} | `+s+` | `+f)
+		}
+	}
+	for _, s := range []string{`drop a="1" | json`, `drop level="info" | json`, `json | drop level!="info" | logfmt`, `keep detected_level, a="1" | json`, `drop x != "j" | logfmt`} {
+		for _, f := range []string{`detected_level="error"`, `detected_level!="info"`} {
+			q := `{app="g"} | ` + s + ` | ` + f + ` | drop __error__, __error_details__`
+			out = append(out, `sum by (detected_level) (count_over_time(`+q+` [1h]))`, `count_over_time(`+q+` [1h])`)
+		}
+	}
 	return out
 }()
+
+// levelStagesLeftToTranslator are the stages that write detected_level ahead of a filter on it which the lowering
+// leaves to the string translator (a drop or keep matcher on the label, a parser after a keep removed it): the
+// translator's answers differ from Loki's, a known difference (severity/detected-level-stage-side-effects). A query
+// with one of them is held to differ until the lowering writes it, which then must answer as Loki does.
+var levelStagesLeftToTranslator = []string{
+	`drop detected_level="error" | json`, `drop detected_level!~"err.*" | logfmt`, `json | drop detected_level="info" | logfmt`,
+	`drop detected_level="error"`, `keep detected_level="error" | json`, `keep a="1" | json`,
+	`json | keep a, detected_level=~"err.*" | logfmt`, `keep detected_level!="info"`,
+}
+
+// leftToTranslator reports a query of levelAfterStageQueries whose stages are one of levelStagesLeftToTranslator.
+func leftToTranslator(q string) bool {
+	return slices.ContainsFunc(levelStagesLeftToTranslator, func(s string) bool {
+		return strings.HasPrefix(q, `{app="g"} | `+s+` | detected_level`)
+	})
+}
 
 type levelAfterStageAnswer struct {
 	Q string `json:"q"`
@@ -116,12 +155,15 @@ type levelAfterStageVL struct {
 
 const levelAfterStageAnswers = "testdata/level-filter-after-stage.jsonl"
 
-func levelAfterStageSentTexts(t testing.TB, q, version string) (plan, legacy string) {
+// levelAfterStageSentTexts are the texts of q from the plan (the string translator's where the lowering leaves the
+// query to it, delegated: the text the proxy sends then) and from the string translator.
+func levelAfterStageSentTexts(t testing.TB, q, version string) (plan, legacy string, delegated bool) {
 	t.Helper()
 	caps := logsql.CapabilitiesFor(version)
 	cq := logql.CanonicalizeLogRanges(q)
 	op, err := PlanQuery(cq, planOfTB(t, cq), Profile{Caps: caps})
-	if err != nil {
+	var nl *NotLoweredError
+	if delegated = errors.As(err, &nl); err != nil && !delegated {
 		t.Fatalf("%s: %v", q, err)
 	}
 	vl := func(op physical.Op) string {
@@ -142,7 +184,10 @@ func levelAfterStageSentTexts(t testing.TB, q, version string) (plan, legacy str
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
-	return vl(op), vl(lop)
+	if delegated {
+		op = lop
+	}
+	return vl(op), vl(lop), delegated
 }
 
 // A filter on detected_level after a stage keeps the entries Loki keeps, and a metric over it counts them per level
@@ -173,7 +218,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 	if len(answers) != len(levelAfterStageQueries) {
 		t.Fatalf("%d recorded answers for %d queries: LVP_RUN_ORACLES=1 records them again", len(answers), len(levelAfterStageQueries))
 	}
-	translatorWrong, checked := 0, 0
+	translatorWrong, checked, delegatedRows, knownDifferent := 0, 0, 0, 0
 	for i, q := range levelAfterStageQueries {
 		a := answers[i]
 		if a.Q != q {
@@ -181,13 +226,22 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 		}
 		for _, v := range []string{"v1.49.0", "v1.54.0"} {
 			got := a.VL[v]
-			plan, legacy := levelAfterStageSentTexts(t, q, v)
+			plan, legacy, delegated := levelAfterStageSentTexts(t, q, v)
+			if delegated {
+				delegatedRows++
+			}
 			if plan != got.Plan || legacy != got.Translator {
 				t.Errorf("%s: the proxy writes %q and %q, the answer was recorded for %q and %q: record them again", q, plan, legacy, got.Plan, got.Translator)
 				continue
 			}
 			checked++
-			if !slices.Equal(got.PlanRows, a.Loki) {
+			switch same := slices.Equal(got.PlanRows, a.Loki); {
+			case delegated && leftToTranslator(q):
+				if same {
+					t.Errorf("%s on %s: the string translator answers as Loki: take it out of levelStagesLeftToTranslator", q, v)
+				}
+				knownDifferent++
+			case !same:
 				t.Errorf("%s on %s: the plan answers %v, Loki %v\n%s", q, v, got.PlanRows, a.Loki, got.Plan)
 			}
 			if got.TranslatorErr != "" || !slices.Equal(got.TranslatorRows, a.Loki) {
@@ -198,7 +252,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 	if translatorWrong == 0 {
 		t.Error("the string translator answers every query as Loki does: the grid proves nothing")
 	}
-	t.Logf("%d query answers compared; the string translator differs from Loki on %d", checked, translatorWrong)
+	t.Logf("%d query answers compared (%d left to the string translator, %d of them known to differ from Loki); the string translator differs from Loki on %d", checked, delegatedRows, knownDifferent, translatorWrong)
 }
 
 func recordLevelAfterStageAnswers(t *testing.T) {
@@ -265,7 +319,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		}
 		var texts []string
 		for _, q := range levelAfterStageQueries {
-			plan, legacy := levelAfterStageSentTexts(t, q, v)
+			plan, legacy, _ := levelAfterStageSentTexts(t, q, v)
 			texts = append(texts, plan, legacy)
 		}
 		got, err := oraclerun.VLStore(filepath.Join(root, "test", "oracle", "vl"), modfile, rows, texts)
@@ -274,7 +328,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		}
 		n := 0
 		for i, q := range levelAfterStageQueries {
-			plan, legacy := levelAfterStageSentTexts(t, q, v)
+			plan, legacy, _ := levelAfterStageSentTexts(t, q, v)
 			a := levelAfterStageVL{Plan: plan, Translator: legacy}
 			if e := got[2*n].Error; e != "" {
 				t.Fatalf("%s on %s: VictoriaLogs rejects %s: %s", q, v, plan, e)

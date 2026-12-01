@@ -468,8 +468,10 @@ func FuzzParserLowering(f *testing.F) {
 		}
 		for _, prof := range profiles {
 			// A keep matcher a later stage reads lowers to the blanked field, not to the translator's text
-			// (semantics/keep-names-and-matchers, TestKeepNamesAndMatchersText).
-			if lowered, legacy, _, same, delegated, ok := parserLowering(t, q, prof); ok && !delegated && !same && !queryWritesKeepBlank(q) && !queryWritesKeepStreamValue(q, prof.label) {
+			// (semantics/keep-names-and-matchers, TestKeepNamesAndMatchersText). A filter on detected_level after a stage
+			// lowers ahead of the stages, as Loki reads it (semantics/level-filter-after-stage,
+			// TestLevelFilterAfterStageMatchesLoki).
+			if lowered, legacy, _, same, delegated, ok := parserLowering(t, q, prof); ok && !delegated && !same && !queryWritesKeepBlank(q) && !queryWritesKeepStreamValue(q, prof.label) && !queryWritesLevelAfterStage(q) {
 				t.Fatalf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}
