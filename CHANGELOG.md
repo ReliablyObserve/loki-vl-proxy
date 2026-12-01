@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. `service` and `service_name` keep the owner's choice of no suffix. Cached `/detected_fields` answers from before the change are not reused.
+- A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
+  - An extraction list (`| json a, b="c"`) sets the error with no details on a line that does not open like JSON. A member it fails to read gets the error with jsonparser's message.
+  - `| keep` keeps both labels.
+  - `| drop __error__` follows Loki: the details stay only when the parser had read a label before it failed.
+  - Answers for 1,365 line and stage pairs match Loki's.
+  - Still as before: filters on `__error__`, `| logfmt --strict`, `| unpack`, and the labels Loki reads before a failure.
+
+## [2.400.0] - 2026-11-30
 
 ### Performance
 
