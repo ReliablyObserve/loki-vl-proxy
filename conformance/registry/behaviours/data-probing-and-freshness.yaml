@@ -202,6 +202,29 @@ decisions:
     tests: [TestInventoryListing_FinePiecesFanOutAfterFirstRead, TestInventoryReads_BoundedPerReplica, TestErrorFlights_StaleAnswerSharedInFlight]
     quality: 'answers, calls, cache keys and freshness unchanged; the replica read bound still holds every bucket scan; a failing backend still sees at most four calls per listing.'
     pending: true
+  - id: metadata-inventory-fine-pieces-healthy-fan-out
+    chosen: |
+      When a listing read of this replica succeeded within the last minute
+      (inventoryHealthyFor) and none failed since, a listing starts all of
+      its 5-minute and minute buckets and edges at once, without first
+      waiting for one of its own reads to succeed, so a refresh that reads
+      them again is one round of VictoriaLogs calls. Any failed listing read
+      (not a cancelled one) ends that state at once. Hour and day buckets keep
+      -metadata-inventory-parallelism; every bucket scan still takes a slot
+      of -metadata-inventory-max-concurrent-reads. Calls, keys, counts,
+      freshness and answers are unchanged.
+    over: ['waiting for the listing''s own first read (metadata-inventory-fine-pieces-fan-out): two rounds on every refresh of a quiet service', 'all fine pieces at once always (a fresh process or one whose last read failed would send every piece to a failing VictoriaLogs)', 'a longer quiet TTL for empty buckets (changes freshness: rows written later into an empty bucket would show later)']
+    why: |
+      #1821 (owner 2026-11-30): the Drilldown service_name selector is
+      translated into fallback field filters with quoted dotted names, so the
+      listing is not row-countable, and a quiet service's empty 5-minute and
+      minute buckets are read again after the 30 s negative TTL. Behind a
+      backend whose every call takes seconds, each such refresh took two
+      rounds (four pieces, then the rest).
+    evidence: 'In process, 2026-11-30, every VictoriaLogs call delayed 4 s (in-process VictoriaLogs v1.54.0 behind a delay shim with a version-only /metrics as behind vmauth, 100k rows over 26 h plus a service writing one row every 7 minutes), /labels?query={service_name="svc-99"} over a 1h window ending now, refreshed every 35 s, base ebf2a9d3d vs this change (0b17ae4c4) started together: first request 8.0 s on both (20 calls), refreshes 1-5 8.1 s -> 4.1 s each with the same calls (11, 9, 8, 8, 8) and byte-equal answers.'
+    code: [internal/proxy/metadata_inventory.go, internal/proxy/proxy.go]
+    tests: [TestInventoryListing_RefreshOneRoundWhileHealthy, TestInventoryListing_OutageEndsHealthyFanOut, TestInventoryListing_FinePiecesFanOutAfterFirstRead, TestErrorFlights_StaleAnswerSharedInFlight]
+    quality: 'answers, calls, cache keys and freshness unchanged; hour and day buckets keep their bound; after a failed read every later listing sends at most -metadata-inventory-parallelism calls before a failure stops it; listings that started within the minute before an outage may each send all of their pieces, within the replica read slots. The state is per replica and carries no tenant data; a failure on any tenant ends it for all (costs speed, never answers). The owner accepted this outage trade-off (2026-11-30).'
   - id: metadata-inventory-warm-horizon
     chosen: |
       -metadata-inventory-warm-horizon=H (default 24h, owner 2026-11-28; 0 off) keeps, in the

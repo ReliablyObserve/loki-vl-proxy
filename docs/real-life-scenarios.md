@@ -325,6 +325,74 @@ On the visual stack of 2026-11-29, a 6h window: Loki listed 323,558 values, the 
 
 [//]: # (scenario:loki-pods:end)
 
+## Explore: metrics over `| unpack`
+
+A user graphs logs shipped by an agent that packs labels into the line (Promtail's `pack` stage) in Grafana Explore or a
+dashboard panel: `sum by (app) (bytes_over_time({…} | unpack [5m]))`, a count with a line filter after `| unpack`, or
+a count that drops the lines the unpack rejects with `| __error__=""`. Loki counts the `_entry` the unpack replaces a
+packed line with and fails the query when a line is not a JSON object. The change answers these as Loki does; main
+counted the whole packed line and answered 200. Each figure is the first request of a new query (a never-matching
+matcher makes every sample cold, for Loki's results cache too).
+
+- The byte counts now equal Loki's; main's did not.
+- The `topk` row differs from Loki on main and on the change alike. Its operand (the `bytes_over_time` row) equals Loki
+  at every step on the change, and every step whose members differ holds an exact tie at the third place (checked at
+  6h and 24h on VictoriaLogs v1.54.0): Loki and the proxy keep another of the tied series (open case
+  `semantics/topk-per-step-membership-differs`).
+- On 120 streams at 6h the byte counts, the filtered count and the `topk` row take more than twice Loki's time on main
+  and on the change (and the plain count on VictoriaLogs v1.49.0); the change reads more per line for the exact
+  answer. At 24h the change stays under twice Loki's time, and on 43,200 streams both builds are faster than Loki at
+  every range.
+
+[//]: # (scenario:unpack-metrics:start)
+
+Measured 2026-11-30 for [#1770](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1770). Main `18ff57463`, change `8ee7c3cac`. Stack: local A/B stack: VictoriaLogs v1.54.0 and v1.49.0, Loki 3.7.10, proxies as host processes with -cache-ttl=5s. Data: two packed-line sets pushed alike to Loki and VictoriaLogs (row counts checked equal per service before the runs): 600,000 lines over 24 hours in 120 streams (5 apps, a new pod stream per app every hour), and 648,000 lines in 43,200 streams (5 apps and 3 levels, a new pod stream every 30 s); median of 9 cold requests, each with a never-matching matcher of its own so neither Loki nor the proxy serves it from a cache; the host ran other Go test suites (load average 3.5-8), so compare columns of one row.
+
+| VictoriaLogs | query | range | main (median cold) | change (median cold) | Loki (median) | VL calls main / change | VL bytes main / change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v1.54.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack [5m]))` | 6h | 68 ms | 84 ms | 42 ms | 1 / 1 | 197,517 / 197,577 | yes / yes |
+| v1.54.0, 120 streams | `sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m]))` | 6h | 79 ms | 116 ms | 38 ms | 1 / 1 | 414,058 / 592,542 | no / yes |
+| v1.54.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack != "hello" [5m]))` | 6h | 65 ms | 102 ms | 27 ms | 1 / 1 | 186,554 / 372,900 | yes / yes |
+| v1.54.0, 120 streams | `sum by (app) (bytes_rate({service_name="packed"} \| unpack [5m]))` | 6h | 74 ms | 111 ms | 34 ms | 1 / 1 | 414,058 / 592,542 | no / yes |
+| v1.54.0, 120 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m])))` | 6h | 76 ms | 109 ms | 34 ms | 1 / 1 | 414,058 / 592,542 | no / no |
+| v1.54.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack [5m]))` | 24h | 54 ms | 69 ms | 75 ms | 1 / 1 | 129,927 / 129,987 | yes / yes |
+| v1.54.0, 120 streams | `sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m]))` | 24h | 71 ms | 94 ms | 72 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.54.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack != "hello" [5m]))` | 24h | 58 ms | 84 ms | 51 ms | 1 / 1 | 129,927 / 252,642 | yes / yes |
+| v1.54.0, 120 streams | `sum by (app) (bytes_rate({service_name="packed"} \| unpack [5m]))` | 24h | 65 ms | 92 ms | 67 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.54.0, 120 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m])))` | 24h | 69 ms | 95 ms | 72 ms | 1 / 1 | 274,257 / 396,972 | no / no |
+| v1.49.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack [5m]))` | 6h | 79 ms | 93 ms | 25 ms | 1 / 1 | 197,517 / 197,577 | yes / yes |
+| v1.49.0, 120 streams | `sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m]))` | 6h | 104 ms | 156 ms | 28 ms | 1 / 1 | 414,058 / 592,542 | no / yes |
+| v1.49.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack != "hello" [5m]))` | 6h | 88 ms | 138 ms | 23 ms | 1 / 1 | 186,554 / 372,900 | yes / yes |
+| v1.49.0, 120 streams | `sum by (app) (bytes_rate({service_name="packed"} \| unpack [5m]))` | 6h | 93 ms | 138 ms | 27 ms | 1 / 1 | 414,058 / 592,542 | no / yes |
+| v1.49.0, 120 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m])))` | 6h | 86 ms | 125 ms | 24 ms | 1 / 1 | 414,058 / 592,542 | no / no |
+| v1.49.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack [5m]))` | 24h | 81 ms | 95 ms | 108 ms | 1 / 1 | 129,927 / 129,987 | yes / yes |
+| v1.49.0, 120 streams | `sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m]))` | 24h | 82 ms | 117 ms | 97 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.49.0, 120 streams | `sum by (app) (count_over_time({service_name="packed"} \| unpack != "hello" [5m]))` | 24h | 68 ms | 101 ms | 74 ms | 1 / 1 | 129,927 / 252,642 | yes / yes |
+| v1.49.0, 120 streams | `sum by (app) (bytes_rate({service_name="packed"} \| unpack [5m]))` | 24h | 77 ms | 108 ms | 93 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.49.0, 120 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed"} \| unpack [5m])))` | 24h | 86 ms | 119 ms | 102 ms | 1 / 1 | 274,257 / 396,972 | no / no |
+| v1.54.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack [5m]))` | 6h | 29 ms | 37 ms | 83 ms | 1 / 1 | 66,180 / 66,240 | yes / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m]))` | 6h | 34 ms | 35 ms | 70 ms | 1 / 1 | 139,672 / 202,190 | no / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack != "hello" [5m]))` | 6h | 30 ms | 34 ms | 67 ms | 1 / 1 | 66,079 / 128,512 | yes / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (bytes_rate({service_name="packed2"} \| unpack [5m]))` | 6h | 37 ms | 38 ms | 81 ms | 1 / 1 | 139,672 / 202,190 | no / yes |
+| v1.54.0, 43,200 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m])))` | 6h | 43 ms | 47 ms | 91 ms | 1 / 1 | 139,672 / 202,190 | no / no |
+| v1.54.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack [5m]))` | 24h | 102 ms | 119 ms | 262 ms | 1 / 1 | 129,927 / 129,987 | yes / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m]))` | 24h | 104 ms | 118 ms | 248 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack != "hello" [5m]))` | 24h | 103 ms | 112 ms | 236 ms | 1 / 1 | 129,927 / 252,642 | yes / yes |
+| v1.54.0, 43,200 streams | `sum by (app) (bytes_rate({service_name="packed2"} \| unpack [5m]))` | 24h | 114 ms | 127 ms | 267 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.54.0, 43,200 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m])))` | 24h | 113 ms | 129 ms | 269 ms | 1 / 1 | 274,257 / 396,972 | no / no |
+| v1.49.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack [5m]))` | 6h | 27 ms | 29 ms | 77 ms | 1 / 1 | 66,180 / 66,240 | yes / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m]))` | 6h | 30 ms | 34 ms | 80 ms | 1 / 1 | 139,672 / 202,190 | no / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack != "hello" [5m]))` | 6h | 37 ms | 39 ms | 96 ms | 1 / 1 | 66,079 / 128,512 | yes / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (bytes_rate({service_name="packed2"} \| unpack [5m]))` | 6h | 34 ms | 45 ms | 101 ms | 1 / 1 | 139,672 / 202,190 | no / yes |
+| v1.49.0, 43,200 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m])))` | 6h | 37 ms | 42 ms | 96 ms | 1 / 1 | 139,672 / 202,190 | no / no |
+| v1.49.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack [5m]))` | 24h | 100 ms | 112 ms | 299 ms | 1 / 1 | 129,927 / 129,987 | yes / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m]))` | 24h | 102 ms | 118 ms | 296 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (count_over_time({service_name="packed2"} \| unpack != "hello" [5m]))` | 24h | 99 ms | 112 ms | 278 ms | 1 / 1 | 129,927 / 252,642 | yes / yes |
+| v1.49.0, 43,200 streams | `sum by (app) (bytes_rate({service_name="packed2"} \| unpack [5m]))` | 24h | 107 ms | 118 ms | 297 ms | 1 / 1 | 274,257 / 396,972 | no / yes |
+| v1.49.0, 43,200 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m])))` | 24h | 105 ms | 117 ms | 290 ms | 1 / 1 | 274,257 / 396,972 | no / no |
+
+[//]: # (scenario:unpack-metrics:end)
+
 ## Not shown here
 
 Figures quoted in the pull requests of these changes that this page does not repeat.

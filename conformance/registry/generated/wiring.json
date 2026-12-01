@@ -244,6 +244,10 @@
       "internal/proxy/client_profile_capture_test.go",
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
+    "drilldown/detected-labels-sampled-cardinality": [
+      "internal/proxy/detected_labels_whole_window_test.go",
+      "test/e2e-compat/drilldown_detected_labels_window_test.go"
+    ],
     "drilldown/fields-pill-json-path-extracted-empty": [
       "internal/proxy/drilldown_fields_json_path_test.go",
       "internal/translator/json_bracket_path_test.go",
@@ -818,6 +822,7 @@
       "internal/proxy/topk_range_edge_test.go",
       "internal/proxy/topk_tie_nondeterminism_test.go",
       "internal/proxy/tumbling_axis_parity_test.go",
+      "internal/proxy/unpack_parser_error_test.go",
       "internal/proxy/unwrap_conversion_error_test.go",
       "internal/proxy/unwrap_convert_test.go",
       "internal/proxy/unwrap_extent_cache_test.go",
@@ -1702,6 +1707,7 @@
       "internal/cache/error_flights_test.go",
       "internal/proxy/error_flights_edge_test.go",
       "internal/proxy/error_flights_test.go",
+      "internal/proxy/metadata_inventory_fine_fanout_test.go",
       "test/e2e-compat/error_flights_live_test.go"
     ],
     "semantics/error-layer-backend-failure-status": [
@@ -2010,7 +2016,8 @@
       "test/e2e-compat/json_metric_step_wider_test.go"
     ],
     "semantics/json-parser-error-hazard-lines-not-marked": [
-      "internal/querycorpus/parser_error_wrappers_loki_diff_test.go"
+      "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
+      "internal/querycorpus/unpack_sum_loki_diff_test.go"
     ],
     "semantics/json-parser-error-under-wrappers": [
       "internal/logsql/json_mark_test.go",
@@ -2450,6 +2457,7 @@
       "internal/proxy/ordered_json_valid_split_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
       "internal/proxy/ordered_json_vector_test.go",
+      "internal/proxy/unpack_parser_error_test.go",
       "internal/querycorpus/binop_without_empty_loki_diff_test.go",
       "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
       "test/e2e-compat/parser_error_matrix_test.go"
@@ -2838,6 +2846,7 @@
       "internal/querycorpus/odd_spellings_loki_test.go"
     ],
     "semantics/translator-writes-unpack-as-unpack-json": [
+      "internal/proxy/unpack_split_test.go",
       "internal/querycorpus/unpack_sum_loki_diff_test.go",
       "internal/queryplan/lower/unpack_test.go"
     ],
@@ -2907,9 +2916,12 @@
       "internal/proxy/compat_oversized_reply_test.go"
     ],
     "semantics/unpack-parser-error-not-raised": [
+      "internal/logsql/json_mark_test.go",
       "internal/proxy/unpack_parser_error_test.go",
+      "internal/proxy/unpack_split_test.go",
       "internal/querycorpus/unpack_error_lines_test.go",
-      "internal/querycorpus/unpack_sum_loki_diff_test.go"
+      "internal/querycorpus/unpack_sum_loki_diff_test.go",
+      "test/e2e-compat/unpack_metrics_test.go"
     ],
     "semantics/unwrap-bare-range-exposes-parsed-labels": [
       "internal/querycorpus/extraction_list_identity_loki_diff_test.go"
@@ -3898,7 +3910,8 @@
       "architecture-syntax-package-layering"
     ],
     "internal/logsql/json_mark_test.go": [
-      "semantics/json-parser-error-under-wrappers"
+      "semantics/json-parser-error-under-wrappers",
+      "semantics/unpack-parser-error-not-raised"
     ],
     "internal/logsql/keyword_fields_test.go": [
       "semantics/translator-writes-keyword-field-names-bare"
@@ -4304,6 +4317,9 @@
     ],
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
+    ],
+    "internal/proxy/detected_labels_whole_window_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
     ],
     "internal/proxy/detected_level_cache_scope_test.go": [
       "semantics/json-metric-detected-level-derivation"
@@ -4971,6 +4987,7 @@
     ],
     "internal/proxy/metadata_inventory_fine_fanout_test.go": [
       "loki_api_v1_labels",
+      "semantics/error-coalescing-request-flights",
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-exact-and-incremental"
     ],
@@ -5983,8 +6000,14 @@
       "semantics/proxy-accepts-operators-not-in-loki"
     ],
     "internal/proxy/unpack_parser_error_test.go": [
+      "loki_api_v1_query_range",
+      "semantics/pipeline-error-text-parity",
       "semantics/unpack-parser-error-not-raised",
       "semantics/unwrap-conversion-check-reads-unpack-unlike-loki"
+    ],
+    "internal/proxy/unpack_split_test.go": [
+      "semantics/translator-writes-unpack-as-unpack-json",
+      "semantics/unpack-parser-error-not-raised"
     ],
     "internal/proxy/unpack_sum_rate_test.go": [
       "semantics/ungrouped-sum-skips-unpack",
@@ -6519,6 +6542,7 @@
       "semantics/unpack-parser-error-not-raised"
     ],
     "internal/querycorpus/unpack_sum_loki_diff_test.go": [
+      "semantics/json-parser-error-hazard-lines-not-marked",
       "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/ungrouped-sum-skips-unpack",
       "semantics/unpack-instant-grouped-sum-reads-every-line",
@@ -7110,6 +7134,9 @@
     "test/e2e-compat/drilldown_chunked_merge_lock_test.go": [
       "drilldown/long-range-pieces-answer-like-loki",
       "loki_api_v1_query_range"
+    ],
+    "test/e2e-compat/drilldown_detected_labels_window_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
     ],
     "test/e2e-compat/drilldown_field_bounds_test.go": [
       "limits/drilldown-breakdown-exact",
@@ -7751,6 +7778,7 @@
       "semantics/ungrouped-sum-skips-unpack",
       "semantics/unpack-instant-grouped-sum-reads-every-line",
       "semantics/unpack-instant-sum-rate-per-stream",
+      "semantics/unpack-parser-error-not-raised",
       "semantics/unwrap-conversion-check-reads-unpack-unlike-loki"
     ],
     "test/e2e-compat/unwrap_conversion_error_test.go": [
@@ -7978,7 +8006,6 @@
     "drilldown/detected-fields-type-inference",
     "drilldown/detected-labels-empty-for-visible-stream",
     "drilldown/detected-labels-lists-stored-field",
-    "drilldown/detected-labels-sampled-cardinality",
     "drilldown/fields-overview-heavy-fanout",
     "drilldown/pattern-response-set-residual",
     "drilldown/patterns-counts-tier-step-buckets",
