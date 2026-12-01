@@ -79,6 +79,11 @@ type drilldownLastAnswerRef struct {
 	orgID          string
 	startNs, endNs int64 // the request's window
 	bound          time.Duration
+	// atOnce answers a usable last answer at once, without waiting
+	// -drilldown-answer-budget for the read, which then runs behind
+	// (detected_labels: its whole-window answer is never shared by a moved
+	// window, so every refresh would otherwise wait the budget).
+	atOnce bool
 }
 
 // drilldownLastAnswerFor returns the last-answer reference of r: a request of
@@ -474,6 +479,9 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		})
 		if results == nil {
 			return metadataEdgeAnswer{}
+		}
+		if ref.atOnce {
+			break
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
 		defer budget.Stop()

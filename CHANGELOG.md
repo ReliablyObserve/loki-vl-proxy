@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
+
 ### Tests
 
 - Every Logs Drilldown page request now has a budget that a pull request cannot exceed: VictoriaLogs calls, serial rounds, answer time and failed answers, per request and per page (landing, a landing tab, a service's Logs, Labels and Fields), at 1h and 24h, opened cold, repeated and refreshed, mid-hour and just after a UTC midnight. `TestDrilldownRequestBudgets` runs a whole proxy with the shipped flag defaults inside a virtual clock (testing/synctest) behind an in-memory VictoriaLogs that answers every select in 4 s, so a 60 s label wait like issue 1821's shows as calls and rounds on every pull request, without timing noise. The budgets start at today's numbers in `conformance/registry/drilldown-request-budgets.json` and only fall: a change that removes calls must lower them (`LVP_DRILLDOWN_BUDGETS_UPDATE=1`). The batched hour count of a label listing now makes its other segments wait on a `sync.WaitGroup` instead of inside a `sync.Once`; behaviour is unchanged, and the wait no longer stalls such a virtual clock.

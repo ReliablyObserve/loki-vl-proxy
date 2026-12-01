@@ -1984,6 +1984,8 @@
     "internal/proxy/drilldown_compat_test.go | loki_api_v1_detected_fields",
     "internal/proxy/drilldown_compat_test.go | profiles/detected-fields-structured-metadata-beside-json-line",
     "internal/proxy/drilldown_compat_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/drilldown_detected_labels_at_once_test.go | loki_api_v1_detected_labels",
+    "internal/proxy/drilldown_detected_labels_at_once_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_fields_json_path_test.go | drilldown/fields-pill-json-path-extracted-empty",
     "internal/proxy/drilldown_fields_json_path_test.go | loki_api_v1_query_range",
     "internal/proxy/drilldown_longrange_survival_test.go | limits/drilldown-breakdown-exact",
@@ -4065,7 +4067,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 970,
+      "go": 971,
       "playwright": 3
     },
     "page_kinds": {
