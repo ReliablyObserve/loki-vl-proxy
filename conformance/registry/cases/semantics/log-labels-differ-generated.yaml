@@ -1,0 +1,39 @@
+id: semantics/log-labels-differ-generated
+title: A log query's lines carry other labels than Loki (generated shapes)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Parsed labels, their _extracted suffix when a stream label has the name, --keep-empty values and pattern
+  captures differ from Loki's on the generated log shapes (errors labels are their own case).
+
+  Found by the generated differential (TestLimitDifferential): 33 classes, 11220 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{ a = "b" } | a = "b" | logfmt --keep-empty | a=~""'
+    start: 'now-1h'
+    end: 'now'
+    limit: '1000'
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'internal/proxy log pipeline label handling'
+  loki: 'Loki''s label set per line (parsed labels, _extracted suffixes, empty values)'
+  proxy: 'labels missing, added or with other values'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

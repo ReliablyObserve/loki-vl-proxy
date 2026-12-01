@@ -117,6 +117,26 @@
     },
     "q": "{app=\"x\"} | json | keep status=\"500\", msg, level"
   },
+  "q-1d185c7087d5": {
+    "classes": {
+      "categorized: parsed: misses __error__": "semantics/log-error-labels-missing",
+      "categorized: parsed: misses __error_details__": "semantics/log-error-labels-missing",
+      "misses __error__": "semantics/log-error-labels-missing",
+      "misses __error_details__": "semantics/log-error-labels-missing"
+    },
+    "q": "{ a = \"b\" } != \"x\" | a != 1KB |= \"\""
+  },
+  "q-1ff7171934bb": {
+    "classes": {
+      "adds a label Loki does not have": "semantics/log-labels-differ-generated",
+      "categorized: parsed: adds a label Loki does not have": "semantics/log-labels-differ-generated",
+      "categorized: parsed: misses a parsed label with an empty value": "semantics/log-labels-differ-generated",
+      "categorized: parsed: misses an _extracted label with an empty value": "semantics/log-labels-differ-generated",
+      "misses a parsed label with an empty value": "semantics/log-labels-differ-generated",
+      "misses an _extracted label with an empty value": "semantics/log-labels-differ-generated"
+    },
+    "q": "{ a = \"b\" } | a = \"b\" | logfmt --keep-empty | a=~\"\""
+  },
   "q-210bb14bbc1b": {
     "classes": {
       "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",

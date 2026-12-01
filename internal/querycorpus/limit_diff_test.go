@@ -740,6 +740,8 @@ func limitDiffSample(queries []limitDiffQuery, n int) []limitDiffQuery {
 // TestLimitDifferential runs the generated differential (see the top of this file) for the data kinds LVP_LIMIT_DIFF
 // names, and reports the runs, the matches and the difference classes (construct | delegation reason | Loki's and
 // the proxy's outcome | difference) per diff profile, limit profile and request kind.
+//
+// conformance: limits/loki-series-limit-answered-200, limits/proxy-evaluation-limit-where-loki-answers, limits/series-limit-default-above-loki, limits/series-limit-on-operands-where-loki-answers, semantics/literal-operand-metric-answers, semantics/literal-query-answered-as-log-query, semantics/log-error-labels-missing, semantics/log-label-format-template-differs, semantics/log-labels-differ-generated, semantics/log-line-format-template-function-rejected, semantics/log-lines-differ-generated, semantics/log-query-refused-after-parser-arguments, semantics/metric-error-text-or-order-differs, semantics/metric-pipeline-error-answered-200, semantics/metric-points-values-generated, semantics/metric-series-labels-generated
 func TestLimitDifferential(t *testing.T) {
 	sel := os.Getenv("LVP_LIMIT_DIFF")
 	if sel == "" {

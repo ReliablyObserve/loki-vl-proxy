@@ -426,6 +426,9 @@
       "internal/proxy/label_values_declared_fields_test.go",
       "internal/proxy/sanitized_json_key_filter_test.go"
     ],
+    "limits/loki-series-limit-answered-200": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
     "limits/max-entries-limit-rejects": [
       "internal/proxy/tenant_query_limits_test.go",
       "test/e2e-compat/tenant_limits_published_test.go"
@@ -483,6 +486,9 @@
       "internal/proxy/drilldown_byte_overflow_test.go",
       "internal/proxy/tenant_query_limits_test.go"
     ],
+    "limits/proxy-evaluation-limit-where-loki-answers": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
     "limits/published-equals-enforced": [
       "internal/proxy/default_max_query_length_test.go",
       "internal/proxy/limit_resolver_test.go",
@@ -510,6 +516,9 @@
       "internal/proxy/range_metric_row_limit_error_test.go",
       "test/e2e-compat/row_limit_like_loki_limit_test.go"
     ],
+    "limits/series-limit-default-above-loki": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
     "limits/series-limit-error": [
       "internal/proxy/capture_error_replay_test.go",
       "internal/proxy/drilldown_breakdown_exact_test.go",
@@ -525,6 +534,9 @@
       "internal/proxy/without_fold_scope_test.go",
       "test/e2e-compat/json_detected_level_series_limit_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go"
+    ],
+    "limits/series-limit-on-operands-where-loki-answers": [
+      "internal/querycorpus/limit_diff_test.go"
     ],
     "limits/stats-row-limit-per-grid": [
       "internal/proxy/sliding_window_chunks_test.go",
@@ -2261,13 +2273,37 @@
       "internal/proxy/line_format_error_test.go",
       "test/e2e-compat/line_format_error_test.go"
     ],
+    "semantics/literal-operand-metric-answers": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/literal-query-answered-as-log-query": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
     "semantics/live-request-not-cancelled-by-sibling": [
       "internal/proxy/backend_stale_cancel_test.go"
+    ],
+    "semantics/log-error-labels-missing": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/log-label-format-template-differs": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/log-labels-differ-generated": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/log-line-format-template-function-rejected": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/log-lines-differ-generated": [
+      "internal/querycorpus/limit_diff_test.go"
     ],
     "semantics/log-query-default-limit": [
       "internal/proxy/default_entry_limit_test.go",
       "internal/proxy/limit_fallbacks_unreachable_test.go",
       "test/e2e-compat/log_query_default_limit_test.go"
+    ],
+    "semantics/log-query-refused-after-parser-arguments": [
+      "internal/querycorpus/limit_diff_test.go"
     ],
     "semantics/log-range-default-window": [
       "internal/proxy/parser_probe_window_test.go",
@@ -2333,6 +2369,18 @@
     ],
     "semantics/metadata-routes-validate-before-selector-rule": [
       "internal/proxy/query_tree_validation_test.go"
+    ],
+    "semantics/metric-error-text-or-order-differs": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/metric-pipeline-error-answered-200": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/metric-points-values-generated": [
+      "internal/querycorpus/limit_diff_test.go"
+    ],
+    "semantics/metric-series-labels-generated": [
+      "internal/querycorpus/limit_diff_test.go"
     ],
     "semantics/metric-unread-line-format-template-error": [
       "internal/querycorpus/grammar_sweep_test.go"
@@ -3551,7 +3599,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 801,
+  "registry_items": 817,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6377,6 +6425,24 @@
     "internal/querycorpus/label_replace_ranking_loki_diff_test.go": [
       "semantics/label-replace-around-ranking-and-vector"
     ],
+    "internal/querycorpus/limit_diff_test.go": [
+      "limits/loki-series-limit-answered-200",
+      "limits/proxy-evaluation-limit-where-loki-answers",
+      "limits/series-limit-default-above-loki",
+      "limits/series-limit-on-operands-where-loki-answers",
+      "semantics/literal-operand-metric-answers",
+      "semantics/literal-query-answered-as-log-query",
+      "semantics/log-error-labels-missing",
+      "semantics/log-label-format-template-differs",
+      "semantics/log-labels-differ-generated",
+      "semantics/log-line-format-template-function-rejected",
+      "semantics/log-lines-differ-generated",
+      "semantics/log-query-refused-after-parser-arguments",
+      "semantics/metric-error-text-or-order-differs",
+      "semantics/metric-pipeline-error-answered-200",
+      "semantics/metric-points-values-generated",
+      "semantics/metric-series-labels-generated"
+    ],
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go": [
       "metric-series-identity",
       "semantics/unwrap-per-series-identity-raw-rows"
@@ -7968,7 +8034,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 962,
+  "tests_with_markers": 963,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8128,5 +8194,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 530
+  "wired_items": 546
 }

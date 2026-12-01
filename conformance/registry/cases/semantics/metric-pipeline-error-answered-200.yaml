@@ -1,0 +1,40 @@
+id: semantics/metric-pipeline-error-answered-200
+title: A metric query whose pipeline fails on a line answers 200 where Loki answers its pipeline error
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki answers a metric query whose pipeline leaves an error label on a sample with 400 `pipeline error`
+  (JSONParserErr, LabelFilterErr, SampleExtractionErr, or an __error__ value a json line carries). The proxy
+  answers 200 for these shapes: absent_over_time over a parser, label filters after pattern, unwrap
+  duration() conversions, a json `__error__` key.
+
+  Found by the generated differential (TestLimitDifferential): 8 classes, 772 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'first_over_time({a="b"} | logfmt | unwrap duration(c)[5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan plan-driven error reach (producers json, logfmt --strict, unwrap)'
+  loki: '400 pipeline error: ''<kind>'' for series: ''{...}'''
+  proxy: '200 with the series'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

@@ -1,0 +1,40 @@
+id: semantics/log-query-refused-after-parser-arguments
+title: A log query with a line filter or json extraction after a parser answers 500 where Loki answers
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  After a parser written with arguments (regexp, pattern, json with paths) a line filter or a json path the
+  proxy lowers to extract/extract_regexp plus a filter gives LogsQL VictoriaLogs cannot parse, and the proxy
+  answers 500 where Loki answers the lines.
+
+  Found by the generated differential (TestLimitDifferential): 7 classes, 1224 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{ a = "b" } !> "<_>x" | regexp "(?P<a>x)" != "x" != "y"'
+    start: 'now-1h'
+    end: 'now'
+    limit: '1000'
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower log pipeline lowering (extract / extract_regexp, json paths)'
+  loki: '200: the lines the pipeline keeps'
+  proxy: '500 Internal Server Error: VictoriaLogs refuses the LogsQL sent'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

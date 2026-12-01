@@ -1,0 +1,41 @@
+id: semantics/metric-points-values-generated
+title: A metric query answers other series, points or values than Loki (generated shapes)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The remaining value differences of the generated shapes: rank over a range (sort_desc(topk(...))) answers
+  other points, pipeline routes with keep/drop or logfmt over long windows answer other series and values,
+  binaries with scalar operands add or miss points. The rank classes (topk/bottomk over a range) may be
+  Loki choosing at random among tied values (semantics/topk-bottomk-range-series); they stay here until a
+  run on untied data tells them apart.
+
+  Found by the generated differential (TestLimitDifferential): 39 classes, 1598 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'rate({a="b"} | pattern "<x>" | x>5[5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'internal/queryplan/lower metric routes (pipeline, rank, binaries, offsets)'
+  loki: 'Loki''s series, points and values'
+  proxy: 'series or points added or missing, other values'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

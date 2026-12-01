@@ -1,0 +1,39 @@
+id: semantics/literal-query-answered-as-log-query
+title: A query of literals or approx_topk is answered as a log query
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `(((1)))`, `(vector(1))` and `label_replace(vector(0), ...)` come back as resultType streams, and instant
+  requests of approx_topk or label_replace over a literal answer 400 `log queries are not supported as an
+  instant query type`: the proxy's route reads them as log queries.
+
+  Found by the generated differential (TestLimitDifferential): 8 classes, 304 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '(vector(1))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: api-only
+  effort: S
+  area: 'internal/proxy query routing (log vs metric decision)'
+  loki: 'a scalar or vector answer (or its own error)'
+  proxy: 'a streams answer, or 400 log queries are not supported as an instant query type'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

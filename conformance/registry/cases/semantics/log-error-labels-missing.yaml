@@ -1,0 +1,42 @@
+id: semantics/log-error-labels-missing
+title: Log lines a stage fails on lack Loki's __error__ and __error_details__ labels
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki keeps a line a stage fails on (json, logfmt --strict, unpack, a numeric or duration label filter on a
+  non-number, a template error) and labels it __error__ / __error_details__. The proxy answers those lines
+  without the labels. The parser rows alone are semantics/parse-error-labels-on-log-lines (pull request #1923
+  fixes the json parser's); a class of the generated differential does not name the error kind, so this case
+  holds every producer's classes: parsers, label filters and templates.
+
+  Found by the generated differential (TestLimitDifferential): 20 classes, 24526 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{ a = "b" } != "x" | a != 1KB |= ""'
+    start: 'now-1h'
+    end: 'now'
+    limit: '1000'
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy log pipeline evaluation (parser and label-filter errors)'
+  loki: 'every line a parser or label filter fails on carries __error__ and __error_details__'
+  proxy: 'the line without them (or without the line)'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

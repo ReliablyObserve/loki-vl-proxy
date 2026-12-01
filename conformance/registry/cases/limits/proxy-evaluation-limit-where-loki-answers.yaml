@@ -1,0 +1,41 @@
+id: limits/proxy-evaluation-limit-where-loki-answers
+title: A proxy evaluation bound answers Loki's limit error where Loki answers the query
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Under the tight limit profile (operand bytes 256 KiB, samples and points 1,000, rows 10,000) the proxy answers
+  Loki's 400 `limit reached while evaluating the query` for queries Loki answers, or answers it before the
+  query's own error (a pipeline error, a binary matching error). The resolver's answer order puts the
+  operation's lower-memory strategy first; these classes count where none exists yet. The default profile
+  shows the ones operators meet without lowering a bound.
+
+  Found by the generated differential (TestLimitDifferential): 32 classes, 326 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({a="b"} | logfmt | c="d"[1d] offset 1d)'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: api-only
+  effort: M
+  area: 'internal/proxy limit resolver (operand bytes/samples, evaluation points, rows)'
+  loki: '200 (or the query''s own error): Loki''s engine holds no such bound'
+  proxy: '400 limit reached while evaluating the query'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

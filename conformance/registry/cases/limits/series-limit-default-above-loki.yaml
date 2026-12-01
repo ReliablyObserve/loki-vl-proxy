@@ -1,0 +1,41 @@
+id: limits/series-limit-default-above-loki
+title: Above Loki's default 500 series the proxy's default limit of 1000 names its own number
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Owner decision 2026-11-17: the proxy's -max-stats-query-series defaults to 1000 where Loki's max_query_series
+  defaults to 500 (the proxy answers faster, so it affords more series; setting 500 matches Loki). With the
+  defaults, a query above both limits answers Loki's message with the proxy's number. The generated
+  differential runs Loki at its own default, so this class shows the decision; under the loki-equal limit
+  profile (both 500) the texts are equal.
+
+  Found by the generated differential (TestLimitDifferential): 21 classes, 650 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'bytes_rate({a="b"} | decolorize[5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: owner-kept
+  impact: api-only
+  effort: S
+  area: 'internal/config limits (-max-stats-query-series default 1000)'
+  loki: '400 maximum number of series (500) reached for a single query (Loki''s default max_query_series)'
+  proxy: '400 maximum number of series (1000) reached ... (the proxy''s default)'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

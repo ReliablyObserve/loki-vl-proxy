@@ -1,0 +1,40 @@
+id: semantics/log-label-format-template-differs
+title: label_format with a template function or a rename onto itself writes other labels than Loki
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A label_format whose template uses a function (trunc, indent, upper, title, ...) or renames a label onto
+  itself: the proxy writes the template text as the value (a_extracted="{{ .b | trunc 3 }}"), keeps or drops
+  other labels than Loki, and selects other lines after it.
+
+  Found by the generated differential (TestLimitDifferential): 17 classes, 6682 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{ a = "b" } != "x" | a!=ip("10.0.0.0/8") | label_format a="{{ .b | trunc 3 }}"'
+    start: 'now-1h'
+    end: 'now'
+    limit: '1000'
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy label_format evaluation'
+  loki: 'the rendered template value (and Loki''s _extracted rules)'
+  proxy: 'the template text written as the value, or other labels/lines'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []

@@ -1,0 +1,39 @@
+id: semantics/metric-error-text-or-order-differs
+title: A metric query's error names another series, or a pipeline error where Loki's binary matching error comes first
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Both answer 400 pipeline error but the series in the text differs (labels Loki keeps or drops), or Loki
+  answers its binary matching 500 (many-to-many, multiple matches) where the proxy answers an operand's
+  pipeline error first.
+
+  Found by the generated differential (TestLimitDifferential): 47 classes, 2871 runs on
+  the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
+  The classes name this case through the record's case_rules.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '2.5 >= on (a, b) count_over_time({a="b"} | json [1h])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki's answer to every request of the generated differential's representatives held by this
+    case's classes (status, error text, result type, series, points, values, lines, labels).
+gap:
+  status: open
+  impact: api-only
+  effort: M
+  area: 'internal/lokierr pipeline error series text; error phase order under binary operations'
+  loki: 'the first failing phase''s text: the series Loki names, or the many-to-many / many-to-one 500'
+  proxy: 'another series named, or the pipeline error first'
+  planned_test: 'TestLimitDifferential (internal/querycorpus): the class counts fall to zero'
+  clusters: []
