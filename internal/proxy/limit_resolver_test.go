@@ -119,6 +119,26 @@ func TestLimitResolver_TenantBounds(t *testing.T) {
 	}
 }
 
+// TestLimitResolver_TenantBoundsAreNeverPublished: the per-tenant bound keys are the proxy's own, so the limits the
+// proxy publishes for Logs Drilldown (/loki/api/v1/drilldown-limits) never carry them, whichever layer sets them.
+// conformance: semantics/limits-group-d-known-difference, limits/published-equals-enforced
+func TestLimitResolver_TenantBoundsAreNeverPublished(t *testing.T) {
+	keys := []string{"binary_metric_max_operand_samples", "binary_metric_max_output_samples", "metric_eval_max_points"}
+	defaults, tenant := map[string]any{}, map[string]any{}
+	for i, key := range keys {
+		defaults[key], tenant[key] = 100+i, 200+i
+	}
+	_, mux := newTenantLimitsProxy(t, "http://127.0.0.1:1", Config{TenantDefaultLimits: defaults, TenantLimits: map[string]map[string]any{"a": tenant}})
+	for _, org := range []string{"a", "b", "a|b"} {
+		published := publishedLimits(t, mux, org)
+		for _, key := range keys {
+			if v, ok := published[key]; ok {
+				t.Errorf("%s: %s published as %v", org, key, v)
+			}
+		}
+	}
+}
+
 // boundStubVL answers every stats call with two pod series (pod a: 2 samples, pod b: 1) for selectors on app="api",
 // and one (pod a: 1 sample) for app="web", so a join of the two keeps only pod a.
 func boundStubVL(t *testing.T, ts int64) (*httptest.Server, *atomic.Int64) {

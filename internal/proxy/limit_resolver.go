@@ -117,8 +117,7 @@ var tenantBounds = [...]limitspec.ID{limitspec.BinaryOperandSamples, limitspec.B
 // to the smallest value of its tenants.
 func (p *Proxy) requestExecutionLimits(orgID string) executionLimits {
 	limits := p.execLimits
-	// The overrides are set once, when the proxy is built.
-	if len(p.tenantLimits) == 0 && len(p.tenantDefaultLimits) == 0 {
+	if !p.tenantBoundOverrides {
 		return limits
 	}
 	orgID = strings.TrimSpace(orgID)
@@ -137,6 +136,22 @@ func (p *Proxy) requestExecutionLimits(orgID string) executionLimits {
 		}
 	}
 	return limits
+}
+
+// hasTenantBoundOverrides reports whether the tenant overrides set any per-tenant resolver bound. The overrides are
+// set once, when the proxy is built, so a proxy without one resolves no tenant bound per request.
+func hasTenantBoundOverrides(defaults map[string]any, tenants map[string]map[string]any) bool {
+	for _, id := range tenantBounds {
+		if _, ok := defaults[id.Name()]; ok {
+			return true
+		}
+		for _, overrides := range tenants {
+			if _, ok := overrides[id.Name()]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // tenantBoundValue is id's bound for one tenant: its override, then the default override, then flagValue.

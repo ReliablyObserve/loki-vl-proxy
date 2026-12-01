@@ -218,15 +218,6 @@ func (p *Proxy) evaluateBinaryLogQLOperandFiltered(r *http.Request, expr logqlpk
 		}
 		w.filter = nil
 	}
-	if w.holdOverflow && w.err == nil && w.status < http.StatusBadRequest {
-		// An operand over -binary-metric-max-operand-samples overflows like one over the bytes it may buffer: the
-		// join reads it again through the other operand's keys (evaluateBinaryOperands) before answering the limit.
-		limit := requestBoundsFrom(w.ctx).Value(limitspec.BinaryOperandSamples)
-		if samples, over := operandSamplesOver(w.body.Bytes(), limit); over {
-			w.overflowed = true
-			w.err = limitExceeded(limitspec.BinaryOperandSamples, limit, samples)
-		}
-	}
 	p.finishBinaryOperandResponse(w)
 	if w.status < 400 {
 		// A Drilldown operand cut by the series limit carries Loki's warning on
@@ -394,7 +385,15 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 	} else if rightScalar {
 		result, err = matchBinaryScalarContext(r.Context(), bodies[0], rightValue, false, expr.Op, resultType, expr.ReturnBool)
 	} else {
+		budget := r.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState).budget
+		before := *budget
 		result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+		if p.readOperandsUnderSampleBound(r, expr, resultType, &bodies, budget, before, err) {
+			result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+			if err == nil {
+				p.metrics.RecordLimitHit(strings.TrimPrefix(flagBinaryMetricMaxOperandSamples, "-"), limitspec.Fallback.String())
+			}
+		}
 	}
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
@@ -451,6 +450,38 @@ func (p *Proxy) evaluateBinaryOperands(r *http.Request, expr *logqlpkg.BinOpExpr
 		bodies[0] = response.body.Bytes()
 	}
 	return bodies, nil
+}
+
+// readOperandsUnderSampleBound answers a join that failed on -binary-metric-max-operand-samples (err) the way an
+// operand over the bytes it may buffer is answered: each filterable operand over the bound is read again keeping
+// only the series the other operand's keys match (evaluateBinaryOperandForJoin), and the join's budget is given back
+// as it was before the failed join (before), so the caller can join once more. It reports whether an operand was read
+// again; false leaves err the answer. The join counts samples itself, so a join within the bound costs nothing here.
+func (p *Proxy) readOperandsUnderSampleBound(r *http.Request, expr *logqlpkg.BinOpExpr, resultType string, bodies *[2][]byte, budget *binaryExecutionBudget, before binaryExecutionBudget, err error) bool {
+	if id, ok := boundOf(err); !ok || id != limitspec.BinaryOperandSamples {
+		return false
+	}
+	limit := requestBoundsFrom(r.Context()).Value(limitspec.BinaryOperandSamples)
+	original := *bodies
+	*budget = before
+	read := false
+	for side := range original {
+		if !binaryOperandFilterable(expr, side) {
+			continue
+		}
+		if _, over := operandSamplesOver(original[side], limit); !over {
+			continue
+		}
+		// The captured answer's bytes are given back, as for an operand that overflowed its capture.
+		held := &binaryOperandResponse{charged: len(original[side])}
+		response := p.evaluateBinaryOperandForJoin(r, expr, side, original[1-side], held, resultType)
+		if response == held || response.status >= http.StatusBadRequest {
+			return false
+		}
+		bodies[side] = response.body.Bytes()
+		read = true
+	}
+	return read
 }
 
 // writeBinaryOperandFailure answers an operand's failure as the expression's.
@@ -510,9 +541,6 @@ func (p *Proxy) evaluateBinaryOperandForJoin(r *http.Request, expr *logqlpkg.Bin
 	}
 	if response.status >= 400 && response.overflowed {
 		return overflowed
-	}
-	if id, ok := boundOf(overflowed.pending); ok && response.status < 400 {
-		p.metrics.RecordLimitHit(strings.TrimPrefix(boundFlags[id], "-"), limitspec.Fallback.String())
 	}
 	return response
 }

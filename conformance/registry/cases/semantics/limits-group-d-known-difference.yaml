@@ -6,8 +6,9 @@ proves:
   - status-400
 consumer: any
 why: |
-  Five bounds were hard-coded and answered an untyped 500 (`Internal Server Error`) or a 400 with the proxy's own
-  text: the operand evaluations (1024) and nesting depth (64) of the binary metric expressions of one request, the
+  Five bounds were hard-coded and answered an untyped 500 (`Internal Server Error`; measured for an operand of 1,020,000
+  samples joined to a small one) or a 400 with the proxy's own text (`binary expression evaluation limit exceeded`,
+  measured for 65 nested binary operators and for 514 distinct operands): the operand evaluations (1024) and nesting depth (64) of the binary metric expressions of one request, the
   samples of one binary operand (1,000,000), the samples of the answers the proxy evaluates for one request and of one
   encoded binary answer (1,000,000), and the evaluation points of one proxy-evaluated window (1,000,000). They are
   now registry limits with flags, Helm values and (for the sample and point bounds) per-tenant overrides:
@@ -24,7 +25,8 @@ why: |
   flag and value in the request error log line only: a documented difference that holds only while an operator-set
   bound is below what the query needs. With the defaults the evaluation-point bound is never reached by a client
   request (the request validation answers Loki's 11,000-point text first), and the others need a query of about 500
-  binary operators, 64 nested levels, or about 90 series at 11,000 points.
+  distinct operands (two evaluations per binary operator), 65 nested binary operators, or about 90 series at 11,000
+  points; TestGroupDDefaultBoundsAnswer pins the first two at the defaults, and Loki's 200 for them is recorded.
 request:
   scope: internal
   entry: limitExceeded and requestBounds.Check (internal/proxy/limit_resolver.go); nextBinaryEvaluation, binarySamplesByTime, checkBinaryOutputSample, binaryJSONEncoder.point, binaryConstantResponse, encodeWindowMatrix, buildBoundedBareParserMetric
@@ -35,7 +37,8 @@ request:
     through the matched-only read (the answer of an unbounded proxy, counted as a fallback).
     TestLimitResolver_EvalPointsUnreachableAtDefaults and TestLimitResolver_EvalPointsBoundEveryWindow pin the point
     bound; TestLimitResolver_CheckAtUnderAndOverEveryBound the defaults and the at/under/over edges;
-    TestLimitResolver_TenantBounds the per-tenant resolution; TestGroupDBoundsLokiAnswers Loki's 200 answers and the
+    TestLimitResolver_TenantBounds the per-tenant resolution and TestLimitResolver_TenantBoundsAreNeverPublished that
+    the keys are never published; TestGroupDDefaultBoundsAnswer the depth and evaluation bounds at their defaults; TestGroupDBoundsLokiAnswers Loki's 200 answers and the
     evaluator's Loki-equal join at the default bounds.
 compare:
   mode: exact

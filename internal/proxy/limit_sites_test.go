@@ -46,6 +46,13 @@ var limitFallbackSentinels = map[string]bool{"errBodyTooLarge": true, "errManual
 
 var limitConstName = regexp.MustCompile(`(?i)max|limit|budget|cap|threshold`)
 
+// statusName is an operand an HTTP status is compared with; such a comparison with 100-599 is not a bound.
+var statusName = regexp.MustCompile(`(?i)status|code`)
+
+// limitInternalCapacities are constants a comparison may use without a registry entry, each with the reason it never
+// changes a client answer (memo sizes, log gates, probe depths, batch sizes). Review every addition.
+var limitInternalCapacities = map[string]string{}
+
 // limitSiteCategories are the ratchet's categories:
 //   - constructor_calls: limit answers built outside the resolver;
 //   - bound_comparisons: a value compared with an integer literal of at least 64, or with a constant named like a
@@ -136,6 +143,9 @@ func countLimitSites(t *testing.T) (limitSiteCounts, map[string]bool) {
 				case *ast.BinaryExpr:
 					switch n.Op {
 					case token.GTR, token.GEQ, token.LSS, token.LEQ:
+						if isStatusComparison(n) {
+							break
+						}
 						if isBoundOperand(n.X, consts) || isBoundOperand(n.Y, consts) {
 							counts.add("bound_comparisons", rel)
 						}
@@ -161,6 +171,19 @@ func calleeName(e ast.Expr) string {
 	return ""
 }
 
+// isStatusComparison is an HTTP status (an operand named status or code) compared with a literal in 100-599.
+func isStatusComparison(n *ast.BinaryExpr) bool {
+	status := func(lit, other ast.Expr) bool {
+		b, ok := lit.(*ast.BasicLit)
+		if !ok || b.Kind != token.INT {
+			return false
+		}
+		v, err := strconv.Atoi(b.Value)
+		return err == nil && v >= 100 && v <= 599 && statusName.MatchString(calleeName(other))
+	}
+	return status(n.X, n.Y) || status(n.Y, n.X)
+}
+
 func isBoundOperand(e ast.Expr, consts map[string]bool) bool {
 	switch e := e.(type) {
 	case *ast.BasicLit:
@@ -170,7 +193,8 @@ func isBoundOperand(e ast.Expr, consts map[string]bool) bool {
 		v, err := strconv.ParseInt(strings.ReplaceAll(e.Value, "_", ""), 0, 64)
 		return err == nil && v >= 64
 	case *ast.Ident:
-		return consts[e.Name] && limitConstName.MatchString(e.Name)
+		_, internal := limitInternalCapacities[e.Name]
+		return consts[e.Name] && limitConstName.MatchString(e.Name) && !internal
 	case *ast.ParenExpr:
 		return isBoundOperand(e.X, consts)
 	case *ast.CallExpr:
@@ -268,6 +292,7 @@ func f(err error, n int) {
 	_ = newRowLimitError(1, "rows", 2)
 	if isRowLimitError(err) || errors.Is(err, errBodyTooLarge) {}
 	if n > 1000 || n >= maxThings || n < int64(maxThings) || n > 63 {}
+	if resp.StatusCode >= 400 || w.status < 500 {}
 }`
 	f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
 	if err != nil {
@@ -286,7 +311,7 @@ func f(err error, n int) {
 				got["fallback_branches"]++
 			}
 		case *ast.BinaryExpr:
-			if (n.Op == token.GTR || n.Op == token.GEQ || n.Op == token.LSS) && (isBoundOperand(n.X, consts) || isBoundOperand(n.Y, consts)) {
+			if (n.Op == token.GTR || n.Op == token.GEQ || n.Op == token.LSS) && !isStatusComparison(n) && (isBoundOperand(n.X, consts) || isBoundOperand(n.Y, consts)) {
 				got["bound_comparisons"]++
 			}
 		}

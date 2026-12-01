@@ -37,6 +37,13 @@ func groupDDataSet() oraclerun.EngineDataSet {
 		}
 		set.Streams = append(set.Streams, stream)
 	}
+	// The operands of the default-bound cases (groupDDefaultCases), each its own selector.
+	for i := 0; i <= 513; i++ {
+		set.Streams = append(set.Streams, oraclerun.EngineStream{
+			Labels:  map[string]string{"app": "a" + strconv.Itoa(i), "pod": "a"},
+			Entries: []oraclerun.EngineEntry{{TS: (groupDTime - 30) * 1e9, Line: "n=1"}},
+		})
+	}
 	add := func(id, query string) {
 		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: id, Unaligned: true, Form: url.Values{
 			"query": {query}, "start": {strconv.FormatInt(groupDTime, 10)}, "end": {strconv.FormatInt(groupDTime+120, 10)}, "step": {"60"},
@@ -45,23 +52,34 @@ func groupDDataSet() oraclerun.EngineDataSet {
 	for _, c := range groupDCases {
 		add(c.name, c.query)
 	}
+	for _, c := range groupDDefaultCases {
+		add("default/"+c.name, c.query)
+	}
 	add("operand/api", limitAggAPI)
 	add("operand/web", limitAggWeb)
 	add("join/api-web", limitAggAPI+` / `+limitAggWeb)
 	return set
 }
 
-// TestGroupDBoundsLokiAnswers: Loki answers every query that reaches a group D bound 200 with series. The binary
+// TestGroupDBoundsLokiAnswers: Loki answers every query that reaches a group D bound 200 with series, at the tight
+// bounds of groupDCases and at the defaults (groupDDefaultCases: 65 nested binary operators, 514 operands). The binary
 // evaluator, fed Loki's own operand answers, gives Loki's join at the default bounds and the limit answer under a
 // tight operand or output bound (the route reads a matched-only operand first:
 // TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys).
 // conformance: semantics/limits-group-d-known-difference, loki_api_v1_query_range
 func TestGroupDBoundsLokiAnswers(t *testing.T) {
 	answers := lokiEngineAnswers(t, groupDAnswers, []oraclerun.EngineDataSet{groupDDataSet()})
+	ids := []string{}
 	for _, c := range groupDCases {
-		a := answers[c.name]
+		ids = append(ids, c.name)
+	}
+	for _, c := range groupDDefaultCases {
+		ids = append(ids, "default/"+c.name)
+	}
+	for _, id := range ids {
+		a := answers[id]
 		if a.Status != 200 || len(decodeMatchResult(t, a.Body)) == 0 {
-			t.Fatalf("%s: Loki %d %s %s, want 200 with series", c.name, a.Status, a.Error, a.Body)
+			t.Fatalf("%s: Loki %d %s %.300s, want 200 with series", id, a.Status, a.Error, a.Body)
 		}
 	}
 	api, web, join := answers["operand/api"].Body, answers["operand/web"].Body, answers["join/api-web"].Body

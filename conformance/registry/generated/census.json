@@ -2244,8 +2244,10 @@
     "internal/proxy/limit_errors_test.go | status-429",
     "internal/proxy/limit_errors_test.go | status-500",
     "internal/proxy/limit_fallbacks_unreachable_test.go | semantics/log-query-default-limit",
+    "internal/proxy/limit_group_d_defaults_test.go | semantics/limits-group-d-known-difference",
     "internal/proxy/limit_group_d_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/limit_group_d_loki_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/limit_resolver_test.go | limits/published-equals-enforced",
     "internal/proxy/limit_resolver_test.go | operator-configurable-limits",
     "internal/proxy/limit_resolver_test.go | semantics/error-layer-proxy-limit-status",
     "internal/proxy/limit_resolver_test.go | semantics/limits-group-d-known-difference",
@@ -4032,7 +4034,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 958,
+      "go": 959,
       "playwright": 3
     },
     "page_kinds": {
