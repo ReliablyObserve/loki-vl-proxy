@@ -14,7 +14,8 @@ import (
 // mux on a response cache hit, with -drilldown-max-staleness on, for the
 // clients the Drilldown chart layer passes through (an API client, Explore)
 // and for Drilldown charts: a historic window passes through, a near-now one
-// is the layer's own work (parse, key, record lookup, the detached read).
+// is answered by the layer from the response cache (no parse, record lookup
+// or detached read).
 func BenchmarkDrilldownChartLayer(b *testing.B) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"_time":"2026-11-13T10:30:00Z","app":"nginx","hits":"3"}` + "\n"))

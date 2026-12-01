@@ -286,3 +286,53 @@ func TestDrilldownChart_CutTimeoutFollowsTheBudget(t *testing.T) {
 		}
 	}
 }
+
+// A Drilldown chart the response cache holds is answered from it as the
+// response cache answers every client: at once, exact, with no VictoriaLogs
+// call, no detached read and no new record (a hit reads nothing, so the
+// chart's record keeps the read start of the answer that read VictoriaLogs).
+//
+// conformance: quality/drilldown-answer-budget
+func TestDrilldownChart_ResponseCacheHitStartsNoRead(t *testing.T) {
+	now := time.Now().Truncate(10 * time.Second)
+	rows := extentJSONFixture(now.Add(-6*time.Hour), 6*time.Hour)
+	srv, fake := newPushdownFakeVL(t, rows, nil)
+	fake.stored = NewLabelTranslator(LabelStyleUnderscores, nil).ToVL
+	held := &holdingVL{inner: srv.Config.Handler}
+	heldSrv := httptest.NewServer(held)
+	t.Cleanup(heldSrv.Close)
+	p, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	compat := cache.New(time.Hour, 1000)
+	t.Cleanup(compat.Close)
+	p.compatCache = compat
+	query := `sum by (app) (count_over_time({app="api"} [10s]))`
+	step := 10 * time.Second
+	first := chartRequest(t, mux, query, now.Add(-2*time.Hour), now, step, true)
+	if first.code != http.StatusOK || first.stale || len(first.result) == 0 {
+		t.Fatalf("first answer %+v", first)
+	}
+	held.hold()
+	t.Cleanup(held.release)
+	before := held.calls.Load()
+	runs := func() float64 {
+		return internalOperationCount(p, "drilldown_chart_refresh", "ok") + internalOperationCount(p, "drilldown_chart_refresh", "error") +
+			internalOperationCount(p, "drilldown_chart", "exact") + internalOperationCount(p, "drilldown_chart", "partial") +
+			internalOperationCount(p, "drilldown_chart", "waited")
+	}
+	runsBefore := runs()
+	got := within(t, 2*time.Second, func() chartAnswer { return chartRequest(t, mux, query, now.Add(-2*time.Hour), now, step, true) })
+	if got.code != http.StatusOK || got.stale || len(got.warnings) != 0 {
+		t.Fatalf("repeat answered %+v, want the cached exact answer", got)
+	}
+	gotJSON, _ := json.Marshal(got.result)
+	firstJSON, _ := json.Marshal(first.result)
+	if string(gotJSON) != string(firstJSON) {
+		t.Fatalf("repeat differs from the first answer:\n got %s\nwant %s", gotJSON, firstJSON)
+	}
+	if calls := held.calls.Load(); calls != before {
+		t.Fatalf("a response cache hit made %d VictoriaLogs calls", calls-before)
+	}
+	if n := runs() - runsBefore; n != 0 {
+		t.Fatalf("a response cache hit ran the chart layer's read or record path %v times", n)
+	}
+}

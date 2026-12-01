@@ -45,6 +45,8 @@ import (
 // nothing is zero-filled. The full read completes in the background and fills the
 // caches for the next request. Without a previous answer, or when the cut
 // window would read VictoriaLogs, the request waits for the full answer.
+// A chart the response cache holds is answered from it as for every client,
+// before any of this.
 
 // drilldownPartialWarning is the warning of a Drilldown chart answered without
 // its newest part.
@@ -160,18 +162,27 @@ func drilldownMetricQuery(ctx context.Context, query string) bool {
 
 // drilldownChartLayer serves Drilldown charts (see the file comment); every
 // other request goes to next unchanged.
-func (p *Proxy) drilldownChartLayer(endpoint string, next http.HandlerFunc) http.HandlerFunc {
+func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFunc) http.HandlerFunc {
 	if endpoint != "query_range" {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Every other client passes through before anything allocates (the
-		// tenant header's lookup canonicalises its name).
+		// Every other client passes through first.
 		if p.drilldownMaxStaleness <= 0 || r.Method != http.MethodGet || clientprofile.Detect(r.Header).Surface != clientprofile.SurfaceDrilldown {
 			next.ServeHTTP(w, r)
 			return
 		}
-		orgID := r.Header.Get("X-Scope-OrgID")
+		orgID := r.Header.Get("X-Scope-Orgid") // the canonical key: Header.Get allocates any other spelling
+		// A historic window passes through (drilldownLastAnswerFor would
+		// refuse it) before anything allocates.
+		endNs, ok := parseLokiTimeToUnixNano(strings.TrimSpace(firstNonEmpty(r.FormValue("end"), r.FormValue("to"))))
+		if bound := p.drilldownMaxStalenessFor(orgID); !ok || bound <= 0 || time.Since(time.Unix(0, endNs)) > bound {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if p.serveDrilldownChartHit(w, r, endpoint, route, next) {
+			return
+		}
 		ref := p.drilldownLastAnswerFor(r, "query_range", orgID)
 		if !ref.ok {
 			next.ServeHTTP(w, r)
@@ -185,6 +196,29 @@ func (p *Proxy) drilldownChartLayer(endpoint string, next http.HandlerFunc) http
 		ref.key = drilldownChartEndPrefix + ref.key[len(drilldownLastAnswerPrefix):]
 		p.serveDrilldownChart(w, r, next, ref, stepNs)
 	})
+}
+
+// serveDrilldownChartHit answers a Drilldown chart the response cache holds
+// as the response cache does (compatCacheMiddleware), with no detached run,
+// record or parse: a hit reads no VictoriaLogs, so the chart's record keeps
+// the read start of the answer that did. With both label names answered
+// (bothNamesLayer rewrites the hit), a hit goes through next instead. false:
+// not in the response cache, nothing written.
+func (p *Proxy) serveDrilldownChartHit(w http.ResponseWriter, r *http.Request, endpoint, route string, next http.Handler) bool {
+	key, ok := p.compatCacheKey(endpoint, r)
+	ttl := p.compatAnswerTTL(endpoint)
+	if !ok || ttl <= 0 {
+		return false
+	}
+	if !p.labelTranslator.answersBothNames() {
+		served, _ := p.serveCompatHit(endpoint, route, w, r, key, ttl, time.Now())
+		return served
+	}
+	if _, _, _, _, hit := p.compatCacheLookup(endpoint, r, key, ttl); !hit {
+		return false
+	}
+	next.ServeHTTP(w, r)
+	return true
 }
 
 // drilldownStepNs is the request's step in nanoseconds.

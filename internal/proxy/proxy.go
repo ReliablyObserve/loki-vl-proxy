@@ -2503,7 +2503,7 @@ func (p *Proxy) routeHandler(endpoint, route string, h http.HandlerFunc) http.Ha
 				p.requestLogger(endpoint, route,
 					p.queryStatsLayer(endpoint, p.lowercaseQueryKeywords(p.lokiQueryParamValidation(endpoint,
 						p.tenantLimitsMiddleware(endpoint,
-							p.alignToStepMiddleware(endpoint, p.drilldownChartLayer(endpoint,
+							p.alignToStepMiddleware(endpoint, p.drilldownChartLayer(endpoint, route,
 								p.bothNamesLayer(endpoint, p.compatCacheMiddleware(endpoint, route,
 									inner))))))))), p.rejectAdmission)))))
 }
