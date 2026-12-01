@@ -1,10 +1,14 @@
 package lower
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 )
 
 // The guarded filters are printed from trees built once per kind and operator (numericTemplates): the text is the
@@ -33,11 +37,15 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 					if isNumericEquality(e) {
 						spellings = exactSpellingsPattern(e)
 					}
-					wantGuard, wantFilter, wantFailure := numericGuardedTrees(field, flag, bound, spellings, tc.kind, cmp)
-					guard, filter, failure := numericGuardedFilters(field, flag, e)
+					wantGuard, wantClassify, wantFilter, wantFailure := numericGuardedTrees(field, flag, bound, spellings, tc.kind, cmp)
+					guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
 					want := (logsql.PipeFormat{Template: "1", ResultField: flag, If: wantGuard}).String()
 					if got := guard.String(); got != want {
 						t.Errorf("%s %s %s guard:\n got %s\nwant %s", field, cmp, tc.value, got, want)
+					}
+					want = (logsql.PipeFormat{Template: "2", ResultField: flag, If: wantClassify}).String()
+					if got := classify.String(); got != want {
+						t.Errorf("%s %s %s classify:\n got %s\nwant %s", field, cmp, tc.value, got, want)
 					}
 					if got, want := filter.String(), wantFilter.String(); got != want {
 						t.Errorf("%s %s %s filter:\n got %s\nwant %s", field, cmp, tc.value, got, want)
@@ -64,7 +72,7 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 	}
 	for k := range numericTemplates {
 		tpl := &numericTemplates[k]
-		for _, tree := range []logsql.FilterExpr{tpl.guard, tpl.failure} {
+		for _, tree := range []logsql.FilterExpr{tpl.guard, tpl.classify, tpl.failure} {
 			if !logsql.ValidTemplate(tree) {
 				t.Errorf("kind %d: a template tree holds a node Template does not substitute in", k)
 			}
@@ -75,6 +83,59 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 					t.Errorf("kind %d cmp %d: a template tree holds a node Template does not substitute in", k, c)
 				}
 			}
+		}
+	}
+}
+
+// A pipeline of more comparisons than the guarded form fits in numericGuardTextBudget is written without the guard, so
+// VictoriaLogs reads it instead of refusing it as longer than its -search.maxQueryLen: across the number of
+// comparisons, each kind and a long label name, a log query and a metric query, the text is guarded until the guarded
+// text would pass the budget, and every guarded text sent stays within VictoriaLogs' default limit of 16384 bytes. (The
+// unguarded form of many equalities with spellings can pass it on its own, as it did before the guarded form.)
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
+	const vlMaxQueryLen = 16384
+	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s < %dms", "%s == %dKB"} {
+		for _, name := range []string{"n", "averyveryverylonglabelnamethatgoesonandon"} {
+			guardedSeen, fellBack, first := false, false, 0
+			for n := 1; n <= 40; n++ {
+				var b strings.Builder
+				b.WriteString(`{app="a"} | json`)
+				for i := 0; i < n; i++ {
+					fmt.Fprintf(&b, " | "+leaf, name+strconv.Itoa(i), i+1)
+				}
+				logQ := b.String()
+				for _, q := range []string{logQ, `sum by (app) (count_over_time(` + logQ + ` [5m]))`} {
+					op, err := PlanQuery(q, planOfTB(t, q), Profile{Caps: logsql.CapabilitiesFor("v1.54.0")})
+					if err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+					text := physical.Encode(op)
+					guarded := strings.Contains(text, "__lvp_nc")
+					if guarded && len(text) > vlMaxQueryLen {
+						t.Errorf("%d comparisons (%s): %d bytes, past VictoriaLogs' default limit", n, leaf, len(text))
+					}
+					if q != logQ {
+						continue
+					}
+					if guarded {
+						if fellBack {
+							t.Errorf("%d comparisons (%s): guarded after a shorter pipeline fell back", n, leaf)
+						}
+						if len(text) > numericGuardTextBudget {
+							t.Errorf("%d comparisons (%s): guarded text of %d bytes past the budget", n, leaf, len(text))
+						}
+						guardedSeen = true
+					} else if !fellBack {
+						fellBack, first = true, n
+					}
+				}
+			}
+			if !guardedSeen || !fellBack {
+				t.Errorf("%s, %s: guarded %v, fell back %v: the walk does not cross the budget", leaf, name, guardedSeen, fellBack)
+			}
+			t.Logf("%q, name of %d bytes: unguarded from %d comparisons", leaf, len(name)+1, first)
 		}
 	}
 }

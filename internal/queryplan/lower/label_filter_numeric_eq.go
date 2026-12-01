@@ -259,7 +259,7 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 	if lb.numericErrorMode && isNumericComparison(e) {
 		// The guarded exact form (label_filter_numeric_guard.go): the guard's pipe goes in front of the stage.
 		var filter logsql.FilterExpr
-		lb.numericGuard, filter, lb.numericError = numericGuardedFilters(field, lb.numericFlag, e)
+		lb.numericGuard, lb.numericClassify, filter, lb.numericError = numericGuardedFilters(field, lb.numericFlag, e)
 		return filter
 	}
 	if isNumericEquality(e) {

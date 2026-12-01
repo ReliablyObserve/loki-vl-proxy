@@ -34,6 +34,20 @@ why: |
   (allocations at or below the translator's, TestParserLabelsLoweringAllocatesNoMoreThanTheTranslator).
   Stored fields and stream labels get a separate design later.
 
+  Query length: the conversion check is written once per comparison, in a
+  pipe that marks the flagged rows Loki fails to convert ("2" in the flag
+  field); the error mark and the filter read the flag, and the filter needs
+  no syntax check of its own for a number or a duration (a flagged row Loki
+  converts holds the kind's syntax). `| json | status >= 500` is 745 bytes of
+  LogsQL (1,335 before). VictoriaLogs refuses a query longer than its
+  -search.maxQueryLen (16,384 bytes by default) before it reads data, so a
+  log query whose guarded text would pass 8,192 bytes
+  (lower.numericGuardTextBudget: room for the stats pipes around it and for
+  a request that sends it twice) is written without the guard, as a
+  pipeline that does not mark conversion errors: it answers, with the
+  differences listed below for such pipelines (about ten comparisons: 13 of
+  `n >= 1` on short names, 6 size equalities; TestNumericGuardFallsBackPastTheTextBudget).
+
   Accepted VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean
   rows over 24h, median of 9 interleaved runs, the lowering's own text, run
   2026-11-28):
@@ -78,7 +92,8 @@ why: |
   size unit, a comma separator, exa units E/EB/EiB), dropped where Loki
   compares it; a several-unit duration spelling under an equality; a value
   Loki rejects within float64 rounding of 2^63 ns or 2^64 bytes, left
-  unmarked; a present but empty json value.
+  unmarked; a present but empty json value; a pipeline whose guarded text
+  passes 8,192 bytes, read without the marks.
 
   TestNumericLabelFilterErrorStageOrder records 23 full pipeline answers.
   Bounded replay preserves conversion details, generated parser errors and

@@ -317,10 +317,10 @@ func numericEqualityText(field, op string, kind logql.LabelFilterValueKind, lit 
 }
 
 // numericGuardedText is the text of the guarded exact form of e on field with its flag (numericGuardedFilters): the
-// guard's pipe, the mark of the values Loki fails to convert and the filter.
+// guard's pipe, the pipe that marks the flagged values Loki fails to convert, the error mark and the filter.
 func numericGuardedText(field, flag string, e *logql.LabelFilterExpr) string {
-	guard, filter, failure := numericGuardedFilters(field, flag, e)
-	return guard.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
+	guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
+	return guard.String() + " " + classify.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
 }
 
 // conformance: semantics/label-filter-numeric-error-label
