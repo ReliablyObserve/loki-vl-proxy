@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
+  - `loki_vl_proxy_cache_hits_by_endpoint` and `loki_vl_proxy_cache_misses_by_endpoint` are recorded. They were exported but never counted. They now count the Loki answer cache's outcome of each client request once (the request line's `cache.result`) and leave `loki_vl_proxy_cache_hits_total` and `_misses_total` as they were.
+  - `loki_vl_proxy_cache_freshness_bypass_total{endpoint}`: cached answers a near-now request found but fetched again, because they were older than `-recent-tail-refresh-max-staleness`.
+  - `loki_vl_proxy_request_time_shape_total{endpoint,end,start_aligned}`: client requests by how near now their window ends (`near_now`, `fresh` within `-query-range-freshness`, `settled`) and whether their start, as sent, lies on the step, a whole minute or neither. 12 endpoints, 108 series.
+  - With `-cache-sizing-signals`: `loki_vl_proxy_cache_miss_causes_total{class,cause}` splits the sampled misses of the primary cache into `first_seen`, `expired`, `evicted`, `not_replica` and `not_stored`, plus `bypassed` for an answer a near-now request fetched again. It is estimated from the existing 1-in-16 key sample and scaled by 16.
+  - `loki_vl_proxy_backend_heavy_queue_wait_seconds{outcome}` times a heavy call's wait for a `-backend-max-concurrent-heavy-queries` slot (buckets from 0.5 ms to 30 s). `loki_vl_proxy_backend_heavy_slots_in_use` and `loki_vl_proxy_backend_heavy_queued` show the limiter now.
+  - `loki_vl_proxy_backend_inflight_body_bytes` and `_max` show the decoded bytes read so far from VictoriaLogs bodies not yet closed, and their high-water mark since start.
+  - `loki_vl_proxy_patterns_forward_failures_total{reason}` counts failed `/patterns` forwards to the peer holding the pattern state, by `timeout`, `canceled`, `status`, `too_large` or `error`.
+  - A stats call answered whole from stored stats buckets now counts the VictoriaLogs work it avoided in `loki_vl_proxy_vl_avoided_*_total{layer="stats_extent"}`. This applies when this replica read the same call (same arguments and buckets) from VictoriaLogs itself; other stats bucket reuse stays `cost="unknown"`.
+  - The shipped dashboard has panels for each, and `docs/observability.md` lists them.
+
+### Changed
+
+- `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+
+### Performance
+
+- A refreshed log query over a relative range (`now-6h` to `now`) reads only its newest rows from VictoriaLogs. With aligned splitting (the default), the first and last windows of a `query_range` started and ended at the request's bounds, so their cache keys moved on every refresh: the first window was read again and written to the cache (memory, disk and its peer owner) under a key no later request asked for, and the last one was read whole every time. Now:
+  - The first window, read newest first (the default), is read as its whole split window, kept under that window's key and trimmed to the range. The trimmed rows are the oldest of the split window, so the answer is the one a read of the first window alone gives. A refresh with a moved start reads it from the cache. Read oldest first, the first window is read alone and not kept, unless a kept split window holds every one of its rows.
+  - The last window is cut into 5-minute pieces (a twelfth of `-query-range-split-interval`) up to the last piece edge before `now - -query-range-freshness`, then the rest. Kept pieces come from the cache (memory, disk, peers) and the rest is read with one VictoriaLogs call, never more than one call for the window. A split window that ended less than `-query-range-freshness` ago is read the same way. Rows newer than `-query-range-freshness` are always read, as before.
+  - A window whose start is off the grid is no longer written to the cache.
+  Measured against VictoriaLogs v1.54.0 (579,196 rows over 8 days; ten refreshes 30 s apart at 22 minutes past the hour; one replica and two replicas sharing the peer tier gave the same counts): a sparse stream's refreshes made 10 VictoriaLogs calls instead of 20 at 1h, 6h, 24h and 7d (bytes 3,220 → 1,610 at 1h and 6h, 6,440 → 1,610 at 24h, 6,420 → 1,610 at 7d); a filtered query (`|= "needle"`) made 10 calls instead of 20 at 1h to 24h, with bytes 19,320 → 4,964, and 7,680 → 4,964 bytes at 7d; reading oldest first, its bytes went 19,320 → 16,604 at 1h to 24h with the same calls. Dense queries, whose newest window holds the limit, are unchanged. A cold request reads the rest of the first window's split window too: up to 768 bytes more in these runs. Every refreshed answer equals a cold proxy's. Queries whose Loki label filter refills rows per window keep reading their first and last windows whole.
+
+## [2.406.0] - 2026-12-01
+
+### Performance
+
+- `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
+
+## [2.405.0] - 2026-12-01
+
+### Added
+
+- New flag `-backend-max-decoded-response-bytes` (default `268435456`, Helm `extraArgs`), the least decoded size of one gzip or zstd VictoriaLogs response on every route that reads one. The 256 MiB that was fixed in the code is now the default of this flag. The decoded limit stays the larger of this value and `-backend-max-buffered-response-bytes`. A response above it fails with Loki's `500` message-size text as before; its log line now names `-backend-max-decoded-response-bytes` when this value sets the limit. The request coalescer reads a shared body up to the same limit: before, a limit above 256 MiB (this flag, or `-backend-max-buffered-response-bytes` above 256 MiB) was cut at 256 MiB by the coalescer and failed with a different error. Raising the value costs memory per request and does not make a query cheaper; a raw rows read stays bounded by `-ordered-json-metric-max-bytes` and `-manual-range-metric-row-limit`.
+
+## [2.404.0] - 2026-12-01
+
+### Added
+
+- The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
+
+## [2.403.0] - 2026-12-01
+
 ### Fixed
 
 - A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
@@ -15,14 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- A refreshed log query over a relative range (`now-6h` to `now`) reads only its newest rows from VictoriaLogs. With aligned splitting (the default), the first and last windows of a `query_range` started and ended at the request's bounds, so their cache keys moved on every refresh: the first window was read again and written to the cache (memory, disk and its peer owner) under a key no later request asked for, and the last one was read whole every time. Now:
-  - The first window, read newest first (the default), is read as its whole split window, kept under that window's key and trimmed to the range. The trimmed rows are the oldest of the split window, so the answer is the one a read of the first window alone gives. A refresh with a moved start reads it from the cache. Read oldest first, the first window is read alone and not kept, unless a kept split window holds every one of its rows.
-  - The last window is cut into 5-minute pieces (a twelfth of `-query-range-split-interval`) up to the last piece edge before `now - -query-range-freshness`, then the rest. Kept pieces come from the cache (memory, disk, peers) and the rest is read with one VictoriaLogs call, never more than one call for the window. A split window that ended less than `-query-range-freshness` ago is read the same way. Rows newer than `-query-range-freshness` are always read, as before.
-  - A window whose start is off the grid is no longer written to the cache.
-
-  Measured against VictoriaLogs v1.54.0 (579,196 rows over 8 days; ten refreshes 30 s apart at 22 minutes past the hour; one replica and two replicas sharing the peer tier gave the same counts): a sparse stream's refreshes made 10 VictoriaLogs calls instead of 20 at 1h, 6h, 24h and 7d (bytes 3,220 → 1,610 at 1h and 6h, 6,440 → 1,610 at 24h, 6,420 → 1,610 at 7d); a filtered query (`|= "needle"`) made 10 calls instead of 20 at 1h to 24h, with bytes 19,320 → 4,964, and 7,680 → 4,964 bytes at 7d; reading oldest first, its bytes went 19,320 → 16,604 at 1h to 24h with the same calls. Dense queries, whose newest window holds the limit, are unchanged. A cold request reads the rest of the first window's split window too: up to 768 bytes more in these runs. Every refreshed answer equals a cold proxy's. Queries whose Loki label filter refills rows per window keep reading their first and last windows whole.
-
 - Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache. Label value requests that differ only in them no longer read VictoriaLogs again, and `/labels` ones no longer rebuild a separate answer. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
+
+## [2.402.1] - 2026-12-01
+
+### Performance
+
 - A label listing that reads 5-minute and minute buckets again on a replica whose listing reads are succeeding does it in one round of VictoriaLogs calls instead of two (#1821). Such a refresh happens on every label picker of a quiet service (its empty buckets are read again after the 30 s negative TTL) and on any listing after the labels TTL. A listing used to start four of those pieces and wait for one to succeed before starting the rest. Now, when a listing read of the replica succeeded within the last minute and none failed since, all of them start at once. Measured with every call delayed 4 s, `/labels` under the selector of a service that writes one row every 7 minutes, refreshed every 35 s over a 1h window ending now: each refresh 8.1 s → 4.1 s, with the same calls (8 to 11 per refresh) and byte-equal answers. The first listing of a fresh process still takes two rounds. A failed listing read ends the healthy state at once, so listings that start after it stop after four calls again; listings that started in the minute before an outage may each have sent all of their pieces, within the replica's `-metadata-inventory-max-concurrent-reads` slots. Hour and day buckets keep `-metadata-inventory-parallelism`.
 
 ## [2.402.0] - 2026-12-01

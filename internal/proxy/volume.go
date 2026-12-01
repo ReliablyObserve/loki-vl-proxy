@@ -228,6 +228,7 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 			}
 			return
 		}
+		p.noteFreshnessBypass(endpoint, cacheKey)
 	}
 	p.metrics.RecordCacheMiss()
 

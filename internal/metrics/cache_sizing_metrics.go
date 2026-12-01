@@ -51,6 +51,11 @@ func cacheSizingMetrics(snapshots []cache.SizingSnapshot) []signalMetric {
 		for t := range s.Dropped {
 			sum.Dropped[t] += s.Dropped[t]
 		}
+		for k := range s.MissCauses {
+			for c := range s.MissCauses[k] {
+				sum.MissCauses[k][c] += s.MissCauses[k][c]
+			}
+		}
 	}
 	if !enabled {
 		return nil
@@ -91,5 +96,12 @@ func cacheSizingMetrics(snapshots []cache.SizingSnapshot) []signalMetric {
 	for t, tier := range cache.SizingTiers {
 		dropped.points = append(dropped.points, signalPoint{labels: []signalLabel{{"tier", tier}}, value: sum.Dropped[t]})
 	}
-	return []signalMetric{ghost, keys, bytes, reuseMetric, hit, requested, dropped}
+	causes := signalMetric{name: "loki_vl_proxy_cache_miss_causes_total", kind: "counter",
+		help: "Estimated request-level lookups of the primary cache no tier answered, by answer class and cause: first_seen (a key not looked up or stored on this replica in the last 24h), expired (stored here, its TTL ran out), evicted (stored here, gone before its TTL ran out), not_replica (looked up here before, never stored here, and this replica is not one of the key's peer-cache replicas), not_stored (looked up here before, no answer stored here); bypassed counts answers the cache held but a near-now request fetched again (-recent-tail-refresh-max-staleness). From a 1-in-16 hash sample of the keys, scaled; -cache-sizing-signals."}
+	for k := cache.EndpointClass(0); k < cache.EndpointClassCount; k++ {
+		for c := cache.MissCause(0); c < cache.MissCauseCount; c++ {
+			causes.points = append(causes.points, signalPoint{labels: []signalLabel{{"class", k.String()}, {"cause", c.String()}}, value: sum.MissCauses[k][c]})
+		}
+	}
+	return []signalMetric{ghost, keys, bytes, reuseMetric, hit, requested, dropped, causes}
 }

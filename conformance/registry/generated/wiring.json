@@ -126,6 +126,7 @@
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
       "internal/proxy/metadata_scan_sim_scenarios_test.go",
+      "internal/proxy/request_signals_test.go",
       "internal/proxy/stats_extent_cache_test.go",
       "test/e2e-compat/heavy_query_protection_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go"
@@ -620,6 +621,7 @@
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_inventory_memory_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/labels_alias_test.go",
       "internal/proxy/labels_cache_warm_test.go",
@@ -1019,6 +1021,12 @@
     "numeric-and-response-formatting": [
       "internal/proxy/manual_metric_encoding_test.go"
     ],
+    "observability-cache-reuse-signals": [
+      "internal/cache/sizing_signals_test.go",
+      "internal/metrics/request_signals_test.go",
+      "internal/proxy/request_signals_test.go",
+      "internal/proxy/vl_reuse_test.go"
+    ],
     "observability-metrics-histograms-and-labels": [
       "cmd/proxy/main_test.go",
       "internal/metrics/duration_buckets_test.go",
@@ -1031,6 +1039,7 @@
       "internal/metrics/request_flow_test.go",
       "internal/proxy/cache_reads_per_request_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
       "internal/proxy/query_lowering_test.go"
@@ -1054,8 +1063,10 @@
     ],
     "operator-configurable-limits": [
       "cmd/proxy/main_test.go",
+      "internal/config/drilldown_guide_test.go",
       "internal/config/generate_edge_test.go",
       "internal/config/registry_test.go",
+      "internal/proxy/backend_decoded_limit_test.go",
       "internal/proxy/backend_read_bounds_test.go",
       "internal/proxy/backend_response_guard_test.go",
       "internal/proxy/binary_budget_status_test.go",
@@ -1399,6 +1410,9 @@
     "quality/metadata-bounded-staleness": [
       "internal/proxy/metadata_edge_refresh_test.go",
       "test/e2e-compat/label_freshness_e2e_test.go"
+    ],
+    "quality/pipeline-error-series-chosen-at-random": [
+      "internal/querycorpus/pipeline_error_series_random_test.go"
     ],
     "quality/probe-regexp-parse-cost": [
       "internal/proxy/vl_regexp_class_oracle_test.go",
@@ -2075,6 +2089,7 @@
     ],
     "semantics/label-browser-cold-first-listing": [
       "internal/proxy/label_inventory_plan_log_test.go",
+      "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/label_values_stream_proof_oracle_test.go",
       "internal/proxy/label_values_stream_proof_test.go",
       "internal/proxy/metadata_inventory_count_batch_oracle_test.go",
@@ -3556,7 +3571,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 801,
+  "registry_items": 803,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -3681,7 +3696,8 @@
       "cache-restart-handover"
     ],
     "internal/cache/sizing_signals_test.go": [
-      "cache-sizing-signals"
+      "cache-sizing-signals",
+      "observability-cache-reuse-signals"
     ],
     "internal/capability/docs_test.go": [
       "vl-capability-layer"
@@ -3714,6 +3730,9 @@
     ],
     "internal/clientprofile/detect_test.go": [
       "drilldown/client-detection-captured-header-sets"
+    ],
+    "internal/config/drilldown_guide_test.go": [
+      "operator-configurable-limits"
     ],
     "internal/config/generate_edge_test.go": [
       "operator-configurable-limits"
@@ -4010,6 +4029,9 @@
     "internal/metrics/request_flow_test.go": [
       "observability-query-flow"
     ],
+    "internal/metrics/request_signals_test.go": [
+      "observability-cache-reuse-signals"
+    ],
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels"
     ],
@@ -4070,6 +4092,9 @@
     "internal/proxy/backend_capabilities_test.go": [
       "instrumentation-reveals-no-secrets",
       "vl-capability-layer"
+    ],
+    "internal/proxy/backend_decoded_limit_test.go": [
+      "operator-configurable-limits"
     ],
     "internal/proxy/backend_heavy_test.go": [
       "backend-admission-and-heavy-query-queueing",
@@ -4781,6 +4806,11 @@
       "semantics/label-inventory-exact-and-incremental"
     ],
     "internal/proxy/label_inventory_plan_log_test.go": [
+      "loki_api_v1_labels",
+      "observability-query-flow",
+      "semantics/label-browser-cold-first-listing"
+    ],
+    "internal/proxy/label_inventory_slow_pieces_test.go": [
       "loki_api_v1_labels",
       "observability-query-flow",
       "semantics/label-browser-cold-first-listing"
@@ -5607,6 +5637,10 @@
       "query-stats-envelope",
       "semantics/error-request-validation-parity"
     ],
+    "internal/proxy/request_signals_test.go": [
+      "backend-admission-and-heavy-query-queueing",
+      "observability-cache-reuse-signals"
+    ],
     "internal/proxy/request_time_reference_test.go": [
       "semantics/step-duration-grammar-wider-than-loki",
       "window-bounds-and-step-alignment"
@@ -6196,6 +6230,7 @@
       "quality/probe-regexp-parse-cost"
     ],
     "internal/proxy/vl_reuse_test.go": [
+      "observability-cache-reuse-signals",
       "observability-vl-savings"
     ],
     "internal/proxy/volume_segments_test.go": [
@@ -6448,6 +6483,9 @@
     "internal/querycorpus/physical_split_test.go": [
       "semantics/label-replace-new-label",
       "semantics/without-over-inner-aggregation-collapses"
+    ],
+    "internal/querycorpus/pipeline_error_series_random_test.go": [
+      "quality/pipeline-error-series-chosen-at-random"
     ],
     "internal/querycorpus/plan_corpus_test.go": [
       "semantics/label-replace-new-label",
@@ -7984,7 +8022,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 966,
+  "tests_with_markers": 972,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8143,5 +8181,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 531
+  "wired_items": 533
 }

@@ -60,6 +60,7 @@ gap:
   loki: 'Loki engine oracle (test/oracle/loki), 200 at every step'
   proxy: 'Loki''s values at 53 ms, 50 ms, 1 s and 10 s, with a row bound below the hour, as Drilldown, and in time chunks'
   planned_test: 'TestRankedParserWindowMatchesLoki (internal/querycorpus, recorded Loki engine and VictoriaLogs v1.49/v1.54), TestSlidingWindowChunks_* (internal/proxy)'
+  note: 'Verified 2026-12-01 on main ce448423f against Loki 3.7.10 and VictoriaLogs v1.54.0 (issue #1795 closing run, three replicas, query_range sent to the replicas'' load balancer; the same answers through real Grafana 13.3.1 on main b817597fd): the issue''s query over a fixed 80 s range answers 200 with 20 series at 50 ms, 53 ms and 1 s, equal to Loki at every checked step; with -backend-max-buffered-response-bytes at 1 MiB v2.366.0 answers the issue''s 500 ResourceExhausted and main answers Loki''s values at every step (bench/scenarios/results/issues-1795-1821.json, docs/real-life-scenarios.md).'
   clusters: []
 perf:
   max_ratio: 2.0
