@@ -673,7 +673,9 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		if results == nil {
 			return metadataEdgeAnswer{}
 		}
-		if ref.atOnce {
+		if ref.atOnce && !partial {
+			// Only a moved window of the same length is answered at once; a
+			// longer range answered from a shorter one still waits the budget.
 			break
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))

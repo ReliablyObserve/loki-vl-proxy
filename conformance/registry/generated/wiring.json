@@ -272,6 +272,7 @@
     ],
     "drilldown/new-range-partial-answer": [
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "test/e2e-fleet/drilldown_new_range_partial_test.go"
     ],
     "drilldown/patterns-full-range-counts": [
@@ -4478,6 +4479,7 @@
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/drilldown_detected_labels_at_once_test.go": [
+      "drilldown/new-range-partial-answer",
       "loki_api_v1_detected_labels",
       "quality/drilldown-answer-budget"
     ],
