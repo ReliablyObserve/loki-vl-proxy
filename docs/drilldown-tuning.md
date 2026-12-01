@@ -32,9 +32,9 @@ Find where a slow page spends its time before changing anything.
 | Which request of the page is slow, and is the time VictoriaLogs' or the proxy's? | The `request` log line: `flow.vl.calls`, `flow.vl.ms`, `flow.cache.*` and `flow.proxy.ms` ([query flow fields](observability.md#query-flow-flow)), or `loki_vl_proxy_request_phase_seconds{phase}` by route |
 | How long does one VictoriaLogs call take? | `loki_vl_proxy_backend_duration_seconds{system="vl"}` by route |
 | How many VictoriaLogs calls does one request make? | `-debug-vl-calls-header` adds `X-Loki-VL-Backend-Calls` to every answer (for a test, not for production traffic) |
-| How are label listings assembled? | `flow.inventory.*` on the `request` line: buckets from the cache, revalidated, scanned, and edges read live |
-| Do requests wait for a slot? | `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation` `backend_heavy_query_admission`, `backend_metadata_scan_admission` or `metadata_inventory_read_admission` (outcomes `admitted`, `waited`, `skipped`, `rejected`, `canceled`) |
-| Are Drilldown answers served within the answer budget? | `operation="drilldown_answer"` (outcomes `exact`, `stale`, `waited`, `busy`) and `operation="metadata_edge_answer"` (`exact`, `stale`, `waited`); answers served from the last answer carry `X-Proxy-Stale-Response` |
+| How are label listings assembled? | `flow.inventory.*` on the `request` line: buckets from the cache, revalidated, scanned, and edges read live; `flow.inventory.slowest_*_ms` is the slowest bucket scan, edge, row count and read-slot wait |
+| Do requests wait for a slot? | `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation` `backend_heavy_query_admission`, `backend_metadata_scan_admission` or `metadata_inventory_read_admission` (heavy queries and metadata scans: `admitted`, `skipped`, `rejected`, `canceled`, plus `shed` for a stopped metadata scan, with the wait in the duration; inventory reads: `waited`, `skipped`, `canceled`) |
+| Are Drilldown answers served within the answer budget? | `operation="drilldown_answer"` (outcomes `exact`, `stale`, `waited`, `busy`, and `kept_richer` when a read listing less did not replace the kept answer) and `operation="metadata_edge_answer"` (`exact`, `stale`, `waited`); answers served from the last answer carry `X-Proxy-Stale-Response` |
 | Who loads VictoriaLogs? | `/debug/queries` with `-server.enable-query-analytics` ([heaviest callers](observability.md#the-heaviest-callers-debugqueries)) and the per-tenant cost metrics |
 
 A request whose `flow.vl.ms` is close to its duration waits for VictoriaLogs; the settings below either make fewer
@@ -66,8 +66,8 @@ problem: report it.
 at most `-drilldown-max-background-refreshes` of them.
 
 **Trade-off.** An answer can lag VictoriaLogs by up to the staleness bound, where Loki answers from its index and never
-lags; `0` keeps every answer exact. A shorter budget answers faster and stale more often. Both are per tenant through
-`-tenant-limits` (`drilldown_max_staleness`).
+lags; `0` keeps every answer exact. A shorter budget answers faster and stale more often. The Drilldown staleness bound
+can be set per tenant through `-tenant-limits` (`drilldown_max_staleness`).
 
 **Measured.** [Logs Drilldown when VictoriaLogs is slow](real-life-scenarios.md#logs-drilldown-when-victorialogs-is-slow).
 
@@ -90,9 +90,10 @@ one listed recently; the `request` line shows many `flow.inventory.buckets_scann
   window needs, so the refresh is answered from memory.
 
 **VictoriaLogs cost.** The same buckets are read either way; parallelism only runs them side by side, so VictoriaLogs
-sees more concurrent listing calls per request, up to `-metadata-inventory-max-concurrent-reads` per replica. Short
-bucket listings are cheap; the long ones go through the metadata-scan limiter below. Buckets are shared through the
-peer cache, so replicas do not read the same bucket twice.
+sees more concurrent listing calls per request, up to `-metadata-inventory-max-concurrent-reads` bucket reads per
+replica (row counts and unaligned edges take no slot). Short
+bucket listings are cheap; the long ones go through the metadata-scan limiter below. Sealed buckets are shared
+through the peer cache, so a replica reuses what another already read.
 
 **Trade-off.** More concurrent calls per replica. Size `-metadata-inventory-max-concurrent-reads` × replicas against
 what VictoriaLogs serves at once (`-search.maxConcurrentRequests`).
@@ -119,7 +120,8 @@ runs one bucket at a time after the replica's own calls drained, never while Vic
 select slots, and is shared through the peer cache.
 
 **Trade-off.** Background VictoriaLogs work for tenants that may not come back; lower the horizon or the tenant count
-on a VictoriaLogs with little headroom, `0` turns each part off.
+on a VictoriaLogs with little headroom. `0` turns the horizon, the label-value warm and the high-cardinality warm
+off (`-metadata-inventory-warm-tenants=0` means the default), and `-labels-cache-warm=false` stops the preset warm.
 
 **Measured.** [Pod values warmed before anyone asks](real-life-scenarios.md#pod-values-warmed-before-anyone-asks).
 
@@ -132,7 +134,8 @@ in their own memory tier and disk file. It needs the disk cache (`-disk-cache-pa
 chart). `-index-store-memory-bytes` and `-index-store-max-disk-bytes` size it;
 `-index-store-tenant-max-bytes` keeps one tenant from taking all of it.
 
-**VictoriaLogs cost.** Fewer reads: a sealed hour is read once per fleet and then served from memory, disk or a peer.
+**VictoriaLogs cost.** Fewer reads: a stored sealed hour is served from memory, disk or a peer instead of being listed
+again; the inventory's row-count revalidation still applies.
 
 **Trade-off.** Disk space and the memory budget. A refused segment takes the read cache's path, as without the store.
 
@@ -141,7 +144,8 @@ chart). `-index-store-memory-bytes` and `-index-store-max-disk-bytes` size it;
 ### Charts queue or answer 429
 
 **What you see.** Level charts, volume and field breakdowns load panel by panel, or answer
-`429 too many outstanding requests`; `operation="backend_heavy_query_admission"` shows `waited` and `rejected`.
+`429 too many outstanding requests`; `operation="backend_heavy_query_admission"` shows long durations and
+`rejected`.
 
 **Settings.**
 
@@ -181,16 +185,17 @@ window by window.
 ### Long label ranges or `detected_labels` are slow on a big tenant
 
 **What you see.** A 7-day label browser or `detected_labels` waits; `operation="backend_metadata_scan_admission"`
-shows `waited` or `rejected`.
+shows long durations, `rejected` or `shed`.
 
 **Settings.**
 
 - `-backend-max-concurrent-metadata-scans` and `-backend-min-concurrent-metadata-scans`:
   the ceiling and floor of the adaptive limit on long-range metadata scans per replica
   ([adaptive admission](configuration.md#adaptive-admission)). It counts the selects VictoriaLogs runs for others,
-  so a fleet stays near one replica's limit.
-- `-detected-labels-max-streams`: the streams one `detected_labels` listing reads in one call; a
-  query with more is read label by label (same answer, one more round).
+  read from its `/metrics`, so a fleet stays near one replica's limit (not behind a vmauth, whose `/metrics` has no
+  such series).
+- `-detected-labels-max-streams`: the streams one `detected_labels` listing reads in one call (VictoriaLogs
+  v1.50+); a query with more is read label by label.
 
 **VictoriaLogs cost.** Long scans read every row of their range; the limiter keeps them inside VictoriaLogs' memory
 headroom.
@@ -237,12 +242,13 @@ precisely.
 ## Fleet sizing
 
 - Every per-replica limit multiplies by the replica count: heavy queries, inventory reads, background refreshes and
-  admitted requests. Metadata scans are the exception: their limiter reads VictoriaLogs' own load.
+  admitted requests. Metadata scans are the exception where their limiter can read VictoriaLogs' own load.
 - A peer cache lets replicas share inventory buckets, index store segments and cached answers, so adding a replica
   does not add VictoriaLogs reads for what another replica already read. Without it every replica reads the same
   buckets itself.
-- Keep the replicas' cache settings equal (and `-cache-key-secret` the same on every replica), so their cache keys
-  match and their entries are shared.
+- Keep the replicas' cache settings equal. Entries scoped to forwarded credentials are shared only when every replica
+  has the same `-cache-key-secret` (without one the key is derived from
+  `-peer-auth-token`, and without that it differs per process).
 - Roll one pod at a time with the hand-over on, so the replicas left serve and restore the new one.
 
 ## Settings at a glance
@@ -273,7 +279,7 @@ A chart-managed value is set through its own chart key, not `extraArgs`.
 | `-backend-max-concurrent-heavy-queries` | `2` | `2` | `extraArgs.backend-max-concurrent-heavy-queries` | heavy stats and raw calls per replica | VictoriaLogs memory per heavy call |
 | `-backend-heavy-query-min-range` | `6h0m0s` | — | `extraArgs.backend-heavy-query-min-range` | range from which a call is heavy | none |
 | `-backend-heavy-query-queue-wait` | `20s` | `20s` | `extraArgs.backend-heavy-query-queue-wait` | how long heavy calls queue before 429 | none |
-| `-stats-query-range-concurrency` | `0` | — | `extraArgs.stats-query-range-concurrency` | `stats_query_range` calls per replica | concurrent stats calls |
+| `-stats-query-range-concurrency` | `0` | — | `extraArgs.stats-query-range-concurrency` | `stats_query_range` calls per replica (`0`: the built-in 4) | concurrent stats calls |
 | `-drilldown-burst-window-ms` | `50` | — | `extraArgs.drilldown-burst-window-ms` | fuses the Fields tab's count queries | fewer calls |
 | `-query-range-span-max` | `24h0m0s` | — | `extraArgs.query-range-span-max` | one read for many sparse windows | fewer, larger calls |
 | `-query-range-split-interval` | `1h0m0s` | `1h` | `extraArgs.query-range-split-interval` | window size of the window cache | one call per window |
