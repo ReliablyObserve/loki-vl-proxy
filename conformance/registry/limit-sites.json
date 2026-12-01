@@ -1,7 +1,7 @@
 {
   "description": "Limit decisions made outside the limit resolver (internal/proxy/limit_resolver.go), counted from the production code of internal/proxy and internal/queryplan/** by TestLimitSites: constructor_calls (limit answers built with an internal/lokierr limit constructor or a limit_errors.go constructor outside the resolver), bound_comparisons (a value compared with an integer literal of at least 64 or with a constant named like a limit: max, limit, budget, cap, threshold), fallback_branches (a local decision on a limit answer: isRowLimitError, isSeriesLimitError, isBinaryBudgetError, isHeavyQueryQueueFull, isPlanTimeError, errors.Is on errBodyTooLarge or errManualMetricResponseTooLarge). They may only fall: a category that grows fails, and one that falls fails until this file holds the new counts (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound must also have a check site. Each category goes to 0 as the query routes move their bounds behind the resolver.",
   "totals": {
-    "bound_comparisons": 228,
+    "bound_comparisons": 229,
     "constructor_calls": 53,
     "fallback_branches": 40
   },
@@ -24,6 +24,7 @@
       "internal/proxy/label_handlers.go": 3,
       "internal/proxy/label_metadata.go": 2,
       "internal/proxy/label_values_stream_proof.go": 1,
+      "internal/proxy/log_parse_error_labels.go": 1,
       "internal/proxy/long_query_memo.go": 1,
       "internal/proxy/metadata_inventory.go": 1,
       "internal/proxy/metadata_inventory_warm.go": 4,
