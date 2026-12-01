@@ -81,6 +81,7 @@ See [Translation Modes Guide](translation-modes.md) for mode-selection profiles 
 | `-patterns-startup-peer-warm-timeout` | — | `5s` | Startup timeout for peer warm merge of pattern snapshots |
 | `-field-mapping` | `FIELD_MAPPING` | — | JSON custom field mappings |
 | `-field-mapping-label-mode` | `FIELD_MAPPING_LABEL_MODE` | (empty) | Which names of a mapped field answers show: unset (one name per field), `original`, `alias` or `both`. See [Field mapping label modes](#field-mapping-label-modes) |
+| `-field-value-translation` | `FIELD_VALUE_TRANSLATION` | (empty) | JSON table of canonical values for a field: an alias in a stream selector matcher or an early label filter becomes its canonical value before any handler reads the query. See [Field value translation](#field-value-translation) |
 | `-stream-fields` | — | — | Comma-separated `_stream_fields` labels used for stream selector optimization and label-surface hints |
 | `-service-name-stream-label-only` | — | `false` | Declare that VictoriaLogs stores `service_name` only as a stream label (or not at all) and `service.name` never as a regular field of a row whose stream has a `service.name` label. A positive `{service_name="x"}` matcher then also sends the stream filter `{service_name="x" or service_name="", service.name="x" or service_name="", service.name=""}` beside the derived `service_name` filter, so VictoriaLogs reads only the streams that can hold that service (with `service.name` as an OpenTelemetry stream field, that service's streams) instead of every stream in the window. Answers are unchanged while the declaration holds; where it does not, rows can be missed. See [service_name stream filter](#service_name-stream-filter) for the checks to run before turning it on |
 | `-service-name-stream-route` | — | `false` | Off by default; opt in only for a large, mostly idle VictoriaLogs: it lowered throughput under load (see [service_name stream filter](#service_name-stream-filter)). Read a log query of one service (`{service_name="x"}`, a positive matcher with a value) from the streams that can hold it, through VictoriaLogs' stream index, when a VictoriaLogs read sent beside it over the same window and tenant finds no row the narrowing leaves out; otherwise the read is sent again with the derived filter alone. Answers are those of the derived filter. One more VictoriaLogs read per log read, which reads the other streams: log reads get shorter, VictoriaLogs' work does not drop. See [service_name stream filter](#service_name-stream-filter) |
@@ -105,6 +106,46 @@ Configure `-label-style` and `-metadata-field-mode` with flags (or Helm `extraAr
 ```
 
 A field can have more than one mapping. Queries and `/loki/api/v1/label/{name}/values` accept every `loki_label`.
+
+### Field value translation
+
+A field can hold several spellings of one value: an ingest pipeline rewrites `production`, `prd` and `live` to `prod` for the sources that pass through it, while an alert, a dashboard or an old client still asks for `production`. `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs.field-value-translation`) names one canonical value for each class of spellings of a field. The field is given by its VictoriaLogs name, as in `-field-mapping`:
+
+```bash
+./loki-vl-proxy \
+  -field-mapping='[{"vl_field":"deployment.environment","loki_label":"env"}]' \
+  -field-value-translation='[{"vl_field":"deployment.environment","classes":[
+    {"canonical":"prod","aliases":["production","prd","live"]},
+    {"canonical":"stage","aliases":["staging","stg"]},
+    {"canonical":"dev","aliases":["development"]}]}]'
+```
+
+An alias in a query is replaced by its canonical value before any handler reads the query. It is one value in, one value out: the match is never widened, and a query that already uses the canonical value reaches VictoriaLogs byte for byte as it does without the flag.
+
+| Query | Reaches VictoriaLogs as |
+| --- | --- |
+| `{env="production"}` | `{env="prod"}` |
+| `{env!="staging"}` | `{env!="stage"}` |
+| `{env=~"production\|staging"}` | `{env=~"prod\|stage"}` |
+| `{env="prod"}`, `{env="qa"}` (a value in no class) | unchanged |
+| `{env=~"production\|prod.*"}` (a regex that is not a plain alternation) | unchanged |
+| `{app="x"} \| env="staging"` (a label filter before any parser stage) | `{app="x"} \| env="stage"` |
+| `{app="x"} \| json \| env="staging"` (a label filter behind a parser, `label_format`, `drop` or `keep`) | unchanged |
+
+What it reads:
+
+- The matchers of a stream selector, in a log query, a metric query and a binary expression, and the selectors of `match[]` and `match` (`/series`, `/index/volume`, `/patterns` and the other routes that take them), and the `query` of the label values routes.
+- A label filter written before any stage that can add, rename or drop a label. Behind such a stage the name may be a parsed label, so the filter is left as written.
+- `=` and `!=` by value; `=~` and `!~` only when the regex is a plain alternation of literals (letters, digits, `_` and `-`).
+- A name in the query reaches its field through the label translator, so a field mapping (`env`) and the underscore name (`deployment_environment`) both read the configured field.
+
+What it does not do:
+
+- It does not change stored data and it does not rewrite answers. A row stored with an alias is not found by a query for the canonical value: normalize the source at ingest, which is the better fix wherever it is possible.
+- It does not widen a query to match every spelling of a class.
+- A query the validation rejects is left as sent, so an error answer names the text as sent. A table that is ambiguous (an alias in two classes, an alias that is another class's canonical value, an empty value) fails at startup, naming the flag.
+
+Every replica needs the same table: the response cache and the peer cache are keyed by the translated query. `loki_vl_proxy_internal_operation_total{operation="field_value_translation"}` counts the queries that were translated (`translated`) or whose translation the validation refused (`refused`).
 
 ### Field mapping label modes
 

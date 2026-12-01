@@ -523,6 +523,9 @@ type Config struct {
 	// listings show: original (default, also empty), alias or both.
 	FieldMappingLabelMode FieldMappingLabelMode
 	FieldMappings         []FieldMapping // custom VL↔Loki field name mappings
+	// FieldValueTranslation is the JSON table of -field-value-translation: for a field, the canonical value of each
+	// alias, applied to the values of the queries (see field_value_translation.go). Empty: no translation.
+	FieldValueTranslation string
 	TranslateOTel         *bool
 
 	// Stream optimization
@@ -1011,6 +1014,7 @@ type Proxy struct {
 	stepVerdicts                          *stepVerdicts
 	patternsCustom                        []string
 	labelTranslator                       *LabelTranslator
+	fieldValues                           *fieldValueTranslation // -field-value-translation, nil when unset
 	metadataFieldMode                     MetadataFieldMode
 	rejectDottedNames                     bool                  // -logql-dotted-names resolved; see loki_profile.go
 	labelBrowse                           bool                  // -label-browse-extensions resolved
@@ -1705,6 +1709,10 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	labelTranslator.SetFieldMappingLabelMode(labelMode)
+	fieldValues, err := parseFieldValueTranslation(cfg.FieldValueTranslation)
+	if err != nil {
+		return nil, err
+	}
 	// After the mode: a declared base name of a mapped field is a query name of
 	// that field in the alias and both modes.
 	declaredLabelFields := buildDeclaredLabelFields(cfg.StreamFields, cfg.ExtraLabelFields, labelTranslator)
@@ -1841,6 +1849,7 @@ func New(cfg Config) (*Proxy, error) {
 		stepVerdicts:                          newStepVerdicts(),
 		patternsCustom:                        patternsCustom,
 		labelTranslator:                       labelTranslator,
+		fieldValues:                           fieldValues,
 		metadataFieldMode:                     metadataFieldMode,
 		rejectDottedNames:                     rejectDottedNames,
 		labelBrowse:                           labelBrowse,

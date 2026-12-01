@@ -88,6 +88,9 @@ func (p *Proxy) lowercaseQueryKeywords(next http.HandlerFunc) http.HandlerFunc {
 				setRequestQuery(r, text)
 			}
 		}
+		if p.fieldValues != nil {
+			p.translateRequestFieldValues(r)
+		}
 		next(w, r)
 	}
 }

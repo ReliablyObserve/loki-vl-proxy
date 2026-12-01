@@ -1,0 +1,61 @@
+id: field-value-translation
+kind: semantics
+title: The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it
+
+loki: |
+  Not a Loki surface. Loki has no value mapping: each stored spelling of a value is a separate label value, so a
+  query for env="prod" does not match rows stored as production.
+
+victorialogs: |
+  VictoriaLogs stores the value a source wrote. An ingest normalizer may rewrite it for some sources, and older rows
+  and other sources keep their spelling.
+
+proxy: |
+  -field-value-translation holds, for a VictoriaLogs field, classes of one canonical value and its aliases. Before any
+  handler reads a query (the request rewrite, lowercaseQueryKeywords), an alias in a stream selector matcher, in a
+  match[] or match selector, or in a label filter written before any label-changing stage, is replaced by its
+  canonical value. The translation is one value in, one value out: = and != translate by value, =~ and !~ only a
+  plain alternation of literals, and a canonical value, a value in no class, and every other text are left exactly as
+  sent. A query the validation rejects is never changed, so an error answer names the text as sent. A name in the
+  query reaches its field through the label translator, so a field mapping (env, deployment_environment) and the
+  underscore names resolve to the configured field. A table that is ambiguous fails at startup.
+
+implementation:
+  - internal/proxy/field_value_translation.go
+  - internal/proxy/http_utils.go
+  - internal/proxy/proxy.go
+  - cmd/proxy/main.go
+
+decisions:
+  - id: translate-not-widen
+    chosen: 'An alias becomes its canonical value: one value in, one value out, so the match is never widened and a canonical value is not changed'
+    over: ['matching every spelling of a class (in(...)), which reads rows the query did not name and changes the VictoriaLogs call of a canonical value', 'rewriting the stored data']
+    why: |
+      The operator normalizes at ingest and keeps old clients working. A translation keeps the VictoriaLogs call of
+      a query that is already canonical byte for byte, and cannot make a query read more than it names. Rows that a
+      source still stores in another spelling are found by normalizing that source, or by a later match mode.
+    evidence: 'TestFieldValueTranslation_VictoriaLogsReceivesTheCanonicalValue: the long spelling never reaches VictoriaLogs, and a canonical query makes the same calls with and without the table (2026-12-01)'
+    code: [internal/proxy/field_value_translation.go]
+    tests: [TestFieldValueTranslation_Translate, TestFieldValueTranslation_RequestMiddleware, TestFieldValueTranslation_VictoriaLogsReceivesTheCanonicalValue]
+    quality: 'A canonical value, a value in no class and a text that is not a plain selector come back unchanged.'
+    pending: true
+  - id: rejected-query-is-left-as-sent
+    chosen: 'A query the validation rejects is left as sent, and so is a translation the validation would reject'
+    over: ['translating before the validation, which moves the position of a later syntax error']
+    why: |
+      Loki's error names the position of the text as sent. A translation changes the length of the text, so it is
+      applied only to a valid query.
+    evidence: 'TestFieldValueTranslation_RejectedQueryIsLeftAsSent (2026-12-01)'
+    code: [internal/proxy/field_value_translation.go]
+    tests: [TestFieldValueTranslation_RejectedQueryIsLeftAsSent]
+    quality: 'An error answer is the answer for the text as sent.'
+    pending: true
+  - id: ambiguous-table-fails-at-startup
+    chosen: 'An alias in two classes, an alias that is another class canonical value, an empty value or a mode other than translate fails at startup, naming the flag'
+    over: ['accepting the first class and ignoring the rest']
+    why: 'An ambiguous table would translate one query two ways depending on the order of the table.'
+    evidence: 'TestParseFieldValueTranslation_RejectsAmbiguousTables, TestNew_RejectsAnInvalidFieldValueTranslation (2026-12-01)'
+    code: [internal/proxy/field_value_translation.go]
+    tests: [TestParseFieldValueTranslation, TestParseFieldValueTranslation_RejectsAmbiguousTables, TestNew_RejectsAnInvalidFieldValueTranslation]
+    quality: 'The operator sees the error before the proxy serves a query.'
+    pending: true
