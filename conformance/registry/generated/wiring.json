@@ -325,6 +325,7 @@
       "test/e2e-fleet/field_mapping_label_mode_test.go"
     ],
     "field-value-translation": [
+      "internal/proxy/field_value_translation_cache_test.go",
       "internal/proxy/field_value_translation_property_test.go",
       "internal/proxy/field_value_translation_test.go"
     ],
@@ -820,6 +821,7 @@
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/physical_sites_test.go",
+      "internal/proxy/pipeline_exposure_differential_test.go",
       "internal/proxy/plain_stream_labels_test.go",
       "internal/proxy/plan_spellings_loki_test.go",
       "internal/proxy/query_lowering_test.go",
@@ -1316,6 +1318,7 @@
       "test/e2e-compat/loki_profile_parity_test.go"
     ],
     "profiles/label-filter-on-line-field": [
+      "internal/proxy/pipeline_exposure_differential_test.go",
       "internal/proxy/stage_field_exposure_test.go",
       "test/e2e-compat/stage_field_exposure_test.go"
     ],
@@ -1347,6 +1350,8 @@
     ],
     "profiles/stage-field-exposure": [
       "internal/proxy/label_filter_readers_differential_test.go",
+      "internal/proxy/pipeline_exposure_cost_test.go",
+      "internal/proxy/pipeline_exposure_differential_test.go",
       "internal/proxy/stage_field_exposure_test.go",
       "internal/translator/label_format_rename_test.go",
       "test/e2e-compat/stage_field_exposure_test.go"
@@ -4691,6 +4696,9 @@
       "field-mapping-label-names",
       "semantics/field-mapping-label-modes"
     ],
+    "internal/proxy/field_value_translation_cache_test.go": [
+      "field-value-translation"
+    ],
     "internal/proxy/field_value_translation_property_test.go": [
       "field-value-translation"
     ],
@@ -5471,6 +5479,14 @@
     ],
     "internal/proxy/pipeline_error_rules_loki_test.go": [
       "semantics/loki-pipeline-error-rules"
+    ],
+    "internal/proxy/pipeline_exposure_cost_test.go": [
+      "profiles/stage-field-exposure"
+    ],
+    "internal/proxy/pipeline_exposure_differential_test.go": [
+      "loki_api_v1_query_range",
+      "profiles/label-filter-on-line-field",
+      "profiles/stage-field-exposure"
     ],
     "internal/proxy/plain_stream_labels_test.go": [
       "loki_api_v1_query_range",
@@ -8082,7 +8098,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 979,
+  "tests_with_markers": 982,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

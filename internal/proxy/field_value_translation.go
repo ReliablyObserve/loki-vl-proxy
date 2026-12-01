@@ -609,6 +609,13 @@ func (p *Proxy) translateRequestFieldValues(r *http.Request) {
 	if t == nil {
 		return
 	}
+	// The cache keys, the flights and the multi-tenant fan-out read the raw query. A rewritten request is encoded again
+	// by setRequestQuery (parameters sorted, one escaping), and a client sends its parameters in the order it built
+	// them, so the alias and the canonical spelling of one request would get two keys and the cached answer of one
+	// would not serve the other. Every request gets the one encoding while a table is configured.
+	if r.URL.RawQuery != "" {
+		r.URL.RawQuery = r.URL.Query().Encode()
+	}
 	if query := r.FormValue("query"); query != "" {
 		if text, ok := p.translateFieldValues(r, query); ok {
 			setRequestQuery(r, text)
