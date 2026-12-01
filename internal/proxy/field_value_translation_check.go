@@ -44,8 +44,10 @@ func (t *fieldValueTranslation) translateChecked(query string, vlField func(stri
 	if t == nil || !t.mayChange(query) {
 		return query, fieldValueUnchanged
 	}
-	tree, err := logql.Parse(query)
-	if err != nil {
+	// The parse is the memoised one (sharedLogQLExpr): it is read only here, and the handlers behind the rewrite
+	// read the same tree for the query they get, so the translation adds no parse to a request.
+	tree, ok := sharedLogQLExpr(query)
+	if !ok {
 		return query, fieldValueUnchanged
 	}
 	want := fingerprint(tree, t.rule(vlField), vlField)
@@ -56,8 +58,8 @@ func (t *fieldValueTranslation) translateChecked(query string, vlField func(stri
 	if !changed {
 		return query, fieldValueIncomplete
 	}
-	edited, err := logql.Parse(text)
-	if err != nil || fingerprint(edited, nil, vlField) != want {
+	edited, ok := sharedLogQLExpr(text)
+	if !ok || fingerprint(edited, nil, vlField) != want {
 		return query, fieldValueIncomplete
 	}
 	return text, fieldValueTranslated
