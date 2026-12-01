@@ -19,8 +19,8 @@ import (
 // (buildMetricFixture: streams named from the query's selectors, so every query selects data):
 //   - mixed: that data as is (json, logfmt, plain and broken lines, structured metadata, unwrap samples);
 //   - plain: the same streams and times, every line a text no parser reads as the query's fields;
-//   - highcard: every stream the query selects split into limitDiffHighcardStreams streams by a pod label, two
-//     lines each, so the series limits trip (Loki's 500, the proxy's 1000, the tight profile's 50);
+//   - highcard: every stream the query selects split into limitDiffHighcardStreams streams by a pod label, one line
+//     each, so the series limits trip (Loki's 500, the proxy's 1000, the tight profile's 50);
 //   - wide: the mixed lines padded to limitDiffWideLineBytes and repeated limitDiffWideRepeat times, so the tight
 //     byte and sample bounds trip and the default ones do not.
 const (
@@ -55,16 +55,27 @@ func limitDiffFixture(kind string, p *queryplan.Plan) metricFixture {
 			f.Entries[i].Line = limitDiffPlainLines[i%len(limitDiffPlainLines)]
 		}
 	case limitDiffKindHighcard:
-		f = highcardFixture(f)
+		f = highcardFixture(f, p)
 	case limitDiffKindWide:
 		f = wideFixture(f)
 	}
 	return f
 }
 
-// highcardFixture splits every stream with entries into limitDiffHighcardStreams streams (label pod), each holding
-// two of the stream's lines at their own times shifted by the pod's index in milliseconds (every time distinct).
-func highcardFixture(f metricFixture) metricFixture {
+// highcardFixture splits every stream a selector of the query selects into limitDiffHighcardStreams streams (label
+// pod), each holding one of the stream's lines at its own time shifted by the pod's index in milliseconds (every time
+// distinct). A stream no selector selects keeps its lines as they are: it holds the selector's exclusion, and split it
+// would only add data nothing reads.
+func highcardFixture(f metricFixture, p *queryplan.Plan) metricFixture {
+	sels := logSelects(p.Root)
+	selected := func(s map[string]string) bool {
+		for _, sel := range sels {
+			if matchesAll(sel.Matchers, s) {
+				return true
+			}
+		}
+		return false
+	}
 	byStream := map[int][]metricEntry{}
 	for _, e := range f.Entries {
 		byStream[e.Stream] = append(byStream[e.Stream], e)
@@ -77,19 +88,25 @@ func highcardFixture(f metricFixture) metricFixture {
 	sort.Ints(streams)
 	for _, s := range streams {
 		es := byStream[s]
+		if !selected(f.Streams[s]) {
+			idx := len(out.Streams)
+			out.Streams = append(out.Streams, f.Streams[s])
+			for _, e := range es {
+				e.Stream = idx
+				out.Entries = append(out.Entries, e)
+			}
+			continue
+		}
 		for pod := 0; pod < limitDiffHighcardStreams; pod++ {
 			labels := map[string]string{"pod": fmt.Sprintf("p%04d", pod)}
 			for k, v := range f.Streams[s] {
 				labels[k] = v
 			}
-			idx := len(out.Streams)
+			e := es[pod%len(es)]
+			e.Stream = len(out.Streams)
+			e.TS += int64(pod) * int64(time.Millisecond)
 			out.Streams = append(out.Streams, labels)
-			for j := 0; j < 2; j++ {
-				e := es[(2*pod+j)%len(es)]
-				e.Stream = idx
-				e.TS += int64(pod) * int64(time.Millisecond)
-				out.Entries = append(out.Entries, e)
-			}
+			out.Entries = append(out.Entries, e)
 		}
 	}
 	return out
@@ -214,6 +231,7 @@ func TestLimitDiffEngineDryRun(t *testing.T) {
 			took := time.Since(start)
 			bytes := 0
 			statuses := map[string]int{}
+			examples := map[string][]string{}
 			for _, a := range answers {
 				bytes += len(a.Body) + len(a.Error)
 				key := strconv.Itoa(a.Status)
@@ -225,6 +243,10 @@ func TestLimitDiffEngineDryRun(t *testing.T) {
 					key += " " + msg
 				}
 				statuses[key]++
+				if a.Status != 200 && len(examples[key]) < 3 {
+					i, _ := strconv.Atoi(strings.SplitN(a.ID, "/", 2)[0])
+					examples[key] = append(examples[key], a.ID+" "+queries[i].q+" -> "+a.Error)
+				}
 			}
 			keys := make([]string, 0, len(statuses))
 			for k := range statuses {
@@ -233,6 +255,9 @@ func TestLimitDiffEngineDryRun(t *testing.T) {
 			sort.Strings(keys)
 			t.Logf("kind %-8s max_series %4d: %d queries, %d lines, %d answers, %s, %.1f MB answers; %s",
 				kind, maxSeries, len(queries), lines, len(answers), took.Round(time.Millisecond), float64(bytes)/1e6, strings.Join(keys, " "))
+			for _, k := range sortedKeysOf(examples) {
+				t.Logf("  %s: %s", k, strings.Join(examples[k], "\n    "))
+			}
 		}
 	}
 }
