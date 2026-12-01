@@ -53,6 +53,9 @@ request:
     The same view answered over the last 15 minutes within
     -drilldown-max-staleness, and VictoriaLogs slower than
     -drilldown-answer-budget.
+  verify:
+    blocked_by: moved_window
+    reason: "a shorter range of the same view asked first, then a longer one while VictoriaLogs answers slower than the budget"
 compare:
   mode: observed
   fields: [data]

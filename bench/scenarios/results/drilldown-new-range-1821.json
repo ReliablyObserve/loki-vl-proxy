@@ -6,7 +6,7 @@
   "main": "8dfdcff51",
   "build": "ab719e418",
   "stack": "local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node), Grafana 13.3.1 with Logs Drilldown 3.2.0, three proxy replicas per build as host processes with disk caches and the peer cache behind one load balancer, a shim delaying every VictoriaLogs call by 4 s",
-  "data": "40 services over 6 hours and one busy selector {cluster=\"c1\", namespace=\"ns1\", container=\"ingress\"} with 40 stored attributes per line over 3.5 hours, new lines every second; Drilldown requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it, and the 3h round again 40 s later, two runs per build interleaved (main, change, main, change), each on new proxies"
+  "data": "40 services over 6 hours and one busy selector `{cluster=\"c1\", namespace=\"ns1\", container=\"ingress\"}` with 40 stored attributes per line over 3.5 hours, new lines every second; Drilldown requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it, and the 3h round again 40 s later, two runs per build interleaved (main, change, main, change), each on new proxies"
  },
  "rows": [
   {
