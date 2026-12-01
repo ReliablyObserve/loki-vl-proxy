@@ -147,10 +147,13 @@ func (r *drilldownRecorded) writeTo(w http.ResponseWriter) {
 	_, _ = w.Write(r.body)
 }
 
-// drilldownMetricQuery reports a metric (matrix) query.
-func drilldownMetricQuery(ctx context.Context, query string) bool {
-	parsed, err := parseLogQLExpr(ctx, query)
-	if err != nil {
+// drilldownMetricQuery reports a metric (matrix) query. It reads the parse
+// the request validation left in the plan memo (sharedLogQLExpr): the layer
+// runs after the validation, on the same query text, so it does not parse the
+// query again.
+func drilldownMetricQuery(query string) bool {
+	parsed, ok := sharedLogQLExpr(query)
+	if !ok {
 		return false
 	}
 	switch parsed.(type) {
@@ -190,7 +193,7 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 			return
 		}
 		stepNs, stepOK := drilldownStepNs(r)
-		if !stepOK || !drilldownMetricQuery(r.Context(), r.FormValue("query")) {
+		if !stepOK || !drilldownMetricQuery(r.FormValue("query")) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -461,6 +464,11 @@ type drilldownTee struct {
 }
 
 func (t *drilldownTee) Write(b []byte) (int, error) {
+	// statusCapture.Write's default for the implicit 200 of a first Write,
+	// set here too: the answer is never sniffed as HTML.
+	if h := t.Header(); !t.wroteHeader && h.Get("Content-Type") == "" {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
 	n, err := t.statusCapture.Write(b)
 	if !t.over {
 		if t.buf.Len()+n > t.max {
