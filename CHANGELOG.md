@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
-
 ### Performance
 
 - Logs Drilldown charts answer within a second when VictoriaLogs is slow (#1821). A Drilldown chart (a metric `query_range` of the Logs Drilldown app: the level chart of each service on the landing page, the service page's charts) asks for a window relative to now, so every visit and refresh read its newest buckets from VictoriaLogs and waited for that read.
@@ -22,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
 - `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
+## [2.410.1] - 2026-12-01
+
+### Fixed
+
+- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
 
 ## [2.410.0] - 2026-12-01
 
