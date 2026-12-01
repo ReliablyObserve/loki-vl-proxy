@@ -39,6 +39,8 @@
     "drilldown/logs-footer-query-stats | query",
     "drilldown/long-range-pieces-answer-like-loki | compare:exact",
     "drilldown/long-range-pieces-answer-like-loki | query",
+    "drilldown/new-range-partial-answer | compare:observed",
+    "drilldown/new-range-partial-answer | gap:owner-kept",
     "drilldown/pattern-response-set-residual | compare:observed",
     "drilldown/pattern-response-set-residual | gap:open",
     "drilldown/pattern-response-set-residual | query",
@@ -1954,6 +1956,11 @@
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_label_name_values",
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_labels",
     "internal/proxy/drilldown_answer_budget_test.go | quality/drilldown-answer-budget",
+    "internal/proxy/drilldown_answer_contained_test.go | drilldown/new-range-partial-answer",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_labels",
+    "internal/proxy/drilldown_answer_contained_test.go | peer-cache-fleet-recovery",
+    "internal/proxy/drilldown_answer_contained_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/per-tenant-override",
@@ -4001,6 +4008,8 @@
     "test/e2e-compat/vl_stream_grouped_checks_test.go | vl-stream-grouped-label-checks",
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
     "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
+    "test/e2e-fleet/drilldown_new_range_partial_test.go | drilldown/new-range-partial-answer",
+    "test/e2e-fleet/drilldown_new_range_partial_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/field_mapping_label_mode_test.go | field-mapping-label-names",
     "test/e2e-fleet/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
     "test/e2e-fleet/inventory_warm_horizon_test.go | peer-cache-fleet-recovery",
@@ -4051,13 +4060,13 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 72,
+      "drilldown": 73,
       "explore": 288,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 970,
+      "go": 972,
       "playwright": 3
     },
     "page_kinds": {
@@ -4079,7 +4088,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 533
+    "wired_items": 534
   },
   "gates": [
     "A/B shape selection",
