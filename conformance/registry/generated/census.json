@@ -2581,6 +2581,7 @@
     "internal/proxy/pipeline_exposure_differential_test.go | loki_api_v1_query_range",
     "internal/proxy/pipeline_exposure_differential_test.go | profiles/label-filter-on-line-field",
     "internal/proxy/pipeline_exposure_differential_test.go | profiles/stage-field-exposure",
+    "internal/proxy/pipeline_exposure_sharing_test.go | profiles/stage-field-exposure",
     "internal/proxy/plain_stream_labels_test.go | loki_api_v1_query_range",
     "internal/proxy/plain_stream_labels_test.go | semantics/plain-name-after-parser-reads-stream-label",
     "internal/proxy/plan_defect_test.go | loki_api_v1_tail",
@@ -3306,6 +3307,8 @@
     "internal/queryplan/lower/keyword_field_names_test.go | semantics/translator-writes-keyword-field-names-bare",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go | semantics/label-filter-numeric-equality",
+    "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_syntax_test.go | semantics/label-filter-numeric-equality",
@@ -4075,7 +4078,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 976,
+      "go": 978,
       "playwright": 3
     },
     "page_kinds": {

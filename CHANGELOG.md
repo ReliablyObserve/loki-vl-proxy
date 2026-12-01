@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
 
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the
+  record of what the earlier stages expose instead of each holding a copy. Answers do not change. Upgrading is
+  recommended.
+
 ## [2.410.0] - 2026-12-01
 
 ### Added
