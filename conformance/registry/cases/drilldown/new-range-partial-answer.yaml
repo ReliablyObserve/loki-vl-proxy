@@ -1,0 +1,69 @@
+id: drilldown/new-range-partial-answer
+title: A Logs Drilldown list request of a new time range answers within -drilldown-answer-budget from the last answer of a shorter range inside its window, marked partial (owner-kept deviation)
+pending: true
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+consumer: drilldown
+why: |
+  Issue #1821, item 3. A user moves Logs Drilldown's time picker from the
+  default 15 minutes to 3 hours. The last answer of the same view
+  (quality/drilldown-answer-budget) is keyed by the window length, so the
+  first request of the 3h range had none and waited for every uncached
+  bucket: with every VictoriaLogs call delayed 4 s, /labels 8 s,
+  /label/pod/values 16 s and detected_labels 8 s, though the 15m answer the
+  replica (or a peer) held lists part of the 3h window. Loki answers these
+  from its index in milliseconds.
+
+  Now a Drilldown request to /labels, /label/{name}/values, /detected_labels
+  or /detected_fields with no usable last answer of its own length looks up
+  the last answers of the same view (tenant, auth scope, endpoint, query,
+  every other parameter) at the shorter Grafana ranges (7d, 2d, 24h, 12h, 6h,
+  3h, 1h, 30m, 15m, 5m), longest first, and takes the first whose window lies
+  inside the request's, read from VictoriaLogs at most
+  -drilldown-max-staleness ago and ending at most that bound before the
+  request's end, not empty and not read before a delete request of the
+  tenant. When the request's own read misses -drilldown-answer-budget it is
+  answered with that body plus Loki's warnings field ("still loading,
+  refresh to see more") and X-Proxy-Stale-Response: true; it is never stored
+  under any key. The read completes in the background (one per response
+  cache key, within -drilldown-max-background-refreshes) and stores the
+  exact answer and the request length's own last answer for the next
+  request. No VictoriaLogs call is added: the lookups are cache reads (memory,
+  disk, peers). Volume and index stats, whose numbers a shorter window
+  lowers, never take a shorter range's answer. The owner chose this on
+  2026-12-01 (69a); the warning is data-only in Drilldown, as for partial
+  charts (decision 45a).
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: 'now-3h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: "Source=grafana-lokiexplore-app"
+  precondition: |
+    The same view answered over the last 15 minutes within
+    -drilldown-max-staleness, and VictoriaLogs slower than
+    -drilldown-answer-budget.
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    Loki's answer for the window, or, while the read runs past the budget, the
+    shorter range's answer (a subset of the window's) with Loki's warnings
+    field and X-Proxy-Stale-Response: true; the next request after the read
+    gets the exact answer.
+gap:
+  status: owner-kept
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/drilldown_answer_budget.go containedDrilldownLastAnswer, serveDrilldownLastAnswer; -drilldown-max-staleness, -drilldown-answer-budget'
+  loki: 'metadata answers read from the index, never partial'
+  proxy: 'the last answer of a shorter range inside the window, with a warning, when the read misses the budget'
+  planned_test: 'TestDrilldownAnswer_LongerRangeAnsweredFromAShorterOneMarkedPartial, TestDrilldownAnswer_ShorterRangeOnlyFromTheSameViewInsideTheWindow, TestDrilldownAnswer_ShorterRangeAnswerServesAnotherReplica, TestDrilldownContainedAnswerFits, TestDrilldownContainedKeysOnlyForListsAndShorterRanges (internal/proxy)'
+  clusters: []

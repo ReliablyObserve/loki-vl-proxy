@@ -54,8 +54,11 @@ problem: report it.
   for labels, label values, detected labels, detected fields, the instant volume or index stats reads VictoriaLogs in
   the background and waits at most the budget. When the read is slower it gets the last answer of the same tenant,
   query, parameters and window length that ends at most the staleness bound earlier, marked
-  `X-Proxy-Stale-Response`, and the read completes for the next request. A first visit has no last answer and waits.
-  Charts and log lines are not answered this way.
+  `X-Proxy-Stale-Response`, and the read completes for the next request. A list request (labels, label values,
+  detected labels and fields) of a time range the view has no answer of yet, such as 3h after 15m, gets the last
+  answer of the longest shorter range inside its window instead, with Loki's `warnings` field ("still loading, refresh
+  to see more"): it lists only part of the window. A first visit with no shorter range answered waits. Charts, log
+  lines, volume and index stats are not answered this way.
 - `-drilldown-max-background-refreshes`: how many of those background reads one replica keeps running;
   one tenant may hold half. A request that finds no room waits for VictoriaLogs.
 - `-metadata-max-staleness` with `-metadata-edge-refresh-budget`: the same for

@@ -39,6 +39,8 @@
     "drilldown/logs-footer-query-stats | query",
     "drilldown/long-range-pieces-answer-like-loki | compare:exact",
     "drilldown/long-range-pieces-answer-like-loki | query",
+    "drilldown/new-range-partial-answer | compare:observed",
+    "drilldown/new-range-partial-answer | gap:owner-kept",
     "drilldown/pattern-response-set-residual | compare:observed",
     "drilldown/pattern-response-set-residual | gap:open",
     "drilldown/pattern-response-set-residual | query",
@@ -1779,6 +1781,7 @@
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
+    "internal/proxy/backend_decoded_limit_test.go | operator-configurable-limits",
     "internal/proxy/backend_heavy_test.go | backend-admission-and-heavy-query-queueing",
     "internal/proxy/backend_heavy_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/backend_heavy_test.go | heavy-metric-fetch-bounds",
@@ -1951,6 +1954,11 @@
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_label_name_values",
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_labels",
     "internal/proxy/drilldown_answer_budget_test.go | quality/drilldown-answer-budget",
+    "internal/proxy/drilldown_answer_contained_test.go | drilldown/new-range-partial-answer",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_labels",
+    "internal/proxy/drilldown_answer_contained_test.go | peer-cache-fleet-recovery",
+    "internal/proxy/drilldown_answer_contained_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/per-tenant-override",
@@ -4043,13 +4051,13 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 72,
+      "drilldown": 73,
       "explore": 288,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 965,
+      "go": 967,
       "playwright": 3
     },
     "page_kinds": {
@@ -4071,7 +4079,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 531
+    "wired_items": 532
   },
   "gates": [
     "A/B shape selection",
