@@ -34,6 +34,10 @@ why: |
   only by the second resolution). The skipped second resolution relies on the unscoped names holding the
   selector's, as the first answer already did; a field first written inside the names' near-now freshness
   bound is listed once the names list it.
+
+  Kept by the owner (decision 2026-12-01): under a selector, a field first written within the field names'
+  near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request
+  instead of at once; the declared-field rule has no such bound.
 request:
   method: GET
   path: /loki/api/v1/label/pod/values
