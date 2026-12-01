@@ -126,6 +126,7 @@
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
       "internal/proxy/metadata_scan_sim_scenarios_test.go",
+      "internal/proxy/request_signals_test.go",
       "internal/proxy/stats_extent_cache_test.go",
       "test/e2e-compat/heavy_query_protection_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go"
@@ -1019,6 +1020,12 @@
     ],
     "numeric-and-response-formatting": [
       "internal/proxy/manual_metric_encoding_test.go"
+    ],
+    "observability-cache-reuse-signals": [
+      "internal/cache/sizing_signals_test.go",
+      "internal/metrics/request_signals_test.go",
+      "internal/proxy/request_signals_test.go",
+      "internal/proxy/vl_reuse_test.go"
     ],
     "observability-metrics-histograms-and-labels": [
       "cmd/proxy/main_test.go",
@@ -3561,7 +3568,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 801,
+  "registry_items": 802,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -3686,7 +3693,8 @@
       "cache-restart-handover"
     ],
     "internal/cache/sizing_signals_test.go": [
-      "cache-sizing-signals"
+      "cache-sizing-signals",
+      "observability-cache-reuse-signals"
     ],
     "internal/capability/docs_test.go": [
       "vl-capability-layer"
@@ -4017,6 +4025,9 @@
     ],
     "internal/metrics/request_flow_test.go": [
       "observability-query-flow"
+    ],
+    "internal/metrics/request_signals_test.go": [
+      "observability-cache-reuse-signals"
     ],
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels"
@@ -5620,6 +5631,10 @@
       "query-stats-envelope",
       "semantics/error-request-validation-parity"
     ],
+    "internal/proxy/request_signals_test.go": [
+      "backend-admission-and-heavy-query-queueing",
+      "observability-cache-reuse-signals"
+    ],
     "internal/proxy/request_time_reference_test.go": [
       "semantics/step-duration-grammar-wider-than-loki",
       "window-bounds-and-step-alignment"
@@ -6209,6 +6224,7 @@
       "quality/probe-regexp-parse-cost"
     ],
     "internal/proxy/vl_reuse_test.go": [
+      "observability-cache-reuse-signals",
       "observability-vl-savings"
     ],
     "internal/proxy/volume_segments_test.go": [
@@ -8000,7 +8016,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 969,
+  "tests_with_markers": 971,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8159,5 +8175,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 531
+  "wired_items": 532
 }

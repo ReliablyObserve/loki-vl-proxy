@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
 
+### Added
+
+- Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
+  - `loki_vl_proxy_cache_hits_by_endpoint` and `loki_vl_proxy_cache_misses_by_endpoint` are recorded. They were exported but never counted. They now count the Loki answer cache's outcome of each client request once (the request line's `cache.result`) and leave `loki_vl_proxy_cache_hits_total` and `_misses_total` as they were.
+  - `loki_vl_proxy_cache_freshness_bypass_total{endpoint}`: cached answers a near-now request found but fetched again, because they were older than `-recent-tail-refresh-max-staleness`.
+  - `loki_vl_proxy_request_time_shape_total{endpoint,end,start_aligned}`: client requests by how near now their window ends (`near_now`, `fresh` within `-query-range-freshness`, `settled`) and whether their start, as sent, lies on the step, a whole minute or neither. 12 endpoints, 108 series.
+  - With `-cache-sizing-signals`: `loki_vl_proxy_cache_miss_causes_total{class,cause}` splits the sampled misses of the primary cache into `first_seen`, `expired`, `evicted`, `not_replica` and `not_stored`, plus `bypassed` for an answer a near-now request fetched again. It is estimated from the existing 1-in-16 key sample and scaled by 16.
+  - `loki_vl_proxy_backend_heavy_queue_wait_seconds{outcome}` times a heavy call's wait for a `-backend-max-concurrent-heavy-queries` slot (buckets from 0.5 ms to 30 s). `loki_vl_proxy_backend_heavy_slots_in_use` and `loki_vl_proxy_backend_heavy_queued` show the limiter now.
+  - `loki_vl_proxy_backend_inflight_body_bytes` and `_max` show the decoded bytes read so far from VictoriaLogs bodies not yet closed, and their high-water mark since start.
+  - `loki_vl_proxy_patterns_forward_failures_total{reason}` counts failed `/patterns` forwards to the peer holding the pattern state, by `timeout`, `canceled`, `status`, `too_large` or `error`.
+  - A stats call answered whole from stored stats buckets now counts the VictoriaLogs work it avoided in `loki_vl_proxy_vl_avoided_*_total{layer="stats_extent"}`. This applies when this replica read the same call (same arguments and buckets) from VictoriaLogs itself; other stats bucket reuse stays `cost="unknown"`.
+  - The shipped dashboard has panels for each, and `docs/observability.md` lists them.
+
+### Changed
+
+- `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+
 ## [2.405.0] - 2026-12-01
 
 ### Added

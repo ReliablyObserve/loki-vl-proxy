@@ -1,0 +1,95 @@
+id: observability-cache-reuse-signals
+kind: observability
+title: The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds
+pending: true
+
+loki: |
+  Loki's caches export hit, miss and request counts and its query frontend a
+  queue length; it has no per-cause miss count, no request time-shape count
+  and no backend to shield. This item covers the proxy's own telemetry and
+  changes no Loki answer, status or error text.
+
+victorialogs: |
+  Not involved: the signals measure the proxy's caches, its client requests,
+  its heavy-call queue and the bodies it reads from VictoriaLogs.
+
+proxy: |
+  Fixed label sets only; no query text, tenant or credential in any label.
+  loki_vl_proxy_cache_hits_by_endpoint and _misses_by_endpoint count the Loki
+  answer cache's outcome of each client request once (the request line's
+  cache.result), from counters each route resolves when its handler is built.
+  loki_vl_proxy_cache_freshness_bypass_total{endpoint} counts cached answers a
+  near-now request found but fetched again (older than
+  -recent-tail-refresh-max-staleness), once per lookup.
+  loki_vl_proxy_request_time_shape_total{endpoint,end,start_aligned} counts
+  each client request with a time window, before step alignment: end near_now
+  (within the endpoint's near-now window, or no end), fresh (within
+  -query-range-freshness) or settled; start on a multiple of the step, a whole
+  minute, or neither (12 endpoints, 108 series). With -cache-sizing-signals,
+  loki_vl_proxy_cache_miss_causes_total{class,cause} classifies the sampled
+  full misses of the primary cache from what this replica saw of the key:
+  first_seen, expired, evicted, not_replica, not_stored, and bypassed for a
+  found answer not served for freshness. Client errors with status 499 count
+  as reason canceled instead of bad_request (the answers and statuses are
+  unchanged). loki_vl_proxy_backend_heavy_queue_wait_seconds{outcome} times
+  each heavy call's wait for a -backend-max-concurrent-heavy-queries slot, and
+  loki_vl_proxy_backend_heavy_slots_in_use / _queued read the limiter at scrape
+  time. loki_vl_proxy_backend_inflight_body_bytes is the decoded bytes read so
+  far from VictoriaLogs bodies not yet closed, with its high-water mark since
+  start (_max). loki_vl_proxy_patterns_forward_failures_total{reason} counts
+  failed /patterns forwards to the pattern state's peer by timeout, canceled,
+  status, too_large or error, from the error's type. Every family is in the
+  Prometheus scrape and the OTLP push.
+
+implementation:
+  - internal/metrics/request_signals.go
+  - internal/metrics/metrics.go
+  - internal/metrics/cache_signal_metrics.go
+  - internal/metrics/cache_sizing_metrics.go
+  - internal/cache/sizing_signals.go
+  - internal/proxy/query_translation.go
+  - internal/proxy/request_time_shape.go
+  - internal/proxy/middleware.go
+  - internal/proxy/label_metadata.go
+  - internal/proxy/multitenant.go
+  - internal/proxy/volume.go
+  - internal/proxy/proxy.go
+  - internal/proxy/backend_heavy.go
+  - internal/proxy/backend_read_observation.go
+  - internal/proxy/patterns_owner.go
+
+decisions:
+  - id: reuse-signals-on-the-request-path-allocate-nothing
+    chosen: 'Fixed arrays of atomics indexed by small enums, counters resolved when a route handler is built, gauges read from providers at scrape time; the miss causes ride the existing 1-in-16 sizing sample and are classified on its goroutine'
+    over: ['map lookups keyed by joined label strings per request (an allocation per hit)', 'counting misses in the global cache_misses_total (changes an existing family)', 'a high-water mark reset on scrape (two scrapers, the Prometheus scrape and the OTLP push, would reset each other)', 'classifying a miss on the lookup path (a map read under a lock per lookup)', 'logging each miss with its key (unbounded, and keys carry query text)']
+    why: |
+      The signals explain cache reuse and backend pressure without changing
+      what the proxy does or how fast it does it. A hit path pays one atomic
+      add for its endpoint counter and nothing else; the time shape parses the
+      bounds Grafana sends (integers) without allocating; the miss causes cost
+      nothing beyond the sampled event the sizing signals already send. The
+      endpoint hit and miss families were exported but never recorded: they
+      now carry the request line's cache.result, so a nested lookup of one
+      request (the step layer's) counts once. A 499 is the client going away,
+      not a bad request, so it gets its own reason; the alerts on bad_request
+      stop firing on dashboard refreshes. The heavy-call wait had only the
+      internal operation histogram, whose buckets start at 1 ms; its own
+      histogram starts at 0.5 ms and stops at 30 s. The /patterns forward
+      reason is decided from typed errors (a status error type, context and
+      net timeouts, the body bound), never from error text.
+    evidence: |
+      TestRequestSignalsExporterParityAndCardinality (fixed series, Prometheus
+      = OTLP), TestRequestSignalRecordersDoNotAllocate and TestRequestTimeShape
+      (0 allocations), TestAnswerCacheOutcomeAndCancelsPerRequest,
+      TestFreshnessBypassIsCounted, TestHeavyQueueWaitAndSlotGauges,
+      TestInflightBackendBodyBytes, TestPatternsForwardFailureOf,
+      TestSizingMissCauses, TestSizingMissCauseNotReplica; benchstat of the
+      compat cache hit, the cache lookup and the body read in the PR.
+    code: [internal/metrics/request_signals.go, internal/cache/sizing_signals.go, internal/proxy/request_time_shape.go]
+    tests: [TestRequestSignalsExporterParityAndCardinality, TestRequestSignalRecordersDoNotAllocate, TestEndpointCacheCountersAndCanceledReason, TestRequestTimeShape, TestAnswerCacheOutcomeAndCancelsPerRequest, TestFreshnessBypassIsCounted, TestHeavyQueueWaitAndSlotGauges, TestInflightBackendBodyBytes, TestPatternsForwardFailureOf, TestSizingMissCauses, TestSizingMissCauseNotReplica]
+    quality: |
+      Fixed series counts per family; every label from a fixed set; Loki
+      answers, statuses and error texts unchanged; the cache totals unchanged.
+    performance:
+      tracked: ['compat cache hit path, cache lookup with sizing on and off, backend body read: ns/op, B/op, allocs/op (benchstat, base vs PR)']
+      bound: 'no added allocation on a hit path; one atomic add per request and per body chunk'

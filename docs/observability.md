@@ -782,8 +782,10 @@ All rows below are exposed through Prometheus scrape and OTLP push unless noted 
 | `loki_vl_proxy_upstream_calls_per_request` | histogram | `system`, `direction`, `endpoint`, `route` | `Low` | number of upstream child requests fanned out under a single downstream request |
 | `loki_vl_proxy_cache_hits_total` | counter | none | `Low` | global cache hits |
 | `loki_vl_proxy_cache_misses_total` | counter | none | `Low` | global cache misses |
-| `loki_vl_proxy_cache_hits_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | cache hits per normalized route |
-| `loki_vl_proxy_cache_misses_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | cache misses per normalized route |
+| `loki_vl_proxy_cache_hits_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | client requests the Loki answer cache answered (the request line's `cache.result="hit"`, an identical request's answer in flight included), once per request; not part of `cache_hits_total` |
+| `loki_vl_proxy_cache_misses_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | client requests the Loki answer cache looked up and missed (`cache.result="miss"`), once per request; requests that do not use it (`bypass`) count in neither |
+| `loki_vl_proxy_cache_freshness_bypass_total` | counter | `endpoint` | `Low` | cached answers a request found but did not serve: the request ended within the near-now window (`-recent-tail-refresh-window`; `-max-metadata-cache-freshness` for labels, label values and series) and the answer was older than `-recent-tail-refresh-max-staleness`, so VictoriaLogs answered; once per lookup whichever tiers held it; Prometheus and OTLP |
+| `loki_vl_proxy_request_time_shape_total` | counter | `endpoint`, `end` (`near_now`, `fresh`, `settled`), `start_aligned` (`step`, `minute`, `none`) | `Low` | client requests with a time window, before step alignment: how near now the window ends (`near_now` within the endpoint's near-now window or no end, `fresh` within `-query-range-freshness`, `settled` older) and the grid the start lies on (a multiple of `step`, a whole minute, neither); an instant query's `time` stands for both bounds; 12 endpoints, 108 series; Prometheus and OTLP |
 | `loki_vl_proxy_cache_tier_hits_total` | counter | `tier` | `Low` | cache hits per tier (`l0`, `l1_memory`, `l2_disk`, `l3_peer`) |
 | `loki_vl_proxy_cache_tier_misses_total` | counter | `tier` | `Low` | cache misses per tier (`l0`, `l1_memory`, `l2_disk`, `l3_peer`) |
 | `loki_vl_proxy_cache_tier_requests_total` | counter | `tier` | `Low` | total lookup attempts per tier (`l0`, `l1_memory`, `l2_disk`, `l3_peer`) |
@@ -823,6 +825,11 @@ All rows below are exposed through Prometheus scrape and OTLP push unless noted 
 | `loki_vl_proxy_cache_reads_per_request` | histogram | `route`, `tier` | `Low` | cache tier reads one client request caused, per `tier` (`l1_memory`, `l2_disk`, `l3_peer`); what one read is: [Cache reads per request](#cache-reads-per-request). Observed for every request, zero included; a route has series once one of its requests has read a cache. Buckets as `request_fanout`. Prometheus and OTLP (OTLP names the route attribute `http.route`, as for the other route metrics) |
 | `loki_vl_proxy_cache_lookup_seconds` | histogram | `tier`, `result` | `Low` | time of one cache lookup by the tier that answered (`l1_memory`, `l2_disk`, `l3_peer`, `unknown` for a miss of the full stack) and `result` (`hit`, `miss`, `stale`); buckets from 10 microseconds; Prometheus scrape only |
 | `loki_vl_proxy_backend_read_bytes_total` | counter | `kind` | `Low` | consumed decoded VL HTTP body bytes recorded at close; fixed `raw`, `stats`, `metadata`, `other` kinds; not encoded network traffic or cache bytes; both Prometheus and OTLP |
+| `loki_vl_proxy_backend_inflight_body_bytes` | gauge | none | `Low` | decoded bytes read so far from VictoriaLogs response bodies not closed yet; a body's bytes leave it when the body closes (what a caller decoded may live on); Prometheus and OTLP |
+| `loki_vl_proxy_backend_inflight_body_bytes_max` | gauge | none | `Low` | highest `backend_inflight_body_bytes` since the process started; Prometheus and OTLP |
+| `loki_vl_proxy_backend_heavy_queue_wait_seconds` | histogram | `outcome` (`admitted`, `rejected`, `canceled`, `skipped`) | `Low` | time a heavy VictoriaLogs call waited for a `-backend-max-concurrent-heavy-queries` slot; `rejected` is the 429 after `-backend-heavy-query-queue-wait`, `skipped` a background refresh that does not wait; buckets 0.5 ms to 30 s; Prometheus and OTLP |
+| `loki_vl_proxy_backend_heavy_slots_in_use`, `loki_vl_proxy_backend_heavy_queued` | gauge | none | `Low` | heavy calls holding a slot, and waiting for one, at scrape time; exported only with `-backend-max-concurrent-heavy-queries` above 0; Prometheus and OTLP |
+| `loki_vl_proxy_patterns_forward_failures_total` | counter | `reason` (`timeout`, `canceled`, `status`, `too_large`, `error`) | `Low` | `/patterns` forwards to the peer holding the selector's pattern state that failed (the request then tries the next replica or answers locally): no answer in time, the client went away, a status other than 200, an answer over the forward's read bound, any other failure; Prometheus and OTLP |
 | `loki_vl_proxy_coalesced_total` | counter | none | `Low` | requests served from coalesced results |
 | `loki_vl_proxy_coalesced_saved_total` | counter | none | `Low` | backend requests saved by coalescing: callers that got a shared call's answer (or its failure) without running it; a caller that starts the call again after an inherited cancellation is not counted |
 | `loki_vl_proxy_served_request_duration_seconds` | histogram | `route`, `served` | `Low` | client request latency by how the request was served; see [VictoriaLogs savings and speedup](#victorialogs-savings-and-speedup); Prometheus scrape (OTLP pushes its count as `loki_vl_proxy_served_requests_total`) |
@@ -959,6 +966,7 @@ Sizing signals, with `-cache-sizing-signals` (off by default; the primary cache 
 | `loki_vl_proxy_cache_hit_bytes_total` | counter | `class`, `tier` (`l1_memory`, `l2_disk`, `l3_peer`) | answer bytes request-level lookups got from each tier |
 | `loki_vl_proxy_cache_requested_bytes_total` | counter | `class` | answer bytes asked for: the hit bytes plus the bytes stored in memory after a full miss |
 | `loki_vl_proxy_cache_sizing_dropped_events_total` | counter | `tier` | sampled events a full buffer dropped; while above 0 the sampled figures are a lower bound |
+| `loki_vl_proxy_cache_miss_causes_total` | counter | `class`, `cause` | estimated request-level lookups no tier answered, by why: `first_seen` (not looked up or stored on this replica in the last 24h), `expired` (stored here, its TTL ran out), `evicted` (stored here, gone before its TTL ran out), `not_replica` (looked up here before, never stored here, and this replica is not one of the key's peer-cache replicas), `not_stored` (looked up here before, no answer stored here); and `bypassed`: an answer the cache held that a near-now request fetched again (the lookup itself counted as a hit) |
 
 `class` is the answer class from the key's namespace: `query_range` (also the
 settled steps and windows), `query`, `series`, `labels` (label names, values
@@ -967,8 +975,10 @@ and inventories), `volume` (also `index_stats`), `detected`, `patterns`,
 1-in-16 hash sample of the keys, scaled by 16 (the reuse histogram counts
 sampled lookups); lookups reach them through a lossy buffer, so under bursts
 they are a lower bound. Request-level lookups are the full-stack ones
-(`GetWithTier`, `GetSharedWithAge`) the cache tier requests count. The series
-set is fixed: 86 series.
+(`GetWithTier`, `GetSharedWithAge`) the cache tier requests count. The miss
+causes read what this replica saw of a sampled key (at most 16384 sampled
+keys over 24h, so past that bound older keys read as `first_seen`). The series
+set is fixed: 134 series.
 
 | `reason` | Tier | Cause |
 |---|---|---|
@@ -1161,7 +1171,7 @@ These are the metrics to use when you want to identify the users or tenants actu
 | `loki_vl_proxy_client_inflight_requests` | gauge | `client` | `High (capped)` | current parallelism by client |
 | `loki_vl_proxy_client_request_duration_seconds` | histogram | `system`, `direction`, `client`, `endpoint`, `route` | `High (capped)` | request latency by client |
 | `loki_vl_proxy_client_query_length_chars` | histogram | `system`, `direction`, `client`, `endpoint`, `route` | `High (capped)` | query size outliers by client |
-| `loki_vl_proxy_client_errors_total` | counter | `system`, `direction`, `endpoint`, `route`, `reason` | `Low` | categorized downstream client errors |
+| `loki_vl_proxy_client_errors_total` | counter | `system`, `direction`, `endpoint`, `route`, `reason` | `Low` | categorized downstream client errors: `bad_request` (400 and other 4xx), `rate_limited` (429), `not_found` (404), `body_too_large` (413), `canceled` (499, the client went away) |
 
 This is one of the main advantages of putting an explicit proxy between the
 Grafana Loki datasource and VictoriaLogs: the read path becomes attributable.
@@ -1317,7 +1327,7 @@ different routes do different work.
 | `request_flight` | the answer of an identical client request in flight (`tier="in_flight"`) | recorded (the leader's work) |
 | `held_failure` | a failure held for its class instead of asking again | recorded, unknown for a refusal held from a peer |
 | `vl_call` | one VictoriaLogs call shared with identical calls in flight (`tier="in_flight"`) | recorded (the call's work) |
-| `stats_extent` | stored stats buckets an answer read instead of asking for them, one per stored split used | unknown |
+| `stats_extent` | stored stats buckets an answer read instead of asking for them, one per stored split used | recorded on the first split when the whole answer came from stored buckets and this replica measured the same call (same arguments and buckets) when it last read it from VictoriaLogs; unknown otherwise |
 | `burst` | a Logs Drilldown field count read by another request's fused call (`tier="in_flight"`) | unknown |
 
 For an answer with a recorded cost, the work measured while it was built is
@@ -1332,8 +1342,9 @@ added to `loki_vl_proxy_vl_avoided_{calls,seconds,bytes,rows}_total`:
 The cost is `unknown`, and adds no avoided work, when this replica never
 measured the build: an answer read from disk after a restart, read from a
 peer, pushed by a peer, or whose slot in the bounded cost table (four slots per memory-tier entry of `-cache-max` and the response cache, at most 262144)
-a newer answer took; stats buckets (one read stores many splits, and its cost
-is not split over them) and burst reads. The replica that serves a peer read
+a newer answer took; stats buckets of an answer that also read VictoriaLogs, or
+whose call this replica never read whole (one read stores many splits, and its
+cost is not split over them); and burst reads. The replica that serves a peer read
 counts nothing, so summed over a fleet each answer's work is counted once.
 Avoided time is the time the calls took when the answers were built, not the
 time VictoriaLogs would take now.
