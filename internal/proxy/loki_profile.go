@@ -500,6 +500,13 @@ func (p *Proxy) lokiCompatibleProfile() bool {
 
 // pipelineAddsLabels returns what the stages of a log pipeline expose (see
 // lineFieldExposure).
+//
+// A label filter or label_format stage records what the stages before it
+// expose. That prefix exposure is the running state of this very loop, so it
+// is taken from it (exposureAt) instead of being recomputed from the prefix:
+// recomputing called this function again on every prefix, which called it
+// again on each of that prefix's filter stages, and so on, doubling the work
+// with every label filter.
 func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
 	for i, stage := range pipeline {
@@ -529,22 +536,10 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 				exposure.unpack = true
 			}
 		case *logqlpkg.LabelFilterStage:
-			conditions := labelFilterConditions(s.Expr, exposureBefore(pipeline[:i]))
-			if !removesDetectedLevel(pipeline[:i]) {
-				// Loki attaches detected_level at ingest: a line key of that name never hides the label.
-				conditions = slices.DeleteFunc(conditions, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
-			} else if held, ingest := lower.HeldLevel(pipeline[:i]); held {
-				// Behind a drop or keep matcher on it, or a parser after a removal, the query plan filters the value Loki
-				// holds there (Proxy.planHeldLevel).
-				for j := range conditions {
-					if conditions[j].name == detectedLevelLabel {
-						conditions[j].heldLevel, conditions[j].heldIngest = true, ingest
-					}
-				}
-			}
-			exposure.filters = append(exposure.filters, conditions...)
+			conditions := labelFilterConditions(s.Expr, exposureAt(exposure, pipeline[:i]))
+			exposure.filters = append(exposure.filters, levelFilterRules(conditions, pipeline[:i])...)
 		case *logqlpkg.LabelFormatStage:
-			before := exposureBefore(pipeline[:i])
+			before := exposureAt(exposure, pipeline[:i])
 			for _, f := range s.Formats {
 				exposure.labelFormats = append(exposure.labelFormats, newLabelFormatTarget(f, before))
 			}
@@ -562,12 +557,49 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	return exposure
 }
 
-// exposureBefore is what the stages of a pipeline prefix expose, without
-// the per-stage details only the whole pipeline uses.
-func exposureBefore(prefix []logqlpkg.Stage) lineFieldExposure {
-	before := pipelineAddsLabels(prefix)
+// exposureAt is what the stages of a pipeline prefix expose, without the
+// per-stage details only the whole pipeline uses. It is taken from the running
+// state of pipelineAddsLabels after it has walked exactly the stages of prefix:
+// the same fields the loop sets, with the per-stage details left out, the
+// slices and maps copied so later stages do not write into a snapshot a filter
+// keeps, and the two whole-prefix fields (names, numericPipeline) computed for
+// the prefix as pipelineAddsLabels computes them at its end.
+func exposureAt(running lineFieldExposure, prefix []logqlpkg.Stage) lineFieldExposure {
+	before := running
 	before.filters, before.labelFormats, before.extractions = nil, nil, nil
+	if running.regexps != nil {
+		before.regexps = append([]*regexp.Regexp(nil), running.regexps...)
+	}
+	if running.kept != nil {
+		before.kept = make(map[string]bool, len(running.kept))
+		for k, v := range running.kept {
+			before.kept[k] = v
+		}
+	}
+	before.names = pipelineLineFields(prefix)
+	before.numericPipeline = nil
+	if numericEqualityPipeline(prefix) {
+		before.numericPipeline = prefix
+	}
 	return before
+}
+
+// levelFilterRules applies what detected_level means behind prefix to the conditions of a label filter stage.
+func levelFilterRules(conditions []lineFieldFilter, prefix []logqlpkg.Stage) []lineFieldFilter {
+	if !removesDetectedLevel(prefix) {
+		// Loki attaches detected_level at ingest: a line key of that name never hides the label.
+		return slices.DeleteFunc(conditions, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
+	}
+	if held, ingest := lower.HeldLevel(prefix); held {
+		// Behind a drop or keep matcher on it, or a parser after a removal, the query plan filters the value Loki
+		// holds there (Proxy.planHeldLevel).
+		for j := range conditions {
+			if conditions[j].name == detectedLevelLabel {
+				conditions[j].heldLevel, conditions[j].heldIngest = true, ingest
+			}
+		}
+	}
+	return conditions
 }
 
 // removesDetectedLevel reports a drop or a keep that may remove detected_level: a drop naming it, or any keep that

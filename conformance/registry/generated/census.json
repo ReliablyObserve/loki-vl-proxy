@@ -2272,6 +2272,8 @@
     "internal/proxy/labels_post_form_cache_test.go | loki_api_v1_labels",
     "internal/proxy/level_after_stage_test.go | cache-response-key-versions",
     "internal/proxy/level_after_stage_test.go | semantics/level-filter-after-stage",
+    "internal/proxy/level_filter_answers_test.go | loki_api_v1_query_range",
+    "internal/proxy/level_filter_answers_test.go | semantics/level-filter-after-stage",
     "internal/proxy/lifecycle_leak_test.go | shutdown-releases-background-work",
     "internal/proxy/limit_errors_test.go | limits/admission-limits-answer-queue-full",
     "internal/proxy/limit_errors_test.go | semantics/error-layer-cancel-deadline",
@@ -2585,6 +2587,10 @@
     "internal/proxy/physical_sites_test.go | semantics/label-replace-new-label",
     "internal/proxy/physical_sites_test.go | semantics/without-over-inner-aggregation-collapses",
     "internal/proxy/pipeline_error_rules_loki_test.go | semantics/loki-pipeline-error-rules",
+    "internal/proxy/pipeline_exposure_cost_test.go | profiles/stage-field-exposure",
+    "internal/proxy/pipeline_exposure_differential_test.go | loki_api_v1_query_range",
+    "internal/proxy/pipeline_exposure_differential_test.go | profiles/label-filter-on-line-field",
+    "internal/proxy/pipeline_exposure_differential_test.go | profiles/stage-field-exposure",
     "internal/proxy/plain_stream_labels_test.go | loki_api_v1_query_range",
     "internal/proxy/plain_stream_labels_test.go | semantics/plain-name-after-parser-reads-stream-label",
     "internal/proxy/plan_defect_test.go | loki_api_v1_tail",
@@ -4084,7 +4090,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 976,
+      "go": 979,
       "playwright": 3
     },
     "page_kinds": {
