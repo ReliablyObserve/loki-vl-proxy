@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
+
+### Performance
+
+- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
+## [2.410.0] - 2026-12-01
+
 ### Added
 
 - New flag `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs`): a table of canonical values for a field, in classes of one canonical value and its aliases. An alias in a string matcher becomes its canonical value (`{env="production"}` is read as `{env="prod"}`) in the request rewrite, before the cache, the plan, the translator and the proxy-evaluated steps read the query, in every query type and every route that takes a query: the matchers of a stream selector (log and metric queries at any depth, binary expressions, `label_replace`, `match[]` and `match`), a label filter in any position of a pipeline (with `and`, `or`, commas and parentheses, also behind a parser), and the matchers of `drop` and `keep`. A name that a `label_format` assigns is not translated for the rest of its pipeline. It is one value in, one value out: the match is never widened, a canonical value or a value in no class is left exactly as sent, and `=~` and `!~` are translated for a plain alternation of literals, alone or in one group. The text is edited in place and applied only when its parse equals the parse of the original with the same values translated, so a query is never translated in part; a query the validation rejects is left as sent. Stored data and answers do not change. An ambiguous table fails at startup. New operation `field_value_translation` (`translated`, `incomplete`, `invalid`) in `loki_vl_proxy_internal_operation_total`.
@@ -17,10 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stage. Such a query, which Logs Drilldown can build when it is filtered by many fields, could keep a replica's CPU
   busy for hours without calling VictoriaLogs, and the work went on after the client had gone. It now answers like
   any other query, and answers do not change. Upgrading is recommended.
-
-### Performance
-
-- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
 
 ## [2.409.0] - 2026-12-01
 
