@@ -1705,6 +1705,7 @@
       "internal/cache/error_flights_test.go",
       "internal/proxy/error_flights_edge_test.go",
       "internal/proxy/error_flights_test.go",
+      "internal/proxy/metadata_inventory_fine_fanout_test.go",
       "test/e2e-compat/error_flights_live_test.go"
     ],
     "semantics/error-layer-backend-failure-status": [
@@ -4974,6 +4975,7 @@
     ],
     "internal/proxy/metadata_inventory_fine_fanout_test.go": [
       "loki_api_v1_labels",
+      "semantics/error-coalescing-request-flights",
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-exact-and-incremental"
     ],
