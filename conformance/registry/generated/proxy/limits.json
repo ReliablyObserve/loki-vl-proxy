@@ -568,13 +568,27 @@
       "type": "Int",
       "default": "67108864",
       "unit": "bytes",
-      "bounds": "bytes read from one VictoriaLogs response the proxy buffers: stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks (one budget for all chunks of a query); a compressed response may also decode to the larger of 256 MiB and this value",
+      "bounds": "bytes read from one VictoriaLogs response the proxy buffers: stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks (one budget for all chunks of a query); a compressed response may also decode to the larger of -backend-max-decoded-response-bytes (256 MiB by default) and this value",
       "error": "500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's text for a response above its message size; N is the size seen when the proxy stopped reading, at least LIMIT+1), for a proxy-evaluated metric, a listing, a cold chunk or a decoded body; the request error log line names `limit_flag=-backend-max-buffered-response-bytes` and `limit_value`, and its upstream_error says `manual metric response exceeds -backend-max-buffered-response-bytes; narrow the query or increase it` (or `backend response exceeds N bytes; narrow the query or increase -backend-max-buffered-response-bytes` for a listing, a cold chunk or a decoded body; `binary operand response`, `binary encoded response` and `binary expression output labels` name the binary evaluator's buffers the same way); `limit_value` is the limit",
       "metric": "loki_vl_proxy_requests_total{status=\"500\"}",
       "alert": "none",
       "loki_parity": "",
       "per_tenant": false,
       "sizing": "Proxy memory grows with this value times the requests that buffer a response at once, so treat it as per-request memory: 64 MiB x -max-concurrent is the worst case. With -query-range-extent-cache on, a metric request whose stats answer is not cached yet also keeps one copy of it while it is read, for the cache to store split by split, so such a request can hold up to twice this value. Raise it for very wide stats responses; lower it on small replicas. It is the second half of `-max-stats-query-series`: the series cap decides how many series a result may carry, this decides whether the encoded result fits. Raising either one alone moves the failure rather than removing it - a high series cap with the default byte budget fails with Loki's message-size error (`rpc error: code = ResourceExhausted ...`, the log line names `-backend-max-buffered-response-bytes`) instead of the series-limit error. Size it as series x steps x 40 bytes for the widest chart you intend to serve, then check the replica has that much memory per concurrent request."
+    },
+    {
+      "flag": "backend-max-decoded-response-bytes",
+      "helm_value": "extraArgs.backend-max-decoded-response-bytes",
+      "type": "Int",
+      "default": "268435456",
+      "unit": "bytes",
+      "bounds": "the least decoded size of one gzip or zstd VictoriaLogs response, on every route that reads one: a raw rows read of a proxy-evaluated metric, a log query, a listing, a stats or hits call. The decoded limit is the larger of this value and -backend-max-buffered-response-bytes; a compressed body cannot expand past it, so a small frame cannot grow without bound. The request coalescer reads a shared body up to the same limit",
+      "error": "500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's text for a response above its message size; N is the size seen when the proxy stopped reading, at least LIMIT+1); the `backend response exceeds the decoded size limit` log line names `limit_flag=-backend-max-decoded-response-bytes` when this value sets the limit and `-backend-max-buffered-response-bytes` when that one does, and `limit` is the limit",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"backend_response_decoded_cap\",outcome=\"rejected\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "Per-request memory, not a safety valve: a raw rows read holds up to this many decoded bytes per request, so budget this value x the concurrent heavy reads (-backend-max-concurrent-heavy-queries) against GOMEMLIMIT. The default of 256 MiB is what the proxy shipped with. Raising it alone moves the failure when a raw rows read is bounded by -ordered-json-metric-max-bytes (1 GiB by default) or -manual-range-metric-row-limit first, and it does not make a query cheaper: a selector with more rows than fit is better served by a pushdown than by a larger read. Lowering it below -backend-max-buffered-response-bytes changes nothing, because the larger of the two applies. A response without a gzip or zstd encoding is bounded by the limit of the route that reads it."
     },
     {
       "flag": "max-entries-limit-per-query",
