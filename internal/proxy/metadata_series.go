@@ -397,15 +397,8 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 	}
 	limit := int64(p.seriesMetadataMaxReadRows)
 	bound := int64(p.limits().BufferedBackendBodyBytes)
-	if fold := matrixFoldFrom(ctx); fold != nil && fold.chunkRows && statsReadChunks(ctx) {
-		// A chunk of a fold that is always read in chunks (matrixFold.chunkRows): one over its share of the bound is
-		// not sent, the time chunks cut it (a chunk of one step is read up to the bound, as any read).
-		target := metadataFoldChunkRows(limit)
-		noteStatsReadRows(ctx, rows, target)
-		if rows > target {
-			p.observeInternalOperation(ctx, "metadata_series_identity", "fold_chunk_over_rows", time.Since(started))
-			return nil, true, lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(target), unit: "rows in one time chunk's VictoriaLogs read", matches: rows}})
-		}
+	if err := p.foldChunkOverRows(ctx, rows, limit, started); err != nil {
+		return nil, true, err
 	}
 	if seriesFoldFrom(ctx) != nil {
 		noteStatsReadRows(ctx, rows, limit)
@@ -465,6 +458,22 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 	}
 	p.observeInternalOperation(ctx, "metadata_series_identity", "sliced", time.Since(started))
 	return statsExtentResponse(body), true, nil
+}
+
+// foldChunkOverRows refuses a chunk of a fold that is always read in chunks (matrixFold.chunkRows) whose rows pass its
+// share of the bound: it is not sent, the time chunks cut it (a chunk of one step is read up to the bound, as any read).
+func (p *Proxy) foldChunkOverRows(ctx context.Context, rows, limit int64, started time.Time) error {
+	fold := matrixFoldFrom(ctx)
+	if fold == nil || !fold.chunkRows || !statsReadChunks(ctx) {
+		return nil
+	}
+	target := metadataFoldChunkRows(limit)
+	noteStatsReadRows(ctx, rows, target)
+	if rows <= target {
+		return nil
+	}
+	p.observeInternalOperation(ctx, "metadata_series_identity", "fold_chunk_over_rows", time.Since(started))
+	return lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(target), unit: "rows in one time chunk's VictoriaLogs read", matches: rows}})
 }
 
 // metadataSeriesSlices cuts the buckets [first, last] into slices of about half the bound's rows each, assuming the
