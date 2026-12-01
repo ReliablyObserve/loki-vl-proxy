@@ -42,7 +42,8 @@ type metricFront struct {
 	tenant   uint32
 	answers  map[string]metricVLAnswer
 	// clockFree keys a request off the data paths (the field and stream metadata a handler reads over a window
-	// ending at the wall clock) without its start and end, so a replay later in time finds its answer.
+	// ending at the wall clock, within the time left of its deadline) without its start, end and timeout, so a
+	// replay later in time finds its answer.
 	clockFree bool
 
 	mu       sync.Mutex
@@ -106,7 +107,7 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, a.Body)
 }
 
-// clockFreeKey is a request key without its start and end.
+// clockFreeKey is a request key without its start, end and timeout (the time left of the request's deadline).
 func clockFreeKey(key string) string {
 	path, raw, _ := strings.Cut(key, "?")
 	form, err := url.ParseQuery(raw)
@@ -115,6 +116,7 @@ func clockFreeKey(key string) string {
 	}
 	form.Del("start")
 	form.Del("end")
+	form.Del("timeout")
 	return path + "?" + form.Encode()
 }
 

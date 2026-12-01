@@ -738,14 +738,16 @@ func TestLimitDifferential(t *testing.T) {
 			for _, r := range recs {
 				answers[r.Q] = r
 			}
-			if !partial {
-				if err := os.MkdirAll(limitDiffDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				writeMetricAnswers(t, path, recs)
-				if st, err := os.Stat(path); err == nil {
-					t.Logf("%s: wrote %s, %.1f MB", kind, path, float64(st.Size())/1e6)
-				}
+			out := path
+			if partial {
+				// A measurement: the recording's size, written aside.
+				out = filepath.Join(t.TempDir(), kind+".jsonl.gz")
+			} else if err := os.MkdirAll(limitDiffDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeMetricAnswers(t, out, recs)
+			if st, err := os.Stat(out); err == nil {
+				t.Logf("%s: wrote %s, %.1f MB", kind, out, float64(st.Size())/1e6)
 			}
 		} else {
 			answers = readMetricAnswersFrom(t, path)
