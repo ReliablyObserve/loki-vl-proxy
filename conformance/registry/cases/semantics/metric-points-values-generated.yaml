@@ -7,9 +7,10 @@ consumer: explore
 why: |
   The remaining value differences of the generated shapes: rank over a range (sort_desc(topk(...))) answers
   other points, pipeline routes with keep/drop or logfmt over long windows answer other series and values,
-  binaries with scalar operands add or miss points. The rank classes (topk/bottomk over a range) may be
-  Loki choosing at random among tied values (semantics/topk-bottomk-range-series); they stay here until a
-  run on untied data tells them apart.
+  binaries with scalar operands add or miss points. The rank classes (topk/bottomk over a range) include
+  Loki choosing among tied values (semantics/topk-bottomk-range-series): recording the highcard data twice
+  moved their counts, Loki's engine answering differently on the same data. They stay here until the
+  comparison holds a tie choice as equal.
 
   Found by the generated differential (TestLimitDifferential): 39 classes, 1598 runs on
   the recorded data (conformance/registry/limit-differential.json, docs/generated-differential.md).
