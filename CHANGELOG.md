@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
+
 ## [2.404.0] - 2026-12-01
 
 ### Added
 
 - The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
-
-### Performance
-
-- `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
 
 ## [2.403.0] - 2026-12-01
 
