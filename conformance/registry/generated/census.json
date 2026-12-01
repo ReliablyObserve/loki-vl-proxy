@@ -39,6 +39,8 @@
     "drilldown/logs-footer-query-stats | query",
     "drilldown/long-range-pieces-answer-like-loki | compare:exact",
     "drilldown/long-range-pieces-answer-like-loki | query",
+    "drilldown/new-range-partial-answer | compare:observed",
+    "drilldown/new-range-partial-answer | gap:owner-kept",
     "drilldown/page-request-budgets | compare:observed",
     "drilldown/pattern-response-set-residual | compare:observed",
     "drilldown/pattern-response-set-residual | gap:open",
@@ -1023,6 +1025,9 @@
     "semantics/query-range-window-full-limit-reads | perf",
     "semantics/query-range-window-full-limit-reads | perf:locked",
     "semantics/query-range-window-full-limit-reads | query",
+    "semantics/query-range-window-grid-pieces | compare:exact",
+    "semantics/query-range-window-grid-pieces | gap:fixed",
+    "semantics/query-range-window-grid-pieces | query",
     "semantics/query-range-window-lead-window | compare:exact",
     "semantics/query-range-window-lead-window | gap:fixed",
     "semantics/query-range-window-lead-window | perf",
@@ -1956,6 +1961,11 @@
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_label_name_values",
     "internal/proxy/drilldown_answer_budget_test.go | loki_api_v1_labels",
     "internal/proxy/drilldown_answer_budget_test.go | quality/drilldown-answer-budget",
+    "internal/proxy/drilldown_answer_contained_test.go | drilldown/new-range-partial-answer",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/drilldown_answer_contained_test.go | loki_api_v1_labels",
+    "internal/proxy/drilldown_answer_contained_test.go | peer-cache-fleet-recovery",
+    "internal/proxy/drilldown_answer_contained_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_breakdown_exact_test.go | limits/per-tenant-override",
@@ -2121,6 +2131,8 @@
     "internal/proxy/field_mapping_name_matrix_test.go | semantics/field-mapping-label-modes",
     "internal/proxy/field_mapping_parsed_alias_test.go | field-mapping-label-names",
     "internal/proxy/field_mapping_parsed_alias_test.go | semantics/field-mapping-label-modes",
+    "internal/proxy/field_value_translation_property_test.go | field-value-translation",
+    "internal/proxy/field_value_translation_test.go | field-value-translation",
     "internal/proxy/first_last_range_longer_than_step_test.go | loki_api_v1_query_range",
     "internal/proxy/first_last_range_longer_than_step_test.go | semantics/unwrap-first-last-range-longer-than-step",
     "internal/proxy/first_last_range_longer_than_step_test.go | semantics/unwrap-first-last-range-timestamps",
@@ -2644,6 +2656,7 @@
     "internal/proxy/query_range_steps_test.go | semantics/unwrap-over-time-range-windows",
     "internal/proxy/query_range_steps_test.go | tenant-numeric-routing",
     "internal/proxy/query_range_window_full_limit_test.go | semantics/query-range-window-full-limit-reads",
+    "internal/proxy/query_range_window_grid_test.go | semantics/query-range-window-grid-pieces",
     "internal/proxy/query_range_window_lead_test.go | semantics/query-range-window-lead-window",
     "internal/proxy/query_range_windowing_test.go | semantics/query-range-window-budget",
     "internal/proxy/query_semantics_compat_handlers_test.go | semantics/absent-over-time-semantics",
@@ -4011,6 +4024,8 @@
     "test/e2e-compat/vl_stream_grouped_checks_test.go | vl-stream-grouped-label-checks",
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
     "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
+    "test/e2e-fleet/drilldown_new_range_partial_test.go | drilldown/new-range-partial-answer",
+    "test/e2e-fleet/drilldown_new_range_partial_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/field_mapping_label_mode_test.go | field-mapping-label-names",
     "test/e2e-fleet/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
     "test/e2e-fleet/inventory_warm_horizon_test.go | peer-cache-fleet-recovery",
@@ -4061,13 +4076,13 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 73,
-      "explore": 288,
+      "drilldown": 74,
+      "explore": 289,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 971,
+      "go": 976,
       "playwright": 3
     },
     "page_kinds": {
@@ -4089,7 +4104,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 533
+    "wired_items": 536
   },
   "gates": [
     "A/B shape selection",
