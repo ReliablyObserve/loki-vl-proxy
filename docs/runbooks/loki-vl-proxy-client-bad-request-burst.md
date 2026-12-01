@@ -2,6 +2,7 @@
 
 - Signal: `bad_request` client errors above 2 req/s on an endpoint for 10m.
 - Likely causes: invalid query syntax, incompatible client behavior, automated retries with malformed requests.
+- Not counted: a request whose client went away (status 499) is `reason="canceled"`, so dashboard refreshes and closed Grafana panels do not raise this alert.
 
 ## Triage
 

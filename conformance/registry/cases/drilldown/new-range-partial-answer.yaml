@@ -33,7 +33,10 @@ why: |
   cache key, within -drilldown-max-background-refreshes) and stores the
   exact answer and the request length's own last answer for the next
   request. No VictoriaLogs call is added: the lookups are cache reads (memory,
-  disk, peers). Volume and index stats, whose numbers a shorter window
+  disk, peers), made only while the replica's recent reads of the endpoint
+  take at least half the budget or before its first read, so a replica whose
+  VictoriaLogs answers within the budget makes none (no added allocation on a
+  view's first ask). Volume and index stats, whose numbers a shorter window
   lowers, never take a shorter range's answer. The owner chose this on
   2026-12-01 (69a); the warning is data-only in Drilldown, as for partial
   charts (decision 45a).

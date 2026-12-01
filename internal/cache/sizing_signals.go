@@ -137,6 +137,49 @@ const (
 // HitTiers are the tier label values of the hit bytes, in index order.
 var HitTiers = [hitTierCount]string{"l1_memory", "l2_disk", "l3_peer"}
 
+// MissCause is why a sampled request-level lookup of the primary cache was
+// not answered from it.
+type MissCause uint8
+
+const (
+	// MissFirstSeen: a key this replica has not looked up or stored in the
+	// last 24h (or since its sampled keys passed 16384).
+	MissFirstSeen MissCause = iota
+	// MissExpired: the key was stored here and its TTL ran out.
+	MissExpired
+	// MissEvicted: the key was stored here and left before its TTL ran out
+	// (capacity, invalidation, a purge).
+	MissEvicted
+	// MissNotReplica: the key was looked up here before but never stored
+	// here, and this replica is not one of its peer-cache replicas.
+	MissNotReplica
+	// MissNotStored: the key was looked up here before but no answer was
+	// stored here (an error, a partial or uncacheable answer).
+	MissNotStored
+	// MissBypassed: the cache held an answer but the request ended near now
+	// and the answer was older than -recent-tail-refresh-max-staleness, so it
+	// was fetched again (NoteFreshnessBypass).
+	MissBypassed
+	MissCauseCount
+)
+
+var missCauseNames = [MissCauseCount]string{"first_seen", "expired", "evicted", "not_replica", "not_stored", "bypassed"}
+
+func (m MissCause) String() string {
+	if m < MissCauseCount {
+		return missCauseNames[m]
+	}
+	return "unknown"
+}
+
+// Sampled lookup outcomes a sizing event carries for the miss causes.
+const (
+	sizingMissNone       uint8 = iota
+	sizingMissFull             // no tier answered
+	sizingMissNotReplica       // no tier answered and this replica is not one of the key's replicas
+	sizingMissBypassed         // an answer was found but not served (freshness)
+)
+
 type sizingEvent struct {
 	hash  uint64
 	at    int64 // unix nanoseconds
@@ -146,6 +189,8 @@ type sizingEvent struct {
 	store bool  // a store, else a lookup
 	hit   bool  // lookups: the tier answered
 	layer Layer
+	miss  uint8 // lookups: sizingMiss*
+	class EndpointClass
 }
 
 // sizingSignals are a cache's sizing signals.
@@ -170,6 +215,7 @@ type sizingSignals struct {
 	reuse          [LayerCount]atomicHistogram
 	dropped        [sizingTierCount]atomic.Int64
 	sampledLookups atomic.Int64
+	missCauses     [EndpointClassCount][MissCauseCount]atomic.Int64
 
 	// Owned by the goroutine.
 	ghosts [sizingTierCount][GhostScenarioCount]*ghostLRU
@@ -177,8 +223,9 @@ type sizingSignals struct {
 }
 
 type seenKey struct {
-	last int64
-	size int32
+	last    int64
+	expires int64 // unix nanoseconds of the last store's expiry; 0 when never stored here
+	size    int32
 }
 
 // EnableSizingSignals starts the sizing signals; the ghosts take the memory
@@ -239,8 +286,9 @@ func (s *sizingSignals) send(e sizingEvent) {
 }
 
 // lookup records a request-level lookup: tier is the tier that answered
-// ("" on a full miss) and size the answer's bytes.
-func (s *sizingSignals) lookup(key, tier string, size int) {
+// ("" on a full miss) and size the answer's bytes. peer, when set, tells a
+// sampled full miss whether this replica is one of the key's replicas.
+func (s *sizingSignals) lookup(key, tier string, size int, peer *PeerCache) {
 	class := EndpointClassForKey(key)
 	hitL1 := false
 	switch tier {
@@ -263,7 +311,22 @@ func (s *sizingSignals) lookup(key, tier string, size int) {
 	}
 	if h, ok := s.sampled(key); ok {
 		s.sampledLookups.Add(1)
-		s.send(sizingEvent{hash: h, at: clockNow().UnixNano(), size: int32(min(size, 1<<31-1)), tier: sizingTierL1, hit: hitL1, layer: LayerForKey(key)})
+		miss := sizingMissNone
+		if tier == "" {
+			miss = sizingMissFull
+			if peer != nil && !peer.IsReplica(key) {
+				miss = sizingMissNotReplica
+			}
+		}
+		s.send(sizingEvent{hash: h, at: clockNow().UnixNano(), size: int32(min(size, 1<<31-1)), tier: sizingTierL1, hit: hitL1, layer: LayerForKey(key), miss: miss, class: class})
+	}
+}
+
+// bypassed records an answer a lookup found that the caller did not serve
+// because it was too old for a near-now request.
+func (s *sizingSignals) bypassed(key string) {
+	if h, ok := s.sampled(key); ok {
+		s.send(sizingEvent{hash: h, tier: sizingTierL1, miss: sizingMissBypassed, class: EndpointClassForKey(key)})
 	}
 }
 
@@ -334,6 +397,11 @@ func (s *sizingSignals) run() {
 }
 
 func (s *sizingSignals) apply(e sizingEvent) {
+	if e.miss == sizingMissBypassed {
+		// The lookup itself was recorded as a hit; only its cause counts here.
+		s.missCauses[e.class][MissBypassed].Add(sizingSampleRate)
+		return
+	}
 	for g, ghost := range s.ghosts[e.tier] {
 		if ghost == nil {
 			continue
@@ -353,9 +421,15 @@ func (s *sizingSignals) apply(e sizingEvent) {
 	if ok && !e.store {
 		s.reuse[e.layer].observe(bucketOf(ReuseIntervalBounds[:], time.Duration(e.at-prev.last)), e.at-prev.last)
 	}
-	next := seenKey{last: e.at, size: prev.size}
+	if e.miss != sizingMissNone {
+		s.missCauses[e.class][missCauseOf(prev, ok, e)].Add(sizingSampleRate)
+	}
+	next := seenKey{last: e.at, size: prev.size, expires: prev.expires}
 	if e.size > 0 {
 		next.size = e.size
+	}
+	if e.store {
+		next.expires = e.at + e.ttl
 	}
 	if !ok && len(s.seen) >= sizingMaxKeys {
 		s.pruneSeen(e.at)
@@ -364,6 +438,24 @@ func (s *sizingSignals) apply(e sizingEvent) {
 		}
 	}
 	s.seen[e.hash] = next
+}
+
+// missCauseOf classifies a sampled full miss from what this replica saw of
+// the key before it: never seen, stored and expired, stored and gone before
+// its expiry, or looked up but never stored here (split by whether this
+// replica is one of the key's replicas).
+func missCauseOf(prev seenKey, seen bool, e sizingEvent) MissCause {
+	switch {
+	case !seen:
+		return MissFirstSeen
+	case prev.expires != 0 && e.at >= prev.expires:
+		return MissExpired
+	case prev.expires != 0:
+		return MissEvicted
+	case e.miss == sizingMissNotReplica:
+		return MissNotReplica
+	}
+	return MissNotStored
 }
 
 // pruneSeen drops keys last seen beyond the largest window, then, while still
@@ -522,6 +614,10 @@ type SizingSnapshot struct {
 	RequestedBytes [EndpointClassCount]int64
 	// Dropped are sampled events the buffer had no room for, by sizing tier.
 	Dropped [sizingTierCount]int64
+	// MissCauses are the sampled request-level misses of the cache (and the
+	// found answers not served for freshness), by class and cause, scaled by
+	// the sample rate.
+	MissCauses [EndpointClassCount][MissCauseCount]int64
 }
 
 // SizingStats returns the sizing signals without the cache's locks.
@@ -555,12 +651,29 @@ func (c *Cache) SizingStats() (out SizingSnapshot) {
 	for t := range out.Dropped {
 		out.Dropped[t] = s.dropped[t].Load()
 	}
+	for k := range out.MissCauses {
+		for m := range out.MissCauses[k] {
+			out.MissCauses[k][m] = s.missCauses[k][m].Load()
+		}
+	}
 	return
 }
 
 // sizingLookup records a request-level lookup when the sizing signals are on.
 func (c *Cache) sizingLookup(key, tier string, v []byte) {
 	if s := c.sizing; s != nil {
-		s.lookup(key, tier, len(v))
+		s.lookup(key, tier, len(v), c.l3)
+	}
+}
+
+// NoteFreshnessBypass records that the caller found key's answer in the cache
+// but fetched it again because it was too old for a near-now request: a miss
+// cause of the sizing signals (a sampled key only; nothing when they are off).
+func (c *Cache) NoteFreshnessBypass(key string) {
+	if c == nil || c.disabled {
+		return
+	}
+	if s := c.sizing; s != nil {
+		s.bypassed(key)
 	}
 }

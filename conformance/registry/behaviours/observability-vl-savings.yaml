@@ -30,7 +30,10 @@ proxy: |
   recorded when this replica measured the work that built the answer, and
   that work is added to loki_vl_proxy_vl_avoided_{calls,seconds,bytes,rows}_total;
   it is unknown for an answer read from disk after a restart, read from a
-  peer, stats buckets and burst reads, which add no work. A replica serving a
+  peer, stats buckets of an answer that also read VictoriaLogs or whose call
+  this replica never read whole, and burst reads, which add no work. A stats
+  call answered whole from stored buckets carries, once, the work this
+  replica measured when it read the same call (same arguments and buckets). A replica serving a
   peer read counts nothing, so a fleet counts each answer's work once.
   The request line carries flow.served, and flow.vl.rows and
   flow.reuse.recorded/flow.reuse.unknown when the request had them.
@@ -76,11 +79,12 @@ decisions:
       TestCoalescedCallsCountTheSharedCallsWork, TestRequestFlightFollowersCountTheLeadersWork,
       TestPeerReadReuseHasUnknownCostAndTheOwnerCountsNothing.
     code: [internal/proxy/vl_reuse.go, internal/metrics/vl_savings.go]
-    tests: [TestResponseCacheReuseCountsTheBuildWork, TestAvoidedCallsMatchTheCallsOfARunWithoutReuse, TestCoalescedCallsCountTheSharedCallsWork, TestPeerReadReuseHasUnknownCostAndTheOwnerCountsNothing, TestBuildCostLedgerNeverAnswersAnotherKey, TestServedClass, TestWorkScopesNest, TestWindowReuseCountsTheWindowsOwnWork, TestRequestFlightFollowersCountTheLeadersWork, TestStatsExtentReuseIsCountedWithUnknownCost, TestBurstJoinerCountsAnUnknownCostReuse, TestCoalescerSharesTheCallsWorkWithEachWaiter, TestCoalescerInheritedRetryIsNotASaving, TestSavingsMetricsExposition, TestSavingsMetricsEmpty]
+    tests: [TestResponseCacheReuseCountsTheBuildWork, TestAvoidedCallsMatchTheCallsOfARunWithoutReuse, TestCoalescedCallsCountTheSharedCallsWork, TestPeerReadReuseHasUnknownCostAndTheOwnerCountsNothing, TestBuildCostLedgerNeverAnswersAnotherKey, TestServedClass, TestWorkScopesNest, TestWindowReuseCountsTheWindowsOwnWork, TestRequestFlightFollowersCountTheLeadersWork, TestStatsExtentReuseIsCountedWithUnknownCost, TestStatsExtentRepeatOfAMeasuredCallCountsItsWork, TestBurstJoinerCountsAnUnknownCostReuse, TestCoalescerSharesTheCallsWorkWithEachWaiter, TestCoalescerInheritedRetryIsNotASaving, TestSavingsMetricsExposition, TestSavingsMetricsEmpty]
     quality: |
       Counted layers: the response cache, query_range log windows, request
       flights, held failures, shared VictoriaLogs calls (with recorded cost),
-      stats buckets and burst reads (unknown cost). Other caches (label,
+      stats buckets (recorded for a whole answer of a call this replica read,
+      unknown otherwise) and burst reads (unknown cost). Other caches (label,
       detected, volume, patterns, inventory, probes) show in the served class
       (cache) but not as reuse yet. The ledger holds four slots per memory-tier
       entry (-cache-max plus the response cache's bound, 4096 to 262144 slots,
@@ -89,6 +93,30 @@ decisions:
     performance:
       tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger', 'BenchmarkProxy_Series_CompatCacheHit', 'BenchmarkProxy_QueryRange_CacheHit', 'BenchmarkCacheReadWrapper', 'BenchmarkCoalescerCall', 'BenchmarkRecordServedAndReuse']
       bound: 'no added allocation on the request path, the cache hit or a shared call; the request telemetry keeps its 760 bytes; the request line buffer is 88 values (1408 B, one size class over 80); a reuse adds one ledger read (a hash of the key and a striped lock); recording a served request and a reuse costs about 50 ns and 0 allocations'
+    pending: true
+  - id: stats-extent-reuse-cost-is-the-measured-call
+    chosen: 'A stats_query_range call read whole from VictoriaLogs (the extent cache miss) records its measured work in the build cost ledger under the call: its extent key salted with its bucket span, so no key string is built. An answer of the same call later read whole from stored buckets counts that work once, on its first stored split; every other stored split, and every answer that also read VictoriaLogs, stays unknown'
+    over: ['unknown cost for every stats bucket reuse (the saving of the most common repeat stays invisible)', 'splitting a read cost over the buckets or splits it stored (an invented apportioning)', 'a cost field in the stored split (changes the disk record and the peer wire format)', 'counting the read work once per split it filled (an answer using several splits of one read would count it several times)']
+    why: |
+      The saving of a stats call answered from stored buckets is the call it
+      did not make. Where this replica made that very call (same arguments,
+      same buckets), its measured work is the saving, as for a whole answer of
+      the response cache. One call maps to one ledger entry, and an answer
+      counts it once, so the avoided work of a request never exceeds the work
+      of the call it replaced. A moved window, a partial answer or a call this
+      replica never made keeps the unknown cost: nothing is estimated.
+    evidence: |
+      TestStatsExtentRepeatOfAMeasuredCallCountsItsWork (the repeat answered
+      from stored buckets counts one recorded reuse, its avoided calls at most
+      the first request's calls, with time and bytes);
+      TestStatsExtentReuseIsCountedWithUnknownCost (a moved window stays
+      unknown); TestBuildCostLedgerNeverAnswersAnotherKey.
+    code: [internal/proxy/stats_extent_cache.go, internal/proxy/vl_reuse.go]
+    tests: [TestStatsExtentRepeatOfAMeasuredCallCountsItsWork, TestStatsExtentReuseIsCountedWithUnknownCost, TestBuildCostLedgerNeverAnswersAnotherKey]
+    quality: 'No double count: one ledger entry per call, read once per answer; unknown wherever the call was not measured here.'
+    performance:
+      tracked: ['stats extent hit: allocations (the ledger read hashes the key with the span, no key string)']
+      bound: 'one ledger read per answer read whole from stored buckets; one ledger write per extent miss'
     pending: true
   - id: coalescer-saved-excludes-inherited-retries
     chosen: 'loki_vl_proxy_coalesced_saved_total counts a follower only when it does not start the call again after an inherited cancellation; request_coalesced_success_total counts a follower of a stored answer only when the response cache answered it'

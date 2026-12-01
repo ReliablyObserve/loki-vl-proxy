@@ -356,6 +356,11 @@ type Config struct {
 	// PatternsStateMaxBuildLines is the most lines over the retention a selector's state is built from in the
 	// background when they are more than PatternsExactMaxLines; 0 builds none.
 	PatternsStateMaxBuildLines int
+	// PatternsOwnerForwardTimeout is how long a peer waits for the state owner's answer to a forwarded /patterns
+	// request (0: DefaultPatternsOwnerForwardTimeout); PatternsOwnerForwardMargin is the part of a request's
+	// deadline kept for answering locally (patternsForwardBudget).
+	PatternsOwnerForwardTimeout time.Duration
+	PatternsOwnerForwardMargin  time.Duration
 	// PatternsFullRange answers a /patterns range longer than Loki's pattern retention (3h) over all of it: the
 	// patterns the state answers, their samples before the state's counted from VictoriaLogs (addPatternHistory).
 	// Off, such a range has the retention's samples alone, as Loki's.
@@ -991,6 +996,8 @@ type Proxy struct {
 	patternsCounts                    bool
 	patternsExactMaxLines             int
 	patternState                      *patternStateStore
+	patternsOwnerForwardTimeout       time.Duration
+	patternsOwnerForwardMargin        time.Duration
 	patternsFullRange                 bool
 	patternsSelectorScope             bool
 	exactParserSeriesIdentity         bool
@@ -1820,6 +1827,8 @@ func New(cfg Config) (*Proxy, error) {
 		patternsCounts:                        cfg.PatternsCounts,
 		patternsExactMaxLines:                 cfg.PatternsExactMaxLines,
 		patternState:                          newPatternStateStoreFor(cfg.PatternsStateMaxBytes, cfg.PatternsStateStreamIdle, cfg.PatternsStateMaxBuildLines),
+		patternsOwnerForwardTimeout:           cfg.PatternsOwnerForwardTimeout,
+		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
 		patternsFullRange:                     cfg.PatternsFullRange,
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
@@ -1948,6 +1957,9 @@ func New(cfg Config) (*Proxy, error) {
 	p.metrics.SetCacheSignalStatsProvider(p.cacheSignalStats)
 	p.metrics.SetCacheTTLProvider(p.cacheTTLs)
 	p.metrics.SetCacheSizingStatsProvider(p.cacheSizingStats)
+	if p.heavyQueryLimiter != nil {
+		p.metrics.SetHeavyQueryStatsProvider(p.heavyQueryLimiter.stats)
+	}
 	coalescerStats := func() metrics.CoalescerStats {
 		return metrics.CoalescerStats{
 			Total:     p.coalescer.CoalescedTotal.Load(),
@@ -3143,6 +3155,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				p.queryTracker.Record("query_range", logqlQuery, elapsed, false)
 				return
 			}
+			p.noteFreshnessBypass("query_range", cacheKey)
 		}
 		p.metrics.RecordCacheMiss()
 	}

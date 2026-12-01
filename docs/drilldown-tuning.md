@@ -57,7 +57,8 @@ problem: report it.
   `X-Proxy-Stale-Response`, and the read completes for the next request. A list request (labels, label values,
   detected labels and fields) of a time range the view has no answer of yet, such as 3h after 15m, gets the last
   answer of the longest shorter range inside its window instead, with Loki's `warnings` field ("still loading, refresh
-  to see more"): it lists only part of the window. A first visit with no shorter range answered waits. Charts, log
+  to see more"): it lists only part of the window. Only a replica whose recent reads of the endpoint take at least
+  half the budget (or that has not read it yet) looks them up. A first visit with no shorter range answered waits. Charts, log
   lines, volume and index stats are not answered this way.
 - `-drilldown-max-background-refreshes`: how many of those background reads one replica keeps running;
   one tenant may hold half. A request that finds no room waits for VictoriaLogs.
