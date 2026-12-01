@@ -390,37 +390,54 @@ func (s *valueScanner) labelFilter(i int) int {
 			}
 			depth--
 			i++
-		case c == ',':
-			i++
+		case c == ',' || c == '<' || c == '>' || c == '=' || c == '!':
+			i++ // a separator, or a comparison operator (or the rest of one)
 		case c == '"' || c == '`':
 			i = literalEnd(q, i)
-		case c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+':
-			i++
-			for i < len(q) && (q[i] >= '0' && q[i] <= '9' || q[i] >= 'a' && q[i] <= 'z' || q[i] >= 'A' && q[i] <= 'Z' || q[i] == '.' || q[i] == '_') {
-				i++
-			}
-		case c == '<' || c == '>' || c == '=' || c == '!':
-			i++ // a comparison operator or the rest of one
-		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80:
-			name, next := readName(q, i)
-			j := skipSpace(q, next)
-			if op, after := readMatchOp(q, j); op != "" && labelFilterOperator(q, j) {
-				k := skipSpace(q, after)
-				if k < len(q) && (q[k] == '"' || q[k] == '`') {
-					end := literalEnd(q, k)
-					s.candidate(name, op, k, end)
-					i = end
-					continue
-				}
-				i = after
-				continue
-			}
-			i = next
+		case isNumberStart(c):
+			i = skipNumber(q, i)
+		case isNameStart(c):
+			i = s.filterComparison(i)
 		default:
 			return i // | [ ] } and anything else ends the stage
 		}
 	}
 	return i
+}
+
+func isNumberStart(c byte) bool { return c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+' }
+
+func isNameStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80
+}
+
+// skipNumber skips a number, a duration or a bytes size (500, 1.5s, 10MB) that starts at q[i].
+func skipNumber(q string, i int) int {
+	i++
+	for i < len(q) && (q[i] >= '0' && q[i] <= '9' || q[i] >= 'a' && q[i] <= 'z' || q[i] >= 'A' && q[i] <= 'Z' || q[i] == '.' || q[i] == '_') {
+		i++
+	}
+	return i
+}
+
+// filterComparison reads the name at q[i] of a label filter and what follows it: a string matcher records a
+// candidate, anything else (a keyword such as and and or, a function name, the left side of a number comparison)
+// only moves on. It returns where the scan goes on.
+func (s *valueScanner) filterComparison(i int) int {
+	q := s.q
+	name, next := readName(q, i)
+	j := skipSpace(q, next)
+	op, after := readMatchOp(q, j)
+	if op == "" || !labelFilterOperator(q, j) {
+		return next
+	}
+	k := skipSpace(q, after)
+	if k < len(q) && (q[k] == '"' || q[k] == '`') {
+		end := literalEnd(q, k)
+		s.candidate(name, op, k, end)
+		return end
+	}
+	return after
 }
 
 // dropKeep reads the list of a drop or keep stage after its keyword: bare names and name op "value" matchers.
