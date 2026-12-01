@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -263,5 +264,34 @@ func TestDrilldownContainedKeysOnlyForListsAndShorterRanges(t *testing.T) {
 	}
 	if got := drilldownContainedKeys(p.drilldownLastAnswerFor(req("/loki/api/v1/labels", 5*time.Minute), "labels", "1")); len(got) != 0 {
 		t.Fatalf("5m labels has shorter keys %v", got)
+	}
+}
+
+// A shortened answer TTL fences the detected labels and fields keys
+// (@ttl=...); their shorter ranges are still looked up.
+//
+// conformance: drilldown/new-range-partial-answer
+func TestDrilldownContainedKeysWithAnAnswerTTLFence(t *testing.T) {
+	c := cache.New(time.Hour, 1000)
+	t.Cleanup(c.Close)
+	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: c, LogLevel: "error", DisableLabelsCacheWarm: true,
+		DrilldownMaxStaleness: 5 * time.Minute, AnswerCacheTTLs: map[string]time.Duration{"detected_labels": 10 * time.Second, "detected_fields": 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	now := time.Now()
+	for _, endpoint := range []string{"detected_labels", "detected_fields"} {
+		q := url.Values{"query": {`{app="a"}`}, "start": {strconv.FormatInt(now.Add(-3*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/"+endpoint+"?"+q.Encode(), nil)
+		r.Header.Set("X-Scope-OrgID", "1")
+		r.Header.Set("X-Query-Tags", drilldownQueryTags)
+		ref := p.drilldownLastAnswerFor(r, endpoint, "1")
+		if !strings.Contains(ref.key, "@ttl=") {
+			t.Fatalf("%s key %s has no TTL fence", endpoint, ref.key)
+		}
+		if got := drilldownContainedKeys(ref); len(got) != 4 {
+			t.Fatalf("%s with a TTL fence: shorter keys %v, want 4", endpoint, got)
+		}
 	}
 }

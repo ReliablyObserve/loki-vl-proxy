@@ -439,7 +439,9 @@ func (p *Proxy) containedDrilldownLastAnswer(ctx context.Context, ref drilldownL
 // drilldownSpanParamAt is where ref's key holds its dd_span parameter, for
 // the keys of the same view at the shorter Drilldown ranges (ref's key with
 // that parameter replaced): -1 for endpoints other than lists, and when the
-// parameter is not found exactly once.
+// parameter is not found exactly once. It ends at the next parameter (&), part
+// (:), the answer TTL fence (@ttl=) or the key's end; encoded values hold none
+// of these.
 func drilldownSpanParamAt(ref drilldownLastAnswerRef) int {
 	if !drilldownListEndpoint(ref.endpoint) || ref.spanParam == "" {
 		return -1
@@ -448,7 +450,7 @@ func drilldownSpanParamAt(ref drilldownLastAnswerRef) int {
 	at := -1
 	for i := strings.Index(ref.key, own); i >= 0; {
 		end := i + len(own)
-		if i > 0 && (ref.key[i-1] == '&' || ref.key[i-1] == ':') && (end == len(ref.key) || ref.key[end] == '&' || ref.key[end] == ':') {
+		if i > 0 && (ref.key[i-1] == '&' || ref.key[i-1] == ':') && (end == len(ref.key) || ref.key[end] == '&' || ref.key[end] == ':' || ref.key[end] == '@') {
 			if at >= 0 {
 				return -1
 			}

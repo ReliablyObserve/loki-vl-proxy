@@ -100,6 +100,31 @@ Answers differ from the exact answer for that request in 7 places (requests of 4
 
 [//]: # (scenario:drilldown-answer-budget:end)
 
+#### A new time range
+
+Moving the time picker from the default 15 minutes to 3 hours made the first list requests of the new range wait for
+every uncached bucket, because the last answer of a view is kept per window length. Now a list request (labels, label
+values, detected labels and fields) of a range the view has no answer of yet gets, within the budget, the last answer
+of the longest shorter range of the same view inside its window, with Loki's `warnings` field (`still loading,
+refresh to see more`): it lists part of the window. The next request after the background read is exact. Volume and
+index stats, whose numbers a shorter window lowers, wait as before.
+
+[//]: # (scenario:drilldown-new-range:start)
+
+Measured 2026-12-01 for #1821 (item 3). Main `8dfdcff51`, change `ab719e418`. Stack: local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node), Grafana 13.3.1 with Logs Drilldown 3.2.0, three proxy replicas per build as host processes with disk caches and the peer cache behind one load balancer, a shim delaying every VictoriaLogs call by 4 s. Data: 40 services over 6 hours and one busy selector {cluster="c1", namespace="ns1", container="ingress"} with 40 stored attributes per line over 3.5 hours, new lines every second; Drilldown requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it, and the 3h round again 40 s later, two runs per build interleaved (main, change, main, change), each on new proxies.
+
+| Drilldown request | 15m: main | 15m: change | 3h right after: main | 3h right after: change | 3h 40 s later: main | 3h 40 s later: change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `labels` | 8.13-8.20 s | 8.08-8.24 s | 8.07-8.08 s | 1.02-1.03 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.09 s |
+| `labels {sel}` | 8.14-8.19 s | 8.08-8.21 s | 8.06-8.07 s | 1.02-1.03 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.08 s |
+| `label/pod/values` | 12.15-12.21 s | 12.15-12.23 s | 16.10-16.13 s | 1.02-1.04 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.08 s |
+| `detected_labels` | 8.19-8.23 s | 8.17-8.26 s | 8.07-8.12 s | 1.02-1.04 s (partial in 2 of 2) | 0.020-0.10 s | 0.090-1.05 s |
+| `detected_fields` | 4.16-4.26 s | 4.11-4.32 s | 4.12-4.13 s | 1.02-1.05 s (partial in 2 of 2) | 0.010-0.10 s | 0.090-1.05 s |
+
+A second replica that never answered the 15m range, asked for `/labels` over 3h: main 8.04 s, change 1.01 s (partial in 1 of 1).
+
+[//]: # (scenario:drilldown-new-range:end)
+
 ### Pod values warmed before anyone asks
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
