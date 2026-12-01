@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections import Counter
 
 try:
     from scripts.ci import changelog_release as cr
@@ -38,15 +39,24 @@ except ImportError:  # run as a script from scripts/ci
 CHANGELOG = "CHANGELOG.md"
 
 
-def merged_changelog(repo: str, base: str, head: str) -> tuple[str | None, list[str]]:
-    """(CHANGELOG text of the merge of head into base, conflicted paths)."""
+def merge_tree(repo: str, base: str, head: str) -> tuple[str, list[str]]:
+    """(tree of the merge of head into base, conflicted paths).
+
+    Conflicted paths hold conflict markers in the tree; every other path holds
+    its merged content.
+    """
     # Exit 0 is a clean merge, 1 a merge with conflicts; anything else is an error.
     result = subprocess.run(["git", "-c", "core.quotepath=false", "merge-tree", "--write-tree", "--name-only",
                              "--no-messages", base, head], cwd=repo, capture_output=True, text=True, check=False)
     lines = [l for l in result.stdout.split("\n") if l]
     if result.returncode not in (0, 1) or not lines:
         raise RuntimeError(f"git merge-tree {base} {head}: {result.stderr.strip()}")
-    tree, conflicts = lines[0], lines[1:]
+    return lines[0], lines[1:]
+
+
+def merged_changelog(repo: str, base: str, head: str) -> tuple[str | None, list[str]]:
+    """(CHANGELOG text of the merge of head into base, conflicted paths)."""
+    tree, conflicts = merge_tree(repo, base, head)
     if conflicts:
         return None, conflicts
     return cr.git(repo, "show", f"{tree}:{CHANGELOG}"), []
@@ -78,17 +88,34 @@ def unshipped(gained: list[cr.Entry], shipped: list[cr.Entry]) -> list[cr.Entry]
     return out
 
 
+def entries_by_section(text: str) -> dict[str, list[cr.Entry]]:
+    """{section name: its entries} for every section of text, parsed once (the
+    first section of a name, as cr.section_entries reads it)."""
+    lines = text.split("\n")
+    out: dict[str, list[cr.Entry]] = {}
+    for name, header, end in cr.split_sections(lines):
+        if name not in out:
+            out[name] = cr.parse_entries(lines, header + 1, end)
+    return out
+
+
 def misfiled(repo: str, base_text: str, merged_text: str) -> list[tuple[str, str, cr.Entry]]:
     """[(version, reason, entry)] for every entry a release section gains over
-    base that the tag of that section does not contain."""
+    base that the tag of that section does not contain.
+
+    A shipped entry the base's section already lists, and the merge keeps, is
+    spent: it cannot also account for a gained entry that merely reads like it
+    (a pull request's new entry merged under a section main has filed since).
+    """
     tags = cr.release_tags(repo)
-    base_sections = {n for n, _, _ in cr.split_sections(base_text.split("\n"))}
+    base_sections = entries_by_section(base_text)
     out = []
-    for name, _, _ in cr.split_sections(merged_text.split("\n")):
+    for name, now in entries_by_section(merged_text).items():
         if cr.version_tuple(name) is None:
             continue
-        before = {e.key for e in cr.section_entries(base_text, name)} if name in base_sections else set()
-        gained = [e for e in cr.section_entries(merged_text, name) if e.key not in before]
+        held = base_sections.get(name, [])
+        before = {e.key for e in held}
+        gained = [e for e in now if e.key not in before]
         if not gained:
             continue
         tag = f"v{name}"
@@ -96,8 +123,36 @@ def misfiled(repo: str, base_text: str, merged_text: str) -> list[tuple[str, str
             out += [(name, f"there is no tag {tag}", e) for e in gained]
             continue
         shipped = cr.release_entries(repo, tag, cr.previous_tag(tags, name))
+        # Only the base entries the merge keeps spend a shipped one: an entry
+        # reworded in place still finds its shipped text.
+        still = Counter(e.key for e in now)
+        kept = []
+        for entry in held:
+            if still[entry.key] > 0:
+                still[entry.key] -= 1
+                kept.append(entry)
+        shipped = unspent(shipped, kept)
         out += [(name, f"tag {tag} does not contain it", e) for e in unshipped(gained, shipped)]
     return out
+
+
+def unspent(shipped: list[cr.Entry], held: list[cr.Entry]) -> list[cr.Entry]:
+    """The shipped entries none of `held` (the base's entries of the section)
+    accounts for, matched the way unshipped() matches: the same text first, then
+    the shipped text as reworded since."""
+    left = list(shipped)
+    rest = []
+    for entry in held:
+        same = next((s for s in left if s.key == entry.key), None)
+        if same is None:
+            rest.append(entry)
+        else:
+            left.remove(same)
+    for entry in rest:
+        like = next((s for s in left if cr._same_entry(s, entry)), None)
+        if like is not None:
+            left.remove(like)
+    return left
 
 
 def first_line(entry: cr.Entry, width: int = 160) -> str:

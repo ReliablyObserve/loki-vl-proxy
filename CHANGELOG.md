@@ -10,6 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - New flag `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs`): a table of canonical values for a field, in classes of one canonical value and its aliases. An alias in a string matcher becomes its canonical value (`{env="production"}` is read as `{env="prod"}`) in the request rewrite, before the cache, the plan, the translator and the proxy-evaluated steps read the query, in every query type and every route that takes a query: the matchers of a stream selector (log and metric queries at any depth, binary expressions, `label_replace`, `match[]` and `match`), a label filter in any position of a pipeline (with `and`, `or`, commas and parentheses, also behind a parser), and the matchers of `drop` and `keep`. A name that a `label_format` assigns is not translated for the rest of its pipeline. It is one value in, one value out: the match is never widened, a canonical value or a value in no class is left exactly as sent, and `=~` and `!~` are translated for a plain alternation of literals, alone or in one group. The text is edited in place and applied only when its parse equals the parse of the original with the same values translated, so a query is never translated in part; a query the validation rejects is left as sent. Stored data and answers do not change. An ambiguous table fails at startup. New operation `field_value_translation` (`translated`, `incomplete`, `invalid`) in `loki_vl_proxy_internal_operation_total`.
+- Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
+  - `loki_vl_proxy_cache_hits_by_endpoint` and `loki_vl_proxy_cache_misses_by_endpoint` are recorded. They were exported but never counted. They now count the Loki answer cache's outcome of each client request once (the request line's `cache.result`) and leave `loki_vl_proxy_cache_hits_total` and `_misses_total` as they were.
+  - `loki_vl_proxy_cache_freshness_bypass_total{endpoint}`: cached answers a near-now request found but fetched again, because they were older than `-recent-tail-refresh-max-staleness`.
+  - `loki_vl_proxy_request_time_shape_total{endpoint,end,start_aligned}`: client requests by how near now their window ends (`near_now`, `fresh` within `-query-range-freshness`, `settled`) and whether their start, as sent, lies on the step, a whole minute or neither. 12 endpoints, 108 series.
+  - With `-cache-sizing-signals`: `loki_vl_proxy_cache_miss_causes_total{class,cause}` splits the sampled misses of the primary cache into `first_seen`, `expired`, `evicted`, `not_replica` and `not_stored`, plus `bypassed` for an answer a near-now request fetched again. It is estimated from the existing 1-in-16 key sample and scaled by 16.
+  - `loki_vl_proxy_backend_heavy_queue_wait_seconds{outcome}` times a heavy call's wait for a `-backend-max-concurrent-heavy-queries` slot (buckets from 0.5 ms to 30 s). `loki_vl_proxy_backend_heavy_slots_in_use` and `loki_vl_proxy_backend_heavy_queued` show the limiter now.
+  - `loki_vl_proxy_backend_inflight_body_bytes` and `_max` show the decoded bytes read so far from VictoriaLogs bodies not yet closed, and their high-water mark since start.
+  - `loki_vl_proxy_patterns_forward_failures_total{reason}` counts failed `/patterns` forwards to the peer holding the pattern state, by `timeout`, `canceled`, `status`, `too_large` or `error`.
+  - A stats call answered whole from stored stats buckets now counts the VictoriaLogs work it avoided in `loki_vl_proxy_vl_avoided_*_total{layer="stats_extent"}`. This applies when this replica read the same call (same arguments and buckets) from VictoriaLogs itself; other stats bucket reuse stays `cost="unknown"`.
+  - The shipped dashboard has panels for each, and `docs/observability.md` lists them.
+
+### Changed
+
+- `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+
+## [2.406.0] - 2026-12-01
 
 ### Performance
 
@@ -610,9 +626,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.356.0] - 2026-11-20
 
 ### Fixed
-
-- Loki query response caches include the tenant's effective metric-series limit, including federated tenant minima. Raising a limit no longer replays an older partial Drilldown answer, and lowering it no longer replays an answer above the new limit, including after an SSD cache restart. VictoriaLogs bucket caches and metadata listings remain reusable. The existing Fields UI regression now also checks every distinct fixture value at 15 minutes, 3 hours, 24 hours and 48 hours under matching Loki/proxy limits.
-  - Build the response profile directly into its final key and reuse its Grafana client classification rather than parsing the Source tag again. Cache scope and response identity stay the same.
 
 - A label filter that compares a value after a `json` or `logfmt` parser for equality with a number, a duration or a byte size (`| json | status = 200`, `| logfmt | d != 5s`) now compares the value as a number, as Loki does. Before, the value had to be the literal's exact text: `200.0` or `2e2` did not match 200, and `!=` kept the lines without the label. Log queries and metric queries are both served this way.
   - VictoriaLogs reads field values in one value space of its own, so the plan guards the comparison with Loki's syntax for the literal's kind and adds the spellings Loki reads in units VictoriaLogs does not read (`1kb`, `1 KB`, `1,000`, `5000000us`, `+5s`). The recorded grid (81 queries, VictoriaLogs v1.49.0 and v1.54.0) has 126 of 7,286 line decisions differing from Loki, against 2,244 for the frozen translator. The remaining losses cover present-empty values, float overflow and sanitized/extracted-key comparisons; they remain counted in full, with an exact loss-set digest. Several-unit durations outside the exact-spelling domain and more general parser/stage combinations remain open.

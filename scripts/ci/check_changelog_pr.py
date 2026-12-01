@@ -16,9 +16,12 @@ from typing import Iterable
 # as scripts.ci.check_changelog_pr.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import change_scope  # noqa: E402
+import check_changelog_merge  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHANGELOG = ROOT / "CHANGELOG.md"
+# The repository the git commands read; --repo changes it (the tests use a scratch repository).
+REPO = ROOT
 
 RELEASE_PREFIXES = (
     "feat",
@@ -66,7 +69,7 @@ RELEASE_METADATA_FILES = {
 def run_git(*args: str) -> str:
     result = subprocess.run(
         ["git", *args],
-        cwd=ROOT,
+        cwd=REPO,
         check=True,
         capture_output=True,
         text=True,
@@ -236,11 +239,50 @@ def is_release_metadata_sync(files: Iterable[str]) -> bool:
     return all(path in RELEASE_METADATA_FILES for path in file_list)
 
 
+def merge_result_problem(repo: str, base: str, head: str, may_edit_history: bool) -> str | None:
+    """Why the CHANGELOG of merging head into base is wrong, or None.
+
+    The head alone is not what lands: the squash merge applies the pull
+    request's changes to the current base, and when a release was cut since the
+    branch was made, git moves the branch's [Unreleased] entries into that
+    release's section without a conflict. So the merge result is judged too:
+    it must not conflict in CHANGELOG.md, must leave every released section as
+    the base has it (unless the pull request edits history on purpose), and must
+    never file an entry under a version whose tag does not contain it, nor drop
+    one the tag contains.
+    """
+    # Both texts unstripped, as git stores them: the last section keeps its newline.
+    base_text = check_changelog_merge.cr.changelog_at(repo, base)
+    text, _ = check_changelog_merge.merged_changelog(repo, base, head)
+    if text is None:
+        return ("changelog gate: CHANGELOG.md conflicts with the base. Update the branch and keep this pull "
+                "request's entries under [Unreleased].")
+    if not may_edit_history and released_history_changed(text, base_text):
+        return ("changelog gate: merging this pull request into the base changes a released version section — "
+                "a release was cut while the branch was open and the merge moves the entries into it. Update the "
+                "branch and re-insert the entries under [Unreleased].")
+    bad = check_changelog_merge.metadata_gate.misfiled(repo, base_text, text)
+    if bad:
+        listed = "; ".join(f"[{v}] ({why}): {check_changelog_merge.metadata_gate.first_line(e, 100)}"
+                           for v, why, e in bad)
+        return ("changelog gate: merging this pull request into the base files entries under a version whose tag "
+                f"does not contain them: {listed}. Keep them under [Unreleased].")
+    lost = check_changelog_merge.dropped(repo, base_text, text)
+    if lost:
+        listed = "; ".join(f"[{v}]: {check_changelog_merge.metadata_gate.first_line(e, 100)}" for v, e in lost)
+        return ("changelog gate: merging this pull request into the base drops entries from a version whose tag "
+                f"contains them: {listed}. A released section keeps every entry its tag shipped.")
+    return None
+
+
 def main() -> int:
+    global REPO
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--repo", default=str(ROOT), help="the repository to read (default: this checkout)")
     args = parser.parse_args()
+    REPO = pathlib.Path(args.repo)
 
     # Judge the pull request by its own changes. A two-dot diff against the
     # current base also lists every file the base changed after the branch was
@@ -262,7 +304,20 @@ def main() -> int:
         print("changelog gate: skipped (dependency-only update)")
         return 0
 
-    if is_release_metadata_sync(files):
+    history_fix = is_changelog_history_fix(commits)
+    metadata_sync = is_release_metadata_sync(files) and not history_fix
+
+    if "CHANGELOG.md" in files:
+        problem = merge_result_problem(str(REPO), args.base, args.head, history_fix or metadata_sync)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+
+    # A docs(changelog) history fix that touches only CHANGELOG.md is not a
+    # release metadata sync: it may leave [Unreleased] as it is (#1935). The
+    # merge result check above still holds it to the tags: it may move an
+    # entry a tag lacks, never file one or drop one a tag contains.
+    if metadata_sync:
         if head_unreleased.strip() == base_unreleased.strip():
             # Backport release: new version section added but [Unreleased] unchanged
             # (e.g. adding [1.32.4] while main is already at [1.33.x])
@@ -279,7 +334,7 @@ def main() -> int:
 
     if (
         "CHANGELOG.md" in files
-        and not is_changelog_history_fix(commits)
+        and not history_fix
         and released_history_changed(head_text, fork_text)
     ):
         print(

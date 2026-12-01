@@ -57,10 +57,13 @@ func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if cacheKey, cacheable := p.multiTenantCacheKey(filteredReq, endpoint); cacheable {
-		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok && !p.multiTenantMergeStale(endpoint, cached, remaining, age, filteredReq) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(cached)
-			return true
+		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok {
+			if !p.multiTenantMergeStale(endpoint, cached, remaining, age, filteredReq) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(cached)
+				return true
+			}
+			p.noteFreshnessBypass(endpoint, cacheKey)
 		}
 	}
 
