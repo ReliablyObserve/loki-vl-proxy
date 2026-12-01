@@ -192,68 +192,69 @@ func (sc *learnedAliasScope) resolve(lokiLabel string) (string, bool) {
 	return mapped, ok
 }
 
-// learn installs the aliases of buckets (alias -> the VL fields it names) that eligible accepts: an alias naming
-// exactly one field maps to it unless it is ambiguous or already maps to another field, which makes it ambiguous.
-func (sc *learnedAliasScope) learn(buckets map[string]map[string]struct{}, eligible func(alias string) bool) {
+// learn installs the aliases of buckets (alias -> the VL fields it names), except the names of explicit and the
+// known OTel names, which always win: an alias naming exactly one field maps to it unless it is ambiguous or already
+// maps to another field, which makes it ambiguous. A scope at its bound learns no new name: the alias stays
+// unresolved, as an ambiguous one is.
+func (sc *learnedAliasScope) learn(buckets map[string]map[string]struct{}, explicit map[string]string) {
 	added := 0
 	sc.mu.Lock()
 	if sc.evicted {
 		sc.mu.Unlock()
 		return
 	}
-	has := func(alias string) bool {
-		_, learned := sc.lokiToVL[alias]
-		_, ambiguous := sc.ambiguous[alias]
-		return learned || ambiguous
-	}
-	room := func(alias string) bool {
-		return has(alias) || len(sc.lokiToVL)+len(sc.ambiguous) < maxLearnedAliasesPerScope
-	}
-	markAmbiguous := func(alias string) {
-		if !room(alias) {
-			return // a scope at its bound learns no new name: the alias stays unresolved, as an ambiguous one
-		}
-		if !has(alias) {
-			added++
-		}
-		if sc.ambiguous == nil {
-			sc.ambiguous = make(map[string]struct{})
-		}
-		sc.ambiguous[alias] = struct{}{}
-		delete(sc.lokiToVL, alias)
-	}
 	for alias, bucket := range buckets {
-		if !eligible(alias) {
+		if _, ok := explicit[alias]; ok {
 			continue
 		}
-		if len(bucket) != 1 {
-			markAmbiguous(alias)
+		if _, ok := knownUnderscoreToDot[alias]; ok {
 			continue
 		}
+		existing, learned := sc.lokiToVL[alias]
 		if _, ambiguous := sc.ambiguous[alias]; ambiguous {
+			continue
+		}
+		full := len(sc.lokiToVL)+len(sc.ambiguous) >= maxLearnedAliasesPerScope
+		if len(bucket) != 1 {
+			if !learned && full {
+				continue
+			}
+			if !learned {
+				added++
+			}
+			sc.markAmbiguous(alias)
 			continue
 		}
 		var candidate string
 		for field := range bucket {
 			candidate = field
 		}
-		if existing, ok := sc.lokiToVL[alias]; ok && existing != candidate {
-			markAmbiguous(alias)
+		if learned {
+			if existing != candidate {
+				sc.markAmbiguous(alias)
+			}
 			continue
 		}
-		if !room(alias) {
+		if full {
 			continue
-		}
-		if !has(alias) {
-			added++
 		}
 		if sc.lokiToVL == nil {
 			sc.lokiToVL = make(map[string]string)
 		}
 		sc.lokiToVL[alias] = candidate
+		added++
 	}
 	sc.mu.Unlock()
 	if added > 0 && sc.store.entries.Add(int64(added)) > maxLearnedAliases {
 		sc.store.trim(sc)
 	}
+}
+
+// markAmbiguous makes alias ambiguous: it resolves to no field from now on. sc.mu is held.
+func (sc *learnedAliasScope) markAmbiguous(alias string) {
+	if sc.ambiguous == nil {
+		sc.ambiguous = make(map[string]struct{})
+	}
+	sc.ambiguous[alias] = struct{}{}
+	delete(sc.lokiToVL, alias)
 }

@@ -202,14 +202,7 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		return
 	}
 
-	lt.learned.learn(buckets, func(alias string) bool {
-		// Explicit and known mappings always win.
-		if _, ok := lt.lokiToVL[alias]; ok {
-			return false
-		}
-		_, known := knownUnderscoreToDot[alias]
-		return !known
-	})
+	lt.learned.learn(buckets, lt.lokiToVL)
 }
 
 func appendUniqueString(values []string, value string) []string {
