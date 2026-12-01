@@ -249,7 +249,7 @@ extraArgs:
   # patterns-state-stream-idle: "5m"                      # a stream idle this long keeps only its patterns and samples in the /patterns state
   # patterns-state-max-build-lines: "2000000"            # selectors with more lines than -patterns-exact-max-lines over 3h get their /patterns state built in the background, up to this; "0" builds none
   # patterns-owner-forward-timeout: "30s"               # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
-  # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally when the state's owner is slow
+  # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally; only for requests with a deadline (client /patterns requests carry none today)
   # patterns-full-range: "true"                          # /patterns ranges longer than Loki's 3h retention charted over all of the range (older samples counted onto Loki's patterns); "false" answers the last 3h alone, as Loki
   # patterns-scope: "stream"                             # selector: mine all a selector's streams together (not Loki's answer)
   # patterns-max-counts-rows: "250000"                  # rows the /patterns counts query reads before sampling instead

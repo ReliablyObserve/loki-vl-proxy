@@ -813,6 +813,9 @@ func patternsOwnerForward(r records) string {
 				cells = append(cells, took+"; "+span(values(s, calls), whole)+" VL calls")
 				shas = append(shas, s[0].SHA)
 			}
+			if len(shas) == 0 {
+				continue // not measured at this replication factor
+			}
 			if len(shas) == 2 {
 				pairs++
 				if shas[0] == shas[1] {

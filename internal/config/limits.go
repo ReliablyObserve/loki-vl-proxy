@@ -777,12 +777,12 @@ var Limits = []Limit{
 	{
 		Flag:       "patterns-owner-forward-margin",
 		Unit:       "duration",
-		Bounds:     "the part of a /patterns request's deadline kept for answering it locally: a forward to the state's owner waits at most the time left before the deadline minus this, and at most -patterns-owner-forward-timeout, and is skipped when nothing is left. Applies to requests that carry a deadline (a forwarded request carries its forwarder's)",
+		Bounds:     "the part of a /patterns request's deadline kept for answering it locally: a forward to the state's owner waits at most the time left before the deadline minus this, and at most -patterns-owner-forward-timeout, and is skipped when nothing is left. Applies only to requests that carry a deadline: a client's /patterns request carries none today (Loki's query_timeout does not bound /patterns), so the forward is bounded by -patterns-owner-forward-timeout alone",
 		Error:      "none",
 		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"patterns_owner\",outcome=\"no_budget\"}",
 		Alert:      "none",
 		LokiParity: "",
-		Sizing:     "2s (the default) covers a local answer from cached or counted lines; raise it towards the time a cold local answer takes when requests carry short deadlines.",
+		Sizing:     "Inactive unless a request carries a deadline. 2s (the default) covers a local answer from cached or counted lines; raise it towards the time a cold local answer takes when requests carry short deadlines.",
 	},
 	{
 		Flag:       "patterns-state-stream-idle",

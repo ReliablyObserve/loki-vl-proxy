@@ -497,3 +497,44 @@ func TestPatternsNoStateReplyNeverAnswersAClient(t *testing.T) {
 		t.Fatalf("the client got %d %q %d patterns, want its patterns", c.code, c.state, len(c.body.Data))
 	}
 }
+
+// A forward whose budget runs out on the owner (its VictoriaLogs slower than the forwarding peer waits) ends in the
+// no-state reply, not a failure the owner could hold and answer a client's request for the same query with: the
+// client's request is answered.
+//
+// conformance: peer-cache-patterns, loki_api_v1_patterns
+func TestPatternsExpiredForwardLeavesNoFailureForClients(t *testing.T) {
+	vl := &fakeStateVL{}
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-40*time.Minute), 200)...)
+	var slow atomic.Bool
+	slow.Store(true)
+	vl.beforeCount = func() {
+		if slow.Load() {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	now := stateNow
+	sp := newStatePeers(t, vl, &now, 3)
+	patternsOverCap(sp)
+	owner, _, _ := sp.roles(t, `{app="api"}`)
+	q := url.Values{"query": {`{app="api"}`}, "start": {strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
+	target := url.URL{Scheme: "http", Host: sp.addrs[owner], Path: "/loki/api/v1/patterns", RawQuery: q.Encode()}
+	req, _ := http.NewRequest(http.MethodGet, target.String(), nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	req.Header.Set("X-Peer-Token", "peer-secret")
+	req.Header.Set(patternsForwardedHeader, "1")
+	req.Header.Set(patternsForwardBudgetHeader, "100")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	// The owner's state read failed at the deadline: the forward is told the state cannot answer, no failure.
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(patternsNoStateHeader) != "none" {
+		t.Fatalf("the expired forward was answered %d %q, want the no-state reply", resp.StatusCode, resp.Header.Get(patternsNoStateHeader))
+	}
+	slow.Store(false)
+	if got := sp.patternsVia(t, owner, "0", `{app="api"}`, now.Add(-time.Hour), now); !strings.Contains(got, "shipped to berlin") {
+		t.Fatalf("the client got %s after an expired forward", got)
+	}
+}

@@ -315,7 +315,7 @@ There is **no Loki figure**: Loki answers patterns from its pattern ingesters.
 
 [//]: # (scenario:patterns-owner-forward:start)
 
-Measured 2026-12-01. Main `ce448423f`, change `66d0da8f7`. Stack: host harness: three proxy replicas as host processes in one peer ring (-peer-replication-factor 1 and 2), cold for every request; VictoriaLogs v1.54.0 in-process behind one counting reverse proxy that delays the VictoriaLogs reads of the state owner's replica only; each request asked on a replica that holds no state of the selector. Data: 32,400 generated lines over the last 3 hours: a 30,000-line selector (no state: -patterns-exact-max-lines=1000 -patterns-state-max-build-lines=0) and a 2,400-line one (the owner builds its state on the request, default flags).
+Measured 2026-12-01. Main `ce448423f`, change `66d0da8f7`. Stack: host harness: three proxy replicas as host processes in one peer ring (-peer-replication-factor 1 and 2), cold for every request; VictoriaLogs v1.54.0 in-process behind one counting reverse proxy that delays the VictoriaLogs reads of the state owner's replica only; each request asked on a replica that holds no state of the selector. Data: 32,400 generated lines over the last 3 hours: a 30,000-line selector (no state: -patterns-exact-max-lines=1000 -patterns-state-max-build-lines=0; a background build: -patterns-exact-max-lines=1000 alone, RF2 only) and a 2,400-line one (the owner builds its state on the request, default flags); the background-build rows ran on a second copy of the data generated later.
 
 | scenario | replication | main | change |
 | --- | --- | --- | --- |
@@ -325,10 +325,11 @@ Measured 2026-12-01. Main `ce448423f`, change `66d0da8f7`. Stack: host harness: 
 | owner without a state, its VictoriaLogs reads 12 s slower | RF2 | 24.3 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
 | owner without a state (more lines than it builds from) | RF1 | 56-76 ms; 4 VL calls | 31-44 ms; 4 VL calls |
 | owner without a state (more lines than it builds from) | RF2 | 33 ms; 4 VL calls | 24-30 ms; 4 VL calls |
+| owner starts a background build of the state | RF2 | 26-30 ms; 8 VL calls | 23-28 ms; 8 VL calls |
 | owner builds the state on the request | RF1 | 18-26 ms; 9 VL calls | 20-25 ms; 9 VL calls |
 | owner builds the state on the request | RF2 | 17-21 ms; 9 VL calls | 16-20 ms; 9 VL calls |
 
-Requests answered 200: 40 of 40. Scenarios where main and the change answered the same patterns: 8 of 8.
+Requests answered 200: 44 of 44. Scenarios where main and the change answered the same patterns: 9 of 9.
 
 [//]: # (scenario:patterns-owner-forward:end)
 
