@@ -368,6 +368,13 @@ Default tuning pattern:
 - keep historical window cache TTL longer for reuse
 - use adaptive bounded parallel fetch to improve range latency under healthy backend conditions
 
+How a refreshed relative range (`now-6h` to `now`) reuses windows with `-query-range-align-windows` (the default):
+
+- Middle windows sit between two grid edges, so every refresh reads them from the window cache (memory, disk, peers).
+- The first (head) window starts at the request's start. Read newest first (the default), it is read as its whole split window, kept under that window's key and trimmed to the head, so a refresh with a moved start reads it from the cache. Read oldest first, it is read alone and not kept. A window whose start is off the grid is never written to the cache.
+- The last (tail) window is cut into pieces of a twelfth of the split interval (5 minutes for `1h`) up to the last piece edge before `now - -query-range-freshness`, then the rest up to the end. Kept pieces come from the cache; the rest of the tail is read with one VictoriaLogs call. A refresh therefore reads only from the newest piece edge on, while rows newer than `-query-range-freshness` are always read.
+- `go test ./internal/proxy -run TestQueryRangeWindowRefreshRealVictoriaLogs` with `LVP_GRID_REAL_VL=1` (and `LVP_GRID_FLEET=1` for two replicas) measures VictoriaLogs calls, bytes and time for cold, repeated and refreshed requests at 1h, 6h, 24h and 7d against real VictoriaLogs.
+
 Recommended operator workflow:
 
 1. Start with conservative adaptive bounds (for example min `2`, max `8`).
