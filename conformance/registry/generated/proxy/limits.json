@@ -112,7 +112,7 @@
       "alert": "none",
       "loki_parity": "",
       "per_tenant": false,
-      "sizing": "32: two cold near-now listings run at full speed (a 1h window ending now is about fifteen 5-minute and minute buckets, read in two rounds), a third waits, so many users or tenants opening label pickers at once add at most 32 short listing calls per replica to VictoriaLogs (the fleet total is replicas x this value). With 32, five Drilldown listings opened at once behind a backend answering each call in 4.5 s finished within 18.2 s on one replica (54.0 s with 8 and four pieces at a time); long scans also take -backend-max-concurrent-metadata-scans slots. Raise it with VictoriaLogs cores when cold listings queue (outcome waited); lower it to protect a small VictoriaLogs. 0 removes the bound, as before this flag."
+      "sizing": "32: two cold near-now listings run at full speed (a 1h window ending now is about fifteen 5-minute and minute buckets, read in one or two rounds), a third waits, so many users or tenants opening label pickers at once add at most 32 short listing calls per replica to VictoriaLogs (the fleet total is replicas x this value). With 32, five Drilldown listings opened at once behind a backend answering each call in 4.5 s finished within 18.2 s on one replica (54.0 s with 8 and four pieces at a time); long scans also take -backend-max-concurrent-metadata-scans slots. Raise it with VictoriaLogs cores when cold listings queue (outcome waited); lower it to protect a small VictoriaLogs. 0 removes the bound, as before this flag."
     },
     {
       "flag": "metadata-inventory-warm-horizon",
@@ -995,6 +995,20 @@
       "loki_parity": "",
       "per_tenant": false,
       "sizing": "Rows grow with distinct collapsed messages times steps; a templated service needs a few thousand per hour, a high-cardinality generator about 100000 per hour. Each row is a few hundred bytes from VictoriaLogs and one map lookup in the proxy (a message is mined once), so raising it costs transfer, not memory per raw line."
+    },
+    {
+      "flag": "detected-labels-max-streams",
+      "helm_value": "extraArgs.detected-labels-max-streams",
+      "type": "Int",
+      "default": "50000",
+      "unit": "streams",
+      "bounds": "streams one Logs Drilldown detected_labels request lists from VictoriaLogs v1.50+ in one /streams read over the whole requested window, to count every label's values as Loki does; the read is also bounded by -backend-max-buffered-response-bytes. VictoriaLogs v1.49 has no stream label values in its column index, so its listing is bounded by those bytes only",
+      "error": "none: a query with this many streams or more, or whose listing is larger than -backend-max-buffered-response-bytes, is read per label instead (stream_field_names, then field_values for each name; same answer, one more VictoriaLogs round and one call per label); a capped listing is never followed by an uncapped one. A listing above the bytes that the per-label reads do not replace (always on v1.49) is not decoded whole: the same listing is read again as a stream, one stream at a time, so the request answers exactly (200) holding only the label values, never a sampled answer or an error",
+      "metric": "none",
+      "alert": "none",
+      "loki_parity": "Loki lists the labels of every stream in the window from its index; there is no Loki limit on it",
+      "per_tenant": false,
+      "sizing": "Proxy memory per request grows with the streams listed: measured 44 MB of heap at 30,000 six-label streams, 55 MB at 50,000 and 79 MB at 100,000 (BenchmarkDetectedLabelsStreamListing; about 1.1-1.5 KB per stream, 160 bytes of it the VictoriaLogs answer). Windows of -backend-heavy-query-min-range (6h) or more wait for metadata-scan admission (at most -backend-max-concurrent-metadata-scans, 8, per replica), so the worst case per replica is about that many listings at once; identical requests share one read and the answer is cached. VictoriaLogs' work is the same either way (it answers stream_field_names from the same stream listing); only the transfer and proxy memory grow. Raise it for services with more streams on replicas with memory to spare; lower it on small replicas: services above it are read per label, which is slower when every VictoriaLogs call is slow."
     },
     {
       "flag": "patterns-exact-max-lines",
