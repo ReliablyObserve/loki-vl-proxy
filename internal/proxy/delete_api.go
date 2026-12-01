@@ -243,6 +243,8 @@ func (p *Proxy) createDelete(r *http.Request) error {
 		return err
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
+	// Drilldown's last answers read before the delete may list deleted rows.
+	p.noteDrilldownDelete(tenant)
 	p.log.Warn("DELETE request", "tenant", tenant, "query", r.FormValue("query"),
 		"start", req.start.UTC().Format(time.RFC3339Nano), "end", req.end.UTC().Format(time.RFC3339Nano), "client", r.RemoteAddr)
 	body, err := p.vlDeleteCall(r.Context(), http.MethodPost, vlDeleteRunTaskPath, url.Values{"filter": {filter}})
@@ -254,6 +256,8 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	}
 	_ = json.Unmarshal(body, &task)
 	p.log.Warn("DELETE started", "tenant", tenant, "task_id", task.TaskID)
+	// The tenant's index segments are not read again (index_store.go).
+	p.indexStore.dropTenantScopes(getOrgID(r.Context()))
 	return nil
 }
 

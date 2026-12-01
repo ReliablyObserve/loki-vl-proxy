@@ -844,3 +844,186 @@ func BenchmarkWithoutEmptyWitness(b *testing.B) {
 		})
 	}
 }
+
+// A level chart refreshed as its window moves reads once: the mask cached for
+// the window's start answers the window's newer part at once, and the probe of
+// that part runs behind the read (Logs Drilldown on a slow backend waited for
+// the probe's round and then the read's on every refresh). The read is held to
+// the answer the full chain gives, and the entry is extended once the probe ran.
+// conformance: semantics/json-metric-detected-level-derivation
+func TestDetectedLevelRefreshReadsWithoutWaitingForTheProbe(t *testing.T) {
+	for _, query := range []string{
+		`sum by (detected_level) (count_over_time({env="prod"} | json | drop __error__ [5m]))`, // the pushdown
+		`sum by (detected_level) (count_over_time({env="prod"}[5m]))`,                          // the native route
+	} {
+		t.Run(query, func(t *testing.T) { detectedLevelRefreshAhead(t, query) })
+	}
+}
+
+func detectedLevelRefreshAhead(t *testing.T, query string) {
+	t.Helper()
+	s0 := time.Unix(1700000400, 0).UTC()
+	stream := map[string]string{"app": "api", "env": "prod"}
+	var rows []pushdownRow
+	for i := 0; i < 40; i++ {
+		rows = append(rows, pushdownRow{ts: s0.Add(6*time.Minute + time.Duration(i)*time.Second), stream: stream, msg: `{"level":"info","n":` + strconv.Itoa(i) + `}`})
+	}
+	srv, fake := newPushdownFakeVL(t, rows, nil)
+	fake.presence = true
+	p := newFilterPushdownProxy(t, srv.URL)
+	fake.stored = p.labelTranslator.ToVL
+	key := func(level string) string { return canonicalLabelsKey(map[string]string{"detected_level": level}) }
+	ask := func(end time.Time) map[string]map[int64]string {
+		t.Helper()
+		code, got, body := detectedLevelQuery(t, p, query, end, end, time.Minute)
+		if code != http.StatusOK {
+			t.Fatalf("status %d %.200s", code, body)
+		}
+		return got
+	}
+	end := s0.Add(10 * time.Minute)
+	if got, want := ask(end), map[string]map[int64]string{key("info"): {end.Unix(): "40"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("first request: got %v, want %v", got, want)
+	}
+	fake.mu.Lock()
+	probes := len(fake.presenceCalls)
+	gate := make(chan struct{})
+	fake.presenceGate = gate
+	fake.mu.Unlock()
+	if probes != 1 {
+		t.Fatalf("the first request probed %d times, want 1", probes)
+	}
+	// The window moved by a second: the read answers while the probe is held.
+	end = end.Add(time.Second)
+	done := make(chan map[string]map[int64]string, 1)
+	go func() { done <- ask(end) }()
+	select {
+	case got := <-done:
+		if want := (map[string]map[int64]string{key("info"): {end.Unix(): "40"}}); !reflect.DeepEqual(got, want) {
+			t.Fatalf("refresh: got %v, want %v", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		close(gate)
+		t.Fatal("the refresh waited for the presence probe")
+	}
+	close(gate)
+	p.levelPresenceAhead.wg.Wait()
+	fake.mu.Lock()
+	chain := chainStatsCalls(fake.stats)
+	probes = len(fake.presenceCalls)
+	fake.mu.Unlock()
+	if probes != 2 {
+		t.Fatalf("the refresh's probe ran %d times in all, want 2 (one per request, none added)", probes)
+	}
+	if len(chain) != 2 || !strings.Contains(chain[1], "__lw") || strings.Contains(chain[1], levelChain) {
+		t.Fatalf("expected two pruned reads carrying the witness: %q", chain)
+	}
+	entry, ok := p.levelPresenceEntry(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), detectedLevelTestBase(t, fake))))
+	if !ok || !entry.to.Equal(end.Add(time.Nanosecond)) {
+		t.Fatalf("the background probe did not extend the entry to the refresh's end: %+v (ok %v), end %v", entry, ok, end)
+	}
+}
+
+// A key that first appears in the part of the window the cached mask does not
+// cover is caught by the witness: the refresh answers it exactly (the full
+// chain), the background probe does not bring the dropped mask back, and the
+// next request probes again and unpacks the new key.
+// conformance: semantics/json-metric-detected-level-derivation
+func TestDetectedLevelRefreshAheadCatchesANewKey(t *testing.T) {
+	query := `sum by (detected_level) (count_over_time({env="prod"} | json | drop __error__ [5m]))`
+	s0 := time.Unix(1700000400, 0).UTC()
+	stream := map[string]string{"app": "api", "env": "prod"}
+	var rows []pushdownRow
+	for i := 0; i < 40; i++ {
+		rows = append(rows, pushdownRow{ts: s0.Add(6*time.Minute + time.Duration(i)*time.Second), stream: stream, msg: `{"level":"info","n":` + strconv.Itoa(i) + `}`})
+	}
+	srv, fake := newPushdownFakeVL(t, rows, nil)
+	fake.presence = true
+	p := newFilterPushdownProxy(t, srv.URL)
+	fake.stored = p.labelTranslator.ToVL
+	key := func(level string) string { return canonicalLabelsKey(map[string]string{"detected_level": level}) }
+	ask := func(end time.Time) map[string]map[int64]string {
+		t.Helper()
+		code, got, body := detectedLevelQuery(t, p, query, end, end, time.Minute)
+		if code != http.StatusOK {
+			t.Fatalf("status %d %.200s", code, body)
+		}
+		return got
+	}
+	end := s0.Add(10 * time.Minute)
+	ask(end)
+	// A line in the newer part, with a key the mask leaves out.
+	fake.mu.Lock()
+	fake.rows = append(fake.rows, pushdownRow{ts: end.Add(500 * time.Millisecond), stream: stream, msg: `{"msg":"retry","severity":"warn"}`})
+	fake.mu.Unlock()
+	end = end.Add(time.Second)
+	if got, want := ask(end), map[string]map[int64]string{key("info"): {end.Unix(): "40"}, key("warn"): {end.Unix(): "1"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("new key in the newer part: got %v, want %v", got, want)
+	}
+	p.levelPresenceAhead.wg.Wait()
+	fake.mu.Lock()
+	chain := chainStatsCalls(fake.stats)
+	fake.mu.Unlock()
+	if len(chain) != 3 || !strings.Contains(chain[1], "__lw") || !strings.Contains(chain[2], levelChain) {
+		t.Fatalf("expected a pruned read, the refresh flagged, and the full chain: %q", chain)
+	}
+	if _, ok := p.levelPresenceEntry(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), detectedLevelTestBase(t, fake)))); ok {
+		t.Fatal("the dropped mask came back")
+	}
+}
+
+// detectedLevelTestBase is the probe base of the only presence probe the fake
+// answered.
+func detectedLevelTestBase(t *testing.T, fake *pushdownFakeVL) string {
+	t.Helper()
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.presenceCalls) == 0 {
+		t.Fatal("no presence probe")
+	}
+	return presenceBase(fake.presenceCalls[0])
+}
+
+// A presence probe moved behind a read stops with the proxy, and none starts
+// after: the shutdown does not wait for a probe VictoriaLogs holds.
+// conformance: semantics/json-metric-detected-level-derivation
+func TestLevelPresenceRefreshStopsWithTheProxy(t *testing.T) {
+	query := `sum by (detected_level) (count_over_time({env="prod"} | json | drop __error__ [5m]))`
+	s0 := time.Unix(1700000400, 0).UTC()
+	rows := []pushdownRow{{ts: s0.Add(6 * time.Minute), stream: map[string]string{"app": "api", "env": "prod"}, msg: `{"level":"info"}`}}
+	srv, fake := newPushdownFakeVL(t, rows, nil)
+	fake.presence = true
+	p := newFilterPushdownProxy(t, srv.URL)
+	fake.stored = p.labelTranslator.ToVL
+	end := s0.Add(10 * time.Minute)
+	if code, _, body := detectedLevelQuery(t, p, query, end, end, time.Minute); code != http.StatusOK {
+		t.Fatalf("status %d %.200s", code, body)
+	}
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	fake.mu.Lock()
+	fake.presenceGate = gate
+	fake.mu.Unlock()
+	if code, _, body := detectedLevelQuery(t, p, query, end.Add(time.Second), end.Add(time.Second), time.Minute); code != http.StatusOK {
+		t.Fatalf("status %d %.200s", code, body)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stopped := time.Now()
+	p.stopLevelPresenceRefreshes(ctx)
+	if ctx.Err() != nil {
+		t.Fatalf("the shutdown waited %v for a held probe", time.Since(stopped))
+	}
+	fake.mu.Lock()
+	probes := len(fake.presenceCalls)
+	fake.mu.Unlock()
+	base := detectedLevelTestBase(t, fake)
+	p.refreshLevelPresence(context.Background(), p.windowProbeKey(context.Background(), levelPresenceKey(context.Background(), base)), base, end.Add(2*time.Second))
+	p.levelPresenceAhead.wg.Wait()
+	fake.mu.Lock()
+	after := len(fake.presenceCalls)
+	fake.mu.Unlock()
+	if after != probes {
+		t.Fatalf("a probe started after the shutdown: %d calls, had %d", after, probes)
+	}
+}

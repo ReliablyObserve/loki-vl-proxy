@@ -166,6 +166,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/detected_level_presence.go",
+        "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_valid_split.go",
@@ -221,6 +222,7 @@
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_conversion_error.go",
         "internal/translate/extracted_label.go",
         "internal/translate/line_format.go",
@@ -301,6 +303,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_keys.go",
@@ -397,7 +400,8 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/ordered_json_mixed_class.go"
+        "internal/proxy/ordered_json_mixed_class.go",
+        "internal/proxy/unpack_split.go"
       ]
     },
     {
@@ -581,6 +585,7 @@
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/stream_grouped_parsers.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
@@ -683,6 +688,7 @@
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/series_fold_read.go",
         "internal/proxy/sliding_window_stats.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
         "internal/translate/range.go",
         "internal/translator/parsed_key_variants.go",
@@ -905,6 +911,7 @@
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/sliding_window_stats.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/volume.go",
         "internal/translate/range.go",
         "internal/translator/translator.go",

@@ -100,26 +100,46 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, a.Body)
 }
 
+// recordClient forwards to VictoriaLogs' query server over kept-alive connections. The default client keeps two idle
+// connections per host, so the handlers' parallel requests closed the others after each answer, and the thousands of
+// requests a recording sends left the ephemeral ports in TIME_WAIT until dials failed ("connect: can't assign
+// requested address", macOS), which the recording stored as VictoriaLogs answers: the replay then took the handlers'
+// failure paths, sent requests the recording never saw and changed answers pinned at the base.
+var recordClient = &http.Client{Transport: &http.Transport{MaxIdleConns: 256, MaxIdleConnsPerHost: 256, IdleConnTimeout: time.Minute}}
+
 // forward sends the request to VictoriaLogs under the data set's tenant, on a context of its own: a request the
 // handler cancels (a probe whose sibling answered first) is still answered and recorded, so a later run that sends
-// it finds its answer.
+// it finds its answer. A request that does not reach VictoriaLogs is sent again (up to 10 times, 0.5 s apart): a
+// transport failure is no VictoriaLogs answer to record.
 func (s *metricFront) forward(r *http.Request, body []byte) metricVLAnswer {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, r.Method, s.upstream+r.URL.RequestURI(), bytes.NewReader(body))
-	if err != nil {
-		return metricVLAnswer{Status: http.StatusBadGateway, Body: err.Error()}
+	var lastErr error
+	for attempt := 0; attempt < 10; attempt++ {
+		if attempt > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		req, err := http.NewRequestWithContext(ctx, r.Method, s.upstream+r.URL.RequestURI(), bytes.NewReader(body))
+		if err != nil {
+			return metricVLAnswer{Status: http.StatusBadGateway, Body: err.Error()}
+		}
+		req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
+		req.Header.Set("AccountID", strconv.FormatUint(uint64(s.tenant), 10))
+		req.Header.Set("ProjectID", "0")
+		resp, err := recordClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		b, rerr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if rerr != nil {
+			lastErr = rerr
+			continue
+		}
+		return metricVLAnswer{Status: resp.StatusCode, Body: canonicalVLBody(r.URL.Path, body, b)}
 	}
-	req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
-	req.Header.Set("AccountID", strconv.FormatUint(uint64(s.tenant), 10))
-	req.Header.Set("ProjectID", "0")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return metricVLAnswer{Status: http.StatusBadGateway, Body: err.Error()}
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	return metricVLAnswer{Status: resp.StatusCode, Body: canonicalVLBody(r.URL.Path, body, b)}
+	return metricVLAnswer{Status: http.StatusBadGateway, Body: lastErr.Error()}
 }
 
 // canonicalVLBody is an answer in an order of its own: VictoriaLogs collects a stats answer's series and an unsorted

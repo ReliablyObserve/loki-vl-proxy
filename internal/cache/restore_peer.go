@@ -307,10 +307,15 @@ func (r *peerRestore) pull(results []PeerRestorePeer, concurrency int) {
 	}
 	var mu sync.Mutex
 	var queue []task
+	push := func(t task) {
+		mu.Lock()
+		defer mu.Unlock()
+		queue = append(queue, t)
+	}
 	for i := range results {
 		if results[i].Outcome == "" {
 			results[i].Attempts = 0
-			queue = append(queue, task{res: &results[i]})
+			push(task{res: &results[i]})
 		}
 	}
 	pop := func() (task, bool) {
@@ -348,9 +353,7 @@ func (r *peerRestore) pull(results []PeerRestorePeer, concurrency int) {
 				outcome, retry := r.call(t.res.Addr, r.streamRequest(), t.res)
 				if outcome == PeerRestoreBusy && r.ctx.Err() == nil {
 					jitter := time.Duration(rand.Int63n(int64(retry)/2 + 1))
-					mu.Lock()
-					queue = append(queue, task{res: t.res, notBefore: time.Now().Add(retry + jitter)})
-					mu.Unlock()
+					push(task{res: t.res, notBefore: time.Now().Add(retry + jitter)})
 					continue
 				}
 				if outcome == PeerRestoreBusy {

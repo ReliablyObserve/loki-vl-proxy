@@ -1,0 +1,6 @@
+{
+ "meta": {"data": "the 26-hour seed of the label runs", "date": "2026-11-29", "stack": "local A/B stack: VictoriaLogs v1.54.0, Loki 3.7.10 with its own defaults, proxies as host processes"},
+ "rows": [
+  {"end": 1795951637.288005, "loki_24h": 351130, "loki_all": 351130, "loki_minus_vl": 27533, "start": 1795865237.288005, "vl_24h": 323597, "vl_all": 351130, "vl_minus_loki": 0}
+ ]
+}

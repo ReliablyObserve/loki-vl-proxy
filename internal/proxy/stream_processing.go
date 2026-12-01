@@ -286,6 +286,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 	}()
 
 	captureFields := regexpCaptureFields(originalQuery)
+	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	lineFields := logQueryLineFields(originalQuery)
 	classifyAsParsed := hasLabelParserStage(originalQuery)
 	exposure := p.lineFieldExposure(originalQuery)
@@ -337,6 +338,9 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 			delete(structuredMetadata, name)
 		}
 		parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+		if line, ok := p.jsonParserLineOfEntry(entry, msg); ok {
+			parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf2)
+		}
 		if len(dropConditions) > 0 {
 			applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 		}
@@ -457,12 +461,59 @@ func streamStringMap(value interface{}) map[string]string {
 
 // --- Response converters ---
 
+// lokiLabelsResponse encodes {"data":labels,"status":"success"} into one
+// buffer sized up front, byte for byte what json.Marshal of that map writes:
+// a large answer (hundreds of thousands of pod values) is written without
+// the encoder's buffer growth.
 func lokiLabelsResponse(labels []string) []byte {
-	result, _ := stdjson.Marshal(map[string]interface{}{
-		"status": "success",
-		"data":   labels,
-	})
-	return result
+	if labels == nil {
+		return []byte(`{"data":null,"status":"success"}`)
+	}
+	size := len(`{"data":[],"status":"success"}`)
+	for _, label := range labels {
+		size += len(label) + 3
+	}
+	buf := make([]byte, 0, size)
+	buf = append(buf, `{"data":[`...)
+	for i, label := range labels {
+		if i > 0 {
+			buf = append(buf, ',')
+		}
+		buf = appendMarshaledJSONString(buf, label)
+	}
+	return append(buf, `],"status":"success"}`...)
+}
+
+// jsonPlainString reports whether json.Marshal writes s as s between quotes:
+// printable ASCII without '"', '\\' or the HTML characters it escapes.
+func jsonPlainString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c > 0x7e || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			return false
+		}
+	}
+	return true
+}
+
+// appendMarshaledJSONString appends s exactly as json.Marshal encodes it.
+func appendMarshaledJSONString(buf []byte, s string) []byte {
+	if jsonPlainString(s) {
+		buf = append(buf, '"')
+		buf = append(buf, s...)
+		return append(buf, '"')
+	}
+	quoted, _ := stdjson.Marshal(s)
+	return append(buf, quoted...)
+}
+
+// jsonStringLen is len(json.Marshal(s)), without encoding a plain string.
+func jsonStringLen(s string) int {
+	if jsonPlainString(s) {
+		return len(s) + 2
+	}
+	quoted, _ := stdjson.Marshal(s)
+	return len(quoted)
 }
 
 var scannerBufPool = sync.Pool{
@@ -669,6 +720,7 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 	exposure := p.lineFieldExposure(originalQuery)
 	mergeParsed := mergesParsedStreamLabels(classifyAsParsed, categorizedLabels, emitStructuredMetadata)
 	captureFields := regexpCaptureFields(originalQuery)
+	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	mergeParsed, captureFields, mergeMetadata := exposure.streamLabelMerge(mergeParsed, captureFields, categorizedLabels, emitStructuredMetadata)
 	lineFields := logQueryLineFields(originalQuery)
 	rowLines := rowLineFieldsOf(exposure, lineFields)
@@ -777,6 +829,9 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+			if line, ok := p.jsonParserLine(fjVal, msg); ok {
+				parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf)
+			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}

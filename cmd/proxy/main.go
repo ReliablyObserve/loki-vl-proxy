@@ -74,6 +74,9 @@ type proxyRuntimeConfig struct {
 	alertsBackendURL                    string
 	cache                               *cache.Cache
 	compatCache                         *cache.Cache
+	indexStore                          *cache.Cache
+	indexStoreTenantMaxBytes            int64
+	indexStoreUnavailable               bool
 	logLevel                            string
 	maxConcurrent                       int
 	ratePerSecond                       float64
@@ -162,6 +165,7 @@ type proxyRuntimeConfig struct {
 	queryRangeHistoryTTL                time.Duration
 	queryRangePrefilterIndexStats       bool
 	queryRangePrefilterMinWindows       int
+	queryRangeSpanMax                   time.Duration
 	queryRangeStreamAwareBatching       bool
 	queryRangeExpensiveHitThreshold     int64
 	queryRangeExpensiveMaxParallel      int
@@ -298,6 +302,7 @@ type proxyRuntimeConfig struct {
 	patternsSecondPassMaxRows           int
 	patternsSecondPassMaxWindows        int
 	patternsMaxCountsRows               int
+	detectedLabelsMaxStreams            int
 	drilldownMaxStatsBuckets            int
 	maxZeroFillBuckets                  int
 	maxQueryLengthBytes                 int
@@ -317,6 +322,7 @@ type proxyRuntimeConfig struct {
 	metadataInventoryWarmHorizon        time.Duration
 	metadataInventoryWarmTenants        int
 	metadataInventoryWarmLabelValues    int
+	metadataInventoryWarmHighCard       int
 	drilldownBurstWindowMs              int
 	drilldownBurstMaxFields             int
 	drilldownFieldBatchWindowMs         int
@@ -335,6 +341,9 @@ type proxyRuntimeConfig struct {
 	maxStatsCacheFreshness              time.Duration
 	metadataMaxStaleness                time.Duration
 	metadataEdgeRefreshBudget           time.Duration
+	drilldownMaxStaleness               time.Duration
+	drilldownAnswerBudget               time.Duration
+	drilldownMaxBackgroundRefreshes     int
 	drilldownScanTimeout                time.Duration
 	peerInsecureIPAllowlist             bool
 	authUsersFile                       string
@@ -426,6 +435,9 @@ type runtimeOptions struct {
 	compatCacheEnabled          bool
 	compatCacheMaxPercent       int
 	diskCfg                     cache.DiskCacheConfig
+	indexStoreMaxDiskBytes      int64
+	indexStoreMemoryBytes       int
+	indexStoreTenantMaxBytes    int64
 	proxyCfg                    proxyRuntimeConfig
 	otlpCfg                     otlpRuntimeConfig
 	maxBodyBytes                int64
@@ -546,6 +558,9 @@ func run(
 	maxStatsCacheFreshness := fs.Duration("max-stats-cache-freshness", proxy.DefaultMaxStatsCacheFreshness, "Loki max_stats_cache_freshness, applied to all tenants. An instant /index/volume over at least 10 minutes is summed from UTC-aligned day, hour, 5-minute and minute segments kept in the read cache (memory, disk and peers), so a window moved by seconds reads only its edges from VictoriaLogs; segments that end within this window of now are read from VictoriaLogs on every request, like Loki, which does not cache a volume ending within it. 0 caches every segment but the newest minute. -metadata-inventory-parallelism=0 turns the segments off.")
 	metadataMaxStaleness := fs.Duration("metadata-max-staleness", 10*time.Second, "Longest a near-now /labels or /label/{name}/values answer may lag VictoriaLogs while its edge refresh runs in the background, measured from the start of the VictoriaLogs read behind it. A request ending within -max-metadata-cache-freshness of now whose cached answer is older than -recent-tail-refresh-max-staleness waits -metadata-edge-refresh-budget for the refresh, then gets the last answer if this replica read it within this bound (marked X-Proxy-Stale-Response); past it, the request waits for VictoriaLogs. The same bound lets /labels answer a window from the label inventory's buckets in memory, with no VictoriaLogs call, when every bucket it uses was read or confirmed within it (pieces at the window's ends come from the bucket of the same UTC day that holds them, Loki's granularity), and reads the buckets such answers need in the background. Loki reads its index and never lags; 0 keeps that exactness at the cost of waiting for VictoriaLogs under load.")
 	metadataEdgeRefreshBudget := fs.Duration("metadata-edge-refresh-budget", 100*time.Millisecond, "How long a near-now /labels or /label/{name}/values request waits for its edge refresh from VictoriaLogs before it is answered from the last answer within -metadata-max-staleness. An idle VictoriaLogs answers the edge in 5-40 ms (exact answers); under heavy load it took 0.35-2.6 s (bounded-stale answers). 0 answers from the last answer at once whenever one is within the bound.")
+	drilldownMaxStaleness := fs.Duration("drilldown-max-staleness", 5*time.Minute, "Longest a Logs Drilldown request's answer may lag VictoriaLogs when it is answered from the last answer of its moved window (labels, label values, detected labels, detected fields, instant volume, index stats), measured from the start of the VictoriaLogs read behind it. Drilldown asks for windows relative to now, so each visit and refresh misses the response cache: such a request reads VictoriaLogs detached and waits -drilldown-answer-budget for it; in time it gets the exact answer, otherwise the last answer of the same tenant, auth scope, query, parameters and window length whose window ends at most this much earlier (marked X-Proxy-Stale-Response), while the read completes in the background for the next request. Without such an answer the request waits for VictoriaLogs. An empty answer is never served stale, nor one read before a delete request of the tenant. Per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits. Other clients are unaffected. 0 disables it: every answer is exact (as Loki's).")
+	drilldownAnswerBudget := fs.Duration("drilldown-answer-budget", time.Second, "How long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its read from VictoriaLogs before it gets that answer. A read that finishes in time is the answer. 0 serves the last answer at once whenever one is within the bound.")
+	drilldownMaxBackgroundRefreshes := fs.Int("drilldown-max-background-refreshes", 16, "Most detached VictoriaLogs reads Logs Drilldown requests answered from their last answer leave running on one replica (one per response cache key; one tenant may hold half of them, rounded up). A request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness. 0 means no bound.")
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
 	drilldownScanTimeout := fs.Duration("drilldown-scan-timeout", 5*time.Second, "Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. 0 disables the cap (use VL's natural response time).")
 
@@ -604,6 +619,9 @@ func run(
 	diskCacheFlushInterval := fs.Duration("disk-cache-flush-interval", 5*time.Second, "Write buffer flush interval")
 	diskCacheMinTTL := fs.Duration("disk-cache-min-ttl", 30*time.Second, "Minimum entry TTL eligible for L2 disk cache writes (shorter TTL entries stay in-memory only). Empty label and label-value answers are cached for max(30s, this, -peer-write-through-min-ttl) so they replace older non-empty copies")
 	diskCacheRebuildReadahead := fs.Bool("disk-cache-rebuild-readahead", true, "While the start-up index rebuild runs, read the disk cache file in file order into the page cache (eight 512 KiB positioned reads at a time, stopped when the rebuild ends, before the listener opens), so a cold disk serves large sequential reads instead of one random read per record")
+	indexStoreMaxDiskBytes := fs.Int64("index-store-max-disk-bytes", 1073741824, "Disk budget of the proxy's index store, kept in its own file <-disk-cache-path>.index with the disk cache's codec and file mode; it holds label value buckets too large for the read cache (high-cardinality names such as pods) as sealed hour segments; 0 or an empty -disk-cache-path turns it off, and those listings then take the read cache's path")
+	indexStoreMemoryBytes := fs.Int("index-store-memory-bytes", 67108864, "Memory budget of the index store's in-memory tier; one segment holds at most a tenth of it")
+	indexStoreTenantMaxBytes := fs.Int64("index-store-tenant-max-bytes", 67108864, "Index store bytes one tenant may take on a replica; a segment past it is not kept (its listing then reads VictoriaLogs as without the store)")
 	diskCacheMaxBytes := fs.Int64("disk-cache-max-bytes", 0, "Maximum logical L2 record and key bytes; LRU eviction (0 = no byte cap); bbolt file may retain free pages")
 	cacheShutdownFlushTimeout := fs.Duration("cache-shutdown-flush-timeout", 0, "Time budget for the restart hand-over a graceful shutdown (SIGTERM) writes to the disk cache after the HTTP server drained: the memory cache's recency order and hit counts, the disk records it lacks, and memory-only answers up to -cache-startup-warm-bytes; the next start warms from it. Needs -disk-cache-path. 0 (default) writes none. Keep it inside the pod's terminationGracePeriodSeconds")
 	cacheStartupWarmBytes := fs.Int64("cache-startup-warm-bytes", 0, "Most bytes the start-up warm-up loads into the memory cache from the restart hand-over the previous graceful shutdown left (at most half of -cache-max-bytes; it never evicts what live requests stored); also the most memory-only answer bytes that shutdown keeps. Memory-only answers are restored only by the same build and configuration. 0 (default) loads none")
@@ -682,6 +700,7 @@ func run(
 	patternsSecondPassMaxRows := fs.Int("patterns-second-pass-max-rows", proxy.DefaultPatternsSecondPassMaxRows, "Maximum log lines the /patterns second pass reads when the first pass mined too few patterns. 0 uses the built-in default of 8000")
 	patternsSecondPassMaxWindows := fs.Int("patterns-second-pass-max-windows", proxy.DefaultPatternsSecondPassMaxWindows, "Maximum windows the /patterns second pass re-reads. 0 uses the built-in default of 8")
 	patternsMaxCountsRows := fs.Int("patterns-max-counts-rows", proxy.DefaultPatternsMaxCountsRows, "Maximum rows (distinct step, level and collapsed message groups) the /patterns counts query may return; past it the request samples lines instead. 0 uses the built-in default of 250000")
+	detectedLabelsMaxStreams := fs.Int("detected-labels-max-streams", proxy.DefaultDetectedLabelsMaxStreams, "Maximum streams one detected_labels /streams listing reads over the whole window on VictoriaLogs v1.50+; a query with more streams is read per label (stream_field_names, then field_values per name), never with an uncapped listing. 0 uses the built-in default of 50000")
 	drilldownMaxStatsBuckets := fs.Int("drilldown-max-stats-buckets", proxy.DefaultDrilldownMaxStatsBuckets, "Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working")
 	maxZeroFillBuckets := fs.Int("max-zero-fill-buckets", proxy.DefaultMaxZeroFillBuckets, "Maximum buckets the proxy zero-fills in a metric response. 0 uses the built-in default of 32768")
 	labelValuesMaxResponseBytes := fs.Int("label-values-max-response-bytes", proxy.DefaultLabelValuesMaxResponseBytes, "Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/{name}/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB")
@@ -697,8 +716,9 @@ func run(
 	metadataInventoryMaxConcurrentReads := fs.Int("metadata-inventory-max-concurrent-reads", proxy.DefaultMetadataInventoryMaxConcurrentReads, "Most VictoriaLogs bucket scans (of /labels, /label/{name}/values and field-name listings) the label inventory has in flight per replica, across all requests and tenants: a freed slot goes to the waiting tenant holding the fewest. A request waits for a slot within its own deadline and is never refused; background work (refreshes, prefetch, confirmations, warm-up) takes one only when one is free and is skipped otherwise. Row counts and the unaligned edges of near-now windows take no slot. 0 removes the bound.")
 	metadataInventoryWarmHorizon := fs.Duration("metadata-inventory-warm-horizon", proxy.DefaultMetadataInventoryWarmHorizon, "Keep the sealed hour and day buckets of the label inventory warm in the background for the last H (rounded up to whole hours) for each tenant that recently listed labels, so the first /labels of a new window within H reads only its live pieces from VictoriaLogs (the row count that confirms the last 24h, the unaligned edges and the open hour) instead of every hour. The warm runs in the keep-warm loop as each tenant's own header-free request (a tenant is recorded only from a /labels or /label/{name}/values answer that was not empty and forwarded no user identity), one bucket at a time in the background inventory lane after this replica's VictoriaLogs calls drained, skipped while VictoriaLogs is short of memory or select slots, and shared through the peer cache. About one row count and one hour listing per hour of horizon on a tenant's first warm, then one new hour per hour and the buckets' revalidation counts. 0 turns it off.")
 	metadataInventoryWarmTenants := fs.Int("metadata-inventory-warm-tenants", proxy.DefaultMetadataInventoryWarmTenants, "Most tenants -metadata-inventory-warm-horizon keeps warm per replica; the least recently seen leaves first, and a tenant not seen for the horizon leaves too. At most four new tenants get their first warm per keep-warm tick. 0 uses the default.")
-	metadataInventoryWarmLabelValues := fs.Int("metadata-inventory-warm-label-values", 0, "With -metadata-inventory-warm-horizon, also keep warm the /label/{name}/values buckets of up to this many label names per tenant, the most recently asked (a name not asked for the horizon leaves). Each name adds one field-name and one value listing per new hour. 0 (the default) warms label names only.")
-	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many bucket listings one request may have in flight, and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
+	metadataInventoryWarmLabelValues := fs.Int("metadata-inventory-warm-label-values", proxy.DefaultMetadataInventoryWarmLabelValues, "With -metadata-inventory-warm-horizon, also keep warm the unscoped /label/{name}/values buckets of up to this many label names per tenant, its most requested through unscoped /label/{name}/values (one ask a minute at most, halved every horizon; a tie keeps the name already warmed, and a name not asked for the horizon leaves). At most eight names per keep-warm interval get their first warm. Each name adds about one value listing per hour of horizon on its first warm, then one per new hour. 0 warms label names only.")
+	metadataInventoryWarmHighCard := fs.Int("metadata-inventory-warm-high-cardinality", proxy.DefaultMetadataInventoryWarmHighCardinality, "With -metadata-inventory-warm-label-values and the index store, also keep warm the unscoped values of each learned tenant's N stream label names with the most distinct values (over 64) in one VictoriaLogs streams listing of its last sealed hour, without waiting for an ask; seeded names take only warm-set places no asked name holds; 0 turns it off")
+	metadataInventoryParallelism := fs.Int("metadata-inventory-parallelism", proxy.DefaultMetadataInventoryParallelism, "Label names and values (/labels, /label/{name}/values, detected field names) are listed from a time-bucketed inventory: day, hour, 5-minute and minute buckets cached in the read cache (memory, disk and peers) and merged, so a window moved by seconds reads only its edges from VictoriaLogs. This is how many hour and day bucket listings one request may have in flight (its 5-minute and minute buckets and edges too, then all at once once a read of the listing succeeded, within -metadata-inventory-max-concurrent-reads), and how many segment reads an instant /index/volume may have in flight (-max-stats-cache-freshness). 0 turns the inventory and the volume segments off, making every listing and volume one VictoriaLogs call over the whole range")
 	backendHeavyQueryMinRange := fs.Duration("backend-heavy-query-min-range", proxy.DefaultBackendHeavyQueryMinRange, "Time range from which VictoriaLogs stats, hits and unbounded raw calls count as heavy for -backend-max-concurrent-heavy-queries, and metadata listings count as long-range for -backend-max-concurrent-metadata-scans. Must be > 0")
 	cbFailThreshold := fs.Int("cb-fail-threshold", 5, "Circuit breaker: failures within -cb-window-duration before opening")
 	cbOpenDuration := fs.Duration("cb-open-duration", 10*time.Second, "Circuit breaker: how long to stay open before allowing probe requests")
@@ -769,9 +789,10 @@ func run(
 	queryRangeFreshness := fs.Duration("query-range-freshness", 10*time.Minute, "Near-now freshness boundary; windows newer than now-freshness use recent cache TTL")
 	queryRangeRecentCacheTTL := fs.Duration("query-range-recent-cache-ttl", 0, "Cache TTL for near-now query_range windows (0 disables near-now result caching)")
 	queryRangeHistoryTTL := fs.Duration("query-range-history-cache-ttl", 24*time.Hour, "Cache TTL for historical query_range windows older than -query-range-freshness")
-	queryRangePrefilterIndexStats := fs.Bool("query-range-prefilter-index-stats", true, "Use /select/logsql/hits preflight to skip empty query_range windows before log fanout")
+	queryRangePrefilterIndexStats := fs.Bool("query-range-prefilter-index-stats", true, "Use /select/logsql/hits preflight to skip empty query_range windows before log fanout. With -query-range-span-max above the split interval (the default), span reads take its place; it runs with -query-range-span-max=0 and for log queries whose label filter refills rows per window")
 	queryRangePrefilterMinWindows := fs.Int("query-range-prefilter-min-windows", 8, "Minimum split windows required before enabling query_range prefilter")
-	queryRangeStreamAwareBatching := fs.Bool("query-range-stream-aware-batching", true, "Reduce query_range batch parallelism for expensive windows estimated from prefilter hits")
+	queryRangeSpanMax := fs.Duration("query-range-span-max", 24*time.Hour, "Longest time range one VictoriaLogs read covers for several uncached query_range windows of a sparse log query. Where the /hits prefilter would run (-query-range-prefilter-index-stats, at least -query-range-prefilter-min-windows windows) and the lines the first window held show the limit needs more windows than one parallel batch reads, the next uncached windows are read with one /select/logsql/query (limit = the lines still missing) instead of one call per window, the /hits prefilter is skipped, and every window the read proves complete is kept in the window cache as if read on its own. Answers are the same and a request never makes more VictoriaLogs calls than with the prefilter; calls drop from one per window to one per span, which matters most when each call is slow (a federated or remote select). Larger values save more calls and round trips on long ranges; smaller values bound how much one read scans (a span gets -query-range-window-timeout; one that fails makes the rest of the request read window by window). 0 reads every window on its own and keeps the /hits prefilter")
+	queryRangeStreamAwareBatching := fs.Bool("query-range-stream-aware-batching", true, "Reduce query_range batch parallelism for expensive windows estimated from prefilter hits. In span mode (-query-range-span-max), which reads no hits estimates, window-by-window batches always use -query-range-expensive-max-parallel")
 	queryRangeExpensiveHitThreshold := fs.Int64("query-range-expensive-hit-threshold", 2000, "Prefilter hit threshold above which a query_range window is treated as expensive")
 	queryRangeExpensiveMaxParallel := fs.Int("query-range-expensive-max-parallel", 1, "Maximum window parallelism for expensive query_range windows")
 	queryRangeAlignWindows := fs.Bool("query-range-align-windows", true, "Align query_range split windows to fixed interval boundaries for overlap cache reuse")
@@ -1035,14 +1056,17 @@ func run(
 	}
 
 	runtime, err := buildRuntimeFn(runtimeOptions{
-		cacheTTL:              *cacheTTL,
-		cacheMax:              *cacheMax,
-		cacheMaxBytes:         *cacheMaxBytes,
-		cacheDisabled:         *cacheDisabled,
-		cacheRetention:        cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
-		cacheSizingSignals:    *cacheSizingSignals,
-		compatCacheEnabled:    *compatCacheEnabled && !*cacheDisabled,
-		compatCacheMaxPercent: *compatCacheMaxPercent,
+		cacheTTL:                 *cacheTTL,
+		cacheMax:                 *cacheMax,
+		cacheMaxBytes:            *cacheMaxBytes,
+		cacheDisabled:            *cacheDisabled,
+		cacheRetention:           cache.RetentionPolicy{ProtectPercent: *cacheReuseProtectionPercent, DemoteOnEvict: *cacheDemoteOnEvict},
+		cacheSizingSignals:       *cacheSizingSignals,
+		compatCacheEnabled:       *compatCacheEnabled && !*cacheDisabled,
+		compatCacheMaxPercent:    *compatCacheMaxPercent,
+		indexStoreMaxDiskBytes:   *indexStoreMaxDiskBytes,
+		indexStoreMemoryBytes:    *indexStoreMemoryBytes,
+		indexStoreTenantMaxBytes: *indexStoreTenantMaxBytes,
 		diskCfg: cache.DiskCacheConfig{
 			Path:           *diskCachePath,
 			Compression:    *diskCacheCompress,
@@ -1150,6 +1174,7 @@ func run(
 			queryRangeHistoryTTL:                *queryRangeHistoryTTL,
 			queryRangePrefilterIndexStats:       *queryRangePrefilterIndexStats,
 			queryRangePrefilterMinWindows:       *queryRangePrefilterMinWindows,
+			queryRangeSpanMax:                   *queryRangeSpanMax,
 			queryRangeStreamAwareBatching:       *queryRangeStreamAwareBatching,
 			queryRangeExpensiveHitThreshold:     *queryRangeExpensiveHitThreshold,
 			queryRangeExpensiveMaxParallel:      *queryRangeExpensiveMaxParallel,
@@ -1287,6 +1312,7 @@ func run(
 			patternsSecondPassMaxRows:           *patternsSecondPassMaxRows,
 			patternsSecondPassMaxWindows:        *patternsSecondPassMaxWindows,
 			patternsMaxCountsRows:               *patternsMaxCountsRows,
+			detectedLabelsMaxStreams:            *detectedLabelsMaxStreams,
 			drilldownMaxStatsBuckets:            *drilldownMaxStatsBuckets,
 			maxZeroFillBuckets:                  *maxZeroFillBuckets,
 			maxQueryLengthBytes:                 *maxQueryLengthBytes,
@@ -1306,6 +1332,7 @@ func run(
 			metadataInventoryWarmHorizon:        *metadataInventoryWarmHorizon,
 			metadataInventoryWarmTenants:        *metadataInventoryWarmTenants,
 			metadataInventoryWarmLabelValues:    *metadataInventoryWarmLabelValues,
+			metadataInventoryWarmHighCard:       *metadataInventoryWarmHighCard,
 			drilldownBurstWindowMs:              *drilldownBurstWindowMs,
 			drilldownBurstMaxFields:             *drilldownBurstMaxFields,
 			drilldownFieldBatchWindowMs:         *drilldownFieldBatchWindowMs,
@@ -1324,6 +1351,9 @@ func run(
 			maxStatsCacheFreshness:              *maxStatsCacheFreshness,
 			metadataMaxStaleness:                *metadataMaxStaleness,
 			metadataEdgeRefreshBudget:           *metadataEdgeRefreshBudget,
+			drilldownMaxStaleness:               *drilldownMaxStaleness,
+			drilldownAnswerBudget:               *drilldownAnswerBudget,
+			drilldownMaxBackgroundRefreshes:     *drilldownMaxBackgroundRefreshes,
 			drilldownScanTimeout:                *drilldownScanTimeout,
 			authUsersFile:                       *authUsersFile,
 			authCacheTTL:                        *authCacheTTL,
@@ -1474,6 +1504,46 @@ func buildCacheLayer(ttl time.Duration, maxEntries, maxBytes int, disabled bool,
 	}, nil
 }
 
+// buildIndexStoreLayer opens the index store (internal/proxy/index_store.go):
+// its own memory tier over its own disk file next to the disk cache's, built
+// by the same constructor (codec, file mode). It is off without the disk
+// cache, with the cache disabled, or with a zero disk budget.
+//
+// A disk file that cannot be opened (a full or read-only disk, a damaged or
+// foreign file) turns the store off with a warning and
+// loki_vl_proxy_index_store_unavailable 1: the proxy starts and serves as
+// without the store (unavailable reports it), and the disk cache is
+// unchanged.
+func buildIndexStoreLayer(opts runtimeOptions, logger *slog.Logger) (c *cache.Cache, cleanup func(), unavailable bool) {
+	if opts.cacheDisabled || opts.diskCfg.Path == "" || opts.indexStoreMaxDiskBytes <= 0 || opts.indexStoreMemoryBytes <= 0 {
+		return nil, func() {}, false
+	}
+	c = cache.NewWithMaxBytes(proxy.MetadataInventoryEntryTTL, 100000, opts.indexStoreMemoryBytes)
+	diskCfg := opts.diskCfg
+	diskCfg.Path += ".index"
+	diskCfg.MaxBytes = opts.indexStoreMaxDiskBytes
+	diskCfg.MaxEntryBytes = opts.indexStoreMemoryBytes / 10
+	diskCfg.RebuildReadahead = false
+	dc, err := cache.NewDiskCache(diskCfg)
+	if err != nil {
+		c.Close()
+		logger.Warn("index store disabled: its disk file cannot be opened; listings take the read cache's path",
+			"path", diskCfg.Path, "error", err)
+		return nil, func() {}, true
+	}
+	c.SetL2(dc)
+	logger.Info("index store enabled",
+		"path", diskCfg.Path,
+		"max_disk_bytes", diskCfg.MaxBytes,
+		"memory_bytes", opts.indexStoreMemoryBytes,
+		"tenant_max_bytes", opts.indexStoreTenantMaxBytes,
+	)
+	return c, func() {
+		c.Close()
+		_ = dc.Close()
+	}, false
+}
+
 func buildCompatCacheLayer(ttl time.Duration, maxEntries, primaryMaxBytes int, enabled bool, percent int, logger *slog.Logger) (*cache.Cache, func(), error) {
 	if !enabled || percent <= 0 {
 		return nil, func() {}, nil
@@ -1538,9 +1608,19 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 		)
 	}
 
+	indexLayer, indexCleanup, indexUnavailable := buildIndexStoreLayer(opts, logger)
+	if closeCompat := compatCleanup; indexLayer != nil {
+		compatCleanup = func() {
+			closeCompat()
+			indexCleanup()
+		}
+	}
 	proxyCfg := opts.proxyCfg
 	proxyCfg.cache = cacheLayer
 	proxyCfg.compatCache = compatCacheLayer
+	proxyCfg.indexStore = indexLayer
+	proxyCfg.indexStoreTenantMaxBytes = opts.indexStoreTenantMaxBytes
+	proxyCfg.indexStoreUnavailable = indexUnavailable
 	builtProxyCfg, err := buildProxyConfig(proxyCfg)
 	if err != nil {
 		cacheCleanup()
@@ -2531,6 +2611,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		AlertsBackendURL:            alertsBackendURL,
 		Cache:                       cfg.cache,
 		CompatCache:                 cfg.compatCache,
+		IndexStore:                  cfg.indexStore,
+		IndexStoreTenantMaxBytes:    cfg.indexStoreTenantMaxBytes,
+		IndexStoreUnavailable:       cfg.indexStoreUnavailable,
 		LogLevel:                    cfg.logLevel,
 		MaxConcurrent:               cfg.maxConcurrent,
 		RatePerSecond:               cfg.ratePerSecond,
@@ -2628,6 +2711,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		QueryRangeHistoryCacheTTL:          cfg.queryRangeHistoryTTL,
 		QueryRangePrefilterIndexStats:      cfg.queryRangePrefilterIndexStats,
 		QueryRangePrefilterMinWindows:      cfg.queryRangePrefilterMinWindows,
+		QueryRangeSpanMax:                  cfg.queryRangeSpanMax,
 		QueryRangeStreamAwareBatching:      cfg.queryRangeStreamAwareBatching,
 		QueryRangeExpensiveHitThreshold:    cfg.queryRangeExpensiveHitThreshold,
 		QueryRangeExpensiveMaxParallel:     cfg.queryRangeExpensiveMaxParallel,
@@ -2733,6 +2817,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			PatternsSecondPassMaxRows:         cfg.patternsSecondPassMaxRows,
 			PatternsSecondPassMaxWindows:      cfg.patternsSecondPassMaxWindows,
 			PatternsMaxCountsRows:             cfg.patternsMaxCountsRows,
+			DetectedLabelsMaxStreams:          cfg.detectedLabelsMaxStreams,
 			DrilldownMaxStatsBuckets:          cfg.drilldownMaxStatsBuckets,
 			MaxZeroFillBuckets:                cfg.maxZeroFillBuckets,
 			MaxQueryLengthBytes:               cfg.maxQueryLengthBytes,
@@ -2753,6 +2838,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetadataInventoryWarmHorizon:        cfg.metadataInventoryWarmHorizon,
 		MetadataInventoryWarmTenants:        cfg.metadataInventoryWarmTenants,
 		MetadataInventoryWarmLabelValues:    cfg.metadataInventoryWarmLabelValues,
+		MetadataInventoryWarmHighCard:       cfg.metadataInventoryWarmHighCard,
 		DrilldownBurstWindowMs:              cfg.drilldownBurstWindowMs,
 		DrilldownBurstMaxFields:             cfg.drilldownBurstMaxFields,
 		DrilldownFieldBatchWindowMs:         cfg.drilldownFieldBatchWindowMs,
@@ -2771,6 +2857,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MaxStatsCacheFreshness:              cfg.maxStatsCacheFreshness,
 		MetadataMaxStaleness:                cfg.metadataMaxStaleness,
 		MetadataEdgeRefreshBudget:           cfg.metadataEdgeRefreshBudget,
+		DrilldownMaxStaleness:               cfg.drilldownMaxStaleness,
+		DrilldownAnswerBudget:               cfg.drilldownAnswerBudget,
+		DrilldownMaxBackgroundRefreshes:     cfg.drilldownMaxBackgroundRefreshes,
 		DrilldownScanTimeout:                cfg.drilldownScanTimeout,
 	}, nil
 }
@@ -2812,6 +2901,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-patterns-second-pass-max-rows", cfg.patternsSecondPassMaxRows},
 		{"-patterns-second-pass-max-windows", cfg.patternsSecondPassMaxWindows},
 		{"-patterns-max-counts-rows", cfg.patternsMaxCountsRows},
+		{"-detected-labels-max-streams", cfg.detectedLabelsMaxStreams},
 		{"-drilldown-max-stats-buckets", cfg.drilldownMaxStatsBuckets},
 		{"-max-zero-fill-buckets", cfg.maxZeroFillBuckets},
 		{"-max-query-length-bytes", cfg.maxQueryLengthBytes},
@@ -3119,6 +3209,7 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 			"history_cache_ttl", proxyCfg.QueryRangeHistoryCacheTTL,
 			"prefilter_index_stats", proxyCfg.QueryRangePrefilterIndexStats,
 			"prefilter_min_windows", proxyCfg.QueryRangePrefilterMinWindows,
+			"span_max", proxyCfg.QueryRangeSpanMax.String(),
 			"stream_aware_batching", proxyCfg.QueryRangeStreamAwareBatching,
 			"expensive_hit_threshold", proxyCfg.QueryRangeExpensiveHitThreshold,
 			"expensive_max_parallel", proxyCfg.QueryRangeExpensiveMaxParallel,
@@ -3144,6 +3235,9 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 	}
 	if proxyCfg.PeerCache != nil {
 		c.SetL3(proxyCfg.PeerCache)
+		if proxyCfg.IndexStore != nil {
+			proxyCfg.IndexStore.SetL3(proxyCfg.PeerCache)
+		}
 		logger.Info("peer cache enabled", "self", peerSelf, "discovery", peerDiscovery)
 		if strings.TrimSpace(proxyCfg.PeerAuthToken) == "" {
 			// Reaching this branch implies the startup validator allowed the

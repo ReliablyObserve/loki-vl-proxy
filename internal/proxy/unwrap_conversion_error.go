@@ -1699,7 +1699,7 @@ func unwrapSampleError(probe unwrapErrorProbe, labels map[string]string, parsed 
 // parsers after a line_format read. labels is nil when a filter drops the line.
 func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, formatted string) (map[string]string, map[string]bool, bool) {
 	labels := cloneStringMap(base)
-	parsed := map[string]bool{} // nosemgrep: trailofbits.go.iterate-over-empty-map.iterate-over-empty-map -- unwrapParseLine fills it before the range over it
+	parsed := map[string]bool{}
 	preserve := probe.hints[errorLabel]
 	includeSourceErrors := probe.numeric || numericEqualityPipeline(probe.pipeline)
 	generatedError := ""
@@ -1715,12 +1715,7 @@ func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, form
 				return nil, nil, false
 			}
 			if probe.numeric && probe.hints != nil {
-				for name := range parsed {
-					if !probe.hints[name] && (generatedError == "" || !numericErrorKey(name)) {
-						delete(labels, name)
-						delete(parsed, name)
-					}
-				}
+				unwrapDropUnhinted(probe.hints, labels, parsed, generatedError != "")
 			}
 		case *logqlpkg.LineFormatStage:
 			text = formatted
@@ -1858,6 +1853,17 @@ func unwrapComparisonConv(literal string) (string, bool) {
 		return "bytes", true
 	}
 	return "", false
+}
+
+// unwrapDropUnhinted removes the parsed names the query does not read from labels and parsed, keeping the error
+// labels when the parser generated an error.
+func unwrapDropUnhinted(hints map[string]bool, labels map[string]string, parsed map[string]bool, generatedError bool) {
+	for name := range parsed {
+		if !hints[name] && (!generatedError || !numericErrorKey(name)) {
+			delete(labels, name)
+			delete(parsed, name)
+		}
+	}
 }
 
 // unwrapParseLine runs one parser stage over the line into labels, as Loki's parser does (recorded:

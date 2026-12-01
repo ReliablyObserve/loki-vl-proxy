@@ -40,6 +40,8 @@ func TestParserErrorMarkVictoriaLogsCost(t *testing.T) {
 		// Every line after a space: VictoriaLogs v1.49 does not parse such a line as JSON and Loki does, so on v1.49
 		// every read of the stream is marked, looked up and read again.
 		{"job": "ws", "app": "api", "pod": "w", "service_name": "api"},
+		// Packed lines (a packing agent's `_entry`), one in ten with an escaped quote: the unpack metrics read them.
+		{"job": "pk", "app": "web", "pod": "k", "service_name": "web"},
 	}
 	fix := metricFixture{Streams: streams}
 	first := metricEnd.Add(-metricWindow - 5*time.Minute)
@@ -47,8 +49,15 @@ func TestParserErrorMarkVictoriaLogsCost(t *testing.T) {
 	for i := 0; i < rows; i++ {
 		at := first.Add(time.Duration(int64(span) / int64(rows) * int64(i))).Add(500 * time.Microsecond)
 		line := `{"level":"info","status":` + strconv.Itoa(200+i%5) + `,"path":"/api/v1/items/` + strconv.Itoa(i%97) + `","duration_ms":` + strconv.Itoa(i%1000) + `,"msg":"request handled"}`
-		if streams[i%len(streams)]["job"] == "ws" {
+		switch streams[i%len(streams)]["job"] {
+		case "ws":
 			line = " " + line
+		case "pk":
+			quote := ""
+			if i%10 == 0 {
+				quote = ` \"q\"`
+			}
+			line = `{"level":"info","app":"x","path":"/api/v1/items/` + strconv.Itoa(i%97) + `","_entry":"request handled` + quote + ` status=` + strconv.Itoa(200+i%5) + `"}`
 		}
 		fix.Entries = append(fix.Entries, metricEntry{Stream: i % len(streams), TS: at.UnixNano(), Line: line, Metadata: map[string]string{"detected_level": "info"}})
 	}
@@ -57,6 +66,12 @@ func TestParserErrorMarkVictoriaLogsCost(t *testing.T) {
 		`topk(3, count_over_time({job="cost"} | json [5m]))`,
 		`max by (app) (rate({job="cost"} | json | status="200" [1m]))`,
 		`sort(rate({job="ws"} | json [1m]))`,
+		// Over an unpack: the parser error check's mark with its escape term, and the byte counts of the unpack split
+		// over packed lines and over lines with no `_entry`.
+		`sort(rate({job="pk"} | unpack [1m]))`,
+		`bytes_over_time({job="pk"} | unpack [1m])`,
+		`sum by (app) (bytes_rate({job="pk"} | unpack [1m]))`,
+		`bytes_over_time({job="cost"} | unpack [1m])`,
 	}
 	root := filepath.Join("..", "..")
 	for _, prof := range diffProfiles() {

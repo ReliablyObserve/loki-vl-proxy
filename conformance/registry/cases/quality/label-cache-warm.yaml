@@ -34,3 +34,9 @@ compare:
     request. With -labels-cache-warm=false no label scan reaches
     VictoriaLogs until a client asks; the first request is answered from
     VictoriaLogs and cached as usual.
+    Each preset is cached under its bucketed bounds, whose end is rounded up
+    (up to six hours ahead for 7d), but VictoriaLogs is read only up to the
+    moment of the warm read, as a user's request ending now reads it: no warm
+    call asks for time after now, and a name only rows stamped after now hold
+    (a shipper with a fast clock) is not listed for a window ending now
+    (TestLabelsCacheWarm_ReadsNoTimeAfterNow).
