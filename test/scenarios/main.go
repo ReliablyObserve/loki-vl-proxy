@@ -82,7 +82,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
-	"patterns-owner-forward",
+	"patterns-owner-forward", "drilldown-new-range-1821",
 }
 
 func load(root string) (records, error) {
@@ -777,6 +777,49 @@ func drilldownBudget(r records) string {
 	return b.String()
 }
 
+// drilldownNewRangeRequests are the request rows of the drilldown-new-range-1821 record, in table order.
+var drilldownNewRangeRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields"}
+
+// drilldownNewRange renders the Drilldown list requests after a 15m to 3h range change: time per round and build,
+// with the partial answers named, and the replica that never answered the shorter range.
+func drilldownNewRange(r records) string {
+	rec := r["drilldown-new-range-1821"]
+	m := rec.Meta
+	var b strings.Builder
+	fmt.Fprintf(&b, "Measured %s for #1821 (item 3). Main `%s`, change `%s`. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+	cell := func(build, phase, path string) string {
+		x := rec.pick(func(x row) bool { return x.Build == build && x.Phase == phase && x.Path == path })
+		if len(x) == 0 {
+			return "-"
+		}
+		s := span(values(x, secs), seconds) + " s"
+		partial := 0
+		for _, y := range x {
+			if y.Ask == "partial" {
+				partial++
+			}
+		}
+		if partial > 0 {
+			s += fmt.Sprintf(" (partial in %d of %d)", partial, len(x))
+		}
+		return s
+	}
+	var rows [][]string
+	for _, req := range drilldownNewRangeRequests {
+		c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+		for _, phase := range []string{"15m", "3h", "3h +40s"} {
+			for _, build := range []string{"main", "pr"} {
+				c = append(c, cell(build, phase, req))
+			}
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request", "15m: main", "15m: change", "3h right after: main", "3h right after: change", "3h 40 s later: main", "3h 40 s later: change"}, rows)
+	fmt.Fprintf(&b, "\nA second replica that never answered the 15m range, asked for `/labels` over 3h: main %s, change %s.\n",
+		cell("main", "peer", "labels"), cell("pr", "peer", "labels"))
+	return b.String()
+}
+
 // patternsOwnerForward is one /patterns request on a replica that does not hold the selector's pattern state, per
 // scenario (Phase, its title in Query) and replication factor (Cell), main against the change: the request's time and
 // the VictoriaLogs calls of the whole fleet for it.
@@ -955,7 +998,7 @@ var blocks = map[string][]struct {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
-		{"drilldown-answer-budget", drilldownBudget}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
 		{"patterns-owner-forward", patternsOwnerForward},
 	},
 }

@@ -580,25 +580,6 @@ func (p *Proxy) fetchPreferredLabelNamesCached(ctx context.Context, params url.V
 	return labels, nil
 }
 
-func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string, params url.Values) ([]string, error) {
-	// Under a selector, the field names that resolve the label are first read
-	// unscoped: the unscoped listing of the window is shared by every selector
-	// and kept warm, while the selector's own is a new listing for each
-	// selector. The unscoped names are a superset of the selector's, and a
-	// candidate they resolve to that is not among the selector's names has no
-	// row under the selector, so it lists no value. Any non-empty answer is
-	// therefore the one the selector's names give (see
-	// TestLabelValuesUnscopedResolution*); an empty one is resolved again with
-	// the selector's names.
-	if unscoped, ok := p.unscopedResolutionParams(ctx, params); ok {
-		values, err := p.fetchPreferredLabelValuesResolved(ctx, labelName, params, unscoped)
-		if err != nil || len(values) > 0 {
-			return values, err
-		}
-	}
-	return p.fetchPreferredLabelValuesResolved(ctx, labelName, params, params)
-}
-
 // unscopedResolutionParams returns the params of the unscoped listing of the
 // same window, tenant and options, when params are scoped by a selector.
 func (p *Proxy) unscopedResolutionParams(ctx context.Context, params url.Values) (url.Values, bool) {
@@ -621,40 +602,148 @@ func (p *Proxy) unscopedResolutionParams(ctx context.Context, params url.Values)
 	return out, true
 }
 
-// fetchPreferredLabelValuesResolved lists the values of labelName over
-// params, resolving the label's VictoriaLogs fields from the field names of
-// namesParams.
-func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName string, params, namesParams url.Values) ([]string, error) {
-	// The field names resolve candidates by membership and the values are
-	// sorted below: neither listing's hits nor its order reach the client.
+func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string, params url.Values) ([]string, error) {
+	// When the field the resolution checks first is a declared label field,
+	// every resolution's names hold it (the declared fields are added to them),
+	// so it resolves to that field alone whatever VictoriaLogs lists, under any
+	// selector: no field-name listing is read and one resolution serves.
+	if field := p.labelTranslator.firstLabelCandidate(labelName); field != "" && slices.Contains(p.declaredLabelFields, field) {
+		p.learnFromCachedFieldNames(ctx, params)
+		return p.readLabelValueFields(ctx, []string{field}, params)
+	}
+	// Under a selector, the field names that resolve the label are first read
+	// unscoped: the unscoped listing of the window is shared by every selector
+	// and kept warm, while the selector's own is a new listing for each
+	// selector. The unscoped names are a superset of the selector's, and a
+	// candidate they resolve to that is not among the selector's names has no
+	// row under the selector, so it lists no value. Any non-empty answer is
+	// therefore the one the selector's names give (see
+	// TestLabelValuesUnscopedResolution*); an empty one is resolved again with
+	// the selector's names, unless that resolution cannot name a field the
+	// first one did not read (labelResolution.scopeCanChange).
+	if unscoped, ok := p.unscopedResolutionParams(ctx, params); ok {
+		resolution, err := p.resolveLabelValueFields(ctx, labelName, unscoped)
+		if err != nil {
+			return nil, err
+		}
+		values, err := p.readLabelValueFields(ctx, resolution.candidates, params)
+		if err != nil || len(values) > 0 || !p.scopeCanChange(labelName, resolution) {
+			return values, err
+		}
+	}
+	resolution, err := p.resolveLabelValueFields(ctx, labelName, params)
+	if err != nil {
+		return nil, err
+	}
+	return p.readLabelValueFields(ctx, resolution.candidates, params)
+}
+
+// learnFromCachedFieldNames learns the field aliases (LearnFieldAliases) of the
+// window's unscoped field names when they are cached, as the resolution's own
+// field_names read would, so that a label resolved without one still teaches
+// what a cached listing knows. It reads nothing from VictoriaLogs.
+func (p *Proxy) learnFromCachedFieldNames(ctx context.Context, params url.Values) {
+	if p.labelTranslator == nil || p.labelTranslator.style != LabelStyleUnderscores {
+		return
+	}
+	namesParams := params
+	if unscoped, ok := p.unscopedResolutionParams(ctx, params); ok {
+		namesParams = unscoped
+	}
+	if fields, ok := p.cachedFieldNames(ctx, p.metadataFieldNamesCacheKey(ctx, "afn:", namesParams)); ok {
+		p.labelTranslator.LearnFieldAliases(fields)
+	}
+}
+
+// labelResolution is the fields a label's values are read from, the names
+// they were resolved from (the field names with the declared fields added),
+// and whether they came from a fallback because those names resolve none.
+type labelResolution struct {
+	candidates []string
+	available  []string
+	fallback   bool
+}
+
+// scopeCanChange reports whether resolving a label again from a selector's
+// field names can name a field the unscoped resolution r did not, so that its
+// values can differ from the empty answer r's fields gave under the selector.
+// The selector's names are a subset of r.available that still holds every
+// declared field, and every step of ResolveLabelCandidates keeps a field by
+// the label and the field alone, so the selector's resolution is the first
+// step with a field among its names:
+//   - r came from the fallback: no step has a field in r.available, so none
+//     has one in the subset, and the selector's resolution falls back to the
+//     same field;
+//   - a field of r is declared: the subset holds it and no earlier step has a
+//     field, so the same step resolves to fields of r;
+//   - otherwise it names a field outside r only if r.available holds one some
+//     step keeps (resolving the rest of r.available finds it), or through the
+//     fallback, which reads ToVL(label).
+func (p *Proxy) scopeCanChange(labelName string, r labelResolution) bool {
+	if r.fallback {
+		return false
+	}
+	for _, field := range r.candidates {
+		if slices.Contains(p.declaredLabelFields, field) {
+			return false
+		}
+	}
+	rest := make([]string, 0, len(r.available))
+	for _, field := range r.available {
+		if !slices.Contains(r.candidates, field) {
+			rest = append(rest, field)
+		}
+	}
+	if len(rest) > 0 && len(p.labelTranslator.ResolveLabelCandidates(labelName, rest).candidates) > 0 {
+		return true
+	}
+	return !slices.Contains(r.candidates, p.labelTranslator.ToVL(labelName))
+}
+
+// resolveLabelValueFields resolves the VictoriaLogs fields of labelName from
+// the field names of namesParams.
+func (p *Proxy) resolveLabelValueFields(ctx context.Context, labelName string, namesParams url.Values) (labelResolution, error) {
+	// The field names resolve candidates by membership: neither the listing's
+	// hits nor its order reach the client.
 	ctx = withNamesOnlyListing(ctx)
 	// Use cached field_names for candidate resolution (fast: 0.25s cold, instant cached).
 	// Candidate resolution only needs to discover VL field aliases (e.g. k8s_namespace_name →
 	// k8s.namespace.name); field_names provides this at much lower cost than stream_field_names.
-	//
-	// The value fetch below chooses the endpoint per candidate (see there): stream_field_values lists stream fields
-	// only, field_values lists any field.
 	streamFields := []string{}
 	if p.supportsStreamMetadataEndpoints() {
 		fields, err := p.fetchAllFieldNamesCached(ctx, namesParams)
 		if err != nil && !shouldFallbackToGenericMetadata(err) {
-			return nil, err
+			return labelResolution{}, err
 		}
 		streamFields = fields
 	}
 	streamFields = appendUniqueStrings(streamFields, p.snapshotDeclaredLabelFields()...)
 
+	out := labelResolution{available: streamFields}
 	resolution := p.labelTranslator.ResolveLabelCandidates(labelName, streamFields)
 	if len(resolution.candidates) == 0 {
+		out.fallback = true
 		resolution = p.labelTranslator.ResolveLabelCandidates(labelName, p.snapshotDeclaredLabelFields())
 	}
 	if len(resolution.candidates) == 0 {
 		resolution = fieldResolution{candidates: []string{p.labelTranslator.ToVL(labelName)}}
 	}
-	if len(resolution.candidates) == 0 {
+	out.candidates = resolution.candidates
+	return out, nil
+}
+
+// readLabelValueFields lists the values of the VictoriaLogs fields candidates
+// over params, sorted and without duplicates.
+func (p *Proxy) readLabelValueFields(ctx context.Context, candidates []string, params url.Values) ([]string, error) {
+	if len(candidates) == 0 {
 		return []string{}, nil
 	}
-
+	// The values are sorted below: neither a listing's hits nor its order
+	// reach the client.
+	ctx = withNamesOnlyListing(ctx)
+	// The value fetch chooses the endpoint per candidate (see there): stream_field_values lists stream fields
+	// only, field_values lists any field.
+	//
 	// VictoriaLogs answers stream_field_values only for a stream field (an empty list, not an error, for any other
 	// field) and field_values for every field. Loki answers /label/{name}/values for indexed labels, so an undeclared
 	// non-stream field keeps the empty stream answer; a field the operator declared (-stream-fields or
@@ -665,7 +754,7 @@ func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName
 	columnIndexed := p.supportsColumnIndexedFields()
 
 	var values []string
-	for _, candidate := range resolution.candidates {
+	for _, candidate := range candidates {
 		queryParams := url.Values{}
 		for key, items := range params {
 			for _, item := range items {
@@ -832,7 +921,9 @@ func (p *Proxy) metadataCacheLookup(endpoint, cacheKey string, ttl time.Duration
 		if metadataListPayloadEmpty(cached) {
 			ttl = p.metadataNegativeTTL()
 		}
-		stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r)
+		if stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r); stale {
+			p.noteFreshnessBypass(endpoint, cacheKey)
+		}
 	}
 	return cached, remaining, hit && !stale, nearNow && (!hit || stale)
 }

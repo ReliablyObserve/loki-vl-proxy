@@ -7,9 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
 ### Fixed
 
 - A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
+## [2.410.1] - 2026-12-01
+
+### Fixed
+
+- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
+
+## [2.410.0] - 2026-12-01
+
+### Added
+
+- New flag `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs`): a table of canonical values for a field, in classes of one canonical value and its aliases. An alias in a string matcher becomes its canonical value (`{env="production"}` is read as `{env="prod"}`) in the request rewrite, before the cache, the plan, the translator and the proxy-evaluated steps read the query, in every query type and every route that takes a query: the matchers of a stream selector (log and metric queries at any depth, binary expressions, `label_replace`, `match[]` and `match`), a label filter in any position of a pipeline (with `and`, `or`, commas and parentheses, also behind a parser), and the matchers of `drop` and `keep`. A name that a `label_format` assigns is not translated for the rest of its pipeline. It is one value in, one value out: the match is never widened, a canonical value or a value in no class is left exactly as sent, and `=~` and `!~` are translated for a plain alternation of literals, alone or in one group. The text is edited in place and applied only when its parse equals the parse of the original with the same values translated, so a query is never translated in part; a query the validation rejects is left as sent. Stored data and answers do not change. An ambiguous table fails at startup. New operation `field_value_translation` (`translated`, `incomplete`, `invalid`) in `loki_vl_proxy_internal_operation_total`.
+
+### Security
+
+- A log query with many label filter or `label_format` stages no longer takes CPU time that doubles with each such
+  stage. Such a query, which Logs Drilldown can build when it is filtered by many fields, could keep a replica's CPU
+  busy for hours without calling VictoriaLogs, and the work went on after the client had gone. It now answers like
+  any other query, and answers do not change. Upgrading is recommended.
+
+## [2.409.0] - 2026-12-01
+
+### Performance
+
+- A refreshed log query over a relative range (`now-6h` to `now`) reads only its newest rows from VictoriaLogs. With aligned splitting (the default), the first and last windows of a `query_range` started and ended at the request's bounds, so their cache keys moved on every refresh: the first window was read again and written to the cache (memory, disk and its peer owner) under a key no later request asked for, and the last one was read whole every time. Now:
+  - The first window, read newest first (the default), is read as its whole split window, kept under that window's key and trimmed to the range. The trimmed rows are the oldest of the split window, so the answer is the one a read of the first window alone gives. A refresh with a moved start reads it from the cache. Read oldest first, the first window is read alone and not kept, unless a kept split window holds every one of its rows.
+  - The last window is cut into 5-minute pieces (a twelfth of `-query-range-split-interval`) up to the last piece edge before `now - -query-range-freshness`, then the rest. Kept pieces come from the cache (memory, disk, peers) and the rest is read with one VictoriaLogs call, never more than one call for the window. A split window that ended less than `-query-range-freshness` ago is read the same way. Rows newer than `-query-range-freshness` are always read, as before.
+  - A window whose start is off the grid is no longer written to the cache.
+  Measured against VictoriaLogs v1.54.0 (579,196 rows over 8 days; ten refreshes 30 s apart at 22 minutes past the hour; one replica and two replicas sharing the peer tier gave the same counts): a sparse stream's refreshes made 10 VictoriaLogs calls instead of 20 at 1h, 6h, 24h and 7d (bytes 3,220 → 1,610 at 1h and 6h, 6,440 → 1,610 at 24h, 6,420 → 1,610 at 7d); a filtered query (`|= "needle"`) made 10 calls instead of 20 at 1h to 24h, with bytes 19,320 → 4,964, and 7,680 → 4,964 bytes at 7d; reading oldest first, its bytes went 19,320 → 16,604 at 1h to 24h with the same calls. Dense queries, whose newest window holds the limit, are unchanged. A cold request reads the rest of the first window's split window too: up to 768 bytes more in these runs. Every refreshed answer equals a cold proxy's. Queries whose Loki label filter refills rows per window keep reading their first and last windows whole.
+
+## [2.408.0] - 2026-12-01
+
+### Performance
+
+- A Logs Drilldown list request of a time range the view has no answer of yet answers within `-drilldown-answer-budget` from the answer of a shorter range inside its window, marked partial (#1821, item 3). Moving the time picker from the default 15 minutes to 3 hours made the first `/labels`, `/label/{name}/values`, `/detected_labels` and `/detected_fields` of the new range wait for every uncached bucket, because the last answer of a view (#1909) is kept per window length. Such a request with no last answer of its own length now looks up the last answers of the same view (tenant, auth scope, query and every other parameter) at the shorter Grafana ranges (7d, 2d, 24h, 12h, 6h, 3h, 1h, 30m, 15m, 5m), longest first, and uses the first whose window lies inside its own, read at most `-drilldown-max-staleness` ago, ending at most that bound before the request's end, not empty and not read before a delete request of the tenant. When its own read misses the budget, the request is answered with that body plus Loki's `warnings` field (`still loading, refresh to see more`) and `X-Proxy-Stale-Response: true`; the answer is never stored, and the read completes in the background and stores the exact answer for the next request. The lookups are cache reads through the memory, disk and peer tiers: no VictoriaLogs call is added. Volume and index stats, whose numbers a shorter window lowers, never take a shorter range's answer. Measured through real Grafana 13.3.1 with every VictoriaLogs call delayed 4 s (three replicas), the first 3h requests right after a 15m visit: `/labels` 8.1 s → 1.0 s, `/label/pod/values` 16.1 s → 1.0 s, `detected_labels` 8.1 s → 1.0 s, `detected_fields` 4.1 s → 1.0 s (two runs each, every one answered partial, listing what the exact answer 40 s later listed on this data); a second replica that never answered the 15m range answered the 3h `/labels` in 1.0 s from the first one's answer through the peer tier. A replica looks the shorter ranges up only before its first read of the endpoint or while its recent reads of it take at least half the budget (each read halves the distance to its own time), so where VictoriaLogs answers within the budget the first ask of a view makes no added lookup and no added allocation. The warning is data only in Logs Drilldown, as for a partial chart (owner decision 45a); counted as `loki_vl_proxy_internal_operation_total{operation="drilldown_answer",outcome="partial"}`.
+
+## [2.407.0] - 2026-12-01
+
+### Added
+
+- Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
+  - `loki_vl_proxy_cache_hits_by_endpoint` and `loki_vl_proxy_cache_misses_by_endpoint` are recorded. They were exported but never counted. They now count the Loki answer cache's outcome of each client request once (the request line's `cache.result`) and leave `loki_vl_proxy_cache_hits_total` and `_misses_total` as they were.
+  - `loki_vl_proxy_cache_freshness_bypass_total{endpoint}`: cached answers a near-now request found but fetched again, because they were older than `-recent-tail-refresh-max-staleness`.
+  - `loki_vl_proxy_request_time_shape_total{endpoint,end,start_aligned}`: client requests by how near now their window ends (`near_now`, `fresh` within `-query-range-freshness`, `settled`) and whether their start, as sent, lies on the step, a whole minute or neither. 12 endpoints, 108 series.
+  - With `-cache-sizing-signals`: `loki_vl_proxy_cache_miss_causes_total{class,cause}` splits the sampled misses of the primary cache into `first_seen`, `expired`, `evicted`, `not_replica` and `not_stored`, plus `bypassed` for an answer a near-now request fetched again. It is estimated from the existing 1-in-16 key sample and scaled by 16.
+  - `loki_vl_proxy_backend_heavy_queue_wait_seconds{outcome}` times a heavy call's wait for a `-backend-max-concurrent-heavy-queries` slot (buckets from 0.5 ms to 30 s). `loki_vl_proxy_backend_heavy_slots_in_use` and `loki_vl_proxy_backend_heavy_queued` show the limiter now.
+  - `loki_vl_proxy_backend_inflight_body_bytes` and `_max` show the decoded bytes read so far from VictoriaLogs bodies not yet closed, and their high-water mark since start.
+  - `loki_vl_proxy_patterns_forward_failures_total{reason}` counts failed `/patterns` forwards to the peer holding the pattern state, by `timeout`, `canceled`, `status`, `too_large` or `error`.
+  - A stats call answered whole from stored stats buckets now counts the VictoriaLogs work it avoided in `loki_vl_proxy_vl_avoided_*_total{layer="stats_extent"}`. This applies when this replica read the same call (same arguments and buckets) from VictoriaLogs itself; other stats bucket reuse stays `cost="unknown"`.
+  - The shipped dashboard has panels for each, and `docs/observability.md` lists them.
+
+### Changed
+
+- `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+## [2.406.0] - 2026-12-01
 
 ### Performance
 
@@ -610,9 +669,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.356.0] - 2026-11-20
 
 ### Fixed
-
-- Loki query response caches include the tenant's effective metric-series limit, including federated tenant minima. Raising a limit no longer replays an older partial Drilldown answer, and lowering it no longer replays an answer above the new limit, including after an SSD cache restart. VictoriaLogs bucket caches and metadata listings remain reusable. The existing Fields UI regression now also checks every distinct fixture value at 15 minutes, 3 hours, 24 hours and 48 hours under matching Loki/proxy limits.
-  - Build the response profile directly into its final key and reuse its Grafana client classification rather than parsing the Source tag again. Cache scope and response identity stay the same.
 
 - A label filter that compares a value after a `json` or `logfmt` parser for equality with a number, a duration or a byte size (`| json | status = 200`, `| logfmt | d != 5s`) now compares the value as a number, as Loki does. Before, the value had to be the literal's exact text: `200.0` or `2e2` did not match 200, and `!=` kept the lines without the label. Log queries and metric queries are both served this way.
   - VictoriaLogs reads field values in one value space of its own, so the plan guards the comparison with Loki's syntax for the literal's kind and adds the spellings Loki reads in units VictoriaLogs does not read (`1kb`, `1 KB`, `1,000`, `5000000us`, `+5s`). The recorded grid (81 queries, VictoriaLogs v1.49.0 and v1.54.0) has 126 of 7,286 line decisions differing from Loki, against 2,244 for the frozen translator. The remaining losses cover present-empty values, float overflow and sanitized/extracted-key comparisons; they remain counted in full, with an exact loss-set digest. Several-unit durations outside the exact-spelling domain and more general parser/stage combinations remain open.

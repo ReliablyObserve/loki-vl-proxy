@@ -465,6 +465,13 @@ func (p *Proxy) lokiCompatibleProfile() bool {
 
 // pipelineAddsLabels returns what the stages of a log pipeline expose (see
 // lineFieldExposure).
+//
+// A label filter or label_format stage records what the stages before it
+// expose. That prefix exposure is the running state of this very loop, so it
+// is taken from it (exposureAt) instead of being recomputed from the prefix:
+// recomputing called this function again on every prefix, which called it
+// again on each of that prefix's filter stages, and so on, doubling the work
+// with every label filter.
 func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
 	for i, stage := range pipeline {
@@ -494,9 +501,9 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 				exposure.unpack = true
 			}
 		case *logqlpkg.LabelFilterStage:
-			exposure.filters = append(exposure.filters, labelFilterConditions(s.Expr, exposureBefore(pipeline[:i]))...)
+			exposure.filters = append(exposure.filters, labelFilterConditions(s.Expr, exposureAt(exposure, pipeline[:i]))...)
 		case *logqlpkg.LabelFormatStage:
-			before := exposureBefore(pipeline[:i])
+			before := exposureAt(exposure, pipeline[:i])
 			for _, f := range s.Formats {
 				exposure.labelFormats = append(exposure.labelFormats, newLabelFormatTarget(f, before))
 			}
@@ -514,11 +521,30 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	return exposure
 }
 
-// exposureBefore is what the stages of a pipeline prefix expose, without
-// the per-stage details only the whole pipeline uses.
-func exposureBefore(prefix []logqlpkg.Stage) lineFieldExposure {
-	before := pipelineAddsLabels(prefix)
+// exposureAt is what the stages of a pipeline prefix expose, without the
+// per-stage details only the whole pipeline uses. It is taken from the running
+// state of pipelineAddsLabels after it has walked exactly the stages of prefix:
+// the same fields the loop sets, with the per-stage details left out, the
+// slices and maps copied so later stages do not write into a snapshot a filter
+// keeps, and the two whole-prefix fields (names, numericPipeline) computed for
+// the prefix as pipelineAddsLabels computes them at its end.
+func exposureAt(running lineFieldExposure, prefix []logqlpkg.Stage) lineFieldExposure {
+	before := running
 	before.filters, before.labelFormats, before.extractions = nil, nil, nil
+	if running.regexps != nil {
+		before.regexps = append([]*regexp.Regexp(nil), running.regexps...)
+	}
+	if running.kept != nil {
+		before.kept = make(map[string]bool, len(running.kept))
+		for k, v := range running.kept {
+			before.kept[k] = v
+		}
+	}
+	before.names = pipelineLineFields(prefix)
+	before.numericPipeline = nil
+	if numericEqualityPipeline(prefix) {
+		before.numericPipeline = prefix
+	}
 	return before
 }
 

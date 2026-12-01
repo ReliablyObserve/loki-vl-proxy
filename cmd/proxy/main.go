@@ -58,6 +58,7 @@ type envConfig struct {
 	otlpHeaders       string
 	labelStyle        string
 	fieldMappingJSON  string
+	fieldValueJSON    string
 	labelMappingMode  string
 	metadataFieldMode string
 	translateOTel     *bool
@@ -229,6 +230,7 @@ type proxyRuntimeConfig struct {
 	metadataFieldMode                   string
 	translateOTel                       *bool
 	fieldMappingJSON                    string
+	fieldValueTranslation               string
 	fieldMappingLabelMode               string
 	streamFieldsCSV                     string
 	extraLabelFieldsCSV                 string
@@ -561,7 +563,7 @@ func run(
 	maxStatsCacheFreshness := fs.Duration("max-stats-cache-freshness", proxy.DefaultMaxStatsCacheFreshness, "Loki max_stats_cache_freshness, applied to all tenants. An instant /index/volume over at least 10 minutes is summed from UTC-aligned day, hour, 5-minute and minute segments kept in the read cache (memory, disk and peers), so a window moved by seconds reads only its edges from VictoriaLogs; segments that end within this window of now are read from VictoriaLogs on every request, like Loki, which does not cache a volume ending within it. 0 caches every segment but the newest minute. -metadata-inventory-parallelism=0 turns the segments off.")
 	metadataMaxStaleness := fs.Duration("metadata-max-staleness", 10*time.Second, "Longest a near-now /labels or /label/{name}/values answer may lag VictoriaLogs while its edge refresh runs in the background, measured from the start of the VictoriaLogs read behind it. A request ending within -max-metadata-cache-freshness of now whose cached answer is older than -recent-tail-refresh-max-staleness waits -metadata-edge-refresh-budget for the refresh, then gets the last answer if this replica read it within this bound (marked X-Proxy-Stale-Response); past it, the request waits for VictoriaLogs. The same bound lets /labels answer a window from the label inventory's buckets in memory, with no VictoriaLogs call, when every bucket it uses was read or confirmed within it (pieces at the window's ends come from the bucket of the same UTC day that holds them, Loki's granularity), and reads the buckets such answers need in the background. Loki reads its index and never lags; 0 keeps that exactness at the cost of waiting for VictoriaLogs under load.")
 	metadataEdgeRefreshBudget := fs.Duration("metadata-edge-refresh-budget", 100*time.Millisecond, "How long a near-now /labels or /label/{name}/values request waits for its edge refresh from VictoriaLogs before it is answered from the last answer within -metadata-max-staleness. An idle VictoriaLogs answers the edge in 5-40 ms (exact answers); under heavy load it took 0.35-2.6 s (bounded-stale answers). 0 answers from the last answer at once whenever one is within the bound.")
-	drilldownMaxStaleness := fs.Duration("drilldown-max-staleness", 5*time.Minute, "Longest a Logs Drilldown request's answer may lag VictoriaLogs when it is answered from the last answer of its moved window (labels, label values, detected labels, detected fields, instant volume, index stats), measured from the start of the VictoriaLogs read behind it. Drilldown asks for windows relative to now, so each visit and refresh misses the response cache: such a request reads VictoriaLogs detached and waits -drilldown-answer-budget for it; in time it gets the exact answer, otherwise the last answer of the same tenant, auth scope, query, parameters and window length whose window ends at most this much earlier (marked X-Proxy-Stale-Response), while the read completes in the background for the next request. Without such an answer the request waits for VictoriaLogs. An empty answer is never served stale, nor one read before a delete request of the tenant. Per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits. Other clients are unaffected. 0 disables it: every answer is exact (as Loki's).")
+	drilldownMaxStaleness := fs.Duration("drilldown-max-staleness", 5*time.Minute, "Longest a Logs Drilldown request's answer may lag VictoriaLogs when it is answered from the last answer of its moved window (labels, label values, detected labels, detected fields, instant volume, index stats), measured from the start of the VictoriaLogs read behind it. Drilldown asks for windows relative to now, so each visit and refresh misses the response cache: such a request reads VictoriaLogs detached and waits -drilldown-answer-budget for it; in time it gets the exact answer, otherwise the last answer of the same tenant, auth scope, query, parameters and window length whose window ends at most this much earlier (marked X-Proxy-Stale-Response), while the read completes in the background for the next request. A list request (labels, label values, detected labels and fields) of a window length with no such answer gets the last answer of a shorter range of the same view inside its window instead, with Loki's warnings field (it lists part of the window), when this replica's recent reads of the endpoint take at least half the budget or it has not read it yet. Without such an answer the request waits for VictoriaLogs. An empty answer is never served stale, nor one read before a delete request of the tenant. Per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits. Other clients are unaffected. 0 disables it: every answer is exact (as Loki's).")
 	drilldownAnswerBudget := fs.Duration("drilldown-answer-budget", time.Second, "How long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its read from VictoriaLogs before it gets that answer. A read that finishes in time is the answer. 0 serves the last answer at once whenever one is within the bound.")
 	drilldownMaxBackgroundRefreshes := fs.Int("drilldown-max-background-refreshes", 16, "Most detached VictoriaLogs reads Logs Drilldown requests answered from their last answer leave running on one replica (one per response cache key; one tenant may hold half of them, rounded up). A request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness. 0 means no bound.")
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
@@ -596,7 +598,7 @@ func run(
 	cacheMaxBytes := fs.Int("cache-max-bytes", defaultCacheMaxBytes, "Maximum in-memory L1 cache size in bytes")
 	cacheDisabled := fs.Bool("cache-disabled", false, "Disable the in-memory cache entirely (all requests pass through to the backend; useful for testing and cold-path measurement)")
 	cacheReuseProtectionPercent := fs.Int("cache-reuse-protection-percent", 0, "Share (percent, 0-90) of the memory caches' entry and byte budgets kept for entries read again since they were stored: under capacity pressure an entry stored but not read again is evicted first, so a one-time flood does not push out reused answers. Never changes a TTL or which answer is served; expiry evictions are unaffected. 0 (default) is plain LRU; 20 is the measured recommendation where capacity evictions of reused entries or one-time floods are seen")
-	cacheSizingSignals := fs.Bool("cache-sizing-signals", false, "Export the cache sizing signals of the primary cache: ghost hits (would twice the memory or disk budget, or twice the TTL, have answered a miss), the working set over 5m/1h/24h, the reuse interval between two lookups of a key, and hit and requested bytes per answer class (byte hit ratio). Costs about 50 ns per lookup (a key hash and two shared counters) and a bounded sample of at most 16384 keys per ghost and window; never changes what is cached or served")
+	cacheSizingSignals := fs.Bool("cache-sizing-signals", false, "Export the cache sizing signals of the primary cache: ghost hits (would twice the memory or disk budget, or twice the TTL, have answered a miss), the working set over 5m/1h/24h, the reuse interval between two lookups of a key, hit and requested bytes per answer class (byte hit ratio), and why lookups missed (first seen, expired, evicted, not a replica, not stored, freshness bypass). Costs about 50 ns per lookup (a key hash and two shared counters) and a bounded sample of at most 16384 keys per ghost and window; never changes what is cached or served")
 	cacheDemoteOnEvict := fs.Bool("cache-demote-on-evict", false, "When a capacity eviction removes an entry read at least once from memory, keep its disk copy newest in the disk cache's recency order, or write it to the disk cache with the TTL it has left when the disk holds none (never a longer TTL; never memory-only, patterns or non-owner shadow entries). Needs -disk-cache-path")
 	coalescerDisabled := fs.Bool("coalescer-disabled", false, "Disable request coalescing (singleflight); every concurrent request makes its own backend call — useful with -cache-disabled to measure raw translation overhead. It also turns off the request-level join: identical read requests in flight then run each on their own (held failures are still answered, see -error-cache-enabled)")
 	errorCacheEnabled := fs.Bool("error-cache-enabled", true, "Hold failed read answers for a short, class-dependent time so identical requests (refresh loops, dashboards, retries) answer the held failure byte for byte instead of asking VictoriaLogs again; failures caused by the client (its cancellation or deadline), by the proxy's own queue or load shedding, by credentials, or by a proxy defect are never held, except VictoriaLogs' refusal of the query the proxy wrote, which the same release always gives (see -error-cache-vl-refusal-ttl). Identical requests in flight share one run either way (see -coalescer-disabled)")
@@ -875,6 +877,7 @@ func run(
   hybrid      - expose both native VL field names and translated aliases when they differ`)
 	translateOTel := fs.Bool("translate-otel-attributes", true, "Translate known OTel semantic convention labels from underscore to dotted form in upstream queries (set false to preserve client label names)")
 	fieldMappingJSON := fs.String("field-mapping", "", `JSON custom field mappings: [{"vl_field":"service.name","loki_label":"service_name"}]`)
+	fieldValueTranslation := fs.String("field-value-translation", "", `JSON table of field value translations: for a VictoriaLogs field, the canonical value of each alias, applied to the values of the stream selector matchers and early label filters of a query before any handler reads it: [{"vl_field":"deployment.environment","classes":[{"canonical":"prod","aliases":["production","prd"]}]}]. An alias becomes its canonical value (one value in, one value out; the match is never widened); a canonical value or a value in no class is left as sent. = and != translate by value, =~ and !~ only a plain alternation of literals (production|staging). Stored data is not changed: normalize at ingest where you can, and use this for clients that still send the old spelling. Empty (default): no translation`)
 	fieldMappingLabelMode := fs.String("field-mapping-label-mode", "", "Names of -field-mapping fields in label listings, stream and series labels, structured metadata and detected fields. Empty (default): one name per field, the loki_label of its last mapping. original: the field's own name, formatted by -label-style and -metadata-field-mode, no alias. alias: the aliases only (the loki_labels that differ from the -label-style name; a field without one under its own name). both: the own names and the aliases. Queries and /label/{name}/values accept every name in every mode")
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.pipeline.processing")`)
@@ -984,6 +987,7 @@ func run(
 		otlpHeaders:       *otlpHeaders,
 		labelStyle:        *labelStyle,
 		fieldMappingJSON:  *fieldMappingJSON,
+		fieldValueJSON:    *fieldValueTranslation,
 		labelMappingMode:  *fieldMappingLabelMode,
 		metadataFieldMode: *metadataFieldMode,
 		translateOTel:     translateOTel,
@@ -1244,6 +1248,7 @@ func run(
 			metadataFieldMode:                   envCfg.metadataFieldMode,
 			translateOTel:                       envCfg.translateOTel,
 			fieldMappingJSON:                    envCfg.fieldMappingJSON,
+			fieldValueTranslation:               envCfg.fieldValueJSON,
 			fieldMappingLabelMode:               envCfg.labelMappingMode,
 			streamFieldsCSV:                     *streamFieldsCSV,
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
@@ -2152,6 +2157,9 @@ func applyEnvOverrides(cfg envConfig, getenv func(string) string) envConfig {
 	if v := getenv("FIELD_MAPPING"); v != "" && cfg.fieldMappingJSON == "" {
 		cfg.fieldMappingJSON = v
 	}
+	if v := getenv("FIELD_VALUE_TRANSLATION"); v != "" && cfg.fieldValueJSON == "" {
+		cfg.fieldValueJSON = v
+	}
 	if v := getenv("FIELD_MAPPING_LABEL_MODE"); v != "" && cfg.labelMappingMode == "" {
 		cfg.labelMappingMode = v
 	}
@@ -2782,6 +2790,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetadataFieldMode:                  mfm,
 		TranslateOTel:                      cfg.translateOTel,
 		FieldMappings:                      fieldMappings,
+		FieldValueTranslation:              cfg.fieldValueTranslation,
 		FieldMappingLabelMode:              labelMappingMode,
 		StreamFields:                       parseCSV(cfg.streamFieldsCSV),
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),

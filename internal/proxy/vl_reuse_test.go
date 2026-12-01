@@ -555,6 +555,55 @@ func TestStatsExtentReuseIsCountedWithUnknownCost(t *testing.T) {
 	}
 }
 
+// A stats call answered whole from stored buckets avoided that call: when this replica read the same call (same
+// arguments and buckets) from VictoriaLogs itself, the reuse carries that read's measured work, once per answer,
+// and never more than the work the first request did.
+//
+// conformance: observability-vl-savings, observability-cache-reuse-signals
+func TestStatsExtentRepeatOfAMeasuredCallCountsItsWork(t *testing.T) {
+	s0 := time.Unix(1700001000, 0).UTC()
+	var lines []slidingFixtureLine
+	for i := 0; i < 2000; i++ {
+		lines = append(lines, slidingFixtureLine{ts: s0.Add(time.Duration(i) * 10 * time.Second).UnixNano(), app: []string{"a", "b"}[i%2], msg: "n=1"})
+	}
+	fake, _ := newSlidingFakeVL(t, lines)
+	srv, _ := newExtentShim(t, fake.Config.Handler)
+	p := newExtentTestProxy(t, srv.URL, true, 256<<20)
+	logged := p.requestLogger("query_range", "/loki/api/v1/query_range", p.handleQueryRange)
+	params := url.Values{"query": {`sum by (app) (count_over_time({app=~".+"}[1m]))`}, "start": {strconv.FormatInt(s0.UnixNano(), 10)},
+		"end": {strconv.FormatInt(s0.Add(3*time.Hour).UnixNano(), 10)}, "step": {"60"}}
+	var firstCalls float64
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			// Only the stored buckets stay: the answer caches above them are dropped.
+			p.cache.InvalidatePrefix("query_range:")
+			p.cache.InvalidatePrefix("query-steps:")
+		}
+		rec := httptest.NewRecorder()
+		logged.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		p.statsExtentStores.wait()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		if i == 0 {
+			firstCalls = metricSum(t, metricsBody(p), "loki_vl_proxy_served_vl_calls_total", map[string]string{"route": "/loki/api/v1/query_range"})
+		}
+	}
+	if got := extentOutcomes(t, p); got["hit"] != 1 {
+		t.Fatalf("extent outcomes %v: the repeat was not answered from stored buckets", got)
+	}
+	body := metricsBody(p)
+	extent := map[string]string{"layer": "stats_extent"}
+	avoided := metricSum(t, body, "loki_vl_proxy_vl_avoided_calls_total", extent)
+	if metricSum(t, body, "loki_vl_proxy_vl_reuse_total", map[string]string{"layer": "stats_extent", "cost": "recorded"}) != 1 ||
+		avoided < 1 || avoided > firstCalls {
+		t.Fatalf("avoided %g calls of the first request's %g\n%s", avoided, firstCalls, body)
+	}
+	if metricSum(t, body, "loki_vl_proxy_vl_avoided_seconds_total", extent) <= 0 || metricSum(t, body, "loki_vl_proxy_vl_avoided_bytes_total", extent) <= 0 {
+		t.Fatalf("the avoided call has no time or bytes\n%s", body)
+	}
+}
+
 // A Logs Drilldown field count read by the fused call another request started counts as a burst reuse of unknown
 // cost: its own scan was never sent, and the fused call's cost is not the field's.
 //

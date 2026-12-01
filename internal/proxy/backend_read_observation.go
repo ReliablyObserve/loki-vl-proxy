@@ -57,7 +57,10 @@ func (g *backendReadObservation) BodyLimit() int64 {
 
 func (g *backendReadObservation) Read(b []byte) (int, error) {
 	n, err := g.ReadCloser.Read(b)
-	g.read.Add(int64(n))
+	if n > 0 {
+		g.read.Add(int64(n))
+		g.p.metrics.AddBackendInflightBodyBytes(int64(n))
+	}
 	if g.countRows && n > 0 {
 		g.rows.Add(int64(bytes.Count(b[:n], ndjsonRowEnd)))
 	}
@@ -94,6 +97,7 @@ func (g *backendReadObservation) Close() error {
 			kind = "metadata"
 		}
 		g.p.metrics.RecordBackendReadBytes(kind, g.read.Load())
+		g.p.metrics.AddBackendInflightBodyBytes(-g.read.Load()) // the body's bytes leave the in-flight gauge
 		recordFlowVLRows(g.ctx, g.rows.Load())
 		g.p.observeInternalOperation(g.ctx, "backend_body_read", outcome, elapsed)
 		g.p.observeUpstreamDone(g.ctx, g.path, g.params, g.status, outcome, g.read.Load(), elapsed)
