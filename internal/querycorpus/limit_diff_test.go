@@ -45,9 +45,9 @@ import (
 const (
 	limitDiffDir = "testdata/limit-diff"
 	// limitDiffDefaultEngineMaxSeries is Loki's max_query_series in the default limit profile: Loki's own default, so
-	// the proxy's larger default (-max-stats-query-series 1000) shows as a documented class. Owner question Q1.
+	// the proxy's larger default (-max-stats-query-series 1000) shows as a documented class; one constant to change.
 	limitDiffDefaultEngineMaxSeries = 500
-	// limitDiffLogRoots runs log queries as well as metric ones. Owner question Q3.
+	// limitDiffLogRoots runs log queries as well as metric ones: the route work reaches log paths too.
 	limitDiffLogRoots = true
 	// limitDiffRecordRuns bounds the handler runs of one request while recording.
 	limitDiffRecordRuns = 8
@@ -95,7 +95,7 @@ func limitDiffLimitProfiles() []limitProfile {
 }
 
 // limitDiffKindProfiles are the limit profiles each data kind runs: the 240-line mixed and plain data reach no
-// bound, so only the default runs there. Owner question Q4.
+// bound, so only the default runs there.
 var limitDiffKindProfiles = map[string][]string{
 	limitDiffKindMixed:    {"default"},
 	limitDiffKindPlain:    {"default"},
