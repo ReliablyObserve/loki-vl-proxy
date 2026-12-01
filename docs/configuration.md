@@ -81,6 +81,7 @@ See [Translation Modes Guide](translation-modes.md) for mode-selection profiles 
 | `-patterns-startup-peer-warm-timeout` | — | `5s` | Startup timeout for peer warm merge of pattern snapshots |
 | `-field-mapping` | `FIELD_MAPPING` | — | JSON custom field mappings |
 | `-field-mapping-label-mode` | `FIELD_MAPPING_LABEL_MODE` | (empty) | Which names of a mapped field answers show: unset (one name per field), `original`, `alias` or `both`. See [Field mapping label modes](#field-mapping-label-modes) |
+| `-field-value-translation` | `FIELD_VALUE_TRANSLATION` | (empty) | JSON table of canonical values for a field: an alias in a stream selector matcher or an early label filter becomes its canonical value before any handler reads the query. See [Field value translation](#field-value-translation) |
 | `-stream-fields` | — | — | Comma-separated `_stream_fields` labels used for stream selector optimization and label-surface hints |
 | `-service-name-stream-label-only` | — | `false` | Declare that VictoriaLogs stores `service_name` only as a stream label (or not at all) and `service.name` never as a regular field of a row whose stream has a `service.name` label. A positive `{service_name="x"}` matcher then also sends the stream filter `{service_name="x" or service_name="", service.name="x" or service_name="", service.name=""}` beside the derived `service_name` filter, so VictoriaLogs reads only the streams that can hold that service (with `service.name` as an OpenTelemetry stream field, that service's streams) instead of every stream in the window. Answers are unchanged while the declaration holds; where it does not, rows can be missed. See [service_name stream filter](#service_name-stream-filter) for the checks to run before turning it on |
 | `-service-name-stream-route` | — | `false` | Off by default; opt in only for a large, mostly idle VictoriaLogs: it lowered throughput under load (see [service_name stream filter](#service_name-stream-filter)). Read a log query of one service (`{service_name="x"}`, a positive matcher with a value) from the streams that can hold it, through VictoriaLogs' stream index, when a VictoriaLogs read sent beside it over the same window and tenant finds no row the narrowing leaves out; otherwise the read is sent again with the derived filter alone. Answers are those of the derived filter. One more VictoriaLogs read per log read, which reads the other streams: log reads get shorter, VictoriaLogs' work does not drop. See [service_name stream filter](#service_name-stream-filter) |
@@ -105,6 +106,56 @@ Configure `-label-style` and `-metadata-field-mode` with flags (or Helm `extraAr
 ```
 
 A field can have more than one mapping. Queries and `/loki/api/v1/label/{name}/values` accept every `loki_label`.
+
+### Field value translation
+
+A field can hold several spellings of one value: an ingest pipeline rewrites `production`, `prd` and `live` to `prod` for the sources that pass through it, while an alert, a dashboard or an old client still asks for `production`. `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs.field-value-translation`) names one canonical value for each class of spellings of a field. The field is given by its VictoriaLogs name, as in `-field-mapping`:
+
+```bash
+./loki-vl-proxy \
+  -field-mapping='[{"vl_field":"deployment.environment","loki_label":"env"}]' \
+  -field-value-translation='[{"vl_field":"deployment.environment","classes":[
+    {"canonical":"prod","aliases":["production","prd","live"]},
+    {"canonical":"stage","aliases":["staging","stg"]},
+    {"canonical":"dev","aliases":["development"]}]}]'
+```
+
+An alias in a query is replaced by its canonical value in the request rewrite, before the response cache, the query plan, the translator or a proxy-evaluated step reads the query. It is one value in, one value out: the match is never widened, and a query that already uses the canonical value reaches VictoriaLogs byte for byte as it does without the flag.
+
+| Query | Reaches VictoriaLogs as |
+| --- | --- |
+| `{env="production"}` | `{env="prod"}` |
+| `{env!="staging"}` | `{env!="stage"}` |
+| `{env=~"production\|staging"}`, `{env=~"(?:production\|staging)"}` | `{env=~"prod\|stage"}`, `{env=~"(?:prod\|stage)"}` |
+| `{env="prod"}`, `{env="qa"}` (a value in no class) | unchanged |
+| `{env=~"production\|prod.*"}` (a regex that is not a plain alternation) | unchanged |
+| `{app="x"} \| json \| env="staging" or env="live"` (a label filter behind a parser) | `{app="x"} \| json \| env="stage" or env="prod"` |
+| `{app="x"} \| (env="live" and a="b") or status>=500` | `{app="x"} \| (env="prod" and a="b") or status>=500` |
+| `{app="x"} \| drop env="staging"` | `{app="x"} \| drop env="stage"` |
+| `sum by (env) (rate({env="production"}[5m])) / sum(rate({env="live"}[5m]))` | each selector translated |
+| `{app="x"} \| label_format env=other \| env="staging"` (the label is assigned by the pipeline) | unchanged |
+
+What it reads, in every query type and every route that takes a query (`query`, `query_range`, `series`, `labels`, label values, `index/stats`, `index/volume`, `index/volume_range`, `detected_fields`, `detected_labels`, `patterns`, `tail`, `format_query`, `delete`):
+
+- The matchers of a stream selector in a log query, in a metric query at any depth, in a binary expression, in `label_replace`, and in the `match[]` and `match` selectors.
+- A label filter in any position of a pipeline, with `and`, `or`, commas and parentheses, also behind `json`, `logfmt`, `regexp`, `pattern`, `unpack`, `drop` and `keep`. In the Loki-compatible profile a name that is also a stored field reads the stored field (a parsed label of the same name is `name_extracted`), so the translation is the same behind a parser.
+- The matchers of a `drop` or `keep` stage.
+- `=` and `!=` by value. `=~` and `!~` when the regex is a plain alternation of literals (letters, digits, `_`, `-`, any non-ASCII text), alone or in one group. Every other regex is left as written.
+- A name in the query reaches its field through the label translator, so a field mapping (`env`) and the underscore name (`deployment_environment`) both read the configured field. A name that a `label_format` assigns is not translated for the rest of that pipeline: the label then holds a template result, not the stored field.
+
+How it stays correct:
+
+- The text is edited in place, at the string literals only, so the rest of the query keeps the client's spelling. The parsed query is the definition of the result: the edit is applied only when the parse of the edited text is exactly the parse of the original with the same values translated. A construct that the scan does not reach, or a text that the parser reads otherwise, makes the two differ, and the query is then sent as it was: a query is never partly translated. `loki_vl_proxy_internal_operation_total{operation="field_value_translation"}` counts `translated`, `incomplete` (the scan and the tree disagree) and `invalid` (the edited text is not a valid query).
+- A query the validation rejects is left as sent, so an error answer names the text as sent, with Loki's position.
+- The result is memoised by the query as sent (1,024 queries), so an alert rule evaluated every minute costs one lookup. A reload of the field mappings clears the memo.
+- An ambiguous table fails at startup, naming the flag: an alias in two classes, an alias that is another class's canonical value, an empty value, a mode other than `translate`.
+
+What it does not do:
+
+- It does not change stored data and it does not rewrite answers. A row stored with an alias is not found by a query for the canonical value: normalize the source at ingest, which is the better fix wherever it is possible.
+- It does not widen a query to match every spelling of a class.
+
+Every replica needs the same table: the response cache and the peer cache are keyed by the translated query.
 
 ### Field mapping label modes
 

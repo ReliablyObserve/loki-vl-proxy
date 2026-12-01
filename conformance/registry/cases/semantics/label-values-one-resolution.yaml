@@ -42,7 +42,7 @@ request:
   method: GET
   path: /loki/api/v1/label/pod/values
   params:
-    query: '{service_name="api"}'
+    query: '{service_name="api-gateway"}'
     start: now-6h
     end: now
   headers:
