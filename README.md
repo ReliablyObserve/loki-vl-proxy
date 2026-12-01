@@ -615,6 +615,7 @@ VictoriaLogs backend with Loki-VL-proxy as the Loki-compatible query layer.
 - [Observability](docs/observability.md)
 - [Performance](docs/performance.md)
 - [Scaling](docs/scaling.md)
+- [Logs Drilldown Tuning at Scale](docs/drilldown-tuning.md)
 
 ### Compatibility
 - [Compatibility Matrix](docs/compatibility-matrix.md)
