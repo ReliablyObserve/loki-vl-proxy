@@ -66,4 +66,22 @@ func BenchmarkDrilldownChartLayer(b *testing.B) {
 			}
 		})
 	}
+	// A near-now Drilldown chart the response cache does not hold: a new
+	// window (and chart length) per request, so each is a first view that
+	// reads the backend.
+	b.Run("drilldown-near-now-miss", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			start := nearNow.Add(-time.Hour - time.Duration(i+1)*time.Minute)
+			req := httptest.NewRequest(http.MethodGet, `/loki/api/v1/query_range?query=sum+by+%28app%29+%28count_over_time%28%7Bapp%3D%22nginx%22%7D%5B1m%5D%29%29&step=60`+
+				"&start="+strconv.FormatInt(start.UnixNano(), 10)+"&end="+strconv.FormatInt(nearNow.UnixNano(), 10), nil)
+			req.Header.Set("X-Scope-OrgID", "0")
+			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				b.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		}
+	})
 }

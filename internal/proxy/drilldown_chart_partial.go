@@ -180,7 +180,8 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 			next.ServeHTTP(w, r)
 			return
 		}
-		if p.serveDrilldownChartHit(w, r, endpoint, route, next) {
+		served, r := p.serveDrilldownChartHit(w, r, endpoint, route, next)
+		if served {
 			return
 		}
 		ref := p.drilldownLastAnswerFor(r, "query_range", orgID)
@@ -202,23 +203,48 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 // as the response cache does (compatCacheMiddleware), with no detached run,
 // record or parse: a hit reads no VictoriaLogs, so the chart's record keeps
 // the read start of the answer that did. With both label names answered
-// (bothNamesLayer rewrites the hit), a hit goes through next instead. false:
-// not in the response cache, nothing written.
-func (p *Proxy) serveDrilldownChartHit(w http.ResponseWriter, r *http.Request, endpoint, route string, next http.Handler) bool {
+// (bothNamesLayer rewrites the hit), a hit goes through next instead. On a
+// miss nothing is written and the request returned carries the miss, so
+// compatCacheMiddleware does not read the memory, disk and peer tiers again.
+func (p *Proxy) serveDrilldownChartHit(w http.ResponseWriter, r *http.Request, endpoint, route string, next http.Handler) (bool, *http.Request) {
 	key, ok := p.compatCacheKey(endpoint, r)
 	ttl := p.compatAnswerTTL(endpoint)
 	if !ok || ttl <= 0 {
-		return false
+		return false, r
 	}
+	var sharedKey string
 	if !p.labelTranslator.answersBothNames() {
-		served, _ := p.serveCompatHit(endpoint, route, w, r, key, ttl, time.Now())
-		return served
+		var served bool
+		if served, sharedKey = p.serveCompatHit(endpoint, route, w, r, key, ttl, time.Now()); served {
+			return true, r
+		}
+	} else {
+		var hit bool
+		if _, _, sharedKey, _, hit = p.compatCacheLookup(endpoint, r, key, ttl); hit {
+			next.ServeHTTP(w, r)
+			return true, r
+		}
 	}
-	if _, _, _, _, hit := p.compatCacheLookup(endpoint, r, key, ttl); !hit {
-		return false
+	return false, r.WithContext(context.WithValue(r.Context(), drilldownCompatMissKey{}, &drilldownCompatMiss{key: key, sharedKey: sharedKey}))
+}
+
+// drilldownCompatMissKey marks a request the chart layer looked up in the
+// response cache and found missing (serveDrilldownChartHit).
+type drilldownCompatMissKey struct{}
+
+// drilldownCompatMiss is that lookup: the response cache key and the shared
+// key a miss stores under.
+type drilldownCompatMiss struct{ key, sharedKey string }
+
+// drilldownCompatMissed returns the shared key of the chart layer's missed
+// lookup of cacheKey in ctx; false when the layer did not look cacheKey up
+// (another request, a cut window).
+func drilldownCompatMissed(ctx context.Context, cacheKey string) (string, bool) {
+	m, ok := ctx.Value(drilldownCompatMissKey{}).(*drilldownCompatMiss)
+	if !ok || m.key != cacheKey {
+		return "", false
 	}
-	next.ServeHTTP(w, r)
-	return true
+	return m.sharedKey, true
 }
 
 // drilldownStepNs is the request's step in nanoseconds.

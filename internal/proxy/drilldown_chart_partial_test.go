@@ -291,9 +291,18 @@ func TestDrilldownChart_CutTimeoutFollowsTheBudget(t *testing.T) {
 // response cache answers every client: at once, exact, with no VictoriaLogs
 // call, no detached read and no new record (a hit reads nothing, so the
 // chart's record keeps the read start of the answer that read VictoriaLogs).
+// A miss is looked up once: the layer's lookup is not repeated by the
+// response cache middleware. Both with one name per field and with both
+// names answered (the hit then goes through bothNamesLayer).
 //
 // conformance: quality/drilldown-answer-budget
 func TestDrilldownChart_ResponseCacheHitStartsNoRead(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		t.Run("both-names="+strconv.FormatBool(both), func(t *testing.T) { testDrilldownChartResponseCacheHit(t, both) })
+	}
+}
+
+func testDrilldownChartResponseCacheHit(t *testing.T, both bool) {
 	now := time.Now().Truncate(10 * time.Second)
 	rows := extentJSONFixture(now.Add(-6*time.Hour), 6*time.Hour)
 	srv, fake := newPushdownFakeVL(t, rows, nil)
@@ -302,14 +311,30 @@ func TestDrilldownChart_ResponseCacheHitStartsNoRead(t *testing.T) {
 	heldSrv := httptest.NewServer(held)
 	t.Cleanup(heldSrv.Close)
 	p, mux := newChartTestProxy(t, heldSrv.URL, 5*time.Minute)
+	if both {
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nameMatrixMappings())
+		p.labelTranslator.SetFieldMappingLabelMode(FieldMappingLabelModeBoth)
+		if !p.labelTranslator.answersBothNames() {
+			t.Fatal("the translator does not answer both names")
+		}
+	}
 	compat := cache.New(time.Hour, 1000)
 	t.Cleanup(compat.Close)
 	p.compatCache = compat
+	lookups := func() (n int64) {
+		for _, layer := range compat.LayerStats() {
+			n += layer.L1.Requests
+		}
+		return n
+	}
 	query := `sum by (app) (count_over_time({app="api"} [10s]))`
 	step := 10 * time.Second
 	first := chartRequest(t, mux, query, now.Add(-2*time.Hour), now, step, true)
 	if first.code != http.StatusOK || first.stale || len(first.result) == 0 {
 		t.Fatalf("first answer %+v", first)
+	}
+	if n := lookups(); n != 1 {
+		t.Fatalf("a missed Drilldown chart looked the response cache up %d times, want once", n)
 	}
 	held.hold()
 	t.Cleanup(held.release)
