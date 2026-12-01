@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance
-
-- A refreshed log query over a relative range (`now-6h` to `now`) reads only its newest rows from VictoriaLogs. With aligned splitting (the default), the first and last windows of a `query_range` started and ended at the request's bounds, so their cache keys moved on every refresh: the first window was read again and written to the cache (memory, disk and its peer owner) under a key no later request asked for, and the last one was read whole every time. Now:
-  - The first window, read newest first (the default), is read as its whole split window, kept under that window's key and trimmed to the range. The trimmed rows are the oldest of the split window, so the answer is the one a read of the first window alone gives. A refresh with a moved start reads it from the cache. Read oldest first, the first window is read alone and not kept, unless a kept split window holds every one of its rows.
-  - The last window is cut into 5-minute pieces (a twelfth of `-query-range-split-interval`) up to the last piece edge before `now - -query-range-freshness`, then the rest. Kept pieces come from the cache (memory, disk, peers) and the rest is read with one VictoriaLogs call, never more than one call for the window. A split window that ended less than `-query-range-freshness` ago is read the same way. Rows newer than `-query-range-freshness` are always read, as before.
-  - A window whose start is off the grid is no longer written to the cache.
-  Measured against VictoriaLogs v1.54.0 (579,196 rows over 8 days; ten refreshes 30 s apart at 22 minutes past the hour; one replica and two replicas sharing the peer tier gave the same counts): a sparse stream's refreshes made 10 VictoriaLogs calls instead of 20 at 1h, 6h, 24h and 7d (bytes 3,220 → 1,610 at 1h and 6h, 6,440 → 1,610 at 24h, 6,420 → 1,610 at 7d); a filtered query (`|= "needle"`) made 10 calls instead of 20 at 1h to 24h, with bytes 19,320 → 4,964, and 7,680 → 4,964 bytes at 7d; reading oldest first, its bytes went 19,320 → 16,604 at 1h to 24h with the same calls. Dense queries, whose newest window holds the limit, are unchanged. A cold request reads the rest of the first window's split window too: up to 768 bytes more in these runs. Every refreshed answer equals a cold proxy's. Queries whose Loki label filter refills rows per window keep reading their first and last windows whole.
-
 ### Added
 
 - New flag `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs`): a table of canonical values for a field, in classes of one canonical value and its aliases. An alias in a string matcher becomes its canonical value (`{env="production"}` is read as `{env="prod"}`) in the request rewrite, before the cache, the plan, the translator and the proxy-evaluated steps read the query, in every query type and every route that takes a query: the matchers of a stream selector (log and metric queries at any depth, binary expressions, `label_replace`, `match[]` and `match`), a label filter in any position of a pipeline (with `and`, `or`, commas and parentheses, also behind a parser), and the matchers of `drop` and `keep`. A name that a `label_format` assigns is not translated for the rest of its pipeline. It is one value in, one value out: the match is never widened, a canonical value or a value in no class is left exactly as sent, and `=~` and `!~` are translated for a plain alternation of literals, alone or in one group. The text is edited in place and applied only when its parse equals the parse of the original with the same values translated, so a query is never translated in part; a query the validation rejects is left as sent. Stored data and answers do not change. An ambiguous table fails at startup. New operation `field_value_translation` (`translated`, `incomplete`, `invalid`) in `loki_vl_proxy_internal_operation_total`.
@@ -22,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
+
+### Security
+
+- A log query with many label filter or `label_format` stages no longer takes CPU time that doubles with each such
+  stage. Such a query, which Logs Drilldown can build when it is filtered by many fields, could keep a replica's CPU
+  busy for hours without calling VictoriaLogs, and the work went on after the client had gone. It now answers like
+  any other query, and answers do not change. Upgrading is recommended.
+
+## [2.409.0] - 2026-12-01
+
+### Performance
+
+- A refreshed log query over a relative range (`now-6h` to `now`) reads only its newest rows from VictoriaLogs. With aligned splitting (the default), the first and last windows of a `query_range` started and ended at the request's bounds, so their cache keys moved on every refresh: the first window was read again and written to the cache (memory, disk and its peer owner) under a key no later request asked for, and the last one was read whole every time. Now:
+  - The first window, read newest first (the default), is read as its whole split window, kept under that window's key and trimmed to the range. The trimmed rows are the oldest of the split window, so the answer is the one a read of the first window alone gives. A refresh with a moved start reads it from the cache. Read oldest first, the first window is read alone and not kept, unless a kept split window holds every one of its rows.
+  - The last window is cut into 5-minute pieces (a twelfth of `-query-range-split-interval`) up to the last piece edge before `now - -query-range-freshness`, then the rest. Kept pieces come from the cache (memory, disk, peers) and the rest is read with one VictoriaLogs call, never more than one call for the window. A split window that ended less than `-query-range-freshness` ago is read the same way. Rows newer than `-query-range-freshness` are always read, as before.
+  - A window whose start is off the grid is no longer written to the cache.
+  Measured against VictoriaLogs v1.54.0 (579,196 rows over 8 days; ten refreshes 30 s apart at 22 minutes past the hour; one replica and two replicas sharing the peer tier gave the same counts): a sparse stream's refreshes made 10 VictoriaLogs calls instead of 20 at 1h, 6h, 24h and 7d (bytes 3,220 → 1,610 at 1h and 6h, 6,440 → 1,610 at 24h, 6,420 → 1,610 at 7d); a filtered query (`|= "needle"`) made 10 calls instead of 20 at 1h to 24h, with bytes 19,320 → 4,964, and 7,680 → 4,964 bytes at 7d; reading oldest first, its bytes went 19,320 → 16,604 at 1h to 24h with the same calls. Dense queries, whose newest window holds the limit, are unchanged. A cold request reads the rest of the first window's split window too: up to 768 bytes more in these runs. Every refreshed answer equals a cold proxy's. Queries whose Loki label filter refills rows per window keep reading their first and last windows whole.
 
 ## [2.408.0] - 2026-12-01
 
