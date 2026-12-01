@@ -272,7 +272,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := url.Values{}
-	readQuery := p.patternRowsQuery(query, logsqlQuery)
+	readQuery := p.patternRowsQuery(p.labelsFor(r.Context()), query, logsqlQuery)
 	params.Set("query", readQuery)
 	if s := startParam; s != "" {
 		params.Set("start", formatVLTimestamp(s))

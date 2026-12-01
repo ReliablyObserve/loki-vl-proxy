@@ -1,0 +1,42 @@
+id: label-aliases-per-tenant
+kind: semantics
+title: Learned field aliases are kept per tenant and auth scope
+
+loki: |
+  Loki scopes every request to the tenant in X-Scope-OrgID: a label name in a
+  query names that tenant's own label, whatever other tenants store.
+
+victorialogs: |
+  VictoriaLogs stores fields under the names they were written with (an OTel
+  attribute as x.y.z, another pipeline's field as x_y_z) and scopes by the
+  AccountID/ProjectID headers (or the tenant-label stream filter).
+
+proxy: |
+  Under -label-style=underscores (the default) the proxy learns from the field
+  names VictoriaLogs lists, and from the stream labels of its answers, that a
+  Loki label x_y_z stands for a stored field x.y.z, and reads the label from it.
+  The aliases are kept per tenant and per auth scope, the scope the field-name
+  listings they come from are cached under (the org ID as sent and the request's
+  auth fingerprint: the routing digest of the org, and forwarded credentials
+  only as a keyed digest). A request reads only its own scope's aliases through
+  one view (labelsFor); the configured translator neither learns nor reads one.
+  The in-memory memos of text computed through the aliases (the translation
+  cache, the field-value translation memo, the grouping-name memo) carry the
+  scope. The aliases live in memory only, never on disk or on a peer, at most
+  1,024 scopes, 8,192 names a scope and 131,072 names in all (the least recently
+  used scope is dropped first; a scope at its bound learns no new name); a
+  field-mapping reload starts every scope empty and a tenant-map reload changes
+  every scope key. Each part of a multi-tenant a|b request reads its own tenant's
+  aliases. Unchanged: a tenant that stores both x.y.z and x_y_z reads x_y_z from
+  x.y.z once it has learned the alias, and a translation cached before a tenant
+  learned an alias serves until the translation cache's TTL (5 minutes).
+
+implementation:
+  - internal/proxy/label_alias_scopes.go
+  - internal/proxy/labels.go
+  - internal/proxy/query_translation.go
+  - internal/proxy/field_value_translation.go
+  - internal/proxy/plain_stream_labels.go
+
+cases:
+  - semantics/learned-aliases-per-tenant

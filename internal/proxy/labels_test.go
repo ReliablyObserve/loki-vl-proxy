@@ -154,7 +154,7 @@ func TestLabelTranslator_ToVL_DetectedLevelAliasInPassthrough(t *testing.T) {
 }
 
 func TestLabelTranslator_ToVL_LearnedCustomAliases(t *testing.T) {
-	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
+	lt := NewLabelTranslator(LabelStyleUnderscores, nil).forAliasScope(aliasScopeKey{})
 
 	if got := lt.ToVL("custom_pipeline_processing"); got != "custom_pipeline_processing" {
 		t.Fatalf("unexpected pre-learn mapping, got %q", got)
@@ -167,7 +167,7 @@ func TestLabelTranslator_ToVL_LearnedCustomAliases(t *testing.T) {
 }
 
 func TestLabelTranslator_ToVL_LearnedAliasesAmbiguous(t *testing.T) {
-	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
+	lt := NewLabelTranslator(LabelStyleUnderscores, nil).forAliasScope(aliasScopeKey{})
 	lt.LearnFieldAliases([]string{"foo.bar", "foo-bar"})
 
 	if got := lt.ToVL("foo_bar"); got != "foo_bar" {
@@ -176,7 +176,7 @@ func TestLabelTranslator_ToVL_LearnedAliasesAmbiguous(t *testing.T) {
 }
 
 func TestLabelTranslator_ToVL_LearnedAliasesDoNotOverrideKnownOrCustom(t *testing.T) {
-	ltKnown := NewLabelTranslator(LabelStyleUnderscores, nil)
+	ltKnown := NewLabelTranslator(LabelStyleUnderscores, nil).forAliasScope(aliasScopeKey{})
 	ltKnown.LearnFieldAliases([]string{"service-name"})
 	if got := ltKnown.ToVL("service_name"); got != "service.name" {
 		t.Fatalf("known semconv alias must win, got %q", got)
@@ -184,7 +184,7 @@ func TestLabelTranslator_ToVL_LearnedAliasesDoNotOverrideKnownOrCustom(t *testin
 
 	ltCustom := NewLabelTranslator(LabelStyleUnderscores, []FieldMapping{
 		{VLField: "my.custom.field", LokiLabel: "my_custom_field"},
-	})
+	}).forAliasScope(aliasScopeKey{})
 	ltCustom.LearnFieldAliases([]string{"other.custom.field"})
 	if got := ltCustom.ToVL("my_custom_field"); got != "my.custom.field" {
 		t.Fatalf("explicit custom mapping must win, got %q", got)
@@ -489,6 +489,7 @@ func TestToVL_K8sContainerName_Regression(t *testing.T) {
 func TestLearnFieldAliases_TranslateOTelTrue_SkipsKnownOTelEntries(t *testing.T) {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
 	lt.SetTranslateOTel(true)
+	lt = lt.forAliasScope(aliasScopeKey{})
 	lt.LearnFieldAliases([]string{"k8s.container.name"})
 	if got := lt.ToVL("k8s_container_name"); got != "k8s.container.name" {
 		t.Errorf("ToVL(k8s_container_name) = %q, want %q", got, "k8s.container.name")
@@ -498,6 +499,7 @@ func TestLearnFieldAliases_TranslateOTelTrue_SkipsKnownOTelEntries(t *testing.T)
 func TestLearnFieldAliases_TranslateOTelFalse_NeverCreatesAliasForKnownOTel(t *testing.T) {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
 	lt.SetTranslateOTel(false)
+	lt = lt.forAliasScope(aliasScopeKey{})
 	lt.LearnFieldAliases([]string{"k8s.container.name"})
 	// With translateOTel=false, LearnFieldAliases unconditionally skips known OTel entries.
 	// ToVL preserves the underscore label (no rewrite from any source).
@@ -509,6 +511,7 @@ func TestLearnFieldAliases_TranslateOTelFalse_NeverCreatesAliasForKnownOTel(t *t
 func TestLearnFieldAliases_TranslateOTelFalse_LearnFromVLFieldInventory(t *testing.T) {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
 	lt.SetTranslateOTel(false)
+	lt = lt.forAliasScope(aliasScopeKey{})
 	lt.LearnFieldAliases([]string{"k8s_container_name"})
 	if got := lt.ToVL("k8s_container_name"); got != "k8s_container_name" {
 		t.Errorf("ToVL(k8s_container_name) = %q, want %q", got, "k8s_container_name")

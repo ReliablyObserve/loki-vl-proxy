@@ -59,7 +59,7 @@ func (p *Proxy) evaluatedShadowProfile(in evaluatedShadowInput) lower.Profile {
 	text, _ := postAggTranslatedText(in.postAgg)
 	streamLabels := p.plainStreamLabelNamesFrom(in.ctx, strings.TrimSpace(text), p.knownTenantStreamLabelNames)
 	p.configMu.RLock()
-	labelFn := translate.WithStreamLabels(p.labelTranslator.ToVL, streamLabels)
+	labelFn := translate.WithStreamLabels(p.labelsFor(in.ctx).ToVL, streamLabels)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
 	caps := p.logsqlCapabilities()

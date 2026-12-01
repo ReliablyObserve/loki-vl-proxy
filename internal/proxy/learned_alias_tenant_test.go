@@ -13,13 +13,14 @@ import (
 	"time"
 )
 
-// Known issue, not fixed yet: the aliases that the proxy learns from field listings are kept for the whole process,
-// without the tenant. A field that tenant A stores changes how the proxy rewrites the query of tenant B.
+// The aliases that the proxy learns from field listings are kept per tenant (label_alias_scopes.go): a field that
+// tenant A stores does not change how the proxy rewrites the query of tenant B.
 //
 // Tenant A stores the field `x.y.z`. Tenant B stores its own field `x_y_z`. After tenant A lists its labels, the query
-// {x_y_z="v"} of tenant B reaches VictoriaLogs as "x.y.z":="v", so tenant B no longer reads its own field. The test asks
-// for the correct behaviour, so it fails until the aliases are scoped to the tenant. It needs -label-style=underscores,
-// the label style that makes the proxy learn aliases.
+// {x_y_z="v"} of tenant B still reaches VictoriaLogs as x_y_z:="v". It needs -label-style=underscores, the label style
+// that makes the proxy learn aliases.
+//
+// conformance: label-aliases-per-tenant, semantics/learned-aliases-per-tenant, loki_api_v1_query_range, loki_api_v1_labels
 func TestLearnedAliasesAreScopedToTheTenant(t *testing.T) {
 	var mu sync.Mutex
 	var tenantBQueries []string

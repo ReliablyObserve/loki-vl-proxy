@@ -1,0 +1,26 @@
+id: label-aliases-per-tenant
+state: proven
+pending: true
+reason: |
+  Unit tested in internal/proxy/label_alias_scopes_test.go through the real
+  routes against a fake VictoriaLogs that lists x.y.z for one tenant and x_y_z
+  for another: an edge table (either tenant listing first, a translation cached
+  for one tenant, a tenant that never listed, one tenant storing both spellings,
+  the default tenant without a header both ways) asserts the field each tenant's
+  query reads, with the tenant storing x.y.z as the positive control; a
+  multi-tenant a|b and b|a request reads each part's own aliases; with forwarded
+  credentials each user keeps its own aliases and no scope key holds credential
+  text; a field-name listing restored under one tenant's key teaches only that
+  tenant. The store bounds (scopes, names per scope, names in all, a dropped
+  scope coming back empty under a new identity), settings changed after a view
+  was made and a field-mapping reload are tested; a differential compares every
+  tenant's reads with a reference translator per tenant over 200 random
+  learning sequences (FuzzLearnedAliasScopes runs it on fuzzed sequences in
+  fuzz-smoke); a concurrent test runs under -race; a source scan fails on a new
+  request path that reads aliases outside its tenant's view.
+  internal/proxy/learned_alias_tenant_test.go keeps the first report's
+  reproduction.
+owner_decision: |
+  Approved 2026-12-01: learned aliases are kept per tenant (and auth scope where
+  the field-name listings are).
+waiver: null

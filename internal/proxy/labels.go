@@ -3,7 +3,6 @@ package proxy
 import (
 	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
 )
 
@@ -59,11 +58,13 @@ type LabelTranslator struct {
 	vlToLoki map[string]string // VL field name → Loki label name
 	lokiToVL map[string]string // Loki label name → VL field name
 
-	// learnedLokiToVL keeps runtime-learned underscore -> dotted mappings for
-	// custom attributes discovered from backend field inventory.
-	learnedMu        sync.RWMutex
-	learnedLokiToVL  map[string]string
-	learnedAmbiguous map[string]struct{}
+	// learnedScopes keeps the runtime-learned underscore -> dotted aliases of
+	// custom attributes discovered from backend field inventory, one set per
+	// tenant and auth scope (label_alias_scopes.go). learned is the set a view
+	// returned by forAliasScope reads and teaches; it is nil on the translator
+	// the proxy is configured with, which neither learns nor reads an alias.
+	learnedScopes *learnedAliasStore
+	learned       *learnedAliasScope
 
 	translateOTel bool
 
@@ -81,13 +82,12 @@ type LabelTranslator struct {
 // Custom mappings take precedence over automatic translation.
 func NewLabelTranslator(style LabelStyle, mappings []FieldMapping) *LabelTranslator {
 	lt := &LabelTranslator{
-		style:            style,
-		vlToLoki:         make(map[string]string),
-		lokiToVL:         make(map[string]string),
-		learnedLokiToVL:  make(map[string]string),
-		learnedAmbiguous: make(map[string]struct{}),
-		translateOTel:    true,
-		mappings:         mappings,
+		style:         style,
+		vlToLoki:      make(map[string]string),
+		lokiToVL:      make(map[string]string),
+		learnedScopes: newLearnedAliasStore(),
+		translateOTel: true,
+		mappings:      mappings,
 	}
 
 	// Register custom mappings (bidirectional)
@@ -160,27 +160,24 @@ func (lt *LabelTranslator) ToVL(lokiLabel string) string {
 }
 
 func (lt *LabelTranslator) resolveLearnedAlias(lokiLabel string) (string, bool) {
-	if lt == nil || lt.style != LabelStyleUnderscores {
+	if lt == nil || lt.style != LabelStyleUnderscores || lt.learned == nil {
 		return "", false
 	}
-	lt.learnedMu.RLock()
-	defer lt.learnedMu.RUnlock()
-	if _, ambiguous := lt.learnedAmbiguous[lokiLabel]; ambiguous {
-		return "", false
-	}
-	mapped, ok := lt.learnedLokiToVL[lokiLabel]
-	return mapped, ok
+	return lt.learned.resolve(lokiLabel)
 }
 
 func (lt *LabelTranslator) SetTranslateOTel(v bool) {
 	lt.translateOTel = v
+	lt.learnedScopes.dropViews()
 }
 
 // LearnFieldAliases captures runtime underscore -> dotted mappings for custom
-// fields based on backend field inventory. Mappings are installed only when an
-// alias resolves to exactly one VL field; collisions are marked ambiguous.
+// fields based on backend field inventory, into the scope of the view
+// (forAliasScope); the configured translator learns nothing. Mappings are
+// installed only when an alias resolves to exactly one VL field; collisions are
+// marked ambiguous.
 func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
-	if lt == nil || lt.style != LabelStyleUnderscores || len(fields) == 0 {
+	if lt == nil || lt.style != LabelStyleUnderscores || lt.learned == nil || len(fields) == 0 {
 		return
 	}
 
@@ -205,36 +202,14 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		return
 	}
 
-	lt.learnedMu.Lock()
-	defer lt.learnedMu.Unlock()
-
-	for alias, bucket := range buckets {
+	lt.learned.learn(buckets, func(alias string) bool {
 		// Explicit and known mappings always win.
 		if _, ok := lt.lokiToVL[alias]; ok {
-			continue
+			return false
 		}
-		if _, ok := knownUnderscoreToDot[alias]; ok {
-			continue
-		}
-		if len(bucket) != 1 {
-			lt.learnedAmbiguous[alias] = struct{}{}
-			delete(lt.learnedLokiToVL, alias)
-			continue
-		}
-		if _, ambiguous := lt.learnedAmbiguous[alias]; ambiguous {
-			continue
-		}
-		var candidate string
-		for field := range bucket {
-			candidate = field
-		}
-		if existing, ok := lt.learnedLokiToVL[alias]; ok && existing != candidate {
-			lt.learnedAmbiguous[alias] = struct{}{}
-			delete(lt.learnedLokiToVL, alias)
-			continue
-		}
-		lt.learnedLokiToVL[alias] = candidate
-	}
+		_, known := knownUnderscoreToDot[alias]
+		return !known
+	})
 }
 
 func appendUniqueString(values []string, value string) []string {

@@ -643,14 +643,20 @@ const fieldValueMemoMaxSize = 1024
 type fieldValueMemoEntry struct{ text, outcome string }
 
 // translateFieldValues is the translation of one query text of a request. The result is a function of the query,
-// the table and the names the label translator resolves, so it is memoised by the query as sent (a rule evaluated
-// every minute costs one lookup); the memo is cleared when the field mappings are reloaded.
+// the table and the names the label translator resolves, so it is memoised by the query as sent and the scope of
+// the aliases the translator learned (label_alias_scopes.go) (a rule evaluated every minute costs one lookup); the
+// memo is cleared when the field mappings are reloaded.
 func (p *Proxy) translateFieldValues(r *http.Request, query string) (string, bool) {
 	t := p.fieldValues
 	if !t.mayChange(query) {
 		return query, false
 	}
-	if v, ok := p.fieldValueMemo.Load(query); ok {
+	lt := p.labelsFor(r.Context())
+	key := query
+	if id := lt.aliasScopeID(); id != 0 {
+		key = strconv.FormatUint(id, 36) + "\x00" + query
+	}
+	if v, ok := p.fieldValueMemo.Load(key); ok {
 		e := v.(fieldValueMemoEntry)
 		return p.fieldValueResult(r, query, e, 0)
 	}
@@ -658,13 +664,13 @@ func (p *Proxy) translateFieldValues(r *http.Request, query string) (string, boo
 	if cachedQueryValidation(query).msg != "" {
 		return query, false
 	}
-	text, outcome := t.translateChecked(query, p.labelTranslator.ToVL)
+	text, outcome := t.translateChecked(query, lt.ToVL)
 	if outcome == fieldValueTranslated && cachedQueryValidation(text).msg != "" {
 		text, outcome = query, fieldValueInvalidText
 	}
 	e := fieldValueMemoEntry{text, outcome}
 	if p.fieldValueMemoSize.Load() < fieldValueMemoMaxSize {
-		if _, loaded := p.fieldValueMemo.LoadOrStore(query, e); !loaded {
+		if _, loaded := p.fieldValueMemo.LoadOrStore(key, e); !loaded {
 			p.fieldValueMemoSize.Add(1)
 		}
 	}

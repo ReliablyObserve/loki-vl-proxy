@@ -23,7 +23,7 @@ func credentialScopedKeys(t *testing.T, p *Proxy, r *http.Request) map[string]st
 	if !ok {
 		t.Fatal("stats extent request not built")
 	}
-	scope, ok := p.patternScope(`{app="api"}`, "1700000000", "1700003600", "60")
+	scope, ok := p.patternScope(p.labelTranslator, `{app="api"}`, "1700000000", "1700003600", "60")
 	if !ok {
 		t.Fatal("pattern scope not built")
 	}
@@ -91,7 +91,7 @@ func TestBackendURLUserinfoIsNotInCacheKeys(t *testing.T) {
 	a, b := withUser("correct-horse"), withUser("other")
 	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D&start=1&end=2&step=60", nil)
 	r.Header.Set("X-Scope-OrgID", "team-a")
-	scope, _ := a.patternScope(`{app="api"}`, "1700000000", "1700003600", "60")
+	scope, _ := a.patternScope(a.labelTranslator, `{app="api"}`, "1700000000", "1700003600", "60")
 	for name, text := range map[string]string{
 		"namespace":       a.routingNamespace,
 		"backend in keys": a.backendInKeys(),

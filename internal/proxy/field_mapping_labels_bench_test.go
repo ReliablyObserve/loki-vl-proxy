@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func BenchmarkFieldMappingLabels(b *testing.B) {
 		b.Run("listing/"+string(mode), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = p.lokiLabelListing(listed)
+				_ = p.lokiLabelListing(context.Background(), listed)
 			}
 		})
 		b.Run("stream/"+string(mode), func(b *testing.B) {

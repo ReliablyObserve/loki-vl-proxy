@@ -96,6 +96,7 @@ func quantileStatsGroupBy(spec statsCompatSpec) []string {
 // left edge; with bucket 0 they cover the one window (start, end] through
 // stats_query and carry the label start.
 func (p *Proxy) collectQuantileHistogram(ctx context.Context, spec statsCompatSpec, start, end time.Time, bucket time.Duration) (map[string]quantileSeries, error) {
+	lt := p.labelsFor(ctx)
 	rowLimit, err := p.manualMetricRowBudget()
 	if err != nil {
 		return nil, err
@@ -147,7 +148,7 @@ func (p *Proxy) collectQuantileHistogram(ctx context.Context, spec statsCompatSp
 		if byFields {
 			labels = p.statsGroupMetric(metric.GetObject(), vlToLoki)
 		} else {
-			labels = p.manualSeriesEntry(cache, metric, string(metric.GetStringBytes("_stream")), strings.TrimSpace(string(metric.GetStringBytes("level"))), nil, "", spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, true, false).translated
+			labels = p.manualSeriesEntry(lt, cache, metric, string(metric.GetStringBytes("_stream")), strings.TrimSpace(string(metric.GetStringBytes("level"))), nil, "", spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, true, false).translated
 		}
 		key := canonicalLabelsKey(labels)
 		current, seen := series[key]
@@ -571,7 +572,7 @@ func (p *Proxy) withQuantileShape(r *http.Request, logql string, spec statsCompa
 	}
 	if kept, decided := p.keepUnwrapIdentity(logql); decided && !rangeGrouped {
 		// A keep before the unwrap decides the series: the labels it leaves, as the range aggregation's by would.
-		spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit = p.upstreamLabelNames(kept), kept, len(kept) == 0
+		spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit = upstreamLabelNames(p.labelsFor(r.Context()), kept), kept, len(kept) == 0
 	} else if !rangeGrouped {
 		spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit = nil, nil, false
 	}
@@ -585,10 +586,10 @@ func (p *Proxy) withQuantileShape(r *http.Request, logql string, spec statsCompa
 }
 
 // upstreamLabelNames are Loki label names as VictoriaLogs names their fields.
-func (p *Proxy) upstreamLabelNames(labels []string) []string {
+func upstreamLabelNames(lt *LabelTranslator, labels []string) []string {
 	out := make([]string, len(labels))
 	for i, l := range labels {
-		out[i] = p.labelTranslator.ToVL(l)
+		out[i] = lt.ToVL(l)
 	}
 	return out
 }

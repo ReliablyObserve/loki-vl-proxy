@@ -204,7 +204,7 @@ func TestFieldMappingLabelMode_NoUnderscoreFallbackForAlias(t *testing.T) {
 	} {
 		p := newMappingProxy(t, "http://127.0.0.1:1", nil, Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
 			FieldMappingLabelMode: mode, FieldMappings: collisionMappings()})
-		got := p.addUnderscorefallbackByLabels(query, []string{"pod", "namespace", "k8s_namespace_name"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, query, []string{"pod", "namespace", "k8s_namespace_name"})
 		if !strings.HasSuffix(got, want) {
 			t.Errorf("%s: %s, want suffix %s", mode, got, want)
 		}

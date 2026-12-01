@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -58,7 +59,7 @@ func TestRegexpCaptureVisibilityAcrossResponseModes(t *testing.T) {
 						t.Fatalf("wrong field classification: %s", result.Body)
 					}
 				}
-				entries := p.vlLogsToLokiWindowEntries([]byte(row+"\n"), query, categorized, categorized)
+				entries := p.vlLogsToLokiWindowEntries(context.Background(), []byte(row+"\n"), query, categorized, categorized)
 				if len(entries) != 1 || entries[0].Stream["http_method"] != "GET" || entries[0].Parsed["http_method"] != "GET" || entries[0].SM["trace_id"] != "trace-visible" {
 					t.Fatalf("window reader lost capture: %+v", entries)
 				}

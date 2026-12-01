@@ -114,7 +114,7 @@ func (p *Proxy) plainStreamLabelNamesFrom(ctx context.Context, query string, kno
 		if !rangeFunctionRE.MatchString(query) {
 			return nil
 		}
-		return p.streamLabelNames.groupingNames(query, p.restorableName)
+		return p.streamLabelNames.groupingNames(p.labelsFor(ctx), query, restorableName)
 	}
 	knownNames := known(ctx)
 	candidate := false
@@ -143,20 +143,25 @@ func (p *Proxy) plainStreamLabelNamesFrom(ctx context.Context, query string, kno
 // restorableName reports whether a grouping name can be read from _stream:
 // a plain Loki label name stored under the same name, no derived label, and no
 // name the detected_level derivation reads as stored.
-func (p *Proxy) restorableName(name string) bool {
+func restorableName(lt *LabelTranslator, name string) bool {
 	return plainLabelNameRE.MatchString(name) && name != "service_name" && name != detectedLevelLabel &&
-		!slices.Contains(translate.DetectedLevelFieldNames, name) && p.labelTranslator.ToVL(name) == name
+		!slices.Contains(translate.DetectedLevelFieldNames, name) && lt.ToVL(name) == name
 }
 
 // groupingByRE finds a `by (...)` grouping (vector or range aggregation).
 var groupingByRE = regexp.MustCompile(`\bby\s*\(([^()]*)\)`)
 
 // groupingNames returns the sorted names the query groups by outside its
-// stream selectors and string literals, that keep(name) accepts, memoized per
-// query text like mentionedNames.
-func (st *streamLabelNamesState) groupingNames(query string, keep func(string) bool) []string {
+// stream selectors and string literals, that keep(lt, name) accepts, memoized per
+// query text like mentionedNames and per scope of the aliases lt learned
+// (label_alias_scopes.go), which keep reads.
+func (st *streamLabelNamesState) groupingNames(lt *LabelTranslator, query string, keep func(*LabelTranslator, string) bool) []string {
+	key := query
+	if id := lt.aliasScopeID(); id != 0 {
+		key = strconv.FormatUint(id, 36) + "\x00" + query
+	}
 	st.mu.Lock()
-	names, ok := st.grouping[query]
+	names, ok := st.grouping[key]
 	st.mu.Unlock()
 	if ok {
 		return names
@@ -165,7 +170,7 @@ func (st *streamLabelNamesState) groupingNames(query string, keep func(string) b
 	stripped := queryStreamSelRE.ReplaceAllString(queryStringRE.ReplaceAllString(query, `""`), "")
 	for _, m := range groupingByRE.FindAllStringSubmatch(stripped, -1) {
 		for _, name := range strings.Split(m[1], ",") {
-			if name = strings.TrimSpace(name); name != "" && !seen[name] && keep(name) {
+			if name = strings.TrimSpace(name); name != "" && !seen[name] && keep(lt, name) {
 				seen[name] = true
 				names = append(names, name)
 			}
@@ -176,7 +181,7 @@ func (st *streamLabelNamesState) groupingNames(query string, keep func(string) b
 	if st.grouping == nil || len(st.grouping) >= mentionedNamesMax {
 		st.grouping = make(map[string][]string, 64)
 	}
-	st.grouping[query] = names
+	st.grouping[key] = names
 	st.mu.Unlock()
 	return names
 }
@@ -290,9 +295,10 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key string) {
 	params.Set("start", strconv.FormatInt(end.Add(-streamLabelNamesWindow).UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))
 	names, err := p.fetchStreamFieldNamesCached(ctx, params)
+	lt := p.labelsFor(ctx)
 	var usable []string
 	for _, n := range names {
-		if plainLabelNameRE.MatchString(n) && n != "service_name" && n != detectedLevelLabel && p.labelTranslator.ToVL(n) == n {
+		if plainLabelNameRE.MatchString(n) && n != "service_name" && n != detectedLevelLabel && lt.ToVL(n) == n {
 			usable = append(usable, n)
 		}
 	}

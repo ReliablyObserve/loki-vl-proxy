@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -66,7 +67,7 @@ func BenchmarkVLReaderToLokiStreams_Levels(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), `{app="checkout"}`, "", categorized, categorized, false); err != nil {
+					if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), `{app="checkout"}`, "", categorized, categorized, false); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -89,7 +90,7 @@ func BenchmarkQueryRangeWindowEntries_Levels(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					entries := p.vlLogsToLokiWindowEntries(body, `{app="checkout"}`, categorized, categorized)
+					entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="checkout"}`, categorized, categorized)
 					_ = groupQueryRangeWindowEntries(entries, "backward", categorized, categorized)
 				}
 			})

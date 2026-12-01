@@ -29,7 +29,7 @@ func BenchmarkLogQueryStreamDescriptorMissStreamLevel(b *testing.B) {
 			streams := map[string]map[string]string{c.stream: parseStreamLabels(c.stream)}
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = p.logQueryStreamDescriptorMiss(c.stream, c.level, c.stream+"\x00"+c.level, streams, map[string]cachedLogQueryStreamDescriptor{})
+				_ = p.logQueryStreamDescriptorMiss(p.labelTranslator, c.stream, c.level, c.stream+"\x00"+c.level, streams, map[string]cachedLogQueryStreamDescriptor{})
 			}
 		})
 	}
@@ -88,7 +88,7 @@ func BenchmarkBuildMetricSeriesEntryRawRow(b *testing.B) {
 		b.Run(c.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = p.buildMetricSeriesEntry(c.stream, c.level, nil, nil, false, nil)
+				_ = p.buildMetricSeriesEntry(p.labelTranslator, c.stream, c.level, nil, nil, false, nil)
 			}
 		})
 	}

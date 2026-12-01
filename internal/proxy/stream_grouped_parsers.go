@@ -75,7 +75,7 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 	switch {
 	case !p.streamGroupedLabelsListed(ctx, cut):
 		outcome = "unlisted"
-	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(cut), nil, from, to, nil):
+	case !p.streamGroupedRowsAbsent(ctx, cut, p.streamGroupedUnlabelled(p.labelsFor(ctx), cut), nil, from, to, nil):
 		outcome = "unlabelled"
 	default:
 		// The answers collect the ranges they read fresh from VictoriaLogs; the checks after them read those again.
@@ -255,11 +255,11 @@ func streamGroupedAnswerValues(body []byte, labels []string) (map[string][]strin
 
 // streamGroupedUnlabelled matches a line whose stream lacks one of the labels of cut its selector does not pin, or
 // is nil when the selector pins them all.
-func (p *Proxy) streamGroupedUnlabelled(cut streamGroupedCut) logsql.FilterExpr {
+func (p *Proxy) streamGroupedUnlabelled(lt *LabelTranslator, cut streamGroupedCut) logsql.FilterExpr {
 	var unlabelled logsql.FilterExpr
 	for _, label := range cut.labels {
 		if !slices.Contains(cut.pinned, label) {
-			held := logsql.StreamFilter{Matchers: []logsql.LabelMatcher{{Name: p.streamGroupedName(label), Op: "=~", Value: ".+"}}}
+			held := logsql.StreamFilter{Matchers: []logsql.LabelMatcher{{Name: streamGroupedName(lt, label), Op: "=~", Value: ".+"}}}
 			unlabelled = orFilter(unlabelled, logsql.NotExpr{Expr: held})
 		}
 	}
@@ -276,12 +276,13 @@ func (p *Proxy) streamGroupedUnstored(ctx context.Context, cut streamGroupedCut,
 	// The names the cut query's own translation writes back from _stream for this request (none outside the
 	// Loki-compatible profile): only those are read from the stream; every other name is checked.
 	restored := p.plainStreamLabelNames(ctx, cut.query)
+	lt := p.labelsFor(ctx)
 	n := 0
 	for _, label := range cut.labels {
 		if slices.Contains(restored, label) || len(values[label]) == 0 {
 			continue
 		}
-		name := p.streamGroupedName(label)
+		name := streamGroupedName(lt, label)
 		var held logsql.FilterExpr
 		for _, value := range values[label] {
 			if n++; n > maxStreamGroupedValues {
@@ -299,9 +300,9 @@ func (p *Proxy) streamGroupedUnstored(ctx context.Context, cut streamGroupedCut,
 }
 
 // streamGroupedName is the stored name of a grouping label.
-func (p *Proxy) streamGroupedName(label string) string {
-	if p.labelTranslator != nil {
-		return p.labelTranslator.ToVL(label)
+func streamGroupedName(lt *LabelTranslator, label string) string {
+	if lt != nil {
+		return lt.ToVL(label)
 	}
 	return label
 }
@@ -332,7 +333,7 @@ func (p *Proxy) streamGroupedRowsAbsent(ctx context.Context, cut streamGroupedCu
 	if filter == nil {
 		return true
 	}
-	base, err := p.streamGroupedSelectorFilter(cut)
+	base, err := p.streamGroupedSelectorFilter(p.labelsFor(ctx), cut)
 	if err != nil || base == nil {
 		return false
 	}
@@ -479,16 +480,16 @@ func (p *Proxy) streamGroupedSettled(now time.Time) time.Time {
 
 // streamGroupedSelectorFilter is the VictoriaLogs filter of the rows the cut's stream selector reads, lowered from
 // its typed plan with the read path's label spelling and stream fields (lower.PlanLogFilter, as a delete reads it).
-func (p *Proxy) streamGroupedSelectorFilter(cut streamGroupedCut) (logsql.FilterExpr, error) {
+func (p *Proxy) streamGroupedSelectorFilter(lt *LabelTranslator, cut streamGroupedCut) (logsql.FilterExpr, error) {
 	plan, err := queryplan.Build(&logqlpkg.LogQuery{Selector: cut.selector}, queryplan.Inputs{})
 	if err != nil {
 		return nil, err
 	}
 	queryplan.Resolve(plan)
 	p.configMu.RLock()
-	labelFn, streamFields := p.labelTranslator.ToVL, p.streamFieldsMap
+	labelFn, streamFields := lt.ToVL, p.streamFieldsMap
 	p.configMu.RUnlock()
-	prof := p.labelTranslator.withAliases(loweringProfile(labelFn, streamFields, p.logsqlCapabilities(), false))
+	prof := lt.withAliases(loweringProfile(labelFn, streamFields, p.logsqlCapabilities(), false))
 	return lower.PlanLogFilter(plan, prof)
 }
 

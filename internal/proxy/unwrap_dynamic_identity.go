@@ -64,6 +64,8 @@ func (p *Proxy) lowersDynamicIdentity(query string) bool {
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
+	// The verdict reads no learned alias (label_alias_scopes.go): whether the lowering writes the query does not depend
+	// on the names a label is read under, and the verdict is remembered for every tenant (dynamicIdentityVerdicts).
 	prof := loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
 	prof = p.labelTranslator.withAliases(prof)
 	_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof)

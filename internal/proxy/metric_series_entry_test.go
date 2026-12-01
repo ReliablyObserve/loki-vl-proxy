@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"maps"
 	"math/rand"
 	"sort"
@@ -151,7 +152,7 @@ func randomSeriesEntryCase(rng *rand.Rand) seriesEntryCase {
 
 func checkSeriesEntry(t *testing.T, p *Proxy, c seriesEntryCase) {
 	t.Helper()
-	got := p.buildMetricSeriesEntry(c.stream, c.level, c.derived, c.groupBy, c.byExplicit, c.orig)
+	got := p.buildMetricSeriesEntry(p.labelTranslator, c.stream, c.level, c.derived, c.groupBy, c.byExplicit, c.orig)
 	want := refBuildMetricSeriesEntry(p, c.stream, c.level, c.derived, c.groupBy, c.byExplicit, c.orig)
 	if !maps.Equal(got.metricLabels, want.metricLabels) || !maps.Equal(got.translated, want.translated) || got.key != want.key {
 		t.Fatalf("%+v:\n got  %v %v %s\n want %v %v %s", c, got.metricLabels, got.translated, got.key, want.metricLabels, want.translated, want.key)
@@ -176,7 +177,7 @@ func TestBuildMetricSeriesEntryMatchesReference(t *testing.T) {
 		// A stream the parse cache holds is copied before it changes: the cached labels stay as parsed.
 		const stream = `{app="api",level="info"}`
 		parsed := maps.Clone(parseStreamLabels(stream))
-		e := p.buildMetricSeriesEntry(stream, "warn", nil, []string{"_stream", "level", "detected_level"}, false, nil)
+		e := p.buildMetricSeriesEntry(p.labelTranslator, stream, "warn", nil, []string{"_stream", "level", "detected_level"}, false, nil)
 		delete(e.metricLabels, "level")
 		if !maps.Equal(parseStreamLabels(stream), parsed) {
 			t.Fatalf("cached labels changed: %v, parsed %v", parseStreamLabels(stream), parsed)
@@ -240,12 +241,15 @@ func BenchmarkBuildMetricSeriesEntry(b *testing.B) {
 			strconv.Itoa(i) + `-x7k2",service_name="api-gateway"}`
 	}
 	groupBy := []string{"service_name", "_stream", "level", "detected_level"}
+	lt := p.labelsFor(context.Background()) // the request's view, read once per request as the handlers do
 	for _, c := range []struct {
 		name  string
 		build func(*Proxy, string, string, *string, []string, bool, []string) *metricSeriesCacheEntry
 	}{
 		{"copying", refBuildMetricSeriesEntry},
-		{"owned", (*Proxy).buildMetricSeriesEntry},
+		{"owned", func(p *Proxy, stream, level string, derived *string, groupBy []string, byExplicit bool, origGroupBy []string) *metricSeriesCacheEntry {
+			return p.buildMetricSeriesEntry(lt, stream, level, derived, groupBy, byExplicit, origGroupBy)
+		}},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			b.ReportAllocs()

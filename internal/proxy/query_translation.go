@@ -545,6 +545,13 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
 	}
+	p.configMu.RLock()
+	lt := p.labelsFor(ctx)
+	p.configMu.RUnlock()
+	if id := lt.aliasScopeID(); id != 0 {
+		// The text reads the aliases learned in the request's tenant and auth scope (label_alias_scopes.go).
+		cacheKey += "\x00aliases\x00" + strconv.FormatUint(id, 36)
+	}
 	if p.translationCache != nil {
 		if cached, ok := p.translationCache.Get(cacheKey); ok {
 			p.observeInternalOperation(ctx, "translate_query", "cache_hit", time.Since(start))
@@ -566,7 +573,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 
 		p.configMu.RLock()
-		labelFn := translator.WithStreamLabels(p.labelTranslator.ToVL, streamLabels)
+		labelFn := translator.WithStreamLabels(lt.ToVL, streamLabels)
 		streamFieldsMap := p.streamFieldsMap
 		p.configMu.RUnlock()
 
@@ -577,7 +584,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
 		if p.queryPlanLowering {
 			prof := loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
-			prof = p.labelTranslator.withAliases(prof)
+			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
 			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
@@ -1204,6 +1211,8 @@ func (p *Proxy) keepUnwrapIdentity(query string) (labels []string, ok bool) {
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
+	// The verdict reads no learned alias (label_alias_scopes.go): whether the lowering writes the query does not depend
+	// on the names a label is read under, and the verdict is shared by every tenant.
 	prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
 	prof = p.labelTranslator.withAliases(prof)
 	if _, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof); err != nil {
@@ -1498,6 +1507,7 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 }
 
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
+	lt := p.labelsFor(ctx)
 	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.baseQuery)
 	if err != nil {
 		return nil, err
@@ -1606,7 +1616,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			vlEntryPool.Put(entry)
 			continue
 		}
-		desc := p.logQueryStreamDescriptor(asString(entry["_stream"]), asString(entry["level"]), streamLabelCache, streamDescriptorCache)
+		desc := p.logQueryStreamDescriptor(lt, asString(entry["_stream"]), asString(entry["level"]), streamLabelCache, streamDescriptorCache)
 		metric := cloneStringMap(desc.translatedLabels)
 		// Loki names these series with the structured metadata of the entry,
 		// detected_level included; derive it from the row as log responses do.
@@ -2353,7 +2363,7 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	if spec.unwrapField == "" {
 		return false
 	}
-	vlField := p.labelTranslator.ToVL(spec.unwrapField)
+	vlField := p.labelsFor(r.Context()).ToVL(spec.unwrapField)
 	// The bucket query reads only the rows that make a Loki sample, converted
 	// by the math pipe: VictoriaLogs' own stats parse units (unwrap_samples.go).
 	var statsAggFunc, aggFunc string

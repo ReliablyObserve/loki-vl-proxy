@@ -33,8 +33,10 @@ Controls whether the LogQL→LogsQL translator rewrites the built-in list of kno
 | Explicit `-field-mapping` rules (`lokiToVL`) | No — operator intent always wins |
 | `detected_level` → `level` alias | No |
 | Built-in `knownUnderscoreToDot` semconv rewrite | Yes — disabled when flag is `false` |
-| Runtime-learned aliases from VL field inventory | No — reflects what VL actually stores |
+| Runtime-learned aliases from VL field inventory | No — reflects what VL actually stores for the requesting tenant (kept per tenant and auth scope) |
 | Unknown labels (passthrough) | No |
+
+**Learned aliases.** Under `-label-style=underscores` the proxy learns from the field names VictoriaLogs lists, and from the stream labels of its answers, that a label such as `x_y_z` names a stored field `x.y.z`, and reads the label from that field. The aliases are kept per tenant and per auth scope (the forwarded credentials, as a keyed digest): a tenant's query reads only the aliases its own listings taught, whatever other tenants store. They live in memory only, at most 1,024 scopes, 8,192 names a scope and 131,072 names in all (the least recently used scope is dropped first), and a field-mapping reload starts them over.
 
 The flag also gates `ResolveLabelCandidates` and the `resolveTargetLabelFields` underscore-fallback, so the dotted form is not added as a candidate or fallback when OTel translation is disabled. This flag only affects the **query direction** (Loki→VL); response-side label translation is controlled by `-label-style` and `-metadata-field-mode`.
 

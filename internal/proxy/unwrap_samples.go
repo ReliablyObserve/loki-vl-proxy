@@ -372,7 +372,7 @@ func (p *Proxy) unwrapWindowRoute(r *http.Request, spec statsCompatSpec, origSpe
 		spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit = nil, nil, true
 		return spec, true, true
 	}
-	if pushed, ok := p.unwrapGroupPushdown(spec, manualFunc, query); ok {
+	if pushed, ok := p.unwrapGroupPushdown(p.labelsFor(r.Context()), spec, manualFunc, query); ok {
 		return pushed, true, true
 	}
 	if slices.Contains(spec.GroupBy, "_msg") || queryUsesParserStages(spec.ungated()) && slices.Contains(spec.GroupBy, "_stream") &&
@@ -421,7 +421,7 @@ var unwrapGroupPushdownOff bool
 // max_over_time or a min of min_over_time (decomposableUnwrapAggregation) takes the extreme of the group's lines,
 // which is the extreme of its series' extremes, so no series is read. A level label (derived per series) or a
 // label the stats would not keep as the clause names it keeps the per-series read.
-func (p *Proxy) unwrapGroupPushdown(spec statsCompatSpec, manualFunc, query string) (statsCompatSpec, bool) {
+func (p *Proxy) unwrapGroupPushdown(lt *LabelTranslator, spec statsCompatSpec, manualFunc, query string) (statsCompatSpec, bool) {
 	if unwrapGroupPushdownOff || (manualFunc != "max" && manualFunc != "min") {
 		return spec, false
 	}
@@ -437,8 +437,8 @@ func (p *Proxy) unwrapGroupPushdown(spec statsCompatSpec, manualFunc, query stri
 		return spec, false
 	}
 	var label translate.LabelTranslateFunc
-	if p.labelTranslator != nil {
-		label = p.labelTranslator.ToVL
+	if lt != nil {
+		label = lt.ToVL
 	}
 	kept := translate.AppendNormalizedLabels(nil, labels, label)
 	if len(kept) != len(labels) || slices.ContainsFunc(kept, func(name string) bool { return name == "_stream" || name == "_msg" }) {

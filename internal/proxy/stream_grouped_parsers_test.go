@@ -487,7 +487,7 @@ func TestStreamGroupedRowsAbsentReadsOutsideTheMemo(t *testing.T) {
 	if !ok {
 		t.Fatal("no cut")
 	}
-	filter := p.streamGroupedUnlabelled(cut)
+	filter := p.streamGroupedUnlabelled(p.labelTranslator, cut)
 	from, to := time.Now().Add(-25*time.Hour).Truncate(time.Minute), time.Now().Add(-time.Hour).Truncate(time.Minute)
 	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 	for _, c := range []struct {
@@ -550,7 +550,7 @@ func TestStreamGroupedChecksReadTheFreshnessWindowAgain(t *testing.T) {
 	if !ok {
 		t.Fatal("no cut")
 	}
-	filter := p.streamGroupedUnlabelled(cut)
+	filter := p.streamGroupedUnlabelled(p.labelTranslator, cut)
 	check := func(name string, from, to time.Time) [][2]time.Time {
 		t.Helper()
 		mu.Lock()

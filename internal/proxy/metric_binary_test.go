@@ -259,7 +259,7 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 	t.Run("injects underscore fallback for dotted OTel label", func(t *testing.T) {
 		p := newUnderscoreProxy(t)
 		query := `app:="svc" | stats by (service.name, level) count() as c`
-		got := p.addUnderscorefallbackByLabels(query, []string{"service_name", "level"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, query, []string{"service_name", "level"})
 		// service_name → service.name (dotted): underscore fallback added.
 		// level has no dot translation: no fallback.
 		if !strings.Contains(got, "service_name") {
@@ -273,7 +273,7 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 	t.Run("no stats by clause returns query unchanged", func(t *testing.T) {
 		p := newUnderscoreProxy(t)
 		input := `app:="svc" | unpack_json | filter status:>500`
-		got := p.addUnderscorefallbackByLabels(input, []string{"service_name"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, input, []string{"service_name"})
 		if got != input {
 			t.Fatalf("expected unchanged query when no '| stats by (' present, got %q", got)
 		}
@@ -286,7 +286,7 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 			LogLevel:   "error",
 		})
 		input := `app:="svc" | stats by (service.name) count()`
-		got := p.addUnderscorefallbackByLabels(input, []string{"service_name"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, input, []string{"service_name"})
 		if got != input {
 			t.Fatalf("expected passthrough proxy to leave query unchanged, got %q", got)
 		}
@@ -296,7 +296,7 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 		p := newUnderscoreProxy(t)
 		input := `app:="svc" | stats by (service.name) count()`
 		want := `app:="svc" | stats by (service.name, service_name) count()`
-		if got := p.addUnderscorefallbackByLabels(input, nil); got != want {
+		if got := p.addUnderscorefallbackByLabels(p.labelTranslator, input, nil); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
@@ -307,10 +307,10 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 		p := newUnderscoreProxy(t)
 		input := `namespace:="data" | stats by (service.name) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by ("service.name") sum(__lvp_rate)`
 		want := `namespace:="data" | stats by (service.name, service_name) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by ("service.name", service_name) sum(__lvp_rate)`
-		if got := p.addUnderscorefallbackByLabels(input, []string{"service_name"}); got != want {
+		if got := p.addUnderscorefallbackByLabels(p.labelTranslator, input, []string{"service_name"}); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
-		if got := p.addUnderscorefallbackByLabels(want, []string{"service_name"}); got != want {
+		if got := p.addUnderscorefallbackByLabels(p.labelTranslator, want, []string{"service_name"}); got != want {
 			t.Fatalf("not idempotent: %q", got)
 		}
 	})
@@ -320,7 +320,7 @@ func TestAddUnderscorefallbackByLabels(t *testing.T) {
 		// an out-of-bounds splice.
 		p := newUnderscoreProxy(t)
 		input := `app:="svc" | stats by (service.name`
-		got := p.addUnderscorefallbackByLabels(input, []string{"service_name"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, input, []string{"service_name"})
 		if got != input {
 			t.Fatalf("expected unclosed by-clause guard to return query unchanged, got %q", got)
 		}
