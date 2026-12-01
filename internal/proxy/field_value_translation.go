@@ -652,10 +652,7 @@ func (p *Proxy) translateFieldValues(r *http.Request, query string) (string, boo
 		return query, false
 	}
 	lt := p.labelsFor(r.Context())
-	key := query
-	if id := lt.aliasScopeID(); id != 0 {
-		key = strconv.FormatUint(id, 36) + "\x00" + query
-	}
+	key := query + lt.aliasMemoKey()
 	if v, ok := p.fieldValueMemo.Load(key); ok {
 		e := v.(fieldValueMemoEntry)
 		return p.fieldValueResult(r, query, e, 0)

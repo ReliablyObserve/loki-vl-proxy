@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 )
@@ -44,9 +45,10 @@ type learnedAliasStore struct {
 
 // learnedAliasScope is one scope's learned aliases and the translator view that reads and teaches them.
 type learnedAliasScope struct {
-	id    uint64 // unique per scope incarnation: in-memory memo keys of text that read the aliases carry it
-	store *learnedAliasStore
-	used  atomic.Uint64
+	id      uint64 // unique per scope incarnation
+	memoKey string // "\x00aliases:<id>\x00": in-memory memo keys of text that read the aliases carry it
+	store   *learnedAliasStore
+	used    atomic.Uint64
 
 	mu        sync.RWMutex
 	lokiToVL  map[string]string
@@ -84,13 +86,22 @@ func (lt *LabelTranslator) forAliasScope(key aliasScopeKey) *LabelTranslator {
 	return lt.learnedScopes.view(lt, key)
 }
 
-// aliasScopeID identifies the scope whose aliases lt reads, 0 for none. In-memory memos of text computed through
-// ToVL (the translation cache, the field value memo) key it in, so a scope never reads another scope's text.
+// aliasScopeID identifies the scope whose aliases lt reads, 0 for none.
 func (lt *LabelTranslator) aliasScopeID() uint64 {
 	if lt == nil || lt.learned == nil {
 		return 0
 	}
 	return lt.learned.id
+}
+
+// aliasMemoKey is the text in-memory memos of text computed through ToVL (the translation cache, the field value
+// memo, the grouping-name memo) add to their keys, so a scope never reads another scope's text: unique per scope
+// incarnation, "" for a translator that reads no learned alias.
+func (lt *LabelTranslator) aliasMemoKey() string {
+	if lt == nil || lt.learned == nil {
+		return ""
+	}
+	return lt.learned.memoKey
 }
 
 func (s *learnedAliasStore) view(base *LabelTranslator, key aliasScopeKey) *LabelTranslator {
@@ -113,7 +124,7 @@ func (s *learnedAliasStore) view(base *LabelTranslator, key aliasScopeKey) *Labe
 			s.evictOldestLocked(nil)
 		}
 		s.nextID++
-		sc = &learnedAliasScope{id: s.nextID, store: s}
+		sc = &learnedAliasScope{id: s.nextID, memoKey: "\x00aliases:" + strconv.FormatUint(s.nextID, 36) + "\x00", store: s}
 		s.scopes[key] = sc
 	}
 	if sc.view == nil {

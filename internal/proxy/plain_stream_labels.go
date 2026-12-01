@@ -156,10 +156,7 @@ var groupingByRE = regexp.MustCompile(`\bby\s*\(([^()]*)\)`)
 // query text like mentionedNames and per scope of the aliases lt learned
 // (label_alias_scopes.go), which keep reads.
 func (st *streamLabelNamesState) groupingNames(lt *LabelTranslator, query string, keep func(*LabelTranslator, string) bool) []string {
-	key := query
-	if id := lt.aliasScopeID(); id != 0 {
-		key = strconv.FormatUint(id, 36) + "\x00" + query
-	}
+	key := query + lt.aliasMemoKey()
 	st.mu.Lock()
 	names, ok := st.grouping[key]
 	st.mu.Unlock()

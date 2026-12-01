@@ -548,10 +548,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	p.configMu.RLock()
 	lt := p.labelsFor(ctx)
 	p.configMu.RUnlock()
-	if id := lt.aliasScopeID(); id != 0 {
-		// The text reads the aliases learned in the request's tenant and auth scope (label_alias_scopes.go).
-		cacheKey += "\x00aliases\x00" + strconv.FormatUint(id, 36)
-	}
+	// The text reads the aliases learned in the request's tenant and auth scope (label_alias_scopes.go).
+	cacheKey += lt.aliasMemoKey()
 	if p.translationCache != nil {
 		if cached, ok := p.translationCache.Get(cacheKey); ok {
 			p.observeInternalOperation(ctx, "translate_query", "cache_hit", time.Since(start))
