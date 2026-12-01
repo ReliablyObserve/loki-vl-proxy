@@ -72,6 +72,7 @@ from bench.parity import differ  # noqa: E402
 from selection import load_shapes, query_lookback  # noqa: E402
 from bench.visual.vio import error_text  # noqa: E402
 import reuse  # noqa: E402
+import error_series  # noqa: E402
 import stack  # noqa: E402
 
 
@@ -611,8 +612,20 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
+        candidate = None
+        if (shape.get("error_series") and status == ref["status"] == 400 and not shape.get("instant")
+                and facets and all(f["kind"] == "error-text" for f in facets)):
+            # Loki names a series of its first erroring step at random: the proxy's is accepted only when it is one
+            # Loki could have named, asked of the same Loki (error_series.check).
+            ok, candidate = error_series.check(shape, differ.error_text(decoded), differ.error_text(parsed), targets["loki"],
+                                               query, end - secs, step, secs // step,
+                                               lambda url: request_full(url, {}, tenant, timeout)[:2])
+            if ok:
+                facets = [differ.facet(f["kind"], f["detail"], f["example"], documented=differ.DOC_ERROR_SERIES) for f in facets]
         proof["targets"][name] = dict(status=status, response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                                       answer_proof=answer, parity_vs_reference=report.correctness_parity(shape, facets), facets=facets)
+        if candidate is not None:
+            proof["targets"][name]["error_series"] = candidate
     proof["complete"] = True
     return proof
 
