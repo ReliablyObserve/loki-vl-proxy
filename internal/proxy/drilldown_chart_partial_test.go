@@ -53,7 +53,7 @@ func (h *holdingVL) release() {
 	h.mu.Unlock()
 }
 
-func newChartTestProxy(t *testing.T, backendURL string, staleness time.Duration) (*Proxy, *http.ServeMux) {
+func newChartTestProxy(t testing.TB, backendURL string, staleness time.Duration) (*Proxy, *http.ServeMux) {
 	t.Helper()
 	c := cache.New(time.Hour, 100000)
 	t.Cleanup(c.Close)

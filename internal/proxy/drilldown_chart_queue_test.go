@@ -294,3 +294,34 @@ func TestDrilldownChartQueue_EmptyQueueReleaseAllocatesNothing(t *testing.T) {
 		t.Fatalf("dispatch of an empty queue allocates %v, want 0", n)
 	}
 }
+
+// BenchmarkDrilldownChartQueue times the queue's own work on a busy chart: the
+// queueing of its read (a view queued again replaces its entry) while the
+// share is full, and the dispatch a freed slot runs with nothing queued.
+func BenchmarkDrilldownChartQueue(b *testing.B) {
+	p, _ := newChartTestProxy(b, "http://127.0.0.1:1", 5*time.Minute)
+	p.drilldownMaxBackgroundRefreshes = 2
+	s := &p.metadataEdges
+	s.mu.Lock()
+	s.ddInflight = map[string]drilldownInflight{"busy": {cacheKey: "busy-run", orgID: "1"}}
+	s.ddTenantInflight = map[string]int{"1": 1}
+	s.mu.Unlock()
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range", nil)
+	run := func(context.Context) (any, error) { return nil, nil }
+	b.Run("queue-busy-view", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			now := time.Now()
+			p.queueDrilldownChartRead(&drilldownQueuedRead{view: "v", runKey: "v@1", orgID: "1", queuedAt: now, expires: now.Add(time.Minute), ctx: context.Background(), r: r, run: run})
+		}
+	})
+	s.mu.Lock()
+	clear(s.ddQueue)
+	s.mu.Unlock()
+	b.Run("dispatch-empty", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			p.dispatchDrilldownQueue()
+		}
+	})
+}
