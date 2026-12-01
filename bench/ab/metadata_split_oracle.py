@@ -62,7 +62,8 @@ def engine(streams, with_meta):
     with open(inp, "w") as f:
         f.write(json.dumps(data) + "\n")
     subprocess.run([ENGINE, "-in", inp, "-out", out], check=True)
-    return {a["id"]: a for a in map(json.loads, open(out))}
+    with open(out) as f:
+        return {a["id"]: a for a in map(json.loads, f)}
 
 
 def vector(body):
@@ -90,7 +91,8 @@ def main():
             print("  loki vs engine(meta) diff:", {s: (loki.get(s), em.get(s)) for s in set(loki) | set(em) if loki.get(s) != em.get(s)})
         if not close(proxy, en):
             print("  proxy vs engine(plain) diff:", {s: (proxy.get(s), en.get(s)) for s in set(proxy) | set(en) if proxy.get(s) != en.get(s)})
-    json.dump(report, open(f"{OUT}/f-oracle.json", "w"), indent=1)
+    with open(f"{OUT}/f-oracle.json", "w") as f:
+        json.dump(report, f, indent=1)
 
 
 main()
