@@ -65,6 +65,7 @@ const sidebars: SidebarsConfig = {
         'compatibility-matrix',
         'compatibility-loki',
         'error-compatibility-coverage',
+        'generated-differential',
         'compatibility-victorialogs',
         'compatibility-grafana-datasource',
         'compatibility-drilldown',

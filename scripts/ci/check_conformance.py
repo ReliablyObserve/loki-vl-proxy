@@ -99,6 +99,8 @@ REPORTS = (
     ("census.py", "conformance/reports/census.md", None),
     ("census.py", "conformance/registry/generated/census.json", None),
     ("parity_gaps.py", "conformance/reports/parity-gaps.md", None),
+    # The generated differential's classes by registry case (internal/querycorpus TestLimitDifferential).
+    ("limit_differential.py", "docs/generated-differential.md", None),
     # The "Quality and performance vs Loki" section between the quality-summary markers: it reads the registry and
     # the evidence, so it runs after every generator above.
     ("perf_evidence.py", "README.md", "--quality-summary"),

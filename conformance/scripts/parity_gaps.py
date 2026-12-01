@@ -7,7 +7,9 @@ Inputs:
     the planned test and the differential-run clusters it accounts for;
   * registry/generated/parity-discovery.json: the last differential run
     (bench/parity/run.py) recorded by bench/parity/publish.py: request counts
-    per source and every gap signature with the corpus queries that hit it.
+    per source and every gap signature with the corpus queries that hit it;
+  * registry/limit-differential.json: the classes of the generated differential
+    (internal/querycorpus TestLimitDifferential), each naming the case that holds it.
 
 A gap's status is one of:
   open        a difference to remove
@@ -18,7 +20,8 @@ A gap's status is one of:
               until the next recorded run no longer shows them, and the report lists it apart
 
 Rank: open first, then by user impact (explore- and drilldown-visible first),
-then by the number of corpus queries that hit the gap's clusters.
+then by the number of corpus queries that hit the gap's clusters, then by the
+generated differential's runs in the gap's classes.
 
 --prune edits the registry cases for the newest recorded run: a cluster id a case claims and the run no
 longer holds is deleted from its `clusters:` list, whatever the case's status, so --check passes after a
@@ -33,7 +36,8 @@ requests. --prune-report FILE also writes the listing as markdown.
   * a cluster the diff marked as a recorded deviation names a case id the
     registry does not hold, or a case whose status is not documented,
     owner-kept, upstream or fixed;
-  * a case has an unknown status or impact, or `status: fixed` without `fixed_by:`.
+  * a case has an unknown status or impact, or `status: fixed` without `fixed_by:`;
+  * a class of the generated differential names no case, or a case without a `gap:` block.
 """
 import argparse
 import os
@@ -45,6 +49,7 @@ from registry_io import load_json, read_text, write_text  # noqa: E402
 
 ROOT = "conformance/registry"
 DISCOVERY = os.path.join(ROOT, "generated", "parity-discovery.json")
+LIMIT_DIFF = os.path.join(ROOT, "limit-differential.json")
 REPORT = "conformance/reports/parity-gaps.md"
 IMPACT = ("explore-visible", "drilldown-visible", "grafana-datasource", "api-only", "edge")
 STATUS = ("open", "owner-kept", "documented", "upstream", "fixed")
@@ -100,7 +105,12 @@ def cases(root=ROOT):
     return out, ids
 
 
-def analyse(root=ROOT, discovery_path=DISCOVERY):
+def limit_differential(path):
+    """The generated differential's record ({} when there is none)."""
+    return load_json(path) if os.path.exists(path) else {}
+
+
+def analyse(root=ROOT, discovery_path=DISCOVERY, limit_path=None):
     """(cases ranked, discovery, problems)."""
     found, ids = cases(root)
     by_id = {c["id"]: c for c in found}
@@ -134,13 +144,27 @@ def analyse(root=ROOT, discovery_path=DISCOVERY):
             problems.append(f"cluster {cid} ({' / '.join(c['signature'])}) is accounted for by no registry case")
         elif len(owners) > 1:
             problems.append(f"cluster {cid} is claimed by {len(owners)} cases ({', '.join(owners)}); one owns it")
+    generated = limit_differential(limit_path or os.path.join(root, "limit-differential.json"))
+    held = {}
+    for cid, c in sorted(generated.get("classes", {}).items()):
+        if not c.get("case"):
+            problems.append(f"generated differential class {cid} names no case")
+        elif c["case"] not in by_id:
+            problems.append(f"generated differential class {cid} names case {c['case']}, "
+                            + ("which has no gap block" if c["case"] in ids else "which is no registry case"))
+        else:
+            held.setdefault(c["case"], []).append(c)
     for case in found:
         mine = [clusters[c] for c in clusters if case["id"] in claimed.get(c, [])]
         case["queries"] = sum(c["queries"] for c in mine)
         case["requests"] = sum(c["requests"] for c in mine)
         case["cluster_count"] = len(mine)
+        classes = held.get(case["id"], [])
+        case["generated_classes"] = len(classes)
+        case["generated_runs"] = sum(c["count"] for c in classes)
     found.sort(key=lambda c: (STATUS.index(c["status"]) if c["status"] in STATUS else 9,
-                              IMPACT.index(c["impact"]) if c["impact"] in IMPACT else 9, -c["queries"], c["id"]))
+                              IMPACT.index(c["impact"]) if c["impact"] in IMPACT else 9, -c["queries"],
+                              -c["generated_runs"], c["id"]))
     return found, discovery, problems
 
 
@@ -151,8 +175,10 @@ def render(found, discovery):
              "block and the last differential run (`bench/parity`, recorded in",
              "`conformance/registry/generated/parity-discovery.json`). Do not edit by hand.", "",
              "Rank: open first, then user impact (explore- and drilldown-visible before the datasource path,",
-             "API-only and edge cases), then the corpus queries that hit the gap's clusters. Fixed gaps are",
-             "listed apart until a new run no longer shows their clusters.", ""]
+             "API-only and edge cases), then the corpus queries that hit the gap's clusters, then the runs of the",
+             "generated differential (`conformance/registry/limit-differential.json`, see",
+             "[the generated differential](../../docs/generated-differential.md)) in the gap's classes. Fixed",
+             "gaps are listed apart until a new run no longer shows their clusters.", ""]
     if summary:
         lines += [f"Last run: {discovery.get('recorded', '?')} on `{discovery.get('ref', '?')}`, "
                   f"window {discovery.get('window', '?')}.", "",
@@ -163,11 +189,14 @@ def render(found, discovery):
     else:
         lines += ["No differential run is recorded.", ""]
     current = [c for c in found if c["status"] != "fixed"]
-    lines += ["| # | case | status | impact | queries | clusters | effort | area | Loki reference | planned test |",
-              "|---:|---|---|---|---:|---:|---|---|---|---|"]
+    lines += ["| # | case | status | impact | queries | clusters | generated runs (classes) | effort | area | "
+              "Loki reference | planned test |",
+              "|---:|---|---|---|---:|---:|---:|---|---|---|---|"]
     for rank, case in enumerate(current, 1):
+        generated = (f"{case['generated_runs']} ({case['generated_classes']})"
+                     if case.get("generated_classes") else "—")
         lines.append(f"| {rank} | `{case['id']}` — {cell(case['title'])} | {case['status']} | {case['impact']} | "
-                     f"{case['queries'] or '—'} | {case['cluster_count'] or '—'} | {case['effort']} | "
+                     f"{case['queries'] or '—'} | {case['cluster_count'] or '—'} | {generated} | {case['effort']} | "
                      f"{cell(case['area'])} | {cell(case['loki'])} | {cell(case['planned_test'])} |")
     fixed = [c for c in found if c["status"] == "fixed"]
     if fixed:

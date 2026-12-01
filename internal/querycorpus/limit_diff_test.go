@@ -1,12 +1,15 @@
 package querycorpus_test
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -264,7 +267,25 @@ func lokiKey(reqKind string, maxSeries int) string {
 	return reqKind + " @" + strconv.Itoa(maxSeries)
 }
 
-func limitDiffPath(kind string) string { return filepath.Join(limitDiffDir, kind+".jsonl.gz") }
+// limitDiffShards is the number of recording files of each kind, sized so a file stays a few MB: a query's answers
+// sit in the file of its text's hash (limitDiffShardOf), so a fixture change records one kind again, a new
+// representative changes one file, and a replay holds one file's answers in memory at a time.
+var limitDiffShards = map[string]int{
+	limitDiffKindMixed:    2,
+	limitDiffKindPlain:    2,
+	limitDiffKindHighcard: 6,
+	limitDiffKindWide:     1,
+}
+
+// limitDiffShardOf is the recording file (0-based) of query q among n.
+func limitDiffShardOf(q string, n int) int {
+	sum := sha256.Sum256([]byte(q))
+	return int(binary.BigEndian.Uint32(sum[:4]) % uint32(n))
+}
+
+func limitDiffPath(kind string, shard, n int) string {
+	return filepath.Join(limitDiffDir, fmt.Sprintf("%s-%dof%d.jsonl.gz", kind, shard+1, n))
+}
 
 // engineMaxSeriesOf are the distinct max_query_series of kind's limit profiles.
 func engineMaxSeriesOf(kind string) []int {
@@ -580,6 +601,10 @@ func limitDiffOutcome(loki metricLokiAnswer, run metricHandlerRun) string {
 		if status == 200 {
 			return "200"
 		}
+		// A pipeline error names the series it failed on: its labels come from the query and the data.
+		if i := strings.Index(text, " for series: "); i >= 0 {
+			text = text[:i] + " for series: {…}"
+		}
 		var b strings.Builder
 		quoted := false
 		for _, r := range text {
@@ -614,6 +639,12 @@ type limitDiffCounts struct {
 	cannotModel int
 	classes     map[string]int
 	examples    map[string]string
+	// queries are the representatives of each class.
+	queries map[string]map[string]bool
+}
+
+func newLimitDiffCounts() *limitDiffCounts {
+	return &limitDiffCounts{classes: map[string]int{}, examples: map[string]string{}, queries: map[string]map[string]bool{}}
 }
 
 // runLimitDiff replays every query of kind through the handler against the recorded answers.
@@ -644,7 +675,7 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 					if loki.Status == lokiCannotModel {
 						key := prof.name + " | " + lp.name + " | " + r.kind
 						if counts[key] == nil {
-							counts[key] = &limitDiffCounts{classes: map[string]int{}, examples: map[string]string{}}
+							counts[key] = newLimitDiffCounts()
 						}
 						counts[key].cannotModel++
 						continue
@@ -664,7 +695,7 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 					key := prof.name + " | " + lp.name + " | " + r.kind
 					c := counts[key]
 					if c == nil {
-						c = &limitDiffCounts{classes: map[string]int{}, examples: map[string]string{}}
+						c = newLimitDiffCounts()
 						counts[key] = c
 					}
 					c.runs++
@@ -679,6 +710,10 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 					for cl, ex := range d.classes {
 						ck := ldq.construct + " | " + ldq.reason + " | " + outcome + " | " + cl
 						c.classes[ck]++
+						if c.queries[ck] == nil {
+							c.queries[ck] = map[string]bool{}
+						}
+						c.queries[ck][ldq.q] = true
 						if _, ok := c.examples[ck]; !ok {
 							c.examples[ck] = fmt.Sprintf("%q :: %s", ldq.q, ex)
 						}
@@ -737,55 +772,110 @@ func TestLimitDifferential(t *testing.T) {
 	}
 	n, _ := strconv.Atoi(os.Getenv("LVP_LIMIT_DIFF_SAMPLE"))
 	all = limitDiffSample(all, n)
-	partial := n > 0 || os.Getenv("LVP_LIMIT_DIFF_ROOTS") != ""
+	partial := n > 0 || os.Getenv("LVP_LIMIT_DIFF_ROOTS") != "" || os.Getenv("LVP_LIMIT_DIFF_HIGHCARD_STREAMS") != ""
+	byKind := map[string]limitDiffKindRun{}
 	for _, kind := range kinds {
 		if _, ok := limitDiffFixtureVersions[kind]; !ok {
 			t.Fatalf("unknown data kind %q", kind)
 		}
 		queries := limitDiffRuns(kind, all)
-		path := limitDiffPath(kind)
-		var answers map[string]*metricRecord
-		if os.Getenv("LVP_RUN_ORACLES") == "1" {
-			start := time.Now()
-			recs := recordLimitDiff(t, kind, queries)
-			t.Logf("%s: recorded %d queries in %s", kind, len(recs), time.Since(start).Round(time.Millisecond))
-			answers = map[string]*metricRecord{}
-			for _, r := range recs {
-				answers[r.Q] = r
-			}
-			out := path
-			if partial {
-				// A measurement: the recording's size, written aside.
-				out = filepath.Join(t.TempDir(), kind+".jsonl.gz")
-			} else if err := os.MkdirAll(limitDiffDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeMetricAnswers(t, out, recs)
-			if st, err := os.Stat(out); err == nil {
-				t.Logf("%s: wrote %s, %.1f MB", kind, out, float64(st.Size())/1e6)
-			}
-		} else {
-			answers = readMetricAnswersFrom(t, path)
+		shards := limitDiffShards[kind]
+		byShard := make([][]limitDiffQuery, shards)
+		for _, ldq := range queries {
+			i := limitDiffShardOf(ldq.q, shards)
+			byShard[i] = append(byShard[i], ldq)
 		}
 		// LVP_LIMIT_DIFF_REPLAYS=<n> replays n times: every replay must count alike (the run is deterministic).
 		replays, _ := strconv.Atoi(os.Getenv("LVP_LIMIT_DIFF_REPLAYS"))
-		var first string
-		for n := 0; n < max(replays, 1); n++ {
-			start := time.Now()
-			counts, stale := runLimitDiff(t, kind, queries, answers)
-			if len(stale) > 0 {
-				t.Fatalf("%s: %d recorded answers are stale (first: %s): record them again with LVP_RUN_ORACLES=1", kind, len(stale), stale[0])
+		kindCounts := map[string]*limitDiffCounts{}
+		var took time.Duration
+		for shard, sq := range byShard {
+			answers := limitDiffAnswers(t, kind, shard, sq, partial)
+			var first string
+			for n := 0; n < max(replays, 1); n++ {
+				start := time.Now()
+				counts, stale := runLimitDiff(t, kind, sq, answers)
+				if len(stale) > 0 {
+					t.Fatalf("%s: %d recorded answers are stale (first: %s): record them again with LVP_RUN_ORACLES=1", kind, len(stale), stale[0])
+				}
+				got := limitDiffCountsKey(counts)
+				if n == 0 {
+					first = got
+					took += time.Since(start)
+					mergeLimitDiffCounts(kindCounts, counts)
+					continue
+				}
+				if got != first {
+					t.Fatalf("%s: replay %d of shard %d counts otherwise than replay 1", kind, n+1, shard+1)
+				}
+				t.Logf("%s: replay %d of shard %d counts as replay 1 (%s)", kind, n+1, shard+1, time.Since(start).Round(time.Millisecond))
 			}
-			got := limitDiffCountsKey(counts)
-			if n == 0 {
-				first = got
-				reportLimitDiff(t, kind, len(queries), counts, time.Since(start))
-				continue
+		}
+		reportLimitDiff(t, kind, len(queries), kindCounts, took)
+		byKind[kind] = limitDiffKindRun{queries: len(queries), counts: kindCounts}
+	}
+	checkLimitDifferential(t, len(all), byKind, partial)
+}
+
+// limitDiffAnswers are the answers of one recording file of kind for its queries: recorded first under
+// LVP_RUN_ORACLES=1 (a partial run writes them aside, a measurement), else read. In a whole run a recorded query that
+// is no representative any more is stale too, so the committed files hold only what a run reads.
+func limitDiffAnswers(t *testing.T, kind string, shard int, queries []limitDiffQuery, partial bool) map[string]*metricRecord {
+	t.Helper()
+	n := limitDiffShards[kind]
+	path := limitDiffPath(kind, shard, n)
+	if os.Getenv("LVP_RUN_ORACLES") == "1" {
+		start := time.Now()
+		recs := recordLimitDiff(t, kind, queries)
+		t.Logf("%s: recorded %d queries of shard %d/%d in %s", kind, len(recs), shard+1, n, time.Since(start).Round(time.Millisecond))
+		if partial {
+			path = filepath.Join(t.TempDir(), filepath.Base(path))
+		} else if err := os.MkdirAll(limitDiffDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeMetricAnswers(t, path, recs)
+		if st, err := os.Stat(path); err == nil {
+			t.Logf("%s: wrote %s, %.1f MB", kind, path, float64(st.Size())/1e6)
+		}
+	}
+	answers := readMetricAnswersFrom(t, path)
+	if !partial {
+		want := map[string]bool{}
+		for _, ldq := range queries {
+			want[ldq.q] = true
+		}
+		for q := range answers {
+			if !want[q] {
+				t.Fatalf("%s: %s holds %q, which is no representative of the shard any more: record it again with LVP_RUN_ORACLES=1", kind, path, q)
 			}
-			if got != first {
-				t.Fatalf("%s: replay %d counts otherwise than replay 1", kind, n+1)
+		}
+	}
+	return answers
+}
+
+// mergeLimitDiffCounts adds from's counts to into's.
+func mergeLimitDiffCounts(into, from map[string]*limitDiffCounts) {
+	for key, c := range from {
+		d := into[key]
+		if d == nil {
+			d = newLimitDiffCounts()
+			into[key] = d
+		}
+		d.runs += c.runs
+		d.matches += c.matches
+		d.lokiEmpty += c.lokiEmpty
+		d.cannotModel += c.cannotModel
+		for ck, n := range c.classes {
+			d.classes[ck] += n
+			if ex, ok := d.examples[ck]; !ok || c.examples[ck] < ex {
+				d.examples[ck] = c.examples[ck]
 			}
-			t.Logf("%s: replay %d counts as replay 1 (%s)", kind, n+1, time.Since(start).Round(time.Millisecond))
+			if d.queries[ck] == nil {
+				d.queries[ck] = map[string]bool{}
+			}
+			for q := range c.queries[ck] {
+				d.queries[ck][q] = true
+			}
 		}
 	}
 }
@@ -901,4 +991,294 @@ func TestLimitDiffEngineLogsMatchProcess(t *testing.T) {
 		}
 	}
 	t.Logf("%d corpus log rows: the engine and the process oracle differ on %d", len(used), bad)
+}
+
+// ---- the classes record and its ratchet ----
+
+const limitDiffFile = "../../conformance/registry/limit-differential.json"
+
+const limitDiffDescription = "Classes of the generated differential (internal/querycorpus TestLimitDifferential): one representative query per query shape the planner tells apart, run by Loki's engine and by the proxy's handlers over VictoriaLogs v1.54.0 and v1.49.0, on every data kind, request profile and limit profile. A class is the planner construct of the root, why the planner delegates it (or native), Loki's and the proxy's status and error text without numbers and quoted values, and the kind of difference; its counts are runs (query x request x VictoriaLogs version x limit profile) per data kind. Each class is held open by a registry case (`case`, else the first of `case_rules` that matches its id); a new class fails the test, a count may only fall, and LVP_QUERY_PLAN_UPDATE=1 rewrites the data kinds a run replayed."
+
+// limitDiffKindMeta is a data kind's run: representatives, runs, matches, and the date its answers were recorded.
+type limitDiffKindMeta struct {
+	Fixture           string `json:"fixture_version"`
+	Recorded          string `json:"recorded"`
+	Queries           int    `json:"queries"`
+	Runs              int    `json:"runs"`
+	Matches           int    `json:"matches"`
+	LokiEmpty         int    `json:"matches_loki_empty"`
+	EngineCannotModel int    `json:"engine_cannot_model"`
+}
+
+// limitDiffClassKind is a class in one data kind: its runs and representatives, and where it shows.
+type limitDiffClassKind struct {
+	Count        int      `json:"count"`
+	Queries      int      `json:"queries"`
+	LimitProfile []string `json:"limit_profiles"`
+	Requests     []string `json:"requests"`
+	VictoriaLogs []string `json:"victorialogs"`
+}
+
+type limitDiffClass struct {
+	Count int    `json:"count"`
+	Case  string `json:"case"`
+	// Limit is the limit id the proxy answered for ("-" until the resolver names it per request).
+	Limit    string                        `json:"limit"`
+	Kinds    map[string]limitDiffClassKind `json:"kinds"`
+	Examples []string                      `json:"examples"`
+}
+
+type limitDiffRecord struct {
+	Description     string                       `json:"description"`
+	Representatives int                          `json:"representatives"`
+	VictoriaLogs    []string                     `json:"victorialogs"`
+	Kinds           map[string]limitDiffKindMeta `json:"kinds"`
+	CaseRules       []sweepCaseRule              `json:"case_rules"`
+	Classes         map[string]limitDiffClass    `json:"classes"`
+}
+
+// limitDiffKindRun is what one data kind's replay found.
+type limitDiffKindRun struct {
+	queries int
+	counts  map[string]*limitDiffCounts
+}
+
+// limitDiffRecordOf is the record of the kinds a run replayed laid over old (the other kinds kept as old has them).
+func limitDiffRecordOf(old *limitDiffRecord, reps int, runs map[string]limitDiffKindRun, recorded bool) limitDiffRecord {
+	r := limitDiffRecord{Description: limitDiffDescription, Representatives: reps, Kinds: map[string]limitDiffKindMeta{}, Classes: map[string]limitDiffClass{}}
+	for _, prof := range diffProfiles() {
+		r.VictoriaLogs = append(r.VictoriaLogs, prof.version)
+	}
+	if old != nil {
+		r.CaseRules = old.CaseRules
+		for k, m := range old.Kinds {
+			if _, ran := runs[k]; !ran {
+				r.Kinds[k] = m
+			}
+		}
+		for id, c := range old.Classes {
+			kept := limitDiffClass{Case: c.Case, Limit: c.Limit, Kinds: map[string]limitDiffClassKind{}, Examples: c.Examples}
+			for k, ck := range c.Kinds {
+				if _, ran := runs[k]; !ran {
+					kept.Kinds[k] = ck
+				}
+			}
+			if len(kept.Kinds) > 0 {
+				r.Classes[id] = kept
+			}
+		}
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	runExamples := map[string][]string{}
+	for kind, run := range runs {
+		m := limitDiffKindMeta{Fixture: limitDiffFixtureVersions[kind], Queries: run.queries}
+		if old != nil {
+			m.Recorded = old.Kinds[kind].Recorded
+		}
+		if recorded || m.Recorded == "" {
+			m.Recorded = today
+		}
+		type where struct{ limits, requests, vl map[string]bool }
+		found := map[string]*where{}
+		queries := map[string]map[string]bool{}
+		for _, key := range sortedKeysOf(run.counts) {
+			c := run.counts[key]
+			m.Runs += c.runs
+			m.Matches += c.matches
+			m.LokiEmpty += c.lokiEmpty
+			m.EngineCannotModel += c.cannotModel
+			parts := strings.SplitN(key, " | ", 3) // diff profile | limit profile | request kind
+			for ck, n := range c.classes {
+				w := found[ck]
+				if w == nil {
+					w = &where{map[string]bool{}, map[string]bool{}, map[string]bool{}}
+					found[ck] = w
+					queries[ck] = map[string]bool{}
+				}
+				w.vl[parts[0]], w.limits[parts[1]], w.requests[parts[2]] = true, true, true
+				for q := range c.queries[ck] {
+					queries[ck][q] = true
+				}
+				cur := r.Classes[ck]
+				if cur.Kinds == nil {
+					cur = limitDiffClass{Limit: "-", Kinds: map[string]limitDiffClassKind{}}
+				}
+				ckind := cur.Kinds[kind]
+				ckind.Count += n
+				cur.Kinds[kind] = ckind
+				r.Classes[ck] = cur
+				runExamples[ck] = append(runExamples[ck], c.examples[ck])
+			}
+		}
+		for ck, w := range found {
+			cur := r.Classes[ck]
+			ckind := cur.Kinds[kind]
+			ckind.Queries = len(queries[ck])
+			ckind.LimitProfile, ckind.Requests, ckind.VictoriaLogs = sortedKeysOf(w.limits), sortedKeysOf(w.requests), sortedKeysOf(w.vl)
+			cur.Kinds[kind] = ckind
+			r.Classes[ck] = cur
+		}
+		r.Kinds[kind] = m
+	}
+	for ck, ex := range runExamples {
+		// A class the run found shows the run's examples: the three lowest, one per query.
+		c := r.Classes[ck]
+		c.Examples = limitDiffExamples(ex)
+		r.Classes[ck] = c
+	}
+	for id, c := range r.Classes {
+		c.Count = 0
+		for _, ck := range c.Kinds {
+			c.Count += ck.Count
+		}
+		if c.Case == "" {
+			for _, rule := range r.CaseRules {
+				if regexp.MustCompile(rule.Match).MatchString(id) {
+					c.Case = rule.Case
+					break
+				}
+			}
+		}
+		r.Classes[id] = c
+	}
+	return r
+}
+
+// limitDiffExamples are the three lowest examples, one per query, each cut to 300 bytes.
+func limitDiffExamples(all []string) []string {
+	sort.Strings(all)
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range all {
+		q, _, _ := strings.Cut(e, " :: ")
+		if seen[q] {
+			continue
+		}
+		seen[q] = true
+		if len(e) > 300 {
+			e = strings.ToValidUTF8(e[:300], "")
+		}
+		out = append(out, e)
+		if len(out) == 3 {
+			break
+		}
+	}
+	return out
+}
+
+// checkLimitDifferential holds the classes of the data kinds a run replayed to conformance/registry/limit-differential.json
+// (LVP_QUERY_PLAN_UPDATE=1 rewrites them). A partial run (a sample, one side, another highcard size) checks nothing.
+func checkLimitDifferential(t *testing.T, reps int, runs map[string]limitDiffKindRun, partial bool) {
+	t.Helper()
+	if dump := os.Getenv("LVP_LIMIT_DIFF_CLASSES_OUT"); dump != "" {
+		// Every class with its counts, to compare two runs (e.g. two highcard sizes).
+		got := limitDiffRecordOf(nil, reps, runs, false)
+		out, _ := json.MarshalIndent(got.Classes, "", "  ")
+		if err := os.WriteFile(dump, append(out, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if partial {
+		return
+	}
+	var old *limitDiffRecord
+	if b, err := os.ReadFile(limitDiffFile); err == nil {
+		old = new(limitDiffRecord)
+		if err := json.Unmarshal(b, old); err != nil {
+			t.Fatalf("%s: %v", limitDiffFile, err)
+		}
+	}
+	got := limitDiffRecordOf(old, reps, runs, os.Getenv("LVP_RUN_ORACLES") == "1")
+	file := strings.TrimPrefix(limitDiffFile, "../../")
+	if os.Getenv("LVP_QUERY_PLAN_UPDATE") == "1" {
+		out, _ := json.MarshalIndent(got, "", "  ")
+		if err := os.WriteFile(limitDiffFile, append(out, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("wrote %s", limitDiffFile)
+		return
+	}
+	if old == nil {
+		t.Fatalf("read %s: run LVP_QUERY_PLAN_UPDATE=1 to write it", file)
+	}
+	update := "run LVP_QUERY_PLAN_UPDATE=1 LVP_LIMIT_DIFF=<kinds> go test ./internal/querycorpus -run TestLimitDifferential and commit " + file
+	if got.Representatives != old.Representatives {
+		t.Errorf("%d representatives, %s has %d: %s", got.Representatives, file, old.Representatives, update)
+	}
+	for kind := range runs {
+		g, o := got.Kinds[kind], old.Kinds[kind]
+		g.Recorded = o.Recorded
+		if g != o {
+			t.Errorf("%s: the run counts %+v, %s has %+v: %s", kind, g, file, o, update)
+		}
+	}
+	for id, c := range got.Classes {
+		known, ok := old.Classes[id]
+		for kind := range runs {
+			ck, ran := c.Kinds[kind]
+			if !ran {
+				if _, was := known.Kinds[kind]; was {
+					t.Errorf("a class of %d runs on %s is gone (%s): %s", known.Kinds[kind].Count, kind, update, id)
+				}
+				continue
+			}
+			kk, was := known.Kinds[kind]
+			switch {
+			case !ok:
+				t.Errorf("a new class of differences (%d runs on %s): %s\n  e.g. %s", ck.Count, kind, id, c.Examples[0])
+			case known.Case == "":
+				t.Errorf("the class has no registry case: %s", id)
+			case !was:
+				t.Errorf("the class reaches the %s data now (%d runs): %s", kind, ck.Count, id)
+			case ck.Count > kk.Count:
+				t.Errorf("the class grew on %s from %d to %d runs: %s", kind, kk.Count, ck.Count, id)
+			case ck.Count < kk.Count:
+				t.Errorf("the class shrank on %s from %d to %d runs (%s): %s", kind, kk.Count, ck.Count, update, id)
+			}
+		}
+	}
+	for id, c := range old.Classes {
+		if _, ok := got.Classes[id]; ok {
+			continue
+		}
+		for kind := range runs {
+			if ck, was := c.Kinds[kind]; was {
+				t.Errorf("a class of %d runs on %s is gone (%s): %s", ck.Count, kind, update, id)
+			}
+		}
+	}
+}
+
+// TestLimitDiffRecordOfKeepsOtherKinds holds the record update: a run rewrites only the data kinds it replayed, a
+// class keeps its case or takes the first matching case rule, and its count is the sum over its kinds.
+func TestLimitDiffRecordOfKeepsOtherKinds(t *testing.T) {
+	old := &limitDiffRecord{
+		Kinds:     map[string]limitDiffKindMeta{"wide": {Runs: 3, Recorded: "2026-01-01"}, "mixed": {Runs: 9, Recorded: "2026-01-02"}},
+		CaseRules: []sweepCaseRule{{Match: `^Rank \|`, Case: "semantics/r"}},
+		Classes: map[string]limitDiffClass{
+			"BinOp | native | Loki 200 | proxy 500 | x": {Case: "semantics/b", Limit: "-", Kinds: map[string]limitDiffClassKind{"wide": {Count: 2}, "mixed": {Count: 5}}},
+			"Gone | native | Loki 200 | proxy 500 | x":  {Case: "semantics/g", Limit: "-", Kinds: map[string]limitDiffClassKind{"mixed": {Count: 1}}},
+		},
+	}
+	c := newLimitDiffCounts()
+	c.runs, c.matches = 4, 2
+	for _, ck := range []string{"BinOp | native | Loki 200 | proxy 500 | x", "Rank | native | Loki 200 | proxy 200 | y"} {
+		c.classes[ck] = 1
+		c.examples[ck] = `"q" :: e`
+		c.queries[ck] = map[string]bool{"q": true}
+	}
+	got := limitDiffRecordOf(old, 7, map[string]limitDiffKindRun{"mixed": {queries: 1, counts: map[string]*limitDiffCounts{"v1.54 loki profile | default | instant": c}}}, false)
+	if got.Kinds["wide"].Runs != 3 || got.Kinds["mixed"].Runs != 4 || got.Kinds["mixed"].Recorded != "2026-01-02" {
+		t.Errorf("kinds %+v", got.Kinds)
+	}
+	b := got.Classes["BinOp | native | Loki 200 | proxy 500 | x"]
+	if b.Count != 3 || b.Case != "semantics/b" || b.Kinds["mixed"].Count != 1 || b.Kinds["wide"].Count != 2 || len(b.Examples) != 1 {
+		t.Errorf("BinOp class %+v", b)
+	}
+	if r := got.Classes["Rank | native | Loki 200 | proxy 200 | y"]; r.Case != "semantics/r" || r.Limit != "-" || r.Kinds["mixed"].Requests[0] != "instant" {
+		t.Errorf("Rank class %+v", r)
+	}
+	if _, ok := got.Classes["Gone | native | Loki 200 | proxy 500 | x"]; ok {
+		t.Error("a class the replayed kind no longer shows is kept")
+	}
 }

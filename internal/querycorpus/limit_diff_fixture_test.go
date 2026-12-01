@@ -37,6 +37,15 @@ const (
 	limitDiffWideRepeat      = 4
 )
 
+// highcardStreams is limitDiffHighcardStreams, or LVP_LIMIT_DIFF_HIGHCARD_STREAMS for a measurement (a run with it is
+// partial: its recording is written aside and no class is checked).
+func highcardStreams() int {
+	if n, err := strconv.Atoi(os.Getenv("LVP_LIMIT_DIFF_HIGHCARD_STREAMS")); err == nil && n > 0 {
+		return n
+	}
+	return limitDiffHighcardStreams
+}
+
 func limitDiffKinds() []string {
 	return []string{limitDiffKindMixed, limitDiffKindPlain, limitDiffKindHighcard, limitDiffKindWide}
 }
@@ -100,7 +109,7 @@ func highcardFixture(f metricFixture, p *queryplan.Plan) metricFixture {
 			}
 			continue
 		}
-		for pod := 0; pod < limitDiffHighcardStreams; pod++ {
+		for pod := 0; pod < highcardStreams(); pod++ {
 			labels := map[string]string{"pod": fmt.Sprintf("p%04d", pod)}
 			for k, v := range f.Streams[s] {
 				labels[k] = v

@@ -52,6 +52,33 @@ class ParityGapsTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertIn("No differential run is recorded.", parity_gaps.render(found, discovery))
 
+    def write_generated(self, classes):
+        with open(os.path.join(self.root, "limit-differential.json"), "w") as handle:
+            json.dump({"classes": classes}, handle)
+
+    def test_generated_classes_count_for_their_case(self):
+        self.write_case("a", case())
+        self.write_case("b", case())
+        self.write_generated({"k1": {"count": 5, "case": "t/b"}, "k2": {"count": 7, "case": "t/b"}})
+        found, discovery, problems = self.analyse()
+        self.assertEqual(problems, [])
+        by_id = {c["id"]: c for c in found}
+        self.assertEqual((by_id["t/b"]["generated_classes"], by_id["t/b"]["generated_runs"]), (2, 12))
+        self.assertEqual(by_id["t/a"]["generated_runs"], 0)
+        # Same status, impact and corpus queries: the generated runs rank t/b first.
+        self.assertEqual([c["id"] for c in found], ["t/b", "t/a"])
+        self.assertIn("| 12 (2) |", parity_gaps.render(found, discovery))
+
+    def test_generated_class_without_a_gap_case_fails(self):
+        self.write_case("a", case())
+        self.write_case("plain", "id: t/plain\ntitle: T\n")
+        self.write_generated({"k1": {"count": 1, "case": ""}, "k2": {"count": 1, "case": "t/plain"},
+                              "k3": {"count": 1, "case": "t/none"}})
+        problems = self.analyse()[2]
+        self.assertTrue(any("k1 names no case" in p for p in problems))
+        self.assertTrue(any("k2 names case t/plain, which has no gap block" in p for p in problems))
+        self.assertTrue(any("k3 names case t/none, which is no registry case" in p for p in problems))
+
     def test_unclaimed_and_double_claimed_clusters_fail(self):
         self.write_case("a", case(clusters=("c1",)))
         self.write_case("b", case(clusters=("c1",)))
