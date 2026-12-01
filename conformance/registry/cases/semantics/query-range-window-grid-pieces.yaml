@@ -1,0 +1,75 @@
+id: semantics/query-range-window-grid-pieces
+title: A refreshed windowed log query reads only its newest pieces; the head and tail windows are kept under keys a moved range asks for again (fixed)
+proves:
+  - window-bounds-and-step-alignment
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  With aligned splitting (-query-range-align-windows, the default) a log
+  query_range is read in split windows (-query-range-split-interval, 1h), and
+  only the windows between two grid edges had keys that a moved range asks for
+  again. The first (head) window runs from the request's start to the next
+  edge and the last (tail) window from the last edge to the request's end, so
+  both keys moved on every refresh of a relative range: the head was read
+  again and written to the cache (memory, disk and the peer owner) under a key
+  never read again, and the tail, newer than -query-range-freshness, was read
+  whole on every refresh and kept nowhere.
+
+  Fixed:
+  - A head window read newest first (the default direction) is read as its
+    whole split window, kept under that window's key, and trimmed to the
+    head: the trimmed rows are the oldest of the split window, the last it
+    answers, so the head's rows are exactly a read of the head alone. A moved
+    range reads it from the cache (or from the split window an earlier range
+    read as a middle window). Read oldest first, rows before the head's start
+    would take its limit: the head is answered from a kept split window only
+    when VictoriaLogs answered every row of it, else read alone and not kept.
+    A /hits estimate of a head read newest first is the split window's, kept
+    under its key. In span reads (-query-range-span-max) the span holding the
+    head reads the rest of its split window after every other row, and keeps
+    it when the span answered all of it. Queries whose Loki label filter
+    refills rows per window read the head alone, as before (a read of the
+    split window would page on through the rows before the head).
+  - A tail window is cut into 5-minute pieces (a twelfth of the split
+    interval) up to the last piece edge before now - -query-range-freshness,
+    then the rest up to the end. Pieces in the read order come from the cache
+    when kept, and the others are read with one VictoriaLogs call for the
+    rows still missing (never more than one call for the tail; a cold tail is
+    read with one call as before). A piece the call answered in full, every
+    row decoded, is kept under its own stable key with the request's whole
+    limit. A whole split window that ended less than -query-range-freshness
+    ago (the previous hour in an hour's first minutes) is read the same way.
+    Rows newer than now - -query-range-freshness are always read, as before;
+    the freshness setting keeps its meaning. A tail that ended before the
+    freshness bound is also kept and looked up whole, as before.
+  - A window whose start is off the grid (a head) is no longer written to the
+    cache at all. Queries whose Loki label filter refills rows per window keep
+    whole tail reads.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"}'
+    start: 'now-6h'
+    end: 'now'
+    limit: '1000'
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    The newest 1000 lines of the range, as Loki answers them and as a proxy
+    with a cold cache answers them; a refresh 30 s later reads VictoriaLogs
+    once, from the newest tail piece edge on.
+gap:
+  status: fixed
+  fixed_by: 'this change'
+  impact: drilldown-visible
+  visual: none
+  visual_reason: 'a VictoriaLogs call, bytes and cache-write change: every answer is the one a cold proxy gives (random differential with moving clock, ranges and starts over ties, undecodable rows and window-end rows; real VictoriaLogs v1.54.0 refresh measurement), so panels are unchanged'
+  effort: M
+  area: 'internal/proxy/query_range_windowing.go fetchQueryRangeWindow, queryRangeHeadCell, readQueryRangeHeadWindow, queryRangeTailPieces, fetchQueryRangeTailWindow, queryRangeWindowKeepable, readQueryRangeSpan'
+  loki: 'the newest (forward: oldest) limit lines of the range'
+  proxy: 'refresh reads the newest tail pieces with one call; head split window, history windows and settled tail pieces from the window cache (memory, disk, peers)'
+  planned_test: 'TestQueryRangeWindow_RefreshReadsOnlyNewestPieces, TestQueryRangeWindow_HeadReadsItsSplitWindow, TestQueryRangeWindow_TailCountsOnlyUsedPieces, TestQueryRangeWindow_GridPiecesMatchColdDifferential, FuzzQueryRangeWindowGridPieces, TestQueryRangeWindow_GridPiecesReachPeers, TestQueryRangeWindow_GridPieceBounds (internal/proxy); TestQueryRangeWindowRefreshRealVictoriaLogs (measurement)'
+  clusters: []
