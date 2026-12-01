@@ -1106,7 +1106,13 @@ func (p *Proxy) fetchQueryRangeTailWindow(
 		wg.Wait()
 	}
 
-	out := queryRangeWindowCacheEntry{Entries: make([]queryRangeWindowEntry, 0, min(windowLimit, queryRangeCollectedInitialCap))}
+	// The limit comes from the request: the initial capacity never exceeds
+	// the constant, and the slice grows with the rows read.
+	initialCap := queryRangeCollectedInitialCap
+	if windowLimit < queryRangeCollectedInitialCap {
+		initialCap = windowLimit
+	}
+	out := queryRangeWindowCacheEntry{Entries: make([]queryRangeWindowEntry, 0, initialCap)}
 	want := windowLimit
 	probe(0, 2)
 	for i := 0; i < n && want > 0; {
