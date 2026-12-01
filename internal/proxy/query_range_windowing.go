@@ -94,6 +94,8 @@ type logQueryShape struct {
 	keeps          keepRules
 	// pipeline is the parsed pipeline (parsed only).
 	pipeline []logqlpkg.Stage
+	// jsonLineErrors is how the pipeline's | json stage marks a line it cannot parse (parsed only).
+	jsonLineErrors jsonLineErrors
 	// rowLines picks a placeholder row's rebuilt-line fields with
 	// -json-line-fields-as-line-keys (json_line_keys.go).
 	rowLines rowLineFields
@@ -125,6 +127,7 @@ func newLogQueryShape(query string) logQueryShape {
 		exposure:         pipelineAddsLabels(lq.Pipeline),
 		parsed:           true,
 		pipeline:         lq.Pipeline,
+		jsonLineErrors:   logParseErrorLabels(lq.Pipeline),
 		captureFields:    pipelineRegexpCaptureFields(lq.Pipeline),
 		lineFields:       pipelineLineFields(lq.Pipeline),
 		fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + strings.Join(stages, "\n")),
@@ -1400,6 +1403,9 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+			if line, ok := p.jsonParserLine(fjVal, msg); ok {
+				parsedFields = setJSONLineErrorLabels(shape.jsonLineErrors, line, parsedFields, pfBuf)
+			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}

@@ -16,22 +16,14 @@
   "q-06dd008a4ef7": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/partial-parse-before-error",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/partial-parse-before-error"
     },
     "q": "{service_name=\"api-gateway\"} | json | level_extracted=\"error\""
   },
   "q-0c9e9289987f": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -39,12 +31,8 @@
   },
   "q-108856efd7d4": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -59,12 +47,8 @@
   },
   "q-1352ff613428": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -79,22 +63,14 @@
   },
   "q-1554c7394a0c": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series"
     },
     "q": "{app=\"api-gateway\",env=\"production\"} | json | status>=400"
   },
   "q-15e74990b19e": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series"
     },
     "q": "{app=\"api-gateway\",level=\"info\",env=\"production\"} | json | status!=999999"
@@ -108,24 +84,6 @@
     },
     "q": "{service_name=\"cache-redis\"} | logfmt | level!=\"debug\""
   },
-  "q-185d3b591889": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"x\"} | json | keep status=\"500\", msg, level"
-  },
-  "q-210bb14bbc1b": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"line-fields\"} | json | user=\"u1\""
-  },
   "q-2168f25d346a": {
     "classes": {
       "adds a label Loki does not have": "semantics/logfmt-malformed-lines",
@@ -135,12 +93,8 @@
   },
   "q-225dc72b4d76": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -155,11 +109,7 @@
   },
   "q-26cc38cb9c01": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{app=\"x\"} | json | keep level_extracted=\"error\", app"
@@ -171,32 +121,10 @@
     },
     "q": "{app=\"x\"} | logfmt | keep level=\"info\", app | level=\"info\""
   },
-  "q-28999e634842": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",level=\"info\",env=\"production\"} | json | duration_ms>100"
-  },
-  "q-2a824c725d3c": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | path=~\"/api/.*\""
-  },
   "q-2c4ae642af49": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines"
     },
     "q": "{service_name=\"api-gateway\"} | json | ip=ip(\"10.2.0.0/16\")"
   },
@@ -222,34 +150,17 @@
   },
   "q-37ae8f70adb3": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{app=\"api-gateway\",env=\"production\"} | json"
   },
-  "q-390cd70ae19b": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\"} | json | region=~\"us-.*\""
-  },
   "q-39b504e03a70": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -257,12 +168,8 @@
   },
   "q-3f89dc7a6b0d": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -274,15 +181,6 @@
       "drops a line Loki keeps": "semantics/label-filter-after-regexp-parser-misses-metadata"
     },
     "q": "{app=\"nginx\"} |regexp\"(?P<m>[A-Z]+) \" | m=\"GET\""
-  },
-  "q-4112056e0713": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"a\"} | json | i==4 i==4"
   },
   "q-48aa29d604b4": {
     "classes": {
@@ -298,54 +196,19 @@
     },
     "q": "{app=\"nginx\"} |pattern\"<_> <m> <_>\" | m=\"GET\""
   },
-  "q-4c35d7560dd5": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} |= \"GET\" | json"
-  },
-  "q-4c5822c2433c": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | method=\"GET\""
-  },
   "q-4e40694933da": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines"
     },
     "q": "{service_name=\"api-gateway\"} | json | ip=ip(\"10.1.0.0/16\")"
   },
   "q-4e652fcef172": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser"
     },
     "q": "{service_name=\"otel-collector\"} | json | service_version!=\"\""
-  },
-  "q-5073b33e1616": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"matrix-extraction-list\",case=\"json\"} | json | msg=\"hello\""
   },
   "q-53b248ab4c5a": {
     "classes": {
@@ -358,15 +221,6 @@
     },
     "q": "{service_name=\"cache-redis\"} | logfmt --strict"
   },
-  "q-54c21147a3ff": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | keep method, status"
-  },
   "q-5b55bd0b1be0": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser",
@@ -376,12 +230,8 @@
   },
   "q-6193dc2233fb": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -389,9 +239,7 @@
   },
   "q-6396ba5598db": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label": "semantics/pattern-capture-label-residual",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label": "semantics/pattern-capture-label-residual"
     },
     "q": "{service_name=\"api-gateway\"} | regexp \"(?P<a>x)\" | json a, b | pattern `<ip> - <_>`"
@@ -412,11 +260,7 @@
   "q-6734caf8d431": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines"
     },
     "q": "{service_name=\"api-gateway\"} | json | ip!=ip(\"10.1.0.0/16\")"
   },
@@ -433,21 +277,15 @@
     "classes": {
       "adds a label Loki does not have": "semantics/rename-source-label-remains",
       "categorized: parsed: adds a label Loki does not have": "semantics/rename-source-label-remains",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: writes another value of a parsed label": "semantics/listed-label-log-stage-intersections",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
       "writes another value of a parsed label": "semantics/listed-label-log-stage-intersections"
     },
     "q": "{service_name=\"api-gateway\"} | json a, b | label_format a=b, c=d, e=f"
   },
   "q-7025642e5b50": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -463,40 +301,21 @@
   "q-7521ddbc0cd2": {
     "classes": {
       "categorized: parsed: adds a structured metadata label": "semantics/metadata-answered-as-parsed-after-extraction-list",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: structured metadata: misses a structured metadata label": "semantics/metadata-answered-as-parsed-after-extraction-list",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines"
+      "categorized: structured metadata: misses a structured metadata label": "semantics/metadata-answered-as-parsed-after-extraction-list"
     },
     "q": "{app=\"matrix-extraction-list\",case=\"json\"} | json msg=\"msg\" | msg=\"hello\""
-  },
-  "q-7605e50b9269": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\", env=\"production\", level=\"info\"} | json | user_id=\"usr_01\""
   },
   "q-76169a4a79c4": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/partial-parse-before-error",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/partial-parse-before-error"
     },
     "q": "{service_name=\"api-gateway\"} | json | level_extracted!=\"\""
   },
   "q-768325dc155a": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -505,22 +324,14 @@
   "q-7a89752012e3": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/ip-filter-keeps-parser-error-lines"
     },
     "q": "{app=\"ip-json-parser-error\"} | json | ip=ip(\"10.2.0.0/16\")"
   },
   "q-7db84c61aa06": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -551,23 +362,10 @@
     },
     "q": "{service_name=\"payment-service\"} | logfmt | level_extracted=~\"(?i)err.*\""
   },
-  "q-8466c180d57d": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"compat-sanitized-<ts>\"} | json | probe_verb=\"GET\""
-  },
   "q-847c0d05ce9a": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -589,15 +387,6 @@
     },
     "q": "{app=\"api-gateway\",env=\"production\"} | json | drop __error__, __error_details__"
   },
-  "q-8f33268b4964": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | method=\"GET\" | line_format \"{{.status}}\""
-  },
   "q-927d3ae440a6": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/label-filter-after-regexp-parser-misses-metadata",
@@ -614,34 +403,17 @@
   },
   "q-93652dcf25e7": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{app=\"x\"} | keep app | json"
   },
-  "q-9434250a6d9c": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | path=~\"/api/v1/.*\""
-  },
   "q-94411878e57c": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -656,34 +428,17 @@
   },
   "q-996f2ba7c166": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{service_name=\"api-gateway\"} | json"
   },
-  "q-a26dd1aa34a9": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | status != 200 | status != 404"
-  },
   "q-a477b34fcb50": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -692,35 +447,18 @@
   "q-a8f4c0d32b35": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/stream-label-shadowed-after-json-parser",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "drops a line Loki keeps": "semantics/stream-label-shadowed-after-json-parser",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
+      "drops a line Loki keeps": "semantics/stream-label-shadowed-after-json-parser"
     },
     "q": "{app=\"x\"} | json | keep level=\"warn\", app | level=\"warn\""
   },
   "q-aa22ece2a09d": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{app=\"x\"} | json | v!~\"api|\""
-  },
-  "q-adaaa907999b": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{probe=\"anchor<ts>\"} | json | svc=~\"api|api-gateway\""
   },
   "q-b58432c224ed": {
     "classes": {
@@ -736,15 +474,6 @@
     },
     "q": "{service_name=\"payment-service\"} | logfmt | level=~\"(?i)err.*\""
   },
-  "q-bafb043af089": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"api-gateway\",env=\"production\"} | json | keep method, path, status"
-  },
   "q-bc297b498fd9": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/label-filter-after-regexp-parser-misses-metadata",
@@ -754,12 +483,8 @@
   },
   "q-bdc49875886e": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -781,9 +506,7 @@
   },
   "q-c1ec3a9e78c0": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: writes another value of an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
       "writes another value of an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{env=\"production\"} | json pipeline, level"
@@ -798,13 +521,9 @@
   "q-c761107b3e74": {
     "classes": {
       "categorized: drops a line Loki keeps": "semantics/stream-label-shadowed-after-json-parser",
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
       "drops a line Loki keeps": "semantics/stream-label-shadowed-after-json-parser",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -826,11 +545,7 @@
   },
   "q-e1221b9ff16a": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series"
     },
     "q": "{service_name=\"api-gateway\"} | json | drop level_extracted"
@@ -842,21 +557,10 @@
     },
     "q": "{namespace=\"prod\"} | a != 1KB | drop a!=\"b\""
   },
-  "q-e50021fdd383": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"stage-fields-<ts>-json\"} | json user"
-  },
   "q-e53183691b74": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
@@ -871,30 +575,12 @@
     },
     "q": "{service_name=\"payment-service\"} | keep a=~\"x\" | logfmt --keep-empty | a!=\"b\""
   },
-  "q-ebf8c0a95d5b": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"x\"} | o=\"\\x02\\x00\\x02\" | json | K_extracted!~\"p|q\""
-  },
   "q-f04e92ad5490": {
     "classes": {
       "categorized: keeps a line Loki drops": "semantics/stream-label-shadowed-after-json-parser",
       "keeps a line Loki drops": "semantics/stream-label-shadowed-after-json-parser"
     },
     "q": "{service_name=\"api-gateway\"} | json | level=\"info\""
-  },
-  "q-f1acf34c5e97": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{app=\"matrix-extraction-list\",case=\"json\"} | json msg=\"msg\""
   },
   "q-f1e7703cf1d1": {
     "classes": {
@@ -905,25 +591,12 @@
   },
   "q-f3c851d86f7f": {
     "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines",
       "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
       "misses an _extracted label": "semantics/partial-parse-before-error"
     },
     "q": "{app=\"x\",level=\"info\"} | json | drop level"
-  },
-  "q-f83775fbd23c": {
-    "classes": {
-      "categorized: parsed: misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "categorized: parsed: misses __error_details__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error__": "semantics/parse-error-labels-on-log-lines",
-      "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
-    },
-    "q": "{namespace=\"prod\"} | json | keep level"
   },
   "q-fd4350d35f93": {
     "classes": {
