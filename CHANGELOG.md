@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
 ### Breaking Changes
 
 - **The bounds of binary metric expressions and of proxy-evaluated metric windows answer Loki's limit text, and are flags.** Five bounds were hard-coded and answered with an untyped error or the proxy's own text. Their defaults are unchanged, so every request within them gets the same answer as before; only a request over one changes:
-
   | Bound (new flag, default) | Over it, before | Over it, now |
   |---|---|---|
   | operand evaluations of one request's binary expressions, two per binary operator (`-binary-metric-max-evaluations`, `1024`; e.g. 514 distinct operands) | `400` `binary expression evaluation limit exceeded` (the proxy's text) | `400` `limit reached while evaluating the query` |
@@ -18,20 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | samples of one binary operand (`-binary-metric-max-operand-samples`, `1000000`) | `500 Internal Server Error` (measured: an operand of 1,020,000 samples joined to a small one) | the operand is read again keeping only the series the join matches, as an operand over `-backend-max-buffered-response-bytes` already was, and the request is served (the same case now answers `200`, as Loki does); still over, `400` `limit reached while evaluating the query`. A join of two such operands is answered by `-binary-metric-max-arrays` first, as before |
   | samples of the answers the proxy evaluates for one request, and of one encoded binary answer (`-binary-metric-max-output-samples`, `1000000`) | `500 Internal Server Error` (an untyped error on that code path; not measured) | `400` `limit reached while evaluating the query` |
   | evaluation points of one proxy-evaluated window: a scalar operand, a range metric over raw rows (`-metric-eval-max-points`, `1000000`) | `500 Internal Server Error` (an untyped error on that code path; not reachable at the default) | `400` `limit reached while evaluating the query`; no client request reaches it at the default (the request validation answers Loki's 11,000-point text first) |
-
   Loki has none of these bounds and answers such queries `200`: the `400` is a last resort, listed as a known difference (registry case `semantics/limits-group-d-known-difference`). The body carries no flag; the `request error` log line names `limit_flag` and `limit_value`. The sample and point bounds are settable per tenant (`binary_metric_max_operand_samples`, `binary_metric_max_output_samples`, `metric_eval_max_points` in `-tenant-limits` / `-tenant-default-limits`, never published; a multi-tenant request takes the smallest value); the depth and evaluations are instance-wide. Helm: `extraArgs.<flag>`.
   - The bounds are checked through one limit resolver (`internal/proxy/limit_resolver.go`) with typed IDs (`internal/limitspec`). New metric `loki_vl_proxy_limit_hits_total{limit,outcome}` counts every request answered over a registry bound (`answered`) and every one a lower-memory strategy served (`fallback`).
   - `-manual-range-metric-row-limit` keeps its `1000000` default, now one constant instead of three copies.
   - New CI ratchet `TestLimitSites` (`conformance/registry/limit-sites.json`): limit answers built outside the resolver, comparisons with a literal of 64 or more or a limit-named constant, and local fallback branches on limit errors may only fall.
 
+## [2.410.1] - 2026-12-01
 
 ### Fixed
 
 - With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
-
-### Performance
-
-- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
 
 ## [2.410.0] - 2026-12-01
 
