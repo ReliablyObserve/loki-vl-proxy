@@ -82,6 +82,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
+	"patterns-owner-forward",
 }
 
 func load(root string) (records, error) {
@@ -203,7 +204,10 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 }
 
 func provenance(m meta) string {
-	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.Date, m.PR, m.PR)
+	s := "Measured " + m.Date
+	if m.PR > 0 { // a record measured before its pull request had a number names none
+		s += fmt.Sprintf(" for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.PR, m.PR)
+	}
 	if m.Merged != "" {
 		s += fmt.Sprintf(" (merged as `%s`)", m.Merged)
 	}
@@ -773,6 +777,62 @@ func drilldownBudget(r records) string {
 	return b.String()
 }
 
+// patternsOwnerForward is one /patterns request on a replica that does not hold the selector's pattern state, per
+// scenario (Phase, its title in Query) and replication factor (Cell), main against the change: the request's time and
+// the VictoriaLogs calls of the whole fleet for it.
+func patternsOwnerForward(r records) string {
+	rec := r["patterns-owner-forward"]
+	var rows [][]string
+	var phases []string
+	titles := map[string]string{}
+	for _, x := range rec.Rows {
+		if _, ok := titles[x.Phase]; !ok {
+			phases = append(phases, x.Phase)
+			titles[x.Phase] = x.Query
+		}
+	}
+	same, pairs := 0, 0
+	for _, phase := range phases {
+		for _, cell := range []string{"rf1", "rf2"} {
+			cells := []string{titles[phase], strings.ToUpper(cell[:2]) + cell[2:]}
+			var shas []string
+			for _, b := range buildNames {
+				s := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Build == b.id })
+				if len(s) == 0 {
+					cells = append(cells, "-")
+					continue
+				}
+				took := span(values(s, ms), whole) + " ms"
+				if slices.Max(values(s, ms)) >= 1000 {
+					secs := make([]float64, len(s))
+					for i, x := range s {
+						secs[i] = x.MS / 1000
+					}
+					took = span(secs, tenth) + " s"
+				}
+				cells = append(cells, took+"; "+span(values(s, calls), whole)+" VL calls")
+				shas = append(shas, s[0].SHA)
+			}
+			if len(shas) == 0 {
+				continue // not measured at this replication factor
+			}
+			if len(shas) == 2 {
+				pairs++
+				if shas[0] == shas[1] {
+					same++
+				}
+			}
+			rows = append(rows, cells)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"scenario", "replication", "main", "change"}, rows)
+	ok := rec.pick(func(x row) bool { return x.Status == 200 })
+	fmt.Fprintf(&b, "\nRequests answered 200: %d of %d. Scenarios where main and the change answered the same patterns: %d of %d.\n", len(ok), len(rec.Rows), same, pairs)
+	return b.String()
+}
+
 // issuesProvenance is the provenance line of a record measured for issues rather than for one pull request:
 // every build is a released or merged one, named in Meta.Build.
 func issuesProvenance(m meta) string {
@@ -896,6 +956,7 @@ var blocks = map[string][]struct {
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
 		{"drilldown-answer-budget", drilldownBudget}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"patterns-owner-forward", patternsOwnerForward},
 	},
 }
 
