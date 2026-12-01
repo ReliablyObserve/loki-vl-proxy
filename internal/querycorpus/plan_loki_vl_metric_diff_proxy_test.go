@@ -196,7 +196,7 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	t.Helper()
 	srv := newMemoryFront(front)
 	defer srv.Close()
-	p, err := proxy.New(proxy.Config{
+	cfg := proxy.Config{
 		BackendURL:             srv.URL,
 		Cache:                  cache.New(time.Minute, 1000),
 		LogLevel:               "error",
@@ -214,7 +214,11 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 		BackendFeatureProbesDisabled: true,
 		ExecutionLimits:              proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
 		RangeMetricStepMode:          mr.stepMode,
-	})
+	}
+	if mr.limits != nil {
+		mr.limits(&cfg)
+	}
+	p, err := proxy.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

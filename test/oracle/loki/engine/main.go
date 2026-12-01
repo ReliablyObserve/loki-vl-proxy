@@ -1,5 +1,6 @@
-// Command engine evaluates LogQL metric queries with Loki's own query engine (pkg/logql) over a fixed data set, as
-// an oracle for the proxy's metric answers (internal/querycorpus plan_loki_vl_metric_diff_test.go).
+// Command engine evaluates LogQL queries with Loki's own query engine (pkg/logql) over a fixed data set, as an
+// oracle for the proxy's metric answers (internal/querycorpus plan_loki_vl_metric_diff_test.go) and its log and
+// metric answers in the generated differential (internal/querycorpus limit_diff_test.go).
 //
 //	go run ./engine -in datasets.jsonl -out answers.jsonl
 //
@@ -13,7 +14,7 @@
 //
 // The querier hands the engine, for each stream the selector selects, every entry of the stream inside the time
 // range the engine asks for, through the query's own sample extractor (SelectSampleParams.Expr, Extractors,
-// ForStream, Process): the engine does the windowing, the range functions, the aggregations and the binary
+// ForStream, Process) or, for a log query, its log pipeline (SelectLogs): the engine does the windowing, the range functions, the aggregations and the binary
 // operations. Query splitting, sharding and the results cache of a query frontend are not modelled: the answer is
 // the un-split engine result, the semantic reference.
 //
@@ -27,7 +28,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -277,10 +277,66 @@ func newQuerier(in []Stream) *querier {
 	return q
 }
 
-var errNoLogs = errors.New("the engine oracle answers metric queries only")
-
-func (q *querier) SelectLogs(context.Context, logql.SelectLogParams) (iter.EntryIterator, error) {
-	return nil, errNoLogs
+// SelectLogs hands the engine, for each stream the selector selects, every entry inside the request's time range
+// through the query's own log pipeline (SelectLogParams.LogSelector, Pipeline, ForStream, ProcessString): one
+// stream per label set the pipeline gives a kept line, entries in the request's direction. The engine applies the
+// limit and writes the answer.
+func (q *querier) SelectLogs(_ context.Context, p logql.SelectLogParams) (iter.EntryIterator, error) {
+	expr, err := p.LogSelector()
+	if err != nil {
+		return nil, err
+	}
+	pipeline, err := expr.Pipeline()
+	if err != nil {
+		return nil, err
+	}
+	from, through := p.Start.UnixNano(), p.End.UnixNano()
+	byLabels := map[string]*logproto.Stream{}
+	var order []string
+	for _, s := range q.streams {
+		if !selects(expr.Matchers(), s.labels) {
+			continue
+		}
+		sp := pipeline.ForStream(s.labels)
+		for _, e := range s.entries {
+			if e.TS < from || e.TS > through {
+				continue
+			}
+			metadata := labels.EmptyLabels()
+			if len(e.Metadata) > 0 {
+				metadata = labels.FromMap(e.Metadata)
+			}
+			line, lr, ok := sp.ProcessString(e.TS, e.Line, metadata)
+			if !ok {
+				continue
+			}
+			key := lr.String()
+			st := byLabels[key]
+			if st == nil {
+				st = &logproto.Stream{Labels: key, Hash: lr.Hash()}
+				byLabels[key] = st
+				order = append(order, key)
+			}
+			st.Entries = append(st.Entries, logproto.Entry{
+				Timestamp:          time.Unix(0, e.TS).UTC(),
+				Line:               line,
+				StructuredMetadata: logproto.FromLabelsToLabelAdapters(lr.StructuredMetadata()),
+				Parsed:             logproto.FromLabelsToLabelAdapters(lr.Parsed()),
+			})
+		}
+	}
+	streams := make([]logproto.Stream, 0, len(order))
+	for _, k := range order {
+		st := byLabels[k]
+		// The entries are in time order; a backward request reads each stream from its newest entry.
+		if p.Direction == logproto.BACKWARD {
+			for i, j := 0, len(st.Entries)-1; i < j; i, j = i+1, j-1 {
+				st.Entries[i], st.Entries[j] = st.Entries[j], st.Entries[i]
+			}
+		}
+		streams = append(streams, *st)
+	}
+	return iter.NewStreamsIterator(streams, p.Direction), nil
 }
 
 // SelectSamples extracts the samples of every selected stream's entries in [start, end] with the query's sample

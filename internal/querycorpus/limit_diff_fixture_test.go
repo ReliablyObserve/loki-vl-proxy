@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
@@ -146,47 +146,8 @@ func limitDiffRequests(q string, r time.Duration) []metricRequest {
 	start := alignDown(metricEnd.Add(-24*time.Hour), step)
 	out = append(out, metricRequest{kind: "24h chunk", form: map[string][]string{
 		"query": {q}, "start": {start.Format(time.RFC3339Nano)}, "end": {end.Format(time.RFC3339Nano)}, "step": {"60"},
-	}})
+	}, route: lower.RouteRequest{Step: step, Span: end.Sub(start), End: end}})
 	return out
-}
-
-// limitDiffMetricQueries are the metric queries of the sweep's representatives (one per shape signature, the first
-// by text), in text order.
-func limitDiffMetricQueries(t *testing.T) ([]metricQuery, map[string]int) {
-	t.Helper()
-	bySig, _, _ := sweepSignatures(t)
-	var reps []string
-	for _, qs := range bySig {
-		sorted := append([]string(nil), qs...)
-		sort.Strings(sorted)
-		reps = append(reps, sorted[0])
-	}
-	sort.Strings(reps)
-	var out []metricQuery
-	left := map[string]int{"representatives": len(reps)}
-	for _, q := range reps {
-		expr, msg := logql.ValidateLogQLExpr(q)
-		if msg != "" || expr == nil {
-			left["the proxy's validation rejects it"]++
-			continue
-		}
-		p, err := queryplan.Build(expr, queryplan.Inputs{})
-		if err != nil {
-			left["no plan"]++
-			continue
-		}
-		if !metricRoot(p.Root) {
-			left["log query"]++
-			continue
-		}
-		queryplan.Resolve(p)
-		if metricNowDependent(p.Root) {
-			left["wall clock"]++
-			continue
-		}
-		out = append(out, metricQuery{q: q, plan: p, reqs: limitDiffRequests(q, firstRangeOf(p.Root))})
-	}
-	return out, left
 }
 
 // TestLimitDiffEngineDryRun measures the Loki engine side of the generated differential: per data kind, the wall
@@ -197,11 +158,17 @@ func TestLimitDiffEngineDryRun(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" || err != nil {
 		t.Skip("set LVP_RUN_ORACLES=1 LVP_LIMIT_DIFF_DRY=<n>")
 	}
-	queries, left := limitDiffMetricQueries(t)
-	t.Logf("metric representatives: %d of %v", len(queries), left)
+	all, left := limitDiffQueries(t)
+	var queries []limitDiffQuery
+	for _, ldq := range all {
+		if !ldq.log {
+			queries = append(queries, ldq)
+		}
+	}
+	t.Logf("metric representatives: %d of %d (left out: %v)", len(queries), len(all), left)
 	if n > 0 && n < len(queries) {
 		// A spread of the sorted list, not its head.
-		var pick []metricQuery
+		var pick []limitDiffQuery
 		for i := 0; i < n; i++ {
 			pick = append(pick, queries[i*len(queries)/n])
 		}
@@ -216,7 +183,7 @@ func TestLimitDiffEngineDryRun(t *testing.T) {
 			sets := make([]oraclerun.EngineDataSet, len(queries))
 			lines := 0
 			for i, mq := range queries {
-				fix := limitDiffFixture(kind, mq.plan)
+				fix := mq.fixture(kind)
 				lines += len(fix.Entries)
 				sets[i] = oraclerun.EngineDataSet{Streams: fix.lokiStreams(), MaxSeries: maxSeries}
 				for _, r := range mq.reqs {

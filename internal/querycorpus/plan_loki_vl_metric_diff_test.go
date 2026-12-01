@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -107,6 +108,8 @@ type metricRequest struct {
 	// -range-metric-step-mode ("": the default).
 	bufLimit int
 	stepMode string
+	// limits sets the proxy's limits for the request last (the generated differential's limit profiles; nil: none).
+	limits func(*proxy.Config)
 }
 
 // metricQuery is one corpus row of the differential.
