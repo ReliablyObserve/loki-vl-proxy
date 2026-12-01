@@ -232,7 +232,7 @@ func ddRunScenario(t *testing.T, d ddDefaults, pos ddPosition, rg ddRange, pg dd
 			}
 			for _, res := range results {
 				key := prefix + m.name + "/" + res.Name
-				out.put(key, "calls", float64(res.Calls))
+				out.put(key, "calls", float64(res.Calls+res.background))
 				out.put(key, "rounds", float64(res.Rounds))
 				out.put(key, "answer_s", ddSeconds(res.AnswerAt))
 				out.put(key, "errors", ddFailed(res))
@@ -253,7 +253,7 @@ func ddRunScenario(t *testing.T, d ddDefaults, pos ddPosition, rg ddRange, pg dd
 			results := page.loadPage(t, pg.requests(time.Now(), rg), ddSettle)
 			calls, errors, first, complete := 0, 0.0, time.Duration(-1), time.Duration(0)
 			for _, res := range results {
-				calls += res.Calls
+				calls += res.Calls + res.background
 				errors += ddFailed(res)
 				if !res.content {
 					continue

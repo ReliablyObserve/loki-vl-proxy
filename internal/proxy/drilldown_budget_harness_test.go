@@ -776,13 +776,17 @@ type ddRequest struct {
 type ddResult struct {
 	Name      string
 	Status    int
-	Calls     int // VictoriaLogs selects the request started before its answer
+	Calls     int // VictoriaLogs selects the request started, before or after its answer, within the settle window
 	Rounds    int // serial VictoriaLogs rounds of those calls
 	AnswerAt  time.Duration
 	content   bool
 	paths     []string
-	abandoned int    // calls cancelled the instant they started
-	body      string // the answer
+	abandoned int // calls cancelled the instant they started
+	// background is, on the first result of a load only, the VictoriaLogs
+	// selects no request of the load started (an asynchronous cache refresh, a
+	// prefetch) that the replica sent while the load ran and settled.
+	background int
+	body       string // the answer
 }
 
 // serve sends one request at the virtual now with index id.
@@ -833,16 +837,18 @@ func (r *ddReplica) loadPage(t testing.TB, reqs []ddRequest, settle time.Duratio
 	for i := range out {
 		// The rounds the answer waited for: the request's calls that ended
 		// before it was answered.
-		// Calls are the request's VictoriaLogs selects started before its
-		// answer (as X-Loki-VL-Backend-Calls counts them, without the
-		// /metrics reads of the load signals and capability probes, whose
-		// timing follows their own schedules); rounds are the serial depth of
-		// those that ended before it, the ones the answer waited for.
+		// Calls are every VictoriaLogs select the request started, before
+		// or after its answer, within the settle window: a read left running
+		// in the background costs VictoriaLogs as much as one the answer
+		// waited for (without the /metrics reads of the load signals and
+		// capability probes, whose timing follows their own schedules);
+		// rounds are the serial depth of those that ended before the answer,
+		// the ones it waited for.
 		var waited []ddSpan
 		out[i].Calls = 0
 		answer := began.Add(out[i].AnswerAt)
 		for _, s := range spans {
-			if s.request != base+i || !strings.HasPrefix(s.path, "/select/") || s.start.After(answer) {
+			if s.request != base+i || !strings.HasPrefix(s.path, "/select/") {
 				continue
 			}
 			if !s.end.After(s.start) {
@@ -859,6 +865,13 @@ func (r *ddReplica) loadPage(t testing.TB, reqs []ddRequest, settle time.Duratio
 			}
 		}
 		out[i].Rounds = ddDepth(waited)
+	}
+	if len(out) > 0 {
+		for _, s := range spans {
+			if (s.request < base || s.request >= base+len(reqs)) && strings.HasPrefix(s.path, "/select/") && s.end.After(s.start) {
+				out[0].background++
+			}
+		}
 	}
 	return out
 }

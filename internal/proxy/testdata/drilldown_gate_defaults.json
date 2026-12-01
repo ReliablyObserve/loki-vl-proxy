@@ -103,6 +103,7 @@
       "PatternsSecondPassMaxRows": 8000,
       "PatternsSecondPassMaxWindows": 8,
       "PatternsMaxCountsRows": 250000,
+      "DetectedLabelsMaxStreams": 50000,
       "DrilldownMaxStatsBuckets": 120,
       "MaxZeroFillBuckets": 32768,
       "MaxQueryLengthBytes": 131072,

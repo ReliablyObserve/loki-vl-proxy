@@ -33,7 +33,9 @@ why: |
   Logs, Labels and Fields), at 1h and 24h, with now mid-hour and just
   after a UTC midnight, opened cold on a replica that just started,
   repeated with the same window and refreshed a minute later, it records:
-  per request, the VictoriaLogs selects it started before its answer, the
+  per request, the VictoriaLogs selects the replica sent while it loaded
+  and settled (its own, before or after its answer, and the background
+  work it set off: asynchronous cache refreshes, prefetches), the
   serial rounds of those it waited for and its answer time; per page
   opened at once, the calls, the time to the first answer and the time to
   the last. The page phase opens on its own replica at a fixed instant of
