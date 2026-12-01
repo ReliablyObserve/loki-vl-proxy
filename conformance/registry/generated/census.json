@@ -2173,6 +2173,9 @@
     "internal/proxy/keyword_fold_runes_test.go | semantics/vector-call-blank-before-parenthesis-as-query",
     "internal/proxy/label_backfill_cached_bucket_test.go | quality/labels-backfill-into-cached-bucket",
     "internal/proxy/label_backfill_cached_bucket_test.go | semantics/metadata-answers-include-last-24h-like-loki",
+    "internal/proxy/label_browse_cache_key_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/label_browse_cache_key_test.go | loki_api_v1_labels",
+    "internal/proxy/label_browse_cache_key_test.go | profiles/label-browse-params-ignored",
     "internal/proxy/label_browser_gates_test.go | limits/concurrent-full-retention-scans-exhaust-backend",
     "internal/proxy/label_browser_gates_test.go | loki_api_v1_labels",
     "internal/proxy/label_browser_gates_test.go | semantics/label-browser-latency-cold-and-refresh",
@@ -4051,7 +4054,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 964,
+      "go": 965,
       "playwright": 3
     },
     "page_kinds": {
