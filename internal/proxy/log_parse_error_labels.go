@@ -8,8 +8,10 @@ import (
 	"sync"
 
 	"github.com/grafana/jsonparser"
+	fj "github.com/valyala/fastjson"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // jsonLineErrorKind is how a log query's `| json` stage marks a line it cannot parse, read from the query's parsed
@@ -255,4 +257,30 @@ func setJSONLineErrorLabels(m jsonLineErrors, line string, parsed, buf map[strin
 		parsed["__error_details__"] = details
 	}
 	return parsed
+}
+
+// jsonParserLine is the line a log query's `| json` stage read for a row: the stored line VictoriaLogs copied aside
+// when a later line_format rewrote _msg (translate.StoredLineField), else the stored _msg. ok is false for a row
+// VictoriaLogs unpacked at ingest (no stored line, fields to rebuild one from): that row was a JSON object it read,
+// which Loki's parser read too, and the rebuilt line is not the line Loki saw. A row with neither is an empty line
+// (msg, the line the proxy answers, empty), which Loki's parser rejects.
+func (p *Proxy) jsonParserLine(row *fj.Value, msg string) (string, bool) {
+	return p.jsonParserLineOf(string(row.GetStringBytes(translate.StoredLineField)), row.GetStringBytes("_msg"), msg)
+}
+
+// jsonParserLineOfEntry is jsonParserLine of a decoded row (the streamed log path).
+func (p *Proxy) jsonParserLineOfEntry(entry map[string]interface{}, msg string) (string, bool) {
+	stored, _ := entry[translate.StoredLineField].(string)
+	raw, _ := entry["_msg"].(string)
+	return p.jsonParserLineOf(stored, []byte(raw), msg)
+}
+
+func (p *Proxy) jsonParserLineOf(stored string, raw []byte, msg string) (string, bool) {
+	if stored != "" {
+		return stored, true
+	}
+	if !isVLMissingMsgBytes(raw, p.defaultMsgValue()) {
+		return string(raw), true
+	}
+	return msg, msg == ""
 }

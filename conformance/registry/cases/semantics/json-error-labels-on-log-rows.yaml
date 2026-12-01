@@ -19,7 +19,7 @@ why: |
 
   The proxy now reads the stored line of each row it answers for a log query
   whose pipeline has one `| json` stage, with grafana/jsonparser (the library
-  Loki's parser uses, Apache-2.0), in the single request and the windowed log
+  Loki's parser uses, Apache-2.0), in the buffered, streamed and windowed log
   converters, and sets the labels before the drop and keep stages apply
   (internal/proxy/log_parse_error_labels.go):
     * `| json`: the line's members, and those of every nested object, are
@@ -47,6 +47,16 @@ why: |
   before the change are fenced (`@json-line-error-labels-v1:` on every
   response key site and the log window fingerprint, only for the queries
   marked).
+
+  The line read is the one the parser read: the stored line VictoriaLogs
+  copied aside when a later line_format rewrote _msg, else _msg; a row
+  VictoriaLogs unpacked at ingest (no stored line) was a JSON object and
+  gets no label.
+
+  The plan-vs-Loki log differential over real recorded Loki answers
+  (TestPlanMatchesLokiOnLogQueries, 284 queries) went from 186 to 207
+  queries matching Loki; 222 recorded differences of this kind are gone
+  from loki-differential-known.json and none appeared.
 
   Evidence: TestJSONLineErrorLabelsMatchRecordedLoki holds both log
   converters (single request and windowed), in both encodings, to Loki's

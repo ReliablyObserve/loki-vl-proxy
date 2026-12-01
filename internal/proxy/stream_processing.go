@@ -286,6 +286,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 	}()
 
 	captureFields := regexpCaptureFields(originalQuery)
+	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	lineFields := logQueryLineFields(originalQuery)
 	classifyAsParsed := hasLabelParserStage(originalQuery)
 	exposure := p.lineFieldExposure(originalQuery)
@@ -337,6 +338,9 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 			delete(structuredMetadata, name)
 		}
 		parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+		if line, ok := p.jsonParserLineOfEntry(entry, msg); ok {
+			parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf2)
+		}
 		if len(dropConditions) > 0 {
 			applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 		}
@@ -825,11 +829,8 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
-			if msg == "" || !isVLMissingMsgBytes(fjVal.GetStringBytes("_msg"), p.defaultMsgValue()) {
-				// A row VictoriaLogs unpacked at ingest (no stored line, fields to rebuild one from) was a JSON
-				// object it read: Loki's parser read it too, and the rebuilt line is not the line Loki saw. A row
-				// with neither is an empty line, which Loki's parser rejects.
-				parsedFields = setJSONLineErrorLabels(jsonLineErrors, msg, parsedFields, pfBuf)
+			if line, ok := p.jsonParserLine(fjVal, msg); ok {
+				parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf)
 			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)

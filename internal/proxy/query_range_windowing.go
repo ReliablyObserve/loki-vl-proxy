@@ -1403,9 +1403,8 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
-			if msg == "" || !isVLMissingMsgBytes(fjVal.GetStringBytes("_msg"), p.defaultMsgValue()) {
-				// A row VictoriaLogs unpacked at ingest has no stored line: see vlReaderToLokiStreams.
-				parsedFields = setJSONLineErrorLabels(shape.jsonLineErrors, msg, parsedFields, pfBuf)
+			if line, ok := p.jsonParserLine(fjVal, msg); ok {
+				parsedFields = setJSONLineErrorLabels(shape.jsonLineErrors, line, parsedFields, pfBuf)
 			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
