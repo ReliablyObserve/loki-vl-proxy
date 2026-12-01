@@ -415,8 +415,8 @@ func TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines(t *testing.T) {
 	if rejected > 0 {
 		t.Errorf("%d of %d generated queries do not parse", rejected, len(queries))
 	}
-	t.Logf("%d pipelines, %d prefix snapshots compared; %d invalid regexps, %d keep-before-filter, %d keep resets, %d numeric prefixes",
-		len(queries), cov.snapshots, cov.invalidRegexp, cov.keptBeforeFilter, cov.keptReset, cov.numericPrefix)
+	t.Logf("%d stage spellings, %d ordered pairs; %d pipelines, %d prefix snapshots compared; %d invalid regexps, %d keep-before-filter, %d keep resets, %d numeric prefixes",
+		len(exposureStageMenu), len(exposureStageMenu)*len(exposureStageMenu), len(queries), cov.snapshots, cov.invalidRegexp, cov.keptBeforeFilter, cov.keptReset, cov.numericPrefix)
 }
 
 // FuzzPipelineAddsLabelsMatchesMain: on any log query the parser accepts, the
@@ -426,7 +426,11 @@ func TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines(t *testing.T) {
 //
 // conformance: profiles/stage-field-exposure
 func FuzzPipelineAddsLabelsMatchesMain(f *testing.F) {
-	for _, q := range generatedExposureQueries(0)[:len(exposureStageMenu)+1] {
+	f.Add(`{service_name="app"}`)
+	for _, s := range exposureStageMenu {
+		f.Add(`{service_name="app"} ` + s)
+	}
+	for _, q := range labelFilterQueries() {
 		f.Add(q)
 	}
 	for _, q := range []string{
