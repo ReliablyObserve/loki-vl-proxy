@@ -372,9 +372,10 @@ var detectedFieldsModes = []detectedFieldsMode{
 	{name: "loki-profile", opts: []testProxyOption{withLokiProfileNames()}},
 }
 
-// fieldsInMode is want as mode lists it. Loki's profile names the line's nested service.name key service_name, which
-// collides with the stream's service_name label, so it is listed as service_name_extracted as Loki lists it; the
-// default profile reads that key under its dotted name (-logql-dotted-names) and lists no service_name_extracted.
+// fieldsInMode is want as mode lists it. The Loki-compatible profile (the shipped default) names the line's nested
+// service.name key service_name, which collides with the stream's service_name label, so it is listed as
+// service_name_extracted as Loki lists it; the test proxy without a profile accepts dotted names (as
+// -logql-dotted-names=accept does), reads that key under its dotted name and lists no service_name_extracted.
 func fieldsInMode(mode detectedFieldsMode, want []string) []string {
 	if want == nil || mode.name != "default" {
 		return want

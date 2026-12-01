@@ -27,8 +27,11 @@ why: |
   3.7.10, 2026-12-01): `{service_name="api-gateway"}` lists level_extracted
   (cardinality 3, jsonPath [level]) and version_extracted (2, [version]),
   payment-service and cache-redis level_extracted (logfmt); the fixed proxy
-  lists the same objects, service_name_extracted (from the line's
-  service.name) included.
+  lists the same level_extracted and version_extracted objects; Loki also
+  lists service_name_extracted from the line's service.name, which the
+  proxy now lists in the Loki-compatible profile (unit tables
+  TestDetectedFields_NoLogfmtTokenFields_EdgeTable and
+  TestDetectedFields_EmptyAnswerLikeLoki_EdgeTable, loki-profile rows).
   Still open: a key named like a label that only other rows' streams
   carry is left out, where Loki lists it under its plain name.
 request:

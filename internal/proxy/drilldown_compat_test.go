@@ -690,7 +690,8 @@ func TestDrilldown_DetectedFields_ParseStructuredLogsInsteadOfIndexedLabels(t *t
 	}
 }
 
-// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards the default profile (dotted names): the stored
+// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards a proxy that accepts dotted names (as
+// -logql-dotted-names=accept does; this test proxy has no Loki-compatible profile): the stored
 // service.name keeps its name rather than Loki's service_name_extracted (stamped compliant 2026-04-25,
 // profiles/detected-fields-no-extracted-suffix), and the line's nested service.name key, read under its dotted name,
 // is not listed as service_name_extracted. Loki's profile lists that line key as service_name_extracted, as Loki does
@@ -732,10 +733,10 @@ func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
 		got[obj["label"].(string)] = struct{}{}
 	}
 
-	// The default profile keeps the dotted service names: no service_name_extracted or service_extracted.
+	// Dotted names accepted: no service_name_extracted or service_extracted.
 	for _, label := range []string{"service_name_extracted", "service_extracted"} {
 		if _, ok := got[label]; ok {
-			t.Errorf("the default profile must not emit %s; got %v", label, got)
+			t.Errorf("with dotted names accepted the proxy must not emit %s; got %v", label, got)
 		}
 	}
 	// Any other collision is listed as Loki lists it.
