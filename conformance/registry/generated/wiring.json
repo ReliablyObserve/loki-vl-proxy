@@ -2252,6 +2252,9 @@
     "semantics/label-values-large-answer-allocations": [
       "internal/proxy/label_values_alloc_test.go"
     ],
+    "semantics/label-values-one-resolution": [
+      "internal/proxy/label_values_resolution_test.go"
+    ],
     "semantics/label-values-warm-high-cardinality": [
       "internal/proxy/metadata_inventory_warm_cardinality_test.go",
       "test/e2e-fleet/inventory_warm_tenant_restore_test.go"
@@ -3600,7 +3603,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 807,
+  "registry_items": 808,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4912,6 +4915,9 @@
     "internal/proxy/label_values_declared_fields_test.go": [
       "limits/label-values-response-cap",
       "semantics/label-values-declared-non-stream-fields"
+    ],
+    "internal/proxy/label_values_resolution_test.go": [
+      "semantics/label-values-one-resolution"
     ],
     "internal/proxy/label_values_stream_proof_oracle_test.go": [
       "loki_api_v1_label_name_values",
@@ -8096,7 +8102,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 983,
+  "tests_with_markers": 984,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8256,5 +8262,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 536
+  "wired_items": 537
 }
