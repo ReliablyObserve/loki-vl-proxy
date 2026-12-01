@@ -739,6 +739,7 @@
     "semantics/label-filter-number-literal-scan | query",
     "semantics/label-filter-numeric-equality | compare:observed",
     "semantics/label-filter-numeric-equality | gap:open",
+    "semantics/label-filter-numeric-equality | perf",
     "semantics/label-filter-numeric-equality | query",
     "semantics/label-filter-numeric-error-label | compare:observed",
     "semantics/label-filter-numeric-error-label | gap:open",
@@ -4100,7 +4101,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 125,
+    "shape_covers_distinct": 126,
     "shapes_path_only": 10,
     "unwired_items": 155,
     "wired_items": 536
@@ -4989,6 +4990,7 @@
     "sliding-sum-without/SW6 max without pod (control)",
     "stage-field-exposure/SF1 logs, json extraction list",
     "stage-field-exposure/SF10 volume, structured-metadata filter",
+    "stage-field-exposure/SF11 logs, json then numeric label equality",
     "stage-field-exposure/SF2 logs, logfmt extraction list",
     "stage-field-exposure/SF3 logs, json then line_format",
     "stage-field-exposure/SF4 logs, line_format without a parser",
