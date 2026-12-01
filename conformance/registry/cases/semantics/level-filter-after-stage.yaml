@@ -42,11 +42,16 @@ why: |
   a removal, the plan holds Loki's value ahead of the stage that writes it: the
   filter is written ahead of the stages on the ingest value (derived into a
   scratch field), the removal matcher on it and the line's key of the name
-  (unpacked into a scratch field, not where the stream holds the label), and
-  the response's line-key check (lineFieldExposure) no longer drops entries
-  behind such a stage. The 40 queries of that kind in the oracle (the 32 the
-  string translator answered differently from Loki, and a removal of a stream
-  label and a bare drop ahead of a parser) answer as Loki does.
+  (unpacked into a scratch field, not where the stream holds the label). The
+  response's line-key check (lineFieldExposure) no longer drops entries behind
+  such a stage, and a query that names json and logfmt keeps both parsers (the
+  parser probe leaves neither out). The 40 queries of that kind in the oracle
+  (the 32 the string translator answered differently from Loki, a removal of a
+  stream label and a bare drop ahead of a parser) answer as Loki does. Live
+  against Loki 3.7.10 on VictoriaLogs v1.49.0 and v1.54.0
+  (TestCompat_LevelFilterAfterStageLikeLoki, 30 queries behind such stages),
+  every entry and, behind stages with no parser, every detected_level label
+  equals Loki's.
 
   Not covered, each still open (severity/detected-level-stage-side-effects): a
   metric query with such a filter behind a stage that neither groups by

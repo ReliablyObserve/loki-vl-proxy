@@ -352,6 +352,9 @@ type lineFieldFilter struct {
 	// bytes comparison.
 	matchesEmpty bool
 	before       lineFieldExposure
+	// heldLevel marks a filter on detected_level the query plan writes from the value Loki holds behind the stages
+	// before it (lower.HeldLevel); heldIngest one whose held value reads the ingest level.
+	heldLevel, heldIngest bool
 }
 
 // lineFieldExposure returns the pipeline exposure of a log query in the
@@ -367,7 +370,37 @@ func (p *Proxy) lineFieldExposure(query string) *lineFieldExposure {
 	}
 	exposure := pipelineAddsLabels(lq.Pipeline)
 	p.withPlaceholderLine(&exposure, lq.Pipeline)
+	p.planHeldLevel(&exposure)
 	return &exposure
+}
+
+// parsesHeldLevel reports a log query the query plan serves with a filter on detected_level behind a json or logfmt
+// parser that follows a removal of the label (lower.HeldLevelParsed): that parser writes the value Loki filters, so the
+// query keeps both its parsers (preferWorkingParser leaves neither out). Served as planHeldLevel says.
+func (p *Proxy) parsesHeldLevel(query string) bool {
+	if !p.queryPlanLowering || p.flippedLogStages&lower.LogLevelFilter == 0 || !strings.Contains(query, detectedLevelLabel) {
+		return false
+	}
+	plan := resolvedPlan(query)
+	if plan == nil {
+		return false
+	}
+	parsed, ingest := lower.HeldLevelParsed(plan)
+	return parsed && (!ingest || p.detectedLevelBodyScan)
+}
+
+// planHeldLevel takes out of e the filters on detected_level the query plan writes from the value Loki holds behind
+// a drop or keep matcher on the label or a parser after a removal (lineFieldFilter.heldLevel): VictoriaLogs answered
+// Loki's entries, so no row is dropped for a line key of the name. They stay where the string translator writes the
+// query: with the lowering off or the level filters not served from it, and for a value read from the ingest level
+// under -detected-level-body-scan=false, which the plan leaves to the translator.
+func (p *Proxy) planHeldLevel(e *lineFieldExposure) {
+	if !p.queryPlanLowering || p.flippedLogStages&lower.LogLevelFilter == 0 {
+		return
+	}
+	e.filters = slices.DeleteFunc(e.filters, func(f lineFieldFilter) bool {
+		return f.heldLevel && (!f.heldIngest || p.detectedLevelBodyScan)
+	})
 }
 
 // backendLogQuery returns the query sent to VictoriaLogs for a log query,
@@ -497,10 +530,17 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			}
 		case *logqlpkg.LabelFilterStage:
 			conditions := labelFilterConditions(s.Expr, exposureBefore(pipeline[:i]))
-			if !removesDetectedLevel(pipeline[:i]) || lower.HoldsLevel(pipeline[:i]) {
-				// Loki attaches detected_level at ingest: a line key of that name never hides the label. Behind a drop
-				// or keep matcher on it, or a parser after a removal, the query plan filters the value Loki holds there.
+			if !removesDetectedLevel(pipeline[:i]) {
+				// Loki attaches detected_level at ingest: a line key of that name never hides the label.
 				conditions = slices.DeleteFunc(conditions, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
+			} else if held, ingest := lower.HeldLevel(pipeline[:i]); held {
+				// Behind a drop or keep matcher on it, or a parser after a removal, the query plan filters the value Loki
+				// holds there (Proxy.planHeldLevel).
+				for j := range conditions {
+					if conditions[j].name == detectedLevelLabel {
+						conditions[j].heldLevel, conditions[j].heldIngest = true, ingest
+					}
+				}
 			}
 			exposure.filters = append(exposure.filters, conditions...)
 		case *logqlpkg.LabelFormatStage:

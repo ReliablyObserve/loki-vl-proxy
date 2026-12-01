@@ -143,15 +143,35 @@ func levelTransition(t levelTrack, st queryplan.Stage) (levelTrack, bool) {
 	return t.with(levelOther), true
 }
 
-// HoldsLevel reports stages after which a filter on detected_level reads a value the lowering holds ahead of them
-// (heldLevelPlan): a drop or keep matcher on the label, or a json or logfmt parser after a removal, behind which the
-// plan filters the value Loki holds at the filter, not a field the stages leave.
-func HoldsLevel(stages []queryplan.Stage) bool {
+// HeldLevel reports stages after which a filter on detected_level in a log query reads a value the lowering holds
+// ahead of them (heldLevelPlan): a drop or keep matcher on the label, or a json or logfmt parser after a removal,
+// behind which the plan filters the value Loki holds at the filter, not a field the stages leave. readsIngest says the
+// held value reads the ingest level (a matcher decided the removal), which the plan derives only where the line is
+// read for it (not under -detected-level-body-scan=false).
+func HeldLevel(stages []queryplan.Stage) (held, readsIngest bool) {
 	var t levelTrack
 	for _, st := range stages {
 		t, _ = levelTransition(t, st)
 	}
-	return t.state == levelRemoved || t.state == levelParsed
+	return t.state == levelRemoved || t.state == levelParsed, t.removal != nil
+}
+
+// HeldLevelParsed reports a log query with a filter on detected_level behind a json or logfmt parser that follows a
+// removal of the label (levelParsed): that parser writes the value the filter reads, so the query is Loki's only with
+// every parser it names; readsIngest as HeldLevel.
+func HeldLevelParsed(p *queryplan.Plan) (parsed, readsIngest bool) {
+	sel, ok := p.Root.(*queryplan.LogSelect)
+	if !ok {
+		return false, false
+	}
+	var t levelTrack
+	for _, st := range sel.Stages {
+		if f, ok := st.(*queryplan.LabelFilter); ok && t.state == levelParsed && f.Expr != nil && namesLevel(f.Expr) {
+			parsed, readsIngest = true, readsIngest || t.removal != nil
+		}
+		t, _ = levelTransition(t, st)
+	}
+	return parsed, readsIngest
 }
 
 // matchesName reports a drop or keep matcher on the label name.
@@ -310,6 +330,12 @@ func buildHeldLevelPlan(op, value string, t levelTrack) (*levelFilterNodes, stri
 			// the value only on the entries the key or the filter's prefilter lets through.
 			keyPipes = append(keyPipes, logsql.PipeFilter{Expr: logsql.AnyOf{pre, onKey}})
 		}
+	case value == "" && op == "=":
+		// No ingest value is "": the entries the removal picked, as a level filter on the ingest value would pick them.
+		match, prefilter = removed, exactRemovalPrefilter(m, !t.keeps)
+	case value == "" && op == "!=":
+		// Every ingest value is not "": the entries that keep the label.
+		match, prefilter = kept, exactRemovalPrefilter(m, t.keeps)
 	case empty:
 		match = logsql.AnyOf{removed, lvGroup(levelMatchNode(f, dlField))}
 	default:
@@ -323,6 +349,19 @@ func buildHeldLevelPlan(op, value string, t levelTrack) (*levelFilterNodes, stri
 	pipes := make([]logsql.Pipe, 0, len(chain)+len(keyPipes)+2)
 	pipes = append(append(append(pipes, keyPipes...), chain...), logsql.PipeFilter{Expr: match}, logsql.PipeDelete{Labels: levelScratchAll})
 	return &levelFilterNodes{Held: true, Prefilter: prefilter, Match: match, Pipes: pipes}, ""
+}
+
+// exactRemovalPrefilter is the prefilter of the entries whose ingest value the removal matcher m names exactly (`=`),
+// where those are the entries a filter keeps (picked); nil otherwise.
+func exactRemovalPrefilter(m *logql.DropMatcher, picked bool) logsql.FilterExpr {
+	if !picked || m.Op != "=" {
+		return nil
+	}
+	f, err := translate.MatchDetectedLevel("=", m.Value)
+	if err != nil {
+		return nil
+	}
+	return levelPrefilterNode(f)
 }
 
 // constantLevelPlan is the plan of the matcher op value on a label that holds label on every entry.

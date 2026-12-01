@@ -126,8 +126,7 @@ var (
 
 // A filter on detected_level behind a stage selects the entries Loki selects, through the proxy, among them a stage
 // that writes the label (a drop or keep matcher on it, a json or logfmt parser after a removal), and behind stages
-// with no json or logfmt parser and no matcher on the label the proxy's entries carry the detected_level labels Loki's
-// do, category by category. Behind those parsers the labels differ on lines with a level key of their own
+// with no json or logfmt parser the proxy's entries carry the detected_level labels Loki's do, category by category. Behind those parsers the labels differ on lines with a level key of their own
 // (semantics/detected-level-labels-after-parser, open): only the selection is held there.
 //
 // conformance: semantics/level-filter-after-stage, severity-detected-level-derivation, loki_api_v1_query_range
@@ -180,10 +179,9 @@ func TestCompat_LevelFilterAfterStageLikeLoki(t *testing.T) {
 						t.Errorf("%s: Loki selects it, the proxy does not", names[stamp])
 						continue
 					}
-					// The labels behind a parser (semantics/detected-level-labels-after-parser) and behind a drop or keep
-					// matcher on the label (severity/detected-level-stage-side-effects) are open: only the selection is held.
-					if strings.Contains(stage, "json") || strings.Contains(stage, "logfmt") || strings.Contains(stage, "detected_level=") ||
-						strings.Contains(stage, "detected_level!") {
+					// The labels behind a parser are open (semantics/detected-level-labels-after-parser): only the
+					// selection is held there.
+					if strings.Contains(stage, "json") || strings.Contains(stage, "logfmt") {
 						continue
 					}
 					if g, w := level(got), level(want); g != w {

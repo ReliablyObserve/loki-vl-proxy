@@ -64,31 +64,61 @@ func TestLevelAfterStageServedFromPlan(t *testing.T) {
 	}
 }
 
-// A line key called detected_level never hides the label from a filter, which Loki attaches at ingest, nor behind a
-// drop or keep matcher on it or a json or logfmt parser after a removal, where the plan filters the value Loki holds;
-// behind a stage the plan does not follow (a second parser after a removal) the response check stays.
+// A line key called detected_level never hides the label from a filter, which Loki attaches at ingest. Behind a drop
+// or keep matcher on it or a json or logfmt parser after a removal the response check stays only where the string
+// translator writes the query: the plan filters the value Loki holds there. It goes with the lowering on; it stays
+// with the lowering off, and, for a value a matcher decided from the ingest level, with -detected-level-body-scan=false
+// (the plan leaves that query to the translator). Behind a stage the plan does not follow (a second parser after a
+// removal) it always stays.
 //
 // conformance: semantics/level-filter-after-stage
 func TestDetectedLevelFilterIsNoLineFieldFilter(t *testing.T) {
-	for q, want := range map[string]bool{
-		`{a="b"} | detected_level="x"`:                                       false,
-		`{a="b"} | detected_level!="x" | level="y"`:                          false,
-		`{a="b"} | json | detected_level="x"`:                                false,
-		`{a="b"} | keep detected_level | detected_level="x"`:                 false,
-		`{a="b"} | drop detected_level | json | logfmt | detected_level="x"`: true,
-		`{a="b"} | drop detected_level | json | detected_level="x"`:          false,
-		`{a="b"} | keep a | logfmt | detected_level="x"`:                     false,
-		`{a="b"} | drop detected_level="y" | detected_level="x"`:             false,
-		`{a="b"} | keep detected_level="y" | json | detected_level="x"`:      false,
+	loki := func(more func(*Config)) func(*Config) {
+		return func(c *Config) {
+			c.LabelStyle, c.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
+			more(c)
+		}
+	}
+	on := newLoweringProfileProxy(t, "loki", loki(func(*Config) {}), "")
+	off := newLoweringProfileProxy(t, "loki", loki(func(c *Config) { c.DisableQueryPlanLowering = true }), "")
+	stored := newLoweringProfileProxy(t, "loki", loki(func(c *Config) { c.DisableDetectedLevelBodyScan = true }), "")
+	for _, c := range []struct {
+		q                     string
+		pure, on, off, stored bool
+	}{
+		{`{a="b"} | detected_level="x"`, false, false, false, false},
+		{`{a="b"} | detected_level!="x" | level="y"`, false, false, false, false},
+		{`{a="b"} | json | detected_level="x"`, false, false, false, false},
+		{`{a="b"} | keep detected_level | detected_level="x"`, false, false, false, false},
+		{`{a="b"} | drop detected_level | json | logfmt | detected_level="x"`, true, true, true, true},
+		{`{a="b"} | drop detected_level | json | detected_level="x"`, true, false, true, false},
+		{`{a="b"} | keep a | logfmt | detected_level="x"`, true, false, true, false},
+		{`{a="b"} | drop detected_level="y" | detected_level="x"`, true, false, true, true},
+		{`{a="b"} | keep detected_level="y" | json | detected_level="x"`, true, false, true, true},
 	} {
-		lq, err := parsedLogQuery(q)
+		lq, err := parsedLogQuery(c.q)
 		if err != nil {
 			t.Fatal(err)
 		}
 		exposure := pipelineAddsLabels(lq.Pipeline)
-		got := slices.ContainsFunc(exposure.filters, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
-		if got != want {
-			t.Errorf("%s: a line field filter on detected_level %v, want %v", q, got, want)
+		has := func(e *lineFieldExposure) bool {
+			return slices.ContainsFunc(e.filters, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
+		}
+		if got := has(&exposure); got != c.pure {
+			t.Errorf("%s: a line field filter on detected_level %v, want %v", c.q, got, c.pure)
+		}
+		for _, p := range []struct {
+			name string
+			p    *Proxy
+			want bool
+		}{{"lowering on", on, c.on}, {"lowering off", off, c.off}, {"no body scan", stored, c.stored}} {
+			if got := has(p.p.lineFieldExposure(c.q)); got != p.want {
+				t.Errorf("%s (%s): a line field filter on detected_level %v, want %v", c.q, p.name, got, p.want)
+			}
+			shape := p.p.newLogQueryShape(c.q)
+			if got := has(&shape.exposure); got != p.want {
+				t.Errorf("%s (%s): the window shape's line field filter on detected_level %v, want %v", c.q, p.name, got, p.want)
+			}
 		}
 	}
 }

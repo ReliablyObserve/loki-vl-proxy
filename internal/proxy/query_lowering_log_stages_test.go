@@ -279,6 +279,9 @@ func FuzzLogFlipGate(f *testing.F) {
 		"{A=\"0\"}|regexp\t`(?<0>0)`", "{A=\"0\"} |regexp\n`(?P<0a>x)`", "{A=\"0\"}|pattern\r\n\"<a> x\"",
 		"{A=\"0\"} | regexp \t\"(?P<9>x)(?P<b>y)\"", "{A=\"0\"} |= \"x\" |regexp\r`(?<a>0)`", "{A=\"0\"}|regexp\v`(?<a>0)`",
 		"{A=\"0\"}|regexp\f`(?<a>0)`", "{A=\"0\"}|pattern\u0085\"<a> x\"", "{A=\"0\"}|regexp\u00a0`(?<a>0)`",
+		// A level filter behind a drop or keep matcher on the label, or a parser after a removal: the plan holds the value.
+		`{app="a"} | drop detected_level="x" | json | detected_level="y"`, `{app="a"} | keep a | logfmt | detected_level!="z"`,
+		`{app="a"} | keep detected_level!="info" | detected_level=~"error|warn"`,
 	} {
 		f.Add(q)
 	}
