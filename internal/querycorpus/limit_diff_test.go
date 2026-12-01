@@ -39,7 +39,8 @@ import (
 // Answers are recorded per data kind (testdata/limit-diff/<kind>.jsonl.gz, the metric differential's record format:
 // Loki's answer per request kind and max_query_series, VictoriaLogs' answers by request, each body once). The test
 // runs only when LVP_LIMIT_DIFF names the data kinds ("all" for every one); LVP_RUN_ORACLES=1 records them first,
-// LVP_LIMIT_DIFF_SAMPLE=<n> takes a spread of n queries (no recording is written for a sample).
+// LVP_LIMIT_DIFF_SAMPLE=<n> takes a spread of n queries and LVP_LIMIT_DIFF_ROOTS=log|metric one side (measurements:
+// no recording is written for them).
 
 const (
 	limitDiffDir = "testdata/limit-diff"
@@ -335,7 +336,7 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 				t.Fatal(err)
 			}
 			for i := lo; i < hi; i++ {
-				front := &metricFront{version: prof.version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}}
+				front := &metricFront{version: prof.version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}, clockFree: true}
 				for _, lp := range limitProfilesOf(kind) {
 					for _, r := range queries[i].reqs {
 						r.limits = lp.limits
@@ -583,7 +584,7 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 						continue
 					}
 					r.limits = lp.limits
-					run := runMetricHandler(t, prof, r, &metricFront{version: prof.version, answers: recorded})
+					run := runMetricHandler(t, prof, r, &metricFront{version: prof.version, answers: recorded, clockFree: true})
 					if len(run.missing) > 0 {
 						stale = append(stale, fmt.Sprintf("%s %s %s VictoriaLogs request %s of %s", prof.name, lp.name, r.kind, run.missing[0], ldq.q))
 						continue
@@ -658,8 +659,19 @@ func TestLimitDifferential(t *testing.T) {
 		}
 	}
 	t.Logf("representatives: %d (%d log, %d metric or rejected); left out: %v", len(all), logRoots, metric, left)
+	if roots := os.Getenv("LVP_LIMIT_DIFF_ROOTS"); roots == "log" || roots == "metric" {
+		// One side only (a measurement): no recording is written.
+		var side []limitDiffQuery
+		for _, ldq := range all {
+			if ldq.log == (roots == "log") {
+				side = append(side, ldq)
+			}
+		}
+		all = side
+	}
 	n, _ := strconv.Atoi(os.Getenv("LVP_LIMIT_DIFF_SAMPLE"))
 	all = limitDiffSample(all, n)
+	partial := n > 0 || os.Getenv("LVP_LIMIT_DIFF_ROOTS") != ""
 	for _, kind := range kinds {
 		if _, ok := limitDiffFixtureVersions[kind]; !ok {
 			t.Fatalf("unknown data kind %q", kind)
@@ -675,7 +687,7 @@ func TestLimitDifferential(t *testing.T) {
 			for _, r := range recs {
 				answers[r.Q] = r
 			}
-			if n == 0 {
+			if !partial {
 				if err := os.MkdirAll(limitDiffDir, 0o755); err != nil {
 					t.Fatal(err)
 				}

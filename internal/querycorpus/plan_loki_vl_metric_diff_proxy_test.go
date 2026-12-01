@@ -41,6 +41,9 @@ type metricFront struct {
 	upstream string
 	tenant   uint32
 	answers  map[string]metricVLAnswer
+	// clockFree keys a request off the data paths (the field and stream metadata a handler reads over a window
+	// ending at the wall clock) without its start and end, so a replay later in time finds its answer.
+	clockFree bool
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -77,6 +80,9 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	key := metricRequestKey(r, body)
+	if s.clockFree && !strings.HasPrefix(r.URL.Path, "/select/logsql/stats_query") && r.URL.Path != "/select/logsql/query" {
+		key = clockFreeKey(key)
+	}
 	s.mu.Lock()
 	s.sent = append(s.sent, key)
 	s.mu.Unlock()
@@ -98,6 +104,18 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(a.Status)
 	_, _ = io.WriteString(w, a.Body)
+}
+
+// clockFreeKey is a request key without its start and end.
+func clockFreeKey(key string) string {
+	path, raw, _ := strings.Cut(key, "?")
+	form, err := url.ParseQuery(raw)
+	if err != nil {
+		return key
+	}
+	form.Del("start")
+	form.Del("end")
+	return path + "?" + form.Encode()
 }
 
 // forward sends the request to VictoriaLogs under the data set's tenant, on a context of its own: a request the
