@@ -13,10 +13,18 @@ proxy: |
   A selector's pattern state (patterns-loki-mining) has one holder in the
   fleet: the owner of its key (tenant scope and identity, and the selector's
   LogsQL filter) in the peers' ring, then its replica. A peer forwards a
-  /patterns request to it (patternsFromOwner: the client's headers, the peers'
-  X-Peer-Token and X-Loki-VL-Patterns-Forwarded; the holder answers it from its
-  own state and never forwards it again; a forward mark without the token is a
-  client's header) and answers locally when both fail. The holder writes the
+  /patterns request once, to the first of them that answers a presence check
+  (patternsFromOwner: the client's headers, the peers' X-Peer-Token,
+  X-Loki-VL-Patterns-Forwarded and the forward's budget,
+  -patterns-owner-forward-timeout or the request's deadline less
+  -patterns-owner-forward-margin; the holder answers it from its own state,
+  never forwards it again and stops its work at the budget; a forward mark or
+  budget without the token is a client's header), and answers locally when the
+  forward fails. A holder whose state cannot answer the request replies so at
+  once with its count of the range's lines (X-Loki-VL-Patterns-State: none),
+  and the peer answers from the range's own lines without a state of its own;
+  forwarded requests have their own response cache and flight keys on the
+  holder, so that reply never reaches a client. The holder writes the
   state to the cache under the same key (memory, disk, and write-through to its
   replica; in parts of at most 4 MB, a manifest under the key) when it is built
   and at most every minute as it refreshes; a peer without the state reads it
@@ -41,7 +49,7 @@ decisions:
       of patterns, and reads a selector's lines once for the fleet.
     evidence: 'compose stack, 2026-11-07: three peers identical on 9 of 9 shape x range requests after, 0 of 2 checked before'
     code: [internal/proxy/patterns_owner.go]
-    tests: [TestPatternStateIsHeldByOnePeer, TestPatternsForwardMarkNeedsThePeerToken, TestPatternsAnsweredLocallyWhenTheOwnersAreDown, TestPatternsSkipAFrozenOwnerWithinThePeerTimeout, TestPeerCache_ReachableIsBoundedByThePeerTimeout]
+    tests: [TestPatternStateIsHeldByOnePeer, TestPatternsForwardMarkNeedsThePeerToken, TestPatternsAnsweredLocallyWhenTheOwnersAreDown, TestPatternsSkipAFrozenOwnerWithinThePeerTimeout, TestPeerCache_ReachableIsBoundedByThePeerTimeout, TestPatternsOwnerWithoutStateRepliesAtOnce, TestPatternsSlowOwnerCostsOneBoundedForward, TestPatternsForwardBudget, TestPatternsForwardBudgetNeedsThePeerToken, TestPatternsNoStateReplyNeverAnswersAClient]
     history:
       - date: '2026-11-07'
         what: 'e2e-fleet edge_owner_paused_timeout_bound: /patterns on proxy-b and proxy-c with the state owner (proxy-a) paused'
@@ -50,7 +58,14 @@ decisions:
         effect: 'e2e-fleet failed intermittently on pull requests and on main after the fleet-wide pattern state (#1148)'
         fixed_by: 'fix/patterns-owner-reachable'
         after: 'a presence check (/_cache/has) within the peer timeout first, counting towards the peer breaker; an owner that does not answer it is skipped; unit reproduction 30.0 s before, within the 300 ms test peer timeout after'
-    quality: 'With the owner stopped, frozen or unreachable, a /patterns request costs at most the peer timeout more than a cold answer; with the owner up, it still gets patternsOwnerTimeout to build the state, so the fleet keeps one state per selector.'
+      - date: '2026-12-01'
+        what: '/patterns asked on a replica that does not hold the state, the owner over capacity (no state for the selector; its VictoriaLogs reads delayed), three host replicas at RF1 and RF2 (docs/real-life-scenarios.md, bench/scenarios/results/patterns-owner-forward.json)'
+        measured: 'reads 12 s slower: 24.3-24.4 s; 20 s slower: 30.3 s and 8 VictoriaLogs calls, 4 of them the owner''s, cancelled'
+        cause: 'the replica waited for the owner to answer the request without a state, up to patternsOwnerTimeout (30 s, hard-coded), then forwarded it to the next replica for up to 30 s more, and only then answered itself; the owner''s reads were lost when it gave up'
+        effect: 'slow and cancelled Drilldown patterns requests, VictoriaLogs time spent on answers nobody received'
+        fixed_by: 'perf/patterns-forward-deadline'
+        after: 'one forward per request for at most -patterns-owner-forward-timeout (or the deadline less -patterns-owner-forward-margin), its budget sent to the owner; an owner without a state replies at once with its count of the range; 12.6 s and 20.5 s, 4 VictoriaLogs calls, the same patterns'
+    quality: 'With the owner stopped, frozen or unreachable, a /patterns request costs at most the peer timeout more than a cold answer; with the owner up, it gets one forward of at most -patterns-owner-forward-timeout (30 s, or the request deadline less -patterns-owner-forward-margin) to build the state, so the fleet keeps one state per selector; an owner without a state answers at once, and the request is answered locally with no VictoriaLogs read made twice.'
   - id: patterns-forward-through-the-public-route
     chosen: Forward to the holder's own /loki/api/v1/patterns with the client's headers
     over: [a peer-only route that would carry the tenant's identity itself]

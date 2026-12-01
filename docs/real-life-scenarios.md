@@ -302,6 +302,36 @@ Timed requests where main and the change returned the same bytes: 12 of 12.
 
 [//]: # (scenario:patterns-stack:end)
 
+## Logs Drilldown: patterns on a replica that does not hold the state
+
+A user opens the patterns of a service in Logs Drilldown and the request lands on a replica that does not hold the
+selector's pattern state. That replica forwards the request to the replica that holds it (the state's owner in the
+peer ring). Before the change it waited for the owner's whole answer, up to 30 s, then for the next replica's, up to
+30 s more, and only then answered itself. Now it forwards once: an owner without a state replies at once, and the
+replica answers from the range's own lines with the owner's count of them. "VL calls" are the calls of every replica
+for the request. The owner here is over capacity: its VictoriaLogs reads are delayed, the other replicas' are not.
+
+There is **no Loki figure**: Loki answers patterns from its pattern ingesters.
+
+[//]: # (scenario:patterns-owner-forward:start)
+
+Measured 2026-12-01. Main `ce448423f`, change `66d0da8f7`. Stack: host harness: three proxy replicas as host processes in one peer ring (-peer-replication-factor 1 and 2), cold for every request; VictoriaLogs v1.54.0 in-process behind one counting reverse proxy that delays the VictoriaLogs reads of the state owner's replica only; each request asked on a replica that holds no state of the selector. Data: 32,400 generated lines over the last 3 hours: a 30,000-line selector (no state: -patterns-exact-max-lines=1000 -patterns-state-max-build-lines=0) and a 2,400-line one (the owner builds its state on the request, default flags).
+
+| scenario | replication | main | change |
+| --- | --- | --- | --- |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF1 | 30.3-30.4 s; 8 VL calls | 20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF2 | 30.3 s; 8 VL calls | 20.5-20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF1 | 24.4 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF2 | 24.3 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF1 | 56-76 ms; 4 VL calls | 31-44 ms; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF2 | 33 ms; 4 VL calls | 24-30 ms; 4 VL calls |
+| owner builds the state on the request | RF1 | 18-26 ms; 9 VL calls | 20-25 ms; 9 VL calls |
+| owner builds the state on the request | RF2 | 17-21 ms; 9 VL calls | 16-20 ms; 9 VL calls |
+
+Requests answered 200: 40 of 40. Scenarios where main and the change answered the same patterns: 8 of 8.
+
+[//]: # (scenario:patterns-owner-forward:end)
+
 ## Why Loki lists more pods
 
 Earlier text described the extra Loki pods as unexplained (also the release note of the index store, 2.395.0). The cause
