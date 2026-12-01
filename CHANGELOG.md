@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
+  - An extraction list (`| json a, b="c"`) sets the error with no details on a line that does not open like JSON. A member it fails to read gets the error with jsonparser's message.
+  - `| keep` keeps both labels.
+  - `| drop __error__` follows Loki: the details stay only when the parser had read a label before it failed.
+  - Answers for 1,365 line and stage pairs match Loki's.
+  - Still as before: filters on `__error__`, `| logfmt --strict`, `| unpack`, and the labels Loki reads before a failure.
+- A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
+- `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
+- `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
+
+## [2.400.0] - 2026-11-30
+
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
@@ -17,12 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
   - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
   - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
-
-### Fixed
-
-- A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
-- `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
-- `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
 
 ## [2.399.2] - 2026-11-30
 
