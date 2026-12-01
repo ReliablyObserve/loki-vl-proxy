@@ -122145,6 +122145,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/parsed-value-restriction": [],
   "semantics/parser-probe-drop-keeps-range": [
     {
       "baseline": "release",

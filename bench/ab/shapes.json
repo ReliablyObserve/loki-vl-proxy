@@ -134,6 +134,31 @@
       "explore-logs-volume-json",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "J explore volume, logfmt exact filter",
+     "query": "sum by (level, detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | table=\"orders\" | drop __error__, __error_details__ [1m]))",
+     "covers": [
+      "semantics/parsed-value-restriction",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "K level count, logfmt exact filter, no drop",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | db=\"payments\" [1m]))",
+     "covers": [
+      "semantics/parsed-value-restriction",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "L explore volume, json exact filter",
+     "query": "sum by (level, detected_level) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | upstream=\"payment-service\" | drop __error__, __error_details__ [1m]))",
+     "covers": [
+      "semantics/parsed-value-restriction",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },

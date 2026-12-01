@@ -256,6 +256,20 @@ For non-parser metric queries, the default path remains single-shot `stats_query
 - unwrap-required functions fail with Loki-style `invalid aggregation <func> without unwrap` errors when unwrap is omitted
 - manual compatibility execution is scoped to affected metric families and does not replace direct backend stats execution globally
 
+#### Raw-row reads with an exact filter after a parser
+
+When a `| json` or `| logfmt` metric is answered by the raw-row evaluator (a parse-risk probe found a line Loki and VictoriaLogs read differently, or the pipeline is one the stats pushdown does not cover), the fetch query keeps only the rows an exact label filter after the parser (`| logfmt | ID="v"`) can let through. It adds one filter pipe per such filter:
+
+```logsql
+<selector and line filters> | filter ~"v" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[<letters>]" OR ID:*
+```
+
+- `~"v"`: the line holds the value, as the translator writes `|= "v"`. A value without an escape is its own text in the line.
+- The two regexps (a backslash, then a character outside the safe escapes): the line holds an escape (`\u`, `\x`, any other, or `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t` when the value holds the escape's character or the character it decodes to) that may decode to a character of the value.
+- `ID:*` and the other stored names of the label (its VictoriaLogs spelling, a custom mapping, an alias): the label comes from a stream label or structured metadata.
+
+The evaluator still applies every stage, so the answer does not change. With a translated label style (`-label-style=underscores`, field mappings), the field names of the window are listed after the read (one `field_names` call); a name the pipe does not list that exposes the label (for example `ID.`, which the underscore style reads as `ID`) sends the request to the full read. A value holding a space or U+FFFD (JSON and Loki's logfmt turn an invalid byte into one of them), a non-exact filter (`!=`, `=~`, `!~`, `ip()`), two parsers, `unpack`, a projected JSON key, `-json-line-fields-as-line-keys` and the labels the read path derives (`detected_level`, `level`, `service_name`) keep the full read. A read that still passes `-backend-max-decoded-response-bytes` answers Loki's `ResourceExhausted` error with the limit flag in the request log line. Registry case `semantics/parsed-value-restriction`.
+
 ### Formatting and Normalization
 
 | LogQL feature | Proxy behavior |

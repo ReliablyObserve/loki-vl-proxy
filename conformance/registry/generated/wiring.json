@@ -2422,6 +2422,9 @@
       "internal/querycorpus/shadow_rejected_loki_test.go",
       "test/e2e-compat/error_answers_like_loki_test.go"
     ],
+    "semantics/parsed-value-restriction": [
+      "internal/proxy/ordered_json_parsed_value_restriction_test.go"
+    ],
     "semantics/parser-probe-drop-keeps-range": [
       "internal/logql/drop_parser_stages_test.go",
       "internal/proxy/parser_probe_drop_loki_test.go",
@@ -3577,7 +3580,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 803,
+  "registry_items": 804,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5213,6 +5216,9 @@
       "quality/query-range-extent-cache",
       "quality/query-range-settled-steps",
       "semantics/two-parsers-keep-one"
+    ],
+    "internal/proxy/ordered_json_parsed_value_restriction_test.go": [
+      "semantics/parsed-value-restriction"
     ],
     "internal/proxy/ordered_json_raw_chunks_test.go": [
       "loki_api_v1_query_range",
@@ -8036,7 +8042,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 973,
+  "tests_with_markers": 974,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8195,5 +8201,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 533
+  "wired_items": 534
 }

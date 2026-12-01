@@ -956,6 +956,9 @@
     "semantics/parsed-unwrap-vector-fold-values-residual | compare:observed",
     "semantics/parsed-unwrap-vector-fold-values-residual | gap:open",
     "semantics/parsed-unwrap-vector-fold-values-residual | query",
+    "semantics/parsed-value-restriction | compare:exact",
+    "semantics/parsed-value-restriction | perf",
+    "semantics/parsed-value-restriction | query",
     "semantics/parser-probe-drop-keeps-range | compare:observed",
     "semantics/parser-probe-drop-keeps-range | gap:fixed",
     "semantics/parser-probe-drop-keeps-range | perf",
@@ -2444,6 +2447,7 @@
     "internal/proxy/ordered_json_mixed_stats_test.go | quality/query-range-extent-cache",
     "internal/proxy/ordered_json_mixed_stats_test.go | quality/query-range-settled-steps",
     "internal/proxy/ordered_json_mixed_stats_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_raw_chunks_test.go | loki_api_v1_query_range",
     "internal/proxy/ordered_json_raw_chunks_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_recorded_test.go | limits/drilldown-breakdown-keeps-busiest",
@@ -4059,12 +4063,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 73,
-      "explore": 288,
+      "explore": 289,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 970,
+      "go": 971,
       "playwright": 3
     },
     "page_kinds": {
@@ -4079,14 +4083,14 @@
       "detected_field_sample": 2,
       "expect:client_error": 12,
       "log_entries": 51,
-      "metric_points": 165,
+      "metric_points": 168,
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 125,
+    "shape_covers_distinct": 126,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 533
+    "wired_items": 534
   },
   "gates": [
     "A/B shape selection",
@@ -4492,6 +4496,7 @@
     "invalid_sort_desc_on_log_query",
     "invalid_sort_on_log_query",
     "invalid_topk_on_log_query",
+    "json_detected_level_volume_exact_filter",
     "json_error_filter_rate_outer_sum",
     "json_extraction_list_metric_projected_level",
     "json_extraction_list_projected_level",
@@ -4516,6 +4521,8 @@
     "line_filters_chain_mixed",
     "line_filters_chained",
     "line_filters_negative_regex",
+    "logfmt_detected_level_exact_filter",
+    "logfmt_detected_level_volume_exact_filter",
     "logfmt_extraction_list_metric_projected_level",
     "logfmt_extraction_list_projected_level",
     "logfmt_full_parser_projected_level",
@@ -4792,6 +4799,9 @@
     "json-filter-pushdown/G field breakdown pipeline (drilldown)",
     "json-filter-pushdown/H field breakdown service_version (drilldown)",
     "json-filter-pushdown/I grafana volume of B",
+    "json-filter-pushdown/J explore volume, logfmt exact filter",
+    "json-filter-pushdown/K level count, logfmt exact filter, no drop",
+    "json-filter-pushdown/L explore volume, json exact filter",
     "keep-matchers/KM1 logs, keep level matcher and app",
     "keep-matchers/KM2 logs, filter after a matcher keep",
     "keep-matchers/KM3 count by level over a matcher keep",

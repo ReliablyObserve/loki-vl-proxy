@@ -1,0 +1,72 @@
+id: semantics/parsed-value-restriction
+title: The raw-row read of a metric with an exact label filter after `| logfmt` or `| json` reads only the rows the filter can let through
+proves:
+  - parser-error-and-label-collision
+consumer: explore
+evidence: needs recording
+why: |
+  Grafana Explore adds `sum by (level, detected_level) (count_over_time(<query>
+  | drop __error__, __error_details__ [step]))` to every logs query as its
+  volume. With `| logfmt | ID="v"`, the volume of a selector holding a line
+  that Loki's logfmt parser and VictoriaLogs' unpack_logfmt read differently
+  (an escaped quote is enough) goes to the raw-row evaluator, whose fetch
+  query held only the selector and the line filters: the label filter after
+  the parser stayed a stage of the evaluator, so it read every row of the
+  selector. On a large selector the read passed the decoded-body cap and the
+  query answered `500 rpc error: code = ResourceExhausted` while the log query
+  with the same pipeline answered.
+
+  The fetch query of the raw-row evaluator now adds one filter pipe per exact
+  filter `L="v"` after a parser: the rows whose line holds v (the
+  translator's `|=` regexp), whose line holds an escape that can decode to a
+  character of v, or which hold a stored field that exposes L. A value without
+  an escape is its own text in the line, an escape the pipe leaves out
+  decodes to a character that is not in v, and a stored field supplies the
+  label otherwise, so the read keeps every row the filter can let through and
+  the evaluator still applies every stage. With a translated label style the
+  window's field names are listed after the read (one field_names call); a
+  name the pipe does not list that exposes L sends the request to the full
+  read. Values holding a space or U+FFFD, non-exact filters, mixed parsers,
+  unpack, projected JSON keys, placeholder lines and the labels the read path
+  derives (detected_level, level, service_name) keep the full read.
+
+  Layer: proxy raw-row evaluator fetch (VictoriaLogs filter pipe and
+  field_names). The answer does not change; a read over the cap still answers
+  Loki's ResourceExhausted with the limit flag in the request log line.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({app="payment-service",env="production"} | logfmt | table="orders" | drop __error__, __error_details__ [1m]))'
+    start: now-3h
+    end: now
+    step: "10"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (detected_level) (count_over_time({app="payment-service",env="production"} | logfmt | db="payments" [1m]))'
+      - query: 'sum by (level, detected_level) (count_over_time({app="api-gateway",env="production"} | json | upstream="payment-service" | drop __error__, __error_details__ [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values. When the parse-risk probe sends
+    the query to the raw-row evaluator, its `/select/logsql/query` call
+    carries `| filter ~"orders" OR ~"\\\\[...]" OR ~"\\\\[...]" OR table:*`
+    after the selector, followed by one `/select/logsql/field_names` call over
+    the same window. Unit proof: TestParsedValueRestrictionAnswersLargeSelector
+    (500 on the base build over a capped body, Loki's answer after),
+    TestParsedValueRestrictionMatchesFullRead (restricted read equals the full
+    read; every row the plan keeps matches the restriction),
+    TestParsedValueRestrictionStoredFields, FuzzParsedValueRestriction.
+    The stack run against Loki is to be recorded.
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

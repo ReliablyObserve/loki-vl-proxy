@@ -172,6 +172,39 @@
       "require_non_empty": true
     },
     {
+      "id": "logfmt_detected_level_volume_exact_filter",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level, detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | table=\"orders\" | drop __error__, __error_details__ [1m]))",
+      "step": "10",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "logfmt_detected_level_exact_filter",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | db=\"payments\" [1m]))",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "json_detected_level_volume_exact_filter",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level, detected_level) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | upstream=\"payment-service\" | drop __error__, __error_details__ [1m]))",
+      "step": "10",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
       "id": "json_numeric_equality_range",
       "family": "parser_pipeline",
       "endpoint": "query_range",
