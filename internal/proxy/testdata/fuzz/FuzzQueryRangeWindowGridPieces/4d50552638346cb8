@@ -1,0 +1,6 @@
+go test fuzz v1
+int64(235)
+byte('w')
+byte('¬')
+byte('3')
+bool(true)
