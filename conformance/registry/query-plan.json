@@ -556,8 +556,8 @@
     }
   },
   "route_parity": {
-    "rows": 2829,
-    "runs": 28290,
+    "rows": 2830,
+    "runs": 28300,
     "profiles": [
       "instant",
       "step=range",
@@ -565,7 +565,7 @@
       "step\u003erange",
       "24h chunk"
     ],
-    "native": 13314,
+    "native": 13324,
     "mismatches": 0,
     "delegated_by_construct": {
       "BinOp bool": 90,
@@ -661,14 +661,14 @@
       "VectorLit": 10
     },
     "statuses": {
-      "200": 27520,
-      "400": 740,
+      "200": 27528,
+      "400": 742,
       "500": 30
     },
     "routes": {
       "24h chunk/BinOp": "fe442dfd4e75ee3c",
       "24h chunk/LabelReplace": "6f398bcd94e3c201",
-      "24h chunk/LogSelect": "9adaf612b7cfd50e",
+      "24h chunk/LogSelect": "9be423685b91fcba",
       "24h chunk/RangeAgg": "889786f2d0ce9d48",
       "24h chunk/Rank": "52f8d8e4cda68a66",
       "24h chunk/Scalar": "b01ddfee0a162681",
@@ -676,7 +676,7 @@
       "24h chunk/VectorLit": "fafe78111335aec9",
       "instant/BinOp": "0aae24089df1b490",
       "instant/LabelReplace": "e5147fb2eeb20423",
-      "instant/LogSelect": "237eb5461b456c07",
+      "instant/LogSelect": "5d543d31b93cecb6",
       "instant/RangeAgg": "c026d6f26925ba7c",
       "instant/Rank": "14007f92bbefc687",
       "instant/Scalar": "058ee94c303a0c46",
@@ -684,7 +684,7 @@
       "instant/VectorLit": "29ac61516bcfbcbb",
       "step\u003crange/BinOp": "2b79f7fdfd89574a",
       "step\u003crange/LabelReplace": "09bdb3a4778b35db",
-      "step\u003crange/LogSelect": "9adaf612b7cfd50e",
+      "step\u003crange/LogSelect": "9be423685b91fcba",
       "step\u003crange/RangeAgg": "03bf998cf61c2e8b",
       "step\u003crange/Rank": "49bcc57fc4e57ff4",
       "step\u003crange/Scalar": "b01ddfee0a162681",
@@ -692,7 +692,7 @@
       "step\u003crange/VectorLit": "fafe78111335aec9",
       "step=range/BinOp": "0f4a6ce21bfba71f",
       "step=range/LabelReplace": "f31e194d26db4d73",
-      "step=range/LogSelect": "9adaf612b7cfd50e",
+      "step=range/LogSelect": "9be423685b91fcba",
       "step=range/RangeAgg": "4ee8bbac5d4cfd2a",
       "step=range/Rank": "bfe9f34b459e5c85",
       "step=range/Scalar": "b01ddfee0a162681",
@@ -700,7 +700,7 @@
       "step=range/VectorLit": "fafe78111335aec9",
       "step\u003erange/BinOp": "44c39e5c981d7849",
       "step\u003erange/LabelReplace": "99466b385c5b623c",
-      "step\u003erange/LogSelect": "9adaf612b7cfd50e",
+      "step\u003erange/LogSelect": "9be423685b91fcba",
       "step\u003erange/RangeAgg": "c5f6e9b46f80b8fa",
       "step\u003erange/Rank": "8519c22f32bb3700",
       "step\u003erange/Scalar": "b01ddfee0a162681",
@@ -710,7 +710,7 @@
     "calls": {
       "24h chunk/BinOp": "dafb570bd87e63a7",
       "24h chunk/LabelReplace": "8e03bee4588e19a9",
-      "24h chunk/LogSelect": "2b4623aebe7dc6bb",
+      "24h chunk/LogSelect": "f90cd065c20f4005",
       "24h chunk/RangeAgg": "d2d26c85c92b4e7b",
       "24h chunk/Rank": "ea428e57fe79f941",
       "24h chunk/Scalar": "2c7012c3274c662d",
@@ -718,7 +718,7 @@
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
       "instant/BinOp": "fe0efa97408cf03c",
       "instant/LabelReplace": "7d2d905e760a4bb2",
-      "instant/LogSelect": "eaec9885e514686f",
+      "instant/LogSelect": "52d01cf458d23da6",
       "instant/RangeAgg": "27472c1b8aaa6cab",
       "instant/Rank": "51860a4ff7f46e40",
       "instant/Scalar": "4989874b8a3c42dc",
@@ -726,7 +726,7 @@
       "instant/VectorLit": "0dc325c3d1510308",
       "step\u003crange/BinOp": "14faa68bdf1603a9",
       "step\u003crange/LabelReplace": "a2f978a62541e4dd",
-      "step\u003crange/LogSelect": "e5b0871fdd059170",
+      "step\u003crange/LogSelect": "d1e05237e8e8b494",
       "step\u003crange/RangeAgg": "d64ed59a262cbcd5",
       "step\u003crange/Rank": "ee5886e0d63ae401",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
@@ -734,7 +734,7 @@
       "step\u003crange/VectorLit": "58ad28055f0b3615",
       "step=range/BinOp": "77bd5c320b033164",
       "step=range/LabelReplace": "c5c17c50ec1f8b7c",
-      "step=range/LogSelect": "e5b0871fdd059170",
+      "step=range/LogSelect": "d1e05237e8e8b494",
       "step=range/RangeAgg": "d8a1b11c98f1b4e3",
       "step=range/Rank": "6fb929424eb50cdb",
       "step=range/Scalar": "6db69b6718a0b07a",
@@ -742,7 +742,7 @@
       "step=range/VectorLit": "58ad28055f0b3615",
       "step\u003erange/BinOp": "3c5b7cee507b677f",
       "step\u003erange/LabelReplace": "6c9829577ca7b129",
-      "step\u003erange/LogSelect": "e5b0871fdd059170",
+      "step\u003erange/LogSelect": "d1e05237e8e8b494",
       "step\u003erange/RangeAgg": "1a338189eb19da9d",
       "step\u003erange/Rank": "3fed6f35d46b03a4",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
@@ -763,8 +763,8 @@
         "repeat_runs": 0
       },
       "24h chunk/LogSelect": {
-        "runs": 634,
-        "cold": 650,
+        "runs": 636,
+        "cold": 652,
         "repeat": 2,
         "repeat_runs": 2
       },
@@ -811,7 +811,7 @@
         "repeat_runs": 0
       },
       "instant/LogSelect": {
-        "runs": 634,
+        "runs": 636,
         "cold": 0,
         "repeat": 0,
         "repeat_runs": 0
@@ -859,8 +859,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/LogSelect": {
-        "runs": 634,
-        "cold": 650,
+        "runs": 636,
+        "cold": 652,
         "repeat": 2,
         "repeat_runs": 2
       },
@@ -907,8 +907,8 @@
         "repeat_runs": 0
       },
       "step=range/LogSelect": {
-        "runs": 634,
-        "cold": 650,
+        "runs": 636,
+        "cold": 652,
         "repeat": 2,
         "repeat_runs": 2
       },
@@ -955,8 +955,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/LogSelect": {
-        "runs": 634,
-        "cold": 650,
+        "runs": 636,
+        "cold": 652,
         "repeat": 2,
         "repeat_runs": 2
       },
