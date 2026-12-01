@@ -1609,6 +1609,7 @@
     "internal/clientauth/clientauth_test.go | client-authentication",
     "internal/clientauth/fuzz_test.go | client-authentication",
     "internal/clientprofile/detect_test.go | drilldown/client-detection-captured-header-sets",
+    "internal/config/drilldown_guide_test.go | operator-configurable-limits",
     "internal/config/generate_edge_test.go | operator-configurable-limits",
     "internal/config/registry_test.go | limits/every-cap-is-a-flag",
     "internal/config/registry_test.go | operator-configurable-limits",
@@ -4038,7 +4039,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 961,
+      "go": 962,
       "playwright": 3
     },
     "page_kinds": {

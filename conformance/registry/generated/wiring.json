@@ -1052,6 +1052,7 @@
     ],
     "operator-configurable-limits": [
       "cmd/proxy/main_test.go",
+      "internal/config/drilldown_guide_test.go",
       "internal/config/generate_edge_test.go",
       "internal/config/registry_test.go",
       "internal/proxy/backend_read_bounds_test.go",
@@ -3708,6 +3709,9 @@
     ],
     "internal/clientprofile/detect_test.go": [
       "drilldown/client-detection-captured-header-sets"
+    ],
+    "internal/config/drilldown_guide_test.go": [
+      "operator-configurable-limits"
     ],
     "internal/config/generate_edge_test.go": [
       "operator-configurable-limits"
@@ -7970,7 +7974,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 964,
+  "tests_with_markers": 965,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
