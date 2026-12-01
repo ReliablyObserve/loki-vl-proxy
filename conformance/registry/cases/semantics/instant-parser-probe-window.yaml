@@ -53,4 +53,5 @@ gap:
   planned_test: 'TestInstantParserProbeReadsTheQueryWindow, TestInstantLogQueryWithTwoParsersSendsNoProbe, TestInstantParserProbeChoosesFromTheEvaluatedLines, TestInstantParserProbeWindowUnion (internal/proxy), TestCompat_InstantParserProbeReadsTheQueryWindow (test/e2e-compat, core)'
   visual: none
   visual_reason: 'the Drilldown service pages render the same counts before and after on a stream whose newest lines match the evaluated ones; the difference shows at an earlier time, covered by the e2e test'
+  note: 'Verified 2026-12-01 on main ce448423f (issue #1821 closing run, real Grafana, Drilldown header, every VictoriaLogs call delayed 4 s): the Drilldown count sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ [3h])) makes one stats call with a time range and no parser (4.0 s); v2.366.0 sends three 25-line probes without start or end and a stats call over unpack_json | unpack_logfmt (8.1 s).'
   clusters: []

@@ -4,6 +4,9 @@ This document collects operator-facing tuning guidance for knobs whose
 "right" value depends on workload shape (Grafana fleet size, dashboard
 fanout, backend headroom).
 
+For Grafana Logs Drilldown at scale (slow or remote VictoriaLogs, many services,
+many replicas, restarts), see [Tuning Logs Drilldown at scale](drilldown-tuning.md).
+
 ## Rate limits and concurrency
 
 Defaults changed in v1.56.0 from unlimited to conservative values to
