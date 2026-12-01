@@ -158,6 +158,8 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 	if !p.breaker.Allow() {
 		return nil, errors.New("circuit breaker open")
 	}
+	began := time.Now()
+	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
 	resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
 	if err != nil {
 		return nil, err

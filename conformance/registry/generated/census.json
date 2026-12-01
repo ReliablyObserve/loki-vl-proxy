@@ -2199,6 +2199,9 @@
     "internal/proxy/label_inventory_plan_log_test.go | loki_api_v1_labels",
     "internal/proxy/label_inventory_plan_log_test.go | observability-query-flow",
     "internal/proxy/label_inventory_plan_log_test.go | semantics/label-browser-cold-first-listing",
+    "internal/proxy/label_inventory_slow_pieces_test.go | loki_api_v1_labels",
+    "internal/proxy/label_inventory_slow_pieces_test.go | observability-query-flow",
+    "internal/proxy/label_inventory_slow_pieces_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/label_map_plan_test.go | architecture-syntax-package-layering",
     "internal/proxy/label_matcher_regexp_routes_test.go | loki_api_v1_detected_labels",
     "internal/proxy/label_matcher_regexp_routes_test.go | profiles/stream-selector-regexp-anchoring",
@@ -4041,7 +4044,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 962,
+      "go": 963,
       "playwright": 3
     },
     "page_kinds": {
