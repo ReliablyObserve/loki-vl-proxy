@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
 ## [2.411.0] - 2026-12-01
 
 ### Performance
 
 - `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
-
-### Fixed
-
-- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
 
 ## [2.410.1] - 2026-12-01
 
