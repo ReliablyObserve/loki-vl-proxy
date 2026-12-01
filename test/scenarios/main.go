@@ -82,6 +82,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
+	"patterns-owner-forward", "drilldown-new-range-1821",
 }
 
 func load(root string) (records, error) {
@@ -203,7 +204,10 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 }
 
 func provenance(m meta) string {
-	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.Date, m.PR, m.PR)
+	s := "Measured " + m.Date
+	if m.PR > 0 { // a record measured before its pull request had a number names none
+		s += fmt.Sprintf(" for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.PR, m.PR)
+	}
 	if m.Merged != "" {
 		s += fmt.Sprintf(" (merged as `%s`)", m.Merged)
 	}
@@ -773,6 +777,105 @@ func drilldownBudget(r records) string {
 	return b.String()
 }
 
+// drilldownNewRangeRequests are the request rows of the drilldown-new-range-1821 record, in table order.
+var drilldownNewRangeRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields"}
+
+// drilldownNewRange renders the Drilldown list requests after a 15m to 3h range change: time per round and build,
+// with the partial answers named, and the replica that never answered the shorter range.
+func drilldownNewRange(r records) string {
+	rec := r["drilldown-new-range-1821"]
+	m := rec.Meta
+	var b strings.Builder
+	fmt.Fprintf(&b, "Measured %s for #1821 (item 3). Main `%s`, change `%s`. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+	cell := func(build, phase, path string) string {
+		x := rec.pick(func(x row) bool { return x.Build == build && x.Phase == phase && x.Path == path })
+		if len(x) == 0 {
+			return "-"
+		}
+		s := span(values(x, secs), seconds) + " s"
+		partial := 0
+		for _, y := range x {
+			if y.Ask == "partial" {
+				partial++
+			}
+		}
+		if partial > 0 {
+			s += fmt.Sprintf(" (partial in %d of %d)", partial, len(x))
+		}
+		return s
+	}
+	var rows [][]string
+	for _, req := range drilldownNewRangeRequests {
+		c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+		for _, phase := range []string{"15m", "3h", "3h +40s"} {
+			for _, build := range []string{"main", "pr"} {
+				c = append(c, cell(build, phase, req))
+			}
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request", "15m: main", "15m: change", "3h right after: main", "3h right after: change", "3h 40 s later: main", "3h 40 s later: change"}, rows)
+	fmt.Fprintf(&b, "\nA second replica that never answered the 15m range, asked for `/labels` over 3h: main %s, change %s.\n",
+		cell("main", "peer", "labels"), cell("pr", "peer", "labels"))
+	return b.String()
+}
+
+// patternsOwnerForward is one /patterns request on a replica that does not hold the selector's pattern state, per
+// scenario (Phase, its title in Query) and replication factor (Cell), main against the change: the request's time and
+// the VictoriaLogs calls of the whole fleet for it.
+func patternsOwnerForward(r records) string {
+	rec := r["patterns-owner-forward"]
+	var rows [][]string
+	var phases []string
+	titles := map[string]string{}
+	for _, x := range rec.Rows {
+		if _, ok := titles[x.Phase]; !ok {
+			phases = append(phases, x.Phase)
+			titles[x.Phase] = x.Query
+		}
+	}
+	same, pairs := 0, 0
+	for _, phase := range phases {
+		for _, cell := range []string{"rf1", "rf2"} {
+			cells := []string{titles[phase], strings.ToUpper(cell[:2]) + cell[2:]}
+			var shas []string
+			for _, b := range buildNames {
+				s := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Build == b.id })
+				if len(s) == 0 {
+					cells = append(cells, "-")
+					continue
+				}
+				took := span(values(s, ms), whole) + " ms"
+				if slices.Max(values(s, ms)) >= 1000 {
+					secs := make([]float64, len(s))
+					for i, x := range s {
+						secs[i] = x.MS / 1000
+					}
+					took = span(secs, tenth) + " s"
+				}
+				cells = append(cells, took+"; "+span(values(s, calls), whole)+" VL calls")
+				shas = append(shas, s[0].SHA)
+			}
+			if len(shas) == 0 {
+				continue // not measured at this replication factor
+			}
+			if len(shas) == 2 {
+				pairs++
+				if shas[0] == shas[1] {
+					same++
+				}
+			}
+			rows = append(rows, cells)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"scenario", "replication", "main", "change"}, rows)
+	ok := rec.pick(func(x row) bool { return x.Status == 200 })
+	fmt.Fprintf(&b, "\nRequests answered 200: %d of %d. Scenarios where main and the change answered the same patterns: %d of %d.\n", len(ok), len(rec.Rows), same, pairs)
+	return b.String()
+}
+
 // issuesProvenance is the provenance line of a record measured for issues rather than for one pull request:
 // every build is a released or merged one, named in Meta.Build.
 func issuesProvenance(m meta) string {
@@ -895,7 +998,8 @@ var blocks = map[string][]struct {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
-		{"drilldown-answer-budget", drilldownBudget}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"patterns-owner-forward", patternsOwnerForward},
 	},
 }
 

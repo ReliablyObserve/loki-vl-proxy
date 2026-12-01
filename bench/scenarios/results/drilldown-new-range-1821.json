@@ -1,0 +1,631 @@
+{
+ "meta": {
+  "pr": 0,
+  "date": "2026-12-01",
+  "merged": "",
+  "main": "8dfdcff51",
+  "build": "ab719e418",
+  "stack": "local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node), Grafana 13.3.1 with Logs Drilldown 3.2.0, three proxy replicas per build as host processes with disk caches and the peer cache behind one load balancer, a shim delaying every VictoriaLogs call by 4 s",
+  "data": "40 services over 6 hours and one busy selector `{cluster=\"c1\", namespace=\"ns1\", container=\"ingress\"}` with 40 stored attributes per line over 3.5 hours, new lines every second; Drilldown requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it, and the 3h round again 40 s later, two runs per build interleaved (main, change, main, change), each on new proxies"
+ },
+ "rows": [
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "15m",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.08,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "15m",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.08,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "15m",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 12.15,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "15m",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.17,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "15m",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.11,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.02,
+   "items": 6,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.02,
+   "items": 4,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.02,
+   "items": 240,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 1.02,
+   "items": 4,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 1.02,
+   "items": 41,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h +40s",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.05,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h +40s",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.05,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h +40s",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.05,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h +40s",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 1.05,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 28443,
+   "phase": "3h +40s",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 1.05,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "15m",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.24,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "15m",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.21,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "15m",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 12.23,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "15m",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.26,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "15m",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.32,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.03,
+   "items": 6,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.03,
+   "items": 4,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.04,
+   "items": 240,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 1.04,
+   "items": 4,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 1.05,
+   "items": 41,
+   "ask": "partial"
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h +40s",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.09,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h +40s",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.08,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h +40s",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.08,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h +40s",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 0.09,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "pr",
+   "sample": 9842,
+   "phase": "3h +40s",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 0.09,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "15m",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.13,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "15m",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.14,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "15m",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 12.15,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "15m",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.19,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "15m",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.16,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.07,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.07,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 16.1,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.07,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.12,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h +40s",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.02,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h +40s",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.02,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h +40s",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.02,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h +40s",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 0.02,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 2597,
+   "phase": "3h +40s",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 0.01,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "15m",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.2,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "15m",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.19,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "15m",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 12.21,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "15m",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.23,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "15m",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.26,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h",
+   "path": "labels",
+   "status": 200,
+   "secs": 8.08,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 8.06,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 16.13,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 8.12,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 4.13,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h +40s",
+   "path": "labels",
+   "status": 200,
+   "secs": 1.1,
+   "items": 6,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h +40s",
+   "path": "labels {sel}",
+   "status": 200,
+   "secs": 1.1,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h +40s",
+   "path": "label/pod/values",
+   "status": 200,
+   "secs": 1.1,
+   "items": 240,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h +40s",
+   "path": "detected_labels",
+   "status": 200,
+   "secs": 0.1,
+   "items": 4,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "sample": 26733,
+   "phase": "3h +40s",
+   "path": "detected_fields",
+   "status": 200,
+   "secs": 0.1,
+   "items": 41,
+   "ask": ""
+  },
+  {
+   "build": "main",
+   "phase": "peer",
+   "path": "labels",
+   "status": 200,
+   "ask": "",
+   "items": 6,
+   "secs": 8.04
+  },
+  {
+   "build": "pr",
+   "phase": "peer",
+   "path": "labels",
+   "status": 200,
+   "ask": "partial",
+   "items": 6,
+   "secs": 1.01
+  }
+ ]
+}

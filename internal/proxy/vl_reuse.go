@@ -126,15 +126,33 @@ func newBuildCostLedger(entries int) *buildCostLedger {
 	return &buildCostLedger{seed: maphash.MakeSeed(), size: size}
 }
 
-func (l *buildCostLedger) slot(key string) (uint64, uint64) {
+func (l *buildCostLedger) slot(key string) (uint64, uint64) { return l.slotSalted(key, 0) }
+
+// slotSalted is slot for the entry salt names under key (0: the key itself).
+func (l *buildCostLedger) slotSalted(key string, salt uint64) (uint64, uint64) {
 	h := maphash.String(l.seed, key)
+	if salt != 0 {
+		// One key names several entries (a stats call per bucket span)
+		// without building their key strings: mix the salt in (splitmix64).
+		h ^= salt
+		h ^= h >> 30
+		h *= 0xbf58476d1ce4e5b9
+		h ^= h >> 27
+		h *= 0x94d049bb133111eb
+		h ^= h >> 31
+	}
 	if h == 0 {
 		h = 1 // 0 marks an empty slot
 	}
 	return h, h & uint64(l.size-1)
 }
 
-func (l *buildCostLedger) put(key string, w metrics.VLWork) {
+func (l *buildCostLedger) put(key string, w metrics.VLWork) { l.putSalted(key, 0, w) }
+
+func (l *buildCostLedger) get(key string) (metrics.VLWork, bool) { return l.getSalted(key, 0) }
+
+// putSalted is put for the entry salt names under key (0: the key itself).
+func (l *buildCostLedger) putSalted(key string, salt uint64, w metrics.VLWork) {
 	if l == nil || key == "" {
 		return
 	}
@@ -143,14 +161,15 @@ func (l *buildCostLedger) put(key string, w metrics.VLWork) {
 		l.slots.Store(&slots)
 	})
 	slots := *l.slots.Load()
-	h, i := l.slot(key)
+	h, i := l.slotSalted(key, salt)
 	mu := &l.locks[i%uint64(len(l.locks))]
 	mu.Lock()
 	slots[i] = buildCostSlot{hash: h, work: w}
 	mu.Unlock()
 }
 
-func (l *buildCostLedger) get(key string) (metrics.VLWork, bool) {
+// getSalted is get for the entry salt names under key (0: the key itself).
+func (l *buildCostLedger) getSalted(key string, salt uint64) (metrics.VLWork, bool) {
 	if l == nil || key == "" {
 		return metrics.VLWork{}, false
 	}
@@ -158,7 +177,7 @@ func (l *buildCostLedger) get(key string) (metrics.VLWork, bool) {
 	if slots == nil {
 		return metrics.VLWork{}, false
 	}
-	h, i := l.slot(key)
+	h, i := l.slotSalted(key, salt)
 	mu := &l.locks[i%uint64(len(l.locks))]
 	mu.Lock()
 	s := (*slots)[i]

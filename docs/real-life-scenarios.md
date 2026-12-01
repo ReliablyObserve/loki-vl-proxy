@@ -100,6 +100,32 @@ Answers differ from the exact answer for that request in 7 places (requests of 4
 
 [//]: # (scenario:drilldown-answer-budget:end)
 
+#### A new time range
+
+Moving the time picker from the default 15 minutes to 3 hours made the first list requests of the new range wait for
+every uncached bucket, because the last answer of a view is kept per window length. Now a list request (labels, label
+values, detected labels and fields) of a range the view has no answer of yet gets, within the budget, the last answer
+of the longest shorter range of the same view inside its window, with Loki's `warnings` field (`still loading,
+refresh to see more`): it lists part of the window. The next request after the background read is exact. A replica
+looks the shorter ranges up only while its recent reads take at least half the budget, or before its first read. Volume and
+index stats, whose numbers a shorter window lowers, wait as before.
+
+[//]: # (scenario:drilldown-new-range:start)
+
+Measured 2026-12-01 for #1821 (item 3). Main `8dfdcff51`, change `ab719e418`. Stack: local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node), Grafana 13.3.1 with Logs Drilldown 3.2.0, three proxy replicas per build as host processes with disk caches and the peer cache behind one load balancer, a shim delaying every VictoriaLogs call by 4 s. Data: 40 services over 6 hours and one busy selector `{cluster="c1", namespace="ns1", container="ingress"}` with 40 stored attributes per line over 3.5 hours, new lines every second; Drilldown requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it, and the 3h round again 40 s later, two runs per build interleaved (main, change, main, change), each on new proxies.
+
+| Drilldown request | 15m: main | 15m: change | 3h right after: main | 3h right after: change | 3h 40 s later: main | 3h 40 s later: change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `labels` | 8.13-8.20 s | 8.08-8.24 s | 8.07-8.08 s | 1.02-1.03 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.09 s |
+| `labels {sel}` | 8.14-8.19 s | 8.08-8.21 s | 8.06-8.07 s | 1.02-1.03 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.08 s |
+| `label/pod/values` | 12.15-12.21 s | 12.15-12.23 s | 16.10-16.13 s | 1.02-1.04 s (partial in 2 of 2) | 1.02-1.10 s | 1.05-1.08 s |
+| `detected_labels` | 8.19-8.23 s | 8.17-8.26 s | 8.07-8.12 s | 1.02-1.04 s (partial in 2 of 2) | 0.020-0.10 s | 0.090-1.05 s |
+| `detected_fields` | 4.16-4.26 s | 4.11-4.32 s | 4.12-4.13 s | 1.02-1.05 s (partial in 2 of 2) | 0.010-0.10 s | 0.090-1.05 s |
+
+A second replica that never answered the 15m range, asked for `/labels` over 3h: main 8.04 s, change 1.01 s (partial in 1 of 1).
+
+[//]: # (scenario:drilldown-new-range:end)
+
 ### Pod values warmed before anyone asks
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
@@ -302,6 +328,37 @@ Timed requests where main and the change returned the same bytes: 12 of 12.
 
 [//]: # (scenario:patterns-stack:end)
 
+## Logs Drilldown: patterns on a replica that does not hold the state
+
+A user opens the patterns of a service in Logs Drilldown and the request lands on a replica that does not hold the
+selector's pattern state. That replica forwards the request to the replica that holds it (the state's owner in the
+peer ring). Before the change it waited for the owner's whole answer, up to 30 s, then for the next replica's, up to
+30 s more, and only then answered itself. Now it forwards once: an owner without a state replies at once, and the
+replica answers from the range's own lines with the owner's count of them. "VL calls" are the calls of every replica
+for the request. The owner here is over capacity: its VictoriaLogs reads are delayed, the other replicas' are not.
+
+There is **no Loki figure**: Loki answers patterns from its pattern ingesters.
+
+[//]: # (scenario:patterns-owner-forward:start)
+
+Measured 2026-12-01 for [#1943](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1943). Main `ce448423f`, change `66d0da8f7`. Stack: host harness: three proxy replicas as host processes in one peer ring (-peer-replication-factor 1 and 2), cold for every request; VictoriaLogs v1.54.0 in-process behind one counting reverse proxy that delays the VictoriaLogs reads of the state owner's replica only; each request asked on a replica that holds no state of the selector. Data: 32,400 generated lines over the last 3 hours: a 30,000-line selector (no state: -patterns-exact-max-lines=1000 -patterns-state-max-build-lines=0; a background build: -patterns-exact-max-lines=1000 alone, RF2 only) and a 2,400-line one (the owner builds its state on the request, default flags); the background-build rows ran on a second copy of the data generated later.
+
+| scenario | replication | main | change |
+| --- | --- | --- | --- |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF1 | 30.3-30.4 s; 8 VL calls | 20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF2 | 30.3 s; 8 VL calls | 20.5-20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF1 | 24.4 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF2 | 24.3 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF1 | 56-76 ms; 4 VL calls | 31-44 ms; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF2 | 33 ms; 4 VL calls | 24-30 ms; 4 VL calls |
+| owner starts a background build of the state | RF2 | 26-30 ms; 8 VL calls | 23-28 ms; 8 VL calls |
+| owner builds the state on the request | RF1 | 18-26 ms; 9 VL calls | 20-25 ms; 9 VL calls |
+| owner builds the state on the request | RF2 | 17-21 ms; 9 VL calls | 16-20 ms; 9 VL calls |
+
+Requests answered 200: 44 of 44. Scenarios where main and the change answered the same patterns: 9 of 9.
+
+[//]: # (scenario:patterns-owner-forward:end)
+
 ## Why Loki lists more pods
 
 Earlier text described the extra Loki pods as unexplained (also the release note of the index store, 2.395.0). The cause
@@ -443,7 +500,9 @@ pages (issue #1821). Every request of the new window misses the caches. Here eve
   `/label/pod/values` in four; `/labels`, label values, `detected_labels`, `detected_fields` and `index/stats`
   repeated 40 s later answer within about a second from the last answer of the same view (`/patterns` and the count
   read VictoriaLogs again).
-- A window of a new length still waits for its rounds: no answer of the 15-minute window is served for the 3-hour one.
+- These rounds were measured before a window of a new length could use a shorter range's answer: on main they waited
+  for every round. A list request of the 3-hour window now answers within the budget from the 15-minute answer, marked
+  partial ([A new time range](#a-new-time-range)).
 
 [//]: # (scenario:issues-1821:start)
 

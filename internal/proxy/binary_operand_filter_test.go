@@ -35,7 +35,8 @@ func runOperandFilter(f *operandKeyFilter, body []byte, n int) ([]byte, error) {
 }
 
 // referenceOperandFilter is the filter's meaning on a decoded answer: the result keeps the series whose match key
-// is in keys, everything else is unchanged.
+// is in keys, everything else is unchanged. A result that is not an array is no series list: the answer is kept
+// whole, as answers without a result are.
 func referenceOperandFilter(t testing.TB, body []byte, vm *physical.Matching, keys map[string]struct{}) map[string]any {
 	t.Helper()
 	var doc map[string]any
@@ -43,23 +44,27 @@ func referenceOperandFilter(t testing.TB, body []byte, vm *physical.Matching, ke
 		t.Fatal(err)
 	}
 	data, _ := doc["data"].(map[string]any)
-	result, _ := data["result"].([]any)
+	result, ok := data["result"].([]any)
+	if !ok {
+		return doc
+	}
 	kept := []any{}
 	for _, item := range result {
+		// The series' labels as the join decodes them (encoding/json matches the field name ignoring case).
+		var series struct {
+			Metric map[string]any `json:"metric"`
+		}
+		raw, _ := json.Marshal(item)
+		_ = json.Unmarshal(raw, &series)
 		metric := map[string]string{}
-		series, _ := item.(map[string]any)
-		if m, ok := series["metric"].(map[string]any); ok {
-			for k, v := range m {
-				metric[k], _ = v.(string)
-			}
+		for k, v := range series.Metric {
+			metric[k], _ = v.(string)
 		}
 		if _, ok := keys[binaryLabelKey(binaryMatchingLabels(metric, vm))]; ok {
 			kept = append(kept, item)
 		}
 	}
-	if data != nil && data["result"] != nil {
-		data["result"] = kept
-	}
+	data["result"] = kept
 	return doc
 }
 
@@ -112,6 +117,9 @@ func TestOperandKeyFilter_AnswersWithoutAResultAreKeptWhole(t *testing.T) {
 		`{"status":"error","errorType":"bad_data","error":"parse error"}`,
 		`{"status":"success","data":{"resultType":"vector","stats":{}}}`,
 		`not json at all`,
+		// A result that is not an array is no series list: the join fails on it as it does without the filter.
+		`{"data":{"result":{}}}`,
+		`{"data":{"result":{"metric":[{"a":"1"}]}}}`,
 	} {
 		out, err := runOperandFilter(newOperandKeyFilter(nil, nil, nil, false, maphash.MakeSeed()), []byte(body), 3)
 		if err != nil || string(out) != body {
