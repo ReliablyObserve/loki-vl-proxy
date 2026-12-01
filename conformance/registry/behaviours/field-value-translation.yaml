@@ -12,16 +12,22 @@ victorialogs: |
 
 proxy: |
   -field-value-translation holds, for a VictoriaLogs field, classes of one canonical value and its aliases. Before any
-  handler reads a query (the request rewrite, lowercaseQueryKeywords), an alias in a stream selector matcher, in a
-  match[] or match selector, or in a label filter written before any label-changing stage, is replaced by its
-  canonical value. The translation is one value in, one value out: = and != translate by value, =~ and !~ only a
-  plain alternation of literals, and a canonical value, a value in no class, and every other text are left exactly as
-  sent. A query the validation rejects is never changed, so an error answer names the text as sent. A name in the
-  query reaches its field through the label translator, so a field mapping (env, deployment_environment) and the
-  underscore names resolve to the configured field. A table that is ambiguous fails at startup.
+  handler, cache key or plan reads a query (the request rewrite, lowercaseQueryKeywords, which every route that takes
+  a query passes), an alias in a string matcher is replaced by its canonical value, in every place the grammar has
+  one: the matchers of a stream selector (log query, metric query at any depth, binary expression, label_replace,
+  match[] and match), a label filter in any position of a pipeline (with and, or, commas and parentheses), and the
+  matchers of a drop or keep stage. A name that a label_format assigns is not translated for the rest of its
+  pipeline. The translation is one value in, one value out: = and != translate by value, =~ and !~ a plain
+  alternation of literals (alone or in one group), and a canonical value, a value in no class, and every other text
+  are left exactly as sent. The text is edited in place at the string literals, and the edit is applied only when
+  the parse of the edited text equals the parse of the original with the same values translated; otherwise the
+  query is left as sent and counted incomplete. A query the validation rejects is never changed. A name in the
+  query reaches its field through the label translator. The result is memoised by the query and cleared when the
+  field mappings reload. A table that is ambiguous fails at startup.
 
 implementation:
   - internal/proxy/field_value_translation.go
+  - internal/proxy/field_value_translation_check.go
   - internal/proxy/http_utils.go
   - internal/proxy/proxy.go
   - cmd/proxy/main.go
@@ -38,6 +44,18 @@ decisions:
     code: [internal/proxy/field_value_translation.go]
     tests: [TestFieldValueTranslation_Translate, TestFieldValueTranslation_RequestMiddleware, TestFieldValueTranslation_VictoriaLogsReceivesTheCanonicalValue]
     quality: 'A canonical value, a value in no class and a text that is not a plain selector come back unchanged.'
+    pending: true
+  - id: edit-is-checked-against-the-tree
+    chosen: 'The text is edited at the string literals and applied only when its parse equals the parse of the original with the same values translated'
+    over: ['printing the parsed tree back to text (it differs from the text the handlers read for most corpus queries)', 'a text edit with no check']
+    why: |
+      Printing the tree changes the spelling of 2,103 of the 2,829 valid queries of the plan corpus, and the cache
+      keys, the translator and the plan read that spelling. A text edit keeps it, and the tree is what the edit must
+      equal, so a construct the scan misses can never send a query that is translated in part.
+    evidence: 'TestFieldValueTranslation_EveryCorpusQueryShape (3,237 translations over the corpus, 0 incomplete), TestFieldValueTranslation_RandomGrammar (21,920 valid random queries, 0 incomplete), FuzzFieldValueTranslation (2,058,548 executions in 60 s, no failure) (2026-12-01)'
+    code: [internal/proxy/field_value_translation.go, internal/proxy/field_value_translation_check.go]
+    tests: [TestFieldValueTranslation_EveryCorpusQueryShape, TestFieldValueTranslation_RandomGrammar, TestFieldValueTranslation_EdgeSpellings, TestFieldValueTranslation_BoundedOnLargeQueries, TestFieldValueTranslation_EveryRouteReachesVictoriaLogsTranslated]
+    quality: 'A query is translated in every place or sent as it was, and the outcome is counted.'
     pending: true
   - id: rejected-query-is-left-as-sent
     chosen: 'A query the validation rejects is left as sent, and so is a translation the validation would reject'

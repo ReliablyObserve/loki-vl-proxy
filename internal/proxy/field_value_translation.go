@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Field value translation (-field-value-translation).
@@ -17,12 +18,20 @@ import (
 // before any handler reads the query, so the translation is one value in, one value out: the match is never widened.
 // A value that is already canonical, or in no class, is left exactly as sent.
 //
-// The translation reads the query text, never the stored data, and only these places:
-//   - the matchers of a stream selector ({env="production"}, also in a metric query and in match[]);
-//   - a label filter stage written before any stage that can add or rename a label (| env="staging").
+// The translation reads the query text, never the stored data. It reaches every place the grammar has a string
+// matcher: the matchers of a stream selector ({env="production"}, in a log query, a metric query at any depth, a
+// binary expression and a label_replace, and in match[] and match), a label filter in any position of a pipeline
+// (| env="staging", with and, or, commas and parentheses, also behind json, logfmt, regexp, pattern, unpack, drop and
+// keep), and the matchers of a drop or keep stage. A name that a label_format assigns is the exception for the rest of
+// that pipeline: the label then holds a template result, not the stored field.
 //
-// The matchers = and != are translated by value; =~ and !~ only when the regex is a plain alternation of literals
-// (production|staging). A query the validation rejects is never changed, so an error answer names the text as sent.
+// The matchers = and != are translated by value; =~ and !~ when the regex is a plain alternation of literals
+// (production|staging), alone or in one group. Every other regex is left as written.
+//
+// The text is edited in place, at the string literals only. The parsed query is the definition of the result: the
+// edit is applied only when the parse of the edited text is exactly the parse of the query with the same values
+// translated (translateChecked), so a query is never partly translated, and a construct the scan does not reach is
+// left as sent. A query the validation rejects is never changed, so an error answer names the text as sent.
 
 const (
 	maxFieldValueFields  = 64
@@ -138,23 +147,73 @@ func checkFieldValue(field, kind, value string) error {
 	return nil
 }
 
-// translate returns query with the alias values of its stream selectors and early label filters replaced, and
-// whether it changed. vlField maps a label name of the query to its VictoriaLogs field. A query with no alias in it
-// costs one scan for each alias and allocates nothing.
+// newValue is the canonical value for the value of a matcher on field with the operator op, and whether it
+// differs. It is the one rule that the text scan and the check against the parsed tree both apply.
+//
+//   - = and !=: the canonical value of an alias.
+//   - =~ and !~: a regex that is a plain alternation of literals, alone or in one group ((?:a|b) or (a|b)), with each
+//     alias in it replaced. Any other regex is left as written.
+func (t *fieldValueTranslation) newValue(field, op, value string) (string, bool) {
+	aliases := t.byField[field]
+	if aliases == nil {
+		return "", false
+	}
+	switch op {
+	case "=", "!=":
+		canonical, ok := aliases[value]
+		return canonical, ok
+	case "=~", "!~":
+		prefix, body, suffix := splitRegexGroup(value)
+		parts := strings.Split(body, "|")
+		changed := false
+		for i, part := range parts {
+			if !plainAlternative(part) {
+				return "", false
+			}
+			if canonical, ok := aliases[part]; ok {
+				parts[i] = canonical
+				changed = true
+			}
+		}
+		if !changed {
+			return "", false
+		}
+		return prefix + strings.Join(parts, "|") + suffix, true
+	}
+	return "", false
+}
+
+// splitRegexGroup splits (?:a|b) or (a|b), the whole regex in one group with no group inside, into the group
+// opening, the alternation and the closing. Any other value is its own alternation.
+func splitRegexGroup(value string) (prefix, body, suffix string) {
+	for _, open := range [...]string{"(?:", "("} {
+		if strings.HasPrefix(value, open) && strings.HasSuffix(value, ")") && len(value) > len(open)+1 {
+			inner := value[len(open) : len(value)-1]
+			if !strings.ContainsAny(inner, "()") {
+				return open, inner, ")"
+			}
+		}
+	}
+	return "", value, ""
+}
+
+// translate returns query with the alias values of its string matchers replaced, and whether it changed. vlField
+// maps a label name of the query to its VictoriaLogs field. It edits the text only, at the string literals, so the
+// rest of the query keeps its spelling; translateChecked proves the edit against the parsed query. A query that holds
+// no alias costs one scan for each alias and allocates nothing.
 func (t *fieldValueTranslation) translate(query string, vlField func(string) string) (string, bool) {
 	if t == nil || !t.mayChange(query) {
 		return query, false
 	}
-	var edits []valueEdit
 	s := valueScanner{t: t, q: query, vlField: vlField}
-	edits = s.scan(edits)
-	if len(edits) == 0 {
+	s.scan()
+	if len(s.edits) == 0 {
 		return query, false
 	}
 	var b strings.Builder
 	b.Grow(len(query))
 	last := 0
-	for _, e := range edits {
+	for _, e := range s.edits {
 		b.WriteString(query[last:e.start])
 		b.WriteString(e.text)
 		last = e.end
@@ -183,27 +242,27 @@ type valueEdit struct {
 	text       string
 }
 
+// valueScanner finds the string literals of the matchers of a query, in every place the grammar has them: the
+// matchers of a stream selector, the string comparisons of a label filter (any boolean combination, with
+// parentheses), and the matchers of a drop or keep stage. A label_format that assigns a name blocks that name for the
+// rest of its pipeline: the label then holds a template result, not the stored field.
 type valueScanner struct {
 	t       *fieldValueTranslation
 	q       string
 	vlField func(string) string
-	// labelsChanged is set after a stage that can add, rename or drop a label: a label filter behind it may read a
-	// parsed label, not the stored field.
-	labelsChanged bool
+	edits   []valueEdit
+	blocked map[string]bool
 }
 
-func (s *valueScanner) scan(edits []valueEdit) []valueEdit {
+func (s *valueScanner) scan() {
 	q := s.q
 	for i := 0; i < len(q); {
-		switch c := q[i]; c {
+		switch q[i] {
 		case '"', '`':
 			i = literalEnd(q, i)
 		case '{':
-			s.labelsChanged = false
-			var next int
-			var ok bool
-			edits, next, ok = s.selector(edits, i)
-			if ok {
+			s.blocked = nil
+			if next, ok := s.selector(i); ok {
 				i = next
 			} else {
 				i++
@@ -213,50 +272,68 @@ func (s *valueScanner) scan(edits []valueEdit) []valueEdit {
 				i += 2 // a line filter: |= and |~
 				continue
 			}
-			var next int
-			edits, next = s.stage(edits, i+1)
-			i = next
+			i = s.stage(i + 1)
 		default:
 			i++
 		}
 	}
-	return edits
 }
 
-// selector reads {name op "value", ...} at q[open] and translates the matchers it holds. ok is false when the text is
-// not a plain selector; then nothing is translated from it.
-func (s *valueScanner) selector(edits []valueEdit, open int) ([]valueEdit, int, bool) {
+// candidate records the edit of the literal q[start:end] of a matcher on name, when its value is translated.
+func (s *valueScanner) candidate(name, op string, start, end int) {
+	if end > len(s.q) || end-start < 2 || s.q[end-1] != s.q[start] {
+		return
+	}
+	field := s.vlField(name)
+	if s.blocked[field] {
+		return
+	}
+	value, ok := literalValue(s.q[start:end])
+	if !ok {
+		return
+	}
+	if canonical, ok := s.t.newValue(field, op, value); ok {
+		s.edits = append(s.edits, valueEdit{start, end, strconv.Quote(canonical)})
+	}
+}
+
+// selector reads {name op "value", ...} at q[open] and records the matchers it holds. ok is false when the text is
+// not a plain selector; then nothing is recorded from it.
+func (s *valueScanner) selector(open int) (int, bool) {
 	q := s.q
-	var found []valueEdit
+	mark := len(s.edits)
 	i := open + 1
 	for {
 		i = skipSpace(q, i)
 		if i >= len(q) {
-			return edits, open, false
+			s.edits = s.edits[:mark]
+			return open, false
 		}
 		if q[i] == '}' {
-			return append(edits, found...), i + 1, true
+			return i + 1, true
 		}
 		name, next := readName(q, i)
 		if name == "" {
-			return edits, open, false
+			s.edits = s.edits[:mark]
+			return open, false
 		}
 		i = skipSpace(q, next)
 		op, next := readMatchOp(q, i)
 		if op == "" {
-			return edits, open, false
+			s.edits = s.edits[:mark]
+			return open, false
 		}
 		i = skipSpace(q, next)
 		if i >= len(q) || (q[i] != '"' && q[i] != '`') {
-			return edits, open, false
+			s.edits = s.edits[:mark]
+			return open, false
 		}
 		end := literalEnd(q, i)
-		if end > len(q) || q[end-1] != q[i] || end-i < 2 {
-			return edits, open, false
+		if end > len(q) {
+			s.edits = s.edits[:mark]
+			return open, false
 		}
-		if e, ok := s.matcherEdit(name, op, i, end); ok {
-			found = append(found, e)
-		}
+		s.candidate(name, op, i, end)
 		i = skipSpace(q, end)
 		if i < len(q) && q[i] == ',' {
 			i++
@@ -264,106 +341,160 @@ func (s *valueScanner) selector(edits []valueEdit, open int) ([]valueEdit, int, 
 	}
 }
 
-// stage reads what follows a | at q[from]. A label filter written before any label-changing stage is translated;
-// every other stage only moves the scan on (its strings are skipped by the caller's loop).
-func (s *valueScanner) stage(edits []valueEdit, from int) ([]valueEdit, int) {
+// stageKeywords are the stages whose text is not a label filter.
+var stageKeywords = map[string]bool{
+	"json": true, "logfmt": true, "regexp": true, "pattern": true, "unpack": true, "line_format": true,
+	"label_format": true, "decolorize": true, "unwrap": true, "drop": true, "keep": true,
+}
+
+// stage reads what follows a | at q[from] and returns where the main scan goes on.
+func (s *valueScanner) stage(from int) int {
 	q := s.q
 	i := skipSpace(q, from)
-	name, next := readName(q, i)
-	if name == "" {
-		return edits, from
+	word, next := readName(q, i)
+	switch {
+	case word == "" && i < len(q) && q[i] == '(':
+		return s.labelFilter(i) // a parenthesised label filter
+	case word == "":
+		return from
+	case word == "drop" || word == "keep":
+		return s.dropKeep(next)
+	case word == "label_format":
+		return s.labelFormat(next)
+	case stageKeywords[word]:
+		return next
 	}
-	j := skipSpace(q, next)
-	if op, _ := readMatchOp(q, j); op == "" || !labelFilterOperator(q, j) {
-		// A stage with a keyword (json, logfmt, drop, label_format, ...): the labels may change behind it.
-		if name != "line_format" && name != "decolorize" {
-			s.labelsChanged = true
+	return s.labelFilter(i)
+}
+
+// labelFilter reads a label filter expression from q[i]: comparisons joined by and, or, a comma or nothing, with
+// parentheses. It stops at the first token the grammar does not allow there (a | or [ or ] or a closing parenthesis
+// that has no opening one). A string comparison (= != =~ !~ against a quoted value) is a candidate; a number,
+// duration, bytes size, comparison operator, function call or any other token is skipped.
+func (s *valueScanner) labelFilter(i int) int {
+	q := s.q
+	depth := 0
+	for i < len(q) {
+		i = skipSpace(q, i)
+		if i >= len(q) {
+			return i
 		}
-		return edits, next
-	}
-	if s.labelsChanged {
-		return edits, next
-	}
-	// A label filter: name op "value" [and|or|, name op "value"]...
-	for {
-		op, afterOp := readMatchOp(q, j)
-		if op == "" || !labelFilterOperator(q, j) {
-			return edits, next
-		}
-		k := skipSpace(q, afterOp)
-		if k >= len(q) || (q[k] != '"' && q[k] != '`') {
-			return edits, next
-		}
-		end := literalEnd(q, k)
-		if end > len(q) || q[end-1] != q[k] || end-k < 2 {
-			return edits, next
-		}
-		if e, ok := s.matcherEdit(name, op, k, end); ok {
-			edits = append(edits, e)
-		}
-		next = end
-		m := skipSpace(q, end)
+		c := q[i]
 		switch {
-		case m < len(q) && q[m] == ',':
-			m++
-		case hasWord(q, m, "and"):
-			m += 3
-		case hasWord(q, m, "or"):
-			m += 2
+		case c == '(':
+			depth++
+			i++
+		case c == ')':
+			if depth == 0 {
+				return i
+			}
+			depth--
+			i++
+		case c == ',':
+			i++
+		case c == '"' || c == '`':
+			i = literalEnd(q, i)
+		case c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+':
+			i++
+			for i < len(q) && (q[i] >= '0' && q[i] <= '9' || q[i] >= 'a' && q[i] <= 'z' || q[i] >= 'A' && q[i] <= 'Z' || q[i] == '.' || q[i] == '_') {
+				i++
+			}
+		case c == '<' || c == '>' || c == '=' || c == '!':
+			i++ // a comparison operator or the rest of one
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80:
+			name, next := readName(q, i)
+			j := skipSpace(q, next)
+			if op, after := readMatchOp(q, j); op != "" && labelFilterOperator(q, j) {
+				k := skipSpace(q, after)
+				if k < len(q) && (q[k] == '"' || q[k] == '`') {
+					end := literalEnd(q, k)
+					s.candidate(name, op, k, end)
+					i = end
+					continue
+				}
+				i = after
+				continue
+			}
+			i = next
 		default:
-			return edits, next
+			return i // | [ ] } and anything else ends the stage
 		}
-		m = skipSpace(q, m)
-		name, next = readName(q, m)
+	}
+	return i
+}
+
+// dropKeep reads the list of a drop or keep stage after its keyword: bare names and name op "value" matchers.
+func (s *valueScanner) dropKeep(i int) int {
+	q := s.q
+	for {
+		i = skipSpace(q, i)
+		name, next := readName(q, i)
 		if name == "" {
-			return edits, end
+			return i
 		}
-		j = skipSpace(q, next)
+		i = skipSpace(q, next)
+		if op, after := readMatchOp(q, i); op != "" && labelFilterOperator(q, i) {
+			k := skipSpace(q, after)
+			if k < len(q) && (q[k] == '"' || q[k] == '`') {
+				end := literalEnd(q, k)
+				s.candidate(name, op, k, end)
+				i = end
+			} else {
+				i = after
+			}
+		}
+		i = skipSpace(q, i)
+		if i < len(q) && q[i] == ',' {
+			i++
+			continue
+		}
+		return i
 	}
 }
 
-// matcherEdit is the edit of the string literal q[start:end] of a matcher on name, when its value is translated.
-func (s *valueScanner) matcherEdit(name, op string, start, end int) (valueEdit, bool) {
-	aliases := s.t.byField[s.vlField(name)]
-	if aliases == nil {
-		return valueEdit{}, false
-	}
-	value, ok := literalValue(s.q[start:end])
-	if !ok {
-		return valueEdit{}, false
-	}
-	switch op {
-	case "=", "!=":
-		canonical, ok := aliases[value]
-		if !ok {
-			return valueEdit{}, false
+// labelFormat reads the list of a label_format stage (dst=src or dst="template", comma separated) and blocks each
+// destination name for the rest of the pipeline.
+func (s *valueScanner) labelFormat(i int) int {
+	q := s.q
+	for {
+		i = skipSpace(q, i)
+		name, next := readName(q, i)
+		if name == "" {
+			return i
 		}
-		return valueEdit{start, end, strconv.Quote(canonical)}, true
-	default: // =~ and !~: a plain alternation of literals only
-		parts := strings.Split(value, "|")
-		changed := false
-		for i, part := range parts {
-			if !plainAlternative(part) {
-				return valueEdit{}, false
-			}
-			if canonical, ok := aliases[part]; ok {
-				parts[i] = canonical
-				changed = true
-			}
+		if s.blocked == nil {
+			s.blocked = make(map[string]bool)
 		}
-		if !changed {
-			return valueEdit{}, false
+		s.blocked[s.vlField(name)] = true
+		i = skipSpace(q, next)
+		if i >= len(q) || q[i] != '=' {
+			return i
 		}
-		return valueEdit{start, end, strconv.Quote(strings.Join(parts, "|"))}, true
+		i = skipSpace(q, i+1)
+		if i < len(q) && (q[i] == '"' || q[i] == '`') {
+			i = literalEnd(q, i)
+		} else {
+			_, i = readName(q, i)
+		}
+		i = skipSpace(q, i)
+		if i < len(q) && q[i] == ',' {
+			i++
+			continue
+		}
+		return i
 	}
 }
 
-// plainAlternative reports a regex alternative that matches only itself: no regex metacharacter.
+// plainAlternative reports a regex alternative that matches only itself: letters, digits, _ and -, and any valid
+// UTF-8 text beyond ASCII (no regex metacharacter is outside ASCII).
 func plainAlternative(part string) bool {
+	if !utf8.ValidString(part) {
+		return false
+	}
 	for i := 0; i < len(part); i++ {
 		c := part[i]
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-':
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-', c >= 0x80:
 		default:
 			return false
 		}
@@ -378,12 +509,14 @@ func skipSpace(q string, i int) int {
 	return i
 }
 
-// readName reads a label name at q[i]: letters, digits, _ and . (a dotted name is a field name).
+// readName reads a label name at q[i]: letters, digits, _ and . (a dotted name is a field name), and any non-ASCII byte.
 func readName(q string, i int) (string, int) {
 	start := i
 	for i < len(q) {
 		c := q[i]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' {
+		// Any non-ASCII byte belongs to a name: Loki's lexer reads names of any Unicode letters, and a one-character
+		// name that starts no token. The check against the parsed query settles what the name really is.
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c >= 0x80 {
 			i++
 			continue
 		}
@@ -422,16 +555,7 @@ func labelFilterOperator(q string, i int) bool {
 	if op == "" {
 		return false
 	}
-	// "= =" cannot occur; a following = would make it a comparison.
 	return next >= len(q) || q[next] != '='
-}
-
-func hasWord(q string, i int, word string) bool {
-	if i+len(word) > len(q) || q[i:i+len(word)] != word {
-		return false
-	}
-	end := i + len(word)
-	return end == len(q) || q[end] == ' ' || q[end] == '\t' || q[end] == '\n' || q[end] == '('
 }
 
 // literalEnd is the index after the string literal that starts at q[i] (a double-quoted one with backslash escapes,
@@ -489,23 +613,47 @@ func (p *Proxy) translateRequestFieldValues(r *http.Request) {
 	}
 }
 
+// fieldValueMemoMaxSize bounds the memo of translated queries, as requestTextCacheMaxSize bounds the request text.
+const fieldValueMemoMaxSize = 1024
+
+type fieldValueMemoEntry struct{ text, outcome string }
+
+// translateFieldValues is the translation of one query text of a request. The result is a function of the query,
+// the table and the names the label translator resolves, so it is memoised by the query as sent (a rule evaluated
+// every minute costs one lookup); the memo is cleared when the field mappings are reloaded.
 func (p *Proxy) translateFieldValues(r *http.Request, query string) (string, bool) {
 	t := p.fieldValues
 	if !t.mayChange(query) {
 		return query, false
 	}
+	if v, ok := p.fieldValueMemo.Load(query); ok {
+		e := v.(fieldValueMemoEntry)
+		return p.fieldValueResult(r, query, e, 0)
+	}
 	start := time.Now()
 	if cachedQueryValidation(query).msg != "" {
 		return query, false
 	}
-	text, ok := t.translate(query, p.labelTranslator.ToVL)
-	if !ok {
+	text, outcome := t.translateChecked(query, p.labelTranslator.ToVL)
+	if outcome == fieldValueTranslated && cachedQueryValidation(text).msg != "" {
+		text, outcome = query, fieldValueInvalidText
+	}
+	e := fieldValueMemoEntry{text, outcome}
+	if p.fieldValueMemoSize.Load() < fieldValueMemoMaxSize {
+		if _, loaded := p.fieldValueMemo.LoadOrStore(query, e); !loaded {
+			p.fieldValueMemoSize.Add(1)
+		}
+	}
+	return p.fieldValueResult(r, query, e, time.Since(start))
+}
+
+func (p *Proxy) fieldValueResult(r *http.Request, query string, e fieldValueMemoEntry, took time.Duration) (string, bool) {
+	if e.outcome == fieldValueUnchanged {
 		return query, false
 	}
-	if cachedQueryValidation(text).msg != "" {
-		p.observeInternalOperation(r.Context(), "field_value_translation", "refused", time.Since(start))
-		return query, false
+	p.observeInternalOperation(r.Context(), "field_value_translation", e.outcome, took)
+	if e.outcome == fieldValueTranslated {
+		return e.text, true
 	}
-	p.observeInternalOperation(r.Context(), "field_value_translation", "translated", time.Since(start))
-	return text, true
+	return query, false
 }

@@ -1015,6 +1015,8 @@ type Proxy struct {
 	patternsCustom                        []string
 	labelTranslator                       *LabelTranslator
 	fieldValues                           *fieldValueTranslation // -field-value-translation, nil when unset
+	fieldValueMemo                        sync.Map               // query as sent -> fieldValueMemoEntry, bounded (translateFieldValues)
+	fieldValueMemoSize                    atomic.Int32
 	metadataFieldMode                     MetadataFieldMode
 	rejectDottedNames                     bool                  // -logql-dotted-names resolved; see loki_profile.go
 	labelBrowse                           bool                  // -label-browse-extensions resolved
@@ -2491,6 +2493,8 @@ func (p *Proxy) ReloadFieldMappings(mappings []FieldMapping) {
 		p.compatCache.InvalidatePrefix("")
 	}
 	p.clearHeldErrors()
+	p.fieldValueMemo.Clear() // a translation depends on the names the label translator resolves
+	p.fieldValueMemoSize.Store(0)
 	p.configMu.Unlock()
 	p.labelValuesIndexMu.Lock()
 	p.labelValuesIndex = make(map[string]*labelValuesIndexState)

@@ -120,32 +120,42 @@ A field can hold several spellings of one value: an ingest pipeline rewrites `pr
     {"canonical":"dev","aliases":["development"]}]}]'
 ```
 
-An alias in a query is replaced by its canonical value before any handler reads the query. It is one value in, one value out: the match is never widened, and a query that already uses the canonical value reaches VictoriaLogs byte for byte as it does without the flag.
+An alias in a query is replaced by its canonical value in the request rewrite, before the response cache, the query plan, the translator or a proxy-evaluated step reads the query. It is one value in, one value out: the match is never widened, and a query that already uses the canonical value reaches VictoriaLogs byte for byte as it does without the flag.
 
 | Query | Reaches VictoriaLogs as |
 | --- | --- |
 | `{env="production"}` | `{env="prod"}` |
 | `{env!="staging"}` | `{env!="stage"}` |
-| `{env=~"production\|staging"}` | `{env=~"prod\|stage"}` |
+| `{env=~"production\|staging"}`, `{env=~"(?:production\|staging)"}` | `{env=~"prod\|stage"}`, `{env=~"(?:prod\|stage)"}` |
 | `{env="prod"}`, `{env="qa"}` (a value in no class) | unchanged |
 | `{env=~"production\|prod.*"}` (a regex that is not a plain alternation) | unchanged |
-| `{app="x"} \| env="staging"` (a label filter before any parser stage) | `{app="x"} \| env="stage"` |
-| `{app="x"} \| json \| env="staging"` (a label filter behind a parser, `label_format`, `drop` or `keep`) | unchanged |
+| `{app="x"} \| json \| env="staging" or env="live"` (a label filter behind a parser) | `{app="x"} \| json \| env="stage" or env="prod"` |
+| `{app="x"} \| (env="live" and a="b") or status>=500` | `{app="x"} \| (env="prod" and a="b") or status>=500` |
+| `{app="x"} \| drop env="staging"` | `{app="x"} \| drop env="stage"` |
+| `sum by (env) (rate({env="production"}[5m])) / sum(rate({env="live"}[5m]))` | each selector translated |
+| `{app="x"} \| label_format env=other \| env="staging"` (the label is assigned by the pipeline) | unchanged |
 
-What it reads:
+What it reads, in every query type and every route that takes a query (`query`, `query_range`, `series`, `labels`, label values, `index/stats`, `index/volume`, `index/volume_range`, `detected_fields`, `detected_labels`, `patterns`, `tail`, `format_query`, `delete`):
 
-- The matchers of a stream selector, in a log query, a metric query and a binary expression, and the selectors of `match[]` and `match` (`/series`, `/index/volume`, `/patterns` and the other routes that take them), and the `query` of the label values routes.
-- A label filter written before any stage that can add, rename or drop a label. Behind such a stage the name may be a parsed label, so the filter is left as written.
-- `=` and `!=` by value; `=~` and `!~` only when the regex is a plain alternation of literals (letters, digits, `_` and `-`).
-- A name in the query reaches its field through the label translator, so a field mapping (`env`) and the underscore name (`deployment_environment`) both read the configured field.
+- The matchers of a stream selector in a log query, in a metric query at any depth, in a binary expression, in `label_replace`, and in the `match[]` and `match` selectors.
+- A label filter in any position of a pipeline, with `and`, `or`, commas and parentheses, also behind `json`, `logfmt`, `regexp`, `pattern`, `unpack`, `drop` and `keep`. In the Loki-compatible profile a name that is also a stored field reads the stored field (a parsed label of the same name is `name_extracted`), so the translation is the same behind a parser.
+- The matchers of a `drop` or `keep` stage.
+- `=` and `!=` by value. `=~` and `!~` when the regex is a plain alternation of literals (letters, digits, `_`, `-`, any non-ASCII text), alone or in one group. Every other regex is left as written.
+- A name in the query reaches its field through the label translator, so a field mapping (`env`) and the underscore name (`deployment_environment`) both read the configured field. A name that a `label_format` assigns is not translated for the rest of that pipeline: the label then holds a template result, not the stored field.
+
+How it stays correct:
+
+- The text is edited in place, at the string literals only, so the rest of the query keeps the client's spelling. The parsed query is the definition of the result: the edit is applied only when the parse of the edited text is exactly the parse of the original with the same values translated. A construct that the scan does not reach, or a text that the parser reads otherwise, makes the two differ, and the query is then sent as it was: a query is never partly translated. `loki_vl_proxy_internal_operation_total{operation="field_value_translation"}` counts `translated`, `incomplete` (the scan and the tree disagree) and `invalid` (the edited text is not a valid query).
+- A query the validation rejects is left as sent, so an error answer names the text as sent, with Loki's position.
+- The result is memoised by the query as sent (1,024 queries), so an alert rule evaluated every minute costs one lookup. A reload of the field mappings clears the memo.
+- An ambiguous table fails at startup, naming the flag: an alias in two classes, an alias that is another class's canonical value, an empty value, a mode other than `translate`.
 
 What it does not do:
 
 - It does not change stored data and it does not rewrite answers. A row stored with an alias is not found by a query for the canonical value: normalize the source at ingest, which is the better fix wherever it is possible.
 - It does not widen a query to match every spelling of a class.
-- A query the validation rejects is left as sent, so an error answer names the text as sent. A table that is ambiguous (an alias in two classes, an alias that is another class's canonical value, an empty value) fails at startup, naming the flag.
 
-Every replica needs the same table: the response cache and the peer cache are keyed by the translated query. `loki_vl_proxy_internal_operation_total{operation="field_value_translation"}` counts the queries that were translated (`translated`) or whose translation the validation refused (`refused`).
+Every replica needs the same table: the response cache and the peer cache are keyed by the translated query.
 
 ### Field mapping label modes
 

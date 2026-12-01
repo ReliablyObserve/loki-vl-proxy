@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 const envTranslation = `[{"vl_field":"deployment.environment","classes":[` +
@@ -119,7 +121,10 @@ func TestFieldValueTranslation_Translate(t *testing.T) {
 		{"negated regex", `{env!~"staging|dev"}`, `{env!~"stage|dev"}`},
 		{"regex with a metacharacter", `{env=~"production|prod.*"}`, `{env=~"production|prod.*"}`},
 		{"regex wildcard", `{env=~".+"}`, `{env=~".+"}`},
-		{"regex group", `{env=~"(production|staging)"}`, `{env=~"(production|staging)"}`},
+		{"regex group", `{env=~"(production|staging)"}`, `{env=~"(prod|stage)"}`},
+		{"regex non-capturing group", `{env=~"(?:production|staging)"}`, `{env=~"(?:prod|stage)"}`},
+		{"regex group with a metacharacter", `{env=~"(production|prod.*)"}`, `{env=~"(production|prod.*)"}`},
+		{"regex nested group", `{env=~"((production)|staging)"}`, `{env=~"((production)|staging)"}`},
 
 		// Metric, binary and nested queries.
 		{"range aggregation", `sum by (env) (count_over_time({env="production"}[5m]))`, `sum by (env) (count_over_time({env="prod"}[5m]))`},
@@ -133,16 +138,36 @@ func TestFieldValueTranslation_Translate(t *testing.T) {
 		{"label filter and", `{app="x"} | app="y" and env="live"`, `{app="x"} | app="y" and env="prod"`},
 		{"label filter after a line filter", `{app="x"} |= "a" | env="staging"`, `{app="x"} |= "a" | env="stage"`},
 		{"label filter regex", `{app="x"} | env=~"production|staging"`, `{app="x"} | env=~"prod|stage"`},
-		{"label filter behind json", `{app="x"} | json | env="staging"`, `{app="x"} | json | env="staging"`},
-		{"label filter behind logfmt", `{app="x"} | logfmt | env="staging"`, `{app="x"} | logfmt | env="staging"`},
+		{"label filter behind json", `{app="x"} | json | env="staging"`, `{app="x"} | json | env="stage"`},
+		{"label filter behind logfmt", `{app="x"} | logfmt | env="staging"`, `{app="x"} | logfmt | env="stage"`},
+		{"label filter behind regexp, pattern and unpack", `{app="x"} | regexp "(?P<a>x)" | pattern "<b>" | unpack | env="live"`, `{app="x"} | regexp "(?P<a>x)" | pattern "<b>" | unpack | env="prod"`},
 		{"label filter behind label_format", `{app="x"} | label_format env=other | env="staging"`, `{app="x"} | label_format env=other | env="staging"`},
-		{"label filter behind drop", `{app="x"} | drop a | env="staging"`, `{app="x"} | drop a | env="staging"`},
+		{"label filter behind drop", `{app="x"} | drop a | env="staging"`, `{app="x"} | drop a | env="stage"`},
+		{"label filter behind keep", `{app="x"} | keep env | env="staging"`, `{app="x"} | keep env | env="stage"`},
+		{"label_format of another name", `{app="x"} | label_format a=b | env="staging"`, `{app="x"} | label_format a=b | env="stage"`},
+		{"label_format with a template", `{app="x"} | label_format env="{{.a}}" | env="staging"`, `{app="x"} | label_format env="{{.a}}" | env="staging"`},
+		{"label_format blocks the underscore name", `{app="x"} | label_format env=other | deployment_environment="staging"`, `{app="x"} | label_format env=other | deployment_environment="staging"`},
+		{"label_format list", `{app="x"} | label_format a=b, env=c | env="staging"`, `{app="x"} | label_format a=b, env=c | env="staging"`},
+		{"filter before label_format", `{app="x"} | env="staging" | label_format env=c | env="live"`, `{app="x"} | env="stage" | label_format env=c | env="live"`},
+		{"parenthesised filters", `{app="x"} | (env="staging" or env="live") and a="b"`, `{app="x"} | (env="stage" or env="prod") and a="b"`},
+		{"nested parentheses", `{app="x"} | ((env="staging"))`, `{app="x"} | ((env="stage"))`},
+		{"comma and juxtaposition", `{app="x"} | a="1", env="staging" b="2" env!="live"`, `{app="x"} | a="1", env="stage" b="2" env!="prod"`},
+		{"number filters around", `{app="x"} | status>=500 and env="staging" and took<1.5s`, `{app="x"} | status>=500 and env="stage" and took<1.5s`},
+		{"ip filter around", `{app="x"} | addr=ip("10.0.0.0/8") and env="staging"`, `{app="x"} | addr=ip("10.0.0.0/8") and env="stage"`},
+		{"drop matcher", `{app="x"} | drop env="staging"`, `{app="x"} | drop env="stage"`},
+		{"drop list with a matcher", `{app="x"} | drop a, env="staging", b`, `{app="x"} | drop a, env="stage", b`},
+		{"drop regex matcher", `{app="x"} | drop env=~"staging|stg"`, `{app="x"} | drop env=~"stage|stage"`},
+		{"keep matcher", `{app="x"} | keep env!="live"`, `{app="x"} | keep env!="prod"`},
+		{"label_replace", `label_replace(sum by (env) (rate({env="production"}[1m])), "e", "$1", "env", "(.*)")`, `label_replace(sum by (env) (rate({env="prod"}[1m])), "e", "$1", "env", "(.*)")`},
+		{"topk over a filter", `topk(3, sum by (app) (rate({env="staging"} | json | env="live" [5m])))`, `topk(3, sum by (app) (rate({env="stage"} | json | env="prod" [5m])))`},
+		{"offset and grouping", `sum by (env) (count_over_time({env="staging"}[5m] offset 1h)) or sum(rate({env="live"}[1m]))`, `sum by (env) (count_over_time({env="stage"}[5m] offset 1h)) or sum(rate({env="prod"}[1m]))`},
+		{"unwrap", `sum(avg_over_time({env="staging"} | json | unwrap took | env="live" [5m]))`, `sum(avg_over_time({env="stage"} | json | unwrap took | env="prod" [5m]))`},
 		{"label filter behind line_format", `{app="x"} | line_format "{{.a}}" | env="staging"`, `{app="x"} | line_format "{{.a}}" | env="stage"`},
 		{"json extraction is not a filter", `{app="x"} | json env="staging"`, `{app="x"} | json env="staging"`},
 		{"label_format value is not a filter", `{app="x"} | label_format env="staging"`, `{app="x"} | label_format env="staging"`},
-		{"drop matcher is not a filter", `{app="x"} | drop env="staging"`, `{app="x"} | drop env="staging"`},
+
 		{"numeric comparison", `{app="x"} | env=="staging"`, `{app="x"} | env=="staging"`},
-		{"selector resets the parser state", `{app="x"} | json | a="b" or {env="production"} | env="staging"`, `{app="x"} | json | a="b" or {env="prod"} | env="stage"`},
+		{"a selector inside a filter text", `{app="x"} | json | a="b" or {env="production"} | env="staging"`, `{app="x"} | json | a="b" or {env="prod"} | env="stage"`},
 
 		// Strings are never read as selectors.
 		{"selector text in a string", `{app="x"} |= "{env=\"production\"}"`, `{app="x"} |= "{env=\"production\"}"`},
@@ -162,6 +187,22 @@ func TestFieldValueTranslation_Translate(t *testing.T) {
 			}
 			if changed != (tc.in != tc.want) {
 				t.Fatalf("changed = %v for %s -> %s", changed, tc.in, got)
+			}
+			// The checked translation, the one the request path runs, agrees for a query the parser reads, and
+			// leaves any other text as sent.
+			checked, outcome := tr.translateChecked(tc.in, testVLField)
+			if _, err := logql.Parse(tc.in); err != nil {
+				if checked != tc.in || outcome != fieldValueUnchanged {
+					t.Fatalf("a text the parser rejects changed: %q -> %q (%s)", tc.in, checked, outcome)
+				}
+				return
+			}
+			wantOutcome := fieldValueUnchanged
+			if tc.in != tc.want {
+				wantOutcome = fieldValueTranslated
+			}
+			if checked != tc.want || outcome != wantOutcome {
+				t.Fatalf("translateChecked(%s)\n got  %s (%q)\n want %s (%q)", tc.in, checked, outcome, tc.want, wantOutcome)
 			}
 		})
 	}
@@ -375,24 +416,115 @@ func TestFieldValueTranslation_TruncatedAndOddText(t *testing.T) {
 	}
 }
 
-// translate never panics, reports a change only when the text differs, and is stable: its output holds no alias a
-// second pass would translate.
-func FuzzFieldValueTranslation(f *testing.F) {
-	tr := mustParseTranslation(f, envTranslation)
-	for _, seed := range []string{
-		`{env="production"}`, `{env=~"production|staging"}`, `{app="x"} | env="staging" or env="live"`,
-		`{app="x"} | json | env="staging"`, "{env=`production`}", `{env="produc\x74ion"}`, `{app="a{b", env="live"}`,
-		`sum(rate({env="stg"}[1m])) / sum(rate({env="prd"}[1m]))`, `{env="production"`, `| env="staging"`, `{`, `"`, "`",
-	} {
-		f.Add(seed)
-	}
-	f.Fuzz(func(t *testing.T, in string) {
-		got, changed := tr.translate(in, testVLField)
-		if changed != (got != in) {
-			t.Fatalf("changed = %v for %q -> %q", changed, in, got)
-		}
-		if again, changed2 := tr.translate(got, testVLField); changed2 || again != got {
-			t.Fatalf("not stable: %q -> %q -> %q", in, got, again)
-		}
+// Every route that takes a query reaches VictoriaLogs with the canonical value only: the query, series, labels, label
+// values, volume, index, detected fields, patterns and proxy-evaluated metric routes, with the alias in a selector,
+// in a label filter behind a parser, in a drop matcher and in a metric expression. A route that makes no VictoriaLogs
+// call is not counted as proof.
+// conformance: field-value-translation
+func TestFieldValueTranslation_EveryRouteReachesVictoriaLogsTranslated(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = r.ParseForm()
+		mu.Lock()
+		seen = append(seen, r.URL.Path+"?"+r.URL.RawQuery+" "+string(body))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"values":[]}`)
+	}))
+	defer backend.Close()
+	p, err := New(Config{
+		BackendURL: backend.URL,
+		Cache:      cache.New(time.Millisecond, 10),
+		LogLevel:   "error",
+		FieldMappings: []FieldMapping{
+			{VLField: "deployment.environment", LokiLabel: "env"},
+			{VLField: "deployment.environment", LokiLabel: "deployment_environment"},
+		},
+		FieldValueTranslation: envTranslation,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+
+	end := time.Now().Truncate(time.Minute)
+	start := end.Add(-time.Hour)
+	window := func(v url.Values) url.Values {
+		v.Set("start", strconv.FormatInt(start.UnixNano(), 10))
+		v.Set("end", strconv.FormatInt(end.UnixNano(), 10))
+		return v
+	}
+	logQuery := `{env="production", app="a"} | json | env="staging" | drop env="live"`
+	metric := `sum by (level) (count_over_time({env=~"production|staging"} | json | env!="live" [5m]))`
+	routes := []struct {
+		name, path string
+		params     url.Values
+	}{
+		{"query_range log", "/loki/api/v1/query_range", window(url.Values{"query": {logQuery}, "limit": {"5"}})},
+		{"query_range metric", "/loki/api/v1/query_range", window(url.Values{"query": {metric}, "step": {"60"}})},
+		{"query instant", "/loki/api/v1/query", url.Values{"query": {metric}, "time": {strconv.FormatInt(end.UnixNano(), 10)}}},
+		{"series", "/loki/api/v1/series", window(url.Values{"match[]": {`{env="production"}`}})},
+		{"labels", "/loki/api/v1/labels", window(url.Values{"query": {`{env="production"}`}})},
+		{"label values", "/loki/api/v1/label/app/values", window(url.Values{"query": {`{env="staging"}`}})},
+		{"index stats", "/loki/api/v1/index/stats", window(url.Values{"query": {`{env="production"}`}})},
+		{"index volume", "/loki/api/v1/index/volume", window(url.Values{"query": {`{env="production"}`}})},
+		{"index volume_range", "/loki/api/v1/index/volume_range", window(url.Values{"query": {`{env="production"}`}, "step": {"60"}})},
+		{"detected fields", "/loki/api/v1/detected_fields", window(url.Values{"query": {`{env="production"}`}})},
+		{"detected labels", "/loki/api/v1/detected_labels", window(url.Values{"query": {`{env="production"}`}})},
+		{"patterns", "/loki/api/v1/patterns", window(url.Values{"query": {`{env="production"}`}, "step": {"60"}})},
+	}
+	withCalls := 0
+	for _, route := range routes {
+		mu.Lock()
+		seen = nil
+		mu.Unlock()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route.path+"?"+route.params.Encode(), nil))
+		mu.Lock()
+		calls := append([]string(nil), seen...)
+		mu.Unlock()
+		all := strings.Join(calls, "\n")
+		for _, long := range []string{"production", "staging", "live"} {
+			if strings.Contains(all, long) {
+				t.Errorf("%s: VictoriaLogs received the long spelling %q (status %d):\n%s", route.name, long, rec.Code, all)
+			}
+		}
+		if strings.Contains(all, "prod") || strings.Contains(all, "stage") {
+			withCalls++
+		}
+	}
+	if withCalls < 8 {
+		t.Fatalf("only %d of %d routes made a VictoriaLogs call with a canonical value", withCalls, len(routes))
+	}
+}
+
+// The translation of a query is memoised, and the memo follows a reload of the field mappings: a name that no longer
+// resolves to the configured field is no longer translated, and one that now does is. The memo stays bounded.
+// conformance: field-value-translation
+func TestFieldValueTranslation_MemoFollowsAMappingReload(t *testing.T) {
+	p := translationProxy(t)
+	query := `{env="production"}`
+	for i := 0; i < 3; i++ { // the second and third are memo hits
+		if got, _ := serveTranslated(t, p, query); got != `{env="prod"}` {
+			t.Fatalf("round %d: got %s", i, got)
+		}
+	}
+	p.ReloadFieldMappings([]FieldMapping{{VLField: "other.field", LokiLabel: "env"}})
+	if got, _ := serveTranslated(t, p, query); got != query {
+		t.Fatalf("after the reload env is not the configured field: got %s", got)
+	}
+	p.ReloadFieldMappings([]FieldMapping{{VLField: "deployment.environment", LokiLabel: "env"}})
+	if got, _ := serveTranslated(t, p, query); got != `{env="prod"}` {
+		t.Fatalf("after a second reload: got %s", got)
+	}
+	for i := 0; i < fieldValueMemoMaxSize+50; i++ {
+		serveTranslated(t, p, fmt.Sprintf(`{env="production", app="a%d"}`, i))
+	}
+	if size := p.fieldValueMemoSize.Load(); size > fieldValueMemoMaxSize {
+		t.Fatalf("the memo holds %d entries, at most %d", size, fieldValueMemoMaxSize)
+	}
 }
