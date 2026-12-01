@@ -243,6 +243,10 @@
       "internal/proxy/client_profile_capture_test.go",
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
+    "drilldown/detected-labels-sampled-cardinality": [
+      "internal/proxy/detected_labels_whole_window_test.go",
+      "test/e2e-compat/drilldown_detected_labels_window_test.go"
+    ],
     "drilldown/fields-pill-json-path-extracted-empty": [
       "internal/proxy/drilldown_fields_json_path_test.go",
       "internal/translator/json_bracket_path_test.go",
@@ -4305,6 +4309,9 @@
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
     ],
+    "internal/proxy/detected_labels_whole_window_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
     "internal/proxy/detected_level_cache_scope_test.go": [
       "semantics/json-metric-detected-level-derivation"
     ],
@@ -7111,6 +7118,9 @@
       "drilldown/long-range-pieces-answer-like-loki",
       "loki_api_v1_query_range"
     ],
+    "test/e2e-compat/drilldown_detected_labels_window_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
     "test/e2e-compat/drilldown_field_bounds_test.go": [
       "limits/drilldown-breakdown-exact",
       "limits/drilldown-series-limit-range-cut-at-trip-step",
@@ -7958,7 +7968,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 962,
+  "tests_with_markers": 964,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -7974,7 +7984,6 @@
     "drilldown/detected-fields-type-inference",
     "drilldown/detected-labels-empty-for-visible-stream",
     "drilldown/detected-labels-lists-stored-field",
-    "drilldown/detected-labels-sampled-cardinality",
     "drilldown/fields-overview-heavy-fanout",
     "drilldown/pattern-response-set-residual",
     "drilldown/patterns-counts-tier-step-buckets",
@@ -8118,5 +8127,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 529
+  "wired_items": 530
 }
