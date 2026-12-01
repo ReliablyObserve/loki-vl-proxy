@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'configuration',
         'tuning',
+        'drilldown-tuning',
         'reference/configuration-reference',
         'reference/limits-registry',
         'reference/errors-and-alerts',
@@ -50,6 +51,7 @@ const sidebars: SidebarsConfig = {
         'cost-model',
         'honest-tldr',
         'benchmarks',
+        'real-life-scenarios',
         'performance',
         'scaling',
       ],

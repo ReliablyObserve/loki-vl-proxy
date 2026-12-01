@@ -551,6 +551,13 @@ hand-written pages are edited; public pages state the current behaviour only. A 
 working convention adds it here (and to the pull request template when it is a checklist item). List the docs a pull
 request touches in its description.
 
+A real-life scenario (what a user does, before, after, Loki, VictoriaLogs cost, method and differences) lives in
+`docs/real-life-scenarios.md`, and its figures are never typed by hand. To add or refresh one, commit the measurement
+record under `bench/scenarios/results/` with only the fields the tables read (no local paths, user names or tokens),
+add it to `recordNames` in `test/scenarios`, give it a renderer and a `[//]: # (scenario:NAME:start)` / `:end` block, and run
+`go run ./test/scenarios`. CI lint runs it with `-check`. A figure without a record is not published; name it on the
+page.
+
 ## No performance regression; bring touched components to Loki's speed
 
 A pull request never makes anything slower than its base: proxy CPU, memory,
@@ -665,6 +672,16 @@ the step passes when the tests behind it fail. Leave pipelines into early-exit c
 the default shell, because pipefail turns their writer's SIGPIPE into a failure.
 `TestWorkflowStepsDoNotMaskPipeFailures` (`test/ciworkflows`) holds the rule. Its allowlist names the steps that
 still hide failures on main. Each entry is removed in the same pull request that fixes that step's failures.
+
+## CHANGELOG entries stay under [Unreleased] in the merge
+
+A release cut while a pull request is open moves the branch's `[Unreleased]` entries into the new version section
+as soon as the branch meets main again (squash merge, "Update branch" merge, rebase), without a conflict. Judge the
+merge, not the head: `check_changelog_pr.py` reads the `git merge-tree` result with the base, and the
+`changelog-merge` status (`changelog-merge.yaml`, `scripts/ci/check_changelog_merge.py`), re-evaluated on every push
+to main, is red while a pull request that changes `CHANGELOG.md` is stale across a release or its merge files an
+entry under a version whose tag lacks it. Do not merge a pull request whose `changelog-merge` status is pending or
+red: update the branch and check the entries are still under `[Unreleased]`.
 
 ## Production investigations
 

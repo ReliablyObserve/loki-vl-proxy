@@ -18,6 +18,7 @@ smoke	internal/clientauth	FuzzParseAuthorization	12s	-	Authorization header pars
 smoke	internal/proxy	FuzzNormalizeMetadataPairsFromJSON	12s	-	structured metadata normalization
 smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-	merged categorized stream contract
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
+smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzParseLokiDuration	12s	-	parse Loki duration
 smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp
 smoke	internal/proxy	FuzzPlaceholderExclusion	12s	-	the placeholder exclusion of -json-line-fields-as-line-keys terminates and writes a filter VictoriaLogs parses
@@ -73,6 +74,7 @@ smoke	internal/proxy	FuzzErrorBodyShapes	12s	-	Loki error body shapes
 smoke	internal/proxy	FuzzProxyLifecycleNoGoroutineLeak	12s	-	proxy lifecycle leaves no goroutines
 smoke	internal/proxy	FuzzTopKPerStep	20s	60s	topk and bottomk per step
 smoke	internal/proxy	FuzzQueryRangeWindowLeadWindow	20s	60s	windowed log query first-window read plan
+smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query head split window and tail pieces against a cold proxy
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
@@ -214,6 +216,7 @@ smoke	internal/proxy	FuzzMetricFlipGate	12s	-	the metric flip gate serves only t
 smoke	internal/queryplan/lower	FuzzScreenMetric	12s	-	the metric screen answers a construct of its set with no allocation, and the plan's root for a query that parses
 smoke	internal/proxy	FuzzLogFlipGate	12s	-	the log stage flip serves only the string translator's text, with the candidate stage families flipped
 smoke	internal/proxy	FuzzJSONErrorProbesWrapperNesting	12s	-	JSON parser error probes keep Loki's rule under any wrapper nesting
+smoke	internal/proxy	FuzzJSONLineError	12s	-	the json stage error of a log line matches the line being a valid JSON object
 smoke	internal/queryplan/lower	FuzzScreenLogStages	12s	-	the log stage screen answers known families with no allocation, and never misses a family the plan holds
 smoke	internal/logsql	FuzzAppendPipeMatchesString	12s	-	stats and math pipes appended in place print the text their String writes
 smoke	internal/logsql	FuzzJSONMark	12s	-	the JSON parser error mark parses back, holds its flag and is never applied twice
@@ -247,3 +250,7 @@ smoke	internal/cache	FuzzSizingGhostLRU	12s	-	cache sizing ghost LRU bounds
 smoke	internal/proxy	FuzzBuildMetricSeriesEntryMatchesReference	12s	-	labels and key of a stream-grouped stats series against the copying form
 smoke	internal/proxy	FuzzEffectiveStep	12s	-	the effective step of a range metric query past a read bound: anchored as Loki anchors it, every window within the bucket bound, the smallest multiple within twice the finest fitting step
 smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no label over bare json and logfmt parsers lowers with no stage from its first parser on, to the text of the query without them
+smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
+smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
+smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
+smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the prefix walk of main, snapshots kept apart

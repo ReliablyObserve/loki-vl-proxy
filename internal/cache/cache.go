@@ -370,6 +370,24 @@ func (c *Cache) Peek(key string) (value []byte, found bool) {
 	return e.value, true
 }
 
+// GetLocal reads the memory tier, then the disk tier (promoting a disk hit to
+// memory with the TTL it has left), and never asks the peers: for a caller
+// that checks often whether it already holds an entry, such as a background
+// fill deciding what to read.
+func (c *Cache) GetLocal(key string) ([]byte, bool) {
+	if c == nil || c.disabled {
+		return nil, false
+	}
+	if v, ok := c.Peek(key); ok {
+		return v, true
+	}
+	if c.l2 == nil {
+		return nil, false
+	}
+	v, _, ok := c.getDiskWithTTL(key)
+	return v, ok
+}
+
 // GetWithTTL returns the value and remaining TTL for a key.
 // Returns (nil, 0, false) on miss.
 // Uses RLock for the hot read path; LRU promotion is deferred to the promoter goroutine.

@@ -426,7 +426,7 @@ func TestLabelsInventory_CoverGates(t *testing.T) {
 			if tc.st.ownCached {
 				for _, seg := range plan {
 					if seg.level == 0 || seg.level == 1 {
-						if err := p.storeInventoryEntry(inventoryBucketKey(base, seg), entry(10, "app")); err != nil {
+						if err := p.storeInventoryEntry(context.Background(), inventoryBucketKey(base, seg), entry(10, "app")); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -440,14 +440,14 @@ func TestLabelsInventory_CoverGates(t *testing.T) {
 			if tc.st.piecesCached {
 				for _, seg := range plan {
 					if seg.level >= 2 && seg.start >= hour.start && seg.end <= hour.end {
-						if err := p.storeInventoryEntry(inventoryBucketKey(base, seg), entry(3, "app")); err != nil {
+						if err := p.storeInventoryEntry(context.Background(), inventoryBucketKey(base, seg), entry(3, "app")); err != nil {
 							t.Fatal(err)
 						}
 					}
 				}
 			}
 			if tc.st.hourCached {
-				if err := p.storeInventoryEntry(inventoryBucketKey(base, hour), entry(tc.st.hourRows, tc.st.hourNames...)); err != nil {
+				if err := p.storeInventoryEntry(context.Background(), inventoryBucketKey(base, hour), entry(tc.st.hourRows, tc.st.hourNames...)); err != nil {
 					t.Fatal(err)
 				}
 			}

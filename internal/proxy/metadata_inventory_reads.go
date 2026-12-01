@@ -28,8 +28,10 @@ const (
 	inventoryReadsLimitFlag = "-metadata-inventory-max-concurrent-reads"
 	inventoryReadsLimitWork = "metadata inventory listing reads"
 	// DefaultMetadataInventoryMaxConcurrentReads is the flag's default: two
-	// cold listings at the default -metadata-inventory-parallelism.
-	DefaultMetadataInventoryMaxConcurrentReads = 8
+	// cold near-now listings, whose 5-minute and minute buckets (about
+	// fifteen for a window that ends now) are read all at once after the
+	// first read of the listing succeeded.
+	DefaultMetadataInventoryMaxConcurrentReads = 32
 )
 
 func newInventoryReadLimiter(capacity int) *heavyQueryLimiter {
@@ -45,7 +47,7 @@ func newInventoryReadLimiter(capacity int) *heavyQueryLimiter {
 func (p *Proxy) fetchInventoryRead(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	l := p.inventoryReads
 	if l == nil {
-		return p.fetchVLListingOnce(ctx, path, params)
+		return p.fetchInventoryScan(ctx, path, params)
 	}
 	start := time.Now()
 	// A request waits within its own deadline; background work does not wait.
@@ -63,8 +65,18 @@ func (p *Proxy) fetchInventoryRead(ctx context.Context, path string, params url.
 		return nil, err
 	}
 	defer release()
-	if waited := time.Since(start); waited > time.Millisecond {
+	waited := time.Since(start)
+	if waited > time.Millisecond {
 		p.observeInternalOperation(ctx, "metadata_inventory_read_admission", "waited", waited)
 	}
-	return p.fetchVLListingOnce(ctx, path, params)
+	p.observeInventoryPiece(ctx, inventoryPieceSlotWait, waited)
+	return p.fetchInventoryScan(ctx, path, params)
+}
+
+// fetchInventoryScan is one bucket scan, timed as an inventory piece.
+func (p *Proxy) fetchInventoryScan(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
+	began := time.Now()
+	items, err := p.fetchVLListingOnce(ctx, path, params)
+	p.observeInventoryPiece(ctx, inventoryPieceScan, time.Since(began))
+	return items, err
 }

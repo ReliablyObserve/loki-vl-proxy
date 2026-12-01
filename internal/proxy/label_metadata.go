@@ -429,9 +429,10 @@ func (p *Proxy) cachedFieldNames(ctx context.Context, cacheKey string) ([]string
 	return fields, true
 }
 
-// metadataMaxFieldNamesWindow bounds the Drilldown detected_labels sampling calls
-// (stream listing and per-label field_values in drilldown.go). It is NOT applied
-// to /labels or /label/{name}/values, which always cover the full requested range.
+// metadataMaxFieldNamesWindow bounds the stream listing detected_fields reads to
+// tell stream labels from fields (fetchNativeStreamLabelSet in drilldown.go). It
+// is NOT applied to detected_labels, /labels or /label/{name}/values, which cover
+// the full requested range.
 const metadataMaxFieldNamesWindow = 5 * time.Minute
 
 // capMetadataStartOnly caps the start of the time range to at most maxWindow before
@@ -580,6 +581,53 @@ func (p *Proxy) fetchPreferredLabelNamesCached(ctx context.Context, params url.V
 }
 
 func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string, params url.Values) ([]string, error) {
+	// Under a selector, the field names that resolve the label are first read
+	// unscoped: the unscoped listing of the window is shared by every selector
+	// and kept warm, while the selector's own is a new listing for each
+	// selector. The unscoped names are a superset of the selector's, and a
+	// candidate they resolve to that is not among the selector's names has no
+	// row under the selector, so it lists no value. Any non-empty answer is
+	// therefore the one the selector's names give (see
+	// TestLabelValuesUnscopedResolution*); an empty one is resolved again with
+	// the selector's names.
+	if unscoped, ok := p.unscopedResolutionParams(ctx, params); ok {
+		values, err := p.fetchPreferredLabelValuesResolved(ctx, labelName, params, unscoped)
+		if err != nil || len(values) > 0 {
+			return values, err
+		}
+	}
+	return p.fetchPreferredLabelValuesResolved(ctx, labelName, params, params)
+}
+
+// unscopedResolutionParams returns the params of the unscoped listing of the
+// same window, tenant and options, when params are scoped by a selector.
+func (p *Proxy) unscopedResolutionParams(ctx context.Context, params url.Values) (url.Values, bool) {
+	if isInventoryWarm(ctx) || !p.supportsStreamMetadataEndpoints() {
+		return nil, false
+	}
+	candidates := metadataQueryCandidates("")
+	if len(candidates) == 0 {
+		return nil, false
+	}
+	unscoped, err := p.translateQueryWithContext(ctx, candidates[0])
+	if err != nil || strings.TrimSpace(unscoped) == strings.TrimSpace(params.Get("query")) {
+		return nil, false
+	}
+	out := make(url.Values, len(params))
+	for k, vs := range params {
+		out[k] = vs
+	}
+	out.Set("query", unscoped)
+	return out, true
+}
+
+// fetchPreferredLabelValuesResolved lists the values of labelName over
+// params, resolving the label's VictoriaLogs fields from the field names of
+// namesParams.
+func (p *Proxy) fetchPreferredLabelValuesResolved(ctx context.Context, labelName string, params, namesParams url.Values) ([]string, error) {
+	// The field names resolve candidates by membership and the values are
+	// sorted below: neither listing's hits nor its order reach the client.
+	ctx = withNamesOnlyListing(ctx)
 	// Use cached field_names for candidate resolution (fast: 0.25s cold, instant cached).
 	// Candidate resolution only needs to discover VL field aliases (e.g. k8s_namespace_name →
 	// k8s.namespace.name); field_names provides this at much lower cost than stream_field_names.
@@ -588,7 +636,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 	// only, field_values lists any field.
 	streamFields := []string{}
 	if p.supportsStreamMetadataEndpoints() {
-		fields, err := p.fetchAllFieldNamesCached(ctx, params)
+		fields, err := p.fetchAllFieldNamesCached(ctx, namesParams)
 		if err != nil && !shouldFallbackToGenericMetadata(err) {
 			return nil, err
 		}
@@ -616,8 +664,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 	streamEndpoints := p.supportsStreamMetadataEndpoints()
 	columnIndexed := p.supportsColumnIndexedFields()
 
-	seen := make(map[string]struct{}, 16)
-	values := make([]string, 0, 16)
+	var values []string
 	for _, candidate := range resolution.candidates {
 		queryParams := url.Values{}
 		for key, items := range params {
@@ -633,7 +680,11 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		if !streamEndpoints || isDeclared && columnIndexed {
 			fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
 		} else {
-			fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/stream_field_values", queryParams)
+			if proved, ok := p.streamLabelValuesByProof(ctx, candidate, params); ok {
+				fieldValues = proved // label_values_stream_proof.go
+			} else {
+				fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/stream_field_values", queryParams)
+			}
 			if fieldErr != nil && shouldFallbackToGenericMetadata(fieldErr) {
 				streamEndpoints = false // the backend has no stream endpoints: the rest of the lookup does not try them
 				fieldValues, fieldErr = p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
@@ -644,21 +695,21 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		if fieldErr != nil {
 			return nil, fieldErr
 		}
+		if values == nil {
+			values = make([]string, 0, len(fieldValues))
+		}
 		for _, value := range fieldValues {
 			// field_values counts the rows that lack the field as the empty value; Loki has no label with an empty
 			// value (a label with no value is not there), so it is not listed.
-			if value == "" {
-				continue
+			if value != "" {
+				values = append(values, value)
 			}
-			if _, ok := seen[value]; ok {
-				continue
-			}
-			seen[value] = struct{}{}
-			values = append(values, value)
 		}
 	}
+	// Sorted, a value listed twice (by two candidates) is adjacent to its
+	// copy: compacting gives the sorted set without a set of seen values.
 	sort.Strings(values)
-	return values, nil
+	return slices.Compact(values), nil
 }
 
 func (p *Proxy) shouldRefreshLabelsInBackground(remaining, ttl time.Duration) bool {
@@ -781,7 +832,9 @@ func (p *Proxy) metadataCacheLookup(endpoint, cacheKey string, ttl time.Duration
 		if metadataListPayloadEmpty(cached) {
 			ttl = p.metadataNegativeTTL()
 		}
-		stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r)
+		if stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r); stale {
+			p.noteFreshnessBypass(endpoint, cacheKey)
+		}
 	}
 	return cached, remaining, hit && !stale, nearNow && (!hit || stale)
 }
@@ -1254,7 +1307,15 @@ func (p *Proxy) warmLabelWindows(ctx context.Context, minRemaining, ttl time.Dur
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithValue(withBackgroundInventory(ctx), origRequestKey, w.req), 60*time.Second)
 		fetchCtx = context.WithValue(fetchCtx, labelCacheBypassKey{}, true)
 		readStarted := time.Now()
-		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, w.endStr, "", false)
+		// The window's end is rounded up to its cache key's bucket (up to six
+		// hours ahead for the 7-day preset). VictoriaLogs is read only up to
+		// now, as the /labels request of a user at this moment reads it; that
+		// request's key is the same.
+		readEnd := w.endStr
+		if endNs, ok := parseLokiTimeToUnixNano(w.endStr); ok && endNs > readStarted.UnixNano() {
+			readEnd = strconv.FormatInt(readStarted.UnixNano(), 10)
+		}
+		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, readEnd, "", false)
 		fetchCancel()
 		if fetchErr != nil {
 			if ctx.Err() != nil {
@@ -1328,6 +1389,19 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 		defer p.keepWarmWG.Done()
 		timer := time.NewTimer(labelKeepWarmDelay(interval))
 		defer timer.Stop()
+		if kick != nil {
+			// The learned tenants kept by the fleet (index store: memory, disk,
+			// then the peers) are warmed from startup, after a jitter that
+			// spreads replicas started together.
+			restore := time.NewTimer(inventoryWarmKickDelay())
+			select {
+			case <-stop:
+				restore.Stop()
+				return
+			case <-restore.C:
+			}
+			p.restoreInventoryWarmTenants(context.Background())
+		}
 		// run is one warm pass, ended when Shutdown closes stop.
 		run := func(pass func(context.Context)) {
 			ctx, cancel := context.WithTimeout(context.Background(), interval)
@@ -1356,6 +1430,7 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 				run(func(ctx context.Context) { p.warmInventoryHorizon(ctx, true) })
 			case <-timer.C:
 				run(func(ctx context.Context) {
+					p.restoreInventoryWarmTenants(ctx)
 					if p.presetLabelWarmAllowed() {
 						p.warmLabelWindows(ctx, skipIfRemaining, ttl, true, 0)
 					}

@@ -22,11 +22,15 @@ proxy: |
   loki_vl_proxy_cache_hit_bytes_total{class,tier} with
   loki_vl_proxy_cache_requested_bytes_total{class} (hit bytes plus the bytes
   stored after a full miss), the byte hit ratio per answer class (8 classes
-  from the key namespace). The ghosts, working set and reuse intervals follow
+  from the key namespace), and loki_vl_proxy_cache_miss_causes_total{class,cause}:
+  why a sampled full miss missed, from what this replica saw of the key
+  (first_seen, expired, evicted, not_replica, not_stored) and bypassed for a
+  found answer a near-now request fetched again. The ghosts, working set,
+  reuse intervals and miss causes follow
   a 1-in-16 hash sample of the keys (SHARDS), scaled by 16, through a lossy
   buffer to one goroutine (loki_vl_proxy_cache_sizing_dropped_events_total
   counts drops); the byte counters are exact. Every label comes from a fixed
-  set; the series set is fixed (86). Memory is bounded by construction: at
+  set; the series set is fixed (134). Memory is bounded by construction: at
   most 16384 sampled keys per ghost and for the working set, 4096 pending
   misses. docs/cache-troubleshooting.md has the sizing procedure: which ratio
   to watch and which flag to raise.

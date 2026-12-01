@@ -1,0 +1,161 @@
+name: Release metadata merge
+
+# A release metadata pull request (release/metadata-v<version>) is generated
+# against the main it was made from. When another pull request adds a CHANGELOG
+# entry to main first, merging the stale branch files that newer entry under the
+# release the branch adds, although its tag does not contain it (#1884). This
+# workflow reports the commit status `release-metadata-merge` on the head of
+# every open metadata pull request: failure when the CHANGELOG of its merge with
+# the current main files, under a release, an entry that release's tag does not
+# contain (scripts/ci/check_release_metadata_merge.py).
+#
+# GitHub does not run pull request checks again when the base branch moves, so a
+# check that passed stays green on a branch that main has left behind. The push
+# trigger closes that: on every push to main the open metadata pull requests are
+# set to pending at once and then checked against the new main. The refresh job
+# of Auto Release regenerates the branch later; its new head is checked by the
+# pull_request_target run. Every other pull request gets a success status, so
+# the context can be made a required check.
+#
+# pull_request_target runs this definition from main, never the PR's copy. The
+# job checks out main, holds no secrets and runs nothing from the pull request:
+# its head is fetched as git objects and only read by git merge-tree and git show.
+
+on:  # zizmor: ignore[dangerous-triggers] read-only contents token plus statuses, no secrets, main's definition and main's checkout only; the pull request head is fetched as data and never executed or checked out
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions: {}
+
+# A newer push makes the result for the older main obsolete.
+concurrency:
+  group: release-metadata-merge-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The job's own check run has another name than the status it posts.
+    name: metadata-merge-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      CONTEXT: release-metadata-merge
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Find the release metadata pull requests and mark them pending
+        id: prs
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -Eeuo pipefail
+          post() {
+            gh api -X POST "repos/${REPO}/statuses/$1" -f state="$2" -f context="${CONTEXT}" \
+              -f description="$3" -f target_url="${RUN_URL}" >/dev/null
+          }
+          list="${RUNNER_TEMP}/metadata-prs.txt"
+          : >"${list}"
+          if [ "${EVENT}" = pull_request_target ]; then
+            if ! [[ "${PR_NUMBER}" =~ ^[0-9]+$ ]]; then
+              echo "::error::a pull request number is required, got: ${PR_NUMBER}"
+              exit 1
+            fi
+            pr="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")"
+            head_ref="$(jq -r '.head.ref' <<<"${pr}")"
+            head_sha="$(jq -r '.head.sha' <<<"${pr}")"
+            head_repo="$(jq -r '.head.repo.full_name // "fork"' <<<"${pr}")"
+            if [ "${head_repo,,}" = "${REPO,,}" ] && [[ "${head_ref}" == release/metadata-v* ]]; then
+              printf '%s %s\n' "${PR_NUMBER}" "${head_sha}" >>"${list}"
+            else
+              post "${head_sha}" success "not a release metadata pull request"
+              echo "#${PR_NUMBER} (${head_ref}) is not a release metadata pull request"
+            fi
+          else
+            gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
+              --jq '.[] | select(.head.repo.full_name == .base.repo.full_name)
+                    | select(.head.ref | startswith("release/metadata-v")) | "\(.number) \(.head.sha)"' >>"${list}"
+          fi
+          while read -r number sha; do
+            if ! [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::unexpected pull request line: ${number} ${sha}"
+              exit 1
+            fi
+            post "${sha}" pending "checking the merge with the current main"
+            echo "#${number} at ${sha}: pending"
+          done <"${list}"
+          echo "count=$(wc -l <"${list}" | tr -d ' ')" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        if: steps.prs.outputs.count != '0'
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - name: Check what each merge files under a release
+        if: steps.prs.outputs.count != '0'
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -Eeuo pipefail
+          post() {
+            gh api -X POST "repos/${REPO}/statuses/$1" -f state="$2" -f context="${CONTEXT}" \
+              -f description="$3" -f target_url="${RUN_URL}" >/dev/null
+          }
+          list="${RUNNER_TEMP}/metadata-prs.txt"
+          refs=()
+          while read -r number _; do refs+=("+refs/pull/${number}/head:refs/remotes/pr/${number}"); done <"${list}"
+          # The checkout keeps no credentials; a credential helper hands git the
+          # read token from the environment for these fetches.
+          fetch() {
+            # shellcheck disable=SC2016 # git expands GIT_AUTH_TOKEN when it runs the helper
+            GIT_AUTH_TOKEN="${GH_TOKEN}" git -c credential.helper= \
+              -c 'credential.helper=!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "${GIT_AUTH_TOKEN}"; }; f' \
+              fetch -q --force --tags origin "+refs/heads/main:refs/remotes/origin/main" "$@"
+          }
+          fetch "${refs[@]}"
+          # Check against main as it is when the statuses are posted: when main
+          # moved during the check, check again.
+          for attempt in 1 2 3; do
+            main="$(git rev-parse origin/main)"
+            results="${RUNNER_TEMP}/results.txt"
+            : >"${results}"
+            while read -r number sha; do
+              summary="${RUNNER_TEMP}/summary-${number}.txt"
+              if [ "$(git rev-parse "refs/remotes/pr/${number}")" != "${sha}" ]; then
+                echo "#${number} moved past ${sha} while this ran; its new head is checked by its own run"
+                continue
+              fi
+              echo "::group::#${number} merged into main ${main:0:9}"
+              if python3 scripts/ci/check_release_metadata_merge.py --repo . --base "${main}" --head "${sha}" \
+                  --summary-file "${summary}"; then
+                state=success
+              else
+                state=failure
+              fi
+              echo "::endgroup::"
+              [ -s "${summary}" ] || echo "the check could not run; see the run log" >"${summary}"
+              printf '%s %s %s\n' "${number}" "${sha}" "${state}" >>"${results}"
+            done <"${list}"
+            fetch "${refs[@]}"
+            if [ "$(git rev-parse origin/main)" = "${main}" ]; then break; fi
+            echo "main moved during the check (attempt ${attempt}); checking again"
+          done
+          failed=0
+          while read -r number sha state; do
+            post "${sha}" "${state}" "$(head -c 140 "${RUNNER_TEMP}/summary-${number}.txt")"
+            echo "#${number} at ${sha}: ${state}"
+            if [ "${state}" != success ]; then failed=1; fi
+          done <"${results}"
+          # A pull request run fails with its status. On a push the statuses carry
+          # the result: main is not broken by a metadata branch left behind.
+          if [ "${EVENT}" = pull_request_target ]; then exit "${failed}"; fi

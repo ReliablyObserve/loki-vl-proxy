@@ -54,6 +54,13 @@ written into the separate pattern snapshot file.
 An incomplete VL stream is discarded instead of being persisted as a mined
 window. When samples hit the source-line limit, the bounded second pass picks
 stable windows across the range so a refresh can reuse settled samples.
+With `-patterns-full-range`, a range longer than the pattern state's 3 hours
+counts the part before the state from cached window records too. A request
+reads and decodes those records up to half the processors at once (at most 8),
+because decoding a record of a few megabytes, not reading it, is most of a long
+range's time. The answer and the VictoriaLogs reads are the same as reading
+them one after another; the background prewarm of those windows reads one at a
+time.
 
 Inspect `loki_vl_proxy_internal_operation_total{operation="patterns_window_cache"}`
 with fixed outcomes `hit`, `miss`, `edge`, `recent_disabled` and `unreadable`.

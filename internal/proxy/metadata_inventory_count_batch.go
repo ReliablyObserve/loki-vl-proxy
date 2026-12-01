@@ -72,7 +72,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 			flush()
 			continue
 		}
-		if e, ok := p.peekInventoryEntry(inventoryBucketKey(base, seg)); ok && p.inventoryEntryFresh(path, seg, e) {
+		if e, ok := p.peekLocalInventoryEntry(ctx, inventoryBucketKey(base, seg)); ok && p.inventoryEntryFresh(path, seg, e) {
 			flush()
 			continue
 		}
@@ -158,6 +158,8 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 	if !p.breaker.Allow() {
 		return nil, errors.New("circuit breaker open")
 	}
+	began := time.Now()
+	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
 	resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
 	if err != nil {
 		return nil, err

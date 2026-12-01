@@ -375,7 +375,7 @@ func TestMetadataInventory_RescanDecisionSurvivesAnotherListingConfirmingTheEntr
 	key := inventoryBucketKey(base, seg)
 	entry, _ := p.loadInventoryEntry(context.Background(), key)
 	entry.Rows, entry.Checked = 0, cache.Now().UnixNano()
-	if err := p.storeInventoryEntry(key, entry); err != nil {
+	if err := p.storeInventoryEntry(context.Background(), key, entry); err != nil {
 		t.Fatal(err)
 	}
 	items, _, err := p.fetchInventorySegment(ctx, path, params, base, seg, true, false, false)

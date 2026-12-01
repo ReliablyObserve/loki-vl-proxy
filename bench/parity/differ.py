@@ -48,8 +48,12 @@ DOC_DETECTED_FIELDS_SERVICE = "profiles/detected-fields-no-extracted-suffix"
 # series, such as a sum over a ratio of two per-stream metrics, differs by that split. A shape names it (shapes.json
 # "documented_values"); no other value difference is covered by it.
 DOC_METADATA_SPLIT = "metric-identity/structured-metadata-splits-series"
+# Loki names one series of its first erroring step in a pipeline error, chosen at random: a proxy text that differs only
+# in that series is marked documented by bench/ab/error_series.py, after it proved against the same Loki that the
+# proxy's series is one Loki could have named. No other error text is covered by it.
+DOC_ERROR_SERIES = "quality/pipeline-error-series-chosen-at-random"
 DOCUMENTED = (DOC_INDEX_STATS_BYTES, DOC_INDEX_STATS_LOKI_CHUNKS, DOC_VOLUME_BYTES, DOC_DETECTED_LABELS_CARDINALITY,
-              DOC_DETECTED_FIELDS_SERVICE, DOC_METADATA_SPLIT)
+              DOC_DETECTED_FIELDS_SERVICE, DOC_METADATA_SPLIT, DOC_ERROR_SERIES)
 # The owner's decision covers only the service name: detected_fields lists `service` / `service.name` where Loki
 # lists their `_extracted` collision. Every other `_extracted` field is an ordinary difference.
 SERVICE_EXTRACTED = {"service_extracted": ("service",), "service_name_extracted": ("service", "service.name")}

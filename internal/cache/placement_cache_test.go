@@ -429,3 +429,28 @@ func TestPlacementDiskPromotionRejectsDeadlineExpiredDuringWait(t *testing.T) {
 		})
 	}
 }
+
+func TestStoredTTLIsShadowTTLOnNonOwner(t *testing.T) {
+	c, pc := placementLocal(t, 100, 10000)
+	other := placementKeys(pc, "b:3100", 1)[0]
+	own := placementKeys(pc, "a:3100", 1)[0]
+	if got := c.StoredTTL(other, []byte("v"), time.Hour); got != nonOwnerShadowMaxTTL {
+		t.Fatalf("non-owner key kept %s, want %s", got, nonOwnerShadowMaxTTL)
+	}
+	if got := c.StoredTTL(own, []byte("v"), time.Hour); got != time.Hour {
+		t.Fatalf("owned key kept %s, want 1h", got)
+	}
+	if got := c.StoredTTL(other, []byte("v"), 10*time.Second); got != 10*time.Second {
+		t.Fatalf("a TTL below write-through's minimum is not published: kept %s, want 10s", got)
+	}
+	c.Set(other, []byte("v"))
+	if _, resident, ok := c.GetWithTTL(other); !ok || resident > c.StoredTTL(other, []byte("v"), time.Minute) {
+		t.Fatalf("stored for %s, StoredTTL says %s", resident, c.StoredTTL(other, []byte("v"), time.Minute))
+	}
+	solo := NewWithMaxBytes(time.Minute, 10, 1000)
+	defer solo.Close()
+	var off *Cache
+	if solo.StoredTTL(other, []byte("v"), time.Hour) != time.Hour || off.StoredTTL(other, nil, time.Hour) != time.Hour {
+		t.Fatal("without a peer tier the entry keeps its TTL")
+	}
+}

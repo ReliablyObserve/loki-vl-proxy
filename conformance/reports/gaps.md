@@ -52,7 +52,7 @@ Loki's query-frontend shape: the status and the text, `text/plain`, no errorType
 | 405 | 3 | 3 | 0 | 0 | 0 | 0 |
 | 429 | 1 | 1 | 0 | 0 | 0 | 0 |
 | 500 | 6 | 6 | 0 | 0 | 0 | 0 |
-| set at run time | 194 | 1 | 190 | 2 | 1 | 1 |
+| set at run time | 197 | 1 | 193 | 2 | 1 | 1 |
 
 The registry holds one item per status (12) and one per Loki error message (56) under `conformance/registry/loki/errors/`; the messages are checked against recorded Loki answers, route by route and error kind by error kind, in the generated [error compatibility coverage](../../docs/error-compatibility-coverage.md).
 
@@ -66,7 +66,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 3 | 108 | unknown |
-| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 8 | proven |
+| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 9 | proven |
 | resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 11 | 11 | proven |
 | semantics | `backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | 6 | 1 | unknown |
 | semantics | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | 3 | 2 | unknown |
@@ -84,6 +84,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `delete-api-requires-token` — The delete API is closed unless the caller presents its own delete token | 5 | 4 | proven |
 | resource_control | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | 14 | 0 | proven |
 | semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 23 | 11 | unknown |
+| semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
 | limits | `heavy-metric-fetch-bounds` — Metric evaluation reads bounded work from VictoriaLogs, or refuses early | 13 | 7 | partial |
 | semantics | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | 2 | 2 | proven |
 | resource_control | `json-metric-unparsed-line-lookup-once` — A `| json` metric looks up a line Loki's parser rejects once, and one spelling sends one set of VictoriaLogs requests | 3 | 1 | partial |
@@ -91,15 +92,16 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 8 | 0 | unknown |
 | identity | `metric-series-identity` — A metric series is named by the stream, its metadata and its parsed labels | 6 | 53 | partial |
 | semantics | `numeric-and-response-formatting` — Timestamps, number formatting and empty shapes | 5 | 1 | gap |
+| observability | `observability-cache-reuse-signals` — The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds | 15 | 4 | unknown |
 | observability | `observability-metrics-histograms-and-labels` — Duration histograms tell a slow request from a timeout, and the proxy's endpoint label survives a scrape | 7 | 4 | unknown |
-| observability | `observability-query-flow` — Every client request reports how many parses, translations, cache lookups and VictoriaLogs calls it caused, and what each took | 7 | 8 | unknown |
+| observability | `observability-query-flow` — Every client request reports how many parses, translations, cache lookups and VictoriaLogs calls it caused, and what each took | 7 | 9 | unknown |
 | observability | `observability-slow-query-log` — A slow request and a slow VictoriaLogs call are counted and logged with their queries and steps | 8 | 5 | unknown |
 | observability | `observability-vl-savings` — The proxy reports the VictoriaLogs work its reuse avoided and how each client request was served | 12 | 3 | unknown |
-| limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 11 | proven |
+| limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 13 | proven |
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 15 | partial |
-| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 9 | partial |
-| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 5 | partial |
+| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 10 | partial |
+| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
 | resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 6 | partial |
@@ -120,7 +122,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `shutdown-releases-background-work` — Shutting a proxy down stops every goroutine it started | 3 | 7 | unknown |
 | semantics | `tail-reads-settled-rows` — A live tail reads only rows VictoriaLogs has made searchable, so no line of a stream is skipped | 2 | 3 | unknown |
 | semantics | `tenant-auth-follows-loki` — X-Scope-OrgID is admitted and refused as Loki does, before any cache or VictoriaLogs call | 4 | 6 | proven |
-| semantics | `tenant-label-isolation` — Tenant-label mode confines every request to its org | 4 | 5 | proven |
+| semantics | `tenant-label-isolation` — Tenant-label mode confines every request to its org | 4 | 6 | proven |
 | semantics | `tenant-numeric-routing` — A numeric org reaches VictoriaLogs only in its canonical spelling, and strict routing serves only mapped orgs | 4 | 15 | proven |
 | limits | `tenant-query-limits` — Loki's per-tenant query limits, enforced as published | 16 | 6 | proven |
 | semantics | `window-bounds-and-step-alignment` — Range windows, bucket edges and step alignment | 11 | 35 | partial |
@@ -160,36 +162,25 @@ newest weekly run did not re-measure (listed apart in performance.md).
 
 | registry item | slower shape×range | worst proxy cold | Loki cold there | proxy warm there | Loki warm there | also slower warm |
 |---|---|---|---|---|---|---|
-| `explore-logs-volume-json` | 2 | 6.83s (A explore volume, 2 filters, drop, 24h) | 4.79s | 0.02s | 0.10s | — |
-| `parser-error-and-label-collision` | 10 | 6.83s (A explore volume, 2 filters, drop, 24h) | 4.79s | 0.02s | 0.10s | — |
-| `quality/probe-regexp-parse-cost` | 9 | 6.83s (A explore volume, 2 filters, drop, 24h) | 4.79s | 0.02s | 0.10s | — |
-| `semantics/json-filter-pushdown-translated-label` | 2 | 6.83s (A explore volume, 2 filters, drop, 24h) | 4.79s | 0.02s | 0.10s | — |
-| `semantics/json-filter-pushdown-underscore-label` | 3 | 6.83s (A explore volume, 2 filters, drop, 24h) | 4.79s | 0.02s | 0.10s | — |
-| `quality/json-label-probe-gates` | 5 | 6.27s (X1 json filter level_extracted, by level, 24h) | 4.76s | 0.01s | 0.04s | — |
-| `semantics/extracted-suffix-collision` | 5 | 6.27s (X1 json filter level_extracted, by level, 24h) | 4.76s | 0.01s | 0.04s | — |
-| `semantics/json-extracted-metric-pushdown` | 5 | 6.27s (X1 json filter level_extracted, by level, 24h) | 4.76s | 0.01s | 0.04s | — |
-| `drilldown/patterns-full-range-counts` | 3 | 1.31s (DP2 patterns of an environment, 1h) | 0.28s | 0.11s | 0.28s | — |
-| `drilldown/patterns-one-series-per-level` | 3 | 1.31s (DP2 patterns of an environment, 1h) | 0.28s | 0.11s | 0.28s | — |
-| `semantics/json-error-filter-metric-split-pushdown` | 1 | 1.45s (J3 json no-error count by parsed method, 24h) | 0.96s | 0.01s | 0.02s | — |
-| `semantics/ip-filter-json-stats-pushdown` | 3 | 1.06s (IP4 count, json ip=ip(CIDR), 24h) | 0.65s | 0.01s | 0.01s | — |
-| `semantics/ip-label-filter-missing-label` | 3 | 1.06s (IP4 count, json ip=ip(CIDR), 24h) | 0.65s | 0.01s | 0.01s | — |
-| `operator-keep` | 2 | 1.42s (K6 count by kept key, json, 24h) | 1.06s | 0.01s | 0.01s | — |
-| `semantics/keep-leaves-labels-loki-drops` | 2 | 1.42s (K6 count by kept key, json, 24h) | 1.06s | 0.01s | 0.01s | — |
-| `quality/query-range-settled-steps` | 3 | 1.28s (E2 json duration_ms p95 by service, 24h) | 0.96s | 0.01s | 0.01s | — |
-| `semantics/unwrap-conversion-error` | 2 | 1.28s (E2 json duration_ms p95 by service, 24h) | 0.96s | 0.01s | 0.01s | — |
-| `semantics/json-detected-level-error-split` | 1 | 1.19s (DLV7 plain json, detected_level, 30s range (shorter than the 24h step), 24h) | 0.87s | 0.01s | 0.01s | — |
-| `semantics/json-metric-detected-level-derivation` | 2 | 1.19s (DLV7 plain json, detected_level, 30s range (shorter than the 24h step), 24h) | 0.87s | 0.01s | 0.01s | — |
-| `semantics/json-metric-step-wider-than-range` | 1 | 1.19s (DLV7 plain json, detected_level, 30s range (shorter than the 24h step), 24h) | 0.87s | 0.01s | 0.01s | — |
-| `severity-detected-level-derivation` | 7 | 1.19s (DLV7 plain json, detected_level, 30s range (shorter than the 24h step), 24h) | 0.87s | 0.01s | 0.01s | — |
-| `parsed-label-series-identity` | 1 | 0.36s (F field breakdown service_version (explore), 1h) | 0.21s | 0.02s | 0.05s | — |
-| `semantics/json-label-spelling-probe` | 1 | 0.36s (F field breakdown service_version (explore), 1h) | 0.21s | 0.02s | 0.05s | — |
-| `metric-series-identity` | 2 | 0.55s (W3 sum without pod, rate, 24h) | 0.41s | 0.01s | 0.01s | — |
-| `semantics/unwrap-sum-without-collapses` | 1 | 0.55s (W3 sum without pod, rate, 24h) | 0.41s | 0.01s | 0.01s | — |
-| `parser-logfmt` | 2 | 0.35s (LF20 logfmt count by detected_level, 24h) | 0.25s | 0.01s | 0.01s | — |
-| `parser-json` | 1 | 0.34s (LF16 drilldown label breakdown, level filter, 24h) | 0.23s | 0.02s | 0.01s | — |
-| `semantics/detected-level-filter-before-parser-pushdown` | 1 | 0.34s (LF16 drilldown label breakdown, level filter, 24h) | 0.23s | 0.02s | 0.01s | — |
-| `drilldown-service-landing` | 2 | 0.13s (LF10 drilldown logs, level pill multi-select, json service, 1h) | 0.03s | 0.07s | 0.03s | — |
-| `severity/detected-level-filter-json-level` | 4 | 0.13s (LF10 drilldown logs, level pill multi-select, json service, 1h) | 0.03s | 0.07s | 0.03s | — |
-| `quality/unwrap-logfmt-narrowed-unpack` | 1 | 0.29s (G8 bytes() of a number, 24h) | 0.20s | 0.01s | 0.01s | — |
-| `semantics/unwrap-gate-parsefloat-divergences` | 1 | 0.29s (G8 bytes() of a number, 24h) | 0.20s | 0.01s | 0.01s | — |
-| `semantics/pattern-line-filter-anchoring` | 1 | 0.24s (A5 drilldown exclude, volume by detected_level, 24h) | 0.19s | 0.01s | 0.01s | — |
+| `parser-json` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `parser-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/parsed-key-sum-skips-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/stream-grouped-sum-skips-parsers` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
+| `drilldown/patterns-one-series-per-level` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
+| `semantics/ip-filter-json-stats-pushdown` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
+| `semantics/ip-label-filter-missing-label` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
+| `parser-error-and-label-collision` | 3 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `quality/json-label-probe-gates` | 1 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `quality/probe-regexp-parse-cost` | 3 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `semantics/extracted-suffix-collision` | 2 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `semantics/json-extracted-metric-pushdown` | 1 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `field-mapping-label-names` | 1 | 0.25s (FA2 breakdown of a renamed key, json rate, 6h) | 0.12s | 0.01s | 0.01s | — |
+| `quality/query-range-settled-steps` | 1 | 0.23s (E2 json duration_ms p95 by service, 6h) | 0.15s | 0.01s | 0.01s | — |
+| `semantics/unwrap-conversion-error` | 1 | 0.23s (E2 json duration_ms p95 by service, 6h) | 0.15s | 0.01s | 0.01s | — |
+| `explore-logs-volume-json` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
+| `operator-keep` | 1 | 0.20s (K6 count by kept key, json, 6h) | 0.13s | 0.01s | 0.01s | — |
+| `semantics/json-filter-pushdown-translated-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
+| `semantics/json-filter-pushdown-underscore-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
+| `semantics/keep-leaves-labels-loki-drops` | 1 | 0.20s (K6 count by kept key, json, 6h) | 0.13s | 0.01s | 0.01s | — |

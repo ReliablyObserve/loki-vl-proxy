@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
 // Heavy backend admission bounds how much expensive VictoriaLogs work the proxy
@@ -490,20 +492,23 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 			}
 		}
 	}
-	outcome := "admitted"
+	outcome, queueOutcome := "admitted", metrics.HeavyQueueAdmitted
 	switch {
 	case err == nil:
 	case isHeavyQueryQueueFull(err) && isBackgroundInventory(ctx):
 		// No client was refused: the background refresh is retried on its
 		// next schedule.
-		outcome = "skipped"
+		outcome, queueOutcome = "skipped", metrics.HeavyQueueSkipped
 	case isHeavyQueryQueueFull(err):
-		outcome = "rejected"
+		outcome, queueOutcome = "rejected", metrics.HeavyQueueRejected
 	default:
-		outcome = "canceled"
+		outcome, queueOutcome = "canceled", metrics.HeavyQueueCanceled
 	}
 	waited := time.Since(waitStart)
 	p.observeInternalOperation(ctx, operation, outcome, waited)
+	if limiter != nil {
+		p.metrics.RecordHeavyQueueWait(queueOutcome, waited)
+	}
 	recordFlowQueue(ctx, waited)
 	if err != nil {
 		if isHeavyQueryQueueFull(err) {
