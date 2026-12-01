@@ -15,6 +15,14 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
+// markDrilldownListReadsSlow sets the recent read time of every list endpoint
+// to a second, as recent VictoriaLogs reads slower than the test budgets.
+func markDrilldownListReadsSlow(p *Proxy) {
+	for i := range p.metadataEdges.ddListRead {
+		p.metadataEdges.ddListRead[i].Store(int64(time.Second))
+	}
+}
+
 // spanResponse is a Drilldown answer with its warnings.
 type spanResponse struct {
 	edgeResponse
@@ -79,6 +87,7 @@ func TestDrilldownAnswer_LongerRangeAnsweredFromAShorterOneMarkedPartial(t *test
 			vl.addFresh("canary")
 			vl.close()
 			t.Cleanup(vl.open)
+			markDrilldownListReadsSlow(p)
 			got := within(t, 5*time.Second, func() spanResponse { return ddSpanRequest(t, mux, path, "1", now, 3*time.Hour, true, nil) })
 			if !got.partial() || !slices.Equal(got.data, first.data) {
 				t.Fatalf("3h answer %+v, want the 15m answer %v marked stale with the partial warning", got, first.data)
@@ -109,7 +118,7 @@ func TestDrilldownAnswer_LongerRangeAnsweredFromAShorterOneMarkedPartial(t *test
 // conformance: quality/drilldown-answer-budget, drilldown/new-range-partial-answer
 func TestDrilldownAnswer_ShorterRangeOnlyFromTheSameViewInsideTheWindow(t *testing.T) {
 	vl := &edgeVL{base: []string{"app", "pod"}}
-	_, mux := newDrilldownProxy(t, vl, drilldownProxyOptions{staleness: 5 * time.Minute, budget: 20 * time.Millisecond})
+	p, mux := newDrilldownProxy(t, vl, drilldownProxyOptions{staleness: 5 * time.Minute, budget: 20 * time.Millisecond})
 	now := time.Now()
 	for _, seed := range []struct {
 		end  time.Time
@@ -121,6 +130,7 @@ func TestDrilldownAnswer_ShorterRangeOnlyFromTheSameViewInsideTheWindow(t *testi
 	}
 	vl.close()
 	t.Cleanup(vl.open)
+	markDrilldownListReadsSlow(p)
 
 	cases := []struct {
 		name      string
@@ -293,5 +303,48 @@ func TestDrilldownContainedKeysWithAnAnswerTTLFence(t *testing.T) {
 		if got := drilldownContainedKeys(ref); len(got) != 4 {
 			t.Fatalf("%s with a TTL fence: shorter keys %v, want 4", endpoint, got)
 		}
+	}
+}
+
+// A replica whose recent list reads answered within half the budget looks no
+// shorter range up: the request waits for its read, as before. A replica that
+// has not read the endpoint yet, or whose recent reads were slow, does.
+//
+// conformance: drilldown/new-range-partial-answer
+func TestDrilldownAnswer_ShorterRangeOnlyWhileListReadsAreSlow(t *testing.T) {
+	vl := &edgeVL{base: []string{"app", "pod"}}
+	p, mux := newDrilldownProxy(t, vl, drilldownProxyOptions{staleness: 5 * time.Minute, budget: 200 * time.Millisecond})
+	if !p.drilldownListReadsSlow("labels") {
+		t.Fatal("before any read the shorter ranges must be looked up")
+	}
+	now := time.Now()
+	if first := ddSpanRequest(t, mux, "/loki/api/v1/labels", "1", now.Add(-time.Minute), 15*time.Minute, true, nil); !first.exact() {
+		t.Fatalf("15m answer %+v", first)
+	}
+	if p.drilldownListReadsSlow("labels") {
+		t.Fatalf("recent read time %v after a fast read, want below half the budget", time.Duration(p.metadataEdges.ddListRead[0].Load()))
+	}
+	vl.close()
+	t.Cleanup(vl.open)
+	done := make(chan spanResponse, 1)
+	go func() { done <- ddSpanRequest(t, mux, "/loki/api/v1/labels", "1", now, 3*time.Hour, true, nil) }()
+	select {
+	case got := <-done:
+		t.Fatalf("answered %+v while VictoriaLogs held the read and recent reads were fast", got)
+	case <-time.After(500 * time.Millisecond):
+	}
+	vl.open()
+	if got := <-done; !got.exact() {
+		t.Fatalf("answer %+v, want exact", got)
+	}
+	// Slow reads open the lookups again: each read halves the distance to its own time.
+	for range 3 {
+		p.noteDrilldownListRead("labels", 2*time.Second)
+	}
+	if !p.drilldownListReadsSlow("labels") {
+		t.Fatalf("recent read time %v after slow reads, want at least half the budget", time.Duration(p.metadataEdges.ddListRead[0].Load()))
+	}
+	if p.drilldownListReadsSlow("volume") {
+		t.Fatal("volume is no list endpoint")
 	}
 }

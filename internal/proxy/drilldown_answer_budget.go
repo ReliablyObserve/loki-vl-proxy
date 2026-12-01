@@ -93,10 +93,8 @@ type drilldownLastAnswerRef struct {
 	orgID          string
 	startNs, endNs int64 // the request's window
 	bound          time.Duration
-	// span is the window's length in seconds and spanParam its dd_span
-	// parameter in key.
-	span      int64
-	spanParam string
+	// span is the window's length in seconds, the dd_span parameter of key.
+	span int64
 }
 
 // drilldownContainedSpans are the lengths of Grafana's quick time ranges, in
@@ -114,11 +112,56 @@ var drilldownContainedSpans = []struct {
 // drilldownListEndpoint reports an endpoint whose answer is a list a shorter
 // window can only shorten: its last answer may stand in, marked partial.
 func drilldownListEndpoint(endpoint string) bool {
+	return drilldownListIndex(endpoint) >= 0
+}
+
+// drilldownListIndex numbers the list endpoints (-1 for the others).
+func drilldownListIndex(endpoint string) int {
 	switch endpoint {
-	case "labels", "label_values", "detected_labels", "detected_fields":
-		return true
+	case "labels":
+		return 0
+	case "label_values":
+		return 1
+	case "detected_labels":
+		return 2
+	case "detected_fields":
+		return 3
 	}
-	return false
+	return -1
+}
+
+// noteDrilldownListRead adds the time of a Drilldown list read of endpoint
+// to its recent read time: halfway from the recent time to this read's.
+func (p *Proxy) noteDrilldownListRead(endpoint string, took time.Duration) {
+	i := drilldownListIndex(endpoint)
+	if i < 0 || took <= 0 {
+		return
+	}
+	recent := &p.metadataEdges.ddListRead[i]
+	for {
+		old := recent.Load()
+		next := int64(took)
+		if old > 0 {
+			next = old + (int64(took)-old)/2
+		}
+		if recent.CompareAndSwap(old, max(next, 1)) {
+			return
+		}
+	}
+}
+
+// drilldownListReadsSlow reports whether a shorter range's answer may be
+// needed for endpoint: before its first read on this replica, or while its
+// recent reads take at least half of -drilldown-answer-budget. Only then does
+// a request look the shorter ranges up, so a replica whose VictoriaLogs
+// answers within the budget makes no lookup for them.
+func (p *Proxy) drilldownListReadsSlow(endpoint string) bool {
+	i := drilldownListIndex(endpoint)
+	if i < 0 {
+		return false
+	}
+	recent := p.metadataEdges.ddListRead[i].Load()
+	return recent == 0 || time.Duration(recent) >= p.drilldownAnswerBudget/2
 }
 
 // drilldownLastAnswerFor returns the last-answer reference of r: a request of
@@ -162,7 +205,7 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 	spanText := strconv.FormatInt(span, 10)
 	params.Set("dd_span", spanText)
 	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, parts...) + p.readCacheKeyTTLFence(endpoint)
-	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound, span: span, spanParam: "dd_span=" + spanText}
+	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound, span: span}
 }
 
 // drilldownMaxStalenessFor is -drilldown-max-staleness for orgID: the
@@ -234,6 +277,9 @@ func decodeDrilldownLastAnswer(raw []byte) (drilldownLastAnswer, bool) {
 // read can only lack items by reading less than the older one did, and a
 // stale answer must never list less than an exact one did.
 func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart time.Time, body []byte) {
+	if ref.ok && !readStart.IsZero() {
+		p.noteDrilldownListRead(ref.endpoint, time.Since(readStart))
+	}
 	if !ref.ok || readStart.IsZero() || drilldownAnswerEmpty(ref.endpoint, body) {
 		return
 	}
@@ -411,8 +457,11 @@ func (p *Proxy) usableDrilldownLastAnswer(ctx context.Context, ref drilldownLast
 // of ref's view whose window lies inside ref's window (see the file comment),
 // trying the longest range first.
 func (p *Proxy) containedDrilldownLastAnswer(ctx context.Context, ref drilldownLastAnswerRef) (drilldownLastAnswer, bool) {
+	if !p.drilldownListReadsSlow(ref.endpoint) {
+		return drilldownLastAnswer{}, false
+	}
 	now := time.Now()
-	at := drilldownSpanParamAt(ref)
+	at, end := drilldownSpanParamAt(ref)
 	if at < 0 {
 		return drilldownLastAnswer{}, false
 	}
@@ -420,7 +469,7 @@ func (p *Proxy) containedDrilldownLastAnswer(ctx context.Context, ref drilldownL
 		if shorter.seconds >= ref.span {
 			continue
 		}
-		raw, _, _, _, hit := p.endpointReadCacheEntryAge(ctx, ref.endpoint, ref.key[:at]+shorter.param+ref.key[at+len(ref.spanParam):])
+		raw, _, _, _, hit := p.endpointReadCacheEntryAge(ctx, ref.endpoint, ref.key[:at]+shorter.param+ref.key[end:])
 		if !hit {
 			continue
 		}
@@ -436,47 +485,57 @@ func (p *Proxy) containedDrilldownLastAnswer(ctx context.Context, ref drilldownL
 	return drilldownLastAnswer{}, false
 }
 
-// drilldownSpanParamAt is where ref's key holds its dd_span parameter, for
-// the keys of the same view at the shorter Drilldown ranges (ref's key with
-// that parameter replaced): -1 for endpoints other than lists, and when the
-// parameter is not found exactly once. It ends at the next parameter (&), part
-// (:), the answer TTL fence (@ttl=) or the key's end; encoded values hold none
-// of these.
-func drilldownSpanParamAt(ref drilldownLastAnswerRef) int {
-	if !drilldownListEndpoint(ref.endpoint) || ref.spanParam == "" {
-		return -1
+// drilldownSpanParamAt is where ref's key holds its dd_span parameter
+// ([at, end)), for the keys of the same view at the shorter Drilldown ranges
+// (ref's key with that parameter replaced): -1 for endpoints other than lists,
+// and when the parameter is not found exactly once. It ends at the next
+// parameter (&), part (:), the answer TTL fence (@ttl=) or the key's end;
+// encoded values hold none of these.
+func drilldownSpanParamAt(ref drilldownLastAnswerRef) (int, int) {
+	if !drilldownListEndpoint(ref.endpoint) || ref.span <= 0 {
+		return -1, -1
 	}
-	own := ref.spanParam
-	at := -1
-	for i := strings.Index(ref.key, own); i >= 0; {
-		end := i + len(own)
-		if i > 0 && (ref.key[i-1] == '&' || ref.key[i-1] == ':') && (end == len(ref.key) || ref.key[end] == '&' || ref.key[end] == ':' || ref.key[end] == '@') {
-			if at >= 0 {
-				return -1
-			}
-			at = i
-		}
-		next := strings.Index(ref.key[i+1:], own)
-		if next < 0 {
+	const name = "dd_span="
+	at, atEnd := -1, -1
+	for from := 0; ; {
+		k := strings.Index(ref.key[from:], name)
+		if k < 0 {
 			break
 		}
-		i += 1 + next
+		i := from + k
+		from = i + 1
+		end := i + len(name)
+		var v int64
+		for end < len(ref.key) && ref.key[end] >= '0' && ref.key[end] <= '9' && v <= ref.span {
+			v = v*10 + int64(ref.key[end]-'0')
+			end++
+		}
+		if v != ref.span || end == i+len(name) || i == 0 || (ref.key[i-1] != '&' && ref.key[i-1] != ':') {
+			continue
+		}
+		if end < len(ref.key) && ref.key[end] != '&' && ref.key[end] != ':' && ref.key[end] != '@' {
+			continue
+		}
+		if at >= 0 {
+			return -1, -1
+		}
+		at, atEnd = i, end
 	}
-	return at
+	return at, atEnd
 }
 
 // drilldownContainedKeys are the last-answer keys of ref's view at the
 // shorter Drilldown ranges, longest first, in the order
 // containedDrilldownLastAnswer looks them up.
 func drilldownContainedKeys(ref drilldownLastAnswerRef) []string {
-	at := drilldownSpanParamAt(ref)
+	at, end := drilldownSpanParamAt(ref)
 	if at < 0 {
 		return nil
 	}
 	var out []string
 	for _, shorter := range drilldownContainedSpans {
 		if shorter.seconds < ref.span {
-			out = append(out, ref.key[:at]+shorter.param+ref.key[at+len(ref.spanParam):])
+			out = append(out, ref.key[:at]+shorter.param+ref.key[end:])
 		}
 	}
 	return out
