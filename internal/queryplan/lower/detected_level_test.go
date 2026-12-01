@@ -514,3 +514,70 @@ func FuzzDetectedLevelLowering(f *testing.F) {
 		}
 	})
 }
+
+// HeldLevelParsed names a log query whose filter on detected_level reads a value a json or logfmt parser after a
+// removal wrote, and whether the removal read the ingest level (a matcher decided it); HeldLevel the same for the stages
+// ahead of a filter, a matcher removal with no parser too.
+//
+// conformance: semantics/level-filter-after-stage
+func TestHeldLevelStates(t *testing.T) {
+	for _, c := range []struct {
+		q                    string
+		parsed, parsedIngest bool
+		held, heldIngest     bool
+	}{
+		{`{a="b"} | drop detected_level="x" | json | detected_level="y"`, true, true, true, true},
+		{`{a="b"} | keep a | logfmt | detected_level="y"`, true, false, true, false},
+		{`{a="b"} | keep detected_level!="x" | detected_level="y"`, false, false, true, true},
+		{`{a="b"} | drop detected_level | detected_level="y"`, false, false, false, false},
+		{`{a="b"} | json | detected_level="y"`, false, false, false, false},
+		{`{a="b"} | keep a | json | logfmt | detected_level="y"`, false, false, false, false},
+		{`{a="b"} | drop detected_level="x" | json`, false, false, true, true},
+		{`count_over_time({a="b"} | keep a | json | detected_level="y" [1m])`, false, false, false, false},
+	} {
+		p := rangeAggPlan(c.q)
+		if p == nil {
+			t.Fatalf("%q does not parse", c.q)
+		}
+		if parsed, ingest := HeldLevelParsed(p); parsed != c.parsed || ingest != c.parsedIngest {
+			t.Errorf("%s: HeldLevelParsed %v %v, want %v %v", c.q, parsed, ingest, c.parsed, c.parsedIngest)
+		}
+		sel, ok := p.Root.(*queryplan.LogSelect)
+		if !ok {
+			continue
+		}
+		stages := sel.Stages
+		if f, ok := stages[len(stages)-1].(*queryplan.LabelFilter); ok && isLevelLeaf(f.Expr) {
+			stages = stages[:len(stages)-1]
+		}
+		if held, ingest := HeldLevel(stages); held != c.held || ingest != c.heldIngest {
+			t.Errorf("%s: HeldLevel %v %v, want %v %v", c.q, held, ingest, c.held, c.heldIngest)
+		}
+	}
+}
+
+// A filter on "" behind a removal reads the removal alone: with an exact drop value the plan keeps that value's level
+// prefilter in front of the chain, with a keep or a regexp removal it has none.
+//
+// conformance: semantics/level-filter-after-stage
+func TestHeldLevelEmptyValuePrefilter(t *testing.T) {
+	for _, c := range []struct {
+		q         string
+		prefilter bool
+	}{
+		{`{a="b"} | drop detected_level="error" | detected_level=""`, true},
+		{`{a="b"} | keep detected_level="error" | detected_level!=""`, true},
+		{`{a="b"} | keep detected_level="error" | detected_level=""`, false},
+		{`{a="b"} | drop detected_level=~"err.*" | detected_level=""`, false},
+	} {
+		p := rangeAggPlan(c.q)
+		sel := p.Root.(*queryplan.LogSelect)
+		_, levels, construct := detectedLevelStages(sel, Profile{})
+		if construct != "" || levels.n != 1 {
+			t.Fatalf("%s: construct %q, %d level filters", c.q, construct, levels.n)
+		}
+		if got := levels.plan(0).Prefilter != nil; got != c.prefilter {
+			t.Errorf("%s: a prefilter %v, want %v", c.q, got, c.prefilter)
+		}
+	}
+}

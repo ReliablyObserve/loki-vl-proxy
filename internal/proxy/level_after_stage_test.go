@@ -152,3 +152,43 @@ func FuzzLevelAfterStageFence(f *testing.F) {
 		}
 	})
 }
+
+// A log query the plan serves with a filter on detected_level behind a json or logfmt parser after a removal keeps
+// both its parsers: the parser probe (preferWorkingParser) leaves neither out, since that parser writes the value
+// Loki filters. With the lowering off, or a value read from the ingest level under -detected-level-body-scan=false,
+// the string translator writes the query and the probe runs as before; so does it for a query the plan does not
+// hold (a second parser after the removal, no removal, a metric query).
+//
+// conformance: semantics/level-filter-after-stage
+func TestParsesHeldLevelKeepsBothParsers(t *testing.T) {
+	loki := func(more func(*Config)) func(*Config) {
+		return func(c *Config) {
+			c.LabelStyle, c.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
+			more(c)
+		}
+	}
+	on := newLoweringProfileProxy(t, "loki", loki(func(*Config) {}), "")
+	off := newLoweringProfileProxy(t, "loki", loki(func(c *Config) { c.DisableQueryPlanLowering = true }), "")
+	stored := newLoweringProfileProxy(t, "loki", loki(func(c *Config) { c.DisableDetectedLevelBodyScan = true }), "")
+	for _, c := range []struct {
+		q               string
+		on, off, stored bool
+	}{
+		{`{a="b"} | json | drop detected_level="info" | logfmt | detected_level="error"`, true, false, false},
+		{`{a="b"} | json | keep a | logfmt | detected_level!="info"`, true, false, true},
+		{`{a="b"} | keep a | json | logfmt | detected_level="error"`, false, false, false},
+		{`{a="b"} | json | logfmt | detected_level="error"`, false, false, false},
+		{`{a="b"} | json | drop detected_level="info" | logfmt`, false, false, false},
+		{`count_over_time({a="b"} | json | keep a | logfmt | detected_level="error" [1m])`, false, false, false},
+	} {
+		for _, p := range []struct {
+			name string
+			p    *Proxy
+			want bool
+		}{{"lowering on", on, c.on}, {"lowering off", off, c.off}, {"no body scan", stored, c.stored}} {
+			if got := p.p.parsesHeldLevel(c.q); got != p.want {
+				t.Errorf("%s (%s): keeps both parsers %v, want %v", c.q, p.name, got, p.want)
+			}
+		}
+	}
+}
