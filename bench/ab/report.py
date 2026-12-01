@@ -129,7 +129,9 @@ def correctness_parity(shape, facets):
     allowed = {("index_stats", "stats", "bytes differ"): differ.DOC_INDEX_STATS_BYTES,
                ("index_stats", "stats", "chunks differ"): differ.DOC_INDEX_STATS_BYTES,
                ("detected_labels", "cardinality", "label cardinality differs"): differ.DOC_DETECTED_LABELS_CARDINALITY,
-               ("detected_fields", "field", "loki-only service *_extracted"): differ.DOC_DETECTED_FIELDS_SERVICE}
+               ("detected_fields", "field", "loki-only service *_extracted"): differ.DOC_DETECTED_FIELDS_SERVICE,
+               ("query_range", "error-text", "400 with different text"): differ.DOC_ERROR_SERIES,
+               ("query", "error-text", "400 with different text"): differ.DOC_ERROR_SERIES}
     for facet in facets:
         expected = differ.DOC_VOLUME_BYTES if endpoint in ("volume", "volume_range") and facet.get("kind") == "values" and facet.get("detail", "").startswith("values differ (") else allowed.get((endpoint, facet.get("kind"), facet.get("detail")))
         if (not expected and shape.get("documented_values") and endpoint in ("query_range", "query") and facet.get("kind") == "values"

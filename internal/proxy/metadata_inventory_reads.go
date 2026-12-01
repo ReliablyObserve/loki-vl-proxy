@@ -47,7 +47,7 @@ func newInventoryReadLimiter(capacity int) *heavyQueryLimiter {
 func (p *Proxy) fetchInventoryRead(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	l := p.inventoryReads
 	if l == nil {
-		return p.fetchVLListingOnce(ctx, path, params)
+		return p.fetchInventoryScan(ctx, path, params)
 	}
 	start := time.Now()
 	// A request waits within its own deadline; background work does not wait.
@@ -65,8 +65,18 @@ func (p *Proxy) fetchInventoryRead(ctx context.Context, path string, params url.
 		return nil, err
 	}
 	defer release()
-	if waited := time.Since(start); waited > time.Millisecond {
+	waited := time.Since(start)
+	if waited > time.Millisecond {
 		p.observeInternalOperation(ctx, "metadata_inventory_read_admission", "waited", waited)
 	}
-	return p.fetchVLListingOnce(ctx, path, params)
+	p.observeInventoryPiece(ctx, inventoryPieceSlotWait, waited)
+	return p.fetchInventoryScan(ctx, path, params)
+}
+
+// fetchInventoryScan is one bucket scan, timed as an inventory piece.
+func (p *Proxy) fetchInventoryScan(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
+	began := time.Now()
+	items, err := p.fetchVLListingOnce(ctx, path, params)
+	p.observeInventoryPiece(ctx, inventoryPieceScan, time.Since(began))
+	return items, err
 }

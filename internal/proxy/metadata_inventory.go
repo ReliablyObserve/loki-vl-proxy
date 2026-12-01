@@ -1369,7 +1369,9 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 		// An edge is read live on every near-now listing and spans at most a
 		// few minutes: it takes no read slot, so a busy replica never delays
 		// the freshness of a window that ends now.
+		began := time.Now()
 		items, err := p.fetchVLListingOnce(ctx, path, withTimeRange(params, seg.start, seg.end))
+		p.observeInventoryPiece(ctx, inventoryPieceEdge, time.Since(began))
 		return items, "scanned", err
 	}
 	key := inventoryBucketKey(base, seg)
@@ -1956,6 +1958,8 @@ func (p *Proxy) countInventoryRowsOnce(ctx context.Context, query string, seg in
 	if !p.breaker.Allow() {
 		return 0, errors.New("circuit breaker open")
 	}
+	began := time.Now()
+	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
 	resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
 	if err != nil {
 		return 0, err

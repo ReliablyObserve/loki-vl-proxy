@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New flag `-backend-max-decoded-response-bytes` (default `268435456`, Helm `extraArgs`), the least decoded size of one gzip or zstd VictoriaLogs response on every route that reads one. The 256 MiB that was fixed in the code is now the default of this flag. The decoded limit stays the larger of this value and `-backend-max-buffered-response-bytes`. A response above it fails with Loki's `500` message-size text as before; its log line now names `-backend-max-decoded-response-bytes` when this value sets the limit. The request coalescer reads a shared body up to the same limit: before, a limit above 256 MiB (this flag, or `-backend-max-buffered-response-bytes` above 256 MiB) was cut at 256 MiB by the coalescer and failed with a different error. Raising the value costs memory per request and does not make a query cheaper; a raw rows read stays bounded by `-ordered-json-metric-max-bytes` and `-manual-range-metric-row-limit`.
+
+### Performance
+
+- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
+## [2.404.0] - 2026-12-01
+
+### Added
+
+- The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
+
+## [2.403.0] - 2026-12-01
+
 ### Fixed
 
 - A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
@@ -16,7 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache. Label value requests that differ only in them no longer read VictoriaLogs again, and `/labels` ones no longer rebuild a separate answer. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
-- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
+## [2.402.1] - 2026-12-01
+
+### Performance
+
 - A label listing that reads 5-minute and minute buckets again on a replica whose listing reads are succeeding does it in one round of VictoriaLogs calls instead of two (#1821). Such a refresh happens on every label picker of a quiet service (its empty buckets are read again after the 30 s negative TTL) and on any listing after the labels TTL. A listing used to start four of those pieces and wait for one to succeed before starting the rest. Now, when a listing read of the replica succeeded within the last minute and none failed since, all of them start at once. Measured with every call delayed 4 s, `/labels` under the selector of a service that writes one row every 7 minutes, refreshed every 35 s over a 1h window ending now: each refresh 8.1 s → 4.1 s, with the same calls (8 to 11 per refresh) and byte-equal answers. The first listing of a fresh process still takes two rounds. A failed listing read ends the healthy state at once, so listings that start after it stop after four calls again; listings that started in the minute before an outage may each have sent all of their pieces, within the replica's `-metadata-inventory-max-concurrent-reads` slots. Hour and day buckets keep `-metadata-inventory-parallelism`.
 
 ## [2.402.0] - 2026-12-01
