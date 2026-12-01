@@ -349,6 +349,9 @@
     "quality/pipeline-error-sample-diagnostics-unverified | compare:observed",
     "quality/pipeline-error-sample-diagnostics-unverified | gap:open",
     "quality/pipeline-error-sample-diagnostics-unverified | query",
+    "quality/pipeline-error-series-chosen-at-random | compare:observed",
+    "quality/pipeline-error-series-chosen-at-random | gap:upstream",
+    "quality/pipeline-error-series-chosen-at-random | query",
     "quality/probe-regexp-parse-cost | compare:exact",
     "quality/probe-regexp-parse-cost | gap:fixed",
     "quality/probe-regexp-parse-cost | perf",
@@ -2167,6 +2170,9 @@
     "internal/proxy/keyword_fold_runes_test.go | semantics/vector-call-blank-before-parenthesis-as-query",
     "internal/proxy/label_backfill_cached_bucket_test.go | quality/labels-backfill-into-cached-bucket",
     "internal/proxy/label_backfill_cached_bucket_test.go | semantics/metadata-answers-include-last-24h-like-loki",
+    "internal/proxy/label_browse_cache_key_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/label_browse_cache_key_test.go | loki_api_v1_labels",
+    "internal/proxy/label_browse_cache_key_test.go | profiles/label-browse-params-ignored",
     "internal/proxy/label_browser_gates_test.go | limits/concurrent-full-retention-scans-exhaust-backend",
     "internal/proxy/label_browser_gates_test.go | loki_api_v1_labels",
     "internal/proxy/label_browser_gates_test.go | semantics/label-browser-latency-cold-and-refresh",
@@ -2197,6 +2203,9 @@
     "internal/proxy/label_inventory_plan_log_test.go | loki_api_v1_labels",
     "internal/proxy/label_inventory_plan_log_test.go | observability-query-flow",
     "internal/proxy/label_inventory_plan_log_test.go | semantics/label-browser-cold-first-listing",
+    "internal/proxy/label_inventory_slow_pieces_test.go | loki_api_v1_labels",
+    "internal/proxy/label_inventory_slow_pieces_test.go | observability-query-flow",
+    "internal/proxy/label_inventory_slow_pieces_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/label_map_plan_test.go | architecture-syntax-package-layering",
     "internal/proxy/label_matcher_regexp_routes_test.go | loki_api_v1_detected_labels",
     "internal/proxy/label_matcher_regexp_routes_test.go | profiles/stream-selector-regexp-anchoring",
@@ -3176,6 +3185,7 @@
     "internal/querycorpus/physical_security_test.go | semantics/without-over-inner-aggregation-collapses",
     "internal/querycorpus/physical_split_test.go | semantics/label-replace-new-label",
     "internal/querycorpus/physical_split_test.go | semantics/without-over-inner-aggregation-collapses",
+    "internal/querycorpus/pipeline_error_series_random_test.go | quality/pipeline-error-series-chosen-at-random",
     "internal/querycorpus/plan_corpus_test.go | semantics/label-replace-new-label",
     "internal/querycorpus/plan_corpus_test.go | semantics/without-over-inner-aggregation-collapses",
     "internal/querycorpus/plan_loki_vl_diff_harness_test.go | architecture-syntax-package-layering",
@@ -4034,12 +4044,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 72,
-      "explore": 287,
+      "explore": 288,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 962,
+      "go": 965,
       "playwright": 3
     },
     "page_kinds": {
@@ -4061,7 +4071,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 530
+    "wired_items": 531
   },
   "gates": [
     "A/B shape selection",
