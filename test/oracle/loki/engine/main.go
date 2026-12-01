@@ -42,6 +42,7 @@ import (
 	"github.com/grafana/loki/v3/pkg/loghttp"
 	"github.com/grafana/loki/v3/pkg/logproto"
 	"github.com/grafana/loki/v3/pkg/logql"
+	"github.com/grafana/loki/v3/pkg/logqlmodel"
 	"github.com/grafana/loki/v3/pkg/logqlmodel/stats"
 	"github.com/grafana/loki/v3/pkg/util/httpreq"
 	"github.com/grafana/loki/v3/pkg/util/marshal"
@@ -92,6 +93,9 @@ type Answer struct {
 	Body   json.RawMessage `json:"body,omitempty"`
 	Error  string          `json:"error,omitempty"`
 }
+
+// requestTimeout bounds one request's evaluation.
+const requestTimeout = 20 * time.Second
 
 func main() {
 	in := flag.String("in", "", "inputs, one data set per line")
@@ -206,9 +210,31 @@ func answer(q *querier, lim limits, r Request) (a Answer) {
 	if tags := httpreq.ExtractQueryTagsFromHTTP(httpReq); tags != "" {
 		ctx = httpreq.InjectQueryTags(ctx, tags)
 	}
-	res, err := engine.Query(params).Exec(ctx)
-	if err != nil {
-		return errAnswer(a, err)
+	// A query the un-split engine does not finish (approx_topk over a range: Loki serves it through its sharded
+	// frontend) is answered with status -2 after requestTimeout: the oracle cannot model it.
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	type result struct {
+		res logqlmodel.Result
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := engine.Query(params).Exec(ctx)
+		done <- result{res, err}
+	}()
+	var res logqlmodel.Result
+	select {
+	case r := <-done:
+		if r.err != nil {
+			if ctx.Err() != nil {
+				return Answer{ID: a.ID, Status: -2, Error: "the engine did not answer within " + requestTimeout.String()}
+			}
+			return errAnswer(a, r.err)
+		}
+		res = r.res
+	case <-ctx.Done():
+		return Answer{ID: a.ID, Status: -2, Error: "the engine did not answer within " + requestTimeout.String()}
 	}
 	var b bytes.Buffer
 	if err := marshal.WriteQueryResponseJSON(res.Data, res.Warnings, stats.Result{}, &b, httpreq.EncodingFlags{}); err != nil {

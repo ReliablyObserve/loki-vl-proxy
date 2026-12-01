@@ -290,6 +290,9 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 		for _, ms := range engineMaxSeriesOf(kind) {
 			set := oraclerun.EngineDataSet{Streams: fixes[i].lokiStreams(), MaxSeries: ms}
 			for _, r := range ldq.reqs {
+				if engineCannotModel(ldq, r) != "" {
+					continue
+				}
 				set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + lokiKey(r.kind, ms), Instant: r.instant, Form: r.form.Encode()})
 			}
 			sets = append(sets, set)
@@ -305,6 +308,9 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 		for _, ms := range engineMaxSeriesOf(kind) {
 			for _, r := range ldq.reqs {
 				a := loki[strconv.Itoa(i)+"/"+lokiKey(r.kind, ms)]
+				if why := engineCannotModel(ldq, r); why != "" {
+					a = oraclerun.EngineAnswer{Status: lokiCannotModel, Error: "engine-cannot-model: " + why}
+				}
 				recs[i].Loki[lokiKey(r.kind, ms)] = metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
 			}
 		}
@@ -358,6 +364,40 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 	return recs
 }
 
+// engineCannotModel names why Loki's engine oracle cannot answer a request ("" when it can): approx_topk over a
+// range, which Loki serves through its sharded query frontend and the un-split engine never finishes (measured: no
+// answer within the engine's 20 s bound, even over no data). Such a request is counted, not compared.
+func engineCannotModel(ldq limitDiffQuery, r metricRequest) string {
+	if r.instant || ldq.plan == nil {
+		return ""
+	}
+	found := false
+	var walk func(queryplan.Node)
+	walk = func(n queryplan.Node) {
+		switch v := n.(type) {
+		case *queryplan.Opaque:
+			found = found || v.Func == "approx_topk"
+		case *queryplan.VectorAgg:
+			walk(v.In)
+		case *queryplan.Rank:
+			walk(v.In)
+		case *queryplan.LabelReplace:
+			walk(v.In)
+		case *queryplan.BinOp:
+			walk(v.L)
+			walk(v.R)
+		}
+	}
+	walk(ldq.plan.Root)
+	if found {
+		return "approx_topk over a range"
+	}
+	return ""
+}
+
+// lokiCannotModel is the status of a Loki answer the engine oracle cannot give (its own timeout answers it too).
+const lokiCannotModel = -2
+
 // ---- comparison ----
 
 // scalarOperand is whether the plan aggregates, ranks or relabels an operand made of numbers alone (a literal or an
@@ -396,6 +436,7 @@ func scalarOperand(n queryplan.Node) bool {
 // matching, multiple matches) are its answers.
 func checkLokiAnswer(ldq limitDiffQuery, a metricLokiAnswer) error {
 	switch {
+	case a.Status == lokiCannotModel && strings.HasPrefix(a.Error, "engine-cannot-model: "):
 	case a.Status <= 0:
 		return fmt.Errorf("the engine oracle failed on %q: %s", ldq.q, a.Error)
 	case a.Status == 500 && strings.HasPrefix(a.Error, "unexpected expr type"):
@@ -554,8 +595,10 @@ func limitDiffOutcome(loki metricLokiAnswer, run metricHandlerRun) string {
 // limitDiffCounts are a run set's counts: runs, matches, and per class key its runs and an example.
 type limitDiffCounts struct {
 	runs, matches, lokiEmpty int
-	classes                  map[string]int
-	examples                 map[string]string
+	// cannotModel are the requests Loki's engine oracle cannot answer (engineCannotModel), not compared.
+	cannotModel int
+	classes     map[string]int
+	examples    map[string]string
 }
 
 // runLimitDiff replays every query of kind through the handler against the recorded answers.
@@ -581,6 +624,14 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 					}
 					if err := checkLokiAnswer(ldq, loki); err != nil {
 						t.Error(err)
+						continue
+					}
+					if loki.Status == lokiCannotModel {
+						key := prof.name + " | " + lp.name + " | " + r.kind
+						if counts[key] == nil {
+							counts[key] = &limitDiffCounts{classes: map[string]int{}, examples: map[string]string{}}
+						}
+						counts[key].cannotModel++
 						continue
 					}
 					r.limits = lp.limits
@@ -718,7 +769,7 @@ func reportLimitDiff(t *testing.T, kind string, queries int, counts map[string]*
 		c := counts[key]
 		runs += c.runs
 		matches += c.matches
-		fmt.Fprintf(&b, "  %-50s runs %6d  match %6d (Loki empty %d)  classes %d\n", key, c.runs, c.matches, c.lokiEmpty, len(c.classes))
+		fmt.Fprintf(&b, "  %-50s runs %6d  match %6d (Loki empty %d)  engine-cannot-model %d  classes %d\n", key, c.runs, c.matches, c.lokiEmpty, c.cannotModel, len(c.classes))
 		for ck, n := range c.classes {
 			classes[ck] += n
 			if _, ok := examples[ck]; !ok {
