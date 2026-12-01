@@ -243,6 +243,8 @@ func (p *Proxy) createDelete(r *http.Request) error {
 		return err
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
+	// Drilldown's last answers read before the delete may list deleted rows.
+	p.noteDrilldownDelete(tenant)
 	p.log.Warn("DELETE request", "tenant", tenant, "query", r.FormValue("query"),
 		"start", req.start.UTC().Format(time.RFC3339Nano), "end", req.end.UTC().Format(time.RFC3339Nano), "client", r.RemoteAddr)
 	body, err := p.vlDeleteCall(r.Context(), http.MethodPost, vlDeleteRunTaskPath, url.Values{"filter": {filter}})

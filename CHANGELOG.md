@@ -11,6 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A label listing that reads 5-minute and minute buckets again on a replica whose listing reads are succeeding does it in one round of VictoriaLogs calls instead of two (#1821). Such a refresh happens on every label picker of a quiet service (its empty buckets are read again after the 30 s negative TTL) and on any listing after the labels TTL. A listing used to start four of those pieces and wait for one to succeed before starting the rest. Now, when a listing read of the replica succeeded within the last minute and none failed since, all of them start at once. Measured with every call delayed 4 s, `/labels` under the selector of a service that writes one row every 7 minutes, refreshed every 35 s over a 1h window ending now: each refresh 8.1 s → 4.1 s, with the same calls (8 to 11 per refresh) and byte-equal answers. The first listing of a fresh process still takes two rounds. A failed listing read ends the healthy state at once, so listings that start after it stop after four calls again; listings that started in the minute before an outage may each have sent all of their pieces, within the replica's `-metadata-inventory-max-concurrent-reads` slots. Hour and day buckets keep `-metadata-inventory-parallelism`.
 
+### Fixed
+
+- A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
+  - An extraction list (`| json a, b="c"`) sets the error with no details on a line that does not open like JSON. A member it fails to read gets the error with jsonparser's message.
+  - `| keep` keeps both labels.
+  - `| drop __error__` follows Loki: the details stay only when the parser had read a label before it failed.
+  - Answers for 1,365 line and stage pairs match Loki's.
+  - Still as before: filters on `__error__`, `| logfmt --strict`, `| unpack`, and the labels Loki reads before a failure.
+
+## [2.400.0] - 2026-11-30
+
+### Performance
+
+- Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
+  - Now a Drilldown request (`X-Query-Tags: Source=grafana-lokiexplore-app`) to `/labels`, `/label/{name}/values`, `/detected_labels`, `/detected_fields`, instant `/index/volume` or `/index/stats` that misses the cache reads VictoriaLogs and waits at most `-drilldown-answer-budget` (default `1s`): in time, the exact answer; otherwise the last answer of the same view (same tenant, auth scope, query, parameters and window length; window moved forward by at most the bound; read at most `-drilldown-max-staleness`, default `5m`, ago), marked `X-Proxy-Stale-Response: true` with the body unchanged, while the read completes in the background and the next request gets the exact answer.
+  - Never served this way: empty answers, answers read before a delete request of the tenant, historic windows, another window length, other clients, range volume and query_range charts. Without such an answer the request waits for VictoriaLogs as before.
+  - A view answered from the response cache starts no read, so its last answer ages from its last VictoriaLogs read: a `detected_labels` or `detected_fields` view refreshed only from the response cache for 5 minutes waits for VictoriaLogs once again (measured: 12.0 s and 4.0 s at the round 5 minutes after the first ask, as main; whether that round hits the cache or the last answer depends on when the cached entry expires).
+  - A last answer is never replaced by a poorer one: an exact label, label value, detected label or detected field answer that lists only part of what the replica's last answer (still within the bound, no delete since) listed leaves that answer in place, so a stale answer never lists less than an exact answer did.
+  - The last answer keeps the start of its VictoriaLogs read inside the cache entry, through the memory, disk and peer tiers, so a restarted replica or a peer uses it too.
+  - `-drilldown-max-background-refreshes` (default `16`, half per tenant) bounds the reads left running after their request was answered.
+  - New flags: `-drilldown-max-staleness` (per tenant as `drilldown_max_staleness`, not published; `0` turns it off), `-drilldown-answer-budget`, `-drilldown-max-background-refreshes`. New internal operations: `drilldown_answer` (outcome `exact`, `stale`, `waited`, `busy`) and `drilldown_answer_staleness` (age of each stale answer, by endpoint).
+
 ## [2.399.2] - 2026-11-30
 
 ### Fixed
