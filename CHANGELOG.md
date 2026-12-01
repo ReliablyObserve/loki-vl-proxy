@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
+
 ## [2.411.0] - 2026-12-01
 
 ### Performance
 
 - `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
-
-### Changed
-
-- The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
 
 ## [2.410.1] - 2026-12-01
 
