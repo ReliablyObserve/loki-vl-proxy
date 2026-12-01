@@ -398,6 +398,7 @@ extraArgs:
   # translate-otel-attributes: "true"  # rewrite known OTel labels to dotted form in upstream queries (set "false" for underscore storage)
   # field-mapping: '[{"vl_field":"custom.field","loki_label":"custom_label"}]'
   # field-mapping-label-mode: "both"   # unset (default: one name per field) | original | alias | both: names of mapped fields in label lists, stream and series labels, structured metadata and detected fields
+  # field-value-translation: '[{"vl_field":"deployment.environment","classes":[{"canonical":"prod","aliases":["production","prd"]},{"canonical":"stage","aliases":["staging"]}]}]'   # an alias in a stream selector matcher or early label filter becomes its canonical value; a canonical value passes through
   # Derived fields (trace linking)
   # derived-fields: '[{"name":"traceID","matcherRegex":"trace_id=([a-f0-9]+)","url":"http://tempo/trace/${__value.raw}"}]'
   # stream-response: "true"  # chunked transfer encoding for large results

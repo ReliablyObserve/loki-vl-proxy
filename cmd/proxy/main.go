@@ -58,6 +58,7 @@ type envConfig struct {
 	otlpHeaders       string
 	labelStyle        string
 	fieldMappingJSON  string
+	fieldValueJSON    string
 	labelMappingMode  string
 	metadataFieldMode string
 	translateOTel     *bool
@@ -229,6 +230,7 @@ type proxyRuntimeConfig struct {
 	metadataFieldMode                   string
 	translateOTel                       *bool
 	fieldMappingJSON                    string
+	fieldValueTranslation               string
 	fieldMappingLabelMode               string
 	streamFieldsCSV                     string
 	extraLabelFieldsCSV                 string
@@ -875,6 +877,7 @@ func run(
   hybrid      - expose both native VL field names and translated aliases when they differ`)
 	translateOTel := fs.Bool("translate-otel-attributes", true, "Translate known OTel semantic convention labels from underscore to dotted form in upstream queries (set false to preserve client label names)")
 	fieldMappingJSON := fs.String("field-mapping", "", `JSON custom field mappings: [{"vl_field":"service.name","loki_label":"service_name"}]`)
+	fieldValueTranslation := fs.String("field-value-translation", "", `JSON table of field value translations: for a VictoriaLogs field, the canonical value of each alias, applied to the values of the stream selector matchers and early label filters of a query before any handler reads it: [{"vl_field":"deployment.environment","classes":[{"canonical":"prod","aliases":["production","prd"]}]}]. An alias becomes its canonical value (one value in, one value out; the match is never widened); a canonical value or a value in no class is left as sent. = and != translate by value, =~ and !~ only a plain alternation of literals (production|staging). Stored data is not changed: normalize at ingest where you can, and use this for clients that still send the old spelling. Empty (default): no translation`)
 	fieldMappingLabelMode := fs.String("field-mapping-label-mode", "", "Names of -field-mapping fields in label listings, stream and series labels, structured metadata and detected fields. Empty (default): one name per field, the loki_label of its last mapping. original: the field's own name, formatted by -label-style and -metadata-field-mode, no alias. alias: the aliases only (the loki_labels that differ from the -label-style name; a field without one under its own name). both: the own names and the aliases. Queries and /label/{name}/values accept every name in every mode")
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.pipeline.processing")`)
@@ -984,6 +987,7 @@ func run(
 		otlpHeaders:       *otlpHeaders,
 		labelStyle:        *labelStyle,
 		fieldMappingJSON:  *fieldMappingJSON,
+		fieldValueJSON:    *fieldValueTranslation,
 		labelMappingMode:  *fieldMappingLabelMode,
 		metadataFieldMode: *metadataFieldMode,
 		translateOTel:     translateOTel,
@@ -1244,6 +1248,7 @@ func run(
 			metadataFieldMode:                   envCfg.metadataFieldMode,
 			translateOTel:                       envCfg.translateOTel,
 			fieldMappingJSON:                    envCfg.fieldMappingJSON,
+			fieldValueTranslation:               envCfg.fieldValueJSON,
 			fieldMappingLabelMode:               envCfg.labelMappingMode,
 			streamFieldsCSV:                     *streamFieldsCSV,
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
@@ -2152,6 +2157,9 @@ func applyEnvOverrides(cfg envConfig, getenv func(string) string) envConfig {
 	if v := getenv("FIELD_MAPPING"); v != "" && cfg.fieldMappingJSON == "" {
 		cfg.fieldMappingJSON = v
 	}
+	if v := getenv("FIELD_VALUE_TRANSLATION"); v != "" && cfg.fieldValueJSON == "" {
+		cfg.fieldValueJSON = v
+	}
 	if v := getenv("FIELD_MAPPING_LABEL_MODE"); v != "" && cfg.labelMappingMode == "" {
 		cfg.labelMappingMode = v
 	}
@@ -2782,6 +2790,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetadataFieldMode:                  mfm,
 		TranslateOTel:                      cfg.translateOTel,
 		FieldMappings:                      fieldMappings,
+		FieldValueTranslation:              cfg.fieldValueTranslation,
 		FieldMappingLabelMode:              labelMappingMode,
 		StreamFields:                       parseCSV(cfg.streamFieldsCSV),
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
