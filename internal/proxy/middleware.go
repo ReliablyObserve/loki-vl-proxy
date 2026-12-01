@@ -837,25 +837,54 @@ func (p *Proxy) compatCacheShouldBypassForFreshness(endpoint string, r *http.Req
 // shared cache for completed query and series replies. The same freshness
 // rule applies to both tiers, including replies recovered from disk or peers.
 // A hit also reports the tier that answered it.
+//
+// An answer found but not served for freshness counts once per lookup
+// (loki_vl_proxy_cache_freshness_bypass_total), whichever tiers held it.
 func (p *Proxy) compatCacheLookup(endpoint string, r *http.Request, key string, ttl time.Duration) ([]byte, time.Duration, string, string, bool) {
 	value, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.compatCache, key)
-	if ok && !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
-		return value, remaining, "", "l1_memory", true
+	bypassed := false
+	if ok {
+		if !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
+			return value, remaining, "", "l1_memory", true
+		}
+		bypassed = true
 	}
 	if p.cache == nil {
+		p.countFreshnessBypass(endpoint, bypassed)
 		return nil, 0, "", "", false
 	}
 	switch endpoint {
 	case "query", "query_range", "series":
 	default:
+		p.countFreshnessBypass(endpoint, bypassed)
 		return nil, 0, "", "", false
 	}
 	sharedKey := key + ":routing:" + p.scopeFingerprint(r.Context(), r.Header.Get("X-Scope-OrgID"))
 	value, remaining, age, tier, ok := p.cacheGetSharedWithAge(r.Context(), p.cache, sharedKey)
-	if ok && !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
-		return value, remaining, sharedKey, tier, true
+	if ok {
+		if !p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
+			return value, remaining, sharedKey, tier, true
+		}
+		bypassed = true
+		p.cache.NoteFreshnessBypass(sharedKey)
 	}
+	p.countFreshnessBypass(endpoint, bypassed)
 	return nil, 0, sharedKey, "", false
+}
+
+// countFreshnessBypass counts a lookup that found an answer it did not serve
+// because the request ended near now and the answer was too old.
+func (p *Proxy) countFreshnessBypass(endpoint string, bypassed bool) {
+	if bypassed {
+		p.metrics.RecordFreshnessBypass(endpoint)
+	}
+}
+
+// noteFreshnessBypass is countFreshnessBypass for an answer of the primary
+// cache stored under key, which also tells the cache's sizing signals.
+func (p *Proxy) noteFreshnessBypass(endpoint, key string) {
+	p.metrics.RecordFreshnessBypass(endpoint)
+	p.cache.NoteFreshnessBypass(key)
 }
 
 func (p *Proxy) storeCompatSharedReply(key string, body []byte, ttl time.Duration) {

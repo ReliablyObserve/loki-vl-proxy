@@ -59,6 +59,8 @@ type Metrics struct {
 	// savings is what the proxy saved VictoriaLogs and its clients (vl_savings.go).
 	savings *savingsMetrics
 
+	requestSignals requestSignals // request_signals.go
+
 	// Singleflight coalescing stats
 	coalescedTotal         atomic.Int64 // requests served from coalesced results
 	coalescedSaved         atomic.Int64 // backend requests saved by coalescing
@@ -265,7 +267,7 @@ var (
 		{endpoint: "alerts_prometheus", route: "/prometheus/api/v1/alerts"},
 	}
 	defaultMetricSeedStatuses  = []int{200, 400, 404, 429, 500, 502, 503}
-	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout"}
+	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout", "canceled"}
 	defaultTupleModes          = []string{"default_2tuple", "categorize_labels_3tuple"}
 	defaultConnGaugeStates     = []string{"new", "active", "idle"}
 	defaultConnEventStates     = []string{"new", "active", "idle", "hijacked", "closed"}
@@ -1685,6 +1687,28 @@ func (m *Metrics) RecordTupleMode(mode string) {
 		m.mu.Unlock()
 	}
 	counter.Add(1)
+}
+
+// EndpointCacheCounters returns the counters of loki_vl_proxy_cache_hits_by_endpoint
+// and loki_vl_proxy_cache_misses_by_endpoint for endpoint and route, created once:
+// a caller resolves them when it builds a route's handler and adds to them per
+// request without a map lookup or an allocation. They count the Loki answer
+// cache's outcome of each client request and leave the totals of RecordCacheHit
+// and RecordCacheMiss alone.
+func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses *atomic.Int64) {
+	key := joinMetricKey(endpoint, normalizeMetricRoute(route, endpoint))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hits, misses = m.endpointCacheHits[key], m.endpointCacheMisses[key]
+	if hits == nil {
+		hits = &atomic.Int64{}
+		m.endpointCacheHits[key] = hits
+	}
+	if misses == nil {
+		misses = &atomic.Int64{}
+		m.endpointCacheMisses[key] = misses
+	}
+	return hits, misses
 }
 
 // RecordEndpointCacheHit records a cache hit for a specific endpoint.

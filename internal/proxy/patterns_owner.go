@@ -6,10 +6,14 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
 // patternsForwardedHeader marks a /patterns request a peer forwarded to the pattern state's owner: the owner
@@ -71,6 +75,7 @@ func (p *Proxy) patternsFromOwner(r *http.Request, scope patternQueryScope) ([]p
 			return entries, true
 		}
 		p.observeInternalOperation(r.Context(), "patterns_owner", "peer_failed", time.Since(started))
+		p.metrics.RecordPatternsForwardFailure(patternsForwardFailureOf(r.Context(), err))
 		p.log.Debug("patterns owner forward failed", "peer", peer, "error", err)
 	}
 	return nil, false
@@ -101,7 +106,7 @@ func (p *Proxy) forwardPatterns(r *http.Request, peer string) ([]patternResultEn
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, errPatternCounts{"peer status " + http.StatusText(resp.StatusCode)}
+		return nil, patternsPeerStatusError{resp.StatusCode}
 	}
 	body, err := readBodyLimited(resp.Body, maxPatternsPeerSnapshotBytes)
 	if err != nil {
@@ -118,4 +123,31 @@ func (p *Proxy) forwardPatterns(r *http.Request, peer string) ([]patternResultEn
 		return nil, errPatternCounts{"peer answered " + answer.Status}
 	}
 	return answer.Data, nil
+}
+
+// patternsPeerStatusError is a forward the peer answered with a status other than 200.
+type patternsPeerStatusError struct{ status int }
+
+func (e patternsPeerStatusError) Error() string {
+	return "patterns counts: peer status " + http.StatusText(e.status)
+}
+
+// patternsForwardFailureOf is why a forward of the request of ctx failed with
+// err, from the error's type (never its text).
+func patternsForwardFailureOf(ctx context.Context, err error) metrics.PatternsForwardFailure {
+	var (
+		status patternsPeerStatusError
+		netErr net.Error
+	)
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return metrics.PatternsForwardCanceled
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return metrics.PatternsForwardTimeout
+	case errors.As(err, &status):
+		return metrics.PatternsForwardStatus
+	case errors.Is(err, errBodyTooLarge):
+		return metrics.PatternsForwardTooLarge
+	}
+	return metrics.PatternsForwardError
 }
