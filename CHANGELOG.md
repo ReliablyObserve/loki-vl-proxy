@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.401.0] - 2026-12-01
+
 ### Fixed
 
 - A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
