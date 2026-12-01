@@ -116,6 +116,7 @@
     "ExtraLabelFields": null,
     "FieldMappingLabelMode": "",
     "FieldMappings": null,
+    "FieldValueTranslation": "",
     "ForwardCookies": null,
     "ForwardHeaders": null,
     "ForwardTenantHeader": true,
