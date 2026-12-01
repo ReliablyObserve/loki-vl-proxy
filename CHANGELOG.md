@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The request line (and `slow_request`) of a label or label values listing that read a piece from VictoriaLogs names the slowest piece of each kind (#1821): `flow.inventory.slowest_scan_ms` (a bucket scan), `flow.inventory.slowest_edge_ms` (an unaligned edge), `flow.inventory.slowest_count_ms` (a row count) and `flow.inventory.slowest_slot_wait_ms` (the longest wait for a slot of `-metadata-inventory-max-concurrent-reads`). A listing behind a slow VictoriaLogs takes about one slowest piece per round of calls, so a slow label picker now shows which kind of call it waited for. Every scan, edge and count is also observed in `loki_vl_proxy_internal_operation_total` and `loki_vl_proxy_internal_operation_duration_seconds` with `operation="metadata_inventory_piece"` and `outcome` `scan`, `edge` or `count`.
 
+## [2.403.0] - 2026-12-01
+
 ### Fixed
 
 - A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
