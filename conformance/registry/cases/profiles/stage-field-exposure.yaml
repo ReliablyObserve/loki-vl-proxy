@@ -50,6 +50,17 @@ why: |
   that read a hidden key is corrected per row (fixLabelFormats), and an array
   value is left out after | json. `dst=src` translates to a conditional copy
   that keeps dst when src is missing.
+  Each label filter and label_format stage reads what the stages before it
+  expose, taken from the running walk over the pipeline (pipelineAddsLabels):
+  its time no longer doubles with each such stage. The walk equals the
+  previous prefix-by-prefix computation field by field on generated
+  pipelines of every stage kind and in fuzzing, no stage's prefix snapshot
+  shares state with a later one, 64 such stages finish inside a hard test
+  deadline, and repeating a label filter answers like one copy in every
+  label style and metadata field mode
+  (TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines,
+  FuzzPipelineAddsLabelsMatchesMain, TestPipelineAddsLabels_DeepPipelinesFinish,
+  TestQueryRange_DeepPipelinesAnswer, TestLabelFilterRepeatedAnswersLikeOnce).
   Another profile keeps its classification. Not covered: a JSON line pushed
   without _msg (profiles/json-line-stored-without-line), Loki's __error__
   labels for a parser that fails on the line, the empty label Loki gives an
