@@ -16,7 +16,11 @@ why: |
   profile, =off drops it in any profile, and auto keeps it with
   -label-values-indexed-cache (hot-set-first browse of very high-cardinality
   labels) and in the hybrid and native modes (profile-scoped, owner-accepted
-  deviation).
+  deviation). Where the parameters are ignored they are not part of the
+  response cache key either (/labels and /label/{name}/values), so a request
+  with them and the plain request share one entry, on one replica and through
+  the peer tier; the keys carry "@params-ignored-v1" there. With the browse
+  extensions on the keys are unchanged.
 request:
   method: GET
   path: /loki/api/v1/label/service_name/values

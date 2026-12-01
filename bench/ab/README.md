@@ -441,6 +441,13 @@ and `-probes.json`.
      in `shapes.json` (default 1; the unit is about 20 seconds). `series-level-fine-step`
      (10) and `mixed-parser-metrics` (9) carry the factor their measured cells need, so
      a shard of four of them no longer runs an hour next to shards of 90 ordinary cells.
+     A shape can carry its own `cost_factor` too, multiplying its cells only: B2 of
+     `aggregation-over-binary` (14) waits out Loki's 180 s timeout and a stitched answer
+     at 6h and 24h, so it gets a shard of its own instead of pushing a shard of 25
+     ordinary shapes past the job limit.
+     A cell's history is its range plus its shape's `end_offset`, so a set that asks
+     24h ending two days ago (`metadata-freshness`, a 72-hour seed) counts as a
+     long-history set and gets the long-seed shards.
      A shard seeds the history its longest range needs: about 6 minutes for the 26 hours of
      the 24h ranges, about 40 for the 50 hours of a 7d range. Sets with a range over 24h
      therefore share as few shards as keep their measuring in reach, and that seed counts in

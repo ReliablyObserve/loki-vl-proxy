@@ -318,12 +318,12 @@ func TestDetectedRoutesStaleAnswerStandsInForFailedRead(t *testing.T) {
 	}
 }
 
-// One label whose values cannot be read makes detected_labels fail over to the streams and, when those fail too,
-// answer the error: a list with some of the labels is never the answer.
+// A stream listing that fails makes detected_labels read per label; one label whose values cannot be read then
+// answers the error: a list with some of the labels is never the answer.
 //
 // conformance: semantics/error-layer-silent-success
 func TestDetectedLabelsFailedLabelValuesIsNotAPartialList(t *testing.T) {
-	var streamsCalls atomic.Int64
+	var streamsCalls, failedValues atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		switch {
@@ -332,6 +332,7 @@ func TestDetectedLabelsFailedLabelValuesIsNotAPartialList(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/field_values") && r.Form.Get("field") == "app":
 			_, _ = fmt.Fprint(w, `{"values":[{"value":"api","hits":3}]}`)
 		case strings.HasSuffix(r.URL.Path, "/field_values"):
+			failedValues.Add(1)
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = fmt.Fprint(w, "boom "+errLayerSentinel)
 		case strings.HasSuffix(r.URL.Path, "/streams"):
@@ -361,6 +362,9 @@ func TestDetectedLabelsFailedLabelValuesIsNotAPartialList(t *testing.T) {
 		t.Fatalf("a label that failed must fail the answer, got %d %.200q", rec.Code, rec.Body.String())
 	}
 	if streamsCalls.Load() == 0 {
-		t.Fatal("the failed label values must fail over to the streams")
+		t.Fatal("detected_labels must read the stream listing first")
+	}
+	if failedValues.Load() == 0 {
+		t.Fatal("the failed listing must fall over to the per-label reads")
 	}
 }
