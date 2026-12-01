@@ -18,6 +18,7 @@ smoke	internal/clientauth	FuzzParseAuthorization	12s	-	Authorization header pars
 smoke	internal/proxy	FuzzNormalizeMetadataPairsFromJSON	12s	-	structured metadata normalization
 smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-	merged categorized stream contract
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
+smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzParseLokiDuration	12s	-	parse Loki duration
 smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp
 smoke	internal/proxy	FuzzPlaceholderExclusion	12s	-	the placeholder exclusion of -json-line-fields-as-line-keys terminates and writes a filter VictoriaLogs parses
@@ -73,6 +74,7 @@ smoke	internal/proxy	FuzzErrorBodyShapes	12s	-	Loki error body shapes
 smoke	internal/proxy	FuzzProxyLifecycleNoGoroutineLeak	12s	-	proxy lifecycle leaves no goroutines
 smoke	internal/proxy	FuzzTopKPerStep	20s	60s	topk and bottomk per step
 smoke	internal/proxy	FuzzQueryRangeWindowLeadWindow	20s	60s	windowed log query first-window read plan
+smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query head split window and tail pieces against a cold proxy
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
@@ -252,3 +254,4 @@ smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural orde
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
 smoke	internal/proxy	FuzzSpliceDrilldownChart	12s	-	a Drilldown chart splice of any two bodies is a matrix answer whose added points lie after the cut and not after the previous answer's end
+smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the prefix walk of main, snapshots kept apart

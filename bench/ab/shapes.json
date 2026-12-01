@@ -293,6 +293,11 @@
     },
     {
      "name": "json rate by level (no filter, no drop)",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))",
      "covers": [
       "parser-json",
@@ -1577,6 +1582,11 @@
     },
     {
      "name": "E6 logfmt ttl unit string (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"cache-redis\"} | logfmt",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
@@ -1587,6 +1597,11 @@
     },
     {
      "name": "E7 json hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
@@ -2867,6 +2882,7 @@
     {
      "name": "B2 sum by over a ratio of two per-stream metrics",
      "query": "sum by (service_name) (rate({env=\"production\"}[5m]) / count_over_time({env=\"production\"}[5m]))",
+     "cost_factor": 14,
      "documented_values": "metric-identity/structured-metadata-splits-series",
      "covers": [
       "semantics/aggregation-over-binary-dropped",
@@ -3372,13 +3388,14 @@
 ,
   "series-level-fine-step": {
    "cost_factor": 10,
-   "description": "count, min, max and avg of a range function, and a sum by over a rate/count ratio, at a 20 s step over 24h: a sliding 5m window gives every stream a sample at each of the 15 steps its window covers (2.5 at a 120 s step), so the bucket matrix the proxy built before folding was (stream, active step) pairs x about 35 bytes (B2 of aggregation-over-binary answered 500 at 48h with a 120 s step, where Loki answers 200). The answers are groups x steps. Like B2, these compare differs from Loki where structured metadata splits Loki's series (metric-identity/structured-metadata-splits-series). Run with the control set.",
+   "description": "count, min, max and avg of a range function, and a sum by over a rate/count ratio, at a 20 s step over 24h: a sliding 5m window gives every stream a sample at each of the 15 steps its window covers (2.5 at a 120 s step), so the bucket matrix the proxy built before folding was (stream, active step) pairs x about 35 bytes (B2 of aggregation-over-binary answered 500 at 48h with a 120 s step, where Loki answers 200). The answers are groups x steps. Like B2, their values differ from Loki's where structured metadata splits Loki's series, and they name that deviation (documented_values, metric-identity/structured-metadata-splits-series): the Loki engine oracle over a real window's lines gives Loki's answer with the lines' structured metadata and the proxy's without it, for all four, at three instants (2026-12-01). Any other difference still differs. Run with the control set.",
    "ranges": [
     "24h-20s"
    ],
    "shapes": [
     {
      "name": "F1 sum by over a ratio of two per-stream metrics, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "sum by (service_name) (rate({env=\"production\"}[5m]) / count_over_time({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3388,6 +3405,7 @@
     },
     {
      "name": "F2 count by service of count_over_time, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "count by (service_name) (count_over_time({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3396,6 +3414,7 @@
     },
     {
      "name": "F3 avg by service of rate, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "avg by (service_name) (rate({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3404,6 +3423,7 @@
     },
     {
      "name": "F4 sum of max by service,app, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "sum by (service_name) (max by (service_name, app) (count_over_time({env=\"production\"}[5m])))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",

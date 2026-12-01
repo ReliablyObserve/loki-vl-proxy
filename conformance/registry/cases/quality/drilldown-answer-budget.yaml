@@ -32,7 +32,9 @@ why: |
   the request's (both ends moved forward by no more than the bound), read
   from VictoriaLogs at most the bound ago, not empty, and not read before a
   delete request of the tenant. Historic windows, other window lengths,
-  other clients and range volume are never answered this way. The answer carries X-Proxy-Stale-Response: true (body
+  other clients and range volume are never answered this way (a list
+  request of a new window length may take a shorter range's answer, marked
+  partial: drilldown/new-range-partial-answer). The answer carries X-Proxy-Stale-Response: true (body
   unchanged), is never kept by the compatibility-edge or multi-tenant
   caches nor under the new window's key. The read completes in the
   background (one per response cache key, at most

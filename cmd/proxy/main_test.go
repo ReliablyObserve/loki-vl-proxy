@@ -2528,6 +2528,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 	}
 	raised := proxyRuntimeConfig{
 		backendMaxBufferedResponseBytes:   1 << 30,
+		backendMaxDecodedResponseBytes:    1 << 31,
 		binaryMetricMaxOperandBytes:       1 << 31,
 		binaryMetricMaxArrays:             50_000_000,
 		multiTenantMaxFanout:              4096,
@@ -2537,6 +2538,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 		patternsMaxBackendRows:            5_000_000,
 		patternsSecondPassMaxRows:         1_000_000,
 		patternsSecondPassMaxWindows:      512,
+		detectedLabelsMaxStreams:          5_000_000,
 		drilldownMaxStatsBuckets:          11_000,
 		maxZeroFillBuckets:                1 << 20,
 		maxQueryLengthBytes:               1 << 20,
@@ -2549,6 +2551,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 		cfg  proxyRuntimeConfig
 	}{
 		{"-backend-max-buffered-response-bytes", proxyRuntimeConfig{backendMaxBufferedResponseBytes: -1}},
+		{"-backend-max-decoded-response-bytes", proxyRuntimeConfig{backendMaxDecodedResponseBytes: -1}},
 		{"-binary-metric-max-operand-bytes", proxyRuntimeConfig{binaryMetricMaxOperandBytes: -1}},
 		{"-binary-metric-max-arrays", proxyRuntimeConfig{binaryMetricMaxArrays: -1}},
 		{"-multi-tenant-max-fanout", proxyRuntimeConfig{multiTenantMaxFanout: -1}},
@@ -2558,6 +2561,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 		{"-patterns-max-backend-rows", proxyRuntimeConfig{patternsMaxBackendRows: -1}},
 		{"-patterns-second-pass-max-rows", proxyRuntimeConfig{patternsSecondPassMaxRows: -1}},
 		{"-patterns-second-pass-max-windows", proxyRuntimeConfig{patternsSecondPassMaxWindows: -1}},
+		{"-detected-labels-max-streams", proxyRuntimeConfig{detectedLabelsMaxStreams: -1}},
 		{"-drilldown-max-stats-buckets", proxyRuntimeConfig{drilldownMaxStatsBuckets: -1}},
 		{"-max-zero-fill-buckets", proxyRuntimeConfig{maxZeroFillBuckets: -1}},
 		{"-max-query-length-bytes", proxyRuntimeConfig{maxQueryLengthBytes: -1}},

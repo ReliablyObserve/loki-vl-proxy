@@ -302,6 +302,13 @@ func TestCompat_StageFieldExposureLikeLoki(t *testing.T) {
 		l + ` | logfmt user | status="200"`,
 		l + ` | logfmt | label_format code=status`,
 		l + ` | user="u1"`,
+		// Many label filter and label_format stages: each one reads what the
+		// stages before it expose.
+		j + ` | json` + repeatStages(20, ` | user!="x%d"`),
+		j + repeatStages(20, ` | user!="x%d"`) + ` | json`,
+		j + ` | json | label_format who=user | who=~"u.*"` + repeatStages(12, ` | status >= %d`),
+		j + repeatStages(16, ` | label_format l%d=user`),
+		l + ` | logfmt` + repeatStages(20, ` | msg!="m%d"`),
 	}
 	// Loki answers these with no entries: each filters on a label no stage
 	// before it adds. Every other query must return entries on Loki.
@@ -423,4 +430,13 @@ func TestCompat_LabelFilterOnLineFieldFillsLimitLikeLoki(t *testing.T) {
 			}
 		}
 	}
+}
+
+// repeatStages returns n stages written by format, each given its index.
+func repeatStages(n int, format string) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, format, i)
+	}
+	return b.String()
 }

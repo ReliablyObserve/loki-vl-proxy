@@ -17,6 +17,20 @@ why: |
   with Loki's engine, Loki 3.7.9: TestParserErrorsUnderWrappersMatchLoki lists the runs over the `{"status":NaN}`
   stream as this case.
 
+  The same holds for an unpack: a line holding a lone surrogate escape (`{"_entry":"\ud800 lone"}`) fails Loki's
+  unpack (400 JSONParserErr), VictoriaLogs parses it, and a count over it answers 200 (TestUnpackSumMatchesLoki,
+  job=esc, VictoriaLogs v1.49.0 and v1.54.0, listed in unpackSumKnown as this case). A byte count over an unpack
+  answers Loki's error here: the unpack split reads every line holding a backslash as a raw row.
+  `count_over_time({job="esc"} | json | __error__="" [1m])` matches Loki over the same lines.
+
+  Measured 2026-11-30 (owner decision 16, "only within the perf rules"): an exact term that reads a line's escapes
+  from its start (a lone UTF-16 surrogate, an unknown escape, a short \u) behind a backslash substring, cleared
+  from the sentinel after the unpack, costs VictoriaLogs about 25 to 30 ms per marked read even when no line
+  reaches the regular expression (its setup, v1.54.0 and v1.49.0, the serve oracle): sort(rate(... | unpack [1m]))
+  over 50k packed lines went from 2.3 to 30.7 ms (instant) and 14.8 to 63 ms (range) in
+  TestParserErrorMarkVictoriaLogsCost. Substring filters cost nothing measurable, but no substring set tells a
+  lone surrogate or an unknown escape from a valid pair or an escaped backslash. Not shipped.
+
   Fix to make: mark such lines without a per-line regular expression on every read (a gated probe, as the stats
   split does, or a cheaper VictoriaLogs-side test).
 request:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -54,6 +55,11 @@ type metadataEdgeState struct {
 	// Drilldown chart reads waiting for room in that share
 	// (drilldown_chart_queue.go): view -> its newest request.
 	ddQueue map[string]*drilldownQueuedRead
+
+	// ddListRead is, per Drilldown list endpoint (drilldownListIndex), the
+	// recent time of its VictoriaLogs reads in nanoseconds (each read halves
+	// the distance to its own time; 0 before the first read).
+	ddListRead [4]atomic.Int64
 }
 
 // metadataEdgePruneFloor is the map size below which the record is not pruned.

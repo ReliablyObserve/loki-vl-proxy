@@ -48,10 +48,6 @@ import (
 // A chart the response cache holds is answered from it as for every client,
 // before any of this.
 
-// drilldownPartialWarning is the warning of a Drilldown chart answered without
-// its newest part.
-const drilldownPartialWarning = "still loading, refresh to see more"
-
 // drilldownChartEndPrefix starts the key of a chart's previous exact answer
 // record (its read start, window and, up to -drilldown-chart-max-bytes, body).
 const drilldownChartEndPrefix = "ddchart:v1:"

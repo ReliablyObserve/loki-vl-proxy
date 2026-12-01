@@ -24,11 +24,11 @@ jobs:
       - name: Unit test changelog gate
         run: python -m unittest scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_change_scope
 
-      # The replay of #1884 reads real commits and tags, which this full checkout has.
-      - name: Unit test the release metadata merge gate
+      # The replays of #1884 and #1901 read real commits and tags, which this full checkout has.
+      - name: Unit test the release metadata merge and changelog merge gates
         env:
           LVP_REQUIRE_REAL_HISTORY: "1"
-        run: python -m unittest scripts.ci.tests.test_check_release_metadata_merge
+        run: python -m unittest scripts.ci.tests.test_check_release_metadata_merge scripts.ci.tests.test_check_changelog_merge
 
       - name: Enforce changelog updates for releasable PRs
         env:
