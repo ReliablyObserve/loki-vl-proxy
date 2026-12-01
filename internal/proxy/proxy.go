@@ -1957,6 +1957,9 @@ func New(cfg Config) (*Proxy, error) {
 	p.metrics.SetCacheSignalStatsProvider(p.cacheSignalStats)
 	p.metrics.SetCacheTTLProvider(p.cacheTTLs)
 	p.metrics.SetCacheSizingStatsProvider(p.cacheSizingStats)
+	if p.heavyQueryLimiter != nil {
+		p.metrics.SetHeavyQueryStatsProvider(p.heavyQueryLimiter.stats)
+	}
 	coalescerStats := func() metrics.CoalescerStats {
 		return metrics.CoalescerStats{
 			Total:     p.coalescer.CoalescedTotal.Load(),
@@ -3152,6 +3155,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				p.queryTracker.Record("query_range", logqlQuery, elapsed, false)
 				return
 			}
+			p.noteFreshnessBypass("query_range", cacheKey)
 		}
 		p.metrics.RecordCacheMiss()
 	}

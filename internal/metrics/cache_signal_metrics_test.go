@@ -34,6 +34,7 @@ var signalFamilies = map[string]string{
 	"loki_vl_proxy_cache_hit_bytes_total":             "counter",
 	"loki_vl_proxy_cache_requested_bytes_total":       "counter",
 	"loki_vl_proxy_cache_sizing_dropped_events_total": "counter",
+	"loki_vl_proxy_cache_miss_causes_total":           "counter",
 }
 
 // sizingFamilies are the families only -cache-sizing-signals exports.
@@ -41,7 +42,7 @@ var sizingFamilies = map[string]bool{
 	"loki_vl_proxy_cache_ghost_hits_total": true, "loki_vl_proxy_cache_working_set_keys": true,
 	"loki_vl_proxy_cache_working_set_bytes": true, "loki_vl_proxy_cache_reuse_interval_seconds": true,
 	"loki_vl_proxy_cache_hit_bytes_total": true, "loki_vl_proxy_cache_requested_bytes_total": true,
-	"loki_vl_proxy_cache_sizing_dropped_events_total": true,
+	"loki_vl_proxy_cache_sizing_dropped_events_total": true, "loki_vl_proxy_cache_miss_causes_total": true,
 }
 
 func signalHistogramFixture(buckets int, seed int64) cache.HistogramSnapshot {
@@ -93,11 +94,18 @@ func ttlFixture() []CacheTTL {
 	return out
 }
 
-var signalSampleLabels = map[string]bool{"layer": true, "tier": true, "reason": true, "from": true, "to": true, "result": true, "class": true, "le": true, "scenario": true, "window": true}
+var signalSampleLabels = map[string]bool{"layer": true, "tier": true, "reason": true, "from": true, "to": true, "result": true, "class": true, "le": true, "scenario": true, "window": true, "cause": true}
 
 // scrapeSignalMetrics returns every sample of the signal families, keyed by
 // name and sorted labels, and the families' TYPE lines.
 func scrapeSignalMetrics(t *testing.T, m *Metrics) (map[string]float64, map[string]string) {
+	t.Helper()
+	return scrapeFamilies(t, m, signalFamilies, signalSampleLabels)
+}
+
+// scrapeFamilies is scrapeSignalMetrics for the given families and labels; a
+// sample without labels is keyed name{}.
+func scrapeFamilies(t *testing.T, m *Metrics, signalFamilies map[string]string, signalSampleLabels map[string]bool) (map[string]float64, map[string]string) {
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	m.Handler(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -112,6 +120,14 @@ func scrapeSignalMetrics(t *testing.T, m *Metrics) (map[string]float64, map[stri
 		}
 		name, rest, ok := strings.Cut(line, "{")
 		if !ok {
+			// A sample without labels.
+			if name, valueText, found := strings.Cut(line, " "); found && signalFamilies[name] != "" {
+				value, err := strconv.ParseFloat(valueText, 64)
+				if err != nil {
+					t.Fatalf("bad sample %q: %v", line, err)
+				}
+				values[name+"{}"] = value
+			}
 			continue
 		}
 		family := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, "_bucket"), "_sum"), "_count")
@@ -145,6 +161,12 @@ func scrapeSignalMetrics(t *testing.T, m *Metrics) (map[string]float64, map[stri
 // pushSignalMetrics decodes the OTLP payload into the same keys as the scrape:
 // histogram bucket counts are made cumulative and keyed by le.
 func pushSignalMetrics(t *testing.T, m *Metrics) (map[string]float64, map[string]string) {
+	t.Helper()
+	return pushFamilies(t, m, signalFamilies)
+}
+
+// pushFamilies is pushSignalMetrics for the given families.
+func pushFamilies(t *testing.T, m *Metrics, signalFamilies map[string]string) (map[string]float64, map[string]string) {
 	t.Helper()
 	values, types := map[string]float64{}, map[string]string{}
 	var inspectErr error
