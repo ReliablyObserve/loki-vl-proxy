@@ -95,6 +95,11 @@ type drilldownLastAnswerRef struct {
 	bound          time.Duration
 	// span is the window's length in seconds, the dd_span parameter of key.
 	span int64
+	// atOnce answers a usable last answer at once, without waiting
+	// -drilldown-answer-budget for the read, which then runs behind
+	// (detected_labels: its whole-window answer is never shared by a moved
+	// window, so every refresh would otherwise wait the budget).
+	atOnce bool
 }
 
 // drilldownContainedSpans are the lengths of Grafana's quick time ranges, in
@@ -667,6 +672,9 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		})
 		if results == nil {
 			return metadataEdgeAnswer{}
+		}
+		if ref.atOnce {
+			break
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
 		defer budget.Stop()
