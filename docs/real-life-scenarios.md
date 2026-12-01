@@ -302,6 +302,37 @@ Timed requests where main and the change returned the same bytes: 12 of 12.
 
 [//]: # (scenario:patterns-stack:end)
 
+## Logs Drilldown: patterns on a replica that does not hold the state
+
+A user opens the patterns of a service in Logs Drilldown and the request lands on a replica that does not hold the
+selector's pattern state. That replica forwards the request to the replica that holds it (the state's owner in the
+peer ring). Before the change it waited for the owner's whole answer, up to 30 s, then for the next replica's, up to
+30 s more, and only then answered itself. Now it forwards once: an owner without a state replies at once, and the
+replica answers from the range's own lines with the owner's count of them. "VL calls" are the calls of every replica
+for the request. The owner here is over capacity: its VictoriaLogs reads are delayed, the other replicas' are not.
+
+There is **no Loki figure**: Loki answers patterns from its pattern ingesters.
+
+[//]: # (scenario:patterns-owner-forward:start)
+
+Measured 2026-12-01 for [#1943](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1943). Main `ce448423f`, change `66d0da8f7`. Stack: host harness: three proxy replicas as host processes in one peer ring (-peer-replication-factor 1 and 2), cold for every request; VictoriaLogs v1.54.0 in-process behind one counting reverse proxy that delays the VictoriaLogs reads of the state owner's replica only; each request asked on a replica that holds no state of the selector. Data: 32,400 generated lines over the last 3 hours: a 30,000-line selector (no state: -patterns-exact-max-lines=1000 -patterns-state-max-build-lines=0; a background build: -patterns-exact-max-lines=1000 alone, RF2 only) and a 2,400-line one (the owner builds its state on the request, default flags); the background-build rows ran on a second copy of the data generated later.
+
+| scenario | replication | main | change |
+| --- | --- | --- | --- |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF1 | 30.3-30.4 s; 8 VL calls | 20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 20 s slower | RF2 | 30.3 s; 8 VL calls | 20.5-20.6 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF1 | 24.4 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state, its VictoriaLogs reads 12 s slower | RF2 | 24.3 s; 4 VL calls | 12.6-12.7 s; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF1 | 56-76 ms; 4 VL calls | 31-44 ms; 4 VL calls |
+| owner without a state (more lines than it builds from) | RF2 | 33 ms; 4 VL calls | 24-30 ms; 4 VL calls |
+| owner starts a background build of the state | RF2 | 26-30 ms; 8 VL calls | 23-28 ms; 8 VL calls |
+| owner builds the state on the request | RF1 | 18-26 ms; 9 VL calls | 20-25 ms; 9 VL calls |
+| owner builds the state on the request | RF2 | 17-21 ms; 9 VL calls | 16-20 ms; 9 VL calls |
+
+Requests answered 200: 44 of 44. Scenarios where main and the change answered the same patterns: 9 of 9.
+
+[//]: # (scenario:patterns-owner-forward:end)
+
 ## Why Loki lists more pods
 
 Earlier text described the extra Loki pods as unexplained (also the release note of the index store, 2.395.0). The cause
@@ -392,6 +423,94 @@ Measured 2026-11-30 for [#1770](https://github.com/ReliablyObserve/loki-vl-proxy
 | v1.49.0, 43,200 streams | `topk(3, sum by (app) (bytes_over_time({service_name="packed2"} \| unpack [5m])))` | 24h | 105 ms | 117 ms | 290 ms | 1 / 1 | 274,257 / 396,972 | no / no |
 
 [//]: # (scenario:unpack-metrics:end)
+
+## Explore: `topk` over a parser at Grafana's step on a short range
+
+A user opens Grafana Explore on a fixed 80-second range and graphs the busiest client addresses of a reverse proxy's
+access lines: ``topk(20, sum by (client_ip) (count_over_time({app="edge-gateway"} | regexp `…` [1h])))``. Grafana's
+step follows the range, about 50 ms here, while the window stays one hour, so the proxy's read is about 74,000
+buckets per series (issue #1795). The proxy ranks such a query per step from the window's grids, and when a read at
+the requested step still passes one of its own bounds it answers at the closest step that fits, with Loki's
+`warnings` (`-range-metric-step-mode`, default `adaptive`; `floor` with `-range-metric-min-step` raises every finer
+step).
+
+- Each fine-step answer equals Loki's at every step checked. Loki itself refuses the 5,000-address query at 50 ms and
+  53 ms (its answer passes its 100 MiB response size), so those rows are checked against Loki's instant answers.
+- The 1 MiB rows reproduce the issue's `ResourceExhausted` failure on less data: v2.366.0 fails where main answers.
+
+[//]: # (scenario:issues-1795-1821:start)
+
+Measured 2026-12-01 on main `ce448423f`; earlier builds: the releases v2.366.0 (the version the issues were opened on) and v2.396.0 (the version of #1821's update). Stack: local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node in front of it), Grafana 13.3.1 with Logs Drilldown 3.2.0; three proxy replicas per build as host processes with disk caches and the peer cache, behind one load balancer; for the #1821 rows a shim in front of VictoriaLogs delays every call by 4 s or 1.6 s; -backend-max-concurrent-heavy-queries=4, -backend-max-buffered-response-bytes=128 MiB unless the row names a 1 MiB bound (a scaled reproduction of the issue's 128 MiB failure on less data). Data: the same lines written to Loki and VictoriaLogs and arriving every second: 40 services over 6 hours; one busy selector `{cluster="c1", namespace="ns1", container="ingress"}` with 40 stored attributes per line (structured metadata in Loki) over 3.5 hours, 30 lines a second; combined-format access lines of `app="edge-gateway-z"` over 70 minutes, 150 lines a second, client addresses drawn from 5,000 with a Zipf skew. #1795 rows: an 80 s range ending 40 s before the run; a fine-step answer is checked against Loki's range answer at the same step where Loki answers it, else against Loki's instant answer at 27 sampled steps (Loki refuses the 5,000-address query at 50 ms and 53 ms itself: its answer passes its 100 MiB response size); with the 1 MiB bound the adjusted answers are checked against Loki at the effective step. #1821 rows: requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it (the range change), and the 3h round again 40 s later; pages: real Chromium, a 15m visit, then 3h, then 3h again about 2 minutes later, one run each on a shared host; the page rows were measured the same day on main b817597fd (before #1917 and #1925, which change the label request line and label cache keys only) on an earlier load of the same data set.
+
+| query (80 s fixed range) | step sent | build | answer | time | VL calls | points equal to Loki |
+| --- | --- | --- | --- | --- | --- | --- |
+| the issue's query, 5,000 client addresses | 50ms | main | 200, 20 series | 0.42 s | 19 | 27 of 27 |
+| the issue's query, 5,000 client addresses | 53ms | main | 200, 20 series | 0.28 s | 4 | 27 of 27 |
+| the issue's query, 5,000 client addresses | 1s | main | 200, 20 series | 0.97 s | 6 | 27 of 27 |
+| the same, addresses 10.10-10.19 only (about 200) | 50ms | v2.366.0, 1 MiB bound | 500: rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (1048577 vs. 1048576) | 0.20 s | 17 | - |
+| the same, addresses 10.10-10.19 only (about 200) | 53ms | v2.366.0, 1 MiB bound | 500: rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (1048577 vs. 1048576) | 0.090 s | 2 | - |
+| the same, addresses 10.10-10.19 only (about 200) | 1s | v2.366.0, 1 MiB bound | 200, 21 series | 0.11 s | 2 | 81 of 81 |
+| the same, addresses 10.10-10.19 only (about 200) | 50ms | main, 1 MiB bound | 200, 21 series | 0.13 s | 19 | 1601 of 1601 |
+| the same, addresses 10.10-10.19 only (about 200) | 53ms | main, 1 MiB bound | 200, 21 series | 0.12 s | 4 | 1510 of 1510 |
+| the same, addresses 10.10-10.19 only (about 200) | 1s | main, 1 MiB bound | 200, 21 series | 0.090 s | 2 | 81 of 81 |
+| the same, addresses 10.10-10.19 only (about 200) | 50ms | main | 200, 21 series | 0.090 s | 4 | 1601 of 1601 |
+| the same, addresses 10.10-10.19 only (about 200) | 53ms | main | 200, 21 series | 0.070 s | 3 | 1511 of 1511 |
+| the same, addresses 10.10-10.19 only (about 200) | 1s | main | 200, 21 series | 0.050 s | 1 | 81 of 81 |
+| `sum by (peer_ip) (sum_over_time(… \| regexp … \| unwrap size [1h]))` | 50ms | main, 1 MiB bound | 200, 20 series, step 50ms → 400ms: step raised from 50ms to 400ms to fit the query limits | 1.00 s | 2 | 4020 of 4020 |
+| `sum by (peer_ip) (sum_over_time(… \| regexp … \| unwrap size [1h]))` | 53ms | main, 1 MiB bound | 200, 20 series, step 53ms → 360ms: step raised from 53ms to 360ms to fit the query limits | 0.72 s | 2 | 4440 of 4440 |
+| `sum by (peer_ip) (sum_over_time(… \| regexp … \| unwrap size [1h]))` | 1s | main, 1 MiB bound | 200, 20 series | 0.38 s | 1 | 1620 of 1620 |
+| the issue's query, `-range-metric-step-mode=floor -range-metric-min-step=1s` | 53ms | main, floor 1s | 200, 20 series, step 53ms → 1s7ms: step raised from 53ms to 1s7ms, the minimum step of range metric queries | 0.21 s | 19 | 80 of 80 |
+
+[//]: # (scenario:issues-1795-1821:end)
+
+## Logs Drilldown after a time range change when VictoriaLogs is slow
+
+A user moves Logs Drilldown's time picker from the default 15 minutes to 3 hours on a busy service and opens its
+pages (issue #1821). Every request of the new window misses the caches. Here every VictoriaLogs call is delayed by
+4 s or 1.6 s, so the time of a request is about its rounds of calls.
+
+- On main no request reads without a time range, the Drilldown count over `| json | logfmt` reads no parser, the
+  patterns read keeps only the fields mining reads, `/labels` reads its uncached buckets in two rounds and
+  `/label/pod/values` in four; `/labels`, label values, `detected_labels`, `detected_fields` and `index/stats`
+  repeated 40 s later answer within about a second from the last answer of the same view (`/patterns` and the count
+  read VictoriaLogs again).
+- A window of a new length still waits for its rounds: no answer of the 15-minute window is served for the 3-hour one.
+
+[//]: # (scenario:issues-1821:start)
+
+Measured 2026-12-01 on main `ce448423f`; earlier builds: the releases v2.366.0 (the version the issues were opened on) and v2.396.0 (the version of #1821's update). Stack: local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node in front of it), Grafana 13.3.1 with Logs Drilldown 3.2.0; three proxy replicas per build as host processes with disk caches and the peer cache, behind one load balancer; for the #1821 rows a shim in front of VictoriaLogs delays every call by 4 s or 1.6 s; -backend-max-concurrent-heavy-queries=4, -backend-max-buffered-response-bytes=128 MiB unless the row names a 1 MiB bound (a scaled reproduction of the issue's 128 MiB failure on less data). Data: the same lines written to Loki and VictoriaLogs and arriving every second: 40 services over 6 hours; one busy selector `{cluster="c1", namespace="ns1", container="ingress"}` with 40 stored attributes per line (structured metadata in Loki) over 3.5 hours, 30 lines a second; combined-format access lines of `app="edge-gateway-z"` over 70 minutes, 150 lines a second, client addresses drawn from 5,000 with a Zipf skew. #1795 rows: an 80 s range ending 40 s before the run; a fine-step answer is checked against Loki's range answer at the same step where Loki answers it, else against Loki's instant answer at 27 sampled steps (Loki refuses the 5,000-address query at 50 ms and 53 ms itself: its answer passes its 100 MiB response size); with the 1 MiB bound the adjusted answers are checked against Loki at the effective step. #1821 rows: requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it (the range change), and the 3h round again 40 s later; pages: real Chromium, a 15m visit, then 3h, then 3h again about 2 minutes later, one run each on a shared host; the page rows were measured the same day on main b817597fd (before #1917 and #1925, which change the label request line and label cache keys only) on an earlier load of the same data set.
+
+| request, every VictoriaLogs call delayed 4 s | v2.366.0: 15m / 3h after it / 3h 40 s later | v2.396.0: 15m / 3h after it / 3h 40 s later | main: 15m / 3h after it / 3h 40 s later |
+| --- | --- | --- | --- |
+| `labels` | 8.07 / 20.04 / 8.03 s | 8.05 / 16.04 / 8.13 s | 8.05 / 8.04 / 1.03 s |
+| `labels {sel}` | 8.07 / 20.04 / 8.12 s | 8.04 / 16.04 / 8.13 s | 8.05 / 8.04 / 1.03 s |
+| `label/pod/values` | 16.08 / 36.06 / 16.04 s | 16.06 / 36.06 / 24.05 s | 12.06 / 16.05 / 1.03 s |
+| `detected_labels` | 12.10 / 12.08 / 0.010 s | 12.06 / 12.09 / 12.08 s | 8.09 / 8.07 / 0.030 s |
+| `detected_fields` | 4.10 / 4.06 / 0.000 s | 4.07 / 4.07 / 4.06 s | 4.08 / 4.07 / 0.030 s |
+| `index/stats` | 4.06 / 4.01 / 4.02 s | 4.03 / 4.03 / 4.01 s | 4.05 / 4.02 / 1.02 s |
+| `patterns` | 8.13 / 16.55 / 4.04 s | 8.10 / 16.59 / 4.03 s | 8.13 / 16.52 / 4.04 s |
+| `instant json\|logfmt count` | 8.12 / 8.08 / 8.06 s | 4.04 / 4.03 / 4.02 s | 4.04 / 4.01 / 4.03 s |
+
+| request, every VictoriaLogs call delayed 1.6 s | v2.366.0: 15m / 3h after it / 3h 40 s later | main: 15m / 3h after it / 3h 40 s later |
+| --- | --- | --- |
+| `labels` | 3.26 / 6.45 / 4.82 s | 3.25 / 3.23 / 1.03 s |
+| `labels {sel}` | 3.26 / 6.45 / 3.32 s | 3.25 / 3.23 / 1.03 s |
+| `label/pod/values` | 6.47 / 12.88 / 9.65 s | 4.86 / 6.46 / 1.03 s |
+| `detected_labels` | 4.89 / 4.90 / 4.86 s | 3.29 / 3.28 / 0.010 s |
+| `detected_fields` | 1.71 / 1.68 / 1.66 s | 1.66 / 1.66 / 0.030 s |
+| `index/stats` | 1.65 / 1.62 / 1.62 s | 1.64 / 1.61 / 1.03 s |
+| `patterns` | 3.32 / 7.16 / 1.63 s | 3.33 / 6.89 / 1.64 s |
+| `instant json\|logfmt count` | 3.33 / 3.29 / 3.27 s | 1.64 / 1.61 / 1.64 s |
+
+| Logs Drilldown page, 4 s per call (first chart / complete) | v2.366.0, 3h after 15m | v2.366.0, 3h again | v2.396.0, 3h after 15m | v2.396.0, 3h again | main, 3h after 15m | main, 3h again |
+| --- | --- | --- | --- | --- | --- | --- |
+| landing | 17.6 / 69.8 s | 13.8 / 58.0 s | 23.5 / 67.6 s | 14.0 / 58.6 s | 17.6 / 65.4 s | 6.3 / 46.3 s |
+| service-logs | 9.3 / 13.2 s | 10.1 / 10.5 s | 10.1 / 13.9 s | 11.1 / 12.0 s | 5.2 / 9.3 s | 5.2 / 9.3 s |
+| service-labels | 5.5 / 9.6 s | 6.1 / 11.1 s | 6.0 / 10.8 s | 18.1 / 22.1 s | 5.2 / 9.3 s | 5.2 / 9.3 s |
+| service-fields | 5.3 / 37.7 s | 6.4 / 39.0 s | 6.2 / 38.6 s | 6.3 / 38.8 s | 5.3 / 37.5 s | 5.2 / 37.3 s |
+| service-patterns | - / 13.7 s | - / 11.1 s | - / 10.2 s | - / 10.8 s | - / 9.4 s | - / 9.3 s |
+
+[//]: # (scenario:issues-1821:end)
 
 ## Not shown here
 
