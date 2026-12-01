@@ -22,6 +22,13 @@ import (
 // by POST requests whose body parameters were absent from the key.
 const labelMetadataCacheKeyVersion = "@full-range-form-v3"
 
+// labelParamsIgnoredCacheKeyVersion follows labelMetadataCacheKeyVersion in the
+// /labels and /label/{name}/values keys of a proxy that ignores the browse
+// parameters (-label-browse-extensions off, the Loki-compatible profile): such
+// keys no longer carry limit, offset, search or q, so a request with them and
+// one without share one entry. Keys with the extensions on are unchanged.
+const labelParamsIgnoredCacheKeyVersion = "@params-ignored-v1"
+
 // volumeCacheKeyVersion: older binaries cached volumes as line counts stamped
 // at bucket starts; volumes are now bytes stamped like Loki. The form version
 // fences entries written under URL-only POST identities.
@@ -130,7 +137,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 		if authScope != "" {
 			extraParts = append(extraParts, "auth:"+authScope)
 		}
-		computed := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, extraParts...)
+		computed := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
 		if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 			computed += fence
 		}
@@ -150,11 +157,17 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 	if authScope != "" {
 		extraParts = append(extraParts, "auth:"+authScope)
 	}
-	key := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, extraParts...)
+	key := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
 	if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 		key += fence
 	}
 	return key
+}
+
+// ignoresLabelBrowseParams reports whether endpoint is a label endpoint whose
+// handler reads no browse parameter, so its cache key must not either.
+func (p *Proxy) ignoresLabelBrowseParams(endpoint string) bool {
+	return p != nil && (endpoint == "labels" || endpoint == "label_values") && !p.labelBrowseExtensions()
 }
 
 func buildCanonicalReadCacheMemoKey(endpoint, orgID string, r *http.Request, extraParts []string) (canonicalReadCacheMemoKey, bool) {
@@ -173,10 +186,10 @@ func buildCanonicalReadCacheMemoKey(endpoint, orgID string, r *http.Request, ext
 	return key, true
 }
 
-func computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exactWindow bool, extraParts ...string) string {
+func computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exactWindow, ignoreBrowse bool, extraParts ...string) string {
 	params := readCacheRequestParams(r)
-	normalizeReadCacheParams(endpoint, params, exactWindow)
-	return readCacheKeyFromParams(endpoint, orgID, r, params, extraParts...)
+	normalizeReadCacheParams(endpoint, params, exactWindow, ignoreBrowse)
+	return readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, extraParts...)
 }
 
 // readCacheRequestParams is a copy of the request's parameters as the read
@@ -198,7 +211,7 @@ func readCacheRequestParams(r *http.Request) url.Values {
 // readCacheKeyFromParams is computeCanonicalReadCacheKey after the window
 // normalisation: the endpoint's own parameter forms, the key version, the
 // extra parts and the encoded parameters.
-func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.Values, extraParts ...string) string {
+func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.Values, ignoreBrowse bool, extraParts ...string) string {
 	switch endpoint {
 	case "detected_fields", "detected_field_values", "detected_labels":
 		params.Set("limit", strconv.Itoa(parseDetectedLineLimit(r)))
@@ -209,10 +222,13 @@ func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.
 		}
 	}
 
-	parts := make([]string, 0, 4+len(extraParts))
+	parts := make([]string, 0, 5+len(extraParts))
 	parts = append(parts, endpoint, orgID)
 	if version := readCacheKeyVersion(endpoint); version != "" {
 		parts = append(parts, version)
+	}
+	if ignoreBrowse {
+		parts = append(parts, labelParamsIgnoredCacheKeyVersion)
 	}
 	for _, part := range extraParts {
 		part = strings.TrimSpace(part)
@@ -288,7 +304,9 @@ func bucketTimestampString(ts string, bucket time.Duration) string {
 	return strconv.FormatInt((ns/b)*b, 10)
 }
 
-func normalizeReadCacheParams(endpoint string, params url.Values, exactWindow bool) {
+// normalizeReadCacheParams rewrites params into the form a read cache key
+// encodes. ignoreBrowse drops the browse parameters the handler does not read.
+func normalizeReadCacheParams(endpoint string, params url.Values, exactWindow, ignoreBrowse bool) {
 	if params == nil {
 		return
 	}
@@ -323,6 +341,11 @@ func normalizeReadCacheParams(endpoint string, params url.Values, exactWindow bo
 	}
 	params.Del("q")
 	params.Del("line_limit")
+	if ignoreBrowse {
+		params.Del("limit")
+		params.Del("offset")
+		params.Del("search")
+	}
 
 	switch endpoint {
 	case "labels", "label_values", "index_stats", "volume", "volume_range", "detected_fields", "detected_field_values", "detected_labels":

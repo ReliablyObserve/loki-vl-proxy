@@ -1044,6 +1044,7 @@ type Proxy struct {
 	metadataInventoryPrefetch             bool               // -metadata-inventory-prefetch
 	inventoryBackgroundRunning            atomic.Int64       // background inventory reads running (runInventoryBackground)
 	inventoryInflight                     sync.Map           // bucket key -> chan closed when its background read ends
+	inventoryListingOK                    atomic.Int64       // cache-clock ns of the last listing read VictoriaLogs answered; 0 after a failure
 	inventoryGroup                        singleflight.Group // one fill per inventory bucket
 	inventoryCountGroup                   singleflight.Group // one row count per tenant, query and range at a time
 	selectCallsInFlight                   atomic.Int64       // VictoriaLogs select calls this replica has in flight
