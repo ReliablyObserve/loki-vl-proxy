@@ -35,11 +35,14 @@ why: |
   repeated with the same window and refreshed a minute later, it records:
   per request, the VictoriaLogs selects the replica sent while it loaded
   and settled (its own, before or after its answer, and the background
-  work it set off: asynchronous cache refreshes, prefetches), the
+  work it set off: asynchronous cache refreshes, prefetches; a load settles
+  for at least 30 s and then until VictoriaLogs has been idle for 5 s, so a
+  chain of background reads is counted whole by the load that set it off),
+  the
   serial rounds of those it waited for and its answer time; per page
   opened at once, the calls, the time to the first answer and the time to
   the last. The page phase opens on its own replica at a fixed instant of
-  the scenario (14m11.2s after it starts, after the per-request phase in
+  the scenario (20 minutes after it starts, after the per-request phase in
   every scenario), never when the requests before it happen to finish: a
   change that answers those sooner would otherwise move the page's window
   against the label inventory's pieces and change its calls (2026-12-01:
@@ -48,6 +51,23 @@ why: |
   its flag on and off). Budgets live in conformance/registry/drilldown-request-budgets.json
   as the band seen over 60 runs (most rows give one value; a few vary by
   one call with the order of background work at the same instant).
+
+  Owner decisions, 2026-12-01/02:
+  - **63b:** no budget is raised to absorb a change. #1915 (listing pieces
+    started at once) and #1916 (detected_labels over the whole window) moved
+    calls without adding VictoriaLogs load: #1915 started reads before the
+    answer that used to start after it, and #1916 made a refresh read that
+    the old code made in an unattributed background cache refresh. The
+    measure counts all of them.
+  - **83a:** calls per mode are the load's own reads plus the background
+    reads during it, and the settle window waits until VictoriaLogs is
+    quiet, so a background chain never straddles two modes.
+  - **82a:** a moved detected_labels window is answered stale at once (the
+    1 s first answer of the 1h landing and service_logs refresh came from
+    waiting the answer budget).
+  The budgets under this measure were recorded over 60 runs on the code
+  they were first recorded on (main 10523d8ab); later builds may only lower
+  them.
 
   The budgets start at the numbers of main on 2026-11-30 and only fall: a
   change that adds a call, a round or answer time fails, and a change that

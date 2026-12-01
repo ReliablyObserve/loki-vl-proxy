@@ -177,11 +177,11 @@ var ddModes = []ddMode{{"cold", 0}, {"repeat", 0}, {"refresh", time.Minute}}
 // ddPageAt is when, after a scenario starts, its page phase opens: a fixed
 // instant, so the page's window sits at the same place against the label
 // inventory's pieces whatever the answer times of the per-request phase
-// before it (at most 13m39s on main of 2026-12-01, the 24h landing page,
-// behind a VictoriaLogs answering in 4 s). 14m11.2s is where the 1h landing
-// pages opened when the budgets were first recorded. A change
-// that makes the per-request phase run past it fails the gate.
-var ddPageAt = 14*time.Minute + 11200*time.Millisecond
+// before it. With each load settled until VictoriaLogs is quiet that phase
+// ran at most 17m6s on the code the budgets were recorded on (the 1h landing
+// page at 00:07, behind a VictoriaLogs answering in 4 s). A change that makes
+// the per-request phase run past it fails the gate.
+var ddPageAt = 20 * time.Minute
 
 // ddSettle is how long the background work a page started runs before the
 // next page opens.

@@ -93,6 +93,7 @@
     "ExactParserSeriesIdentity": false,
     "ExecutionLimits": {
       "BackendMaxBufferedResponseBytes": 67108864,
+      "BackendMaxDecodedResponseBytes": 268435456,
       "BinaryMetricMaxOperandBytes": 268435456,
       "BinaryMetricMaxArrays": 2000000,
       "MultiTenantMaxFanout": 64,
@@ -192,6 +193,8 @@
     "PatternsEnabled": true,
     "PatternsExactMaxLines": 200000,
     "PatternsFullRange": true,
+    "PatternsOwnerForwardMargin": 2000000000,
+    "PatternsOwnerForwardTimeout": 30000000000,
     "PatternsPeerWarmTimeout": 5000000000,
     "PatternsPersistInterval": 30000000000,
     "PatternsPersistPath": "",

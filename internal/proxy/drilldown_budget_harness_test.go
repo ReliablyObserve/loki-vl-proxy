@@ -573,6 +573,10 @@ type ddLatencyTransport struct {
 	latency time.Duration
 	mu      sync.Mutex
 	spans   []ddSpan
+	// inflight counts the selects being served; lastEnd is when the last one
+	// ended (quiet reports VictoriaLogs idle).
+	inflight int
+	lastEnd  time.Time
 	// down answers every call with a transport error (VictoriaLogs unreachable).
 	down bool
 }
@@ -584,6 +588,17 @@ func (t *ddLatencyTransport) RoundTrip(req *http.Request) (*http.Response, error
 		id = v
 	}
 	latency := t.latency
+	if strings.HasPrefix(req.URL.Path, "/select/") {
+		t.mu.Lock()
+		t.inflight++
+		t.mu.Unlock()
+		defer func() {
+			t.mu.Lock()
+			t.inflight--
+			t.lastEnd = time.Now()
+			t.mu.Unlock()
+		}()
+	}
 	if !strings.HasPrefix(req.URL.Path, "/select/") {
 		// /health and /metrics: no query to run, answered at once even by a
 		// slow federated select tier.
@@ -624,6 +639,37 @@ func (t *ddLatencyTransport) record(req *http.Request, began time.Time, id int) 
 	t.mu.Lock()
 	t.spans = append(t.spans, ddSpan{path: req.URL.Path, query: q, start: began, end: time.Now(), request: id})
 	t.mu.Unlock()
+}
+
+// quiet reports that no select is being served and none ended within the
+// last ddQuietFor.
+func (t *ddLatencyTransport) quiet() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.inflight == 0 && time.Since(t.lastEnd) >= ddQuietFor
+}
+
+// ddQuietFor is how long VictoriaLogs must stay idle before a load's settle
+// window ends; ddMaxSettle bounds the wait (a load whose background work never
+// goes quiet fails the gate).
+const (
+	ddQuietFor  = 5 * time.Second
+	ddMaxSettle = 20 * time.Minute
+)
+
+// settle lets the background work of a load run: at least settle, then until
+// VictoriaLogs is quiet, so a chain of background reads is counted whole by
+// the load that set it off and never straddles the end of the window.
+func (r *ddReplica) settle(t testing.TB, settle time.Duration) {
+	t.Helper()
+	time.Sleep(settle)
+	deadline := time.Now().Add(ddMaxSettle)
+	for !r.transport.quiet() {
+		if time.Now().After(deadline) {
+			t.Fatalf("VictoriaLogs did not go quiet within %s of the load's settle window", ddMaxSettle)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // take returns the calls recorded since the last take.
@@ -832,7 +878,7 @@ func (r *ddReplica) loadPage(t testing.TB, reqs []ddRequest, settle time.Duratio
 		}()
 	}
 	wg.Wait()
-	time.Sleep(settle)
+	r.settle(t, settle)
 	spans := r.transport.take()
 	for i := range out {
 		// The rounds the answer waited for: the request's calls that ended
