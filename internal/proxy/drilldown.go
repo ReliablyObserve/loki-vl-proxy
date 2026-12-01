@@ -280,22 +280,20 @@ func addDetectedField(fields map[string]*detectedFieldSummary, label, parser, ty
 	addParsedAliasField(fields, label, parser, typ, jsonPath, value)
 }
 
-// addParsedAliasField is addDetectedField for a parsed label named like an
-// alias (-field-mapping-label-mode alias and both): Loki lists it whatever its
-// name, so the suppressed names (namespace, cluster, app) are listed too.
-// addExtractedCollision lists a parsed key named like a label of the row's own stream as Loki does: under
-// name_extracted, with the key's path. A key named like a label only other rows' streams carry is left out as before,
-// and so are the service names, which the owner's decision keeps without the suffix
-// (profiles/detected-fields-no-extracted-suffix covers service and service_name only).
+// addExtractedCollision lists a key parsed from the log line named like a label of the row's own stream as Loki does:
+// under name_extracted, with the key's path, the service names included (a line's service.name key is listed as
+// service_name_extracted). A key named like a label only other rows' streams carry is left out as before. Stored
+// metadata named like a stream label is not read here: it keeps its stored name
+// (profiles/detected-fields-no-extracted-suffix).
 func addExtractedCollision(fields map[string]*detectedFieldSummary, rowNames map[string]struct{}, label, parser, typ string, jsonPath []string, value string) {
-	if label == "service" || label == "service_name" {
-		return
-	}
 	if _, own := rowNames[label]; own {
 		addDetectedField(fields, label+extractedSuffix, parser, typ, jsonPath, value)
 	}
 }
 
+// addParsedAliasField is addDetectedField for a parsed label named like an
+// alias (-field-mapping-label-mode alias and both): Loki lists it whatever its
+// name, so the suppressed names (namespace, cluster, app) are listed too.
 func addParsedAliasField(fields map[string]*detectedFieldSummary, label, parser, typ string, jsonPath []string, value string) {
 	if label == "" || strings.TrimSpace(value) == "" {
 		return

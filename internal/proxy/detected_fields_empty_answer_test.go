@@ -193,7 +193,7 @@ func TestDetectedFields_EmptyAnswerLikeLoki_EdgeTable(t *testing.T) {
 			`{service_name="db-postgres"} | detected_level="error"` + drilldownParserTail, func(string) bool { return true }, []string{"detected_level"}},
 		{"json lines matched", apiGatewayFakeLines(),
 			`{service_name="api-gateway"} | detected_level="error"` + drilldownParserTail, func(string) bool { return true },
-			[]string{"detected_level", "duration_ms", "error", "ip", "level_extracted", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id", "version_extracted"}},
+			[]string{"detected_level", "duration_ms", "error", "ip", "level_extracted", "method", "path", "region", "request_id", "service_name_extracted", "span_id", "status", "trace_id", "user_id", "version_extracted"}},
 	}
 	for _, mode := range detectedFieldsModes {
 		for _, tc := range cases {
@@ -219,8 +219,8 @@ func TestDetectedFields_EmptyAnswerLikeLoki_EdgeTable(t *testing.T) {
 					}
 					return
 				}
-				if strings.Join(got.labels, ",") != strings.Join(tc.wantLabels, ",") {
-					t.Fatalf("labels %v, want %v", got.labels, tc.wantLabels)
+				if want := fieldsInMode(mode, tc.wantLabels); strings.Join(got.labels, ",") != strings.Join(want, ",") {
+					t.Fatalf("labels %v, want %v", got.labels, want)
 				}
 				if got.limit != float64(1000) {
 					t.Fatalf("limit %v, want 1000 with fields: %s", got.limit, got.raw)

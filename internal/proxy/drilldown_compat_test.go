@@ -690,11 +690,12 @@ func TestDrilldown_DetectedFields_ParseStructuredLogsInsteadOfIndexedLabels(t *t
 	}
 }
 
-// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards the owner's decision that the proxy exposes
-// the service names as stored (service.name) rather than Loki's service_name_extracted (stamped compliant
-// 2026-04-25, profiles/detected-fields-no-extracted-suffix). The decision covers the service names only: any other
-// key named like a label of the row's own stream is listed as Loki lists it, name_extracted
-// (semantics/detected-fields-extracted-suffix), here level_extracted.
+// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards the default profile (dotted names): the stored
+// service.name keeps its name rather than Loki's service_name_extracted (stamped compliant 2026-04-25,
+// profiles/detected-fields-no-extracted-suffix), and the line's nested service.name key, read under its dotted name,
+// is not listed as service_name_extracted. Loki's profile lists that line key as service_name_extracted, as Loki does
+// (TestDetectedFields_NoLogfmtTokenFields_EdgeTable). Any key named like a label of the row's own stream is listed as
+// Loki lists it, name_extracted (semantics/detected-fields-extracted-suffix), here level_extracted.
 //
 // conformance: semantics/detected-fields-extracted-suffix
 func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
@@ -731,10 +732,10 @@ func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
 		got[obj["label"].(string)] = struct{}{}
 	}
 
-	// The service names keep their stored form: no service_name_extracted or service_extracted.
+	// The default profile keeps the dotted service names: no service_name_extracted or service_extracted.
 	for _, label := range []string{"service_name_extracted", "service_extracted"} {
 		if _, ok := got[label]; ok {
-			t.Errorf("proxy must not emit %s (owner decision); got %v", label, got)
+			t.Errorf("the default profile must not emit %s; got %v", label, got)
 		}
 	}
 	// Any other collision is listed as Loki lists it.

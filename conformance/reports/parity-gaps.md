@@ -371,7 +371,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/without-sliding-sum-folded-buckets` — sum without over count_over_time or bytes_over_time on a sliding window reads its buckets folded by VictoriaLogs, with Loki's series and ... | TBD-PR | 0 | 0 |
 | `severity/otlp-severity-before-vl-1.50` — OTLP rows stored by VictoriaLogs before v1.50 (one `severity` field, no severity_number) get detected_level "Unspecified" / "Info2" (fixed) | #666 | 0 | 0 |
 | `versions/rejected-stats-query-wording-vl-1.47` — The proxy did not recognise VictoriaLogs v1.47 parse errors, so a rejected query was not Loki's 400 (fixed) | #659 | 0 | 0 |
-| `semantics/detected-fields-extracted-suffix` — detected_fields lists a parsed key named like a label of the row's own stream as name_extracted, as Loki does (fixed; service fields are ... | #1928 | 2 | 24 |
+| `semantics/detected-fields-extracted-suffix` — detected_fields lists a parsed key named like a label of the row's own stream as name_extracted, as Loki does (fixed) | #1928 | 2 | 24 |
 | `drilldown/fields-pill-json-path-extracted-empty` — A Logs Drilldown field breakdown over a JSON path named service_name_extracted, with a level pill, is empty on the proxy (fixed) | #1108 | 0 | 0 |
 | `drilldown/patterns-full-range-counts` — Logs Drilldown pattern charts covered only the end of the range and counted a sample of lines (fixed) | #1142 | 0 | 0 |
 | `drilldown/patterns-one-series-per-level` — The proxy answered two /patterns entries with the same pattern and level (fixed) | #1142 | 0 | 0 |
