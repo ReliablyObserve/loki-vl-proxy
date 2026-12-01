@@ -927,11 +927,22 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 		start := time.Now()
 		cacheKey, cacheable := p.compatCacheKey(endpoint, r)
 		ttl := p.compatAnswerTTL(endpoint)
+		// A /patterns request a peer forwarded to the state's owner may be
+		// answered with the no-state reply (patterns_owner.go): it shares no
+		// cache entry or flight with clients' requests.
+		forwardedMark := p.patternsForwardedKeyMark(endpoint, r)
+		if cacheable {
+			cacheKey += forwardedMark
+		}
 		if !cacheable || ttl <= 0 {
 			setCacheResult(r.Context(), "bypass")
 			// No response cache: identical requests in flight still share one
 			// run, and a failure is held for its class (error_flights.go).
-			p.serveFlight(endpoint, route, w, r, p.uncachedFlightKey(endpoint, r), start, func(w http.ResponseWriter, r *http.Request, lead *flightLead) {
+			flight := p.uncachedFlightKey(endpoint, r)
+			if forwardedMark != "" {
+				flight = flightKey{}
+			}
+			p.serveFlight(endpoint, route, w, r, flight, start, func(w http.ResponseWriter, r *http.Request, lead *flightLead) {
 				next(lead.tap(w, p.uncachedShareLimit()), r)
 			})
 			return

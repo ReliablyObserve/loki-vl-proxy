@@ -1067,6 +1067,34 @@
       "sizing": "One build at a time, an hour of lines per VictoriaLogs read (a quarter hour when its sort runs out of memory), about 2 µs of proxy CPU per line; idle streams are folded as the build goes, so memory follows the active streams. The default 2000000 covers a busy selector's 3 hours; 0 leaves such selectors on the counts."
     },
     {
+      "flag": "patterns-owner-forward-timeout",
+      "helm_value": "extraArgs.patterns-owner-forward-timeout",
+      "type": "Duration",
+      "default": "30s",
+      "unit": "duration",
+      "bounds": "how long a replica waits for the /patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, or its replica when the owner fails a presence check) before answering the request itself. One peer is forwarded to per request; the forward carries its budget, so the owner stops its work for the request, its VictoriaLogs reads with it, when the forwarding replica stops waiting. An owner whose state cannot answer the request (more lines than it builds from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the forwarding replica answers from the range's own lines without a state of its own",
+      "error": "none: past it the request is answered by the replica that received it, as when the owner is down",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"patterns_owner\"} (outcome forwarded, no_state, peer_failed, peer_unreachable or no_budget) and loki_vl_proxy_internal_operation_duration_seconds{operation=\"patterns_owner\"}",
+      "alert": "none",
+      "loki_parity": "none: Loki's queriers read patterns from its pattern ingesters; the proxy keeps one state per selector in the fleet instead",
+      "per_tenant": false,
+      "sizing": "30s (the default) lets the owner build a selector's state from up to -patterns-exact-max-lines lines on the request. Lower it below your clients' timeout (Grafana's data proxy waits 30s) minus the time a local answer takes when owners are often slow, so a slow owner still leaves the replica time to answer; a lower value also lets more first requests be answered without the state. 0 uses the default."
+    },
+    {
+      "flag": "patterns-owner-forward-margin",
+      "helm_value": "extraArgs.patterns-owner-forward-margin",
+      "type": "Duration",
+      "default": "2s",
+      "unit": "duration",
+      "bounds": "the part of a /patterns request's deadline kept for answering it locally: a forward to the state's owner waits at most the time left before the deadline minus this, and at most -patterns-owner-forward-timeout, and is skipped when nothing is left. Applies only to requests that carry a deadline: a client's /patterns request carries none today (Loki's query_timeout does not bound /patterns), so the forward is bounded by -patterns-owner-forward-timeout alone",
+      "error": "none",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"patterns_owner\",outcome=\"no_budget\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "Inactive unless a request carries a deadline. 2s (the default) covers a local answer from cached or counted lines; raise it towards the time a cold local answer takes when requests carry short deadlines."
+    },
+    {
       "flag": "patterns-state-stream-idle",
       "helm_value": "extraArgs.patterns-state-stream-idle",
       "type": "Duration",

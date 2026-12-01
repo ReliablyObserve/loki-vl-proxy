@@ -139,6 +139,8 @@ type proxyRuntimeConfig struct {
 	patternsStateMaxBytes               int64
 	patternsStateStreamIdle             time.Duration
 	patternsStateMaxBuildLines          int
+	patternsOwnerForwardTimeout         time.Duration
+	patternsOwnerForwardMargin          time.Duration
 	patternsFullRange                   bool
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
@@ -773,6 +775,8 @@ func run(
 	patternsStateMaxBytes := fs.Int64("patterns-state-max-bytes", proxy.DefaultPatternsStateMaxBytes, "Memory the /loki/api/v1/patterns state of all tenants may hold: each stream's clusters at each level trained on every line read since the state was built from Loki's pattern retention (3h), as Loki's pattern ingester keeps them, so a refresh reads only the lines after what was read and templates come from every line; past it the least recently used tenant's state is dropped. A selector whose lines over the retention exceed -patterns-exact-max-lines is answered without the state; 0 turns the state off")
 	patternsStateStreamIdle := fs.Duration("patterns-state-stream-idle", proxy.DefaultPatternsStateStreamIdle, "How long a stream may read no line before the /patterns state keeps its clusters as their patterns and samples alone, freeing the rest; a stream that writes again after it starts new clusters")
 	patternsStateMaxBuildLines := fs.Int("patterns-state-max-build-lines", proxy.DefaultPatternsStateMaxBuildLines, "Build the /loki/api/v1/patterns state in the background for a selector whose lines over Loki's pattern retention (3h) are more than -patterns-exact-max-lines and at most this many: an hour of lines at a time, sorted by stream and time, while the selector's requests are answered from VictoriaLogs' counts until the state is built; one build runs at a time. 0 builds none")
+	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. 0 uses the built-in default of 30s")
+	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout alone")
 	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
@@ -1150,6 +1154,8 @@ func run(
 			patternsStateMaxBytes:               *patternsStateMaxBytes,
 			patternsStateStreamIdle:             *patternsStateStreamIdle,
 			patternsStateMaxBuildLines:          *patternsStateMaxBuildLines,
+			patternsOwnerForwardTimeout:         *patternsOwnerForwardTimeout,
+			patternsOwnerForwardMargin:          *patternsOwnerForwardMargin,
 			patternsFullRange:                   *patternsFullRange,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
@@ -2689,6 +2695,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsStateMaxBytes:              cfg.patternsStateMaxBytes,
 		PatternsStateStreamIdle:            cfg.patternsStateStreamIdle,
 		PatternsStateMaxBuildLines:         cfg.patternsStateMaxBuildLines,
+		PatternsOwnerForwardTimeout:        cfg.patternsOwnerForwardTimeout,
+		PatternsOwnerForwardMargin:         cfg.patternsOwnerForwardMargin,
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
@@ -2943,6 +2951,12 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.patternsStateMaxBuildLines < 0 {
 		return fmt.Errorf("invalid -patterns-state-max-build-lines: %d (must be >= 0; 0 builds no state in the background)", cfg.patternsStateMaxBuildLines)
+	}
+	if cfg.patternsOwnerForwardTimeout < 0 {
+		return fmt.Errorf("invalid -patterns-owner-forward-timeout: %s (must be >= 0; 0 uses the default)", cfg.patternsOwnerForwardTimeout)
+	}
+	if cfg.patternsOwnerForwardMargin < 0 {
+		return fmt.Errorf("invalid -patterns-owner-forward-margin: %s (must be >= 0)", cfg.patternsOwnerForwardMargin)
 	}
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)
