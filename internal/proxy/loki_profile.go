@@ -479,9 +479,7 @@ func (p *Proxy) lokiCompatibleProfile() bool {
 // again on each of that prefix's filter stages, and so on, doubling the work
 // with every label filter.
 //
-// Beside a stage's own content the walk does constant work per stage: every
-// regexp is compiled once, the names grow in one shared set, and a snapshot
-// shares the running state of the walk instead of copying it.
+// The snapshots of the stages share the running state of the walk.
 func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
 	numeric := numericEqualityPrefixes(pipeline)

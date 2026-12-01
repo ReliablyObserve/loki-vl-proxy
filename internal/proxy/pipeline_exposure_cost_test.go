@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"reflect"
 	"regexp"
@@ -314,6 +315,14 @@ var exposureRows = []string{
 // same rows and give the same label_format corrections on every row.
 func sameObservableAnswers(t *testing.T, query string, got, want *lineFieldExposure) {
 	t.Helper()
+	defer func() {
+		t.Helper()
+		// The snapshots share state: a write through any alias on the paths
+		// above shows as a difference from a walk made after it.
+		if exposureDiffersFromFreshWalk(t, query, *got) {
+			t.Fatalf("%s: the exposure changed while rows were classified against it", query)
+		}
+	}()
 	for _, line := range exposureRows {
 		for _, stream := range []map[string]string{nil, {"a": "s", "code": "s"}} {
 			row := func() *lineRow {
@@ -332,6 +341,59 @@ func sameObservableAnswers(t *testing.T, query string, got, want *lineFieldExpos
 			if !reflect.DeepEqual(gp, wp) || !reflect.DeepEqual(gm, wm) {
 				t.Fatalf("%s: fixLabelFormats(%s) = %v %v, want %v %v", query, line, gp, gm, wp, wm)
 			}
+		}
+	}
+}
+
+// exposureDiffersFromFreshWalk reports whether got is no longer what a new walk
+// of the query's pipeline gives, snapshots included.
+func exposureDiffersFromFreshWalk(t *testing.T, query string, got lineFieldExposure) bool {
+	t.Helper()
+	lq, err := logqlpkg.ParseLogQuery(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return !reflect.DeepEqual(canonicalExposure(got), canonicalExposure(pipelineAddsLabels(lq.Pipeline)))
+}
+
+// A write through an alias of the shared state, on any path a consumer takes,
+// is a difference from a new walk: the guard in sameObservableAnswers sees it.
+//
+// conformance: profiles/stage-field-exposure
+func TestExposureGuardSeesWritesThroughAliases(t *testing.T) {
+	const query = `{app="x"} | json | regexp "(?P<c>x)" | keep a, c | c="1" | a="2"`
+	lq, err := logqlpkg.ParseLogQuery(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := func() lineFieldExposure { return pipelineAddsLabels(lq.Pipeline) }
+	last := func(e lineFieldExposure) lineFieldExposure { return e.filters[len(e.filters)-1].before }
+	if exposureDiffersFromFreshWalk(t, query, fresh()) {
+		t.Fatal("an untouched exposure differs from a new walk")
+	}
+	if last(fresh()).kept == nil || len(last(fresh()).regexps) == 0 {
+		t.Fatalf("the query holds no kept names or regexps in its last snapshot: %#v", last(fresh()))
+	}
+	for name, write := range map[string]func(e lineFieldExposure){
+		"an element written through an alias of kept": func(e lineFieldExposure) {
+			kept := last(e).kept
+			kept["written"] = true
+		},
+		"an append to a resliced regexps": func(e lineFieldExposure) {
+			regexps := last(e).regexps
+			_ = append(regexps[:0], regexp.MustCompile(`other`))
+		},
+		"a deletion through an alias of kept": func(e lineFieldExposure) {
+			kept := last(e).kept
+			for name := range kept {
+				delete(kept, name)
+			}
+		},
+	} {
+		e := fresh()
+		write(e)
+		if !exposureDiffersFromFreshWalk(t, query, e) {
+			t.Errorf("%s is not seen by the guard", name)
 		}
 	}
 }
@@ -455,7 +517,8 @@ func FuzzPipelineAddsLabels(f *testing.F) {
 
 // exposureScalingShapes are pipelines of n repetitions of one pattern: a stage
 // that adds names, or a label_format entry, followed by a label filter that
-// reads them.
+// reads them. Shapes that only repeat filters or keep stages are left out: they
+// give the same allocation however the walk keeps its state.
 func exposureScalingShapes(n int) map[string]string {
 	repeat := func(prefix string, unit func(i int) string) string {
 		var b strings.Builder
@@ -466,30 +529,35 @@ func exposureScalingShapes(n int) map[string]string {
 		return b.String()
 	}
 	return map[string]string{
-		"filters":                       repeat(`{app="x"} | json`, func(i int) string { return fmt.Sprintf(` | f%d="v"`, i) }),
-		"regexp and filter pairs":       repeat(`{app="x"}`, func(i int) string { return fmt.Sprintf(` | regexp "(?P<a%d>a)(?P<b%d>b)" | a%d="1"`, i, i, i) }),
-		"pattern and filter pairs":      repeat(`{app="x"}`, func(i int) string { return fmt.Sprintf(` | pattern "<p%d> <_>" | p%d="1"`, i, i) }),
-		"label_format and filter pairs": repeat(`{app="x"} | json`, func(i int) string { return fmt.Sprintf(` | label_format l%d="{{.a}}" | l%d="x"`, i, i) }),
-		"keep and filter pairs":         repeat(`{app="x"} | json`, func(i int) string { return fmt.Sprintf(` | keep a, b, c | f%d="v"`, i) }),
+		"shape A": repeat(`{app="x"}`, func(i int) string { return fmt.Sprintf(` | regexp "(?P<a%d>a)(?P<b%d>b)" | a%d="1"`, i, i, i) }),
+		"shape B": repeat(`{app="x"}`, func(i int) string { return fmt.Sprintf(` | pattern "<p%d> <_>" | p%d="1"`, i, i) }),
+		"shape C": repeat(`{app="x"} | json`, func(i int) string { return fmt.Sprintf(` | label_format l%d="{{.a}}" | l%d="x"`, i, i) }),
 	}
 }
 
-// exposureAllocated is the bytes the exposure walk allocates for a pipeline.
+// exposureAllocated is the fewest bytes the exposure walk allocates for a
+// pipeline over a few runs: a goroutine of the test binary that allocates
+// while one run is measured adds to that run only.
 func exposureAllocated(pipeline []logqlpkg.Stage) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	exposure := pipelineAddsLabels(pipeline)
-	runtime.ReadMemStats(&after)
-	runtime.KeepAlive(exposure)
-	return after.TotalAlloc - before.TotalAlloc
+	fewest := uint64(math.MaxUint64)
+	for run := 0; run < 5; run++ {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		exposure := pipelineAddsLabels(pipeline)
+		runtime.ReadMemStats(&after)
+		runtime.KeepAlive(exposure)
+		if got := after.TotalAlloc - before.TotalAlloc; got < fewest {
+			fewest = got
+		}
+	}
+	return fewest
 }
 
 // The memory the exposure walk allocates is proportional to the number of
-// stages: every stage adds the same amount whatever the stages before it hold,
-// so a pipeline four times as long allocates about four times as much. The
-// bound separates that from a walk that copies the state of the earlier stages
-// at each stage, whose allocation grows faster than the length.
+// stages: every stage adds the same amount whatever the stages before it hold.
+// The bound separates that from a walk that copies the state of the earlier
+// stages at each stage.
 //
 // conformance: profiles/stage-field-exposure
 func TestPipelineAddsLabels_AllocationIsProportionalToStages(t *testing.T) {
@@ -507,7 +575,7 @@ func TestPipelineAddsLabels_AllocationIsProportionalToStages(t *testing.T) {
 }
 
 // BenchmarkPipelineAddsLabels measures the query-shape cost per label-filter
-// count; the recursive reference is capped at 18 filters (44 ms a call).
+// count; the recursive reference is capped at 18 filters.
 func BenchmarkPipelineAddsLabels(b *testing.B) {
 	for _, n := range []int{10, 18, 34} {
 		lq, err := logqlpkg.ParseLogQuery(drilldownQuery(n, ""))

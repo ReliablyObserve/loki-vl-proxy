@@ -71,7 +71,9 @@ why: |
   TestPipelineAddsLabels_AllocationIsProportionalToStages,
   TestExposedNamesAddsNeverShowInAnotherSet,
   TestKeepStageNamesLeavesPriorUnchanged,
-  TestExposureSharedStateIsNeverWrittenInPlace).
+  TestExposureSharedStateIsNeverWrittenInPlace,
+  TestExposureSharedStateScanSeesEveryKindOfWrite,
+  TestExposureGuardSeesWritesThroughAliases).
   Another profile keeps its classification. Not covered: a JSON line pushed
   without _msg (profiles/json-line-stored-without-line), Loki's __error__
   labels for a parser that fails on the line, the empty label Loki gives an

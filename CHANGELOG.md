@@ -9,9 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the
-  record of what the earlier stages expose instead of each holding a copy. Answers do not change. Upgrading is
-  recommended.
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
 
 ## [2.411.0] - 2026-12-01
 
