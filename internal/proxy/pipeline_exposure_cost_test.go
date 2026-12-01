@@ -91,6 +91,7 @@ func mustPipeline(t *testing.T, query string) []logqlpkg.Stage {
 	return lq.Pipeline
 }
 
+// conformance: profiles/stage-field-exposure
 func TestPipelineAddsLabels_IncrementalEqualsRecursive(t *testing.T) {
 	cases := []string{
 		drilldownQuery(1, ""),
@@ -111,6 +112,7 @@ func TestPipelineAddsLabels_IncrementalEqualsRecursive(t *testing.T) {
 	}
 }
 
+// conformance: profiles/stage-field-exposure
 func TestPipelineAddsLabels_DrilldownWithManyFiltersIsCheap(t *testing.T) {
 	pipeline := mustPipeline(t, drilldownQuery(40, ""))
 	start := time.Now()
