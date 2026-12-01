@@ -1,0 +1,55 @@
+id: semantics/label-values-one-resolution
+title: A label values listing resolves its fields once and reads no field-name listing for a declared field
+pending: true
+proves:
+  - loki_api_v1_label_name_values
+  - data-probing-and-freshness
+consumer: drilldown
+why: |
+  /loki/api/v1/label/{name}/values first resolves which VictoriaLogs fields hold the label (field-mapping
+  aliases, -label-style names, OTel dotted names) from a field_names listing of the window, then lists the
+  values of those fields. Under a selector the resolution was read from the unscoped names (shared by every
+  selector), and when its fields listed no value under the selector, a second resolution read the selector's
+  own field_names listing and listed the values again. Each listing of a window of an hour or more is one
+  VictoriaLogs call per inventory bucket (day, hour, 5-minute, minute and edge pieces), so a cold 6h
+  listing under a selector that has no value for the label made three bucketed listings: about 66 calls in
+  a VictoriaLogs stand-in (TestLabelValuesOneResolutionCalls and the PR's measurement), where a Logs
+  Drilldown service page asks the values of every listed label under the service's selector.
+
+  Now:
+  - when the field the resolution checks first for the label (its -field-mapping field, `level` for
+    detected_level, else the label itself) is a declared label field (-stream-fields or
+    -extra-label-fields), the resolution is that field whatever VictoriaLogs lists, under any selector,
+    because every resolution adds the declared fields to the names it reads: no field_names listing is
+    read and one value listing answers;
+  - the second resolution from the selector's names runs only when it can name a field the first did not
+    read: the selector's names are a subset of the unscoped ones that still holds every declared field,
+    and each step of the resolution keeps a field by the label and the field alone, so it cannot when the
+    first resolution came from the fallback, holds a declared field, or leaves no field of the unscoped
+    names that a step keeps and reads ToVL(label).
+
+  Answers are unchanged: TestLabelValuesOneResolutionMatchesTwoPass compares the lookup with the two-pass
+  lookup it replaces over random stored field sets (stream and other fields), selectors, declared fields,
+  mappings, label styles and all four -field-mapping-label-mode values (19,200 answers, 131 of them found
+  only by the second resolution). The skipped second resolution relies on the unscoped names holding the
+  selector's, as the first answer already did; a field first written inside the names' near-now freshness
+  bound is listed once the names list it.
+request:
+  method: GET
+  path: /loki/api/v1/label/pod/values
+  params:
+    query: '{service_name="api"}'
+    start: now-6h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "no proxy of the e2e stack declares label fields with field mappings in the both mode; the call counts are held by unit tests with a VictoriaLogs stand-in (TestLabelValuesOneResolutionCalls) and the answers by the two-pass differential (TestLabelValuesOneResolutionMatchesTwoPass)"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    The values the two-pass lookup listed: sorted, without an empty value; a declared field's values read
+    without a field_names listing; under a selector, one resolution unless the selector's names can name
+    another field.

@@ -742,7 +742,7 @@ func waitListingPieceSlot(ctx context.Context, seg inventorySegment, coarse, fin
 }
 
 // setListingCovers applies coverFinePieces to the field names and values a
-// label values listing reads (fetchPreferredLabelValuesResolved): they are a
+// label values listing reads (resolveLabelValueFields, readLabelValueFields): they are a
 // set too, so the same covers apply, without the /labels prefetch.
 func (p *Proxy) setListingCovers(ctx context.Context, path, base string, plan []inventorySegment, now time.Time, countable bool, covers map[int][]inventorySegment) ([]inventorySegment, map[int][]inventorySegment) {
 	if !isNamesOnlyListing(ctx) {
