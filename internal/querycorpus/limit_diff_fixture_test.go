@@ -29,7 +29,10 @@ const (
 	limitDiffKindHighcard = "highcard"
 	limitDiffKindWide     = "wide"
 
-	limitDiffHighcardStreams = 2100
+	// limitDiffHighcardStreams is above every series limit of the limit profiles (50, 500, 1000): at 1100 the
+	// metric side records in 5.4 min and 16.7 MB, at 2100 in 14.4 min and 28.1 MB, with the same series-limit classes
+	// among the largest.
+	limitDiffHighcardStreams = 1100
 	limitDiffWideLineBytes   = 1024
 	limitDiffWideRepeat      = 4
 )

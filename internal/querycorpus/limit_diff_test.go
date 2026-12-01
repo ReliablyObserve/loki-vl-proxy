@@ -59,7 +59,7 @@ const (
 var limitDiffFixtureVersions = map[string]string{
 	limitDiffKindMixed:    "1",
 	limitDiffKindPlain:    "1",
-	limitDiffKindHighcard: "2",
+	limitDiffKindHighcard: "3",
 	limitDiffKindWide:     "1",
 }
 
