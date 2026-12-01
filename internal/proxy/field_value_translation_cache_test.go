@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,31 +46,35 @@ func TestFieldValueTranslation_ResponseCacheIsSharedBetweenSpellings(t *testing.
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
 
-	end := time.Now().Truncate(time.Minute)
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
 	start := end.Add(-time.Hour)
-	window := func(v url.Values) url.Values {
-		v.Set("start", strconv.FormatInt(start.UnixNano(), 10))
-		v.Set("end", strconv.FormatInt(end.UnixNano(), 10))
-		return v
+	// A client does not sort its parameters: Grafana and curl send start, end and the query in the order they were
+	// built. The cache key reads the raw query, so the test sends it as a client does.
+	rawQuery := func(param, text string, extra url.Values) string {
+		raw := "start=" + strconv.FormatInt(start.UnixNano(), 10) + "&" + param + "=" + url.QueryEscape(text) +
+			"&end=" + strconv.FormatInt(end.UnixNano(), 10)
+		for k, vals := range extra {
+			raw += "&" + k + "=" + url.QueryEscape(vals[0])
+		}
+		return raw
 	}
 	for _, route := range []struct {
 		name, path, param string
 		extra             url.Values
+		wrap              string // the selector inside the query, as a format
 	}{
-		{"query_range", "/loki/api/v1/query_range", "query", url.Values{"limit": {"5"}}},
-		{"series", "/loki/api/v1/series", "match[]", url.Values{}},
-		{"labels", "/loki/api/v1/labels", "query", url.Values{}},
-		{"label values", "/loki/api/v1/label/app/values", "query", url.Values{}},
-		{"index stats", "/loki/api/v1/index/stats", "query", url.Values{}},
-		{"detected fields", "/loki/api/v1/detected_fields", "query", url.Values{}},
+		{"query_range", "/loki/api/v1/query_range", "query", url.Values{"limit": {"5"}}, "%s"},
+		{"query_range metric", "/loki/api/v1/query_range", "query", url.Values{"step": {"60"}}, "sum by (level) (count_over_time(%s[5m]))"},
+		{"query instant metric", "/loki/api/v1/query", "query", url.Values{"time": {strconv.FormatInt(end.UnixNano(), 10)}}, "sum by (level) (count_over_time(%s[5m]))"},
+		{"series", "/loki/api/v1/series", "match[]", url.Values{}, "%s"},
+		{"labels", "/loki/api/v1/labels", "query", url.Values{}, "%s"},
+		{"label values", "/loki/api/v1/label/app/values", "query", url.Values{}, "%s"},
+		{"index stats", "/loki/api/v1/index/stats", "query", url.Values{}, "%s"},
+		{"detected fields", "/loki/api/v1/detected_fields", "query", url.Values{}, "%s"},
 	} {
 		ask := func(selector string) (cache, vlCalls string) {
-			v := window(url.Values{route.param: {selector}})
-			for k, vals := range route.extra {
-				v[k] = vals
-			}
 			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route.path+"?"+v.Encode(), nil))
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route.path+"?"+rawQuery(route.param, fmt.Sprintf(route.wrap, selector), route.extra), nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("%s %s: status %d: %s", route.name, selector, rec.Code, rec.Body.String())
 			}
