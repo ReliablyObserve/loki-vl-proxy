@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over `| unpack` whose window holds a line that is not a JSON object answers Loki's 400 `JSONParserErr`, where it answered 200, under every function above it; a `sum` with no grouping and a `drop __error__` answer as before. The check rides on the query's own VictoriaLogs reads. The error names the failing series as Loki does, `detected_level="unknown"` included under a `sum by` other labels, and a JSON line VictoriaLogs stored as fields (a Loki push into VictoriaLogs, which keeps its `-defaultMsgValue` in `_msg`) or an empty line is no error, as in Loki.
+- `bytes_over_time` and `bytes_rate` over `| unpack` (alone or under a `sum by` labels) count the `_entry` Loki replaces a packed line with, where they counted the whole packed line; a `count_over_time` or `rate` with a line filter or `__error__=""` after `| unpack` reads the replaced line and drops the lines the unpack rejects, as Loki does. One VictoriaLogs stats read classifies the lines: lines it can prove plain or packed are counted there (a packed line's `_entry` written into `_msg`), and only the buckets holding the rest (an escape, an empty, nested, repeated or non-string `_entry`, a line that is not a JSON object) are read as raw rows and evaluated like Loki's unpack, which also answers Loki's `JSONParserErr` for a line it rejects. An instant query reads stats instead of up to a million raw rows.
+- `sort`, `sort_desc`, `topk` and `bottomk` over such a byte count or filtered count rank the answer of the same split, where they read the whole packed line; the series limit counts the ranked answer, as Loki limits the whole query.
+
 ### Performance
 
 - Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache. Label value requests that differ only in them no longer read VictoriaLogs again, and `/labels` ones no longer rebuild a separate answer. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
