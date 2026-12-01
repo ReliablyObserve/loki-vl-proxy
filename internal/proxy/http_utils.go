@@ -88,6 +88,9 @@ func (p *Proxy) lowercaseQueryKeywords(next http.HandlerFunc) http.HandlerFunc {
 				setRequestQuery(r, text)
 			}
 		}
+		if p.fieldValues != nil {
+			p.translateRequestFieldValues(r)
+		}
 		next(w, r)
 	}
 }
@@ -1784,33 +1787,27 @@ func normalizeBackendCompression(mode string) string {
 	}
 }
 
-// decodedBackendBodyFloor is the least a decoded backend response may hold: the
-// request coalescer's own ceiling for a shared body, so the transport never
-// rejects a body the consumers behind it accept. Tests use a small one through
-// decodedBackendBodyFloorOverride.
-const defaultDecodedBackendBodyFloor int64 = 256 << 20
-
-// decodedBackendBodyFloorOverride replaces the floor when above zero. Atomic: tests set it while the goroutines of an
-// earlier test (a request still reading its body) may read it.
+// decodedBackendBodyFloorOverride replaces the configured floor when above zero. Atomic: tests set it while the
+// goroutines of an earlier test (a request still reading its body) may read it.
 var decodedBackendBodyFloorOverride atomic.Int64
 
-func decodedBackendBodyFloor() int64 {
+// decodedBodyLimit is the decoded size a backend response may reach: the larger of -backend-max-decoded-response-bytes
+// (256 MiB by default: the request coalescer's own ceiling for a shared body, so the transport never rejects a body
+// the consumers behind it accept; the guard of a response raises that ceiling with this limit, see BodyLimit) and
+// -backend-max-buffered-response-bytes. It runs for every VictoriaLogs call, so it reads the limits without a copy.
+func (p *Proxy) decodedBodyLimit() int64 {
+	l := p.limitsRef()
+	floor := int64(l.DecodedBackendBodyBytes)
 	if v := decodedBackendBodyFloorOverride.Load(); v > 0 {
-		return v
+		floor = v
 	}
-	return defaultDecodedBackendBodyFloor
+	return max(floor, int64(l.BufferedBackendBodyBytes))
 }
 
 // backendZstdMaxWindow bounds the history a zstd response may declare in its
 // frame header; the decoder allocates it before decoding a byte. The encoders
 // VictoriaLogs and its proxies run (klauspost, 4-8 MiB) stay inside.
 const backendZstdMaxWindow = 16 << 20
-
-// decodedBodyLimit is the decoded size a backend response may reach: the larger
-// of decodedBackendBodyFloor() and -backend-max-buffered-response-bytes.
-func (p *Proxy) decodedBodyLimit() int64 {
-	return max(decodedBackendBodyFloor(), int64(p.limits().BufferedBackendBodyBytes))
-}
 
 // decodeCompressedHTTPResponse replaces a gzip or zstd body with its decoded
 // stream. A decoded stream longer than maxDecoded fails the read with a

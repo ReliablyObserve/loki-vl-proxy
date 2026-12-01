@@ -58,6 +58,7 @@ type envConfig struct {
 	otlpHeaders       string
 	labelStyle        string
 	fieldMappingJSON  string
+	fieldValueJSON    string
 	labelMappingMode  string
 	metadataFieldMode string
 	translateOTel     *bool
@@ -139,6 +140,8 @@ type proxyRuntimeConfig struct {
 	patternsStateMaxBytes               int64
 	patternsStateStreamIdle             time.Duration
 	patternsStateMaxBuildLines          int
+	patternsOwnerForwardTimeout         time.Duration
+	patternsOwnerForwardMargin          time.Duration
 	patternsFullRange                   bool
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
@@ -227,6 +230,7 @@ type proxyRuntimeConfig struct {
 	metadataFieldMode                   string
 	translateOTel                       *bool
 	fieldMappingJSON                    string
+	fieldValueTranslation               string
 	fieldMappingLabelMode               string
 	streamFieldsCSV                     string
 	extraLabelFieldsCSV                 string
@@ -291,6 +295,7 @@ type proxyRuntimeConfig struct {
 	statsQueryRangeConcurrency          int
 	backendMaxConcurrentHeavyQueries    int
 	backendMaxBufferedResponseBytes     int
+	backendMaxDecodedResponseBytes      int
 	binaryMetricMaxOperandBytes         int
 	binaryMetricMaxArrays               int
 	multiTenantMaxFanout                int
@@ -302,6 +307,7 @@ type proxyRuntimeConfig struct {
 	patternsSecondPassMaxRows           int
 	patternsSecondPassMaxWindows        int
 	patternsMaxCountsRows               int
+	detectedLabelsMaxStreams            int
 	drilldownMaxStatsBuckets            int
 	maxZeroFillBuckets                  int
 	maxQueryLengthBytes                 int
@@ -557,7 +563,7 @@ func run(
 	maxStatsCacheFreshness := fs.Duration("max-stats-cache-freshness", proxy.DefaultMaxStatsCacheFreshness, "Loki max_stats_cache_freshness, applied to all tenants. An instant /index/volume over at least 10 minutes is summed from UTC-aligned day, hour, 5-minute and minute segments kept in the read cache (memory, disk and peers), so a window moved by seconds reads only its edges from VictoriaLogs; segments that end within this window of now are read from VictoriaLogs on every request, like Loki, which does not cache a volume ending within it. 0 caches every segment but the newest minute. -metadata-inventory-parallelism=0 turns the segments off.")
 	metadataMaxStaleness := fs.Duration("metadata-max-staleness", 10*time.Second, "Longest a near-now /labels or /label/{name}/values answer may lag VictoriaLogs while its edge refresh runs in the background, measured from the start of the VictoriaLogs read behind it. A request ending within -max-metadata-cache-freshness of now whose cached answer is older than -recent-tail-refresh-max-staleness waits -metadata-edge-refresh-budget for the refresh, then gets the last answer if this replica read it within this bound (marked X-Proxy-Stale-Response); past it, the request waits for VictoriaLogs. The same bound lets /labels answer a window from the label inventory's buckets in memory, with no VictoriaLogs call, when every bucket it uses was read or confirmed within it (pieces at the window's ends come from the bucket of the same UTC day that holds them, Loki's granularity), and reads the buckets such answers need in the background. Loki reads its index and never lags; 0 keeps that exactness at the cost of waiting for VictoriaLogs under load.")
 	metadataEdgeRefreshBudget := fs.Duration("metadata-edge-refresh-budget", 100*time.Millisecond, "How long a near-now /labels or /label/{name}/values request waits for its edge refresh from VictoriaLogs before it is answered from the last answer within -metadata-max-staleness. An idle VictoriaLogs answers the edge in 5-40 ms (exact answers); under heavy load it took 0.35-2.6 s (bounded-stale answers). 0 answers from the last answer at once whenever one is within the bound.")
-	drilldownMaxStaleness := fs.Duration("drilldown-max-staleness", 5*time.Minute, "Longest a Logs Drilldown request's answer may lag VictoriaLogs when it is answered from the last answer of its moved window (labels, label values, detected labels, detected fields, instant volume, index stats), measured from the start of the VictoriaLogs read behind it. Drilldown asks for windows relative to now, so each visit and refresh misses the response cache: such a request reads VictoriaLogs detached and waits -drilldown-answer-budget for it; in time it gets the exact answer, otherwise the last answer of the same tenant, auth scope, query, parameters and window length whose window ends at most this much earlier (marked X-Proxy-Stale-Response), while the read completes in the background for the next request. Without such an answer the request waits for VictoriaLogs. An empty answer is never served stale, nor one read before a delete request of the tenant. Per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits. Other clients are unaffected. 0 disables it: every answer is exact (as Loki's).")
+	drilldownMaxStaleness := fs.Duration("drilldown-max-staleness", 5*time.Minute, "Longest a Logs Drilldown request's answer may lag VictoriaLogs when it is answered from the last answer of its moved window (labels, label values, detected labels, detected fields, instant volume, index stats), measured from the start of the VictoriaLogs read behind it. Drilldown asks for windows relative to now, so each visit and refresh misses the response cache: such a request reads VictoriaLogs detached and waits -drilldown-answer-budget for it; in time it gets the exact answer, otherwise the last answer of the same tenant, auth scope, query, parameters and window length whose window ends at most this much earlier (marked X-Proxy-Stale-Response), while the read completes in the background for the next request. A list request (labels, label values, detected labels and fields) of a window length with no such answer gets the last answer of a shorter range of the same view inside its window instead, with Loki's warnings field (it lists part of the window), when this replica's recent reads of the endpoint take at least half the budget or it has not read it yet. Without such an answer the request waits for VictoriaLogs. An empty answer is never served stale, nor one read before a delete request of the tenant. Per tenant as drilldown_max_staleness in -tenant-limits and -tenant-default-limits. Other clients are unaffected. 0 disables it: every answer is exact (as Loki's).")
 	drilldownAnswerBudget := fs.Duration("drilldown-answer-budget", time.Second, "How long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its read from VictoriaLogs before it gets that answer. A read that finishes in time is the answer. 0 serves the last answer at once whenever one is within the bound.")
 	drilldownMaxBackgroundRefreshes := fs.Int("drilldown-max-background-refreshes", 16, "Most detached VictoriaLogs reads Logs Drilldown requests answered from their last answer leave running on one replica (one per response cache key; one tenant may hold half of them, rounded up). A request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness. 0 means no bound.")
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
@@ -592,7 +598,7 @@ func run(
 	cacheMaxBytes := fs.Int("cache-max-bytes", defaultCacheMaxBytes, "Maximum in-memory L1 cache size in bytes")
 	cacheDisabled := fs.Bool("cache-disabled", false, "Disable the in-memory cache entirely (all requests pass through to the backend; useful for testing and cold-path measurement)")
 	cacheReuseProtectionPercent := fs.Int("cache-reuse-protection-percent", 0, "Share (percent, 0-90) of the memory caches' entry and byte budgets kept for entries read again since they were stored: under capacity pressure an entry stored but not read again is evicted first, so a one-time flood does not push out reused answers. Never changes a TTL or which answer is served; expiry evictions are unaffected. 0 (default) is plain LRU; 20 is the measured recommendation where capacity evictions of reused entries or one-time floods are seen")
-	cacheSizingSignals := fs.Bool("cache-sizing-signals", false, "Export the cache sizing signals of the primary cache: ghost hits (would twice the memory or disk budget, or twice the TTL, have answered a miss), the working set over 5m/1h/24h, the reuse interval between two lookups of a key, and hit and requested bytes per answer class (byte hit ratio). Costs about 50 ns per lookup (a key hash and two shared counters) and a bounded sample of at most 16384 keys per ghost and window; never changes what is cached or served")
+	cacheSizingSignals := fs.Bool("cache-sizing-signals", false, "Export the cache sizing signals of the primary cache: ghost hits (would twice the memory or disk budget, or twice the TTL, have answered a miss), the working set over 5m/1h/24h, the reuse interval between two lookups of a key, hit and requested bytes per answer class (byte hit ratio), and why lookups missed (first seen, expired, evicted, not a replica, not stored, freshness bypass). Costs about 50 ns per lookup (a key hash and two shared counters) and a bounded sample of at most 16384 keys per ghost and window; never changes what is cached or served")
 	cacheDemoteOnEvict := fs.Bool("cache-demote-on-evict", false, "When a capacity eviction removes an entry read at least once from memory, keep its disk copy newest in the disk cache's recency order, or write it to the disk cache with the TTL it has left when the disk holds none (never a longer TTL; never memory-only, patterns or non-owner shadow entries). Needs -disk-cache-path")
 	coalescerDisabled := fs.Bool("coalescer-disabled", false, "Disable request coalescing (singleflight); every concurrent request makes its own backend call — useful with -cache-disabled to measure raw translation overhead. It also turns off the request-level join: identical read requests in flight then run each on their own (held failures are still answered, see -error-cache-enabled)")
 	errorCacheEnabled := fs.Bool("error-cache-enabled", true, "Hold failed read answers for a short, class-dependent time so identical requests (refresh loops, dashboards, retries) answer the held failure byte for byte instead of asking VictoriaLogs again; failures caused by the client (its cancellation or deadline), by the proxy's own queue or load shedding, by credentials, or by a proxy defect are never held, except VictoriaLogs' refusal of the query the proxy wrote, which the same release always gives (see -error-cache-vl-refusal-ttl). Identical requests in flight share one run either way (see -coalescer-disabled)")
@@ -687,7 +693,8 @@ func run(
 	backendTimeout := fs.Duration("backend-timeout", 120*time.Second, "Timeout for non-streaming requests to the VictoriaLogs backend. The remaining budget is also passed to VictoriaLogs as its per-query timeout argument, so VictoriaLogs stops work the proxy has given up on")
 	backendMaxConcurrentHeavyQueries := fs.Int("backend-max-concurrent-heavy-queries", proxy.DefaultBackendMaxConcurrentHeavyQueries, "Maximum concurrent heavy VictoriaLogs calls per replica: raw-row metric fetches (any /select/logsql/query bound above 10000 rows, which includes a log query whose limit is higher), and stats or hits calls spanning at least -backend-heavy-query-min-range or finer than 11000 buckets. Further heavy calls queue for -backend-heavy-query-queue-wait, then fail with 429 \"too many outstanding requests\". VictoriaLogs lets each stats pipe use up to 40% of its allowed memory, so the default of 2 keeps concurrent stats state within its memory budget. 0 disables the limiter")
 	backendHeavyQueryQueueWait := fs.Duration("backend-heavy-query-queue-wait", proxy.DefaultBackendHeavyQueryQueueWait, "How long the heavy VictoriaLogs calls of one request wait, together, for -backend-max-concurrent-heavy-queries slots, and how long each long-range metadata scan waits for a -backend-max-concurrent-metadata-scans slot, before the request fails with 429. 0 rejects immediately when all slots are busy")
-	backendMaxBufferedResponseBytes := fs.Int("backend-max-buffered-response-bytes", proxy.DefaultBackendMaxBufferedResponseBytes, "Maximum bytes the proxy reads from one VictoriaLogs response it buffers (stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks). A gzip or zstd response may also decode to the larger of 256 MiB and this value. Exceeding it returns HTTP 502 naming this flag instead of a truncated result. Proxy memory grows with this value times the concurrent requests that buffer a response. 0 uses the built-in default of 64 MiB")
+	backendMaxBufferedResponseBytes := fs.Int("backend-max-buffered-response-bytes", proxy.DefaultBackendMaxBufferedResponseBytes, "Maximum bytes the proxy reads from one VictoriaLogs response it buffers (stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks). A gzip or zstd response may also decode to the larger of -backend-max-decoded-response-bytes (256 MiB by default) and this value. Exceeding it returns HTTP 502 naming this flag instead of a truncated result. Proxy memory grows with this value times the concurrent requests that buffer a response. 0 uses the built-in default of 64 MiB")
+	backendMaxDecodedResponseBytes := fs.Int("backend-max-decoded-response-bytes", proxy.DefaultBackendMaxDecodedResponseBytes, "Least decoded size of one gzip or zstd VictoriaLogs response, whichever route reads it (a raw rows read of a proxy-evaluated metric, a listing, a log query). The decoded limit is the larger of this value and -backend-max-buffered-response-bytes; a response above it fails with Loki's message-size error (HTTP 500) instead of a truncated result. Proxy memory grows with this value times the concurrent requests that read a large response, and a raw rows read is also bounded by -ordered-json-metric-max-bytes and -manual-range-metric-row-limit. 0 uses the built-in default of 256 MiB")
 	binaryMetricMaxOperandBytes := fs.Int("binary-metric-max-operand-bytes", proxy.DefaultBinaryMetricMaxOperandBytes, "Maximum bytes of operand responses one binary metric expression may capture. 0 uses the built-in default of 256 MiB")
 	binaryMetricMaxArrays := fs.Int("binary-metric-max-arrays", proxy.DefaultBinaryMetricMaxArrays, "Maximum JSON arrays one binary metric expression may allocate while joining operands. 0 uses the built-in default of 2000000")
 	multiTenantMaxFanout := fs.Int("multi-tenant-max-fanout", proxy.DefaultMultiTenantMaxFanout, "Maximum tenants one multi-tenant request may fan out to; more returns HTTP 400 naming this flag. 0 uses the built-in default of 64")
@@ -699,6 +706,7 @@ func run(
 	patternsSecondPassMaxRows := fs.Int("patterns-second-pass-max-rows", proxy.DefaultPatternsSecondPassMaxRows, "Maximum log lines the /patterns second pass reads when the first pass mined too few patterns. 0 uses the built-in default of 8000")
 	patternsSecondPassMaxWindows := fs.Int("patterns-second-pass-max-windows", proxy.DefaultPatternsSecondPassMaxWindows, "Maximum windows the /patterns second pass re-reads. 0 uses the built-in default of 8")
 	patternsMaxCountsRows := fs.Int("patterns-max-counts-rows", proxy.DefaultPatternsMaxCountsRows, "Maximum rows (distinct step, level and collapsed message groups) the /patterns counts query may return; past it the request samples lines instead. 0 uses the built-in default of 250000")
+	detectedLabelsMaxStreams := fs.Int("detected-labels-max-streams", proxy.DefaultDetectedLabelsMaxStreams, "Maximum streams one detected_labels /streams listing reads over the whole window on VictoriaLogs v1.50+; a query with more streams is read per label (stream_field_names, then field_values per name), never with an uncapped listing. 0 uses the built-in default of 50000")
 	drilldownMaxStatsBuckets := fs.Int("drilldown-max-stats-buckets", proxy.DefaultDrilldownMaxStatsBuckets, "Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working")
 	maxZeroFillBuckets := fs.Int("max-zero-fill-buckets", proxy.DefaultMaxZeroFillBuckets, "Maximum buckets the proxy zero-fills in a metric response. 0 uses the built-in default of 32768")
 	labelValuesMaxResponseBytes := fs.Int("label-values-max-response-bytes", proxy.DefaultLabelValuesMaxResponseBytes, "Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/{name}/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB")
@@ -769,6 +777,8 @@ func run(
 	patternsStateMaxBytes := fs.Int64("patterns-state-max-bytes", proxy.DefaultPatternsStateMaxBytes, "Memory the /loki/api/v1/patterns state of all tenants may hold: each stream's clusters at each level trained on every line read since the state was built from Loki's pattern retention (3h), as Loki's pattern ingester keeps them, so a refresh reads only the lines after what was read and templates come from every line; past it the least recently used tenant's state is dropped. A selector whose lines over the retention exceed -patterns-exact-max-lines is answered without the state; 0 turns the state off")
 	patternsStateStreamIdle := fs.Duration("patterns-state-stream-idle", proxy.DefaultPatternsStateStreamIdle, "How long a stream may read no line before the /patterns state keeps its clusters as their patterns and samples alone, freeing the rest; a stream that writes again after it starts new clusters")
 	patternsStateMaxBuildLines := fs.Int("patterns-state-max-build-lines", proxy.DefaultPatternsStateMaxBuildLines, "Build the /loki/api/v1/patterns state in the background for a selector whose lines over Loki's pattern retention (3h) are more than -patterns-exact-max-lines and at most this many: an hour of lines at a time, sorted by stream and time, while the selector's requests are answered from VictoriaLogs' counts until the state is built; one build runs at a time. 0 builds none")
+	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. 0 uses the built-in default of 30s")
+	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout alone")
 	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
@@ -867,6 +877,7 @@ func run(
   hybrid      - expose both native VL field names and translated aliases when they differ`)
 	translateOTel := fs.Bool("translate-otel-attributes", true, "Translate known OTel semantic convention labels from underscore to dotted form in upstream queries (set false to preserve client label names)")
 	fieldMappingJSON := fs.String("field-mapping", "", `JSON custom field mappings: [{"vl_field":"service.name","loki_label":"service_name"}]`)
+	fieldValueTranslation := fs.String("field-value-translation", "", `JSON table of field value translations: for a VictoriaLogs field, the canonical value of each alias, applied to the values of the stream selector matchers and early label filters of a query before any handler reads it: [{"vl_field":"deployment.environment","classes":[{"canonical":"prod","aliases":["production","prd"]}]}]. An alias becomes its canonical value (one value in, one value out; the match is never widened); a canonical value or a value in no class is left as sent. = and != translate by value, =~ and !~ only a plain alternation of literals (production|staging). Stored data is not changed: normalize at ingest where you can, and use this for clients that still send the old spelling. Empty (default): no translation`)
 	fieldMappingLabelMode := fs.String("field-mapping-label-mode", "", "Names of -field-mapping fields in label listings, stream and series labels, structured metadata and detected fields. Empty (default): one name per field, the loki_label of its last mapping. original: the field's own name, formatted by -label-style and -metadata-field-mode, no alias. alias: the aliases only (the loki_labels that differ from the -label-style name; a field without one under its own name). both: the own names and the aliases. Queries and /label/{name}/values accept every name in every mode")
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.pipeline.processing")`)
@@ -976,6 +987,7 @@ func run(
 		otlpHeaders:       *otlpHeaders,
 		labelStyle:        *labelStyle,
 		fieldMappingJSON:  *fieldMappingJSON,
+		fieldValueJSON:    *fieldValueTranslation,
 		labelMappingMode:  *fieldMappingLabelMode,
 		metadataFieldMode: *metadataFieldMode,
 		translateOTel:     translateOTel,
@@ -1146,6 +1158,8 @@ func run(
 			patternsStateMaxBytes:               *patternsStateMaxBytes,
 			patternsStateStreamIdle:             *patternsStateStreamIdle,
 			patternsStateMaxBuildLines:          *patternsStateMaxBuildLines,
+			patternsOwnerForwardTimeout:         *patternsOwnerForwardTimeout,
+			patternsOwnerForwardMargin:          *patternsOwnerForwardMargin,
 			patternsFullRange:                   *patternsFullRange,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
@@ -1234,6 +1248,7 @@ func run(
 			metadataFieldMode:                   envCfg.metadataFieldMode,
 			translateOTel:                       envCfg.translateOTel,
 			fieldMappingJSON:                    envCfg.fieldMappingJSON,
+			fieldValueTranslation:               envCfg.fieldValueJSON,
 			fieldMappingLabelMode:               envCfg.labelMappingMode,
 			streamFieldsCSV:                     *streamFieldsCSV,
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
@@ -1299,6 +1314,7 @@ func run(
 			statsQueryRangeConcurrency:          *statsQueryRangeConcurrency,
 			backendMaxConcurrentHeavyQueries:    *backendMaxConcurrentHeavyQueries,
 			backendMaxBufferedResponseBytes:     *backendMaxBufferedResponseBytes,
+			backendMaxDecodedResponseBytes:      *backendMaxDecodedResponseBytes,
 			binaryMetricMaxOperandBytes:         *binaryMetricMaxOperandBytes,
 			binaryMetricMaxArrays:               *binaryMetricMaxArrays,
 			multiTenantMaxFanout:                *multiTenantMaxFanout,
@@ -1310,6 +1326,7 @@ func run(
 			patternsSecondPassMaxRows:           *patternsSecondPassMaxRows,
 			patternsSecondPassMaxWindows:        *patternsSecondPassMaxWindows,
 			patternsMaxCountsRows:               *patternsMaxCountsRows,
+			detectedLabelsMaxStreams:            *detectedLabelsMaxStreams,
 			drilldownMaxStatsBuckets:            *drilldownMaxStatsBuckets,
 			maxZeroFillBuckets:                  *maxZeroFillBuckets,
 			maxQueryLengthBytes:                 *maxQueryLengthBytes,
@@ -2140,6 +2157,9 @@ func applyEnvOverrides(cfg envConfig, getenv func(string) string) envConfig {
 	if v := getenv("FIELD_MAPPING"); v != "" && cfg.fieldMappingJSON == "" {
 		cfg.fieldMappingJSON = v
 	}
+	if v := getenv("FIELD_VALUE_TRANSLATION"); v != "" && cfg.fieldValueJSON == "" {
+		cfg.fieldValueJSON = v
+	}
 	if v := getenv("FIELD_MAPPING_LABEL_MODE"); v != "" && cfg.labelMappingMode == "" {
 		cfg.labelMappingMode = v
 	}
@@ -2683,6 +2703,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsStateMaxBytes:              cfg.patternsStateMaxBytes,
 		PatternsStateStreamIdle:            cfg.patternsStateStreamIdle,
 		PatternsStateMaxBuildLines:         cfg.patternsStateMaxBuildLines,
+		PatternsOwnerForwardTimeout:        cfg.patternsOwnerForwardTimeout,
+		PatternsOwnerForwardMargin:         cfg.patternsOwnerForwardMargin,
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
@@ -2768,6 +2790,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		MetadataFieldMode:                  mfm,
 		TranslateOTel:                      cfg.translateOTel,
 		FieldMappings:                      fieldMappings,
+		FieldValueTranslation:              cfg.fieldValueTranslation,
 		FieldMappingLabelMode:              labelMappingMode,
 		StreamFields:                       parseCSV(cfg.streamFieldsCSV),
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
@@ -2804,6 +2827,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendMaxConcurrentHeavyQueries:         cfg.backendMaxConcurrentHeavyQueries,
 		ExecutionLimits: proxy.ExecutionLimitsConfig{
 			BackendMaxBufferedResponseBytes:   cfg.backendMaxBufferedResponseBytes,
+			BackendMaxDecodedResponseBytes:    cfg.backendMaxDecodedResponseBytes,
 			BinaryMetricMaxOperandBytes:       cfg.binaryMetricMaxOperandBytes,
 			BinaryMetricMaxArrays:             cfg.binaryMetricMaxArrays,
 			MultiTenantMaxFanout:              cfg.multiTenantMaxFanout,
@@ -2814,6 +2838,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			PatternsSecondPassMaxRows:         cfg.patternsSecondPassMaxRows,
 			PatternsSecondPassMaxWindows:      cfg.patternsSecondPassMaxWindows,
 			PatternsMaxCountsRows:             cfg.patternsMaxCountsRows,
+			DetectedLabelsMaxStreams:          cfg.detectedLabelsMaxStreams,
 			DrilldownMaxStatsBuckets:          cfg.drilldownMaxStatsBuckets,
 			MaxZeroFillBuckets:                cfg.maxZeroFillBuckets,
 			MaxQueryLengthBytes:               cfg.maxQueryLengthBytes,
@@ -2887,6 +2912,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		value int
 	}{
 		{"-backend-max-buffered-response-bytes", cfg.backendMaxBufferedResponseBytes},
+		{"-backend-max-decoded-response-bytes", cfg.backendMaxDecodedResponseBytes},
 		{"-binary-metric-max-operand-bytes", cfg.binaryMetricMaxOperandBytes},
 		{"-binary-metric-max-arrays", cfg.binaryMetricMaxArrays},
 		{"-multi-tenant-max-fanout", cfg.multiTenantMaxFanout},
@@ -2897,6 +2923,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-patterns-second-pass-max-rows", cfg.patternsSecondPassMaxRows},
 		{"-patterns-second-pass-max-windows", cfg.patternsSecondPassMaxWindows},
 		{"-patterns-max-counts-rows", cfg.patternsMaxCountsRows},
+		{"-detected-labels-max-streams", cfg.detectedLabelsMaxStreams},
 		{"-drilldown-max-stats-buckets", cfg.drilldownMaxStatsBuckets},
 		{"-max-zero-fill-buckets", cfg.maxZeroFillBuckets},
 		{"-max-query-length-bytes", cfg.maxQueryLengthBytes},
@@ -2933,6 +2960,12 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.patternsStateMaxBuildLines < 0 {
 		return fmt.Errorf("invalid -patterns-state-max-build-lines: %d (must be >= 0; 0 builds no state in the background)", cfg.patternsStateMaxBuildLines)
+	}
+	if cfg.patternsOwnerForwardTimeout < 0 {
+		return fmt.Errorf("invalid -patterns-owner-forward-timeout: %s (must be >= 0; 0 uses the default)", cfg.patternsOwnerForwardTimeout)
+	}
+	if cfg.patternsOwnerForwardMargin < 0 {
+		return fmt.Errorf("invalid -patterns-owner-forward-margin: %s (must be >= 0)", cfg.patternsOwnerForwardMargin)
 	}
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)

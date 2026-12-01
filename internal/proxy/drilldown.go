@@ -2217,7 +2217,7 @@ func (p *Proxy) fetchNativeFieldNames(ctx context.Context, query, start, end str
 }
 
 func (p *Proxy) fetchNativeStreamLabelSet(ctx context.Context, query, start, end string) (map[string]string, error) {
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end)
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, 0, true)
 	if err != nil {
 		return nil, err
 	}
@@ -2439,47 +2439,149 @@ func (p *Proxy) resolveNativeDetectedField(ctx context.Context, query, start, en
 	return "", false, nil
 }
 
+// detectNativeLabels reads the stream labels of query's streams in the whole
+// window, as Loki lists them. One /streams read gives every label's names and
+// values: VictoriaLogs answers stream_field_names from the same stream listing,
+// so the per-label reads cost that listing plus one field_values scan per label,
+// and over -backend-heavy-query-min-range each of them waits for its own
+// metadata-scan admission.
+//
+// On VictoriaLogs v1.50+ the listing is capped at -detected-labels-max-streams
+// streams, and its body at -backend-max-buffered-response-bytes: a query with
+// more streams, or whose listing is larger, is read per label
+// (stream_field_names, then field_values for each name), whose answers hold
+// values instead of whole stream label sets. A capped listing is never followed
+// by an uncapped one, so a request never decodes more stream label sets than
+// the cap.
+//
+// VictoriaLogs v1.49 has no stream label values in the column index, so its
+// listing is not capped by count (the per-label reads are no exact answer
+// there), only by -backend-max-buffered-response-bytes. A listing above those
+// bytes that the per-label reads do not replace (always on v1.49) is read
+// again as a stream (streamNativeStreamLabels): one stream's labels at a time,
+// so the proxy holds the label values, never the listing.
 func (p *Proxy) detectNativeLabels(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
-	// VL v1.50+: stream label values are in the column index.
-	// Replace O(stream-scan) streams call (~1s) with stream_field_names (~300ms)
-	// + parallel field_values (~40ms each) for a ~3x speedup on detected_labels.
+	limit := 0
 	if p.supportsColumnIndexedFields() {
-		if summaries, err := p.detectNativeLabelsViaFieldValues(ctx, query, start, end); err == nil {
+		limit = p.limits().DetectedLabelsStreams
+	}
+	parsed, err := p.fetchNativeStreams(ctx, query, start, end, limit, false)
+	if limit > 0 && (err != nil || len(parsed.Values) == 0 || len(parsed.Values) >= limit) {
+		// VL v1.50+: stream label values are in the column index, so a query
+		// with more streams than the list limit is read per label: a capped
+		// listing undercounts. So is one whose first candidate has no stream:
+		// the per-label read moves on to the relaxed candidate, as it did
+		// before. A failed or oversized listing tries them too, as the
+		// per-label reads fell back to the listing before.
+		summaries, ferr := p.detectNativeLabelsViaFieldValues(ctx, query, start, end)
+		if ferr == nil {
 			return summaries, nil
 		}
+		if err == nil && len(parsed.Values) >= limit {
+			return nil, ferr
+		}
 	}
-	parsed, err := p.fetchNativeStreams(ctx, query, start, end)
+	var oversize *oversizeStreamListing
+	if errors.As(err, &oversize) {
+		return p.streamNativeStreamLabels(ctx, oversize.params)
+	}
 	if err != nil {
 		return nil, err
 	}
 	summaries := map[string]*detectedLabelSummary{}
 	for _, item := range parsed.Values {
-		labels := parseStreamLabels(item.Value)
-		ensureSyntheticServiceName(labels)
-		var one [1]string
-		for key, value := range labels {
-			for _, lokiLabel := range p.labelTranslator.listedNames(key, &one) {
-				if lokiLabel == "" {
-					continue
-				}
-				summary := summaries[lokiLabel]
-				if summary == nil {
-					summary = &detectedLabelSummary{label: lokiLabel, values: map[string]struct{}{}}
-					summaries[lokiLabel] = summary
-				}
-				summary.values[value] = struct{}{}
+		p.addDetectedStreamLabels(summaries, item.Value)
+	}
+	return summaries, nil
+}
+
+// addDetectedStreamLabels counts one listed stream's labels into summaries.
+func (p *Proxy) addDetectedStreamLabels(summaries map[string]*detectedLabelSummary, stream string) {
+	labels := parseStreamLabels(stream)
+	ensureSyntheticServiceName(labels)
+	var one [1]string
+	for key, value := range labels {
+		for _, lokiLabel := range p.labelTranslator.listedNames(key, &one) {
+			if lokiLabel == "" {
+				continue
 			}
+			summary := summaries[lokiLabel]
+			if summary == nil {
+				summary = &detectedLabelSummary{label: lokiLabel, values: map[string]struct{}{}}
+				summaries[lokiLabel] = summary
+			}
+			summary.values[value] = struct{}{}
+		}
+	}
+}
+
+// oversizeStreamListing is a whole-window /streams listing whose answer is
+// above -backend-max-buffered-response-bytes; params is the read that answered
+// it, so it can be read again as a stream.
+type oversizeStreamListing struct {
+	params url.Values
+	err    error
+}
+
+func (e *oversizeStreamListing) Error() string { return e.err.Error() }
+func (e *oversizeStreamListing) Unwrap() error { return e.err }
+
+// streamNativeStreamLabels reads the /streams listing of params as a stream and
+// counts each stream's labels as it is decoded, so a listing above the bytes
+// the proxy buffers answers exactly with the memory of its label values (what
+// the per-label reads would hold), never the listing itself. It is a second
+// read of the same listing, taken only for such a listing.
+func (p *Proxy) streamNativeStreamLabels(ctx context.Context, params url.Values) (map[string]*detectedLabelSummary, error) {
+	resp, err := p.vlGet(ctx, "/select/logsql/streams", params)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusBadRequest {
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return nil, p.redactedBackendStatusError("", resp.StatusCode, body)
+	}
+	dec := stdjson.NewDecoder(resp.Body)
+	if _, err := dec.Token(); err != nil { // {
+		return nil, err
+	}
+	summaries := map[string]*detectedLabelSummary{}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		if key != "values" {
+			var skip stdjson.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := dec.Token(); err != nil { // [
+			return nil, err
+		}
+		for dec.More() {
+			var item struct {
+				Value string `json:"value"`
+			}
+			if err := dec.Decode(&item); err != nil {
+				return nil, err
+			}
+			p.addDetectedStreamLabels(summaries, item.Value)
+		}
+		if _, err := dec.Token(); err != nil { // ]
+			return nil, err
 		}
 	}
 	return summaries, nil
 }
 
-// detectNativeLabelsViaFieldValues fetches stream label names via stream_field_names
-// then their values in parallel via field_values. Returns only stream labels (not all
-// indexed fields) to match Loki's detected_labels semantics.
-func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
-	var labelNames []string
-	var baseParams url.Values
+// detectedLabelNames reads the stream label names of the first detection
+// candidate of query that has any, over the whole window (params), in one
+// VictoriaLogs call: the label inventory's buckets would read a long window in
+// many.
+func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string) ([]string, url.Values) {
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
 		if err != nil {
@@ -2493,17 +2595,29 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 		if end != "" {
 			params.Set("end", end)
 		}
-		// detected_labels samples recent data: discover names over the same capped
-		// window its values are fetched from.
-		capped := capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
-		names, err := p.fetchStreamFieldNamesCached(ctx, capped)
-		if err != nil || len(names) == 0 {
+		items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
+		if err != nil {
 			continue
 		}
-		labelNames = names
-		baseParams = capped
-		break
+		names := listingValues(items)
+		if len(names) == 0 {
+			continue
+		}
+		p.labelTranslator.LearnFieldAliases(names)
+		return names, params
 	}
+	return nil, nil
+}
+
+// detectNativeLabelsViaFieldValues fetches stream label names via stream_field_names
+// then their values in parallel via field_values. Returns only stream labels (not all
+// indexed fields) to match Loki's detected_labels semantics.
+//
+// Names and values are those of every stream in the whole window, as Loki lists
+// them, so a service with no line in the window's last minutes keeps its labels and
+// a label's cardinality counts every stream of the window.
+func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, start, end string) (map[string]*detectedLabelSummary, error) {
+	labelNames, baseParams := p.detectedLabelNames(ctx, query, start, end)
 	if len(labelNames) == 0 {
 		return nil, fmt.Errorf("no stream label names found")
 	}
@@ -2531,7 +2645,9 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 			defer func() { <-sem }()
 			queryParams := cloneURLValues(baseParams)
 			queryParams.Set("field", vlName)
-			vals, err := p.fetchVLFieldValues(ctx, "/select/logsql/field_values", queryParams)
+			// One call over the whole window, as the names.
+			items, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_values", queryParams)
+			vals := listingValues(items)
 			if err != nil {
 				failMu.Lock()
 				if firstErr == nil {
@@ -2581,7 +2697,14 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 	return summaries, nil
 }
 
-func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string) (*vlStreamsResponse, error) {
+// fetchNativeStreams lists the streams of the first detection candidate of
+// query VictoriaLogs answers; limit > 0 caps the listing at limit streams, and
+// recentOnly reads only the window's last metadataMaxFieldNamesWindow (the
+// detected_fields listing); a whole-window listing (detected_labels) above
+// -backend-max-buffered-response-bytes is not decoded: it fails with an
+// oversizeStreamListing naming the read, for detectNativeLabels to read it
+// again as a stream.
+func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string, limit int, recentOnly bool) (*vlStreamsResponse, error) {
 	var lastErr error
 	for _, candidate := range fieldDetectionQueryCandidates(query) {
 		logsqlQuery, err := p.translateQueryWithContext(ctx, candidate)
@@ -2600,11 +2723,23 @@ func (p *Proxy) fetchNativeStreams(ctx context.Context, query, start, end string
 		if end != "" {
 			params.Set("end", end)
 		}
-		params = capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
+		if recentOnly {
+			params = capMetadataStartOnly(params, metadataMaxFieldNamesWindow)
+		}
+		if limit > 0 {
+			params.Set("limit", strconv.Itoa(limit))
+		}
 		body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("native_streams", ctx, params), "/select/logsql/streams", params)
 		if err != nil {
 			lastErr = err
 			continue
+		}
+		if !recentOnly {
+			// The whole window's listing (detected_labels) is decoded only up to
+			// the bytes the proxy buffers; a relaxed candidate lists more.
+			if maxBytes := int64(p.limits().BufferedBackendBodyBytes); maxBytes > 0 && int64(len(body)) > maxBytes {
+				return &vlStreamsResponse{}, &oversizeStreamListing{params: params, err: newBackendBodyTooLarge(maxBytes)}
+			}
 		}
 		var parsed vlStreamsResponse
 		if err := stdjson.Unmarshal(body, &parsed); err != nil {

@@ -56,55 +56,82 @@ const patternExactStreamField = "_stream_id"
 // caller then counts the lines, or samples them. A failed backend is never answered from. Once the lines were read,
 // what they mined is the answer even if empty, as Loki's is; read is true then, and false for a range without lines
 // (an answer that is not kept, as lines may be on their way).
-func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, stepParam string, patternLimit int) (entries []patternResultEntry, answered, read bool) {
+//
+// noState is set, with the range's lines when they were counted (-1 otherwise), when a peer forwarded the request
+// to this proxy as the state's owner and the state cannot answer it: the caller replies so (writePatternsNoState)
+// and the peer answers the request itself, so its lines are read once, by one peer.
+func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, stepParam string, patternLimit int) (entries []patternResultEntry, answered, read bool, noState patternsNoState) {
+	noState.lines = -1
 	maxLines := p.patternsExactMaxLines
 	if maxLines <= 0 {
-		return nil, false, false
+		return nil, false, false, noState
 	}
 	scope, ok := p.patternScope(query, startParam, endParam, stepParam)
 	if !ok {
-		return nil, false, false
+		return nil, false, false, noState
 	}
+	lines := -1
+	useState := true
 	if p.patternState != nil {
 		// One peer holds a selector's state, so every peer answers it with the same patterns.
-		if entries, ok := p.patternsFromOwner(r, scope); ok {
+		own := p.patternsFromOwner(r, scope)
+		if own.answered {
 			// An empty answer from the owner is not kept as read: the owner may answer empty only because the
 			// lines have not reached VictoriaLogs yet, and it says nothing about whether it read any.
-			return entries, true, len(entries) > 0
+			return own.entries, true, len(own.entries) > 0, noState
+		}
+		if own.noState {
+			// The owner holds no state that answers the request: answered here from the range's own lines (or
+			// counts), without a state of this peer's (a second holder would read the selector's retention again).
+			useState, lines = false, own.lines
 		}
 	}
-	entries, fromNs, lines, ok := p.patternsFromState(r, scope, maxLines, patternLimit)
-	if ok && (!p.patternsFullRange || len(entries) > 0 || scope.startNs >= fromNs) {
-		// (With -patterns-full-range, a range the state has no pattern for, such as one before its samples or a
-		// service quiet since, is mined from the range's own lines below, so its chart is not empty.)
-		if p.patternsFullRange && scope.startNs < fromNs {
-			// The patterns are Loki's, those with 30 lines in the state's part of the range; the part before it
-			// is counted onto them.
-			entries = dropPatternsBelowMinLines(entries, fromNs, scope.endNs)
-			history := scope
-			history.endNs = fromNs
-			entries = p.addPatternHistory(r, history, entries)
+	if useState {
+		entries, fromNs, stateLines, ok := p.patternsFromState(r, scope, maxLines, patternLimit)
+		if ok && (!p.patternsFullRange || len(entries) > 0 || scope.startNs >= fromNs) {
+			// (With -patterns-full-range, a range the state has no pattern for, such as one before its samples or a
+			// service quiet since, is mined from the range's own lines below, so its chart is not empty.)
+			if p.patternsFullRange && scope.startNs < fromNs {
+				// The patterns are Loki's, those with 30 lines in the state's part of the range; the part before it
+				// is counted onto them.
+				entries = dropPatternsBelowMinLines(entries, fromNs, scope.endNs)
+				history := scope
+				history.endNs = fromNs
+				entries = p.addPatternHistory(r, history, entries)
+			}
+			return entries, true, true, noState
 		}
-		return entries, true, true
+		lines = stateLines
+		if p.patternsNoStateAsked(r) {
+			// The forwarding peer reads the range itself, with the count made here.
+			return nil, false, false, patternsNoState{set: true, lines: lines}
+		}
 	}
 	ctx := r.Context()
 	if lines < 0 { // not counted by the state
 		var err error
 		if lines, err = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs)); err != nil {
-			return nil, false, false
+			return nil, false, false, noState
 		}
 	}
 	if lines > maxLines {
-		return nil, false, false
+		return nil, false, false, noState
 	}
 	if lines == 0 {
-		return nil, true, false
+		return nil, true, false, noState
 	}
 	miner, err := p.minePatternLines(ctx, scope, maxLines, lines)
 	if err != nil {
-		return nil, false, false
+		return nil, false, false, noState
 	}
-	return patternResultEntriesFromMaps(buildPatternResponse(miner, patternLimit)), true, true
+	return patternResultEntriesFromMaps(buildPatternResponse(miner, patternLimit)), true, true, noState
+}
+
+// patternsNoState is set when the state owner's reply to a forwarding peer is that its state cannot answer the
+// request; lines is the count of the range's lines made on the way, -1 when none was.
+type patternsNoState struct {
+	set   bool
+	lines int
 }
 
 // minePatternLines reads the lines of the scope, sorted by stream and time, and mines them as they come, on
