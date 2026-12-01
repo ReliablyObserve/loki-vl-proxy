@@ -528,12 +528,16 @@ func TestRestore_LegacyExpiredDamagedAndClosed(t *testing.T) {
 	}
 	f.dc.writeMu.Unlock()
 
-	// A queued value that already expired is not restored.
+	// A queued value that already expired is not restored. The failed reads
+	// above asked the background writer for a flush; holding flushMu keeps that
+	// flush from taking the value off the queue before planRestore sees it.
+	f.dc.flushMu.Lock()
 	f.dc.writeMu.Lock()
 	f.dc.writeBuf["query:t:stale"] = diskEntry{Value: []byte("v"), ExpiresAt: time.Now().Add(-time.Second).UnixNano(), state: &diskEntryState{}}
 	f.dc.writeMu.Unlock()
 	stale := plannedReads("query:t:stale")
 	f.dc.planRestore(stale)
+	f.dc.flushMu.Unlock()
 	if stale[0].skip != RestoreSkipExpired {
 		t.Fatalf("expired queued value: skip %v", stale[0].skip)
 	}

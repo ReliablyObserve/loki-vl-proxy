@@ -832,7 +832,9 @@ func (p *Proxy) metadataCacheLookup(endpoint, cacheKey string, ttl time.Duration
 		if metadataListPayloadEmpty(cached) {
 			ttl = p.metadataNegativeTTL()
 		}
-		stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r)
+		if stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r); stale {
+			p.noteFreshnessBypass(endpoint, cacheKey)
+		}
 	}
 	return cached, remaining, hit && !stale, nearNow && (!hit || stale)
 }
