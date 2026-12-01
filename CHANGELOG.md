@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance
-
-- `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
-
 ### Added
 
 - Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
@@ -27,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `loki_vl_proxy_client_errors_total` counts a request whose client went away (status 499) as `reason="canceled"`. It used to count it as `reason="bad_request"`. The `LokiVLProxyClientBadRequestBurst` and `LokiVLProxyHighClientErrorRate` alerts therefore no longer fire on dashboard refreshes or closed panels.
+
+## [2.406.0] - 2026-12-01
+
+### Performance
+
+- `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
 
 ## [2.405.0] - 2026-12-01
 
