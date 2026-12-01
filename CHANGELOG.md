@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - Where the label browse parameters are ignored (`-label-browse-extensions` off, the default Loki-compatible profile), `limit`, `offset`, `search` and `q` no longer form separate `/labels` and `/label/{name}/values` response cache entries: requests that differ only in them share one cached answer, on one replica and through the peer cache. Label value requests that differ only in them no longer read VictoriaLogs again, and `/labels` ones no longer rebuild a separate answer. Answers are unchanged, and keys with the extensions on are unchanged. Upgrade note: where the extensions are off, these cache keys carry a new version segment, so stored label listings (memory, disk and peer copies) are read once more after the upgrade.
+
+### Fixed
+
+- A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
+  - An extraction list (`| json a, b="c"`) sets the error with no details on a line that does not open like JSON. A member it fails to read gets the error with jsonparser's message.
+  - `| keep` keeps both labels.
+  - `| drop __error__` follows Loki: the details stay only when the parser had read a label before it failed.
+  - Answers for 1,365 line and stage pairs match Loki's.
+  - Still as before: filters on `__error__`, `| logfmt --strict`, `| unpack`, and the labels Loki reads before a failure.
+
+## [2.400.0] - 2026-11-30
+
+### Performance
+
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
   - Now a Drilldown request (`X-Query-Tags: Source=grafana-lokiexplore-app`) to `/labels`, `/label/{name}/values`, `/detected_labels`, `/detected_fields`, instant `/index/volume` or `/index/stats` that misses the cache reads VictoriaLogs and waits at most `-drilldown-answer-budget` (default `1s`): in time, the exact answer; otherwise the last answer of the same view (same tenant, auth scope, query, parameters and window length; window moved forward by at most the bound; read at most `-drilldown-max-staleness`, default `5m`, ago), marked `X-Proxy-Stale-Response: true` with the body unchanged, while the read completes in the background and the next request gets the exact answer.
   - Never served this way: empty answers, answers read before a delete request of the tenant, historic windows, another window length, other clients, range volume and query_range charts. Without such an answer the request waits for VictoriaLogs as before.

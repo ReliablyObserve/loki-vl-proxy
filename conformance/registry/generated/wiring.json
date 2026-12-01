@@ -1943,6 +1943,11 @@
       "test/e2e-compat/json_error_filter_split_test.go",
       "test/e2e-compat/parser_error_matrix_test.go"
     ],
+    "semantics/json-error-labels-on-log-rows": [
+      "internal/proxy/log_parse_error_labels_bench_test.go",
+      "internal/proxy/log_parse_error_labels_test.go",
+      "internal/querycorpus/json_line_errors_test.go"
+    ],
     "semantics/json-extracted-metric-pushdown": [
       "internal/proxy/extracted_probe_head_test.go",
       "internal/proxy/json_label_probe_gates_test.go",
@@ -3536,7 +3541,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 799,
+  "registry_items": 800,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4869,6 +4874,12 @@
     ],
     "internal/proxy/log_drop_keep_test.go": [
       "architecture-syntax-package-layering"
+    ],
+    "internal/proxy/log_parse_error_labels_bench_test.go": [
+      "semantics/json-error-labels-on-log-rows"
+    ],
+    "internal/proxy/log_parse_error_labels_test.go": [
+      "semantics/json-error-labels-on-log-rows"
     ],
     "internal/proxy/logfmt_risk_candidates_test.go": [
       "loki_api_v1_query_range",
@@ -6310,6 +6321,9 @@
     ],
     "internal/querycorpus/ip_line_filter_precedence_test.go": [
       "semantics/ip-line-filter-ipv4-like-loki"
+    ],
+    "internal/querycorpus/json_line_errors_test.go": [
+      "semantics/json-error-labels-on-log-rows"
     ],
     "internal/querycorpus/json_line_fields_loki_diff_test.go": [
       "profiles/json-line-stored-without-line"
@@ -7936,7 +7950,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 959,
+  "tests_with_markers": 962,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8096,5 +8110,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 528
+  "wired_items": 529
 }
