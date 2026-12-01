@@ -367,8 +367,8 @@ func TestQueryRangeWindow_ShiftedRangesReuseHistoryWindows(t *testing.T) {
 // TestQueryRangeWindow_BatchLayoutSharesWindows: a 24h range answered with
 // parallel batches (stream-aware batching off) and then, moved by a minute,
 // with sequential batches (every window expensive) on a second proxy sharing
-// the cache reads only the windows the first did not: the moved newest
-// window. Both answers are Loki's.
+// the cache reads only what the first did not: the newest tail-grid piece of
+// its moved newest window. Both answers are Loki's.
 func TestQueryRangeWindow_BatchLayoutSharesWindows(t *testing.T) {
 	anchor := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Hour)
 	rows := windowReuseRows(anchor.Add(-30*time.Hour), anchor.Add(50*time.Minute), 5*time.Minute, 0, 0)
@@ -397,8 +397,8 @@ func TestQueryRangeWindow_BatchLayoutSharesWindows(t *testing.T) {
 	}
 	all, _ := vl.snapshot()
 	second := all[len(first):]
-	if len(second) != 1 || parseWindowReuseTime(second[0].start) != anchor.UnixNano() {
-		t.Fatalf("the moved range read %v; want only its moved newest window starting at %d", second, anchor.UnixNano())
+	if piece := anchor.Add(15 * time.Minute); len(second) != 1 || parseWindowReuseTime(second[0].start) != piece.UnixNano() || parseWindowReuseTime(second[0].end) != moved.UnixNano() {
+		t.Fatalf("the moved range read %v; want only the newest piece of its moved newest window, [%d, %d)", second, piece.UnixNano(), moved.UnixNano())
 	}
 	for _, read := range all {
 		if read.limit != 100 {

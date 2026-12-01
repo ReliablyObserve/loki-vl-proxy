@@ -1019,6 +1019,9 @@
     "semantics/query-range-window-full-limit-reads | perf",
     "semantics/query-range-window-full-limit-reads | perf:locked",
     "semantics/query-range-window-full-limit-reads | query",
+    "semantics/query-range-window-grid-pieces | compare:exact",
+    "semantics/query-range-window-grid-pieces | gap:fixed",
+    "semantics/query-range-window-grid-pieces | query",
     "semantics/query-range-window-lead-window | compare:exact",
     "semantics/query-range-window-lead-window | gap:fixed",
     "semantics/query-range-window-lead-window | perf",
@@ -2622,6 +2625,7 @@
     "internal/proxy/query_range_steps_test.go | semantics/unwrap-over-time-range-windows",
     "internal/proxy/query_range_steps_test.go | tenant-numeric-routing",
     "internal/proxy/query_range_window_full_limit_test.go | semantics/query-range-window-full-limit-reads",
+    "internal/proxy/query_range_window_grid_test.go | semantics/query-range-window-grid-pieces",
     "internal/proxy/query_range_window_lead_test.go | semantics/query-range-window-lead-window",
     "internal/proxy/query_range_windowing_test.go | semantics/query-range-window-budget",
     "internal/proxy/query_semantics_compat_handlers_test.go | semantics/absent-over-time-semantics",
@@ -4036,12 +4040,12 @@
       "any": 50,
       "api": 125,
       "drilldown": 72,
-      "explore": 287,
+      "explore": 288,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 962,
+      "go": 963,
       "playwright": 3
     },
     "page_kinds": {
@@ -4063,7 +4067,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 530
+    "wired_items": 531
   },
   "gates": [
     "A/B shape selection",

@@ -2506,6 +2506,9 @@
       "test/e2e-compat/query_range_window_moved_reuse_test.go",
       "test/e2e-fleet/query_range_window_moved_reuse_test.go"
     ],
+    "semantics/query-range-window-grid-pieces": [
+      "internal/proxy/query_range_window_grid_test.go"
+    ],
     "semantics/query-range-window-lead-window": [
       "internal/proxy/query_range_window_lead_test.go",
       "test/e2e-compat/query_range_lead_window_test.go"
@@ -3553,7 +3556,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 800,
+  "registry_items": 801,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5506,6 +5509,9 @@
     ],
     "internal/proxy/query_range_window_full_limit_test.go": [
       "semantics/query-range-window-full-limit-reads"
+    ],
+    "internal/proxy/query_range_window_grid_test.go": [
+      "semantics/query-range-window-grid-pieces"
     ],
     "internal/proxy/query_range_window_lead_test.go": [
       "semantics/query-range-window-lead-window"
@@ -7978,7 +7984,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 965,
+  "tests_with_markers": 966,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8137,5 +8143,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 530
+  "wired_items": 531
 }
