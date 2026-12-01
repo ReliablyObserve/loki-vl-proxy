@@ -30,9 +30,15 @@ import (
 type drilldownQueuedRead struct {
 	view, runKey, orgID string
 	queuedAt, expires   time.Time
-	ctx                 context.Context // the request's scope, without its cancellation
-	r                   *http.Request
-	run                 func(context.Context) (any, error)
+	// ctx is the request's scope without its cancellation. It keeps the chart
+	// layer's response cache miss for the request's key, so the queued read
+	// goes past the response cache tiers to the extent caches and reads the
+	// newest buckets from VictoriaLogs: the new values the read is queued for,
+	// recorded with this read's start (an answer a peer stored meanwhile would
+	// carry an older read than the record would claim).
+	ctx context.Context
+	r   *http.Request
+	run func(context.Context) (any, error)
 }
 
 // queueDrilldownChartRead queues q's read (see the file comment); a view whose
