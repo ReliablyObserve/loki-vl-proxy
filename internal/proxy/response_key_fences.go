@@ -59,6 +59,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		b.add(markerBytesFence(query, words.markerQuoted))
 		b.add(numericEqualityResponseKeyVersion(query))
 		b.add(levelAfterStageResponseKeyVersion(query))
+		b.add(jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query))))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -134,7 +135,17 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	if jsonWord {
 		appendOrderedMetricFences(&b, query, logfmtWord)
 	}
+	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
 	return b.String()
+}
+
+// jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse
+// (logParseErrorLabels): its answers cached before carry no error labels.
+func jsonLineErrorLabelsResponseKeyVersion(query string, jsonWord bool) string {
+	if !jsonWord || logQueryJSONLineErrors(query).kind == jsonLineErrorNone {
+		return ""
+	}
+	return jsonLineErrorLabelsResponseVersion
 }
 
 func appendOrderedMetricFences(b *fenceChain, query string, logfmtWord bool) {
