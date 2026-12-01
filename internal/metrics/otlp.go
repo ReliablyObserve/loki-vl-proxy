@@ -965,6 +965,24 @@ func (p *OTLPPusher) queryRangeWindowMetrics(now int64) []map[string]interface{}
 			"{window}",
 			p.counterDP("loki_vl_proxy_window_prefilter_skipped_total", p.metrics.windowPrefilterSkipped.Load(), now),
 		),
+		p.sumMetric(
+			"loki_vl_proxy_window_span_read_total",
+			"Query-range VictoriaLogs reads covering several uncached windows of a log query.",
+			"",
+			p.counterDP("loki_vl_proxy_window_span_read_total", p.metrics.windowSpanReads.Load(), now),
+		),
+		p.sumMetric(
+			"loki_vl_proxy_window_span_complete_total",
+			"Query-range windows a span read answered in full (kept in the window cache).",
+			"{window}",
+			p.counterDP("loki_vl_proxy_window_span_complete_total", p.metrics.windowSpanComplete.Load(), now),
+		),
+		p.sumMetric(
+			"loki_vl_proxy_window_span_unproven_total",
+			"Query-range windows of a span read past the row where it reached its limit.",
+			"{window}",
+			p.counterDP("loki_vl_proxy_window_span_unproven_total", p.metrics.windowSpanUnproven.Load(), now),
+		),
 		p.gaugeMetric(
 			"loki_vl_proxy_window_prefilter_hit_ratio",
 			"Prefilter hit ratio (kept / total windows).",

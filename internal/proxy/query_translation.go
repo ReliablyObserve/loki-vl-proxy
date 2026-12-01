@@ -34,10 +34,20 @@ import (
 
 //nolint:gocyclo // middleware wraps every request with telemetry, client/tenant attribution, panic guards and structured logging; complexity is inherent to instrumentation.
 func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) http.Handler {
+	answerCacheHits, answerCacheMisses := p.metrics.EndpointCacheCounters(endpoint, route)
+	timeShapeEndpoint, timeShaped := metrics.TimeShapeEndpointIndex(endpoint)
+	// Boxed once for the request line, so a request does not box them again.
+	routeAttr, endpointAttr := any(route), any(endpoint)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		tenant := r.Header.Get("X-Scope-OrgID")
 		query := r.FormValue("query")
+		if timeShaped {
+			// The window as the client sent it, before step alignment rewrites it.
+			if end, aligned, ok := p.requestTimeShape(endpoint, r, start); ok {
+				p.metrics.RecordRequestTimeShape(timeShapeEndpoint, end, aligned)
+			}
+		}
 		clientID, _ := p.resolveClient(r)
 		p.metrics.RecordClientInflight(clientID, 1)
 		defer p.metrics.RecordClientInflight(clientID, -1)
@@ -65,6 +75,15 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 
 		elapsed := time.Since(start)
 		telemetry := snapshotTelemetry(reqWithTelemetry.Context())
+		// The Loki answer cache's outcome of the request as a whole (the
+		// request line's cache.result): a nested lookup of the same request
+		// (the step layer's) leaves one result.
+		switch telemetry.cacheResult {
+		case "hit":
+			answerCacheHits.Add(1)
+		case "miss":
+			answerCacheMisses.Add(1)
+		}
 		p.logSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
 		proxyOverhead := elapsed - telemetry.upstreamDuration
 		if proxyOverhead < 0 {
@@ -100,6 +119,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				reason = "not_found"
 			case 413:
 				reason = "body_too_large"
+			case lokierr.StatusClientClosedRequest:
+				// The client went away; the status follows Loki's 499.
+				reason = "canceled"
 			}
 			p.metrics.RecordClientErrorWithRoute(endpoint, route, reason)
 		}
@@ -172,11 +194,11 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		}
 		logAttrs := make([]interface{}, 0, 88) // 88 values: 1408 B, a size class
 		logAttrs = append(logAttrs,
-			"http.route", route,
+			"http.route", routeAttr,
 			"url.path", r.URL.Path,
 			"http.request.method", r.Method,
 			"http.response.status_code", sc.code,
-			"loki.request.type", endpoint,
+			"loki.request.type", endpointAttr,
 			"loki.api.system", "loki",
 			"proxy.direction", "downstream",
 			"event.duration", elapsed.Nanoseconds(),
@@ -200,6 +222,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
 		}
 		logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
+		logAttrs = appendInventorySlowLogAttrs(reqCtx, logAttrs)
 		logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
 		if len(telemetry.upstreamCallsByType) > 0 {
 			logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))

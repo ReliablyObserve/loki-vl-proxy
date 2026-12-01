@@ -175,6 +175,8 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = p.withRequestScope(r)
+	r, cancelForward := p.withPatternsForwardDeadline(r)
+	defer cancelForward()
 	orgID := r.Header.Get("X-Scope-OrgID")
 	query := patternScopeQuery(r.FormValue("query"))
 	startParam := strings.TrimSpace(firstNonEmpty(r.FormValue("start"), r.FormValue("from")))
@@ -287,6 +289,8 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	// exactAnswered is set when the exact tier answered, which is final even if empty; exactRead when it read
 	// lines to do so (a range without lines is no answer to keep).
 	exactAnswered, exactRead := false, false
+	// ownerNoState is set on the state's owner when a peer forwarded the request and the state cannot answer it.
+	var ownerNoState patternsNoState
 	rangeStartNs, rangeEndNs, _ := parseLokiTimeRangeToUnixNano(startParam, endParam)
 
 	fetchPatterns := func(endpoint string) ([]patternResultEntry, bool) {
@@ -334,9 +338,14 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		if endpoint == "/select/logsql/query" {
 			// The lines of the range mined as Loki mines them when the range is small enough, counted by
 			// VictoriaLogs over the whole range when it can be; a sample of lines otherwise.
-			if entries, answered, read := p.patternsFromLines(r, query, startParam, endParam, stepParam, patternLimit); answered {
+			entries, answered, read, noState := p.patternsFromLines(r, query, startParam, endParam, stepParam, patternLimit)
+			if answered {
 				perStreamFilled, exactAnswered, exactRead = true, true, read
 				return entries, true
+			}
+			if noState.set {
+				ownerNoState = noState
+				return nil, false
 			}
 			if entries, ok := p.patternsFromCounts(r, query, startParam, endParam, stepParam, patternLimit); ok {
 				return entries, true
@@ -387,6 +396,11 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 
 	// Use /query with stratified windowing to preserve full selected-range buckets.
 	entries, _ := fetchPatterns("/select/logsql/query")
+	if ownerNoState.set {
+		p.writePatternsNoState(w, r, ownerNoState.lines)
+		p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
+		return
+	}
 	if len(entries) == 0 && diag.badRequest != nil {
 		// A rejected query must not be answered from the last pattern snapshot.
 		status := p.writeErr(w, r.Context(), diag.badRequest)
@@ -1608,7 +1622,42 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 
 	r = p.withRequestScope(r)
 	lineLimit := parseDetectedLineLimit(r)
-	detectedLabels, _, err := p.detectLabels(r.Context(), r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit)
+	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	detectedLabelsPayload := func(detectedLabels interface{}) map[string]interface{} {
+		return map[string]interface{}{
+			"status":         "success",
+			"data":           detectedLabels,
+			"detectedLabels": detectedLabels,
+			"limit":          lineLimit,
+		}
+	}
+	lastAnswer := p.drilldownLastAnswerFor(r, "detected_labels", orgID)
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			detectedLabels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+			if err != nil {
+				return nil, err
+			}
+			payload := detectedLabelsPayload(detectedLabels)
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("detected_labels", cacheKey, body, detectedLabelsTTL)
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
+	if edge.served {
+		return
+	}
+	var detectedLabels []map[string]interface{}
+	err := edge.err
+	if err == nil {
+		detectedLabels, _, err = p.detectLabels(r.Context(), query, startRaw, endRaw, lineLimit)
+	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_labels", cacheKey, start, err) {
 			return
@@ -1618,14 +1667,9 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload := map[string]interface{}{
-		"status":         "success",
-		"data":           detectedLabels,
-		"detectedLabels": detectedLabels,
-		"limit":          lineLimit,
-	}
-	p.setEndpointJSONCacheWithTTL("detected_labels", cacheKey, detectedLabelsTTL, payload)
-	p.writeJSON(w, payload)
+	payload := detectedLabelsPayload(detectedLabels)
+	p.observeDrilldownWait(r.Context(), lastAnswer, start)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_labels", cacheKey, detectedLabelsTTL, payload)
 	p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))
 }
 

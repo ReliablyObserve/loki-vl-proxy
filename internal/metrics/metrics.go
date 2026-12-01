@@ -47,14 +47,19 @@ type Metrics struct {
 	// Proxy-side internal operation visibility
 	internalOperationTotal     map[string]*atomic.Int64 // "operation<sep>outcome" → count
 	internalOperationDurations map[string]*histogram    // "operation<sep>outcome" → duration histogram
-	loweringShadowTotal        map[string]*atomic.Int64 // "result<sep>construct" → count
-	planDefectsTotal           map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
-	queryComplexity            queryComplexityRejections
+	// internalOperationSeries finds both series of an operation and outcome without building their key, so a
+	// recorded operation allocates nothing once its series exist.
+	internalOperationSeries map[internalOperationKey]internalOperationSeries
+	loweringShadowTotal     map[string]*atomic.Int64 // "result<sep>construct" → count
+	planDefectsTotal        map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
+	queryComplexity         queryComplexityRejections
 
 	// Per-request work and phase times, and per-lookup cache times (request_flow.go)
 	flow *flowMetrics
 	// savings is what the proxy saved VictoriaLogs and its clients (vl_savings.go).
 	savings *savingsMetrics
+
+	requestSignals requestSignals // request_signals.go
 
 	// Singleflight coalescing stats
 	coalescedTotal         atomic.Int64 // requests served from coalesced results
@@ -118,6 +123,9 @@ type Metrics struct {
 	windowPrefilterErrors         atomic.Int64
 	windowPrefilterKept           atomic.Int64
 	windowPrefilterSkipped        atomic.Int64
+	windowSpanReads               atomic.Int64
+	windowSpanComplete            atomic.Int64
+	windowSpanUnproven            atomic.Int64
 	windowPrefilterHitRatioPpm    atomic.Int64
 	windowRetries                 atomic.Int64
 	windowDegradedBatches         atomic.Int64
@@ -259,7 +267,7 @@ var (
 		{endpoint: "alerts_prometheus", route: "/prometheus/api/v1/alerts"},
 	}
 	defaultMetricSeedStatuses  = []int{200, 400, 404, 429, 500, 502, 503}
-	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout"}
+	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout", "canceled"}
 	defaultTupleModes          = []string{"default_2tuple", "categorize_labels_3tuple"}
 	defaultConnGaugeStates     = []string{"new", "active", "idle"}
 	defaultConnEventStates     = []string{"new", "active", "idle", "hijacked", "closed"}
@@ -1681,6 +1689,28 @@ func (m *Metrics) RecordTupleMode(mode string) {
 	counter.Add(1)
 }
 
+// EndpointCacheCounters returns the counters of loki_vl_proxy_cache_hits_by_endpoint
+// and loki_vl_proxy_cache_misses_by_endpoint for endpoint and route, created once:
+// a caller resolves them when it builds a route's handler and adds to them per
+// request without a map lookup or an allocation. They count the Loki answer
+// cache's outcome of each client request and leave the totals of RecordCacheHit
+// and RecordCacheMiss alone.
+func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses *atomic.Int64) {
+	key := joinMetricKey(endpoint, normalizeMetricRoute(route, endpoint))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hits, misses = m.endpointCacheHits[key], m.endpointCacheMisses[key]
+	if hits == nil {
+		hits = &atomic.Int64{}
+		m.endpointCacheHits[key] = hits
+	}
+	if misses == nil {
+		misses = &atomic.Int64{}
+		m.endpointCacheMisses[key] = misses
+	}
+	return hits, misses
+}
+
 // RecordEndpointCacheHit records a cache hit for a specific endpoint.
 func (m *Metrics) RecordEndpointCacheHit(endpoint string) {
 	m.RecordEndpointCacheHitWithRoute(endpoint, "")
@@ -1840,6 +1870,14 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 	if d < 0 {
 		d = 0
 	}
+	m.mu.RLock()
+	series, found := m.internalOperationSeries[internalOperationKey{operation, outcome}]
+	m.mu.RUnlock()
+	if found {
+		series.counter.Add(1)
+		series.hist.observe(d.Seconds())
+		return
+	}
 	key := joinMetricKey(operation, outcome)
 	m.mu.RLock()
 	counter, cok := m.internalOperationTotal[key]
@@ -1863,8 +1901,23 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 		}
 		m.mu.Unlock()
 	}
+	m.mu.Lock()
+	if m.internalOperationSeries == nil {
+		m.internalOperationSeries = map[internalOperationKey]internalOperationSeries{}
+	}
+	m.internalOperationSeries[internalOperationKey{operation, outcome}] = internalOperationSeries{counter, hist}
+	m.mu.Unlock()
 	counter.Add(1)
 	hist.observe(d.Seconds())
+}
+
+// internalOperationKey is an operation and outcome of loki_vl_proxy_internal_operation.
+type internalOperationKey struct{ operation, outcome string }
+
+// internalOperationSeries are the counter and histogram of one internalOperationKey.
+type internalOperationSeries struct {
+	counter *atomic.Int64
+	hist    *histogram
 }
 
 // RecordCoalesced records a request that was served from a coalesced result.
@@ -1919,6 +1972,25 @@ func (m *Metrics) RecordQueryRangeWindowPrefilterDuration(d time.Duration) {
 // RecordQueryRangeWindowPrefilterError records one query_range window prefilter error.
 func (m *Metrics) RecordQueryRangeWindowPrefilterError() {
 	m.windowPrefilterErrors.Add(1)
+}
+
+// RecordQueryRangeSpanRead records one VictoriaLogs read covering several
+// uncached query_range windows (-query-range-span-max).
+func (m *Metrics) RecordQueryRangeSpanRead(windows int) {
+	if windows > 0 {
+		m.windowSpanReads.Add(1)
+	}
+}
+
+// RecordQueryRangeSpanOutcome records the windows a span read proved complete
+// (answered and kept in the window cache) and the ones it left to later reads.
+func (m *Metrics) RecordQueryRangeSpanOutcome(complete, unproven int) {
+	if complete > 0 {
+		m.windowSpanComplete.Add(int64(complete))
+	}
+	if unproven > 0 {
+		m.windowSpanUnproven.Add(int64(unproven))
+	}
 }
 
 // RecordQueryRangeWindowPrefilterOutcome records kept/skipped windows after prefiltering.
@@ -2640,6 +2712,18 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 	sb.WriteString("# HELP loki_vl_proxy_window_prefilter_skipped_total Query-range windows skipped after prefilter.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_window_prefilter_skipped_total counter\n")
 	fmt.Fprintf(&sb, "loki_vl_proxy_window_prefilter_skipped_total %d\n", m.windowPrefilterSkipped.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_read_total Query-range VictoriaLogs reads covering several uncached windows of a log query.\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_read_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_read_total %d\n", m.windowSpanReads.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_complete_total Query-range windows a span read answered in full (kept in the window cache).\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_complete_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_complete_total %d\n", m.windowSpanComplete.Load())
+
+	sb.WriteString("# HELP loki_vl_proxy_window_span_unproven_total Query-range windows of a span read past the row where it reached its limit.\n")
+	sb.WriteString("# TYPE loki_vl_proxy_window_span_unproven_total counter\n")
+	fmt.Fprintf(&sb, "loki_vl_proxy_window_span_unproven_total %d\n", m.windowSpanUnproven.Load())
 
 	sb.WriteString("# HELP loki_vl_proxy_window_prefilter_hit_ratio Prefilter hit ratio (kept / total windows).\n")
 	sb.WriteString("# TYPE loki_vl_proxy_window_prefilter_hit_ratio gauge\n")

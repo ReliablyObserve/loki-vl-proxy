@@ -58,6 +58,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	// A near-now request past the freshness check also skips the short-lived
 	// exact-window field-name caches, so the refetch reads the inventory.
 	fetchCtx := freshFetchContext(r.Context(), freshFetch)
+	lastAnswer := p.drilldownLastAnswerFor(r, "labels", orgID)
 	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
 	// answer lists the labels, stores the answer and returns it; a near-now
 	// request may run it detached (serveMetadataEdge).
@@ -79,11 +80,17 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		result := lokiLabelsResponse(labels)
 		p.storeLabelsCache("labels", cacheKey, labels, labelsTTL)
 		p.recordMetadataEdgeRead(cacheKey, started)
+		p.storeDrilldownLastAnswer(lastAnswer, started, result)
 		return result, nil
 	}
 	var err error
-	if freshFetch {
-		edge := p.serveMetadataEdge(w, r, fetchCtx, "labels", cacheKey, start, answer)
+	edge := p.serveDrilldownLastAnswer(w, r, fetchCtx, lastAnswer, cacheKey, start, answer)
+	if edge.served {
+		return
+	}
+	err = edge.err
+	if freshFetch && err == nil {
+		edge = p.serveMetadataEdge(w, r, fetchCtx, "labels", cacheKey, start, answer)
 		if edge.served {
 			return
 		}
@@ -104,6 +111,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.observeMetadataEdgeWait(fetchCtx, freshFetch, start)
+	p.observeDrilldownWait(fetchCtx, lastAnswer, start)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(result)
 	p.metrics.RecordRequest("labels", http.StatusOK, time.Since(start))
@@ -184,6 +192,7 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	indexOrg := p.scopedIndexOrg(r, orgID)
+	lastAnswer := p.drilldownLastAnswerFor(r, "label_values", orgID, labelName)
 	startRaw, endRaw := r.FormValue("start"), r.FormValue("end")
 	responseCap := p.labelValuesMaxResponseBytes(orgID)
 	// answer lists the values, stores the answer and returns it; a near-now
@@ -211,11 +220,17 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 		result := lokiLabelsResponse(values)
 		p.setMetadataListCache("label_values", cacheKey, result, len(values), labelValuesTTL)
 		p.recordMetadataEdgeRead(cacheKey, started)
+		p.storeDrilldownLastAnswer(lastAnswer, started, result)
 		return result, nil
 	}
 	var err error
-	if freshFetch {
-		edge := p.serveMetadataEdge(w, r, fetchCtx, "label_values", cacheKey, start, answer)
+	edge := p.serveDrilldownLastAnswer(w, r, fetchCtx, lastAnswer, cacheKey, start, answer)
+	if edge.served {
+		return
+	}
+	err = edge.err
+	if freshFetch && err == nil {
+		edge = p.serveMetadataEdge(w, r, fetchCtx, "label_values", cacheKey, start, answer)
 		if edge.served {
 			return
 		}
@@ -236,6 +251,7 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.observeMetadataEdgeWait(fetchCtx, freshFetch, start)
+	p.observeDrilldownWait(fetchCtx, lastAnswer, start)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(result)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
@@ -583,7 +599,29 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	result, err := p.computeIndexStatsResult(r.Context(), r.FormValue("query"), qStart, qEnd)
+	query := r.FormValue("query")
+	lastAnswer := p.drilldownLastAnswerFor(r, "index_stats", orgID)
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			result, err := p.computeIndexStatsResult(ctx, query, qStart, qEnd)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, result)
+			return result, nil
+		})
+	}
+	if edge.served {
+		return
+	}
+	var result []byte
+	err := edge.err
+	if err == nil {
+		result, err = p.computeIndexStatsResult(r.Context(), query, qStart, qEnd)
+	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "index_stats", cacheKey, start, err) {
 			return
@@ -593,6 +631,8 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+	p.storeDrilldownLastAnswer(lastAnswer, start, result)
+	p.observeDrilldownWait(r.Context(), lastAnswer, start)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(result)
 	p.metrics.RecordRequest("index_stats", http.StatusOK, time.Since(start))
@@ -780,47 +820,79 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	p.metrics.RecordCacheMiss()
 
 	r = p.withRequestScope(r)
-	query := r.FormValue("query")
-	// Bound the slow log-scan path so a single Drilldown panel never blocks
-	// past drilldownScanTimeout. When that budget runs out we return an empty
-	// fields list — Drilldown shows "no fields" rather than spinning forever,
-	// and the empty-cache guard prevents the empty result from sticking. A
+	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	// detectedFieldsFor reads the fields of the window. Bound the slow
+	// log-scan path so a single Drilldown panel never blocks past
+	// drilldownScanTimeout. When that budget runs out the fields list is
+	// empty — Drilldown shows "no fields" rather than spinning forever, and
+	// the empty-cache guard prevents the empty result from sticking. A
 	// cancelled request, a call that hit -backend-timeout and any other failed
 	// call are errors, as on every other route.
-	scanCtx, scanCancel := p.withDrilldownScanTimeout(r.Context())
-	defer scanCancel()
-	fields, _, err := p.detectFields(scanCtx, query, r.FormValue("start"), r.FormValue("end"), lineLimit)
-	// detectFields can also answer an empty success once the deadline cut its
-	// scan (a transport error on the strict candidate), so the deadline is
-	// read from the scan context itself.
-	scanTimedOut := errors.Is(scanCtx.Err(), context.DeadlineExceeded)
-	if err != nil {
-		if drilldownScanBudgetSpent(r.Context(), scanCtx, err) {
-			p.observeInternalOperation(r.Context(), "drilldown_scan_timeout", "detected_fields_handler", 0)
+	detectedFieldsFor := func(ctx context.Context) (any, error) {
+		scanCtx, scanCancel := p.withDrilldownScanTimeout(ctx)
+		defer scanCancel()
+		fields, _, err := p.detectFields(scanCtx, query, startRaw, endRaw, lineLimit)
+		// detectFields can also answer an empty success once the deadline cut its
+		// scan (a transport error on the strict candidate), so the deadline is
+		// read from the scan context itself.
+		scanTimedOut := errors.Is(scanCtx.Err(), context.DeadlineExceeded)
+		if err != nil {
+			if !drilldownScanBudgetSpent(ctx, scanCtx, err) {
+				return nil, err
+			}
+			p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_fields_handler", 0)
 			fields = nil
 			scanTimedOut = true
-		} else if p.serveStaleReadCacheOnError(r.Context(), w, "detected_fields", cacheKey, start, err) {
-			return
-		} else {
-			status := p.writeErr(w, r.Context(), err)
-			p.metrics.RecordRequest("detected_fields", status, time.Since(start))
-			return
 		}
-	}
-	// Loki lists only the fields of the lines the query itself returns: a query that matches
-	// no line, or only lines without fields, has no fields. Only a scan that
-	// ran out of time in an index-enriched metadata profile falls back to a
-	// native-only lookup on the bare stream selector.
-	if len(fields) == 0 && scanTimedOut && !p.fieldsSampleOnly(r.Context()) {
-		if relaxed := relaxedFieldDetectionQuery(query); relaxed != "" && relaxed != query {
-			if relaxedFields, _ := p.detectFieldsNativeOnly(r.Context(), relaxed, r.FormValue("start"), r.FormValue("end")); len(relaxedFields) > 0 {
-				fields = relaxedFields
+		// Loki lists only the fields of the lines the query itself returns: a query that matches
+		// no line, or only lines without fields, has no fields. Only a scan that
+		// ran out of time in an index-enriched metadata profile falls back to a
+		// native-only lookup on the bare stream selector.
+		if len(fields) == 0 && scanTimedOut && !p.fieldsSampleOnly(ctx) {
+			if relaxed := relaxedFieldDetectionQuery(query); relaxed != "" && relaxed != query {
+				if relaxedFields, _ := p.detectFieldsNativeOnly(ctx, relaxed, startRaw, endRaw); len(relaxedFields) > 0 {
+					fields = relaxedFields
+				}
 			}
 		}
+		return detectedFieldsPayload(fields), nil
 	}
-	payload := detectedFieldsPayload(fields)
-	p.setEndpointJSONCacheWithTTL("detected_fields", cacheKey, detectedFieldsTTL, payload)
-	p.writeJSON(w, payload)
+	lastAnswer := p.drilldownLastAnswerFor(r, "detected_fields", orgID)
+	var edge metadataEdgeAnswer
+	if lastAnswer.ok {
+		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
+			readStart := time.Now()
+			payload, err := detectedFieldsFor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return nil, err
+			}
+			p.setEndpointReadCacheWithTTL("detected_fields", cacheKey, body, detectedFieldsTTL)
+			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
+			return body, nil
+		})
+	}
+	if edge.served {
+		return
+	}
+	var payload any
+	err := edge.err
+	if err == nil {
+		payload, err = detectedFieldsFor(r.Context())
+	}
+	if err != nil {
+		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_fields", cacheKey, start, err) {
+			return
+		}
+		status := p.writeErr(w, r.Context(), err)
+		p.metrics.RecordRequest("detected_fields", status, time.Since(start))
+		return
+	}
+	p.observeDrilldownWait(r.Context(), lastAnswer, start)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_fields", cacheKey, detectedFieldsTTL, payload)
 	p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
 }
 

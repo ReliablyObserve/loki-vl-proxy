@@ -79,6 +79,10 @@ var compatCaptureBufPool = sync.Pool{
 // (semantics/keep-names-and-matchers).
 const keepMetadataProjectionResponseVersion = "@keep-metadata-projection-v3:"
 
+// jsonLineErrorLabelsResponseVersion fences the answers of a log query whose | json stage marks the lines it cannot
+// parse with Loki's __error__ and __error_details__ (log_parse_error_labels.go).
+const jsonLineErrorLabelsResponseVersion = "@json-line-error-labels-v1:"
+
 // keepMetadataProjectionResponseKeyVersion fences pre-fix keep replies in
 // local and peer-fed response caches and in the log window fragments
 // (newLogQueryShape). The projection can affect any mapped field name, so the
@@ -363,6 +367,11 @@ type Config struct {
 	// PatternsStateMaxBuildLines is the most lines over the retention a selector's state is built from in the
 	// background when they are more than PatternsExactMaxLines; 0 builds none.
 	PatternsStateMaxBuildLines int
+	// PatternsOwnerForwardTimeout is how long a peer waits for the state owner's answer to a forwarded /patterns
+	// request (0: DefaultPatternsOwnerForwardTimeout); PatternsOwnerForwardMargin is the part of a request's
+	// deadline kept for answering locally (patternsForwardBudget).
+	PatternsOwnerForwardTimeout time.Duration
+	PatternsOwnerForwardMargin  time.Duration
 	// PatternsFullRange answers a /patterns range longer than Loki's pattern retention (3h) over all of it: the
 	// patterns the state answers, their samples before the state's counted from VictoriaLogs (addPatternHistory).
 	// Off, such a range has the retention's samples alone, as Loki's.
@@ -413,6 +422,11 @@ type Config struct {
 	QueryRangeHistoryCacheTTL       time.Duration
 	QueryRangePrefilterIndexStats   bool
 	QueryRangePrefilterMinWindows   int
+	// QueryRangeSpanMax is the longest time range one VictoriaLogs read covers
+	// for several uncached windows of a sparse windowed log query (one read
+	// instead of one per window, and no /hits prefilter). 0 reads every window
+	// on its own as before.
+	QueryRangeSpanMax               time.Duration
 	QueryRangeStreamAwareBatching   bool
 	QueryRangeExpensiveHitThreshold int64
 	QueryRangeExpensiveMaxParallel  int
@@ -520,6 +534,9 @@ type Config struct {
 	// listings show: original (default, also empty), alias or both.
 	FieldMappingLabelMode FieldMappingLabelMode
 	FieldMappings         []FieldMapping // custom VL↔Loki field name mappings
+	// FieldValueTranslation is the JSON table of -field-value-translation: for a field, the canonical value of each
+	// alias, applied to the values of the queries (see field_value_translation.go). Empty: no translation.
+	FieldValueTranslation string
 	TranslateOTel         *bool
 
 	// Stream optimization
@@ -734,6 +751,12 @@ type Config struct {
 	// value listings, also get their values listings warmed; 0, the zero
 	// value, warms names only; the flag defaults to 8.
 	MetadataInventoryWarmLabelValues int
+	// MetadataInventoryWarmHighCard
+	// (-metadata-inventory-warm-high-cardinality) is how many stream label
+	// names per tenant, chosen by their distinct values over the last sealed
+	// hour, the values warm also keeps warm without waiting for an ask (index
+	// store on); 0, the zero value, turns it off; the flag defaults to 2.
+	MetadataInventoryWarmHighCard int
 	// DrilldownBurstWindowMs is the time window in milliseconds during which
 	// concurrent per-field count_over_time queries from Grafana Drilldown Fields
 	// are coalesced into a single fused VL conditional-stats call.
@@ -808,6 +831,20 @@ type Config struct {
 	// such a request waits for its edge refresh before it is answered from
 	// the last answer within MetadataMaxStaleness.
 	MetadataEdgeRefreshBudget time.Duration
+	// DrilldownMaxStaleness (-drilldown-max-staleness) bounds how old the last
+	// answer of a moved Logs Drilldown window may be when it answers a request
+	// whose read from VictoriaLogs runs past DrilldownAnswerBudget (labels,
+	// label values, detected labels and fields, volume, index stats);
+	// measured from the start of the VictoriaLogs read behind it. Per tenant
+	// as drilldown_max_staleness. 0 (the zero value) disables it.
+	DrilldownMaxStaleness time.Duration
+	// DrilldownAnswerBudget (-drilldown-answer-budget) is how long such a
+	// request waits for its read before it gets the last answer.
+	DrilldownAnswerBudget time.Duration
+	// DrilldownMaxBackgroundRefreshes (-drilldown-max-background-refreshes)
+	// bounds the detached reads such requests leave running, per replica
+	// (half of it per tenant). 0 means no bound.
+	DrilldownMaxBackgroundRefreshes int
 
 	// MetadataDefaultLookback is the default time window applied to /labels,
 	// /label/{name}/values, and /series when the client omits both start and
@@ -977,6 +1014,8 @@ type Proxy struct {
 	patternsCounts                    bool
 	patternsExactMaxLines             int
 	patternState                      *patternStateStore
+	patternsOwnerForwardTimeout       time.Duration
+	patternsOwnerForwardMargin        time.Duration
 	patternsFullRange                 bool
 	patternsSelectorScope             bool
 	exactParserSeriesIdentity         bool
@@ -990,6 +1029,9 @@ type Proxy struct {
 	stepVerdicts                          *stepVerdicts
 	patternsCustom                        []string
 	labelTranslator                       *LabelTranslator
+	fieldValues                           *fieldValueTranslation // -field-value-translation, nil when unset
+	fieldValueMemo                        sync.Map               // query as sent -> fieldValueMemoEntry, bounded (translateFieldValues)
+	fieldValueMemoSize                    atomic.Int32
 	metadataFieldMode                     MetadataFieldMode
 	rejectDottedNames                     bool                  // -logql-dotted-names resolved; see loki_profile.go
 	labelBrowse                           bool                  // -label-browse-extensions resolved
@@ -998,6 +1040,9 @@ type Proxy struct {
 	metadataEdges                         metadataEdgeState     // last VictoriaLogs read per near-now label answer, and its background refreshes
 	metadataMaxStaleness                  time.Duration         // -metadata-max-staleness
 	metadataEdgeRefreshBudget             time.Duration         // -metadata-edge-refresh-budget
+	drilldownMaxStaleness                 time.Duration         // -drilldown-max-staleness
+	drilldownAnswerBudget                 time.Duration         // -drilldown-answer-budget
+	drilldownMaxBackgroundRefreshes       int                   // -drilldown-max-background-refreshes
 	declaredLabelFields                   []string              // configured VL-native label fields (stream_fields + extras)
 	declaredLabelNames                    []string              // the same declarations as the operator spelled them
 	peerCache                             *cache.PeerCache      // L3 fleet peer cache
@@ -1027,6 +1072,7 @@ type Proxy struct {
 	metadataInventoryPrefetch             bool               // -metadata-inventory-prefetch
 	inventoryBackgroundRunning            atomic.Int64       // background inventory reads running (runInventoryBackground)
 	inventoryInflight                     sync.Map           // bucket key -> chan closed when its background read ends
+	inventoryListingOK                    atomic.Int64       // cache-clock ns of the last listing read VictoriaLogs answered; 0 after a failure
 	inventoryGroup                        singleflight.Group // one fill per inventory bucket
 	inventoryCountGroup                   singleflight.Group // one row count per tenant, query and range at a time
 	selectCallsInFlight                   atomic.Int64       // VictoriaLogs select calls this replica has in flight
@@ -1072,6 +1118,7 @@ type Proxy struct {
 	queryRangeHistoryCacheTTL             time.Duration
 	queryRangePrefilterIndexStats         bool
 	queryRangePrefilterMinWindows         int
+	queryRangeSpanMax                     time.Duration
 	queryRangeStreamAwareBatching         bool
 	queryRangeExpensiveWindowHitThreshold int64
 	queryRangeExpensiveWindowMaxParallel  int
@@ -1087,6 +1134,7 @@ type Proxy struct {
 	parseRiskProbeCacheTTL             time.Duration
 	levelLessBases                     levelLessMemory // per-stream reads lately seen holding a stream without a level label
 	parseRiskProbeSettle               time.Duration
+	levelPresenceAhead                 levelPresenceRefreshes // presence probes moved off a read's path (detected_level_presence.go)
 	queryRangeWindowTimeout            time.Duration
 	queryRangePartialResponses         bool
 	queryRangeBackgroundWarm           bool
@@ -1186,6 +1234,15 @@ type Proxy struct {
 	// inventoryWarm is the warm horizon's tenant registry
 	// (-metadata-inventory-warm-horizon); nil when it is off.
 	inventoryWarm *inventoryWarmRegistry
+	// inventoryWarmHighCard is -metadata-inventory-warm-high-cardinality
+	// (metadata_inventory_warm_cardinality.go).
+	inventoryWarmHighCard int
+	// inventoryWarmPersist* track the last write of the learned tenants.
+	inventoryWarmPersistMu     sync.Mutex
+	inventoryWarmPersistDigest string
+	inventoryWarmPersistAt     time.Time
+	// inventoryWarmRestored is set once the stored learned tenants were found.
+	inventoryWarmRestored atomic.Bool
 }
 
 const maxReadCacheKeyMemoEntries = 16384
@@ -1669,6 +1726,10 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	labelTranslator.SetFieldMappingLabelMode(labelMode)
+	fieldValues, err := parseFieldValueTranslation(cfg.FieldValueTranslation)
+	if err != nil {
+		return nil, err
+	}
 	// After the mode: a declared base name of a mapped field is a query name of
 	// that field in the alias and both modes.
 	declaredLabelFields := buildDeclaredLabelFields(cfg.StreamFields, cfg.ExtraLabelFields, labelTranslator)
@@ -1794,6 +1855,8 @@ func New(cfg Config) (*Proxy, error) {
 		patternsCounts:                        cfg.PatternsCounts,
 		patternsExactMaxLines:                 cfg.PatternsExactMaxLines,
 		patternState:                          newPatternStateStoreFor(cfg.PatternsStateMaxBytes, cfg.PatternsStateStreamIdle, cfg.PatternsStateMaxBuildLines),
+		patternsOwnerForwardTimeout:           cfg.PatternsOwnerForwardTimeout,
+		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
 		patternsFullRange:                     cfg.PatternsFullRange,
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
@@ -1806,6 +1869,7 @@ func New(cfg Config) (*Proxy, error) {
 		stepVerdicts:                          newStepVerdicts(),
 		patternsCustom:                        patternsCustom,
 		labelTranslator:                       labelTranslator,
+		fieldValues:                           fieldValues,
 		metadataFieldMode:                     metadataFieldMode,
 		rejectDottedNames:                     rejectDottedNames,
 		labelBrowse:                           labelBrowse,
@@ -1850,6 +1914,7 @@ func New(cfg Config) (*Proxy, error) {
 		queryRangeHistoryCacheTTL:             queryRangeHistoryCacheTTL,
 		queryRangePrefilterIndexStats:         cfg.QueryRangePrefilterIndexStats,
 		queryRangePrefilterMinWindows:         queryRangePrefilterMinWindows,
+		queryRangeSpanMax:                     max(cfg.QueryRangeSpanMax, 0),
 		queryRangeStreamAwareBatching:         cfg.QueryRangeStreamAwareBatching,
 		queryRangeExpensiveWindowHitThreshold: queryRangeExpensiveHitThreshold,
 		queryRangeExpensiveWindowMaxParallel:  queryRangeExpensiveMaxParallel,
@@ -1909,6 +1974,9 @@ func New(cfg Config) (*Proxy, error) {
 		maxStatsCacheFreshness:                max(cfg.MaxStatsCacheFreshness, 0),
 		metadataMaxStaleness:                  max(cfg.MetadataMaxStaleness, 0),
 		metadataEdgeRefreshBudget:             max(cfg.MetadataEdgeRefreshBudget, 0),
+		drilldownMaxStaleness:                 max(cfg.DrilldownMaxStaleness, 0),
+		drilldownAnswerBudget:                 max(cfg.DrilldownAnswerBudget, 0),
+		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	if p.debugVLCallsHeader {
@@ -1918,6 +1986,9 @@ func New(cfg Config) (*Proxy, error) {
 	p.metrics.SetCacheSignalStatsProvider(p.cacheSignalStats)
 	p.metrics.SetCacheTTLProvider(p.cacheTTLs)
 	p.metrics.SetCacheSizingStatsProvider(p.cacheSizingStats)
+	if p.heavyQueryLimiter != nil {
+		p.metrics.SetHeavyQueryStatsProvider(p.heavyQueryLimiter.stats)
+	}
 	coalescerStats := func() metrics.CoalescerStats {
 		return metrics.CoalescerStats{
 			Total:     p.coalescer.CoalescedTotal.Load(),
@@ -1962,6 +2033,7 @@ func New(cfg Config) (*Proxy, error) {
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch
 	p.inventoryReads = newInventoryReadLimiter(cfg.MetadataInventoryMaxConcurrentReads)
 	p.inventoryWarm = newInventoryWarmRegistry(cfg.MetadataInventoryWarmHorizon, cfg.MetadataInventoryWarmTenants, cfg.MetadataInventoryWarmLabelValues)
+	p.inventoryWarmHighCard = cfg.MetadataInventoryWarmHighCard
 	if cfg.LogRequestSampleRate > 1 {
 		p.logSampleN = uint64(cfg.LogRequestSampleRate)
 	}
@@ -2058,6 +2130,7 @@ func New(cfg Config) (*Proxy, error) {
 			queryRangeHistoryCacheTTL:             p.queryRangeHistoryCacheTTL,
 			queryRangePrefilterIndexStats:         p.queryRangePrefilterIndexStats,
 			queryRangePrefilterMinWindows:         p.queryRangePrefilterMinWindows,
+			queryRangeSpanMax:                     p.queryRangeSpanMax,
 			queryRangeStreamAwareBatching:         p.queryRangeStreamAwareBatching,
 			queryRangeExpensiveWindowHitThreshold: p.queryRangeExpensiveWindowHitThreshold,
 			queryRangeExpensiveWindowMaxParallel:  p.queryRangeExpensiveWindowMaxParallel,
@@ -2371,6 +2444,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	waitKeepWarm(ctx, &p.keepWarmWG)
 	p.stopStreamLabelNames()
 	p.stopMetadataEdgeRefreshes(ctx)
+	p.stopLevelPresenceRefreshes(ctx)
 	if p.limiter != nil {
 		p.limiter.Stop()
 	}
@@ -2440,6 +2514,8 @@ func (p *Proxy) ReloadFieldMappings(mappings []FieldMapping) {
 		p.compatCache.InvalidatePrefix("")
 	}
 	p.clearHeldErrors()
+	p.fieldValueMemo.Clear() // a translation depends on the names the label translator resolves
+	p.fieldValueMemoSize.Store(0)
 	p.configMu.Unlock()
 	p.labelValuesIndexMu.Lock()
 	p.labelValuesIndex = make(map[string]*labelValuesIndexState)
@@ -3112,6 +3188,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				p.queryTracker.Record("query_range", logqlQuery, elapsed, false)
 				return
 			}
+			p.noteFreshnessBypass("query_range", cacheKey)
 		}
 		p.metrics.RecordCacheMiss()
 	}

@@ -1,0 +1,210 @@
+name: Changelog merge
+
+# A pull request's CHANGELOG entry belongs under [Unreleased]. When a release is
+# cut while the pull request is open, git moves the entry into the new version
+# section, without a conflict, as soon as the branch meets main again: in the
+# squash merge, an "Update branch" merge or a rebase. Checks computed before the
+# release stay green, so the entry lands under a version whose tag does not
+# contain it (#1901, repaired by #1904, and others).
+#
+# This workflow reports the commit status `changelog-merge` on the head of every
+# open pull request: failure when the pull request changes CHANGELOG.md and the
+# CHANGELOG of its merge with the current main files an entry under a version
+# whose tag lacks it, conflicts, or the branch was cut before a release main has
+# filed since (scripts/ci/check_changelog_merge.py). A release metadata pull
+# request is judged by the release metadata rule
+# (scripts/ci/check_release_metadata_merge.py), so this one context covers every
+# pull request and can be made a required check.
+#
+# GitHub does not run pull request checks again when the base branch moves. The
+# push trigger closes that: on every push to main every open pull request is
+# set to pending at once and then checked against the new main. A head whose
+# status already says it does not change CHANGELOG.md is skipped: that verdict
+# does not depend on main. workflow_dispatch runs the push path (a re-run, or
+# the first statuses on pull requests opened before this workflow).
+#
+# A status that cannot be posted after retries does not stop the others: the
+# run posts every status it can and fails at the end.
+#
+# pull_request_target runs this definition from main, never the PR's copy. The
+# job checks out main, holds no secrets and runs nothing from the pull request:
+# the heads are fetched as git objects and only read by git merge-base, diff,
+# merge-tree and show. Fork pull requests are checked the same way.
+
+on:  # zizmor: ignore[dangerous-triggers] read-only contents token plus statuses, no secrets, main's definition and main's checkout only; the pull request heads are fetched as data and never executed or checked out
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push makes the result for the older main obsolete.
+concurrency:
+  group: changelog-merge-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The job's own check run has another name than the status it posts.
+    name: changelog-merge-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      CONTEXT: changelog-merge
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Find the open pull requests and mark them pending
+        id: prs
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -Eeuo pipefail
+          failed_posts=0
+          post() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh api -X POST "repos/${REPO}/statuses/$1" -f state="$2" -f context="${CONTEXT}" \
+                  -f description="$3" -f target_url="${RUN_URL}" </dev/null >/dev/null; then
+                return 0
+              fi
+              sleep $((attempt * 5))
+            done
+            echo "::warning::could not post the ${2} status on ${1}"
+            failed_posts=1
+          }
+          # One line per pull request: number, head sha, kind (metadata | change).
+          # Only a branch of this repository named release/metadata-v* is a
+          # release metadata pull request; a fork's head repository can be null.
+          kind='if ((.head.repo.full_name // "") | ascii_downcase) == (.base.repo.full_name | ascii_downcase)
+                   and (.head.ref | startswith("release/metadata-v")) then "metadata" else "change" end'
+          list="${RUNNER_TEMP}/prs.txt"
+          : >"${list}"
+          if [ "${EVENT}" = pull_request_target ]; then
+            if ! [[ "${PR_NUMBER}" =~ ^[0-9]+$ ]]; then
+              echo "::error::a pull request number is required, got: ${PR_NUMBER}"
+              exit 1
+            fi
+            gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq "\"\(.number) \(.head.sha) \(${kind})\"" >>"${list}"
+          else
+            gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
+              --jq ".[] | \"\(.number) \(.head.sha) \(${kind})\"" >>"${list}"
+          fi
+          todo="${RUNNER_TEMP}/todo.txt"
+          : >"${todo}"
+          while read -r number sha kind; do
+            if ! [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ && "${kind}" =~ ^(metadata|change)$ ]]; then
+              echo "::error::unexpected pull request line: ${number} ${sha} ${kind}"
+              exit 1
+            fi
+            if [ "${EVENT}" != pull_request_target ] && [ "$(gh api "repos/${REPO}/commits/${sha}/status" \
+                --jq ".statuses[] | select(.context == \"${CONTEXT}\") | \"\(.state) \(.description)\"" </dev/null)" \
+                = "success does not change CHANGELOG.md" ]; then
+              echo "#${number} at ${sha}: does not change CHANGELOG.md, already posted"
+              continue
+            fi
+            post "${sha}" pending "checking the CHANGELOG of the merge with the current main"
+            echo "#${number} at ${sha} (${kind}): pending"
+            printf '%s %s %s\n' "${number}" "${sha}" "${kind}" >>"${todo}"
+          done <"${list}"
+          mv "${todo}" "${list}"
+          echo "count=$(wc -l <"${list}" | tr -d ' ')" >>"$GITHUB_OUTPUT"
+          echo "failed_posts=${failed_posts}" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        if: steps.prs.outputs.count != '0'
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - name: Check what each merge files in CHANGELOG.md
+        if: steps.prs.outputs.count != '0'
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -Eeuo pipefail
+          failed_posts=0
+          post() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh api -X POST "repos/${REPO}/statuses/$1" -f state="$2" -f context="${CONTEXT}" \
+                  -f description="$3" -f target_url="${RUN_URL}" </dev/null >/dev/null; then
+                return 0
+              fi
+              sleep $((attempt * 5))
+            done
+            echo "::warning::could not post the ${2} status on ${1}"
+            failed_posts=1
+          }
+          list="${RUNNER_TEMP}/prs.txt"
+          refs=()
+          while read -r number _ _; do refs+=("+refs/pull/${number}/head:refs/remotes/pr/${number}"); done <"${list}"
+          # The checkout keeps no credentials; a credential helper hands git the
+          # read token from the environment for these fetches.
+          fetch() {
+            # shellcheck disable=SC2016 # git expands GIT_AUTH_TOKEN when it runs the helper
+            GIT_AUTH_TOKEN="${GH_TOKEN}" git -c credential.helper= \
+              -c 'credential.helper=!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "${GIT_AUTH_TOKEN}"; }; f' \
+              fetch -q --force --tags origin "+refs/heads/main:refs/remotes/origin/main" "$@"
+          }
+          fetch "${refs[@]}"
+          # Check against main as it is when the statuses are posted: when main
+          # moved during the check, check again.
+          for attempt in 1 2 3; do
+            main="$(git rev-parse origin/main)"
+            results="${RUNNER_TEMP}/results.txt"
+            : >"${results}"
+            while read -r number sha kind; do
+              summary="${RUNNER_TEMP}/summary-${number}.txt"
+              : >"${summary}"
+              if [ "$(git rev-parse "refs/remotes/pr/${number}")" != "${sha}" ]; then
+                echo "#${number} moved past ${sha} while this ran; its new head is checked by its own run"
+                continue
+              fi
+              metadata=""
+              if [ "${kind}" = metadata ]; then metadata=--metadata; fi
+              echo "::group::#${number} (${kind}) merged into main ${main:0:9}"
+              # A bound per pull request: one head cannot hold up the statuses of the others.
+              if timeout 300 python3 scripts/ci/check_changelog_merge.py --repo . --base "${main}" --head "${sha}" \
+                  ${metadata:+"${metadata}"} --summary-file "${summary}" </dev/null; then
+                state=success
+              else
+                state=failure
+              fi
+              echo "::endgroup::"
+              [ -s "${summary}" ] || echo "the check could not run; see the run log" >"${summary}"
+              printf '%s %s %s\n' "${number}" "${sha}" "${state}" >>"${results}"
+            done <"${list}"
+            fetch "${refs[@]}"
+            if [ "$(git rev-parse origin/main)" = "${main}" ]; then break; fi
+            echo "main moved during the check (attempt ${attempt}); checking again"
+          done
+          failed=0
+          while read -r number sha state; do
+            post "${sha}" "${state}" "$(head -c 140 "${RUNNER_TEMP}/summary-${number}.txt")"
+            echo "#${number} at ${sha}: ${state}"
+            if [ "${state}" != success ]; then failed=1; fi
+          done <"${results}"
+          if [ "${failed_posts}" = 1 ]; then
+            echo "::error::some statuses could not be posted; re-run this workflow"
+            exit 1
+          fi
+          # A pull request run fails with its status. On a push the statuses carry
+          # the result: main is not broken by a pull request left behind.
+          if [ "${EVENT}" = pull_request_target ]; then exit "${failed}"; fi
+
+      - name: Fail when a pending status could not be posted
+        if: steps.prs.outputs.failed_posts == '1'
+        run: |
+          echo "::error::some pending statuses could not be posted; re-run this workflow"
+          exit 1

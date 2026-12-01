@@ -324,6 +324,7 @@ func (p *Proxy) publishEnforcedLimits(published map[string]any, orgID string) {
 	delete(published, limitRangeMetricStepMode)
 	delete(published, limitRangeMetricMinStep)
 	delete(published, limitRangeMetricMaxStep)
+	delete(published, limitDrilldownMaxStaleness)
 }
 
 // tenantLimitInt reads an integer limit from a JSON override.
@@ -425,7 +426,7 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 				if _, known := parseStepMode(mode); !isString || !known {
 					return fmt.Errorf("%s %s: must be \"off\", \"floor\" or \"adaptive\", got %v", scope, key, value)
 				}
-			case limitRangeMetricMinStep, limitRangeMetricMaxStep:
+			case limitRangeMetricMinStep, limitRangeMetricMaxStep, limitDrilldownMaxStaleness:
 				if _, err := tenantLimitDuration(value); err != nil {
 					return fmt.Errorf("%s %s: %v", scope, key, err)
 				}

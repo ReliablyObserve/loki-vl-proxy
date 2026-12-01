@@ -429,9 +429,10 @@ func (p *Proxy) cachedFieldNames(ctx context.Context, cacheKey string) ([]string
 	return fields, true
 }
 
-// metadataMaxFieldNamesWindow bounds the Drilldown detected_labels sampling calls
-// (stream listing and per-label field_values in drilldown.go). It is NOT applied
-// to /labels or /label/{name}/values, which always cover the full requested range.
+// metadataMaxFieldNamesWindow bounds the stream listing detected_fields reads to
+// tell stream labels from fields (fetchNativeStreamLabelSet in drilldown.go). It
+// is NOT applied to detected_labels, /labels or /label/{name}/values, which cover
+// the full requested range.
 const metadataMaxFieldNamesWindow = 5 * time.Minute
 
 // capMetadataStartOnly caps the start of the time range to at most maxWindow before
@@ -831,7 +832,9 @@ func (p *Proxy) metadataCacheLookup(endpoint, cacheKey string, ttl time.Duration
 		if metadataListPayloadEmpty(cached) {
 			ttl = p.metadataNegativeTTL()
 		}
-		stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r)
+		if stale = p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r); stale {
+			p.noteFreshnessBypass(endpoint, cacheKey)
+		}
 	}
 	return cached, remaining, hit && !stale, nearNow && (!hit || stale)
 }
@@ -1304,7 +1307,15 @@ func (p *Proxy) warmLabelWindows(ctx context.Context, minRemaining, ttl time.Dur
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithValue(withBackgroundInventory(ctx), origRequestKey, w.req), 60*time.Second)
 		fetchCtx = context.WithValue(fetchCtx, labelCacheBypassKey{}, true)
 		readStarted := time.Now()
-		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, w.endStr, "", false)
+		// The window's end is rounded up to its cache key's bucket (up to six
+		// hours ahead for the 7-day preset). VictoriaLogs is read only up to
+		// now, as the /labels request of a user at this moment reads it; that
+		// request's key is the same.
+		readEnd := w.endStr
+		if endNs, ok := parseLokiTimeToUnixNano(w.endStr); ok && endNs > readStarted.UnixNano() {
+			readEnd = strconv.FormatInt(readStarted.UnixNano(), 10)
+		}
+		labels, fetchErr := p.fetchScopedLabelNames(fetchCtx, "*", w.startStr, readEnd, "", false)
 		fetchCancel()
 		if fetchErr != nil {
 			if ctx.Err() != nil {
@@ -1378,6 +1389,19 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 		defer p.keepWarmWG.Done()
 		timer := time.NewTimer(labelKeepWarmDelay(interval))
 		defer timer.Stop()
+		if kick != nil {
+			// The learned tenants kept by the fleet (index store: memory, disk,
+			// then the peers) are warmed from startup, after a jitter that
+			// spreads replicas started together.
+			restore := time.NewTimer(inventoryWarmKickDelay())
+			select {
+			case <-stop:
+				restore.Stop()
+				return
+			case <-restore.C:
+			}
+			p.restoreInventoryWarmTenants(context.Background())
+		}
 		// run is one warm pass, ended when Shutdown closes stop.
 		run := func(pass func(context.Context)) {
 			ctx, cancel := context.WithTimeout(context.Background(), interval)
@@ -1406,6 +1430,7 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 				run(func(ctx context.Context) { p.warmInventoryHorizon(ctx, true) })
 			case <-timer.C:
 				run(func(ctx context.Context) {
+					p.restoreInventoryWarmTenants(ctx)
 					if p.presetLabelWarmAllowed() {
 						p.warmLabelWindows(ctx, skipIfRemaining, ttl, true, 0)
 					}

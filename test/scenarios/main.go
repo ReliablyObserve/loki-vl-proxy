@@ -36,6 +36,10 @@ type meta struct {
 	Build  string `json:"build"`
 	Stack  string `json:"stack"`
 	Data   string `json:"data"`
+	// APIMain and APIBuild are the builds of the record's API rows when they were measured apart from its page rows
+	// (Main and Build then name the page rows' builds).
+	APIMain  string `json:"api_main,omitempty"`
+	APIBuild string `json:"api_build,omitempty"`
 }
 
 // row holds the fields of every record kind; a file uses the ones it measured.
@@ -77,6 +81,8 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
+	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
+	"patterns-owner-forward", "drilldown-new-range-1821",
 }
 
 func load(root string) (records, error) {
@@ -198,10 +204,19 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 }
 
 func provenance(m meta) string {
-	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d) (merged as `%s`). Main `%s`",
-		m.Date, m.PR, m.PR, m.Merged, m.Main)
+	s := "Measured " + m.Date
+	if m.PR > 0 { // a record measured before its pull request had a number names none
+		s += fmt.Sprintf(" for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.PR, m.PR)
+	}
+	if m.Merged != "" {
+		s += fmt.Sprintf(" (merged as `%s`)", m.Merged)
+	}
+	s += fmt.Sprintf(". Main `%s`", m.Main)
 	if m.Build != "" {
 		s += fmt.Sprintf(", change `%s`", m.Build)
+	}
+	if m.APIMain != "" {
+		s += fmt.Sprintf(" (Grafana pages); API requests: main `%s`, change `%s`", m.APIMain, m.APIBuild)
 	}
 	s += ". Stack: " + m.Stack + "."
 	if m.Data != "" {
@@ -571,6 +586,12 @@ func summary(r records) string {
 		return span(values(pageRows(page, "label-browser-pod-24h", build, true), pageTime), seconds) + " s"
 	}
 	add("Explore label browser, `pod` over 24h, click to values, later loads", src("pages-1885"), click("main"), click("pr"), click("loki")+" (lists more pods)")
+	sw := r["label-values-startup-warm-1898"]
+	pick := func(build string) string {
+		return span(values(sw.pick(func(x row) bool { return x.Page == "label-browser-pod-24h" && x.Build == build }), pageTime), seconds) + " s"
+	}
+	add("Explore label browser, `pod` over 24h, first pick after a proxy restart, never picked before", src("label-values-startup-warm-1898"),
+		pick("main"), pick("pr"), pick("loki")+" (lists more pods)")
 	pat := r["patterns-restart-1887"]
 	med := func(build string) string {
 		return whole(median(values(pat.pick(func(x row) bool { return x.Build == build && phaseOf(x) == "restart" && isPatterns(x) }), ms))) + " ms (median)"
@@ -578,6 +599,392 @@ func summary(r records) string {
 	add("Logs Drilldown patterns request over 24h after a proxy restart", src("patterns-restart-1887"), med("main"), med("pr"), "not measured on this data")
 	var b strings.Builder
 	table(&b, []string{"what the user does", "before", "after", "Loki", "change, date"}, rows)
+	return b.String()
+}
+
+// startupWarmCells are the first asks of #1898's record: pod never asked before on that process.
+var startupWarmCells = []string{
+	"pod 24h first ask, tenant learned", "pod 24h first ask after restart", "pod 24h first ask on replica B",
+	"env 24h first ask, tenant learned", "namespace 24h first ask, tenant learned", "container 24h first ask, tenant learned",
+	"app {namespace=prod} 24h first ask, tenant learned",
+}
+
+func startupWarm(r records) string {
+	rec := r["label-values-startup-warm-1898"]
+	var rows [][]string
+	var shown []row
+	for _, cell := range startupWarmCells {
+		of := func(build string) []row {
+			return rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build })
+		}
+		main, pr := of("main"), of("pr")
+		base, _, _ := strings.Cut(cell, " first ask")
+		loki := rec.pick(func(x row) bool { return x.Build == "loki" && (x.Cell == base+" first" || x.Cell == base+" repeat") })
+		shown = append(append(shown, main...), pr...)
+		rows = append(rows, []string{cellName(cell), proxyCell(main), proxyCell(pr), span(values(loki, secs), seconds) + " s",
+			items(main) + " / " + items(pr) + " / " + items(loki)})
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"values request", "main", "change", "Loki (first and repeat)", "values listed: main / change / Loki"}, rows)
+	equal, total := answers(shown)
+	fmt.Fprintf(&b, "\nProxy samples in this table that answered 200 with the same answer as a reference main proxy: %d of %d.\n\n", equal, total)
+	var cost [][]string
+	for _, cell := range []string{"first warm after /labels", "startup warm after restart", "replica B startup warm"} {
+		c := []string{cellName(cell)}
+		for _, build := range []string{"main", "pr"} {
+			x := rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build })
+			c = append(c, span(values(x, calls), whole)+" calls, "+span(values(x, func(x row) float64 { return x.VLSeconds }), seconds)+" VL s")
+		}
+		cost = append(cost, c)
+	}
+	table(&b, []string{"background warm (VictoriaLogs cost)", "main", "change"}, cost)
+	var clicks [][]string
+	c := []string{"Explore label browser, `pod` over 24h, first pick after a restart"}
+	for _, build := range []string{"main", "pr", "loki"} {
+		x := rec.pick(func(x row) bool { return x.Page == "label-browser-pod-24h" && x.Build == build })
+		v := each(values(x, pageTime), seconds) + " s"
+		if build != "loki" {
+			v += "; " + span(values(x, calls), whole) + " VL calls"
+		}
+		c = append(c, v)
+	}
+	clicks = append(clicks, c)
+	b.WriteString("\n")
+	table(&b, []string{"in Grafana (click to first value visible)", "main", "change", "Loki"}, clicks)
+	return b.String()
+}
+
+// unpackMetrics is a metric over `| unpack` asked cold through the API: per VictoriaLogs version, query and range the
+// median of the cold samples of each build and of Loki, the VictoriaLogs calls and bytes of the last cold sample, and
+// how many builds' answers equal Loki's (rows: Phase is the VictoriaLogs version, Cell the query, Bytes the
+// VictoriaLogs body bytes the proxy read).
+func unpackMetrics(r records) string {
+	rec := r["unpack-metrics-1770"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	type key struct{ vl, cell, rng string }
+	var order []key
+	seen := map[key]bool{}
+	for _, x := range rec.Rows {
+		k := key{x.Phase, x.Cell, x.Range}
+		if !seen[k] {
+			seen[k] = true
+			order = append(order, k)
+		}
+	}
+	var rows [][]string
+	for _, k := range order {
+		cell := func(build string) []row {
+			return rec.pick(func(x row) bool { return x.Phase == k.vl && x.Cell == k.cell && x.Range == k.rng && x.Build == build })
+		}
+		main, change, loki := cell("main"), cell("change"), cell("loki")
+		last := func(rs []row) row {
+			if len(rs) == 0 {
+				return row{}
+			}
+			return rs[len(rs)-1]
+		}
+		equal := func(rs []row) string {
+			if last(rs).EqualRef == nil {
+				return "-"
+			}
+			if *last(rs).EqualRef {
+				return "yes"
+			}
+			return "no"
+		}
+		rows = append(rows, []string{k.vl, cellName(strings.ReplaceAll(k.cell, "|", `\|`)), k.rng,
+			whole(median(values(main, ms))) + " ms", whole(median(values(change, ms))) + " ms", whole(median(values(loki, ms))) + " ms",
+			whole(last(main).VLCalls) + " / " + whole(last(change).VLCalls),
+			count(float64(last(main).Bytes)) + " / " + count(float64(last(change).Bytes)),
+			equal(main) + " / " + equal(change)})
+	}
+	table(&b, []string{"VictoriaLogs", "query", "range", "main (median cold)", "change (median cold)", "Loki (median)",
+		"VL calls main / change", "VL bytes main / change", "same answer as Loki, main / change"}, rows)
+	return b.String()
+}
+
+// drilldownBudgetCells are the Drilldown metadata requests of #1909's record.
+var drilldownBudgetCells = []string{"volume", "labels", "values_pod", "detected_labels", "detected_fields", "index_stats"}
+
+func drilldownBudget(r records) string {
+	rec := r["drilldown-answer-budget-1909"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	names := map[string]string{"volume": "`index/volume` (service list)", "labels": "`labels?query=…`", "values_pod": "`label/pod/values?query=…`",
+		"detected_labels": "`detected_labels`", "detected_fields": "`detected_fields`", "index_stats": "`index/stats`"}
+	var rows [][]string
+	for _, cell := range drilldownBudgetCells {
+		of := func(build string, cold bool) []row {
+			return rec.pick(func(x row) bool {
+				return x.Cell == cell && x.Build == build && x.Page == "" && (x.Phase == "cold") == cold
+			})
+		}
+		c := []string{names[cell]}
+		for _, build := range []string{"main", "pr"} {
+			x := of(build, true)
+			c = append(c, span(values(x, secs), seconds)+" s, "+span(values(x, calls), whole)+" VL calls")
+		}
+		for _, build := range []string{"main", "pr"} {
+			x := of(build, false)
+			c = append(c, span(values(x, secs), seconds)+" s")
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request, 3h", "first ask: main", "first ask: change", "refreshed every 60 s: main", "refreshed every 60 s: change"}, rows)
+	b.WriteString("\n")
+	phases := []string{"cold", "second visit", "past 5 minutes"}
+	var pages [][]string
+	var differ []string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
+		c := []string{page}
+		for _, phase := range phases {
+			for _, build := range []string{"main", "pr"} {
+				of := func(cell string) []row {
+					return rec.pick(func(x row) bool { return x.Page == page && x.Phase == phase && x.Build == build && x.Cell == cell })
+				}
+				get := func(cell string) string {
+					if x := of(cell); len(x) > 0 {
+						return seconds(x[0].MS / 1000)
+					}
+					return "-"
+				}
+				c = append(c, get("first chart")+" / "+get("complete")+" s")
+				for _, x := range of("answers") {
+					if x.Items > 0 {
+						differ = append(differ, fmt.Sprintf("%s, %s, %s: %d of %d (%s)", map[string]string{"main": "main", "pr": "change"}[build], phase, page, x.Items, x.Requests, x.Path))
+					}
+				}
+			}
+		}
+		pages = append(pages, c)
+	}
+	table(&b, []string{"Logs Drilldown page in Grafana (first chart / complete)", "main, first visit", "change, first visit", "main, second visit", "change, second visit", "main, past 5 minutes", "change, past 5 minutes"}, pages)
+	checked := rec.pick(func(x row) bool { return x.Cell == "answers" })
+	total := 0
+	for _, x := range checked {
+		total += x.Requests
+	}
+	if len(differ) == 0 {
+		fmt.Fprintf(&b, "\nEvery one of the %d requests Grafana sent got the exact answer for that request.\n", total)
+	} else {
+		fmt.Fprintf(&b, "\nAnswers differ from the exact answer for that request in %d places (requests of %d checked):\n\n", len(differ), total)
+		for _, d := range differ {
+			b.WriteString("- " + d + "\n")
+		}
+	}
+	return b.String()
+}
+
+// drilldownNewRangeRequests are the request rows of the drilldown-new-range-1821 record, in table order.
+var drilldownNewRangeRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields"}
+
+// drilldownNewRange renders the Drilldown list requests after a 15m to 3h range change: time per round and build,
+// with the partial answers named, and the replica that never answered the shorter range.
+func drilldownNewRange(r records) string {
+	rec := r["drilldown-new-range-1821"]
+	m := rec.Meta
+	var b strings.Builder
+	fmt.Fprintf(&b, "Measured %s for #1821 (item 3). Main `%s`, change `%s`. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+	cell := func(build, phase, path string) string {
+		x := rec.pick(func(x row) bool { return x.Build == build && x.Phase == phase && x.Path == path })
+		if len(x) == 0 {
+			return "-"
+		}
+		s := span(values(x, secs), seconds) + " s"
+		partial := 0
+		for _, y := range x {
+			if y.Ask == "partial" {
+				partial++
+			}
+		}
+		if partial > 0 {
+			s += fmt.Sprintf(" (partial in %d of %d)", partial, len(x))
+		}
+		return s
+	}
+	var rows [][]string
+	for _, req := range drilldownNewRangeRequests {
+		c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+		for _, phase := range []string{"15m", "3h", "3h +40s"} {
+			for _, build := range []string{"main", "pr"} {
+				c = append(c, cell(build, phase, req))
+			}
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request", "15m: main", "15m: change", "3h right after: main", "3h right after: change", "3h 40 s later: main", "3h 40 s later: change"}, rows)
+	fmt.Fprintf(&b, "\nA second replica that never answered the 15m range, asked for `/labels` over 3h: main %s, change %s.\n",
+		cell("main", "peer", "labels"), cell("pr", "peer", "labels"))
+	return b.String()
+}
+
+// patternsOwnerForward is one /patterns request on a replica that does not hold the selector's pattern state, per
+// scenario (Phase, its title in Query) and replication factor (Cell), main against the change: the request's time and
+// the VictoriaLogs calls of the whole fleet for it.
+func patternsOwnerForward(r records) string {
+	rec := r["patterns-owner-forward"]
+	var rows [][]string
+	var phases []string
+	titles := map[string]string{}
+	for _, x := range rec.Rows {
+		if _, ok := titles[x.Phase]; !ok {
+			phases = append(phases, x.Phase)
+			titles[x.Phase] = x.Query
+		}
+	}
+	same, pairs := 0, 0
+	for _, phase := range phases {
+		for _, cell := range []string{"rf1", "rf2"} {
+			cells := []string{titles[phase], strings.ToUpper(cell[:2]) + cell[2:]}
+			var shas []string
+			for _, b := range buildNames {
+				s := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Build == b.id })
+				if len(s) == 0 {
+					cells = append(cells, "-")
+					continue
+				}
+				took := span(values(s, ms), whole) + " ms"
+				if slices.Max(values(s, ms)) >= 1000 {
+					secs := make([]float64, len(s))
+					for i, x := range s {
+						secs[i] = x.MS / 1000
+					}
+					took = span(secs, tenth) + " s"
+				}
+				cells = append(cells, took+"; "+span(values(s, calls), whole)+" VL calls")
+				shas = append(shas, s[0].SHA)
+			}
+			if len(shas) == 0 {
+				continue // not measured at this replication factor
+			}
+			if len(shas) == 2 {
+				pairs++
+				if shas[0] == shas[1] {
+					same++
+				}
+			}
+			rows = append(rows, cells)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"scenario", "replication", "main", "change"}, rows)
+	ok := rec.pick(func(x row) bool { return x.Status == 200 })
+	fmt.Fprintf(&b, "\nRequests answered 200: %d of %d. Scenarios where main and the change answered the same patterns: %d of %d.\n", len(ok), len(rec.Rows), same, pairs)
+	return b.String()
+}
+
+// issuesProvenance is the provenance line of a record measured for issues rather than for one pull request:
+// every build is a released or merged one, named in Meta.Build.
+func issuesProvenance(m meta) string {
+	return fmt.Sprintf("Measured %s on main `%s`; earlier builds: %s. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+}
+
+// issuesRankedCells are the #1795 rows of the issues-1795-1821 record, in table order.
+var issuesRankedCells = []struct{ cell, what string }{
+	{"full", "the issue's query, 5,000 client addresses"},
+	{"narrow", "the same, addresses 10.10-10.19 only (about 200)"},
+	{"adaptive", "`sum by (peer_ip) (sum_over_time(… | regexp … | unwrap size [1h]))`"},
+	{"floor", "the issue's query, `-range-metric-step-mode=floor -range-metric-min-step=1s`"},
+}
+
+// issuesCloseRanked renders the #1795 rows: status, time, the step answered and how many points equal Loki's.
+func issuesCloseRanked(r records) string {
+	rec := r["issues-1795-1821"]
+	var b strings.Builder
+	b.WriteString(issuesProvenance(rec.Meta))
+	var rows [][]string
+	for _, c := range issuesRankedCells {
+		for _, x := range rec.pick(func(x row) bool { return x.Phase == "1795" && x.Cell == c.cell }) {
+			answer := strconv.Itoa(x.Status)
+			if x.Status == 200 {
+				answer += fmt.Sprintf(", %d series", x.Sample)
+			}
+			if x.Path != "" {
+				answer += ", step " + strings.Replace(x.Path, ";", " → ", 1)
+			}
+			if x.Ask != "" {
+				answer += ": " + strings.ReplaceAll(x.Ask, "|", "\\|")
+			}
+			checked := "-"
+			if x.Items > 0 {
+				checked = fmt.Sprintf("%d of %d", x.Requests, x.Items)
+			}
+			rows = append(rows, []string{strings.ReplaceAll(c.what, "|", "\\|"), x.Range, x.Build, answer, seconds(x.Secs) + " s", whole(x.VLCalls), checked})
+		}
+	}
+	table(&b, []string{"query (80 s fixed range)", "step sent", "build", "answer", "time", "VL calls", "points equal to Loki"}, rows)
+	return b.String()
+}
+
+// issuesDrilldownRequests are the #1821 request rows of the issues-1795-1821 record, in table order.
+var issuesDrilldownRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields",
+	"index/stats", "patterns", "instant json|logfmt count"}
+
+// issuesCloseDrilldown renders the #1821 rows: each Drilldown request after the range change per build and delay,
+// and the Grafana pages at the 4 s delay.
+func issuesCloseDrilldown(r records) string {
+	rec := r["issues-1795-1821"]
+	var b strings.Builder
+	b.WriteString(issuesProvenance(rec.Meta))
+	builds := []string{"v2.366.0", "v2.396.0", "main"}
+	for _, delay := range []string{"4s", "1.6s"} {
+		var header = []string{"request, every VictoriaLogs call delayed " + strings.TrimSuffix(delay, "s") + " s"}
+		var present []string
+		for _, bl := range builds {
+			if len(rec.pick(func(x row) bool { return x.Phase == "1821" && x.Range == delay && x.Build == bl })) > 0 {
+				present = append(present, bl)
+				header = append(header, bl+": 15m / 3h after it / 3h 40 s later")
+			}
+		}
+		var rows [][]string
+		for _, req := range issuesDrilldownRequests {
+			c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+			for _, bl := range present {
+				var parts []string
+				for _, ph := range []string{"15m", "3h", "3h +40s"} {
+					x := rec.pick(func(x row) bool {
+						return x.Phase == "1821" && x.Range == delay && x.Build == bl && x.Path == req && x.Ask == ph
+					})
+					v := "-"
+					if len(x) > 0 {
+						v = seconds(x[0].Secs)
+						if x[0].Status != 200 {
+							v += fmt.Sprintf(" (%d)", x[0].Status)
+						}
+					}
+					parts = append(parts, v)
+				}
+				c = append(c, strings.Join(parts, " / ")+" s")
+			}
+			rows = append(rows, c)
+		}
+		table(&b, header, rows)
+		b.WriteString("\n")
+	}
+	var pageRowsOut [][]string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
+		c := []string{page}
+		for _, bl := range builds {
+			for _, ph := range []string{"3h", "3h repeat"} {
+				get := func(cell string) string {
+					x := rec.pick(func(x row) bool {
+						return x.Phase == "page" && x.Build == bl && x.Page == page && x.Ask == ph && x.Cell == cell
+					})
+					if len(x) == 0 || x[0].MS <= 0 {
+						return "-"
+					}
+					return tenth(x[0].MS / 1000)
+				}
+				c = append(c, get("first chart")+" / "+get("complete")+" s")
+			}
+		}
+		pageRowsOut = append(pageRowsOut, c)
+	}
+	table(&b, []string{"Logs Drilldown page, 4 s per call (first chart / complete)", "v2.366.0, 3h after 15m", "v2.366.0, 3h again",
+		"v2.396.0, 3h after 15m", "v2.396.0, 3h again", "main, 3h after 15m", "main, 3h again"}, pageRowsOut)
 	return b.String()
 }
 
@@ -590,7 +997,9 @@ var blocks = map[string][]struct {
 	docsPage: {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
-		{"loki-pods", lokiPods},
+		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
+		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"patterns-owner-forward", patternsOwnerForward},
 	},
 }
 

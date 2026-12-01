@@ -4,6 +4,7 @@
     "auto-release.yaml": {"group": "release", "required": false, "verifies": "On every push to main: decides from the changelog whether a release is due, validates, tags, builds, signs and publishes it, and refreshes the release metadata pull request."},
     "cancel-conflicted-pr-runs.yaml": {"group": "maintenance", "required": false, "verifies": "After a push to main, cancels the pull request runs of open pull requests that now conflict with main."},
     "change-scope.yaml": {"group": "pr-gates", "required": false, "verifies": "Reusable: reports which lanes of jobs a pull request needs (product, stack, baseline) from its changed files."},
+    "changelog-merge.yaml": {"group": "pr-gates", "required": false, "verifies": "On the pull request and on every push to main: the CHANGELOG a pull request's merge with the current main would produce files no entry under a version whose tag lacks it, does not conflict, and the branch is not stale across a release (release metadata pull requests by the release metadata rule)."},
     "changelog-pr.yaml": {"group": "pr-gates", "required": false, "verifies": "A pull request that changes shipped code carries a CHANGELOG entry under Unreleased."},
     "local-proof-pr.yaml": {"group": "pr-gates", "required": false, "verifies": "A ready pull request written by a person has a filled-in Local proof section in its description."},
     "ci.yaml": {"group": "pr-gates", "required": true, "verifies": "Unit tests, race, fuzz smoke, lint, conformance gate, image, compose stacks (e2e-compat, fleet, UI), helm and docker checks."},

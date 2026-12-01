@@ -1,0 +1,61 @@
+id: quality/pipeline-error-series-chosen-at-random
+title: Loki's pipeline error names a series of its first erroring step at random; the perf smoke accepts any series Loki could have named (upstream)
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A metric query whose samples carry `__error__` fails in Loki with HTTP 400
+  `pipeline error: '<type>' for series: '<series>'. Use a label filter ...`,
+  quoting one series that holds the error. Which one is chosen at random by
+  Loki's engine. The same request over the same data, asked 40 times of the
+  Loki engine oracle (logql.NewEngine over an in-memory querier that hands
+  the series in a fixed order), named 6 different series for a JSON parser
+  error on six streams at one time and 12 for unwrap conversion errors on
+  three streams; every erroring line was in the first step's window
+  (TestLokiPipelineErrorSeriesIsChosenAtRandom, LVP_RUN_ORACLES=1). A
+  frontend's query splitting can only add to that. The proxy names the
+  earliest failing line it finds, which is in Loki's first erroring step, so
+  its text equals Loki's status, error type and template, and its series is
+  one Loki could have named, but the texts rarely match byte for byte: the
+  perf smoke rows E6, E7 and `json rate by level (no filter, no drop)` failed
+  on main and on every pull request with "400 with different text".
+
+  Owner decision 2026-11-30: the perf smoke accepts such an answer only after
+  proving the proxy's series against the same Loki (bench/ab/error_series.py,
+  on shapes that declare `error_series` in shapes.json): the same error type
+  and the same text after the series; the proxy's series carries that
+  `__error__`; Loki's first erroring step t0 of the request, found by asking
+  the query over growing windows from its start on its grid; and the shape's
+  log query with every label of the series pinned answers a line whose labels
+  are exactly the series' in t0's range window. Error labels are pinned only
+  where the log query sees them (a parser error, not an unwrap conversion).
+  The facet is then marked with this case; any other outcome keeps the
+  difference (tests: bench/ab/tests/test_error_series.py, a later series, a
+  series no line has, a line with more labels, another type or template, a
+  series without the error, a window with no error).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max by (service_name) (max_over_time({service_name="cache-redis"} | logfmt | unwrap ttl [1m]))'
+    start: 'now-1h'
+    end: 'now'
+    step: '5'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, error]
+  expect: |
+    HTTP 400 with Loki's error type and template; the quoted series is one of
+    Loki's first erroring step, which may differ from the one Loki quoted.
+gap:
+  status: upstream
+  impact: explore-visible
+  effort: S
+  area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
+  loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
+  proxy: 'the earliest failing line''s series, in the first erroring step'
+  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py'
+  clusters: []

@@ -104,8 +104,10 @@ func TestLabelsRecentPointWindowListsTheIngesterWindowLikeLoki(t *testing.T) {
 //
 // conformance: semantics/labels-point-window-is-the-index-day
 func TestLabelsOlderPointWindowListsItsDayAndIsCached(t *testing.T) {
-	old := time.Now().Add(-30 * time.Hour)
-	day := old.UTC().Truncate(24 * time.Hour)
+	// Yesterday at noon UTC: always older than the ingester window, and every later point below stays in the same
+	// day whatever the hour the test runs at.
+	old := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
+	day := old.Truncate(24 * time.Hour)
 	fake := &fullRangeVL{earlyBefore: day.Add(time.Hour).UnixNano()} // a stream written in the day's first hour
 	_, mux := newBehaviorProxy(t, fake.server(t).URL, 0)
 	got := serveLokiStrings(t, mux, labelsPoint(old))

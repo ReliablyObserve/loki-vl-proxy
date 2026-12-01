@@ -445,3 +445,112 @@ func FuzzSizingGhostLRU(f *testing.F) {
 		}
 	})
 }
+
+// sampledKey is the first key fmt.Sprintf(format, i) the signals sample that
+// also satisfies ok (nil accepts every key).
+func sampledKey(t *testing.T, c *Cache, format string, ok func(string) bool) string {
+	t.Helper()
+	for i := 0; i < 1<<16; i++ {
+		key := fmt.Sprintf(format, i)
+		if _, sampled := c.sizing.sampled(key); sampled && (ok == nil || ok(key)) {
+			return key
+		}
+	}
+	t.Fatal("no sampled key")
+	return ""
+}
+
+// A sampled full miss is classified from what this replica saw of the key:
+// never seen, stored and expired, stored and gone before its expiry, or
+// looked up but never stored; a found answer the caller did not serve for
+// freshness counts as bypassed. Counts are scaled by the sample rate.
+//
+// conformance: observability-cache-reuse-signals
+func TestSizingMissCauses(t *testing.T) {
+	c := sizingCache(t, 100, 1<<20)
+	class := ClassQueryRange
+	want := [MissCauseCount]int64{}
+	check := func(step string) {
+		t.Helper()
+		if got := sizingFlush(c).MissCauses[class]; got != want {
+			t.Fatalf("%s: miss causes %v, want %v", step, got, want)
+		}
+	}
+
+	first := sampledKey(t, c, "query_range:first%d", nil)
+	c.GetWithTier(first)
+	want[MissFirstSeen] += sizingSampleRate
+	check("first seen")
+	c.GetWithTier(first)
+	want[MissNotStored] += sizingSampleRate
+	check("seen, never stored")
+
+	expired := sampledKey(t, c, "query_range:expired%d", nil)
+	sizingRequest(c, expired, []byte("v"), time.Second)
+	want[MissFirstSeen] += sizingSampleRate
+	restore := AdvanceClockForTesting(2 * time.Second)
+	c.GetWithTier(expired)
+	restore()
+	want[MissExpired] += sizingSampleRate
+	check("expired")
+
+	evicted := sampledKey(t, c, "query_range:evicted%d", nil)
+	sizingRequest(c, evicted, []byte("v"), time.Hour)
+	want[MissFirstSeen] += sizingSampleRate
+	c.Invalidate(evicted)
+	c.GetWithTier(evicted)
+	want[MissEvicted] += sizingSampleRate
+	check("evicted")
+
+	// A hit is not a miss; a found answer not served counts as bypassed,
+	// for a sampled key only.
+	c.SetWithTTL(evicted, []byte("v"), time.Hour)
+	c.GetWithTier(evicted)
+	c.NoteFreshnessBypass(evicted)
+	want[MissBypassed] += sizingSampleRate
+	unsampled := ""
+	for i := 0; unsampled == ""; i++ {
+		if k := fmt.Sprintf("query_range:u%d", i); func() bool { _, s := c.sizing.sampled(k); return !s }() {
+			unsampled = k
+		}
+	}
+	c.NoteFreshnessBypass(unsampled)
+	check("hit and bypass")
+}
+
+// A key this replica looked up before, never stored here and does not hold a
+// replica of is not_replica.
+//
+// conformance: observability-cache-reuse-signals
+func TestSizingMissCauseNotReplica(t *testing.T) {
+	c := sizingCache(t, 100, 1<<20)
+	pc := NewPeerCache(PeerConfig{SelfAddr: "self:3100", DiscoveryType: "static", StaticPeers: "self:3100,owner:3100", Timeout: 10 * time.Millisecond})
+	defer pc.Close()
+	c.SetL3(pc)
+	key := sampledKey(t, c, "query_range:nr%d", func(k string) bool { return !pc.IsReplica(k) })
+	c.GetWithTier(key)
+	c.GetWithTier(key)
+	got := sizingFlush(c).MissCauses[ClassQueryRange]
+	if got[MissFirstSeen] != sizingSampleRate || got[MissNotReplica] != sizingSampleRate || got[MissNotStored] != 0 {
+		t.Fatalf("miss causes %v", got)
+	}
+	// The same key looked up on a replica of it is not_stored.
+	own := sampledKey(t, c, "query_range:own%d", pc.IsReplica)
+	c.GetWithTier(own)
+	c.GetWithTier(own)
+	if got := sizingFlush(c).MissCauses[ClassQueryRange]; got[MissNotStored] != sizingSampleRate {
+		t.Fatalf("miss causes %v", got)
+	}
+}
+
+// conformance: observability-cache-reuse-signals
+func TestSizingMissCauseNames(t *testing.T) {
+	for c := MissCause(0); c < MissCauseCount; c++ {
+		if c.String() == "unknown" || c.String() == "" {
+			t.Fatalf("cause %d has no name", c)
+		}
+	}
+	if MissCauseCount.String() != "unknown" {
+		t.Fatal("out of range cause named")
+	}
+}

@@ -109,7 +109,7 @@ A changelog entry and a release are tied to one question: does the pull request 
 
 Everything else (tests, `bench/`, `conformance/`, `scripts/`, `.github/`, compose files, `examples/`, `docs/`, `website/`) never needs an entry and never cuts a release. The release bot (`auto-release.yaml`) applies the same rule to the files changed since the last tag, and releases only when `[Unreleased]` has content.
 
-Dependency-only pull requests (all commits `build(deps):` / `build(deps-dev):`) are exempt. Released version sections are never edited: put entries under `[Unreleased]`, and after a rebase across a release check that none slipped into the version that was cut (a deliberate history fix uses a `docs(changelog):` commit). Check locally against your base branch:
+Dependency-only pull requests (all commits `build(deps):` / `build(deps-dev):`) are exempt. Released version sections are never edited: put entries under `[Unreleased]`, and after a rebase across a release check that none slipped into the version that was cut (a deliberate history fix uses a `docs(changelog):` commit). The gate judges the merge with the base too: a branch cut before a release whose merge would file its entries under that release fails. After a release, the `changelog-merge` status turns every open pull request that changes `CHANGELOG.md` red until its branch is updated, and stays red while the merge files an entry under a version whose tag does not contain it. Check locally against your base branch:
 
 ```bash
 python3 scripts/ci/check_changelog_pr.py --base origin/main --head HEAD
