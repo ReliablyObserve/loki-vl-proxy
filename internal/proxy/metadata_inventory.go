@@ -602,15 +602,20 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	// a time until the first VictoriaLogs read of the listing succeeds, and
 	// then all at once: each is a few minutes of data, and reading them four
 	// at a time made a cold or revalidated near-now window ceil(n/4) rounds
-	// of VictoriaLogs calls. While VictoriaLogs fails, a listing still sends
-	// at most -metadata-inventory-parallelism calls before the failure stops
-	// it. Bucket scans still take the replica's inventory read slots
+	// of VictoriaLogs calls. When a listing read of this replica succeeded
+	// within inventoryHealthyFor and none failed since, they all start at
+	// once from the beginning, so a refresh is one round. A failed listing
+	// read ends that state, after which a listing sends at most
+	// -metadata-inventory-parallelism calls before a failure stops it. Bucket
+	// scans still take the replica's inventory read slots
 	// (-metadata-inventory-max-concurrent-reads).
 	var group errgroup.Group
 	limit := max(p.metadataInventoryParallelism, 1)
 	coarse, fine := make(chan struct{}, limit), make(chan struct{}, limit)
-	healthy := make(chan struct{})
-	var healthyOnce sync.Once
+	// When a listing read of this replica succeeded a moment ago and none
+	// failed since, the gate starts open: a refresh starts its pieces at once,
+	// in one round.
+	healthy, healthyOnce := listingHealthyGate(p.inventoryReadsHealthy())
 	var failed atomic.Bool
 	var tally inventoryTally
 	reread := 0
@@ -676,6 +681,17 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return nil, err
 	}
 	return merged, nil
+}
+
+// listingHealthyGate is the channel a listing's fine pieces wait on
+// (waitListingPieceSlot) and the once that closes it, closed already when
+// open is set.
+func listingHealthyGate(open bool) (chan struct{}, *sync.Once) {
+	healthy, once := make(chan struct{}), &sync.Once{}
+	if open {
+		once.Do(func() { close(healthy) })
+	}
+	return healthy, once
 }
 
 // inventoryTally counts how a listing answered its pieces.
@@ -1963,6 +1979,19 @@ func (p *Proxy) countInventoryRowsOnce(ctx context.Context, query string, seg in
 	return strconv.ParseInt(row.Rows, 10, 64)
 }
 
+// inventoryHealthyFor is how long after a listing read VictoriaLogs answered
+// a listing of this replica starts its 5-minute and minute buckets and edges
+// all at once, without first waiting for one of its own reads to succeed
+// (fetchVLListing). Any failed listing read ends it at once.
+const inventoryHealthyFor = time.Minute
+
+// inventoryReadsHealthy reports whether a listing read of this replica
+// succeeded within inventoryHealthyFor and none failed since.
+func (p *Proxy) inventoryReadsHealthy() bool {
+	at := p.inventoryListingOK.Load()
+	return at > 0 && cache.Now().UnixNano()-at < int64(inventoryHealthyFor)
+}
+
 // fetchVLListingOnce is one VictoriaLogs listing call over the params' range.
 func (p *Proxy) fetchVLListingOnce(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	status, body, err := p.vlGetMetadataCoalesced(ctx, path, params)
@@ -1971,13 +2000,20 @@ func (p *Proxy) fetchVLListingOnce(ctx context.Context, path string, params url.
 		// that request went away; this one is still alive.
 		status, body, err = p.vlGetMetadataCoalesced(ctx, path, params)
 	}
-	if err != nil {
-		return nil, err
+	if err == nil && status >= 400 {
+		err = p.redactedBackendStatusError("", status, body)
 	}
-	if status >= 400 {
-		return nil, p.redactedBackendStatusError("", status, body)
+	var items []vlValueHits
+	if err == nil {
+		items, err = decodeVLValueHits(body)
 	}
-	return decodeVLValueHits(body)
+	switch {
+	case err == nil:
+		p.inventoryListingOK.Store(cache.Now().UnixNano())
+	case ctx.Err() == nil:
+		p.inventoryListingOK.Store(0)
+	}
+	return items, err
 }
 
 func withTimeRange(params url.Values, start, end int64) url.Values {

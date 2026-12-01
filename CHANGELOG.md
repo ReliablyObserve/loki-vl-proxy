@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A label listing that reads 5-minute and minute buckets again on a replica whose listing reads are succeeding does it in one round of VictoriaLogs calls instead of two (#1821). Such a refresh happens on every label picker of a quiet service (its empty buckets are read again after the 30 s negative TTL) and on any listing after the labels TTL. A listing used to start four of those pieces and wait for one to succeed before starting the rest. Now, when a listing read of the replica succeeded within the last minute and none failed since, all of them start at once. Measured with every call delayed 4 s, `/labels` under the selector of a service that writes one row every 7 minutes, refreshed every 35 s over a 1h window ending now: each refresh 8.1 s → 4.1 s, with the same calls (8 to 11 per refresh) and byte-equal answers. The first listing of a fresh process still takes two rounds. A failed listing read ends the healthy state at once, so listings that start after it stop after four calls again; listings that started in the minute before an outage may each have sent all of their pieces, within the replica's `-metadata-inventory-max-concurrent-reads` slots. Hour and day buckets keep `-metadata-inventory-parallelism`.
+
 ## [2.401.0] - 2026-12-01
 
 ### Fixed

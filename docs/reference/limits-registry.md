@@ -128,7 +128,7 @@ What one scan costs depends on the data, so each replica learns the limit instea
 
 ### `-metadata-inventory-max-concurrent-reads`
 
-32: two cold near-now listings run at full speed (a 1h window ending now is about fifteen 5-minute and minute buckets, read in two rounds), a third waits, so many users or tenants opening label pickers at once add at most 32 short listing calls per replica to VictoriaLogs (the fleet total is replicas x this value). With 32, five Drilldown listings opened at once behind a backend answering each call in 4.5 s finished within 18.2 s on one replica (54.0 s with 8 and four pieces at a time); long scans also take -backend-max-concurrent-metadata-scans slots. Raise it with VictoriaLogs cores when cold listings queue (outcome waited); lower it to protect a small VictoriaLogs. 0 removes the bound, as before this flag.
+32: two cold near-now listings run at full speed (a 1h window ending now is about fifteen 5-minute and minute buckets, read in one or two rounds), a third waits, so many users or tenants opening label pickers at once add at most 32 short listing calls per replica to VictoriaLogs (the fleet total is replicas x this value). With 32, five Drilldown listings opened at once behind a backend answering each call in 4.5 s finished within 18.2 s on one replica (54.0 s with 8 and four pieces at a time); long scans also take -backend-max-concurrent-metadata-scans slots. Raise it with VictoriaLogs cores when cold listings queue (outcome waited); lower it to protect a small VictoriaLogs. 0 removes the bound, as before this flag.
 
 ### `-metadata-inventory-warm-horizon`
 
