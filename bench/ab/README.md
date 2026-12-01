@@ -441,6 +441,13 @@ and `-probes.json`.
      in `shapes.json` (default 1; the unit is about 20 seconds). `series-level-fine-step`
      (10) and `mixed-parser-metrics` (9) carry the factor their measured cells need, so
      a shard of four of them no longer runs an hour next to shards of 90 ordinary cells.
+     A shape can carry its own `cost_factor` too, multiplying its cells only: B2 of
+     `aggregation-over-binary` (14) waits out Loki's 180 s timeout and a stitched answer
+     at 6h and 24h, so it gets a shard of its own instead of pushing a shard of 25
+     ordinary shapes past the job limit.
+     A cell's history is its range plus its shape's `end_offset`, so a set that asks
+     24h ending two days ago (`metadata-freshness`, a 72-hour seed) counts as a
+     long-history set and gets the long-seed shards.
      A shard seeds the history its longest range needs: about 6 minutes for the 26 hours of
      the 24h ranges, about 40 for the 50 hours of a 7d range. Sets with a range over 24h
      therefore share as few shards as keep their measuring in reach, and that seed counts in
@@ -893,10 +900,21 @@ names. A `topk` or `bottomk` answer is compared by the ranked values at every st
 several series tied at the cutoff was kept: Loki's own pick between them changes with the spelling of an equivalent
 query (`bench/parity/differ.py diff_ranked`; a wrong value, a missing or extra step and a different number of ranked
 series still differ). A shape may name, in `shapes.json` as `documented_values`, the registry deviation its *value*
-differences come from (B2, a count of series: `metric-identity/structured-metadata-splits-series`, owner-accepted);
+differences come from (B2 and F1-F4, counts of series: `metric-identity/structured-metadata-splits-series`,
+owner-accepted; for F1-F4 the Loki engine oracle over a real window's lines gives Loki's answer with their
+structured metadata and the proxy's without it);
 only a `values differ` facet of a range or instant query is covered, and only while the registry case is documented,
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.
+
+A pipeline error (HTTP 400 `pipeline error: '<type>' for series: '<series>'`) quotes one series of Loki's first
+erroring step, chosen at random by Loki's engine (`quality/pipeline-error-series-chosen-at-random`). A shape that
+declares `error_series` in `shapes.json` (its log query, the metric's range in seconds and whether the error labels
+are visible to a log query) has a `400 with different text` facet checked against the same Loki
+(`bench/ab/error_series.py`): the same type and text after the series, the proxy's series carrying that `__error__`,
+Loki's first erroring step found by asking growing windows from the request's start, and a line with exactly the
+series' labels in that step's window. Only then is the facet marked with that case; anything else still differs.
+E6, E7 and the control's `json rate by level (no filter, no drop)` declare it.
 
 To clear a flagged row: fix the path so the shape is within 2× Loki (target 1×)
 on cold, warm and refresh, and check the comment's PR ÷ Loki column; a row the

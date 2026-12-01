@@ -48,6 +48,22 @@ implementation:
   - "internal/proxy/drilldown.go Proxy.detectFieldSummariesStream"
   - "internal/proxy/http_utils.go Proxy.validateQuery, Proxy.writeError"
 
+decisions:
+  - id: label-browse-params-out-of-cache-key
+    chosen: |
+      Where -label-browse-extensions is off, limit, offset and search/q are
+      dropped from the /labels and /label/{name}/values response cache keys,
+      which then carry "@params-ignored-v1" after the label metadata key
+      version. With the extensions on, keys are unchanged.
+    over: ['keeping ignored parameters in the key (one entry and one VictoriaLogs listing per parameter value for identical answers)', 'dropping them without a version segment (nothing wrong would be served, but the two key forms would not be told apart across versions)', 'bumping the shared label key version (would also change the keys of replicas with the extensions on)']
+    why: 'The handlers read none of these parameters there, as Loki does, so requests that differ only in them have one answer.'
+    evidence: 'In process, 2026-11-30, TestLabelBrowseParamsShareOneAnswer: on base e5e2efa67 a label values request adding limit and offset to a cached plain request sent 2 more VictoriaLogs calls; with this change requests differing only in these parameters send none. On base the /labels variant also sent no calls (answered from the label inventory) but missed the response cache; it now shares the response entry (TestLabelBrowseCacheKeys). TestLabelBrowseParams_FleetSharesOneAnswer: across three replicas with the peer tier both endpoints share the owner''s entry with no further calls (not run on base).'
+    code: [internal/proxy/cache_keys.go]
+    tests: [TestLabelBrowseParamsShareOneAnswer, TestLabelBrowseCacheKeys, TestLabelBrowseParams_FleetSharesOneAnswer]
+    quality: 'answers unchanged; keys with the extensions on unchanged; tenant and credential scope stay in the key. Upgrade cost: where the extensions are off (the default profile), stored label listings are read once more after the upgrade.'
+    performance: 'BenchmarkLabelReadCacheKey, Apple M5 Pro, GOMAXPROCS=3, count 6, base e5e2efa67 vs change: allocations equal (20 memo, 39/43 computed); time not slower; B/op of a computed plain key +32 B (the version segment), of a computed browse key -48 B.'
+    pending: true
+
 cases:
   - profiles/dotted-name-parse-error
   - profiles/dotted-names-accepted-outside-loki-profile

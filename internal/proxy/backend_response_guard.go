@@ -121,9 +121,9 @@ type backendBodyGuard struct {
 	err    error
 }
 
-// BodyLimit lets the request coalescer read up to this guard's cap when it is
-// above the coalescer's own default.
-func (g *backendBodyGuard) BodyLimit() int64 { return g.limit }
+// BodyLimit lets the request coalescer read up to this guard's cap, or up to the decoded size limit (decodedBodyLimit,
+// read when the coalescer asks, not for every response), when it is above the coalescer's own 256 MiB default.
+func (g *backendBodyGuard) BodyLimit() int64 { return max(g.limit, g.p.decodedBodyLimit()) }
 
 func (g *backendBodyGuard) Read(b []byte) (int, error) {
 	if g.err != nil {
@@ -159,8 +159,13 @@ func (g *backendBodyGuard) Read(b []byte) (int, error) {
 		// limit: the backend did not abort it, and the client is told the limit.
 		g.err = err
 		g.p.observeInternalOperation(g.ctx, "backend_response_decoded_cap", "rejected", time.Since(g.start))
+		// The decoded limit is the larger of the two flags: the one that sets it is the one to raise.
+		flag := "-backend-max-buffered-response-bytes"
+		if tooLarge.limit > int64(g.p.limits().BufferedBackendBodyBytes) {
+			flag = "-backend-max-decoded-response-bytes"
+		}
 		g.p.log.Warn("backend response exceeds the decoded size limit",
-			"backend.route", g.path, "bytes_read", g.read, "limit", tooLarge.limit, "limit_flag", "-backend-max-buffered-response-bytes")
+			"backend.route", g.path, "bytes_read", g.read, "limit", tooLarge.limit, "limit_flag", flag)
 		return n, err
 	}
 	elapsed := time.Since(g.start)

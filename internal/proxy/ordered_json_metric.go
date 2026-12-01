@@ -83,6 +83,7 @@ func (p *Proxy) orderedJSONMetricMaxBytes() int64 {
 type orderedJSONStage struct {
 	parser    bool
 	logfmt    bool
+	unpack    bool   // an unpack parser: only its parser error is read (the JSON parser error check)
 	jsonField string // one top-level key, extracted under its own name
 	filter    *translator.DropCondition
 	line      func(string) bool
@@ -147,6 +148,8 @@ type orderedJSONMetricPlan struct {
 	// line Loki's parser rejects does (jsonSplitMode). Every mode but
 	// jsonSplitValid groups by detected_level alone and filters nothing.
 	split jsonSplitMode
+	// afterUnpack are the line filters after the unpack of an unpack split plan (jsonSplitUnpack).
+	afterUnpack []*logqlpkg.LineFilterStage
 	// groupServiceName reports a validOnly plan grouped by service_name, the
 	// stream label Loki assigns at ingest from the other stream labels (a
 	// parsed service_name key becomes service_name_extracted): VictoriaLogs
@@ -161,7 +164,7 @@ type orderedJSONMetricPlan struct {
 // are applied to what it answered. A query it does not own, or whose transform
 // arguments are invalid, is left to the general path (which reports them).
 func (p *Proxy) handleOrderedJSONMetricUnderTransform(w http.ResponseWriter, r *http.Request, requestStart time.Time, query, inner string, isRange bool) bool {
-	if _, ok := compileOrderedJSONMetric(inner); !ok {
+	if _, ok := compileOrderedMetric(inner, true); !ok {
 		if plan, _, vector := orderedJSONVectorPlan(inner); !vector || !plan.mixedParsers {
 			return false
 		}
@@ -206,7 +209,16 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if p.serveStreamGroupedParsers(w, r, query, isRange) {
 		return true
 	}
-	plan, ok := compileOrderedJSONMetric(query)
+	if p.serveRankedUnpackSplit(w, r, requestStart, query, isRange) {
+		return true
+	}
+	plan, ok := compileOrderedMetric(query, true)
+	if ok && plan.split == jsonSplitUnpack {
+		if p.serveUnpackSplitMetric(w, r, requestStart, query, isRange, plan) {
+			return true
+		}
+		ok = false
+	}
 	if !ok {
 		return p.handleOrderedJSONVectorMetric(w, r, requestStart, query, isRange)
 	}
@@ -408,11 +420,27 @@ func orderedJSONMetricTimes(r *http.Request, isRange bool) (time.Time, time.Time
 }
 
 func compileOrderedJSONMetric(query string) (*orderedJSONMetricPlan, bool) {
-	if !strings.Contains(query, "json") && !strings.Contains(query, "detected_level") {
+	return compileOrderedMetric(query, false)
+}
+
+// compileOrderedMetric is compileOrderedJSONMetric, and with unpack also the plan of an unpack split
+// (compileUnpackSplitMetric), from one parse.
+func compileOrderedMetric(query string, unpack bool) (*orderedJSONMetricPlan, bool) {
+	jsonText := strings.Contains(query, "json") || strings.Contains(query, "detected_level")
+	unpack = unpack && strings.Contains(query, "unpack")
+	if !jsonText && !unpack {
 		return nil, false
 	}
 	expr, err := parseLogQLExpr(noFlowCtx, query)
 	if err != nil {
+		return nil, false
+	}
+	if unpack {
+		if plan, ok := compileUnpackSplitMetric(expr); ok {
+			return plan, true
+		}
+	}
+	if !jsonText {
 		return nil, false
 	}
 	return compileOrderedJSONMetricExpr(expr)
@@ -3538,7 +3566,7 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 			return nil, false, err
 		}
 		switch {
-		case stage.parser:
+		case stage.parser && !stage.unpack:
 			if !plan.noLabels && (plan.required == nil || len(extracted) != len(plan.required)) {
 				if plan.mixedParsers && len(line) > 1<<20 {
 					return nil, false, errOrderedJSONComplexity
@@ -3588,15 +3616,35 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 				return nil, false, nil
 			}
 		default:
-			applyOrderedJSONFields(stage, labels)
-			for name := range metadata {
-				if _, exists := labels[name]; !exists {
-					delete(metadata, name)
-				}
+			var err error
+			if line, err = plan.applyRowStage(stage, line, labels, metadata); err != nil {
+				return nil, false, err
 			}
 		}
 	}
 	return labels, true, nil
+}
+
+// applyRowStage is a stage of a row that neither parses keys nor filters: an unpack, of which only the parser error
+// is read and whose `_entry` the later stages read in place of a packed line, or a drop or a keep, which also forgets
+// the metadata labels it removed. It returns the line the later stages read.
+func (plan *orderedJSONMetricPlan) applyRowStage(stage orderedJSONStage, line string, labels map[string]string, metadata map[string]bool) (string, error) {
+	if stage.unpack {
+		if err := plan.recordJSONError(labels, unpackLineError(line)); err != nil {
+			return line, err
+		}
+		if labels["__error__"] == "" {
+			line = unpackedLine(line)
+		}
+		return line, nil
+	}
+	applyOrderedJSONFields(stage, labels)
+	for name := range metadata {
+		if _, exists := labels[name]; !exists {
+			delete(metadata, name)
+		}
+	}
+	return line, nil
 }
 
 func applyOrderedJSONFields(stage orderedJSONStage, labels map[string]string) {
@@ -4129,10 +4177,10 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if !keep {
 			continue
 		}
-		if labels["__error__"] != "" && labels["__preserve_error__"] != "true" {
-			return lokiPipelineError(labels)
+		if err := p.orderedJSONSpanRowError(ctx, plan, row, labels); err != nil {
+			return err
 		}
-		labels = plan.groupLabels(labels)
+		labels = p.orderedJSONSpanSeriesLabels(plan, reader.levels, row, labels, desc)
 		accepted := true
 		for _, value := range labels {
 			// Recorded Loki 3.7.10 drops a sample only when a replacement
@@ -4157,6 +4205,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		value := 1.0
 		if plan.function == "bytes_rate" || plan.function == "bytes_over_time" {
 			value = float64(len(row["_msg"]))
+			if plan.unpacksLine() {
+				value = float64(len(unpackedLine(row["_msg"])))
+			}
 		}
 		entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
 		reader.series[key] = entry
@@ -4168,6 +4219,33 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return orderedJSONResponseLimitError(reader.maxBytes)
 	}
 	return ctx.Err()
+}
+
+// orderedJSONSpanRowError is the error a row whose pipeline set __error__ answers (none when the row keeps the label
+// with __preserve_error__): Loki's pipeline error, which for an unpack split names the failing sample's labels with
+// the level its ingest set.
+func (p *Proxy) orderedJSONSpanRowError(ctx context.Context, plan *orderedJSONMetricPlan, row, labels map[string]string) error {
+	if labels["__error__"] == "" || labels["__preserve_error__"] == "true" {
+		return nil
+	}
+	if plan.split == jsonSplitUnpack {
+		if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
+			return pipelineErr
+		}
+	}
+	return lokiPipelineError(labels)
+}
+
+// orderedJSONSpanSeriesLabels is the series a row counts in. For an ungrouped unpack split it is the series of the
+// stats read: one per stream and the level of its stored fields, which is all the stats read groups a stream without
+// a level label by. levels is a copy, so the body scan it turns off stays off only here.
+func (p *Proxy) orderedJSONSpanSeriesLabels(plan *orderedJSONMetricPlan, levels logRowLevels, row, labels map[string]string, desc cachedLogQueryStreamDescriptor) map[string]string {
+	if plan.split != jsonSplitUnpack || plan.aggregated {
+		return plan.groupLabels(labels)
+	}
+	levels.bodyScan = false
+	level := levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)).String()
+	return p.buildMetricSeriesEntry(row["_stream"], "", &level, []string{"_stream"}, false, []string{"_stream"}).translated
 }
 
 // Raw VL rows have not executed unpack_json. Fields outside _stream may be

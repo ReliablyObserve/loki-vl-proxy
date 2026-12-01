@@ -1,0 +1,6 @@
+go test fuzz v1
+int64(-22)
+byte('/')
+byte('\x1c')
+byte('¾')
+bool(true)

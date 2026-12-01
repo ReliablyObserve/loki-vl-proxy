@@ -12,6 +12,7 @@ import (
 // result. See docs/reference/limits-registry.md.
 const (
 	DefaultBackendMaxBufferedResponseBytes   = 64 << 20  // -backend-max-buffered-response-bytes
+	DefaultBackendMaxDecodedResponseBytes    = 256 << 20 // -backend-max-decoded-response-bytes
 	DefaultBinaryMetricMaxOperandBytes       = 256 << 20 // -binary-metric-max-operand-bytes
 	DefaultBinaryMetricMaxArrays             = 2_000_000 // -binary-metric-max-arrays
 	DefaultMultiTenantMaxFanout              = 64        // -multi-tenant-max-fanout
@@ -23,6 +24,7 @@ const (
 	DefaultPatternsSecondPassMaxRows         = 8_000     // -patterns-second-pass-max-rows
 	DefaultPatternsSecondPassMaxWindows      = 8         // -patterns-second-pass-max-windows
 	DefaultPatternsMaxCountsRows             = 250_000   // -patterns-max-counts-rows
+	DefaultDetectedLabelsMaxStreams          = 50_000    // -detected-labels-max-streams
 	DefaultDrilldownMaxStatsBuckets          = 120       // -drilldown-max-stats-buckets
 	DefaultMaxZeroFillBuckets                = 32_768    // -max-zero-fill-buckets
 	DefaultManualRangeMetricRowLimit         = 1_000_000 // -manual-range-metric-row-limit
@@ -49,7 +51,10 @@ const (
 
 // executionLimits carries the resolved limits of one proxy instance.
 type executionLimits struct {
-	BufferedBackendBodyBytes  int
+	BufferedBackendBodyBytes int
+	// DecodedBackendBodyBytes is the least a decoded (gunzipped or unzstd-ed) VictoriaLogs response may hold; the
+	// decoded limit is the larger of it and BufferedBackendBodyBytes (decodedBodyLimit).
+	DecodedBackendBodyBytes   int
 	BinaryOperandBytes        int
 	BinaryArrays              int
 	MultiTenantFanout         int
@@ -60,6 +65,7 @@ type executionLimits struct {
 	PatternsSecondPassRows    int
 	PatternsSecondPassWindows int
 	PatternsCountsRows        int
+	DetectedLabelsStreams     int
 	DrilldownStatsBuckets     int
 	ZeroFillBuckets           int
 	QueryLengthBytes          int
@@ -81,6 +87,7 @@ type executionLimits struct {
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
 type ExecutionLimitsConfig struct {
 	BackendMaxBufferedResponseBytes   int
+	BackendMaxDecodedResponseBytes    int
 	BinaryMetricMaxOperandBytes       int
 	BinaryMetricMaxArrays             int
 	MultiTenantMaxFanout              int
@@ -91,6 +98,7 @@ type ExecutionLimitsConfig struct {
 	PatternsSecondPassMaxRows         int
 	PatternsSecondPassMaxWindows      int
 	PatternsMaxCountsRows             int
+	DetectedLabelsMaxStreams          int
 	DrilldownMaxStatsBuckets          int
 	MaxZeroFillBuckets                int
 	MaxQueryLengthBytes               int
@@ -110,6 +118,7 @@ type ExecutionLimitsConfig struct {
 func defaultExecutionLimits() executionLimits {
 	return executionLimits{
 		BufferedBackendBodyBytes:  DefaultBackendMaxBufferedResponseBytes,
+		DecodedBackendBodyBytes:   DefaultBackendMaxDecodedResponseBytes,
 		BinaryOperandBytes:        DefaultBinaryMetricMaxOperandBytes,
 		BinaryArrays:              DefaultBinaryMetricMaxArrays,
 		MultiTenantFanout:         DefaultMultiTenantMaxFanout,
@@ -120,6 +129,7 @@ func defaultExecutionLimits() executionLimits {
 		PatternsSecondPassRows:    DefaultPatternsSecondPassMaxRows,
 		PatternsSecondPassWindows: DefaultPatternsSecondPassMaxWindows,
 		PatternsCountsRows:        DefaultPatternsMaxCountsRows,
+		DetectedLabelsStreams:     DefaultDetectedLabelsMaxStreams,
 		DrilldownStatsBuckets:     DefaultDrilldownMaxStatsBuckets,
 		ZeroFillBuckets:           DefaultMaxZeroFillBuckets,
 		QueryLengthBytes:          DefaultMaxQueryLengthBytes,
@@ -143,6 +153,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 		}
 	}
 	set(&limits.BufferedBackendBodyBytes, cfg.BackendMaxBufferedResponseBytes)
+	set(&limits.DecodedBackendBodyBytes, cfg.BackendMaxDecodedResponseBytes)
 	set(&limits.BinaryOperandBytes, cfg.BinaryMetricMaxOperandBytes)
 	set(&limits.BinaryArrays, cfg.BinaryMetricMaxArrays)
 	set(&limits.MultiTenantFanout, cfg.MultiTenantMaxFanout)
@@ -153,6 +164,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.PatternsSecondPassRows, cfg.PatternsSecondPassMaxRows)
 	set(&limits.PatternsSecondPassWindows, cfg.PatternsSecondPassMaxWindows)
 	set(&limits.PatternsCountsRows, cfg.PatternsMaxCountsRows)
+	set(&limits.DetectedLabelsStreams, cfg.DetectedLabelsMaxStreams)
 	set(&limits.DrilldownStatsBuckets, cfg.DrilldownMaxStatsBuckets)
 	set(&limits.ZeroFillBuckets, cfg.MaxZeroFillBuckets)
 	set(&limits.QueryLengthBytes, cfg.MaxQueryLengthBytes)
@@ -179,10 +191,19 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 // limits returns this proxy's resolved limits. Proxy values built directly in
 // tests, without New, fall back to the built-in defaults.
 func (p *Proxy) limits() executionLimits {
+	return *p.limitsRef()
+}
+
+// builtinExecutionLimits is what a Proxy built without limits resolves to. Read only.
+var builtinExecutionLimits = defaultExecutionLimits()
+
+// limitsRef is limits without the copy of the struct, for a hot path that reads a field or two. The caller never
+// writes through it.
+func (p *Proxy) limitsRef() *executionLimits {
 	if p == nil || p.execLimits.EntriesPerQuery <= 0 {
-		return defaultExecutionLimits()
+		return &builtinExecutionLimits
 	}
-	return p.execLimits
+	return &p.execLimits
 }
 
 type executionLimitsKey struct{}

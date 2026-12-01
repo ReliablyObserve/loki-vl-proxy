@@ -729,9 +729,10 @@ services:
       start_period: 5s
 
   # The Drilldown last-answer ring (compose profile "ddlast";
-  # TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers): three replicas in
-  # a peer ring of their own over a VictoriaLogs of their own, which the test
-  # pauses, so no other test sees the pause.
+  # TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers,
+  # TestFleet_DrilldownShorterRangeServesANewRangeOnPeers): three replicas in
+  # a peer ring of their own over a VictoriaLogs of their own, which the tests
+  # pause, so no other test sees the pause.
   victorialogs-ddlast:
     profiles: ["ddlast"]
     image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}

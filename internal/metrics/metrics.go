@@ -47,15 +47,20 @@ type Metrics struct {
 	// Proxy-side internal operation visibility
 	internalOperationTotal     map[string]*atomic.Int64 // "operation<sep>outcome" → count
 	internalOperationDurations map[string]*histogram    // "operation<sep>outcome" → duration histogram
-	loweringShadowTotal        map[string]*atomic.Int64 // "result<sep>construct" → count
-	planDefectsTotal           map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
-	limitHitsTotal             map[string]*atomic.Int64 // "limit<sep>outcome" → count
-	queryComplexity            queryComplexityRejections
+	// internalOperationSeries finds both series of an operation and outcome without building their key, so a
+	// recorded operation allocates nothing once its series exist.
+	internalOperationSeries map[internalOperationKey]internalOperationSeries
+	loweringShadowTotal     map[string]*atomic.Int64 // "result<sep>construct" → count
+	planDefectsTotal        map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
+	limitHitsTotal          map[string]*atomic.Int64 // "limit<sep>outcome" → count
+	queryComplexity         queryComplexityRejections
 
 	// Per-request work and phase times, and per-lookup cache times (request_flow.go)
 	flow *flowMetrics
 	// savings is what the proxy saved VictoriaLogs and its clients (vl_savings.go).
 	savings *savingsMetrics
+
+	requestSignals requestSignals // request_signals.go
 
 	// Singleflight coalescing stats
 	coalescedTotal         atomic.Int64 // requests served from coalesced results
@@ -263,7 +268,7 @@ var (
 		{endpoint: "alerts_prometheus", route: "/prometheus/api/v1/alerts"},
 	}
 	defaultMetricSeedStatuses  = []int{200, 400, 404, 429, 500, 502, 503}
-	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout"}
+	defaultClientErrorReasons  = []string{"bad_request", "rate_limited", "not_found", "body_too_large", "timeout", "canceled"}
 	defaultTupleModes          = []string{"default_2tuple", "categorize_labels_3tuple"}
 	defaultConnGaugeStates     = []string{"new", "active", "idle"}
 	defaultConnEventStates     = []string{"new", "active", "idle", "hijacked", "closed"}
@@ -1686,6 +1691,28 @@ func (m *Metrics) RecordTupleMode(mode string) {
 	counter.Add(1)
 }
 
+// EndpointCacheCounters returns the counters of loki_vl_proxy_cache_hits_by_endpoint
+// and loki_vl_proxy_cache_misses_by_endpoint for endpoint and route, created once:
+// a caller resolves them when it builds a route's handler and adds to them per
+// request without a map lookup or an allocation. They count the Loki answer
+// cache's outcome of each client request and leave the totals of RecordCacheHit
+// and RecordCacheMiss alone.
+func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses *atomic.Int64) {
+	key := joinMetricKey(endpoint, normalizeMetricRoute(route, endpoint))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hits, misses = m.endpointCacheHits[key], m.endpointCacheMisses[key]
+	if hits == nil {
+		hits = &atomic.Int64{}
+		m.endpointCacheHits[key] = hits
+	}
+	if misses == nil {
+		misses = &atomic.Int64{}
+		m.endpointCacheMisses[key] = misses
+	}
+	return hits, misses
+}
+
 // RecordEndpointCacheHit records a cache hit for a specific endpoint.
 func (m *Metrics) RecordEndpointCacheHit(endpoint string) {
 	m.RecordEndpointCacheHitWithRoute(endpoint, "")
@@ -1867,6 +1894,14 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 	if d < 0 {
 		d = 0
 	}
+	m.mu.RLock()
+	series, found := m.internalOperationSeries[internalOperationKey{operation, outcome}]
+	m.mu.RUnlock()
+	if found {
+		series.counter.Add(1)
+		series.hist.observe(d.Seconds())
+		return
+	}
 	key := joinMetricKey(operation, outcome)
 	m.mu.RLock()
 	counter, cok := m.internalOperationTotal[key]
@@ -1890,8 +1925,23 @@ func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Dura
 		}
 		m.mu.Unlock()
 	}
+	m.mu.Lock()
+	if m.internalOperationSeries == nil {
+		m.internalOperationSeries = map[internalOperationKey]internalOperationSeries{}
+	}
+	m.internalOperationSeries[internalOperationKey{operation, outcome}] = internalOperationSeries{counter, hist}
+	m.mu.Unlock()
 	counter.Add(1)
 	hist.observe(d.Seconds())
+}
+
+// internalOperationKey is an operation and outcome of loki_vl_proxy_internal_operation.
+type internalOperationKey struct{ operation, outcome string }
+
+// internalOperationSeries are the counter and histogram of one internalOperationKey.
+type internalOperationSeries struct {
+	counter *atomic.Int64
+	hist    *histogram
 }
 
 // RecordCoalesced records a request that was served from a coalesced result.

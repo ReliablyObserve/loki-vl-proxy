@@ -1,0 +1,6 @@
+go test fuzz v1
+int64(274)
+byte('\x06')
+byte('½')
+byte('Ö')
+bool(false)
