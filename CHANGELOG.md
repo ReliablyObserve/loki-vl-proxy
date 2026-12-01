@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
 ### Performance
 
 - `/loki/api/v1/patterns` on a replica that does not hold the selector's pattern state no longer waits up to 30 s on the state's owner and then up to 30 s on the next replica before answering itself. It forwards the request once, to the first holder that answers a presence check, for at most `-patterns-owner-forward-timeout` (new, default 30s), or the request's deadline less `-patterns-owner-forward-margin` (new, default 2s) when it carries one; the owner stops its work for the request when the forwarding replica stops waiting (its VictoriaLogs reads get the rest as their timeout). An owner whose state cannot answer the request (more lines than it builds a state from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the replica answers from the range's own lines without counting them again or building a second state. Measured with three replicas, RF1 and RF2, a 30,000-line selector without a state and the owner's VictoriaLogs reads delayed: 12 s slower reads 24.3 s → 12.6 s; 20 s slower 30.3 s (past the forward timeout, the owner's reads repeated elsewhere: 8 VictoriaLogs calls) → 20.5 s (4 calls). Answers are unchanged (the same patterns on 8 of 8 scenarios); requests whose owner answers from its state are unchanged. Forwarded requests have their own response cache and flight keys on the owner, so the owner's no-state reply never answers a client.
