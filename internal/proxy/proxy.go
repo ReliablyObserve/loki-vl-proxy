@@ -79,6 +79,10 @@ var compatCaptureBufPool = sync.Pool{
 // (semantics/keep-names-and-matchers).
 const keepMetadataProjectionResponseVersion = "@keep-metadata-projection-v3:"
 
+// jsonLineErrorLabelsResponseVersion fences the answers of a log query whose | json stage marks the lines it cannot
+// parse with Loki's __error__ and __error_details__ (log_parse_error_labels.go).
+const jsonLineErrorLabelsResponseVersion = "@json-line-error-labels-v1:"
+
 // keepMetadataProjectionResponseKeyVersion fences pre-fix keep replies in
 // local and peer-fed response caches and in the log window fragments
 // (newLogQueryShape). The projection can affect any mapped field name, so the

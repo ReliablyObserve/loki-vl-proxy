@@ -121,7 +121,8 @@ func TestLogQuery_ParsedKeyNamedLikeStreamLabelGetsExtractedSuffix(t *testing.T)
 			}{
 				{"json", `{app="col"} | json`, []string{extractedJSONRow, extractedPlainRow}, map[string]extractedEntry{
 					`{"level":"debug","app":"inner","service_name":"inner","msg":"m1"}`: {stream: stream, parsed: jsonParsed},
-					"hello": {stream: stream},
+					// A line Loki's json parser rejects (semantics/json-error-labels-on-log-rows).
+					"hello": {stream: stream, parsed: map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol"}},
 				}},
 				{"logfmt value equal to the stream label", `{app="col"} | logfmt`, []string{extractedLogfmtRow}, map[string]extractedEntry{
 					"level=info app=inner msg=m2": {stream: stream, parsed: logfmtParsed},

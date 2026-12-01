@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A log query with a `| json` stage marks the lines the parser cannot read as Loki does. `{env="production"} | json` used to answer a logfmt or plain text line without labels. It now carries `__error__="JSONParserErr"` and `__error_details__` with Loki's message, for example `Value looks like object, but can't find closing '}' symbol`. The labels go on the stream by default and in the entry's parsed labels with categorize-labels, so in Explore such a line is a stream of its own, as in Loki.
+  - An extraction list (`| json a, b="c"`) sets the error with no details on a line that does not open like JSON. A member it fails to read gets the error with jsonparser's message.
+  - `| keep` keeps both labels.
+  - `| drop __error__` follows Loki: the details stay only when the parser had read a label before it failed.
+  - Answers for 1,365 line and stage pairs match Loki's.
+  - Still as before: filters on `__error__`, `| logfmt --strict`, `| unpack`, and the labels Loki reads before a failure.
+
+## [2.400.0] - 2026-11-30
+
 ### Performance
 
 - Logs Drilldown pages answer within a second when VictoriaLogs is slow (#1821). Drilldown asks for windows relative to now, so every visit and refresh missed the response cache of its metadata requests and waited for VictoriaLogs: the landing page's service list (`/index/volume`) blocked every chart behind it, and the service page waited for `/labels`, `/detected_labels` and `/detected_fields`.
