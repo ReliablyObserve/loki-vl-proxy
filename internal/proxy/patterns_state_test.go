@@ -31,6 +31,8 @@ type fakeStateVL struct {
 	lineRanges [][2]time.Time
 	// countsCalls counts the counts flow's groups and timeline queries.
 	countsCalls int
+	// beforeCount, when set, runs before a count query is answered (outside the lock).
+	beforeCount func()
 }
 
 var stateDigits = regexp.MustCompile(`[0-9]+`)
@@ -101,6 +103,9 @@ func (f *fakeStateVL) server(t *testing.T) *httptest.Server {
 		q := r.Form.Get("query")
 		from, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
 		to, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		if f.beforeCount != nil && strings.HasSuffix(q, "| stats count() as c") {
+			f.beforeCount()
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		var in []stateRow
