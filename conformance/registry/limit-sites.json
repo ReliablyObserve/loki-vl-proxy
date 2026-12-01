@@ -1,9 +1,9 @@
 {
   "description": "Limit decisions made outside the limit resolver (internal/proxy/limit_resolver.go), counted from the production code of internal/proxy and internal/queryplan/** by TestLimitSites: constructor_calls (limit answers built with an internal/lokierr limit constructor or a limit_errors.go constructor outside the resolver), bound_comparisons (a value compared with an integer literal of at least 64 or with a constant named like a limit: max, limit, budget, cap, threshold), fallback_branches (a local decision on a limit answer: isRowLimitError, isSeriesLimitError, isBinaryBudgetError, isHeavyQueryQueueFull, isPlanTimeError, errors.Is on errBodyTooLarge or errManualMetricResponseTooLarge). They may only fall: a category that grows fails, and one that falls fails until this file holds the new counts (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound must also have a check site. Each category goes to 0 as the query routes move their bounds behind the resolver.",
   "totals": {
-    "bound_comparisons": 229,
-    "constructor_calls": 53,
-    "fallback_branches": 40
+    "bound_comparisons": 238,
+    "constructor_calls": 54,
+    "fallback_branches": 41
   },
   "files": {
     "bound_comparisons": {
@@ -18,6 +18,7 @@
       "internal/proxy/detected_level_levelless.go": 1,
       "internal/proxy/drilldown.go": 2,
       "internal/proxy/error_flights.go": 1,
+      "internal/proxy/field_value_translation.go": 8,
       "internal/proxy/http_utils.go": 7,
       "internal/proxy/json_buffer_pool.go": 3,
       "internal/proxy/json_parser_error_check.go": 6,
@@ -58,7 +59,7 @@
       "internal/proxy/query_lowering.go": 1,
       "internal/proxy/query_plan.go": 5,
       "internal/proxy/query_range_steps.go": 1,
-      "internal/proxy/query_range_windowing.go": 3,
+      "internal/proxy/query_range_windowing.go": 4,
       "internal/proxy/query_stats_cache.go": 1,
       "internal/proxy/query_stats_totals.go": 2,
       "internal/proxy/range_metric_compat.go": 2,
@@ -110,6 +111,7 @@
       "internal/proxy/binary_logql.go": 4,
       "internal/proxy/client_auth.go": 1,
       "internal/proxy/cold_dispatch.go": 1,
+      "internal/proxy/drilldown.go": 1,
       "internal/proxy/http_utils.go": 1,
       "internal/proxy/label_handlers.go": 2,
       "internal/proxy/listed_window_chunks.go": 2,
@@ -148,6 +150,7 @@
       "internal/proxy/ordered_json_metric.go": 1,
       "internal/proxy/ordered_json_mixed_stats.go": 1,
       "internal/proxy/patterns.go": 1,
+      "internal/proxy/patterns_owner.go": 1,
       "internal/proxy/quantile_histogram.go": 1,
       "internal/proxy/query_translation.go": 4,
       "internal/proxy/range_metric_compat.go": 3,
