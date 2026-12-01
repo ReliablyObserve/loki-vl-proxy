@@ -1781,6 +1781,7 @@
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
+    "internal/proxy/backend_decoded_limit_test.go | operator-configurable-limits",
     "internal/proxy/backend_heavy_test.go | backend-admission-and-heavy-query-queueing",
     "internal/proxy/backend_heavy_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/backend_heavy_test.go | heavy-metric-fetch-bounds",
@@ -4054,7 +4055,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 967,
+      "go": 968,
       "playwright": 3
     },
     "page_kinds": {

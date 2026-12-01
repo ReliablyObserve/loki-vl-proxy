@@ -2528,6 +2528,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 	}
 	raised := proxyRuntimeConfig{
 		backendMaxBufferedResponseBytes:   1 << 30,
+		backendMaxDecodedResponseBytes:    1 << 31,
 		binaryMetricMaxOperandBytes:       1 << 31,
 		binaryMetricMaxArrays:             50_000_000,
 		multiTenantMaxFanout:              4096,
@@ -2550,6 +2551,7 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 		cfg  proxyRuntimeConfig
 	}{
 		{"-backend-max-buffered-response-bytes", proxyRuntimeConfig{backendMaxBufferedResponseBytes: -1}},
+		{"-backend-max-decoded-response-bytes", proxyRuntimeConfig{backendMaxDecodedResponseBytes: -1}},
 		{"-binary-metric-max-operand-bytes", proxyRuntimeConfig{binaryMetricMaxOperandBytes: -1}},
 		{"-binary-metric-max-arrays", proxyRuntimeConfig{binaryMetricMaxArrays: -1}},
 		{"-multi-tenant-max-fanout", proxyRuntimeConfig{multiTenantMaxFanout: -1}},
