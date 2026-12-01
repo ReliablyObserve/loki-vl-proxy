@@ -98,15 +98,21 @@ var levelAfterStageQueries = func() (out []string) {
 		}
 	}
 	// A drop or a keep with a matcher, ahead of a parser or not: on a label the line or the stored fields hold (a, level,
-	// x), the level stays as ingested. `drop x != "j"` is a drop matcher, not a line filter.
+	// x), the level stays as ingested. `drop x != "j"` is a drop matcher, not a line filter. A matcher on detected_level
+	// removes the label where it picks the ingest value, and a keep without the name removes it everywhere: a json or
+	// logfmt parser after the removal writes the line's key of the name there (not over a stream label of the name, fixture
+	// 20), and a filter with no parser after it compares "" there.
 	matchers := []string{
 		`drop x != "j" | logfmt`, `drop x!="j" | logfmt`, `drop a="1" | json`, `drop level="info" | json`,
 		`drop level=~"err.*", a | logfmt`, `json | drop a="1" | logfmt`, `json | drop level!="info" | logfmt`,
 		`logfmt | drop a=~"1|2", level="error" | json`, `drop a="1"`, `json | drop level="error"`,
 		`keep detected_level, a="1" | json`, `keep detected_level, level="info" | logfmt`,
 		`json | keep detected_level, a!="2" | logfmt`, `json | keep detected_level, level=~"err.*"`,
+		`drop detected_level="error" | json`, `drop detected_level!~"err.*" | logfmt`, `json | drop detected_level="info" | logfmt`,
+		`drop detected_level="error"`, `keep detected_level="error" | json`, `keep a="1" | json`,
+		`json | keep a, detected_level=~"err.*" | logfmt`, `keep detected_level!="info"`,
+		`keep a="1"`, `drop detected_level=~"debug|info" | json`, `drop detected_level | logfmt`,
 	}
-	matchers = append(append(matchers, levelStagesLeftToTranslator...), `keep a="1"`)
 	for _, s := range matchers {
 		for _, f := range []string{`detected_level="error"`, `detected_level!="info"`, `detected_level=~"error|warn"`, `detected_level=""`} {
 			out = append(out, `{app="g"} | `+s+` | `+f)
@@ -120,23 +126,6 @@ var levelAfterStageQueries = func() (out []string) {
 	}
 	return out
 }()
-
-// levelStagesLeftToTranslator are the stages that write detected_level ahead of a filter on it which the lowering
-// leaves to the string translator (a drop or keep matcher on the label, a parser after a keep removed it): the
-// translator's answers differ from Loki's, a known difference (severity/detected-level-stage-side-effects). A query
-// with one of them is held to differ until the lowering writes it, which then must answer as Loki does.
-var levelStagesLeftToTranslator = []string{
-	`drop detected_level="error" | json`, `drop detected_level!~"err.*" | logfmt`, `json | drop detected_level="info" | logfmt`,
-	`drop detected_level="error"`, `keep detected_level="error" | json`, `keep a="1" | json`,
-	`json | keep a, detected_level=~"err.*" | logfmt`, `keep detected_level!="info"`,
-}
-
-// leftToTranslator reports a query of levelAfterStageQueries whose stages are one of levelStagesLeftToTranslator.
-func leftToTranslator(q string) bool {
-	return slices.ContainsFunc(levelStagesLeftToTranslator, func(s string) bool {
-		return strings.HasPrefix(q, `{app="g"} | `+s+` | detected_level`)
-	})
-}
 
 type levelAfterStageAnswer struct {
 	Q string `json:"q"`
@@ -218,7 +207,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 	if len(answers) != len(levelAfterStageQueries) {
 		t.Fatalf("%d recorded answers for %d queries: LVP_RUN_ORACLES=1 records them again", len(answers), len(levelAfterStageQueries))
 	}
-	translatorWrong, checked, delegatedRows, knownDifferent := 0, 0, 0, 0
+	translatorWrong, checked, delegatedRows := 0, 0, 0
 	for i, q := range levelAfterStageQueries {
 		a := answers[i]
 		if a.Q != q {
@@ -235,13 +224,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 				continue
 			}
 			checked++
-			switch same := slices.Equal(got.PlanRows, a.Loki); {
-			case delegated && leftToTranslator(q):
-				if same {
-					t.Errorf("%s on %s: the string translator answers as Loki: take it out of levelStagesLeftToTranslator", q, v)
-				}
-				knownDifferent++
-			case !same:
+			if !slices.Equal(got.PlanRows, a.Loki) {
 				t.Errorf("%s on %s: the plan answers %v, Loki %v\n%s", q, v, got.PlanRows, a.Loki, got.Plan)
 			}
 			if got.TranslatorErr != "" || !slices.Equal(got.TranslatorRows, a.Loki) {
@@ -252,7 +235,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 	if translatorWrong == 0 {
 		t.Error("the string translator answers every query as Loki does: the grid proves nothing")
 	}
-	t.Logf("%d query answers compared (%d left to the string translator, %d of them known to differ from Loki); the string translator differs from Loki on %d", checked, delegatedRows, knownDifferent, translatorWrong)
+	t.Logf("%d query answers compared (%d left to the string translator); the string translator differs from Loki on %d", checked, delegatedRows, translatorWrong)
 }
 
 func recordLevelAfterStageAnswers(t *testing.T) {

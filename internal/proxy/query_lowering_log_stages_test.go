@@ -510,13 +510,13 @@ var parserFormatFamilies = []struct {
 		`{app="a"} | json m="a.b", n="c" | m="x"`, `{app="a"} | json | (status="500" or level!="info")`,
 		`{app="a"} | json | k8s.pod.name="p"`,
 	}, []string{
-		`{app="a"} | drop detected_level | json | detected_level="error"`, `{app="a"} | json | service_name="x"`,
+		`{app="a"} | drop detected_level | json | logfmt | detected_level="error"`, `{app="a"} | json | service_name="x"`,
 		`{app="a"} | json | unpack`,
 	}},
 	{"Logfmt", []string{
 		`{app="a"} | logfmt`, `{app="a"} | logfmt | status >= 500 | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
 		`{app="a"} | logfmt a="b" | a!="x"`,
-	}, []string{`{app="a"} | drop detected_level | logfmt | detected_level="x"`}},
+	}, []string{`{app="a"} | drop detected_level | logfmt | json | detected_level="x"`}},
 	{"DropKeep", []string{
 		`{app="a"} | drop a, b`, `{app="a"} | keep c, d`, `{app="a"} | drop a="x", b`, `{app="a"} | keep a="x", b="y"`,
 		`{app="a"} |= "x" | drop detected_level`, `{app="a"} | keep a="x", b`,

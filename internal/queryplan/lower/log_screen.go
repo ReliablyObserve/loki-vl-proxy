@@ -79,8 +79,8 @@ func LogStagesOf(names []string) LogStages {
 //     and a spaced one whose expression is not spelled plainly (plainParserArg), a line_format with no blank before
 //     its template, a line_format or label_format template that is more than text and {{.name}} fields
 //     (plainTemplate);
-//   - a filter on service_name (the lowering leaves it to the translator), and detected_level named by a drop or
-//     keep matcher, a label_format or an extraction list;
+//   - a filter on service_name (the lowering leaves it to the translator), and detected_level named by a label_format
+//     or an extraction list (a drop or keep matcher on it only where the level filters are served);
 //   - a comparison with a signed number;
 //   - a word VictoriaLogs reserves as a field name before a parser (ReadsReservedField);
 //   - a quoted string with detected_level or service_name in it, a byte from \x00 to \x02 or an escape that could
@@ -171,18 +171,7 @@ func namesDerivedLabel(e *logql.LabelFilterExpr, name string) bool {
 func (s *metricScan) logKeyword(q, w string, j int) (done, ok bool) {
 	switch w {
 	case translate.DetectedLevelLabel:
-		// A name of a drop or a keep. A level filter after a stage (the lowering writes one only on the stored fields
-		// and the line), and the name with no comparison after it, which the parser keeps untyped.
-		if s.names && s.staged && s.stages&LogDropKeep != 0 && !comparisonFollows(q, j) {
-			return true, true
-		}
-		// A label filter, after any stage: the lowering writes it as Loki reads it unless a stage writes the label
-		// (level_after_stage.go). A stage that names the label with a comparison is turned away here.
-		if s.names || !comparisonFollows(q, j) || s.allowed&LogLevelFilter == 0 {
-			return true, false
-		}
-		s.stages |= LogLevelFilter
-		return true, true
+		return true, s.levelWord(q, j)
 	case "regexp", "pattern":
 		// A regexp or pattern parser: a family of its own, and one written with no blank before its expression. The
 		// word followed by anything but its quoted expression is a label (`| pattern="x"`), left to the translator.
@@ -232,6 +221,27 @@ func (s *metricScan) logKeyword(q, w string, j int) (done, ok bool) {
 		return true, false
 	}
 	return false, false
+}
+
+// levelWord reads detected_level in a log query (logKeyword): false for a use the screen turns away.
+func (s *metricScan) levelWord(q string, j int) bool {
+	// A name of a drop or a keep. A level filter after a stage (the lowering writes one only on the stored fields
+	// and the line), and the name with no comparison after it, which the parser keeps untyped.
+	if s.names && s.staged && s.stages&LogDropKeep != 0 && !comparisonFollows(q, j) {
+		return true
+	}
+	// A matcher of a drop or a keep: a level filter after it reads the value held ahead of it (heldLevelPlan),
+	// where the level filters are served.
+	if s.names && !s.flags && !s.template && s.stages&LogDropKeep != 0 && comparisonFollows(q, j) {
+		return s.allowed&LogLevelFilter != 0
+	}
+	// A label filter, after any stage: the lowering writes it as Loki reads it unless a stage writes the label
+	// (level_after_stage.go). A parser's extraction list or a label_format that names the label is turned away here.
+	if s.names || !comparisonFollows(q, j) || s.allowed&LogLevelFilter == 0 {
+		return false
+	}
+	s.stages |= LogLevelFilter
+	return true
 }
 
 // wordStage is the stage family a stage's word names.

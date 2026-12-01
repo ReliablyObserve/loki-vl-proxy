@@ -37,7 +37,13 @@ func TestLevelAfterStageServedFromPlan(t *testing.T) {
 		{`count_over_time({app="a"} | logfmt | detected_level="error" [1m])`, false},
 		{`sum by (app) (rate({app="a"} | logfmt | detected_level="error" [1m]))`, false},
 		{`{app="a"} | label_format detected_level="x" | detected_level="x"`, false},
-		{`{app="a"} | drop detected_level | json | detected_level="x"`, false},
+		// A drop or keep matcher on the label, and a json or logfmt parser after a removal: the plan filters the value
+		// Loki holds there; a second parser after a removal stays with the translator.
+		{`{app="a"} | drop detected_level | json | detected_level="x"`, true},
+		{`{app="a"} | drop detected_level="error" | json | detected_level="error"`, true},
+		{`{app="a"} | keep detected_level!="info" | detected_level=~"error|warn"`, true},
+		{`{app="a"} | json | keep a, detected_level=~"err.*" | logfmt | detected_level!="info"`, true},
+		{`{app="a"} | drop detected_level | json | logfmt | detected_level="x"`, false},
 	} {
 		t.Run(c.q, func(t *testing.T) {
 			got, err := on.translateLogResponseQuery(ctx, c.q)
@@ -58,18 +64,22 @@ func TestLevelAfterStageServedFromPlan(t *testing.T) {
 	}
 }
 
-// A line key called detected_level never hides the label from a filter, which Loki attaches at ingest; behind a
-// drop of it, or a keep without it, a filter reads what a parser then takes from the line, as before.
+// A line key called detected_level never hides the label from a filter, which Loki attaches at ingest, nor behind a
+// drop or keep matcher on it or a json or logfmt parser after a removal, where the plan filters the value Loki holds;
+// behind a stage the plan does not follow (a second parser after a removal) the response check stays.
 //
 // conformance: semantics/level-filter-after-stage
 func TestDetectedLevelFilterIsNoLineFieldFilter(t *testing.T) {
 	for q, want := range map[string]bool{
-		`{a="b"} | detected_level="x"`:                              false,
-		`{a="b"} | detected_level!="x" | level="y"`:                 false,
-		`{a="b"} | json | detected_level="x"`:                       false,
-		`{a="b"} | keep detected_level | detected_level="x"`:        false,
-		`{a="b"} | drop detected_level | json | detected_level="x"`: true,
-		`{a="b"} | keep a | logfmt | detected_level="x"`:            true,
+		`{a="b"} | detected_level="x"`:                                       false,
+		`{a="b"} | detected_level!="x" | level="y"`:                          false,
+		`{a="b"} | json | detected_level="x"`:                                false,
+		`{a="b"} | keep detected_level | detected_level="x"`:                 false,
+		`{a="b"} | drop detected_level | json | logfmt | detected_level="x"`: true,
+		`{a="b"} | drop detected_level | json | detected_level="x"`:          false,
+		`{a="b"} | keep a | logfmt | detected_level="x"`:                     false,
+		`{a="b"} | drop detected_level="y" | detected_level="x"`:             false,
+		`{a="b"} | keep detected_level="y" | json | detected_level="x"`:      false,
 	} {
 		lq, err := parsedLogQuery(q)
 		if err != nil {

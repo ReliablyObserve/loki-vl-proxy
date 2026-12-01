@@ -94,7 +94,7 @@ func levelFilterMode(prof Profile) translate.DetectedLevelFilterMode {
 // each filter that reads Loki's ingest value after a stage moved ahead of the stages (levelAfterStage).
 func detectedLevelStages(sel *queryplan.LogSelect, prof Profile) (*queryplan.LogSelect, levelStages, string) {
 	var res levelStages
-	state := levelIngest
+	var state levelTrack
 	// first is the first stage a filter on the ingest value cannot stay behind (-1: none yet).
 	first := -1
 	moves := false
@@ -247,6 +247,9 @@ func resetLevelPlans() {
 	levelPlans.Lock()
 	clear(levelPlans.m)
 	levelPlans.Unlock()
+	heldLevelPlans.Lock()
+	clear(heldLevelPlans.m)
+	heldLevelPlans.Unlock()
 }
 
 // dropsOnlyErrorLabels reports whether d drops the parser error labels alone, which leaves the level inputs as

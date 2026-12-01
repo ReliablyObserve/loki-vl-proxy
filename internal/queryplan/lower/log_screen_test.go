@@ -69,7 +69,8 @@ func TestScreenLogStages(t *testing.T) {
 		{`{app="api"} | keep b, a=~"x"`, LogDropKeep},
 		{`{service_name="api"} | drop detected_level`, LogDropKeep},
 		{`{service_name="api"} | keep detected_level`, LogDropKeep},
-		{`{service_name="api"} | drop detected_level="info"`, 0},
+		{`{service_name="api"} | drop detected_level="info"`, LogDropKeep},
+		{`{app="api"} | keep detected_level!="info", a | json`, LogDropKeep | LogJSON},
 		{`{app="api"} | drop service_name`, 0},
 		{`{app="api"} | json | label_format x="{{.a}} {{ .b }}", y=z`, LogJSON | LogLabelFormat},
 		{`{app="api"} | label_format x="{{.a | upper}}"`, 0},
@@ -88,7 +89,8 @@ func TestScreenLogStages(t *testing.T) {
 		{`{app="api"} | json | line_format "{{.a}}" | detected_level="x"`, LogJSON | LogLineFormat | LogLevelFilter},
 		{`{app="api"} | json | detected_level="x"`, LogJSON | LogLevelFilter},
 		{`{app="api"} | drop detected_level | detected_level=~"x"`, LogDropKeep | LogLevelFilter},
-		{`{app="api"} | drop detected_level="x" | detected_level="x"`, 0},
+		{`{app="api"} | drop detected_level="x" | detected_level="x"`, LogDropKeep | LogLevelFilter},
+		{`{app="api"} | keep a="1" | json | detected_level=""`, LogDropKeep | LogJSON | LogLevelFilter},
 		{`{app="api"} | label_format detected_level="x" | detected_level="x"`, 0},
 		{`{app="api"} | label_format a=b | detected_level="x"`, LogLabelFormat | LogLevelFilter},
 		{`{app="api"} | json detected_level="a" | detected_level="x"`, 0},
@@ -307,6 +309,7 @@ func TestScreenLogStagesIn(t *testing.T) {
 		{`{a="b"} | json | logfmt`, LogJSON, 0}, {`{a="b"} | keep detected_level`, LogLevelFilter, 0},
 		{`{a="b"} | keep detected_level`, LogDropKeep, LogDropKeep}, {`{a="b"} | line_format "{{.a}}"`, LogLabelFormat, 0},
 		{`{a="b"} | logfmt --strict`, LogJSON, 0}, {`{a="b"} | logfmt --strict`, LogLogfmt, LogLogfmt},
+		{`{a="b"} | drop detected_level="x"`, LogDropKeep, 0}, {`{a="b"} | drop detected_level="x"`, LogDropKeep | LogLevelFilter, LogDropKeep},
 	} {
 		if got := ScreenLogStagesIn(tc.query, tc.allowed); got != tc.want {
 			t.Errorf("ScreenLogStagesIn(%q, %b) = %b, want %b", tc.query, tc.allowed, got, tc.want)

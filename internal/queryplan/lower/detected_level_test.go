@@ -57,7 +57,7 @@ func TestDetectedLevelFilterLoweringIsTheTranslatorsText(t *testing.T) {
 		`count_over_time({app="a"} | detected_level="err" [5m])`,
 	}
 	delegated := map[string]string{
-		`{app="a"} | drop detected_level | json | detected_level="info"`:                    levelAfterStageConstruct,
+		`{app="a"} | drop detected_level | json | logfmt | detected_level="info"`:           levelAfterStageConstruct,
 		`{app="a"} | label_format detected_level="x" | detected_level="x"`:                  levelAfterStageConstruct,
 		`count_over_time({app="a"} | drop detected_level="e" | detected_level="info" [1m])`: "RangeAgg " + levelAfterStageConstruct,
 		`{app="a"} | detected_level>5`:                                                      levelFormConstruct,
@@ -163,9 +163,25 @@ func TestDetectedLevelStagesEdges(t *testing.T) {
 		{`{a="b"} | keep a | detected_level=~"("`, false, levelFormConstruct},
 		{`{a="b"} | json | detected_level.="x"`, false, levelSpellingConstruct},
 		{`{a="b"} | json | detected_level="x" or a="y"`, false, levelTreeConstruct},
-		{`{a="b"} | drop detected_level | json | detected_level="x"`, false, levelAfterStageConstruct},
-		{`{a="b"} | drop detected_level="y" | detected_level="x"`, false, levelAfterStageConstruct},
-		{`{a="b"} | keep detected_level="y" | detected_level="x"`, false, levelAfterStageConstruct},
+		// A removal by a drop or keep matcher, and a json or logfmt parser after a removal: the value is held ahead of
+		// the stages in a log query; a metric row, a second removal or parser, a parser with arguments or after a
+		// line rewrite are left to the translator.
+		{`{a="b"} | drop detected_level | json | detected_level="x"`, false, ""},
+		{`{a="b"} | drop detected_level | json | detected_level="x"`, true, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y" | detected_level="x"`, false, ""},
+		{`{a="b"} | drop detected_level="y" | detected_level="x"`, true, levelAfterStageConstruct},
+		{`{a="b"} | keep detected_level="y" | detected_level="x"`, false, ""},
+		{`{a="b"} | keep a | logfmt | detected_level=~"x|y"`, false, ""},
+		{`{a="b"} | keep detected_level=~"y.*" | json | detected_level!="x"`, false, ""},
+		{`{a="b"} | drop detected_level | json | logfmt | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y" | keep a | json | detected_level="x"`, false, ""},
+		{`{a="b"} | drop detected_level="y" | drop detected_level="z" | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y", detected_level="z" | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | keep detected_level, detected_level="y" | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y" | json a="b" | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y" | logfmt --strict | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | drop detected_level="y" | regexp "(?P<a>.)" | detected_level="x"`, false, levelAfterStageConstruct},
+		{`{a="b"} | line_format "x" | keep a | json | detected_level="x"`, false, levelAfterStageConstruct},
 		{`{a="b"} | label_format detected_level="y" | detected_level="x"`, false, levelAfterStageConstruct},
 		{`{a="b"} | label_format y=detected_level | detected_level="x"`, false, levelAfterStageConstruct},
 		{`{a="b"} | label_format y=level | detected_level="x"`, false, ""},
@@ -324,6 +340,54 @@ func BenchmarkDetectedLevelFilterLowered(b *testing.B) {
 func BenchmarkDetectedLevelFilterTranslator(b *testing.B) {
 	canon := make([]string, len(detectedLevelBenchQueries))
 	for i, q := range detectedLevelBenchQueries {
+		canon[i] = logql.CanonicalizeLogRanges(q)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := translator.TranslateLogQLWithCapabilities(canon[i%len(canon)], nil, nil, logsql.Capabilities{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// levelHeldBenchQueries are log queries with a level filter behind a stage that writes the label (a drop or keep
+// matcher on it, a parser after a removal): the plan holds the value Loki has there (heldLevelPlan), where the string
+// translator, which served them before, filters the field the stages leave.
+var levelHeldBenchQueries = []string{
+	`{app="a"} | drop detected_level="error" | json | detected_level="error"`,
+	`{app="a"} | drop detected_level!~"err.*" | logfmt | detected_level!="info"`,
+	`{app="a"} | json | drop detected_level="info" | logfmt | detected_level=~"error|warn"`,
+	`{app="a"} | drop detected_level="error" | detected_level=""`,
+	`{app="a"} | keep detected_level="error" | json | detected_level="error"`,
+	`{app="a"} | keep a="1" | json | detected_level!="info"`,
+	`{app="a"} | json | keep a, detected_level=~"err.*" | logfmt | detected_level="error"`,
+	`{app="a"} | keep detected_level!="info" | detected_level=~"error|warn"`,
+}
+
+// The held level filters: the lowered path (parse, plan, lower).
+func BenchmarkLevelHeldLowered(b *testing.B) {
+	canon := make([]string, len(levelHeldBenchQueries))
+	for i, q := range levelHeldBenchQueries {
+		canon[i] = logql.CanonicalizeLogRanges(q)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		j := i % len(canon)
+		expr, _ := logql.Parse(canon[j])
+		pl, _ := queryplan.Build(expr, queryplan.Inputs{})
+		queryplan.Resolve(pl)
+		if _, err := PlanQuery(canon[j], pl, Profile{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// The held level filters: the string translator, which served them before.
+func BenchmarkLevelHeldTranslator(b *testing.B) {
+	canon := make([]string, len(levelHeldBenchQueries))
+	for i, q := range levelHeldBenchQueries {
 		canon[i] = logql.CanonicalizeLogRanges(q)
 	}
 	b.ReportAllocs()

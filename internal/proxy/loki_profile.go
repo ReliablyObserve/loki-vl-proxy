@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
@@ -496,8 +497,9 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			}
 		case *logqlpkg.LabelFilterStage:
 			conditions := labelFilterConditions(s.Expr, exposureBefore(pipeline[:i]))
-			if !removesDetectedLevel(pipeline[:i]) {
-				// Loki attaches detected_level at ingest: a line key of that name never hides the label.
+			if !removesDetectedLevel(pipeline[:i]) || lower.HoldsLevel(pipeline[:i]) {
+				// Loki attaches detected_level at ingest: a line key of that name never hides the label. Behind a drop
+				// or keep matcher on it, or a parser after a removal, the query plan filters the value Loki holds there.
 				conditions = slices.DeleteFunc(conditions, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
 			}
 			exposure.filters = append(exposure.filters, conditions...)

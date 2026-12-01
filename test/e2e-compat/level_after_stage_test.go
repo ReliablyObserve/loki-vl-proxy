@@ -115,13 +115,19 @@ func TestCompat_LevelAfterStageIngestLevels(t *testing.T) {
 var (
 	levelAfterStageStages = []string{`json`, `logfmt`, `json a="a"`, `regexp "a=(?P<n>\\d)"`, `pattern "<_> a=<n>"`, `drop a | decolorize`,
 		`drop level`, `keep detected_level, a`, `line_format "{{.a}} info"`, `label_format b=a`, `json | drop __error__, __error_details__`,
-		`drop detected_level`, `keep a`}
+		`drop detected_level`, `keep a`,
+		// Stages that write the label: a drop or keep matcher on it, and a json or logfmt parser after a removal.
+		`drop detected_level="error" | json`, `drop detected_level!~"err.*" | logfmt`, `json | drop detected_level="info" | logfmt`,
+		`drop detected_level="error"`, `keep detected_level="error" | json`, `keep a="1" | json`,
+		`json | keep a, detected_level=~"err.*" | logfmt`, `keep detected_level!="info"`, `drop detected_level=~"debug|info" | json`,
+		`drop detected_level | logfmt`}
 	levelAfterStageFilters = []string{`detected_level="error"`, `detected_level!="info"`, `detected_level=~"error|warn"`}
 )
 
-// A filter on detected_level behind a stage selects the entries Loki selects, through the proxy, and behind a stage
-// other than a json or logfmt parser the proxy's entries carry the detected_level labels Loki's do, category by
-// category. Behind those parsers the labels differ on lines with a level key of their own
+// A filter on detected_level behind a stage selects the entries Loki selects, through the proxy, among them a stage
+// that writes the label (a drop or keep matcher on it, a json or logfmt parser after a removal), and behind stages
+// with no json or logfmt parser and no matcher on the label the proxy's entries carry the detected_level labels Loki's
+// do, category by category. Behind those parsers the labels differ on lines with a level key of their own
 // (semantics/detected-level-labels-after-parser, open): only the selection is held there.
 //
 // conformance: semantics/level-filter-after-stage, severity-detected-level-derivation, loki_api_v1_query_range
@@ -174,7 +180,10 @@ func TestCompat_LevelFilterAfterStageLikeLoki(t *testing.T) {
 						t.Errorf("%s: Loki selects it, the proxy does not", names[stamp])
 						continue
 					}
-					if strings.HasPrefix(stage, "json") || stage == "logfmt" {
+					// The labels behind a parser (semantics/detected-level-labels-after-parser) and behind a drop or keep
+					// matcher on the label (severity/detected-level-stage-side-effects) are open: only the selection is held.
+					if strings.Contains(stage, "json") || strings.Contains(stage, "logfmt") || strings.Contains(stage, "detected_level=") ||
+						strings.Contains(stage, "detected_level!") {
 						continue
 					}
 					if g, w := level(got), level(want); g != w {

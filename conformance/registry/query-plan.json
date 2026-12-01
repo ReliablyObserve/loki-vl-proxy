@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 2881,
-      "keys": 2826,
+      "rows": 2883,
+      "keys": 2828,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -125,14 +125,14 @@
     }
   },
   "loki_differential": {
-    "queries": 320,
-    "lines": 12199,
+    "queries": 322,
+    "lines": 12275,
     "profiles": {
       "v1.49 loki profile": {
         "compared": 284,
         "not_comparable": {
           "Loki rejects the query": 6,
-          "reads detected_level, which Loki derives at ingest": 25,
+          "reads detected_level, which Loki derives at ingest": 27,
           "the handler's options are not reproduced": 5
         },
         "plan_matches_loki": 207,
@@ -202,7 +202,7 @@
         "compared": 284,
         "not_comparable": {
           "Loki rejects the query": 6,
-          "reads detected_level, which Loki derives at ingest": 25,
+          "reads detected_level, which Loki derives at ingest": 27,
           "the handler's options are not reproduced": 5
         },
         "plan_matches_loki": 207,
@@ -988,11 +988,11 @@
     }
   },
   "shadow": {
-    "rows": 26535,
+    "rows": 26559,
     "profiles": 12,
-    "native": 24250,
+    "native": 24272,
     "native_proxy_evaluated": 4644,
-    "native_loki_held": 1431,
+    "native_loki_held": 1453,
     "mismatches": 0,
     "rejected": 345,
     "delegated_by_construct": {
@@ -1011,6 +1011,7 @@
       "LabelReplace service_name grouping": 36,
       "LogSelect json extraction": 12,
       "LogSelect label format function": 24,
+      "LogSelect level filter after stage": 2,
       "LogSelect line format function": 24,
       "LogSelect unpack line": 48,
       "RangeAgg LogSelect line format function": 9,

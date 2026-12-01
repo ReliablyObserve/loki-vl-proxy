@@ -15,10 +15,14 @@ why: |
   groups by detected_level or is evaluated from ordered JSON rows. Any other
   metric query with such a filter behind a stage still filters the parsed or
   stored level field (the query plan leaves it to the string translator: its
-  exact text makes the stats route send a level probe). Value filters behind a stage
-  that writes the label remain open: a drop or keep matcher on it, a
-  `label_format` from or to it, a parser after it was removed (the line's key
-  of that name becomes the label) and unpack still filter the stored or parsed
+  exact text makes the stats route send a level probe). In a log query, a
+  value filter behind a drop or keep matcher on the label, or behind a json or
+  logfmt parser after a removal (the line's key of that name becomes the
+  label), selects Loki's entries too (semantics/level-filter-after-stage). Value
+  filters behind a stage that writes the label otherwise remain open: in a
+  metric query, behind a `label_format` from or to it, unpack, a second removal
+  or parser after a removal, or a parser with an extraction list, flags,
+  regexp or pattern after a removal they still filter the stored or parsed
   level field, and a label_format target may be classified as a parsed label
   instead of Loki's structured metadata.
 
@@ -62,7 +66,7 @@ gap:
   effort: S
   area: 'internal/proxy/detected_level.go, internal/translator/translator.go, internal/proxy/loki_profile.go (derived value filters and stage ordering)'
   loki: 'detected_level is ordinary structured metadata, so keep and drop act on it'
-  proxy: 'bare keep/drop, presence filters and value filters before or behind stages that leave the label corrected; value filters behind a stage that writes it and later label_format ordering remain open'
+  proxy: 'bare keep/drop, presence filters, value filters before or behind stages that leave the label and, in log queries, behind a drop or keep matcher on it or a json or logfmt parser after a removal corrected; other value filters behind a stage that writes it, metric forms of those, and later label_format ordering remain open'
   planned_test: 'TestCompat_DetectedLevelKeepDrop and TestCompat_DetectedLevelPresenceFilters (test/e2e-compat core); extend the live Loki comparison for exact-value filters and label_format ordering when fixed'
   note: 'The remaining value-filter and label_format differences reproduce with the existing dual-ingest fixture; they are not asserted as passing.'
   clusters:

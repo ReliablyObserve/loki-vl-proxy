@@ -330,7 +330,7 @@ func TestQueryPlanLowering_ServesDetectedLevelFilters(t *testing.T) {
 				t.Errorf("lowerLogSelect(%q) = %q, %v; want the translator's text %q", q, got, ok, want)
 			}
 		}
-		for _, q := range []string{`{a="b"} | drop detected_level | json | detected_level="error"`, `{a="b"} | service_name="x"`, `{a="b"} | detected_level`} {
+		for _, q := range []string{`{a="b"} | drop detected_level | json | logfmt | detected_level="error"`, `{a="b"} | service_name="x"`, `{a="b"} | detected_level`} {
 			if got, ok := p.lowerLogSelect(context.Background(), q, prof); ok {
 				t.Errorf("lowerLogSelect(%q) = %q, want the translator to answer", q, got)
 			}
