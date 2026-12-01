@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - New flag `-field-value-translation` (env `FIELD_VALUE_TRANSLATION`, Helm `extraArgs`): a table of canonical values for a field, in classes of one canonical value and its aliases. An alias in a string matcher becomes its canonical value (`{env="production"}` is read as `{env="prod"}`) in the request rewrite, before the cache, the plan, the translator and the proxy-evaluated steps read the query, in every query type and every route that takes a query: the matchers of a stream selector (log and metric queries at any depth, binary expressions, `label_replace`, `match[]` and `match`), a label filter in any position of a pipeline (with `and`, `or`, commas and parentheses, also behind a parser), and the matchers of `drop` and `keep`. A name that a `label_format` assigns is not translated for the rest of its pipeline. It is one value in, one value out: the match is never widened, a canonical value or a value in no class is left exactly as sent, and `=~` and `!~` are translated for a plain alternation of literals, alone or in one group. The text is edited in place and applied only when its parse equals the parse of the original with the same values translated, so a query is never translated in part; a query the validation rejects is left as sent. Stored data and answers do not change. An ambiguous table fails at startup. New operation `field_value_translation` (`translated`, `incomplete`, `invalid`) in `loki_vl_proxy_internal_operation_total`.
 
+### Security
+
+- A log query with many label filter or `label_format` stages no longer takes CPU time that doubles with each such
+  stage. Such a query, which Logs Drilldown can build when it is filtered by many fields, could keep a replica's CPU
+  busy for hours without calling VictoriaLogs, and the work went on after the client had gone. It now answers like
+  any other query, and answers do not change. Upgrading is recommended.
+
 ## [2.408.0] - 2026-12-01
 
 ### Performance
