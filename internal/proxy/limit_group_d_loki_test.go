@@ -66,7 +66,7 @@ func groupDDataSet() oraclerun.EngineDataSet {
 // evaluator, fed Loki's own operand answers, gives Loki's join at the default bounds and the limit answer under a
 // tight operand or output bound (the route reads a matched-only operand first:
 // TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys).
-// conformance: semantics/limits-group-d-known-difference, loki_api_v1_query_range
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, loki_api_v1_query_range
 func TestGroupDBoundsLokiAnswers(t *testing.T) {
 	answers := lokiEngineAnswers(t, groupDAnswers, []oraclerun.EngineDataSet{groupDDataSet()})
 	ids := []string{}

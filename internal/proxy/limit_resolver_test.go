@@ -31,7 +31,7 @@ func boundIs(err error, id limitspec.ID) bool {
 // TestLimitResolver_CheckAtUnderAndOverEveryBound: every bound admits a request that measures its value and answers
 // one that measures one more: Loki's 400 limit text with the flag and value for the log line, or Loki's own text for
 // Loki's 11,000-point bound. The defaults are the values the proxy held before the bounds were flags.
-// conformance: semantics/limits-group-d-known-difference, operator-configurable-limits
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, operator-configurable-limits
 func TestLimitResolver_CheckAtUnderAndOverEveryBound(t *testing.T) {
 	b := boundsOf(defaultExecutionLimits())
 	for id, want := range map[limitspec.ID]int64{
@@ -79,7 +79,7 @@ func TestLimitResolver_CheckAtUnderAndOverEveryBound(t *testing.T) {
 // TestLimitResolver_TenantBounds: the sample and point bounds resolve per tenant (the tenant's override, then
 // -tenant-default-limits, then the flag; a multi-tenant request takes the smallest of its tenants), the depth and the
 // evaluations stay instance-wide, and an override that is not a positive integer is refused at startup.
-// conformance: semantics/limits-group-d-known-difference, operator-configurable-limits
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, operator-configurable-limits
 func TestLimitResolver_TenantBounds(t *testing.T) {
 	p, err := New(Config{
 		BackendURL: "http://127.0.0.1:1", Cache: cache.New(time.Minute, 10), LogLevel: "error",
@@ -121,7 +121,7 @@ func TestLimitResolver_TenantBounds(t *testing.T) {
 
 // TestLimitResolver_TenantBoundsAreNeverPublished: the per-tenant bound keys are the proxy's own, so the limits the
 // proxy publishes for Logs Drilldown (/loki/api/v1/drilldown-limits) never carry them, whichever layer sets them.
-// conformance: semantics/limits-group-d-known-difference, limits/published-equals-enforced
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, limits/published-equals-enforced
 func TestLimitResolver_TenantBoundsAreNeverPublished(t *testing.T) {
 	keys := []string{"binary_metric_max_operand_samples", "binary_metric_max_output_samples", "metric_eval_max_points"}
 	defaults, tenant := map[string]any{}, map[string]any{}
@@ -244,7 +244,7 @@ func limitHits(t *testing.T, p *Proxy, flag, outcome string) string {
 // `limit reached while evaluating the query` (it was a 500 or a 400 with the proxy's own text), counted in
 // loki_vl_proxy_limit_hits_total; with the bound one step looser the same request answers 200. Loki has none of these
 // bounds and answers these queries 200 (TestGroupDBoundsLokiAnswers): a known difference while a bound is hit.
-// conformance: semantics/limits-group-d-known-difference, semantics/error-layer-proxy-limit-status, operator-configurable-limits, status-400
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, semantics/error-layer-proxy-limit-status, operator-configurable-limits, status-400
 func TestLimitResolver_GroupDBoundsAnswerLokiLimitText(t *testing.T) {
 	now := time.Now().Truncate(time.Minute)
 	srv, _ := boundStubVL(t, now.Add(-30*time.Minute).Unix())
@@ -256,8 +256,8 @@ func TestLimitResolver_GroupDBoundsAnswerLokiLimitText(t *testing.T) {
 			if w.Code != http.StatusBadRequest || w.Body.String() != "limit reached while evaluating the query" {
 				t.Fatalf("tight: %d %q, want 400 Loki's limit text", w.Code, w.Body.String())
 			}
-			if got := limitHits(t, p, boundFlags[tc.id], "answered"); got == "0" {
-				t.Fatalf("hit not counted")
+			if got := limitHits(t, p, boundFlags[tc.id], "answered"); got != "1" {
+				t.Fatalf("one request over the bound counted %s times", got)
 			}
 			_, h = limitProxy(t, srv.URL, func(l *ExecutionLimitsConfig) { tc.set(l, tc.fits) })
 			w = httptest.NewRecorder()
@@ -272,7 +272,7 @@ func TestLimitResolver_GroupDBoundsAnswerLokiLimitText(t *testing.T) {
 // TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys: a binary operand over -binary-metric-max-operand-samples
 // is read again keeping only the series the join matches, as an operand over the bytes it may buffer is; the request
 // is served when that read fits (counted as a fallback) and gets the limit answer only when it does not.
-// conformance: semantics/limits-group-d-known-difference, operator-configurable-limits
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, operator-configurable-limits
 func TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys(t *testing.T) {
 	now := time.Now().Truncate(time.Minute)
 	srv, _ := boundStubVL(t, now.Add(-30*time.Minute).Unix())
@@ -301,7 +301,7 @@ func TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys(t *testing.T) {
 
 // TestLimitResolver_EvalPointsUnreachableAtDefaults: with -metric-eval-max-points at its default no client request
 // reaches it: the request validation answers Loki's 11,000-point text first, and a window of 11,000 steps is served.
-// conformance: semantics/limits-group-d-known-difference
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
 func TestLimitResolver_EvalPointsUnreachableAtDefaults(t *testing.T) {
 	srv, calls := boundStubVL(t, time.Now().Unix())
 	_, h := limitProxy(t, srv.URL, nil)
@@ -334,7 +334,7 @@ func TestLimitResolver_EvalPointsUnreachableAtDefaults(t *testing.T) {
 // TestLimitResolver_EvalPointsBoundEveryWindow: each proxy-evaluated window (a range metric over raw rows, a bare
 // parser metric, a scalar operand) admits as many points as -metric-eval-max-points and answers one more with the
 // limit text.
-// conformance: semantics/limits-group-d-known-difference
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
 func TestLimitResolver_EvalPointsBoundEveryWindow(t *testing.T) {
 	start := time.Unix(1_700_000_000, 0)
 	for _, points := range []int{10, 11} {
@@ -386,7 +386,7 @@ func operandSampleCount(body []byte) (int64, bool) {
 // TestOperandSamplesOver: the byte scan that decides whether a captured operand is read again counts the samples the
 // join reads, through label values holding brackets, braces, quotes and escapes, and never reads an answer too short
 // to pass the bound.
-// conformance: semantics/limits-group-d-known-difference
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
 func TestOperandSamplesOver(t *testing.T) {
 	matrix := `{"status":"success","data":{"resultType":"matrix","result":[` +
 		`{"metric":{"pod":"a[1]","x":"{\"values\":[[1,\"2\"]]}"},"values":[[1,"1"],[2,"2"],[3,"3"]]},` +

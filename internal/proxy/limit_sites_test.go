@@ -212,7 +212,7 @@ func isBoundOperand(e ast.Expr, consts map[string]bool) bool {
 // in conformance/registry/limit-sites.json: a category that grows fails, naming the files that grew, and one that falls
 // fails until the file holds the new count (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound has a check
 // site. Each category goes to 0 as the routes move their bounds behind the resolver; a new limit goes through it.
-// conformance: semantics/limits-group-d-known-difference, operator-configurable-limits
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, operator-configurable-limits
 func TestLimitSites(t *testing.T) {
 	counts, checked := countLimitSites(t)
 	for id := limitspec.None + 1; id < limitspec.Count; id++ {
@@ -283,7 +283,7 @@ func limitspecIDName(id limitspec.ID) string {
 
 // TestLimitSitesCountsWhatItNames: the scan finds a site of every category in a sample of each, so a scan that stops
 // seeing a category cannot pass as a fall.
-// conformance: semantics/limits-group-d-known-difference
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
 func TestLimitSitesCountsWhatItNames(t *testing.T) {
 	src := `package x
 const maxThings = 3

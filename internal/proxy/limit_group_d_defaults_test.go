@@ -39,7 +39,7 @@ func groupDWideQuery(from, leaves int) string {
 // evaluations, past -binary-metric-max-evaluations) answer Loki's 400 `limit reached while evaluating the query`.
 // Every operand reads its own selector (shared operand reads would not evaluate it again) and every case runs on a
 // fresh proxy (a cached inner answer would not either). Loki answers all four 200 (TestGroupDBoundsLokiAnswers).
-// conformance: semantics/limits-group-d-known-difference
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
 func TestGroupDDefaultBoundsAnswer(t *testing.T) {
 	now := time.Now().Truncate(time.Minute)
 	ts := now.Add(-30 * time.Minute).Unix()

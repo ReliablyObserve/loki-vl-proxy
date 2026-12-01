@@ -331,6 +331,12 @@
     "json-metric-unparsed-line-lookup-once": [
       "internal/proxy/ordered_json_unparsed_row_test.go"
     ],
+    "limits-group-d-resolver": [
+      "internal/proxy/limit_group_d_defaults_test.go",
+      "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_resolver_test.go",
+      "internal/proxy/limit_sites_test.go"
+    ],
     "limits/admission-limits-answer-queue-full": [
       "internal/proxy/limit_errors_test.go"
     ],
@@ -3545,7 +3551,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 800,
+  "registry_items": 801,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4859,13 +4865,16 @@
       "semantics/log-query-default-limit"
     ],
     "internal/proxy/limit_group_d_defaults_test.go": [
+      "limits-group-d-resolver",
       "semantics/limits-group-d-known-difference"
     ],
     "internal/proxy/limit_group_d_loki_test.go": [
+      "limits-group-d-resolver",
       "loki_api_v1_query_range",
       "semantics/limits-group-d-known-difference"
     ],
     "internal/proxy/limit_resolver_test.go": [
+      "limits-group-d-resolver",
       "limits/published-equals-enforced",
       "operator-configurable-limits",
       "semantics/error-layer-proxy-limit-status",
@@ -4873,6 +4882,7 @@
       "status-400"
     ],
     "internal/proxy/limit_sites_test.go": [
+      "limits-group-d-resolver",
       "operator-configurable-limits",
       "semantics/limits-group-d-known-difference"
     ],
@@ -8118,5 +8128,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 529
+  "wired_items": 530
 }
