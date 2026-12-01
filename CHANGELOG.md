@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.407.0] - 2026-12-01
+
 ### Added
 
 - Metrics that say why cache lookups miss and where backend pressure builds. Every label comes from a fixed set (no query text, tenant or credential), every family is in the Prometheus scrape and the OTLP push, and no hit path allocates for them. Answers, statuses and error texts are unchanged.
