@@ -105,7 +105,8 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 		// A historic window reads settled data; it is never answered stale.
 		return drilldownLastAnswerRef{}
 	}
-	normalizeReadCacheParams(endpoint, params, true)
+	ignoreBrowse := p.ignoresLabelBrowseParams(endpoint)
+	normalizeReadCacheParams(endpoint, params, true, ignoreBrowse)
 	for _, name := range []string{"start", "end", "from", "to", "time"} {
 		params.Del(name)
 	}
@@ -118,7 +119,7 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 	if authScope := p.fingerprintFromCtx(r.Context(), r); authScope != "" {
 		parts = append(parts, "auth:"+authScope)
 	}
-	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, parts...) + p.readCacheKeyTTLFence(endpoint)
+	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, parts...) + p.readCacheKeyTTLFence(endpoint)
 	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound}
 }
 

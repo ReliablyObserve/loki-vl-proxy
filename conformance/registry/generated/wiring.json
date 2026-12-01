@@ -595,6 +595,7 @@
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/index_store_oracle_test.go",
+      "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_alloc_test.go",
@@ -612,6 +613,7 @@
       "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
+      "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_cache_behavior_test.go",
       "internal/proxy/label_inventory_cover_oracle_test.go",
@@ -1274,6 +1276,7 @@
       "test/e2e-compat/keep_structured_metadata_test.go"
     ],
     "profiles/label-browse-params-ignored": [
+      "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/loki_profile_test.go",
       "test/e2e-compat/compat_option_matrix_test.go",
       "test/e2e-compat/loki_profile_parity_test.go"
@@ -4726,6 +4729,11 @@
       "quality/labels-backfill-into-cached-bucket",
       "semantics/metadata-answers-include-last-24h-like-loki"
     ],
+    "internal/proxy/label_browse_cache_key_test.go": [
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "profiles/label-browse-params-ignored"
+    ],
     "internal/proxy/label_browser_gates_test.go": [
       "limits/concurrent-full-retention-scans-exhaust-backend",
       "loki_api_v1_labels",
@@ -7970,7 +7978,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 964,
+  "tests_with_markers": 965,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
