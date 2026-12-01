@@ -70,9 +70,22 @@ why: |
   plus the VictoriaLogs read behind it); those points can lack rows that
   arrived late, within the bound. A larger answer keeps no body and is
   answered up to the cut, without the newest 10 to 15 minutes at the default
-  -query-range-freshness (10m). A first visit, a cut window
-  that would need VictoriaLogs and a chart whose background read finds no
-  room wait for VictoriaLogs. The chart record (ddchart:v1:, read start,
+  -query-range-freshness (10m). A first visit and a cut window that would
+  need VictoriaLogs wait for VictoriaLogs. A chart whose background read
+  finds no room in the share is answered the same way at once (owner
+  decision 2026-12-01, question 46 option c) and its read waits in a queue
+  (internal/proxy/drilldown_chart_queue.go): one entry per view replaced by
+  the newest window, at most -drilldown-max-background-refreshes entries
+  (the oldest dropped), newest first, dropped once older than the tenant's
+  bound, emptied at shutdown; a queued read runs only in a slot reserved
+  under the lock that freed it, so no more reads run than the share allows,
+  and the next refresh has the new values
+  (TestDrilldownChartQueue_BusyViewAnsweredAtOnceAndReadWhenASlotFrees,
+  TestDrilldownChartQueue_OneEntryPerViewBoundedNewestFirst). Logs Drilldown
+  3.2.0 does not display the warnings field: in Drilldown the warning is
+  data only (owner decision 2026-12-01, question 45 option a); the
+  X-Proxy-Stale-Response header and the warning remain for API clients and
+  Explore. The chart record (ddchart:v1:, read start,
   window and body) travels through the memory, disk and peer tiers.
 request:
   method: GET

@@ -51,6 +51,9 @@ type metadataEdgeState struct {
 	// view (last-answer key) -> its read, and the count per tenant.
 	ddInflight       map[string]drilldownInflight
 	ddTenantInflight map[string]int
+	// Drilldown chart reads waiting for room in that share
+	// (drilldown_chart_queue.go): view -> its newest request.
+	ddQueue map[string]*drilldownQueuedRead
 }
 
 // metadataEdgePruneFloor is the map size below which the record is not pruned.
@@ -156,7 +159,9 @@ func (p *Proxy) stopMetadataEdgeRefreshes(ctx context.Context) {
 		s.base, s.stop = context.WithCancel(context.Background())
 	}
 	s.stop()
+	dropped := s.takeDrilldownQueueLocked()
 	s.mu.Unlock()
+	p.observeDrilldownQueueDropped(dropped, "dropped_shutdown")
 	waitKeepWarm(ctx, &s.wg)
 }
 

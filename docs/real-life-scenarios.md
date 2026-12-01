@@ -110,8 +110,11 @@ slower, the chart gets the exact answer of its window up to the newest settled s
 own points up to that answer's end, with Loki's warning `still loading, refresh to see more`
 ([configuration](configuration.md)). Nothing after the previous answer's end is shown and nothing is zero-filled; the
 read completes in the background for the next refresh. Grafana receives the warning as a notice on the chart's data;
-Logs Drilldown 3.2.0 does not display it. A chart whose background read finds no room in the tenant's share of
-`-drilldown-max-background-refreshes` waits for VictoriaLogs instead.
+Logs Drilldown 3.2.0 does not display it, so in Drilldown the warning is data only: the `X-Proxy-Stale-Response`
+header and the warning are there for API clients and Explore, and a Drilldown user sees the chart complete up to its
+newest point. A chart whose background read finds no room in the tenant's share of
+`-drilldown-max-background-refreshes` is answered the same way at once, and its read waits for the next free slot, so
+the following refresh has the new values.
 
 [//]: # (scenario:drilldown-chart-partial:start)
 

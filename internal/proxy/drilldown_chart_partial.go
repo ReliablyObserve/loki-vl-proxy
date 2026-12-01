@@ -327,7 +327,17 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 	var results <-chan singleflight.Result
 	switch p.drilldownRefreshFor(ref.key, runKey, ref.orgID) {
 	case drilldownRefreshBusy:
-		direct("busy")
+		// No room for its read: the cut window answers at once and the read
+		// waits for room (drilldown_chart_queue.go), so the next refresh
+		// has the new values.
+		if !p.writeDrilldownPartial(w, r, next, ref, last, cut, stepNs, started, "partial_queued") {
+			direct("busy")
+			return
+		}
+		p.queueDrilldownChartRead(&drilldownQueuedRead{
+			view: ref.key, runKey: runKey, orgID: ref.orgID, queuedAt: time.Now(), expires: time.Now().Add(ref.bound),
+			ctx: context.WithoutCancel(ctx), r: r, run: func(c context.Context) (any, error) { return full(c) },
+		})
 		return
 	case drilldownRefreshStart:
 		results = p.startDetachedRefresh(ctx, r, runKey, "drilldown_chart_refresh", p.drilldownReadTimeout(), func(refreshCtx context.Context) (any, error) {
@@ -350,16 +360,7 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 		case <-budget.C:
 		}
 	}
-	if body, ok := p.drilldownCutAnswer(r, next, cut); ok {
-		newest := cut
-		if spliced, until, ok := p.drilldownChartSplice(body, ref, last, cut, stepNs); ok {
-			body, newest = spliced, max(newest, until)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		markStaleResponse(w.Header())
-		_, _ = w.Write(withLokiWarning(body, drilldownPartialWarning))
-		p.observeDrilldownChart(ctx, "partial", started)
-		p.observeInternalOperation(ctx, "drilldown_chart_lag", "partial", time.Duration(ref.endNs-newest))
+	if p.writeDrilldownPartial(w, r, next, ref, last, cut, stepNs, started, "partial") {
 		return
 	}
 	if results == nil {
@@ -373,6 +374,27 @@ func (p *Proxy) serveDrilldownChart(w http.ResponseWriter, r *http.Request, next
 		p.writeDrilldownRecordedResult(w, ctx, res)
 	case <-ctx.Done():
 	}
+}
+
+// writeDrilldownPartial answers r with the exact answer of its window cut at
+// cut, evaluated from the caches only, followed by the previous answer's
+// points from the cut to its end, with Loki's warning and the stale mark;
+// false (nothing written) when the cut window needed VictoriaLogs.
+func (p *Proxy) writeDrilldownPartial(w http.ResponseWriter, r *http.Request, next http.Handler, ref drilldownLastAnswerRef, last drilldownLastAnswer, cut, stepNs int64, started time.Time, outcome string) bool {
+	body, ok := p.drilldownCutAnswer(r, next, cut)
+	if !ok {
+		return false
+	}
+	newest := cut
+	if spliced, until, ok := p.drilldownChartSplice(body, ref, last, cut, stepNs); ok {
+		body, newest = spliced, max(newest, until)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	markStaleResponse(w.Header())
+	_, _ = w.Write(withLokiWarning(body, drilldownPartialWarning))
+	p.observeDrilldownChart(r.Context(), outcome, started)
+	p.observeInternalOperation(r.Context(), "drilldown_chart_lag", "partial", time.Duration(ref.endNs-newest))
+	return true
 }
 
 // drilldownChartCut is the end of the cut window: the newest step of the

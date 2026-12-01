@@ -406,11 +406,21 @@ func (p *Proxy) drilldownRefreshFor(view, cacheKey, orgID string) drilldownRefre
 		}
 		return drilldownRefreshStale
 	}
-	limit := p.drilldownMaxBackgroundRefreshes
-	if limit <= 0 || (len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2)) {
+	if p.drilldownRoomLocked(orgID) {
+		// The view reads now: a queued read of it is not needed any more.
+		delete(s.ddQueue, view)
 		return drilldownRefreshStart
 	}
 	return drilldownRefreshBusy
+}
+
+// drilldownRoomLocked reports room for one more detached read of orgID in the
+// replica's and the tenant's share of -drilldown-max-background-refreshes.
+// The caller holds metadataEdges.mu.
+func (p *Proxy) drilldownRoomLocked(orgID string) bool {
+	s := &p.metadataEdges
+	limit := p.drilldownMaxBackgroundRefreshes
+	return limit <= 0 || (len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2))
 }
 
 // drilldownInflight is the detached read running for a view.
@@ -435,14 +445,20 @@ func (p *Proxy) trackDrilldownRefresh(view, cacheKey, orgID string) func() {
 	s.ddInflight[view] = drilldownInflight{cacheKey: cacheKey, orgID: orgID}
 	s.ddTenantInflight[orgID]++
 	s.mu.Unlock()
-	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		delete(s.ddInflight, view)
-		if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
-			delete(s.ddTenantInflight, orgID)
-		}
+	return func() { p.releaseDrilldownRefresh(view, orgID) }
+}
+
+// releaseDrilldownRefresh ends the count of view's detached read and gives the
+// room to the newest queued Drilldown chart read (drilldown_chart_queue.go).
+func (p *Proxy) releaseDrilldownRefresh(view, orgID string) {
+	s := &p.metadataEdges
+	s.mu.Lock()
+	delete(s.ddInflight, view)
+	if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
+		delete(s.ddTenantInflight, orgID)
 	}
+	s.mu.Unlock()
+	p.dispatchDrilldownQueue()
 }
 
 // serveDrilldownLastAnswer answers a Drilldown request that missed (or

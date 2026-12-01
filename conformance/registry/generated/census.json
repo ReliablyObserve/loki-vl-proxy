@@ -1964,6 +1964,8 @@
     "internal/proxy/drilldown_byte_overflow_test.go | operator-configurable-limits",
     "internal/proxy/drilldown_chart_partial_test.go | loki_api_v1_query_range",
     "internal/proxy/drilldown_chart_partial_test.go | quality/drilldown-answer-budget",
+    "internal/proxy/drilldown_chart_queue_test.go | loki_api_v1_query_range",
+    "internal/proxy/drilldown_chart_queue_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_chart_splice_test.go | loki_api_v1_query_range",
     "internal/proxy/drilldown_chart_splice_test.go | quality/drilldown-answer-budget",
     "internal/proxy/drilldown_compat_test.go | loki_api_v1_detected_fields",
@@ -4034,7 +4036,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 961,
+      "go": 962,
       "playwright": 3
     },
     "page_kinds": {

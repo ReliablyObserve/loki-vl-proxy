@@ -536,9 +536,9 @@ var Limits = []Limit{
 	{
 		Flag:       "drilldown-max-background-refreshes",
 		Unit:       "reads",
-		Bounds:     "detached VictoriaLogs reads that Logs Drilldown requests answered from their last answer leave running on one replica, one per response cache key; one tenant may hold half of them (rounded up); a request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness; 0 means no bound",
+		Bounds:     "detached VictoriaLogs reads that Logs Drilldown requests answered from their last answer leave running on one replica, one per response cache key; one tenant may hold half of them (rounded up); a Drilldown chart that finds no room is answered at once from the caches (its cut window plus its previous answer's points, marked stale) and its read waits in a queue for the next free slot (one entry per view, newest first, at most this many entries, dropped once older than the tenant's -drilldown-max-staleness, emptied at shutdown); any other request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness; 0 means no bound",
 		Error:      "none",
-		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\",outcome=\"busy\"}; {operation=\"metadata_edge_refresh\"} (background read duration, outcome ok or error)",
+		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\",outcome=\"busy\"}; {operation=\"metadata_edge_refresh\"} (background read duration, outcome ok or error); {operation=\"drilldown_chart\",outcome=\"partial_queued\"} (a chart answered at once with its read queued); {operation=\"drilldown_chart_queue\"} (outcome queued, run with the time waited, dropped_aged, dropped_evicted, dropped_shutdown)",
 		Alert:      "none",
 		LokiParity: "",
 		Sizing:     "16: a Drilldown page asks about 40 requests through about 5 in flight, so 16 detached reads cover several users' page loads per replica while bounding what replicas x users can leave running on VictoriaLogs after their clients moved on. Lower it on a small VictoriaLogs; raise it with VictoriaLogs capacity.",
