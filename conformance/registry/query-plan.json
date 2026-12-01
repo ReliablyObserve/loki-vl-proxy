@@ -327,7 +327,7 @@
       "the plan does not route it: Rank operand RangeAgg route unwrap stdvar": 2,
       "the plan does not route it: Rank operand VectorAgg route evaluated level": 2,
       "the plan does not route it: Rank operand VectorAgg route level filter": 1,
-      "the plan does not route it: Rank operand VectorAgg route pipeline": 11,
+      "the plan does not route it: Rank operand VectorAgg route pipeline": 12,
       "the plan does not route it: Rank operand VectorAgg route unwrap pipeline": 14,
       "the plan does not route it: Rank operand VectorAgg route unwrap rate": 10,
       "the plan does not route it: Rank route rewrite": 2,
@@ -346,7 +346,7 @@
       "the plan does not route it: VectorAgg route evaluated level": 173,
       "the plan does not route it: VectorAgg route level filter": 12,
       "the plan does not route it: VectorAgg route operand": 8,
-      "the plan does not route it: VectorAgg route pipeline": 268,
+      "the plan does not route it: VectorAgg route pipeline": 271,
       "the plan does not route it: VectorAgg route rewrite": 2,
       "the plan does not route it: VectorAgg route unwrap filter": 1,
       "the plan does not route it: VectorAgg route unwrap pipeline": 121,
@@ -556,8 +556,8 @@
     }
   },
   "route_parity": {
-    "rows": 2829,
-    "runs": 28290,
+    "rows": 2833,
+    "runs": 28330,
     "profiles": [
       "instant",
       "step=range",
@@ -629,7 +629,7 @@
       "Rank operand RangeAgg route unwrap stdvar": 20,
       "Rank operand VectorAgg route evaluated level": 20,
       "Rank operand VectorAgg route level filter": 10,
-      "Rank operand VectorAgg route pipeline": 110,
+      "Rank operand VectorAgg route pipeline": 120,
       "Rank operand VectorAgg route unwrap pipeline": 140,
       "Rank operand VectorAgg route unwrap rate": 100,
       "Rank route ranked rows": 22,
@@ -649,7 +649,7 @@
       "VectorAgg route level filter": 120,
       "VectorAgg route no bucket grid": 8,
       "VectorAgg route operand": 80,
-      "VectorAgg route pipeline": 2690,
+      "VectorAgg route pipeline": 2720,
       "VectorAgg route unwrap filter": 10,
       "VectorAgg route unwrap pipeline": 1210,
       "VectorAgg route unwrap quantile": 80,
@@ -661,7 +661,7 @@
       "VectorLit": 10
     },
     "statuses": {
-      "200": 27520,
+      "200": 27560,
       "400": 740,
       "500": 30
     },
@@ -670,41 +670,41 @@
       "24h chunk/LabelReplace": "6f398bcd94e3c201",
       "24h chunk/LogSelect": "9adaf612b7cfd50e",
       "24h chunk/RangeAgg": "889786f2d0ce9d48",
-      "24h chunk/Rank": "52f8d8e4cda68a66",
+      "24h chunk/Rank": "ad8de6f0dbb3ea6c",
       "24h chunk/Scalar": "b01ddfee0a162681",
-      "24h chunk/VectorAgg": "23ccf9a0fcde7211",
+      "24h chunk/VectorAgg": "6dfdf39911bb6cf2",
       "24h chunk/VectorLit": "fafe78111335aec9",
       "instant/BinOp": "0aae24089df1b490",
       "instant/LabelReplace": "e5147fb2eeb20423",
       "instant/LogSelect": "237eb5461b456c07",
       "instant/RangeAgg": "c026d6f26925ba7c",
-      "instant/Rank": "14007f92bbefc687",
+      "instant/Rank": "31b930491a8d5436",
       "instant/Scalar": "058ee94c303a0c46",
-      "instant/VectorAgg": "dc37d07a7c8fc004",
+      "instant/VectorAgg": "d2bc0aa329d91f60",
       "instant/VectorLit": "29ac61516bcfbcbb",
       "step\u003crange/BinOp": "2b79f7fdfd89574a",
       "step\u003crange/LabelReplace": "09bdb3a4778b35db",
       "step\u003crange/LogSelect": "9adaf612b7cfd50e",
       "step\u003crange/RangeAgg": "03bf998cf61c2e8b",
-      "step\u003crange/Rank": "49bcc57fc4e57ff4",
+      "step\u003crange/Rank": "f24fab1a6bf18754",
       "step\u003crange/Scalar": "b01ddfee0a162681",
-      "step\u003crange/VectorAgg": "e59c09ac91974e8e",
+      "step\u003crange/VectorAgg": "4f8d9a78cb64e417",
       "step\u003crange/VectorLit": "fafe78111335aec9",
       "step=range/BinOp": "0f4a6ce21bfba71f",
       "step=range/LabelReplace": "f31e194d26db4d73",
       "step=range/LogSelect": "9adaf612b7cfd50e",
       "step=range/RangeAgg": "4ee8bbac5d4cfd2a",
-      "step=range/Rank": "bfe9f34b459e5c85",
+      "step=range/Rank": "f2ce18bffbf16ac8",
       "step=range/Scalar": "b01ddfee0a162681",
-      "step=range/VectorAgg": "89042dc8e0b9fcf6",
+      "step=range/VectorAgg": "03e45a7ec420f84f",
       "step=range/VectorLit": "fafe78111335aec9",
       "step\u003erange/BinOp": "44c39e5c981d7849",
       "step\u003erange/LabelReplace": "99466b385c5b623c",
       "step\u003erange/LogSelect": "9adaf612b7cfd50e",
       "step\u003erange/RangeAgg": "c5f6e9b46f80b8fa",
-      "step\u003erange/Rank": "8519c22f32bb3700",
+      "step\u003erange/Rank": "00b37cd8a0cb653d",
       "step\u003erange/Scalar": "b01ddfee0a162681",
-      "step\u003erange/VectorAgg": "0df47a8e455c46ac",
+      "step\u003erange/VectorAgg": "f96be662a664ce71",
       "step\u003erange/VectorLit": "fafe78111335aec9"
     },
     "calls": {
@@ -712,41 +712,41 @@
       "24h chunk/LabelReplace": "8e03bee4588e19a9",
       "24h chunk/LogSelect": "2b4623aebe7dc6bb",
       "24h chunk/RangeAgg": "d2d26c85c92b4e7b",
-      "24h chunk/Rank": "ea428e57fe79f941",
+      "24h chunk/Rank": "9ec60b9898ac2adb",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "500bbf8bb2d55b92",
+      "24h chunk/VectorAgg": "5362c812e02eb8f8",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
       "instant/BinOp": "fe0efa97408cf03c",
       "instant/LabelReplace": "7d2d905e760a4bb2",
       "instant/LogSelect": "eaec9885e514686f",
       "instant/RangeAgg": "27472c1b8aaa6cab",
-      "instant/Rank": "51860a4ff7f46e40",
+      "instant/Rank": "a6b52c436d62e494",
       "instant/Scalar": "4989874b8a3c42dc",
-      "instant/VectorAgg": "6a6e7b89c758d43a",
+      "instant/VectorAgg": "6019608bceb55957",
       "instant/VectorLit": "0dc325c3d1510308",
       "step\u003crange/BinOp": "14faa68bdf1603a9",
       "step\u003crange/LabelReplace": "a2f978a62541e4dd",
       "step\u003crange/LogSelect": "e5b0871fdd059170",
       "step\u003crange/RangeAgg": "d64ed59a262cbcd5",
-      "step\u003crange/Rank": "ee5886e0d63ae401",
+      "step\u003crange/Rank": "2d3c42a439f1b526",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "763760e44418ccb9",
+      "step\u003crange/VectorAgg": "b8b0ca28297710cf",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
       "step=range/BinOp": "77bd5c320b033164",
       "step=range/LabelReplace": "c5c17c50ec1f8b7c",
       "step=range/LogSelect": "e5b0871fdd059170",
       "step=range/RangeAgg": "d8a1b11c98f1b4e3",
-      "step=range/Rank": "6fb929424eb50cdb",
+      "step=range/Rank": "3941da6b14686322",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "1f7fd12010b0b90f",
+      "step=range/VectorAgg": "0b234a2a7d3ac5fd",
       "step=range/VectorLit": "58ad28055f0b3615",
       "step\u003erange/BinOp": "3c5b7cee507b677f",
       "step\u003erange/LabelReplace": "6c9829577ca7b129",
       "step\u003erange/LogSelect": "e5b0871fdd059170",
       "step\u003erange/RangeAgg": "1a338189eb19da9d",
-      "step\u003erange/Rank": "3fed6f35d46b03a4",
+      "step\u003erange/Rank": "343fd0fd3c2e554c",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "5d012936be3f6966",
+      "step\u003erange/VectorAgg": "ac614e4a4e60cb02",
       "step\u003erange/VectorLit": "58ad28055f0b3615"
     },
     "vl_calls": {
@@ -775,8 +775,8 @@
         "repeat_runs": 0
       },
       "24h chunk/Rank": {
-        "runs": 436,
-        "cold": 569,
+        "runs": 438,
+        "cold": 576,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -787,8 +787,8 @@
         "repeat_runs": 0
       },
       "24h chunk/VectorAgg": {
-        "runs": 2398,
-        "cold": 3753,
+        "runs": 2404,
+        "cold": 3781,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -823,8 +823,8 @@
         "repeat_runs": 0
       },
       "instant/Rank": {
-        "runs": 436,
-        "cold": 452,
+        "runs": 438,
+        "cold": 459,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -835,8 +835,8 @@
         "repeat_runs": 0
       },
       "instant/VectorAgg": {
-        "runs": 2398,
-        "cold": 2694,
+        "runs": 2404,
+        "cold": 2722,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -871,8 +871,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/Rank": {
-        "runs": 436,
-        "cold": 569,
+        "runs": 438,
+        "cold": 576,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -883,8 +883,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/VectorAgg": {
-        "runs": 2398,
-        "cold": 3749,
+        "runs": 2404,
+        "cold": 3777,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -919,8 +919,8 @@
         "repeat_runs": 0
       },
       "step=range/Rank": {
-        "runs": 436,
-        "cold": 547,
+        "runs": 438,
+        "cold": 554,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -931,8 +931,8 @@
         "repeat_runs": 0
       },
       "step=range/VectorAgg": {
-        "runs": 2398,
-        "cold": 3736,
+        "runs": 2404,
+        "cold": 3764,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -967,8 +967,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/Rank": {
-        "runs": 436,
-        "cold": 569,
+        "runs": 438,
+        "cold": 576,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -979,8 +979,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/VectorAgg": {
-        "runs": 2398,
-        "cold": 3738,
+        "runs": 2404,
+        "cold": 3766,
         "repeat": 0,
         "repeat_runs": 0
       },
