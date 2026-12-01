@@ -49,6 +49,8 @@ const (
 	limitDiffDefaultEngineMaxSeries = 500
 	// limitDiffLogRoots runs log queries as well as metric ones. Owner question Q3.
 	limitDiffLogRoots = true
+	// limitDiffRecordRuns bounds the handler runs of one request while recording.
+	limitDiffRecordRuns = 8
 	// limitDiffBatchLines bounds the lines one VictoriaLogs serve process holds while recording.
 	limitDiffBatchLines = 400_000
 )
@@ -346,9 +348,20 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 				for _, lp := range limitProfilesOf(kind) {
 					for _, r := range queries[i].reqs {
 						r.limits = lp.limits
-						// Twice: a probe a sibling's answer cancels in one run may be sent in another.
-						runMetricHandler(t, prof, r, front)
-						runMetricHandler(t, prof, r, front)
+						// Until a run sends nothing new (at most limitDiffRecordRuns): the reads a sibling's failure
+						// or answer cancels (parallel window reads under a tight bound) differ from run to run.
+						for n := 0; n < limitDiffRecordRuns; n++ {
+							front.mu.Lock()
+							before := len(front.recorded)
+							front.mu.Unlock()
+							runMetricHandler(t, prof, r, front)
+							front.mu.Lock()
+							added := len(front.recorded) > before
+							front.mu.Unlock()
+							if n > 0 && !added {
+								break
+							}
+						}
 					}
 				}
 				recs[i].VL[prof.version] = front.recorded
@@ -518,7 +531,7 @@ func compareLogs(loki metricLokiAnswer, run metricHandlerRun, backward bool) met
 	for ts, w := range want {
 		g, ok := got[ts]
 		if !ok {
-			d.add("misses a line Loki has", ts+" "+w.line)
+			d.add("misses a line Loki has", fmt.Sprintf("%s %.120q", ts, w.line))
 			continue
 		}
 		if g.line != w.line {
@@ -542,7 +555,7 @@ func compareLogs(loki metricLokiAnswer, run metricHandlerRun, backward bool) met
 	}
 	for ts, g := range got {
 		if _, ok := want[ts]; !ok {
-			d.add("adds a line Loki does not have", ts+" "+g.line)
+			d.add("adds a line Loki does not have", fmt.Sprintf("%s %.120q", ts, g.line))
 		}
 	}
 	for _, ts := range order {
@@ -665,7 +678,7 @@ func runLimitDiff(t *testing.T, kind string, queries []limitDiffQuery, answers m
 						ck := ldq.construct + " | " + ldq.reason + " | " + outcome + " | " + cl
 						c.classes[ck]++
 						if _, ok := c.examples[ck]; !ok {
-							c.examples[ck] = ldq.q + " :: " + ex
+							c.examples[ck] = fmt.Sprintf("%q :: %s", ldq.q, ex)
 						}
 					}
 				}
