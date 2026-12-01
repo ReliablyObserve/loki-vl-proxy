@@ -627,6 +627,9 @@
     "semantics/json-error-filter-metric-split-pushdown | perf",
     "semantics/json-error-filter-metric-split-pushdown | perf:locked",
     "semantics/json-error-filter-metric-split-pushdown | query",
+    "semantics/json-error-labels-on-log-rows | compare:observed",
+    "semantics/json-error-labels-on-log-rows | gap:fixed",
+    "semantics/json-error-labels-on-log-rows | query",
     "semantics/json-extracted-metric-pushdown | compare:exact",
     "semantics/json-extracted-metric-pushdown | gap:fixed",
     "semantics/json-extracted-metric-pushdown | perf",
@@ -2254,6 +2257,8 @@
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
+    "internal/proxy/log_parse_error_labels_bench_test.go | semantics/json-error-labels-on-log-rows",
+    "internal/proxy/log_parse_error_labels_test.go | semantics/json-error-labels-on-log-rows",
     "internal/proxy/logfmt_risk_candidates_test.go | loki_api_v1_query_range",
     "internal/proxy/logfmt_risk_candidates_test.go | parser-logfmt",
     "internal/proxy/logfmt_risk_candidates_test.go | quality/logfmt-parse-risk-candidates",
@@ -3117,6 +3122,7 @@
     "internal/querycorpus/grammar_sweep_test.go | semantics/unwrap-unknown-conversion-function-accepted",
     "internal/querycorpus/grammar_sweep_test.go | semantics/vector-aggregation-over-scalar-rejected",
     "internal/querycorpus/ip_line_filter_precedence_test.go | semantics/ip-line-filter-ipv4-like-loki",
+    "internal/querycorpus/json_line_errors_test.go | semantics/json-error-labels-on-log-rows",
     "internal/querycorpus/json_line_fields_loki_diff_test.go | profiles/json-line-stored-without-line",
     "internal/querycorpus/keep_matchers_metric_loki_diff_test.go | semantics/keep-names-and-matchers",
     "internal/querycorpus/keep_unwrap_identity_loki_diff_test.go | semantics/drop-before-unwrap-stream-label",
@@ -4023,17 +4029,17 @@
       "any": 50,
       "api": 125,
       "drilldown": 72,
-      "explore": 286,
+      "explore": 287,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 958,
+      "go": 961,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 23,
-      "explore": 159,
+      "explore": 160,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4050,7 +4056,7 @@
     "shape_covers_distinct": 125,
     "shapes_path_only": 10,
     "unwired_items": 156,
-    "wired_items": 528
+    "wired_items": 529
   },
   "gates": [
     "A/B shape selection",
@@ -4115,6 +4121,7 @@
     "explore-json-count-by-detected-level-short-range",
     "explore-json-error-count-by-detected-level",
     "explore-json-error-filter-metric",
+    "explore-json-error-labels-logs",
     "explore-json-extraction-list-level",
     "explore-json-path-extraction-level-pill",
     "explore-keep-derived-matcher-series",

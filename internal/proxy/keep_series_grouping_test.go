@@ -396,8 +396,10 @@ func TestKeepSeriesGrouping_CacheKeysFenced(t *testing.T) {
 	if newLogQueryShape(query).fingerprint == logQueryShapeFingerprint(strings.Join(stages, "\n")) {
 		t.Fatal("the window fragments of a keep query share the pre-fix fingerprint")
 	}
-	const plain = `{namespace="prod"} | json`
-	if newLogQueryShape(plain).fingerprint != logQueryShapeFingerprint("| json") {
+	// A plain `| json` now carries the json line error fence (semantics/json-error-labels-on-log-rows): logfmt has no
+	// such fence, so it shows that a query without keep keeps its fingerprint.
+	const plain = `{namespace="prod"} | logfmt`
+	if newLogQueryShape(plain).fingerprint != logQueryShapeFingerprint("| logfmt") {
 		t.Fatal("the window fingerprint of a query without keep changed")
 	}
 }
