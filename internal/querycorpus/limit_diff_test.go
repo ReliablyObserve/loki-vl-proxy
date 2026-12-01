@@ -131,7 +131,8 @@ type limitDiffQuery struct {
 }
 
 // limitDiffLogRequests are a log query's requests: the log differential's query_range (limit 5000, backward) and a
-// forward one whose limit 100 cuts the data, over the metric differential's window.
+// forward one whose limit 20 cuts the data (at 100 it matched exactly as often as the backward request on a
+// 500-query sample: the data seldom selects that many lines), over the metric differential's window.
 func limitDiffLogRequests(q string) []metricRequest {
 	start, end := metricEnd.Add(-metricWindow), metricEnd
 	mk := func(kind, direction string, limit int) metricRequest {
@@ -140,7 +141,7 @@ func limitDiffLogRequests(q string) []metricRequest {
 			"limit": {strconv.Itoa(limit)}, "direction": {direction},
 		}}
 	}
-	return []metricRequest{mk("log backward", "backward", 5000), mk("log forward 100", "forward", 100)}
+	return []metricRequest{mk("log backward", "backward", 5000), mk("log forward 20", "forward", 20)}
 }
 
 // limitDiffReason names why the planner delegates a query: the construct of its NotLoweredError; any other error
@@ -344,21 +345,22 @@ func recordLimitDiff(t *testing.T, kind string, queries []limitDiffQuery) []*met
 				t.Fatal(err)
 			}
 			for i := lo; i < hi; i++ {
-				front := &metricFront{version: prof.version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}, clockFree: true}
+				front := &metricFront{version: prof.version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}, clockFree: true, reuse: true}
 				for _, lp := range limitProfilesOf(kind) {
 					for _, r := range queries[i].reqs {
 						r.limits = lp.limits
-						// Until a run sends nothing new (at most limitDiffRecordRuns): the reads a sibling's failure
-						// or answer cancels (parallel window reads under a tight bound) differ from run to run.
+						// Until a run forwards nothing (at most limitDiffRecordRuns): after the first run, recorded
+						// reads are answered at once, as a replay answers them, so the reads a handler sends only
+						// when its answers come fast (parallel window reads under a tight bound) are recorded too.
 						for n := 0; n < limitDiffRecordRuns; n++ {
 							front.mu.Lock()
-							before := len(front.recorded)
+							front.forwarded = 0
 							front.mu.Unlock()
 							runMetricHandler(t, prof, r, front)
 							front.mu.Lock()
-							added := len(front.recorded) > before
+							forwarded := front.forwarded
 							front.mu.Unlock()
-							if n > 0 && !added {
+							if n > 0 && forwarded == 0 {
 								break
 							}
 						}
@@ -765,13 +767,40 @@ func TestLimitDifferential(t *testing.T) {
 		} else {
 			answers = readMetricAnswersFrom(t, path)
 		}
-		start := time.Now()
-		counts, stale := runLimitDiff(t, kind, queries, answers)
-		if len(stale) > 0 {
-			t.Fatalf("%s: %d recorded answers are stale (first: %s): record them again with LVP_RUN_ORACLES=1", kind, len(stale), stale[0])
+		// LVP_LIMIT_DIFF_REPLAYS=<n> replays n times: every replay must count alike (the run is deterministic).
+		replays, _ := strconv.Atoi(os.Getenv("LVP_LIMIT_DIFF_REPLAYS"))
+		var first string
+		for n := 0; n < max(replays, 1); n++ {
+			start := time.Now()
+			counts, stale := runLimitDiff(t, kind, queries, answers)
+			if len(stale) > 0 {
+				t.Fatalf("%s: %d recorded answers are stale (first: %s): record them again with LVP_RUN_ORACLES=1", kind, len(stale), stale[0])
+			}
+			got := limitDiffCountsKey(counts)
+			if n == 0 {
+				first = got
+				reportLimitDiff(t, kind, len(queries), counts, time.Since(start))
+				continue
+			}
+			if got != first {
+				t.Fatalf("%s: replay %d counts otherwise than replay 1", kind, n+1)
+			}
+			t.Logf("%s: replay %d counts as replay 1 (%s)", kind, n+1, time.Since(start).Round(time.Millisecond))
 		}
-		reportLimitDiff(t, kind, len(queries), counts, time.Since(start))
 	}
+}
+
+// limitDiffCountsKey is the counts as text, to compare two replays.
+func limitDiffCountsKey(counts map[string]*limitDiffCounts) string {
+	var b strings.Builder
+	for _, key := range sortedKeysOf(counts) {
+		c := counts[key]
+		fmt.Fprintf(&b, "%s %d %d %d %d\n", key, c.runs, c.matches, c.lokiEmpty, c.cannotModel)
+		for _, ck := range sortedKeysOf(c.classes) {
+			fmt.Fprintf(&b, "  %s %d\n", ck, c.classes[ck])
+		}
+	}
+	return b.String()
 }
 
 func reportLimitDiff(t *testing.T, kind string, queries int, counts map[string]*limitDiffCounts, took time.Duration) {

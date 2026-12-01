@@ -45,6 +45,10 @@ type metricFront struct {
 	// field and stream metadata a handler reads over a window ending at the wall clock), without its start and end,
 	// so a replay later in time finds its answer.
 	clockFree bool
+	// reuse answers a request already recorded from the recording (record mode), as a replay does, and counts the
+	// requests forwarded: a handler whose reads depend on how fast they are answered sends a replay's reads then.
+	reuse     bool
+	forwarded int
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -88,9 +92,15 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.sent = append(s.sent, key)
 	s.mu.Unlock()
 	var a metricVLAnswer
-	if s.upstream != "" {
+	s.mu.Lock()
+	prior, seen := s.recorded[shortHash(key)]
+	s.mu.Unlock()
+	if s.upstream != "" && s.reuse && seen {
+		a = prior
+	} else if s.upstream != "" {
 		a = s.forward(r, body)
 		s.mu.Lock()
+		s.forwarded++
 		s.recorded[shortHash(key)] = a
 		s.mu.Unlock()
 	} else {
