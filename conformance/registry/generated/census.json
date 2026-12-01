@@ -2119,6 +2119,7 @@
     "internal/proxy/field_mapping_name_matrix_test.go | semantics/field-mapping-label-modes",
     "internal/proxy/field_mapping_parsed_alias_test.go | field-mapping-label-names",
     "internal/proxy/field_mapping_parsed_alias_test.go | semantics/field-mapping-label-modes",
+    "internal/proxy/field_value_translation_cache_test.go | field-value-translation",
     "internal/proxy/field_value_translation_property_test.go | field-value-translation",
     "internal/proxy/field_value_translation_test.go | field-value-translation",
     "internal/proxy/first_last_range_longer_than_step_test.go | loki_api_v1_query_range",
@@ -4070,7 +4071,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 973,
+      "go": 974,
       "playwright": 3
     },
     "page_kinds": {
