@@ -23,10 +23,18 @@ import (
 // conformance: label-aliases-per-tenant, semantics/learned-aliases-per-tenant, loki_api_v1_query_range, loki_api_v1_labels
 func TestLearnedAliasesAreScopedToTheTenant(t *testing.T) {
 	var mu sync.Mutex
-	var tenantBQueries []string
+	queries := map[string][]string{} // AccountID -> the query texts it received
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		_ = r.ParseForm()
+		// A POST read carries its form in the body: parse it rather than reading the raw text.
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			for k, v := range form {
+				if r.Form.Get(k) == "" {
+					r.Form[k] = v
+				}
+			}
+		}
 		tenant := r.Header.Get("AccountID")
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "field_names") {
@@ -38,14 +46,9 @@ func TestLearnedAliasesAreScopedToTheTenant(t *testing.T) {
 			return
 		}
 		query := r.Form.Get("query")
-		if query == "" {
-			query = string(body)
-		}
-		if tenant == "2" {
-			mu.Lock()
-			tenantBQueries = append(tenantBQueries, query)
-			mu.Unlock()
-		}
+		mu.Lock()
+		queries[tenant] = append(queries[tenant], query)
+		mu.Unlock()
 		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
 	}))
 	defer backend.Close()
@@ -87,10 +90,20 @@ func TestLearnedAliasesAreScopedToTheTenant(t *testing.T) {
 	get("a", "/loki/api/v1/labels", nil) // tenant A lists its labels, and the proxy learns x_y_z -> x.y.z
 	get("b", "/loki/api/v1/query_range", url.Values{"query": {`{x_y_z="v"}`}, "step": {"60"}})
 
+	// The positive control: tenant A learned the alias and its own query reads x.y.z, so the check of tenant B below
+	// cannot pass because nothing was learned.
+	get("a", "/loki/api/v1/query_range", url.Values{"query": {`{x_y_z="v"}`}, "step": {"60"}})
+
 	mu.Lock()
 	defer mu.Unlock()
-	if len(tenantBQueries) == 0 {
-		t.Fatal("tenant B's query did not reach VictoriaLogs")
+	tenantAQueries, tenantBQueries := queries["1"], queries["2"]
+	if len(tenantAQueries) == 0 || len(tenantBQueries) == 0 {
+		t.Fatalf("a query did not reach VictoriaLogs (tenant A %d, tenant B %d)", len(tenantAQueries), len(tenantBQueries))
+	}
+	for _, q := range tenantAQueries {
+		if !strings.Contains(q, `"x.y.z"`) {
+			t.Errorf("tenant A stores x.y.z, listed it and asked {x_y_z=\"v\"}, but VictoriaLogs received %q: tenant A did not learn the alias", q)
+		}
 	}
 	for _, q := range tenantBQueries {
 		if strings.Contains(q, "x.y.z") {

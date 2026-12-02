@@ -99,6 +99,7 @@ func newAliasProxy(t *testing.T, backend string, edit func(*Config)) (*Proxy, *h
 			"a": {AccountID: "1", ProjectID: "0"},
 			"b": {AccountID: "2", ProjectID: "0"},
 			"c": {AccountID: "3", ProjectID: "0"},
+			"d": {AccountID: "4", ProjectID: "0"},
 		},
 	}
 	if edit != nil {
@@ -180,6 +181,7 @@ func TestLearnedAliasesPerTenantEdges(t *testing.T) {
 		"1": {"x.y.z"},          // tenant a stores a dotted field
 		"2": {"x_y_z"},          // tenant b stores its own underscore field
 		"3": {"x.y.z", "x_y_z"}, // tenant c stores both spellings
+		"4": {"x.y_z"},          // tenant d stores another field of the same alias
 		"":  {"x_y_z"},          // the default tenant (no header) stores the underscore field
 	}
 	type step struct{ op, tenant, want string }
@@ -210,11 +212,16 @@ func TestLearnedAliasesPerTenantEdges(t *testing.T) {
 		{"a tenant learns nothing from the default tenant", []step{
 			{"list", "", ""}, {"query", "b", "x_y_z"}, {"query", "", "x_y_z"},
 		}},
+		// x.y.z and x.y_z both read as x_y_z: within one process-wide map the second listing made the alias ambiguous
+		// for every tenant, and it was never learned again until a restart.
+		{"another tenant stores another field of the same alias", []step{
+			{"list", "a", ""}, {"list", "d", ""}, {"query", "a", "x.y.z"}, {"query", "d", "x.y_z"}, {"list", "a", ""}, {"query", "a", "x.y.z"},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, srv := newAliasBackend(t, fields)
 			_, mux := newAliasProxy(t, srv.URL, nil)
-			accounts := map[string]string{"a": "1", "b": "2", "c": "3", "": ""}
+			accounts := map[string]string{"a": "1", "b": "2", "c": "3", "d": "4", "": ""}
 			for _, s := range tc.steps {
 				switch s.op {
 				case "list":
@@ -226,6 +233,25 @@ func TestLearnedAliasesPerTenantEdges(t *testing.T) {
 			}
 		})
 	}
+	t.Run("differential: another field of the same alias", func(t *testing.T) {
+		ops := []aliasRefOp{{0, []string{"x.y.z"}}, {1, []string{"x.y_z"}}, {0, []string{"x.y.z"}}}
+		runAliasDifferential(t, 2, ops)
+		// Main's single map, fed both tenants' listings, read x_y_z as written for both: the reference per tenant does not.
+		shared := newMainAliasMap(NewLabelTranslator(LabelStyleUnderscores, nil))
+		for _, op := range ops {
+			shared.learn(op.fields)
+		}
+		if got := shared.toVL("x_y_z"); got != "x_y_z" {
+			t.Fatalf("the shared reference reads %q, want the ambiguous alias read as written", got)
+		}
+		lt := NewLabelTranslator(LabelStyleUnderscores, nil)
+		for _, op := range ops {
+			lt.forAliasScope(aliasKeyOf(op.tenant)).LearnFieldAliases(op.fields)
+		}
+		if a, d := lt.forAliasScope(aliasKeyOf(0)).ToVL("x_y_z"), lt.forAliasScope(aliasKeyOf(1)).ToVL("x_y_z"); a != "x.y.z" || d != "x.y_z" {
+			t.Fatalf("the tenants read x_y_z as %q and %q, want x.y.z and x.y_z", a, d)
+		}
+	})
 }
 
 // Each part of a multi-tenant request reads the aliases of its own tenant.
