@@ -283,7 +283,7 @@ A chart-managed value is set through its own chart key, not `extraArgs`.
 | `-backend-max-concurrent-heavy-queries` | `2` | `2` | `extraArgs.backend-max-concurrent-heavy-queries` | heavy stats and raw calls per replica | VictoriaLogs memory per heavy call |
 | `-backend-heavy-query-min-range` | `6h0m0s` | — | `extraArgs.backend-heavy-query-min-range` | range from which a call is heavy | none |
 | `-backend-heavy-query-queue-wait` | `20s` | `20s` | `extraArgs.backend-heavy-query-queue-wait` | how long heavy calls queue before 429 | none |
-| `-stats-query-range-concurrency` | `0` | — | `extraArgs.stats-query-range-concurrency` | `stats_query_range` calls per replica (`0`: the built-in 4) | concurrent stats calls |
+| `-stats-query-range-concurrency` | `0` | — | `extraArgs.stats-query-range-concurrency` | `stats_query_range` calls per replica (`0`: the built-in 6; `4` restores the earlier default) | concurrent stats calls |
 | `-drilldown-burst-window-ms` | `50` | — | `extraArgs.drilldown-burst-window-ms` | fuses the Fields tab's count queries | fewer calls |
 | `-query-range-span-max` | `24h0m0s` | — | `extraArgs.query-range-span-max` | one read for many sparse windows | fewer, larger calls |
 | `-query-range-split-interval` | `1h0m0s` | `1h` | `extraArgs.query-range-split-interval` | window size of the window cache | one call per window |

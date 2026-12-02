@@ -2821,6 +2821,7 @@
     "internal/proxy/stats_fold_relabel_test.go | quality/stats-tumbling-relabel-one-parse",
     "internal/proxy/stats_fold_relabel_test.go | quality/stats-tumbling-relabel-one-pass",
     "internal/proxy/stats_fold_relabel_test.go | series-limits-and-partial-results",
+    "internal/proxy/stats_query_range_throttle_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/stats_shift_params_test.go | window-bounds-and-step-alignment",
     "internal/proxy/stddev_grouped_differential_test.go | metric-series-identity",
     "internal/proxy/stddev_grouped_differential_test.go | semantics/stddev-stdvar-grouped-values",
@@ -4108,7 +4109,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 985,
+      "go": 986,
       "playwright": 3
     },
     "page_kinds": {
