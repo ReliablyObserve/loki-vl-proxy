@@ -273,6 +273,7 @@
     ],
     "drilldown/new-range-partial-answer": [
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "test/e2e-fleet/drilldown_new_range_partial_test.go"
     ],
     "drilldown/patterns-full-range-counts": [
@@ -575,6 +576,7 @@
       "test/e2e-compat/stage_field_exposure_test.go"
     ],
     "loki_api_v1_detected_labels": [
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "internal/proxy/label_matcher_regexp_routes_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go"
     ],
@@ -1382,6 +1384,7 @@
     "quality/drilldown-answer-budget": [
       "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "test/e2e-fleet/drilldown_last_answer_test.go",
       "test/e2e-fleet/drilldown_new_range_partial_test.go"
     ],
@@ -2455,10 +2458,6 @@
       "internal/proxy/parsed_key_parsers_test.go",
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go"
-    ],
-    "semantics/parsed-value-restriction": [
-      "internal/proxy/ordered_json_parsed_value_restriction_test.go",
-      "internal/proxy/ordered_json_value_restriction_oracle_test.go"
     ],
     "semantics/parser-probe-drop-keeps-range": [
       "internal/logql/drop_parser_stages_test.go",
@@ -3624,7 +3623,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 810,
+  "registry_items": 809,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4511,6 +4510,11 @@
       "semantics/detected-fields-extracted-suffix",
       "semantics/two-parsers-keep-one"
     ],
+    "internal/proxy/drilldown_detected_labels_at_once_test.go": [
+      "drilldown/new-range-partial-answer",
+      "loki_api_v1_detected_labels",
+      "quality/drilldown-answer-budget"
+    ],
     "internal/proxy/drilldown_fields_json_path_test.go": [
       "drilldown/fields-pill-json-path-extracted-empty",
       "loki_api_v1_query_range"
@@ -5282,9 +5286,6 @@
       "quality/query-range-settled-steps",
       "semantics/two-parsers-keep-one"
     ],
-    "internal/proxy/ordered_json_parsed_value_restriction_test.go": [
-      "semantics/parsed-value-restriction"
-    ],
     "internal/proxy/ordered_json_raw_chunks_test.go": [
       "loki_api_v1_query_range",
       "semantics/two-parsers-keep-one"
@@ -5333,9 +5334,6 @@
     "internal/proxy/ordered_json_valid_split_test.go": [
       "semantics/json-error-filter-metric-split-pushdown",
       "semantics/pipeline-error-text-parity"
-    ],
-    "internal/proxy/ordered_json_value_restriction_oracle_test.go": [
-      "semantics/parsed-value-restriction"
     ],
     "internal/proxy/ordered_json_vector_cache_test.go": [
       "cache-response-key-versions",
@@ -8150,7 +8148,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 991,
+  "tests_with_markers": 990,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8308,5 +8306,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 541
+  "wired_items": 540
 }
