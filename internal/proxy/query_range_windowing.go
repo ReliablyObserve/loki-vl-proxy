@@ -1668,14 +1668,28 @@ func (p *Proxy) queryRangeWindowPrefilterTTL(windowEndNs int64) time.Duration {
 	return ttl
 }
 
+// queryRangePrefilterQuery is the LogsQL of a split read without its pipes: the stream
+// selector and the line filters, which is what /select/logsql/hits accepts. The filter part
+// ends at the first pipe outside a quoted token; a pipe inside a quoted phrase or regexp
+// (`~"a|b"`, the translation of `|~ "a|b"`) is part of that token, not a pipe. Cutting at the
+// first `|` byte sent VictoriaLogs an unterminated token (`~"a`), which it refused with
+// "compound token cannot start with", and the prefilter fell back to reading every window.
 func queryRangePrefilterQuery(logsqlQuery string) string {
 	query := strings.TrimSpace(logsqlQuery)
 	if query == "" {
 		return ""
 	}
-	if idx := strings.Index(query, "|"); idx > 0 {
-		if selector := strings.TrimSpace(query[:idx]); selector != "" {
-			return selector
+	for i := 0; i < len(query); i++ {
+		switch query[i] {
+		case '"', '\'', '`':
+			i = skipQuoted(query, i)
+		case '|':
+			if i > 0 {
+				if selector := strings.TrimSpace(query[:i]); selector != "" {
+					return selector
+				}
+			}
+			return query
 		}
 	}
 	return query

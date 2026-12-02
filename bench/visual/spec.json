@@ -1052,6 +1052,7 @@
     "loki_api_v1_query_range"
    ]
   },
+  {"id": "explore-parsed-value-restriction-logs", "kind": "explore", "query": "{app=\"payment-service\",env=\"production\"} | logfmt | provider=\"stripe\"", "ranges": ["1h", "6h"], "ci_ranges": ["1h"], "covers": ["semantics/parsed-value-restriction", "loki_api_v1_query_range"]},
   {
    "id": "explore-E",
    "kind": "explore",
