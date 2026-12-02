@@ -6,7 +6,7 @@
   "main": "da924783d",
   "merged": "",
   "pr": 0,
-  "stack": "local A/B stack (bench/ab/pr_smoke.py, kept): VictoriaLogs v1.54.0, Loki 3.7.10 with its default profile, proxies as host processes with the stack's underscore-proxy flags and -debug-vl-calls-header"
+  "stack": "local A/B stack (bench/ab/pr_smoke.py, kept after its last pass): VictoriaLogs v1.54.0, Loki 3.7.10 in the A/B's aligned profile (align_queries_with_step on, max_cache_freshness_per_query 0s), proxies as host processes with the stack's underscore-proxy flags without step alignment and with -debug-vl-calls-header (every answer was still compared with Loki's)"
  },
  "rows": [
   {
