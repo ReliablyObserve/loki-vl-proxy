@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -237,4 +240,29 @@ func otelAnswerLines(t *testing.T, body []byte) []string {
 	}
 	slices.Sort(lines)
 	return lines
+}
+
+// An answer cached before the filter read the parsed key is not served after it: the response keys of a filter after
+// a parser on an OpenTelemetry name carry the fence, on the log window site too, and other queries keep their keys.
+//
+// conformance: semantics/otel-name-label-filter-after-parser, cache-response-key-versions
+func TestOTelLabelAfterParserFence(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{`sum by (host_id) (count_over_time({app="a"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))`, true},
+		{`{app="a"} | json | k8s_pod_name="p"`, true},
+		{`{app="a"} | logfmt | host_id="h" | line_format "{{.msg}}"`, true},
+		{`{app="a"} | host_id="h" | logfmt`, false},
+		{`{app="a"} | logfmt | caller="c"`, false},
+		{`sum by (host_id) (count_over_time({app="a"} | logfmt [1m]))`, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{"query": {tc.query}, "start": {"1"}, "end": {"2"}, "step": {"1"}}.Encode(), nil)
+		for _, site := range []responseKeySite{responseKeyCompatQuery, responseKeyCompatQueryRange, responseKeyInnerQueryRange, responseKeyLogWindowShape} {
+			if got := strings.Contains(responseKeyFences(r, tc.query, site), otelLabelAfterParserResponseVersion); got != tc.want {
+				t.Errorf("%s (site %d): fenced %v, want %v", tc.query, site, got, tc.want)
+			}
+		}
+	}
 }

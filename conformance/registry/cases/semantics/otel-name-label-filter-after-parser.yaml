@@ -14,7 +14,7 @@ why: |
   | `{service_name="otel-collector"} \| json \| service_version!=""` | `{"msg":"harvested","service_version":"z"}` | keeps it | drops it |
   | `{env="production"} \| json \| pipeline=...\| k8s_namespace_name=...` (the values in back quotes) | `{"pipeline":"metrics/prometheus","k8s_namespace_name":"monitoring"}` | keeps it | drops it |
 
-  With -label-style=underscores (the default) the plan writes the label as
+  With -label-style=underscores (the default) the plan wrote the label as
   VictoriaLogs' OpenTelemetry name (`filter "service.version":!""`), right for
   the stored attribute but not for the key the parser read from the line, which
   keeps its underscores.
@@ -41,6 +41,11 @@ why: |
   string translator, frozen, still writes the stored field alone; the shadows
   count those rows as this case's known divergence.
 
+  Answers cached before the fix are not served: the response keys of such a
+  filter on a built-in OpenTelemetry name carry the fence
+  `@otel-label-after-parser-v1:` (TestOTelLabelAfterParserFence); an answer
+  over a learned alias expires with its cache entry.
+
   Scope: a translation whose field spells the label with dots
   (translate.StoredDottedSpelling): the built-in OpenTelemetry names, learned
   aliases of that form and a -field-mapping whose field is such a spelling.
@@ -48,7 +53,10 @@ why: |
   to a field that is not a dotted spelling (trace_id to traceID) still filters
   the stored field alone. The grouping of such a label and a stored field
   overwritten by a dotted key on the line are open
-  (semantics/otel-label-grouping-after-parser).
+  (semantics/otel-label-grouping-after-parser). A query whose label filter the
+  lowering leaves to the string translator (a construct it does not write, such
+  as a json extraction list naming the label, or a service_name filter under the
+  stream-labels profile) still filters the stored field alone.
 request:
   method: GET
   path: /loki/api/v1/query_range

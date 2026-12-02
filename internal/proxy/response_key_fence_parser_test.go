@@ -432,6 +432,12 @@ func fenceWants(query string) map[string]bool {
 		want["mixed-parser-metric"] = containsMixedParserMetric(rexpr)
 		want["ordered-json-evaluator"] = refOrderedJSONEvaluatorMetric(rexpr)
 	}
+	// A label filter after a json or logfmt parser on a name the default translation reads from a dotted field: the
+	// plan's answer changed (semantics/otel-name-label-filter-after-parser).
+	if plan, err := queryplan.Build(expr, queryplan.Inputs{}); err == nil {
+		queryplan.Resolve(plan)
+		want["otel-label-after-parser"] = lower.WritesStoredDottedLabel(plan, lower.Profile{Label: NewLabelTranslator(LabelStyleUnderscores, nil).ToVL})
+	}
 	if spec, ok := parseBareParserMetricCompatSpec(resolved); ok && strings.Contains(spec.baseQuery, "| json") {
 		want["bare-json-metric"] = true
 	}
@@ -857,6 +863,10 @@ func fenceFires(name, query string) bool {
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
 		"level-after-stage":        func() string { return levelAfterStageResponseKeyVersion(query) },
+		"otel-label-after-parser": func() string {
+			other := spelledOtherwise(query)
+			return otelLabelAfterParserResponseKeyVersion(query, containsWord(query, "json", other), containsWord(query, "logfmt", other))
+		},
 	}[name]() != ""
 }
 
@@ -898,6 +908,12 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"keep-unwrap-identity", `sum(sum_over_time({a="b"} | json | keep x | unwrap n [5m]))`, true},
 		{"keep-unwrap-identity", `sum(sum_over_time({a="b"} | json | unwrap n [5m]))`, false},
 		{"keep-unwrap-identity", `{a="b"} | json | keep x`, false},
+		{"otel-label-after-parser", `{a="b"} | logfmt | host_id="h"`, true},
+		{"otel-label-after-parser", "SUM BY (host_id) (COUNT_OVER_TIME({a=\"b\"} | # parser\n LOGFMT | DROP __error__ | host_id!=\"\" [1m]))", true},
+		{"otel-label-after-parser", `{a="b"} | JSON | (k8s_pod_name=~"p.*" or x="y")`, true},
+		{"otel-label-after-parser", `{a="b"} | host_id="h" | logfmt`, false},
+		{"otel-label-after-parser", `{a="b"} | logfmt | caller="c"`, false},
+		{"otel-label-after-parser", `{a="b"} | logfmt | service_name="s"`, false},
 		{"level-after-stage", `{a="b"} | json | detected_level="x"`, true},
 		{"level-after-stage", `{a="b"} | LOGFMT | detected_level="x"`, true},
 		{"level-after-stage", "{a=\"b\"} | Drop level # c\n | detected_level!=\"x\"", true},

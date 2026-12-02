@@ -177,6 +177,7 @@
       "internal/proxy/level_after_stage_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
+      "internal/proxy/otel_parsed_label_filter_loki_test.go",
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/rank_binary_range_test.go",
@@ -5406,6 +5407,7 @@
       "semantics/pipeline-error-text-parity"
     ],
     "internal/proxy/otel_parsed_label_filter_loki_test.go": [
+      "cache-response-key-versions",
       "semantics/otel-name-label-filter-after-parser"
     ],
     "internal/proxy/outbound_guard_test.go": [

@@ -2537,6 +2537,7 @@
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_vector_test.go | semantics/pipeline-error-text-parity",
+    "internal/proxy/otel_parsed_label_filter_loki_test.go | cache-response-key-versions",
     "internal/proxy/otel_parsed_label_filter_loki_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/proxy/outbound_guard_test.go | semantics/reserved-field-name-case-outbound",
     "internal/proxy/parenthesized_range_test.go | loki_api_v1_query",

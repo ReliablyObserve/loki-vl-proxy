@@ -253,6 +253,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added := orderedJSONEvaluatorResponseKeyVersion(query)
 			// The json line error label fence (semantics/json-error-labels-on-log-rows) ends every chain.
 			jsonLines := jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)))
+			// The OpenTelemetry label fence (semantics/otel-name-label-filter-after-parser) follows it on every chain.
+			jsonLines += otelLabelAfterParserResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)), containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += jsonLines
 			oldCompatQuery += added
 			oldCompatRange += added
@@ -274,7 +276,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -308,6 +310,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, levelAfterStageResponseVersion,
+		otelLabelAfterParserResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)
