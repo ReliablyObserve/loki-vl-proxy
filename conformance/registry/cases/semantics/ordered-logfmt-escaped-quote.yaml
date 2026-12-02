@@ -1,0 +1,74 @@
+id: semantics/ordered-logfmt-escaped-quote
+title: 'A by (detected_level) metric over `| logfmt` read a quoted value with an escaped quote, and the keys after it, unlike Loki (fixed)'
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - severity-detected-level-derivation
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Grafana Explore adds `sum by (level, detected_level) (count_over_time(<query>
+  | drop __error__, __error_details__ [step]))` to a logs query as its volume.
+  With `| logfmt | ID="ab\"cd"`, a selector holding a line whose quoted value
+  holds an escaped quote (the line Loki's logfmt parser and VictoriaLogs'
+  unpack_logfmt read differently) goes to the raw-row evaluator of the ordered
+  metric plan. Its logfmt stage tokenized the line by toggling on every double
+  quote and kept the text between the outer quotes as written: `ID="ab\"cd"`
+  became `ab\"cd` and every key after the escaped quote ran into one token and
+  was lost. The volume answered no series where Loki answered four, and a
+  filter or a grouping on a later key (caller, host_id) dropped the lines.
+
+  Loki's logfmt parser decodes a quoted value with JSON's escapes, reads every
+  key after it, sanitizes a key into a label name (host.id is host_id), sets no
+  label for an empty value, keeps the first of duplicate keys and names a key
+  that collides with a stream label or structured metadata name_extracted. The
+  evaluator now reads a line with the decoder the mixed-parser evaluator and
+  the unwrap conversion check already used (lokiLogfmtPairs), held to Loki's
+  pipeline answers. Measured on Loki 3.7.10 and VictoriaLogs v1.54.0 and
+  v1.49.0 (40,000 logfmt lines, one in 2,000 with `ID="ab\"cd"`): the base
+  build answered 0 series for the issue's shapes and 1 of 2 lines for a filter
+  on `caller` after the escaped quote; the fix answers Loki's series and values.
+
+  Layer: proxy raw-row evaluator (internal/proxy/ordered_json_metric.go
+  parseLogfmt). The other readers of the tokenizer (detected_fields, the parser
+  probe) are not changed here.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (detected_level) (count_over_time({app="ordered-logfmt-escape"} | logfmt | ID="ab\"cd" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (level, detected_level) (count_over_time({app="ordered-logfmt-escape"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))'
+      - query: 'sum by (detected_level) (count_over_time({app="ordered-logfmt-escape"} | logfmt | caller="handler1.go:1" [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values: one series per detected_level of
+    the lines whose ID is ab"cd. Unit proof against Loki's own answers:
+    TestOrderedLogfmtLabelsMatchRecordedLoki (the evaluator's labels after
+    `| logfmt` equal Loki's pipeline labels over 150 generated lines and the
+    edge lines, recorded with the pipeline oracle),
+    TestOrderedLogfmtFilterAfterEscapedQuote (the edge table),
+    TestOrderedLogfmtEscapedQuoteMatchesLoki (nine shapes through the HTTP route
+    equal Loki's recorded engine answers, over the fake VictoriaLogs every run
+    and over VictoriaLogs v1.49.0 and v1.54.0 with LVP_RUN_ORACLES=1).
+gap:
+  status: fixed
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/ordered_json_metric.go parseLogfmt'
+  loki: 'a quoted logfmt value is decoded with JSON escapes and the keys after it are read (recorded pipeline answers, ordered_logfmt_labels and unwrap_parsers)'
+  proxy: 'the raw-row evaluator kept the escaped text and lost every key after the escaped quote'
+  planned_test: 'TestOrderedLogfmtEscapedQuoteMatchesLoki'
+  fixed_by: "this change"
+  clusters: []
+  visual: none
+  visual_reason: 'the visual stack''s log generator writes no logfmt line with an escaped quote inside a quoted value, so no Grafana page over its data reaches the raw-row evaluator with such a line; the difference is shown by the recorded and live differentials (TestOrderedLogfmtEscapedQuoteMatchesLoki) and the case stream of test/casefixtures'

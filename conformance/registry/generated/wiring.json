@@ -2437,6 +2437,9 @@
       "internal/proxy/tumbling_axis_parity_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go"
     ],
+    "semantics/ordered-logfmt-escaped-quote": [
+      "internal/proxy/ordered_json_logfmt_loki_test.go"
+    ],
     "semantics/otel-name-label-filter-after-parser": [
       "internal/querycorpus/plan_loki_vl_diff_test.go"
     ],
@@ -3627,7 +3630,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 810,
+  "registry_items": 811,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5257,6 +5260,9 @@
     ],
     "internal/proxy/ordered_json_ip_filter_test.go": [
       "semantics/ip-filter-json-stats-pushdown"
+    ],
+    "internal/proxy/ordered_json_logfmt_loki_test.go": [
+      "semantics/ordered-logfmt-escaped-quote"
     ],
     "internal/proxy/ordered_json_metric_test.go": [
       "parsed-identity/bare-parser-metric-duplicates-extracted",
@@ -8158,7 +8164,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 992,
+  "tests_with_markers": 993,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8316,5 +8322,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 541
+  "wired_items": 542
 }
