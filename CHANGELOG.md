@@ -10,15 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The `query_range` window prefilter cut the LogsQL at the first `|` byte to build its `/select/logsql/hits` query, quotes not considered, so a regexp or phrase filter containing a pipe (`|~ "a|b"`) reached VictoriaLogs as an unterminated token (`~"a`), was refused ("compound token cannot start with"), and the request read every split window instead of skipping the empty ones. The prefilter query now ends at the first pipe outside a quoted token. (#TBD)
 
+### Performance
+
+- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
+
+## [2.415.0] - 2026-12-02
+
+### Fixed
+
 - `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.
 
 ### Changed
 
 - The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
-
-### Performance
-
-- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ## [2.414.0] - 2026-12-02
 
