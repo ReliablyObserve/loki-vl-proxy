@@ -49,9 +49,6 @@
    "covers": [
     "semantics/label-filter-numeric-equality",
     "semantics/label-filter-numeric-error-label"
-   ],
-   "fixes": [
-    "semantics/label-filter-numeric-error-label"
    ]
   },
   {
