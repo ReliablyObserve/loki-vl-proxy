@@ -445,7 +445,7 @@ func TestAnswerCacheTTLUnsetKeysMatchMain(t *testing.T) {
 	for got, want := range map[string]string{
 		p.canonicalReadCacheKey("index_stats", "0", r): "index_stats:0:@form-v1:auth:*:end=1700003600000000000&query=%7Bapp%3D%22api%22%7D&start=1700000000000000000",
 		mtKey: "mt:labels:a|b:@full-range-form-v3:auth:*:end=1700003700000000000&query=%2A&start=1699999800000000000",
-		p.detectedFieldsCacheKey(context.Background(), `{app="api"}`, "1", "2", 1000): `detect_fields::{app="api"}:1:2:1000`,
+		p.detectedFieldsCacheKey(context.Background(), `{app="api"}`, "1", "2", 1000): `detect_fields@extracted-suffix-v1::{app="api"}:1:2:1000`, // fenced: semantics/detected-fields-extracted-suffix
 		p.detectedLabelsCacheKey(context.Background(), `{app="api"}`, "1", "2", 1000): `detect_labels::{app="api"}:1:2:1000`,
 	} {
 		if masked := mask.ReplaceAllString(got, "auth:*"); masked != want {

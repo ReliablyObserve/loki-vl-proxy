@@ -2084,6 +2084,22 @@
    ]
   },
   {
+   "id": "dd-fields-extracted-suffix",
+   "kind": "drilldown",
+   "path": "service/{service}/fields",
+   "service": true,
+   "serviceName": "api-gateway",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": [
+    "semantics/detected-fields-extracted-suffix",
+    "loki_api_v1_detected_fields"
+   ],
+   "fixes": [
+    "semantics/detected-fields-extracted-suffix"
+   ]
+  },
+  {
    "id": "dd-field-service_version",
    "kind": "drilldown",
    "path": "service/{service}/field/service_version",
