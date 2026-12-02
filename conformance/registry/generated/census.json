@@ -4152,7 +4152,7 @@
       "playwright": 3
     },
     "page_kinds": {
-      "drilldown": 25,
+      "drilldown": 24,
       "explore": 162,
       "label-browser": 1,
       "log-context": 1,
@@ -4206,7 +4206,6 @@
     "dd-labels-namespace",
     "dd-landing",
     "dd-patterns",
-    "dd-patterns-env",
     "dd-service-logs",
     "explore-748-reject-group",
     "explore-748-reject-label-join",
