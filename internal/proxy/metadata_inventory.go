@@ -1481,13 +1481,16 @@ type runBucket struct {
 // (quality/labels-backfill-into-cached-bucket). Rows are append-only and
 // retention drops whole days, so a run whose count equals the rows its
 // buckets held is unchanged: every bucket in it is confirmed. A run that
-// counts more is halved until the buckets that received rows are found;
-// those are returned, and the listing rescans them now whatever their cached
-// schedule says (the decision stays in memory: another listing may rewrite
-// the entries meanwhile), while the others are confirmed. A count is cheap
-// for * (block headers) and for stream filters, but with a field filter it
-// reads the filtered column of every row in the run's range, so it is not
-// free there. A count taken within -recent-tail-refresh-max-staleness before
+// counts more and spans two UTC hours or more is counted once more by UTC
+// hour (confirmRunByHour), which finds the hour and day buckets that received
+// rows in one call; the 5-minute and minute buckets of an hour whose count
+// changed, and a run inside one hour, are halved until the buckets that
+// received rows are found. Those are returned, and the listing rescans them
+// now whatever their cached schedule says (the decision stays in memory:
+// another listing may rewrite the entries meanwhile), while the others are
+// confirmed. A count is cheap for * (block headers) and for stream filters,
+// but with a field filter it reads the filtered column of every row in the
+// run's range, so it is not free there. A count taken within -recent-tail-refresh-max-staleness before
 // the listing is reused (the age a near-now answer may have), so a repeat
 // inside it sends no count; an entry is rewritten only when its own schedule
 // made it due, so a refresh adds one count per run and no cache writes. A
@@ -1505,7 +1508,7 @@ func (p *Proxy) revalidateLiveRuns(ctx context.Context, path string, params url.
 	rescan := map[string]struct{}{}
 	flush := func() {
 		if len(run) > 0 {
-			p.confirmRun(ctx, path, params.Get("query"), run, notBefore, rescan)
+			p.confirmRun(ctx, path, params.Get("query"), run, notBefore, rescan, true)
 		}
 		run = nil
 	}
@@ -1537,8 +1540,10 @@ func (p *Proxy) revalidateLiveRuns(ctx context.Context, path string, params url.
 
 // confirmRun counts the rows of a contiguous run of counted buckets with a
 // count taken at or after notBefore and confirms the buckets whose rows did
-// not change, see revalidateLiveRuns.
-func (p *Proxy) confirmRun(ctx context.Context, path, query string, run []runBucket, notBefore int64, rescan map[string]struct{}) {
+// not change, see revalidateLiveRuns. byHour lets a run that counts more rows
+// than its buckets held find them with one count by UTC hour
+// (confirmRunByHour); without it, or when that count fails, the run is halved.
+func (p *Proxy) confirmRun(ctx context.Context, path, query string, run []runBucket, notBefore int64, rescan map[string]struct{}, byHour bool) {
 	span := inventorySegment{start: run[0].seg.start, end: run[len(run)-1].seg.end, level: -1}
 	rows, at, err := p.countInventoryRows(ctx, query, span, notBefore)
 	if err != nil {
@@ -1550,12 +1555,7 @@ func (p *Proxy) confirmRun(ctx context.Context, path, query string, run []runBuc
 	}
 	if rows == expected {
 		for _, b := range run {
-			p.markInventoryConfirmed(b.key, at)
-			if b.entry.Rows >= 0 && p.inventoryEntryFresh(path, b.seg, b.entry) {
-				continue // served as cached: nothing to rewrite
-			}
-			b.entry.Rows, b.entry.Checked = b.expected, at
-			_ = p.storeInventoryEntry(ctx, b.key, b.entry)
+			p.confirmRunBucket(ctx, path, b, at)
 		}
 		return
 	}
@@ -1565,9 +1565,23 @@ func (p *Proxy) confirmRun(ctx context.Context, path, query string, run []runBuc
 		rescan[run[0].key] = struct{}{}
 		return
 	}
+	if byHour && p.confirmRunByHour(ctx, path, query, run, notBefore, rescan) {
+		return
+	}
 	mid := len(run) / 2
-	p.confirmRun(ctx, path, query, run[:mid], notBefore, rescan)
-	p.confirmRun(ctx, path, query, run[mid:], notBefore, rescan)
+	p.confirmRun(ctx, path, query, run[:mid], notBefore, rescan, false)
+	p.confirmRun(ctx, path, query, run[mid:], notBefore, rescan, false)
+}
+
+// confirmRunBucket marks a bucket of a run confirmed by a count taken at at,
+// and rewrites its entry when its own schedule made it due.
+func (p *Proxy) confirmRunBucket(ctx context.Context, path string, b runBucket, at int64) {
+	p.markInventoryConfirmed(b.key, at)
+	if b.entry.Rows >= 0 && p.inventoryEntryFresh(path, b.seg, b.entry) {
+		return // served as cached: nothing to rewrite
+	}
+	b.entry.Rows, b.entry.Checked = b.expected, at
+	_ = p.storeInventoryEntry(ctx, b.key, b.entry)
 }
 
 // inventoryEntryFresh reports whether a bucket entry may be served without
@@ -1888,11 +1902,8 @@ type inventoryCount struct {
 // returns the count and when it was taken.
 func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg inventorySegment, notBefore int64) (int64, int64, error) {
 	key := p.inventoryCountCacheKey(ctx, query, seg)
-	if raw, ok := p.cacheGet(ctx, p.cache, key); ok {
-		var c inventoryCount
-		if json.Unmarshal(raw, &c) == nil && c.At >= notBefore {
-			return c.Rows, c.At, nil
-		}
+	if c, ok := p.cachedInventoryCount(ctx, key); ok && c.At >= notBefore {
+		return c.Rows, c.At, nil
 	}
 	if rows, at, ok := p.batchedInventoryCount(ctx, query, seg); ok && at >= notBefore {
 		return rows, at, nil
@@ -1931,6 +1942,20 @@ func (p *Proxy) countInventoryRows(ctx context.Context, query string, seg invent
 	}
 	c, err := count()
 	return c.Rows, c.At, err
+}
+
+// cachedInventoryCount is the cached row count under key
+// (inventoryCountCacheKey), if any.
+func (p *Proxy) cachedInventoryCount(ctx context.Context, key string) (inventoryCount, bool) {
+	raw, ok := p.cacheGet(ctx, p.cache, key)
+	if !ok {
+		return inventoryCount{}, false
+	}
+	var c inventoryCount
+	if json.Unmarshal(raw, &c) != nil {
+		return inventoryCount{}, false
+	}
+	return c, true
 }
 
 // inventoryCountCacheKey is the cache key of a bucket's row count: tenant,

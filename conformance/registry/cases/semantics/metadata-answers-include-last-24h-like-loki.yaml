@@ -49,8 +49,11 @@ why: |
   but with a field filter it reads the filtered column of every row in the
   run's range, so it is not free there; concurrent listings share a count,
   and a count taken within -recent-tail-refresh-max-staleness is reused; a
-  run that counts more rows than its buckets held is halved to find the
-  buckets to rescan, and those are rescanned at once), so rows written with
+  run that counts more rows than its buckets held and spans two UTC hours or
+  more is counted once more by hour, which finds its changed hour and day
+  buckets in one call; the 5-minute and minute buckets of a changed hour, and
+  a run inside one hour, are halved to find them; the buckets found are
+  rescanned at once), so rows written with
   old timestamps into buckets cached a moment before, empty or not, are
   listed by the next request after that staleness, as Loki lists them.
   Empty buckets of a query that cannot be counted (word, phrase or pipe

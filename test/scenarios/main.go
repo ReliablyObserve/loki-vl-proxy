@@ -67,6 +67,8 @@ type row struct {
 	VLMinusLoki       int      `json:"vl_minus_loki"`
 	LokiWholeDataSet  int      `json:"loki_all"`
 	VLWholeDataSet    int      `json:"vl_all"`
+	VLSelectCalls     *float64 `json:"vl_select_calls"`
+	RunHoursOK        *float64 `json:"run_hours_ok"`
 	WindowStartSecond float64  `json:"start"`
 	WindowEndSecond   float64  `json:"end"`
 }
@@ -82,7 +84,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "drilldown-chart-partial-1922", "issues-1795-1821",
-	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "labels-late-rows-1988",
 }
 
 func load(root string) (records, error) {
@@ -1123,6 +1125,70 @@ func parsedValueRestriction(r records) string {
 	return b.String()
 }
 
+// labelsLateRows is the 24h label listing after rows were written late into some of the hours its cached buckets hold.
+func labelsLateRows(r records) string {
+	rec := r["labels-late-rows-1988"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	var phases, cells []string
+	for _, x := range rec.Rows {
+		if !slices.Contains(phases, x.Phase) {
+			phases = append(phases, x.Phase)
+		}
+		if !slices.Contains(cells, x.Cell) {
+			cells = append(cells, x.Cell)
+		}
+	}
+	for _, phase := range phases {
+		fmt.Fprintf(&b, "Proxy flags: %s.\n\n", phase)
+		var rows [][]string
+		for _, cell := range cells {
+			of := func(build, ask string) []row {
+				return rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Build == build && x.Ask == ask })
+			}
+			const ask = "refresh after late rows"
+			main, pr, loki := of("main", ask), of("pr", ask), of("loki", ask)
+			if len(main) == 0 || len(pr) == 0 {
+				continue
+			}
+			sel := func(rs []row) string {
+				return span(values(rs, func(x row) float64 { return *x.VLSelectCalls }), whole)
+			}
+			same := func(rs []row) string {
+				if len(rs) == 0 || rs[0].EqualRef == nil || !*rs[0].EqualRef {
+					return "no"
+				}
+				return "yes"
+			}
+			hours := "-"
+			if pr[0].RunHoursOK != nil {
+				hours = whole(*pr[0].RunHoursOK)
+			}
+			rows = append(rows, []string{cellName(strings.TrimPrefix(cell, "late rows in ")),
+				each(values(main, secs), seconds) + " s; " + whole(main[0].VLCalls) + " calls",
+				each(values(pr, secs), seconds) + " s; " + whole(pr[0].VLCalls) + " calls",
+				each(values(loki, secs), seconds) + " s",
+				sel(main) + " / " + sel(pr), hours, same(main) + " / " + same(pr)})
+		}
+		table(&b, []string{"changed hours", "main: refresh, request's own VL calls", "change: refresh, request's own VL calls",
+			"Loki", "VL select calls while it ran and settled, main / change", "counts by hour (change)", "same labels as Loki, main / change"}, rows)
+		b.WriteString("\n")
+	}
+	var rows [][]string
+	for _, cell := range cells {
+		for _, ask := range []string{"cold", "repeat", "repeat after refresh"} {
+			var parts []string
+			for _, build := range []string{"main", "pr"} {
+				rs := rec.pick(func(x row) bool { return x.Cell == cell && x.Build == build && x.Ask == ask })
+				parts = append(parts, span(values(rs, calls), whole))
+			}
+			rows = append(rows, []string{cellName(strings.TrimPrefix(cell, "late rows in ")), ask, parts[0] + " / " + parts[1]})
+		}
+	}
+	table(&b, []string{"changed hours", "ask", "request's own VL calls, main / change (both flag sets)"}, rows)
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -1134,7 +1200,7 @@ var blocks = map[string][]struct {
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
 		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-chart-partial", drilldownChart}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
-		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction},
+		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction}, {"labels-late-rows", labelsLateRows},
 	},
 }
 

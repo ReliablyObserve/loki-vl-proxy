@@ -33,6 +33,33 @@ type backfillVL struct {
 	// adds one per refresh, as a shipper delivering rows late.
 	trickle                atomic.Int64
 	trickleFrom, trickleTo int64
+	mu                     sync.Mutex
+	accounts               []string // the AccountID header of every count
+}
+
+// rowsIn is the row count of [a, b) at now.
+func (f *backfillVL) rowsIn(a, b int64, now time.Time) int {
+	n := 0
+	if b > now.Add(-20*time.Minute).UnixNano() {
+		n += 100
+	}
+	if f.backfilled.Load() && a <= f.ts && f.ts < b {
+		n++
+	}
+	if f.held != 0 && a <= f.held && f.held < b {
+		n++
+	}
+	if f.trickleTo > 0 && a < f.trickleTo && f.trickleFrom < b {
+		n += int(f.trickle.Load())
+	}
+	return n
+}
+
+// recordAccount keeps the AccountID header of every count.
+func (f *backfillVL) recordAccount(account string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.accounts = append(f.accounts, account)
 }
 
 func (f *backfillVL) server(t *testing.T) *httptest.Server {
@@ -60,19 +87,24 @@ func (f *backfillVL) server(t *testing.T) *httptest.Server {
 		}
 		if strings.Contains(r.URL.Query().Get("query"), "count()") {
 			f.counts.Add(1)
+			f.recordAccount(r.Header.Get("AccountID"))
 			time.Sleep(f.countDelay)
-			n := 0
-			if live {
-				n += 100
+			if strings.HasSuffix(r.URL.Query().Get("query"), "| stats by (_time:1h) count() as rows") {
+				// One line per UTC hour of [a, b) that holds a row, each hour
+				// counted over its part of the range like a single count.
+				hour := int64(time.Hour)
+				for h := a - a%hour; h < b; h += hour {
+					lo, hi := max(a, h), h+hour
+					if b < hi {
+						hi = b
+					}
+					if n := f.rowsIn(lo, hi, now); n > 0 {
+						fmt.Fprintf(w, `{"_time":%q,"rows":"%d"}`+"\n", time.Unix(0, h).UTC().Format(time.RFC3339), n)
+					}
+				}
+				return
 			}
-			if late {
-				n++
-			}
-			if heldRow {
-				n++
-			}
-			n += int(trickled)
-			fmt.Fprintf(w, `{"rows":"%d"}`+"\n", n)
+			fmt.Fprintf(w, `{"rows":"%d"}`+"\n", f.rowsIn(a, b, now))
 			return
 		}
 		f.scan.Add(1)
