@@ -1007,6 +1007,7 @@
     "semantics/patterns-history-window-reads | query",
     "semantics/patterns-history-window-row-bound | compare:observed",
     "semantics/patterns-history-window-row-bound | gap:fixed",
+    "semantics/patterns-history-window-row-bound | perf",
     "semantics/patterns-history-window-row-bound | query",
     "semantics/pipeline-error-text-parity | compare:exact",
     "semantics/pipeline-error-text-parity | perf",
@@ -4167,7 +4168,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 129,
+    "shape_covers_distinct": 130,
     "shapes_path_only": 10,
     "unwired_items": 154,
     "wired_items": 544

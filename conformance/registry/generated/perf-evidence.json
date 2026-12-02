@@ -124095,6 +124095,68 @@
       "warm_p50": 0.004
     }
   ],
+  "semantics/patterns-history-window-row-bound": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.854,
+      "date": "2026-11-30",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.173,
+      "loki_warm_p50": 0.183,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.035
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.149,
+      "date": "2026-11-30",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.144,
+      "loki_warm_p50": 0.152,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.136
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.253,
+      "date": "2026-11-30",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.251,
+      "loki_warm_p50": 0.145,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "6h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.084
+    }
+  ],
   "semantics/pipeline-error-text-parity": [
     {
       "baseline": "release",

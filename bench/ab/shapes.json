@@ -479,7 +479,8 @@
      "covers": [
       "loki_api_v1_patterns",
       "drilldown/patterns-full-range-counts",
-      "drilldown/patterns-one-series-per-level"
+      "drilldown/patterns-one-series-per-level",
+      "semantics/patterns-history-window-row-bound"
      ]
     }
    ]

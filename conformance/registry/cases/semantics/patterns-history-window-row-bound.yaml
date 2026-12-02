@@ -85,3 +85,10 @@ gap:
   proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, each history window counted within the row bound and cached'
   planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryWindowFailureStopsTheRest, TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

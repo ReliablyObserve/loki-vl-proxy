@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 129 items are locked; 5 carry an effort exception.
+30 of 130 items are locked; 5 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -129,7 +129,7 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | shape | range | proxy cold | Loki cold | proxy warm | Loki warm | registry items |
 |---|---|---|---|---|---|---|
 | DP1 patterns of a plain-text service | 1h | 0.20s | 0.02s | 0.01s | 0.01s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
-| DP2 patterns of an environment | 1h | 0.85s | 0.17s | 0.04s | 0.18s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
+| DP2 patterns of an environment | 1h | 0.85s | 0.17s | 0.04s | 0.18s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-row-bound` |
 | FA2 breakdown of a renamed key, json rate | 6h | 0.25s | 0.12s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
 | IP4 count, json ip=ip(CIDR) | 24h | 0.58s | 0.43s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
 | IP5 count, json ip=ip(range) | 24h | 0.27s | 0.17s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
@@ -279,6 +279,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.03s | same | not locked |
 | `semantics/pattern-line-filter` | 4 × 1 ranges | 4 same | worst 0.02s / 0.02s (1h) | 0.02s / 0.02s | same | locked 2026-10-27 |
 | `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.13s / 0.01s (24h) | 0.10s / 0.01s | same | not locked |
+| `semantics/patterns-history-window-row-bound` | 1 × 3 ranges | 3 same | worst 0.85s / 0.04s (1h) | 0.17s / 0.18s | differs; 1 slower than Loki cold | not locked |
 | `semantics/pipeline-error-text-parity` | 2 × 4 ranges | 4 same | worst 0.54s / 0.01s (24h) | 0.81s / 0.02s | same | not locked |
 | `semantics/plain-name-after-parser-reads-stream-label` | 12 × 5 ranges | 26 same | worst 0.08s / 0.01s (24h) | 0.18s † / 0.25s | same | locked 2026-10-27 |
 | `semantics/query-range-window-full-limit-reads` | 2 × 4 ranges | 8 same | worst 0.11s / 0.02s (24h) | 3.05s † / 2.94s | same | locked 2026-11-04 |

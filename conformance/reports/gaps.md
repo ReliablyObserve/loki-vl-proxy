@@ -170,6 +170,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
+| `semantics/patterns-history-window-row-bound` | 1 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
 | `semantics/ip-filter-json-stats-pushdown` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
 | `semantics/ip-label-filter-missing-label` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
 | `parser-error-and-label-collision` | 3 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
