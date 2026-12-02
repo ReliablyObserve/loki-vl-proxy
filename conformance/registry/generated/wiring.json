@@ -2470,6 +2470,10 @@
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go"
     ],
+    "semantics/parsed-value-restriction": [
+      "internal/proxy/ordered_json_parsed_value_restriction_test.go",
+      "internal/proxy/ordered_json_value_restriction_oracle_test.go"
+    ],
     "semantics/parser-probe-drop-keeps-range": [
       "internal/logql/drop_parser_stages_test.go",
       "internal/proxy/parser_probe_drop_loki_test.go",
@@ -3634,7 +3638,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 810,
+  "registry_items": 811,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5310,6 +5314,9 @@
       "quality/query-range-settled-steps",
       "semantics/two-parsers-keep-one"
     ],
+    "internal/proxy/ordered_json_parsed_value_restriction_test.go": [
+      "semantics/parsed-value-restriction"
+    ],
     "internal/proxy/ordered_json_raw_chunks_test.go": [
       "loki_api_v1_query_range",
       "semantics/two-parsers-keep-one"
@@ -5358,6 +5365,9 @@
     "internal/proxy/ordered_json_valid_split_test.go": [
       "semantics/json-error-filter-metric-split-pushdown",
       "semantics/pipeline-error-text-parity"
+    ],
+    "internal/proxy/ordered_json_value_restriction_oracle_test.go": [
+      "semantics/parsed-value-restriction"
     ],
     "internal/proxy/ordered_json_vector_cache_test.go": [
       "cache-response-key-versions",
@@ -8172,7 +8182,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 992,
+  "tests_with_markers": 994,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8330,5 +8340,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 541
+  "wired_items": 542
 }
