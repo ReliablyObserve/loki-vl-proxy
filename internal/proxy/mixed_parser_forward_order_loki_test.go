@@ -109,7 +109,7 @@ func mixedForwardOrderCases() []oraclerun.ProcessCase {
 // A line whose parsed key sanitizes to __error__ is kept by Loki's log pipeline with that label, and the metric engine
 // leaves it out: the evaluator, which serves metrics only, leaves it out.
 //
-// conformance: semantics/two-parsers-keep-one
+// conformance: semantics/ungrouped-mixed-parser-sum-filter, semantics/two-parsers-keep-one
 func TestMixedParserForwardOrderMatchesRecordedLoki(t *testing.T) {
 	cases := mixedForwardOrderCases()
 	answers := lokiProcessAnswers(t, "mixed_parser_forward_order", cases)
@@ -181,7 +181,7 @@ func TestMixedParserForwardOrderMatchesRecordedLoki(t *testing.T) {
 // serve, LVP_RUN_ORACLES=1). The sum without the drop of the error labels is Loki's 400: the stream holds lines the
 // JSON parser rejects.
 //
-// conformance: semantics/two-parsers-keep-one
+// conformance: semantics/ungrouped-mixed-parser-sum-filter, semantics/two-parsers-keep-one
 func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	stream := oraclerun.EngineStream{Labels: map[string]string{"app": "forward-order"}}

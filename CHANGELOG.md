@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An ungrouped sum over `| json | logfmt` with a label filter after the parsers, such as `sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, counted too few lines on a stream holding JSON and logfmt lines (measured: 149,795 where Loki counted 249,619 over 6 h). The parser probe read a few recent rows and removed one of the two parsers from the query, so the lines only the removed parser reads lost the label the filter reads; without the drop, Loki's 400 `JSONParserErr` was answered 200. Such a sum now runs both parsers on every row in the mixed raw-row evaluator, held to Loki's recorded answers over 151 edge lines and to Loki's engine answers on VictoriaLogs v1.49.0 and v1.54.0. A line's key named like `__error__` no longer stands in for the parsers' error in that evaluator. The route reads every row of the selector: about 6x Loki at 6 h, and a window whose rows pass `-backend-max-decoded-response-bytes` or `-manual-range-metric-row-limit` answers the documented limit errors (500 ResourceExhausted, 400) where Loki answers 200 (semantics/ungrouped-mixed-parser-sum-filter).
+
 ## [2.419.0] - 2026-12-02
 
 ### Tests

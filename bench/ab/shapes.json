@@ -4044,6 +4044,34 @@
     }
    ]
   },
+  "mixed-parser-ungrouped-filter": {
+   "description": "An ungrouped sum over `| json | logfmt` with a label filter after both parsers (semantics/ungrouped-mixed-parser-sum-filter). The parser probe removed one of the two parsers (a wrong count); the mixed raw-row evaluator runs both on every row, as Loki does, and reads every row of the selector: about 6x Loki at 6 h until the native presence class lands, and the documented limit errors (500 ResourceExhausted above -backend-max-decoded-response-bytes of raw rows, 400 above -manual-range-metric-row-limit rows) on large windows. MU1 is a presence filter, MU2 an equality filter under a rate.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "MU1 ungrouped count, json, logfmt, presence filter",
+     "query": "sum(count_over_time({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | provider!=\"\" [5m]))",
+     "covers": [
+      "semantics/ungrouped-mixed-parser-sum-filter",
+      "parser-json",
+      "parser-logfmt",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "MU2 ungrouped rate, json, logfmt, equality filter",
+     "query": "sum by () (rate({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | provider=\"stripe\" [5m]))",
+     "covers": [
+      "semantics/ungrouped-mixed-parser-sum-filter",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "parser-sum": {
    "description": "Issue #1821 item 4: a sum with no by or without clause of a count or a rate over bare `| json` and `| logfmt` parsers runs no parser in Loki. The query plan writes it with no parser pipe and the proxy sends no parser probe (semantics/ungrouped-sum-skips-parsers).",
    "ranges": [

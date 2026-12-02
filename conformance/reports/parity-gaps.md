@@ -395,6 +395,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/query-range-span-reads` — A sparse windowed log query reads its uncached windows in spans, answering as window reads do (fixed) | #1903 | 0 | 0 |
 | `semantics/query-range-window-grid-pieces` — A refreshed windowed log query reads only its newest pieces; the head and tail windows are kept under keys a moved range asks for again (... | this change | 0 | 0 |
 | `semantics/stream-label-shadowed-by-ingest-json-key` — A metric grouped by a stream label that a JSON line's key shadows in VictoriaLogs groups by the stream label, like Loki (fixed) | #1065 | 0 | 0 |
+| `semantics/ungrouped-mixed-parser-sum-filter` — An ungrouped sum over `\| json \| logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; slower ... | this change | 0 | 0 |
 | `severity/detected-level-filter-json-level` — `\| detected_level=` filters select different lines than Loki (JSON-level lines, stream level precedence) (fixed) | #1037 | 0 | 0 |
 | `semantics/instant-result-type-missing` — An instant query answers its failure status and a resultType, like Loki (fixed) | #735 | 0 | 0 |
 | `semantics/scalar-sample-time-units` — A scalar instant answer is stamped in integer milliseconds, like Loki (fixed) | #752 | 0 | 0 |

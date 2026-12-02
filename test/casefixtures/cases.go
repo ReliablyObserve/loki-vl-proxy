@@ -63,6 +63,7 @@ var OwnStreamCases = []string{
 	"semantics/logfmt-malformed-lines",
 	"semantics/stream-level-shadowed-by-ingest-json-key",
 	"semantics/unwrap-sum-without-extracted-label-collision",
+	"semantics/ungrouped-mixed-parser-sum-filter",
 	// The case was blocked (it needs a stream no shared stream holds), not empty; its stream makes it a live case.
 	"semantics/json-empty-value-label-series",
 }

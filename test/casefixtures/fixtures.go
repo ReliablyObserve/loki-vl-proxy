@@ -486,6 +486,21 @@ func semanticsStreamsRest() []Stream {
 			Route:   RouteLokiPushRaw,
 		},
 		{
+			// JSON lines, logfmt lines and a logfmt prefix before a JSON body: an ungrouped sum with a filter after both
+			// parsers counts every line whose caller either parser reads (semantics/ungrouped-mixed-parser-sum-filter).
+			Name:   "mixed-ungrouped-filter",
+			Cases:  []string{"semantics/ungrouped-mixed-parser-sum-filter"},
+			Labels: m{"app": "mixed-ungrouped-filter"},
+			Entries: lines(
+				`{"level":"info","msg":"request handled","caller":"handler1.go:1"}`,
+				`level=warn msg="request handled" caller=handler1.go:1`,
+				`level=error caller=handler2.go:1 msg="forwarded body" {"pod_id":"p-1"}`,
+				`{"level":"info","msg":"no caller"}`,
+				`{"__error__":"x","caller":"handler2.go:1"}`,
+			),
+			Route: RouteJSONLine,
+		},
+		{
 			// 12 lines: Loki groups sum by (a) as `1`: 7 and none: 5; the proxy reads 5 groups (a=2, a="unterminated, a==1).
 			Name:   "logfmt-malformed",
 			Cases:  []string{"semantics/logfmt-malformed-lines"},

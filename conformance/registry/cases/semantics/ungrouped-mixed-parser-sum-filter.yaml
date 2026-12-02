@@ -1,0 +1,102 @@
+id: semantics/ungrouped-mixed-parser-sum-filter
+title: 'An ungrouped sum over `| json | logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; slower than Loki, open perf gap)'
+pending: true
+proves:
+  - parser-json
+  - parser-logfmt
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: drilldown
+why: |
+  Loki runs both parsers on every line of `sum(count_over_time({...} | json |
+  logfmt | drop __error__, __error_details__ | caller!="" [1m]))` (also `sum by
+  ()`, rate and bytes_over_time): a JSON line keeps the labels the JSON parser
+  wrote, a logfmt line gets the JSON parser's error and then its logfmt keys.
+  The proxy sent such a sum to the parser probe (preferWorkingParser), which
+  read up to 25 recent rows and removed one of the two parsers from the query,
+  so the lines only the removed parser reads lost the label the filter reads.
+  Measured on 1239e9abe, Loki 3.7.10, VictoriaLogs v1.54.0, 6 h of 250,000
+  mixed JSON and logfmt lines: Loki 249,619, the proxy 149,795. Without the
+  drop, Loki answers 400 `JSONParserErr` and the proxy answered 200.
+
+  The sum now goes to the mixed json-and-logfmt raw-row evaluator (the one the
+  grouped sums already used, mixedMetricStages), which runs both parsers in
+  order on every row. Its reading is held to Loki's recorded forward-order
+  table (151 edge lines under five pipelines, pipeline oracle) and to Loki's
+  recorded engine answers over those lines on VictoriaLogs v1.49.0 and v1.54.0:
+  the lenient JSON stage, the first scalar wins, the logfmt stage after the
+  JSON error filling only keys JSON did not write, the first non-empty logfmt
+  value, sanitized keys and aliases, name_extracted collisions. A line's key
+  that sanitizes to __error__ (`..error..=x`, `{"__error__":"x"}`) is not the
+  parsers' error: a filter on __error__ reads the error, as in Loki (the
+  evaluator wrote the key over the error before).
+
+  Answers cached before the fix are not served: the mixed parser metric fence
+  is `@ordered-mixed-parser-metric-v2:` and the ungrouped sum now carries it.
+
+  Open (performance): the raw-row route reads every row of the selector, about
+  5.5-6x Loki at 6 h (0.81 s against 0.15 s cold on the measurement above, 167
+  MB read). A window whose raw rows pass -backend-max-decoded-response-bytes
+  answers Loki's 500 ResourceExhausted (the same route measured at 30 min over
+  650,000 rows read 268 MB before it), and one holding more rows than
+  -manual-range-metric-row-limit (1,000,000 by default) answers the documented
+  400 limit error, where Loki answers 200. The native presence class (a VictoriaLogs count of the rows that
+  hold the key, corrected by an exact read of the rows that cannot be
+  certified) is the follow-up. A sum with no label filter after the parsers
+  runs no parser (semantics/ungrouped-sum-skips-parsers); a sum without a
+  label keeps the probe.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum(count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by () (count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))'
+      - query: 'sum(rate({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller="handler1.go:1" [1m]))'
+      - query: 'sum(count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | caller!="" [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's values: every line whose label the filter reads after
+    both parsers, JSON and logfmt lines alike; without the drop, Loki's 400
+    `JSONParserErr`. Unit proof against Loki's own answers:
+    TestMixedParserForwardOrderMatchesRecordedLoki (the evaluator's labels and
+    keep decision equal Loki's pipeline answers over the 151-line table),
+    TestMixedParserForwardOrderSumsMatchLoki and
+    TestMixedParserUngroupedSumMatchesLoki (the class's sums through the HTTP
+    route equal Loki's recorded engine answers on VictoriaLogs v1.49.0 and
+    v1.54.0 run in process, LVP_RUN_ORACLES=1), and TestParserSumMatchesLoki
+    (internal/querycorpus: the filtered ungrouped sums of its mixed and logfmt
+    streams, recorded on main as open differences, now match Loki at an
+    instant and over three step shapes on both versions).
+gap:
+  status: fixed
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/ordered_json_metric.go mixedMetricStages, skipsParsedErrorKey'
+  loki: 'both parsers run on every line; a filter on __error__ reads the parsers'' error (recorded: mixed_parser_forward_order, mixed_parser_forward_order_sum, mixed_parser_ungrouped_sum)'
+  proxy: 'the parser probe removed one parser, so the lines only the other reads lost the filtered label'
+  planned_test: 'TestMixedParserForwardOrderMatchesRecordedLoki, TestMixedParserForwardOrderSumsMatchLoki, TestMixedParserUngroupedSumMatchesLoki'
+  fixed_by: "this change"
+  clusters: []
+  visual: none
+  visual_reason: 'no Grafana page over the visual stack''s data sends an ungrouped sum with a label filter after both parsers; Logs Drilldown sends the unfiltered sum (semantics/ungrouped-sum-skips-parsers). The difference is shown by the recorded differentials and the case stream of test/casefixtures'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'the raw-row route reads every row of the selector: 5.5-6x Loki cold at 6 h (0.81 s against 0.15 s, 250,000 mixed rows, Loki 3.7.10, VictoriaLogs v1.54.0, 2026-12-02), equal at 10 min (0.135 s against 0.097 s); above -backend-max-decoded-response-bytes of raw rows (268 MB at 650,000 rows) it answers 500 ResourceExhausted and above -manual-range-metric-row-limit rows the documented 400 limit error, where Loki answers 200'
+    follow_up: 'the native presence class: a VictoriaLogs count of the rows that hold the key, corrected by an exact read of the rows a window certificate cannot prove (estimated 1.6-2.2x Loki), then equality filters, the reverse order and bytes_over_time'

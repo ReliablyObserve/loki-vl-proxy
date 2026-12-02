@@ -56,7 +56,7 @@ var mixedUngroupedQueries = []string{
 // TestMixedParserUngroupedSumMatchesLoki: the ungrouped sums answer what Loki answers (recorded with the engine
 // oracle) over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve, LVP_RUN_ORACLES=1).
 //
-// conformance: semantics/two-parsers-keep-one
+// conformance: semantics/ungrouped-mixed-parser-sum-filter, semantics/two-parsers-keep-one
 func TestMixedParserUngroupedSumMatchesLoki(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	stream, store := mixedUngroupedData(s0)
