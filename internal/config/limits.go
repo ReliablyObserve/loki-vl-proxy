@@ -536,7 +536,7 @@ var Limits = []Limit{
 	{
 		Flag:       "drilldown-answer-budget",
 		Unit:       "duration",
-		Bounds:     "how long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its VictoriaLogs read before that answer is served; a read that finishes in time is the answer",
+		Bounds:     "how long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its VictoriaLogs read before that answer is served; a read that finishes in time is the answer; /detected_labels does not wait: its whole-window answer is never shared by a moved window, so it gets that answer at once and the read runs behind",
 		Error:      "none",
 		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\"} (exact: read within the budget; stale: answered from the last answer)",
 		Alert:      "none",
@@ -887,7 +887,17 @@ var Limits = []Limit{
 		Metric:     "loki_vl_proxy_upstream_requests_total{route=\"/select/logsql/stats_query_range\"}",
 		Alert:      "none",
 		LokiParity: "",
-		Sizing:     "Drilldown Fields fires about 30 of these at once; 4 keeps VictoriaLogs CPU steady. Heavy calls are additionally bounded by -backend-max-concurrent-heavy-queries.",
+		Sizing:     "6 (the built-in default): a Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; a seventh and later chart waits for a slot and then for the -stats-query-range-inter-query-delay-ms pause. Measured on a 4-CPU VictoriaLogs with 16 users loading a 12-field tab at once, 6 slots raised its CPU from 26% (4 slots) to 39% and its peak concurrent selects stayed at 3, with /labels still answered in 14 ms at the 99th percentile; 8 slots measured 52% and 5 selects. Set 4 to restore the earlier default. Drilldown Fields fires about 30 of these at once on a wide service; raise it with VictoriaLogs capacity, lower it to 4 on a small VictoriaLogs. Heavy calls are additionally bounded by -backend-max-concurrent-heavy-queries.",
+	},
+	{
+		Flag:       "stats-query-range-inter-query-delay-ms",
+		Unit:       "milliseconds",
+		Bounds:     "how long a stats_query_range slot (-stats-query-range-concurrency) stays taken after a Logs Drilldown breakdown chart's call completes; the pause does not delay the chart that used the slot, only the one waiting for it, so the calls of a burst are spread over time; 0 releases a slot at once",
+		Error:      "none: calls wait for a slot",
+		Metric:     "loki_vl_proxy_upstream_requests_total{route=\"/select/logsql/stats_query_range\"}",
+		Alert:      "none",
+		LokiParity: "",
+		Sizing:     "200 (unchanged). With the slots it caps one replica's stats call rate at about slots / (pause + call time): 6 slots and 200 ms allow about 30 calls a second. Measured on a 4-CPU VictoriaLogs with 16 users loading a 12-field tab at once: 8 slots and 200 ms 52% CPU, 8 slots and 100 ms 88%; a shorter pause raises the call rate, not the concurrency, and is not needed for a page of up to six fields. Each replica applies it on its own, so a fleet of N replicas allows N times the rate; 24h and other heavy ranges are bounded first by -backend-max-concurrent-heavy-queries.",
 	},
 	{
 		Flag:       "max-concurrent",

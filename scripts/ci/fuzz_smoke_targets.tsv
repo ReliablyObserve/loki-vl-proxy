@@ -34,6 +34,7 @@ smoke	internal/proxy	FuzzConvertUnwrap	12s	-	the unwrap conversion is ParseFloat
 smoke	internal/proxy	FuzzLokiLogfmtPairs	12s	-	the logfmt reading terminates, yields valid keys and reads back the pairs it yields
 smoke	internal/proxy	FuzzResponseKeyFencesMatchParsedTree	12s	-	every response key fence fires for the construct the parsed tree holds, in any keyword case, comment and name spelling, and keeps the keys its older screen fired for
 smoke	internal/proxy	FuzzNumericEqualityFence	12s	-	the numeric equality response fence fires on every query whose plan writes a numeric, duration or bytes equality after a json or logfmt parser
+smoke	internal/proxy	FuzzLevelAfterStageFence	12s	-	the fence of a detected_level filter after a stage fires on every query whose plan writes one
 smoke	internal/proxy	FuzzTumblingStatsRangeParams	12s	-	the tumbling stats_query_range form built once equals the form built and overwritten
 smoke	internal/proxy	FuzzSeriesKeyFromMetric	20s	60s	series key from metric
 smoke	internal/proxy	FuzzTenantHeader	12s	-	X-Scope-OrgID check: Loki's tenant ID rules, own-tenant routing
@@ -254,4 +255,5 @@ smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no 
 smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
-smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the prefix walk of main, snapshots kept apart
+smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the recursive prefix walk, snapshots kept apart
+smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure with shared snapshot state equals the copying prefix walk on longer queries, row answers included

@@ -100,7 +100,9 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 	}
 	p.observeInternalOperation(ctx, "stream_grouped_parsers", outcome, time.Since(opStart))
 	if outcome != "served" {
-		return false
+		// A grouping by keys the lines carry (no stream label, or not on every line): the query without its
+		// `| logfmt` stage, where Loki's logfmt parser reads none of them (parsed_key_parsers.go).
+		return !keepsErrors && (outcome == "unlisted" || outcome == "unlabelled" || outcome == "incomplete") && p.serveParsedKeyParsers(w, r, expr, cut, isRange)
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
 	setReplayContentType(w, http.StatusOK)

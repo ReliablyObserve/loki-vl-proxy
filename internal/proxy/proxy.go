@@ -676,7 +676,7 @@ type Config struct {
 	// StatsQueryRangeConcurrency limits the number of concurrent
 	// stats_query_range calls the proxy makes to VL. Each Drilldown Fields
 	// page load fires ~30 such calls simultaneously; without a cap they all
-	// hit VL at once, causing a CPU storm. 0 means use the built-in default (4).
+	// hit VL at once, causing a CPU storm. 0 means use the built-in default (6).
 	StatsQueryRangeConcurrency int
 	// BackendMaxConcurrentHeavyQueries bounds concurrent heavy VictoriaLogs
 	// calls (raw-row metric fetches, long-range or fine-grained stats and hits)
@@ -2223,8 +2223,13 @@ func New(cfg Config) (*Proxy, error) {
 // computeBackendLoopback returns true when u's host is a loopback address or
 // the hostname "localhost". The result is computed once at startup and cached in
 // Proxy.backendLoopback so that applyBackendHeaders never parses URLs per-request.
+// defaultStatsQueryRangeConcurrency is the built-in -stats-query-range-concurrency.
+// Six: a Drilldown Fields tab of up to six fields answers every chart at once, as
+// Loki does, while the slots still bound what one replica asks of VictoriaLogs.
+const defaultStatsQueryRangeConcurrency = 6
+
 func makeStatsQueryRangeSem(concurrency int) chan struct{} {
-	const defaultConcurrency = 4
+	const defaultConcurrency = defaultStatsQueryRangeConcurrency
 	if concurrency <= 0 {
 		concurrency = defaultConcurrency
 	}

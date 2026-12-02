@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.
+
+### Changed
+
+- The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
+
 ### Performance
 
-- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ### Breaking Changes
 
@@ -25,6 +33,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The bounds are checked through one limit resolver (`internal/proxy/limit_resolver.go`) with typed IDs (`internal/limitspec`). New metric `loki_vl_proxy_limit_hits_total{limit,outcome}` counts every request answered over a registry bound (`answered`) and every one a lower-memory strategy served (`fallback`).
   - `-manual-range-metric-row-limit` keeps its `1000000` default, now one constant instead of three copies.
   - New CI ratchet `TestLimitSites` (`conformance/registry/limit-sites.json`): limit answers built outside the resolver, comparisons with a literal of 64 or more or a limit-named constant, and local fallback branches on limit errors may only fall.
+
+## [2.414.0] - 2026-12-02
+
+### Fixed
+
+- A sum over both `| json` and `| logfmt`, grouped by a key the lines carry rather than a stream label, such as `sum by (method) (count_over_time({env="production", app="api-gateway"} | json | logfmt | drop __error__, __error_details__ [5m]))`, now answers Loki's 200 at 24 hours. Before, it answered 400 "limit reached while evaluating the query", and it took 2.3 to 9.5 times Loki's time at 1 and 6 hours. The ordered JSON evaluator read every selected line and ran both parsers in the proxy. Now the sum is counted by VictoriaLogs stats from the same query without its `| logfmt` stage. Loki's logfmt parser reads no key from a JSON object, and it is skipped on a line the JSON parser rejected, so wherever no line holds the key as a logfmt key the two queries answer alike. One VictoriaLogs count per step, cached like the answer's buckets and read again wherever the answer read fresh, makes sure of that; a found key keeps the evaluator. Both parser orders, `count_over_time`, `rate` and the bytes functions, instant and range requests, `topk`/`bottomk` and binary operations are covered; `sort` and `sort_desc` keep the evaluator. It is proven against Loki's engine and VictoriaLogs v1.49.0 and v1.54.0 (`TestParsedKeyParsersMatchLoki`), with every JSON spelling of the key, logfmt pairs inside JSON values, logfmt lines, invalid JSON, and the key as a stream label or structured metadata. Registry case `semantics/parsed-key-sum-skips-logfmt`.
+
+## [2.413.0] - 2026-12-02
+
+### Fixed
+
+- A `detected_level` filter behind a stage selects the entries Loki selects. Loki attaches `detected_level` at ingest, so a `json`, `logfmt`, `regexp` or `pattern` parser, a line filter, `line_format`, `decolorize`, and a `drop`, `keep` or `label_format` that does not name it leave it unchanged. The proxy filtered the level field those stages leave instead: after `| json` or `| logfmt` it kept entries by the line's own `level` key, and after `drop` or `decolorize` it read the line as logfmt. Such a filter is now written ahead of the stages from the query plan; behind a `drop detected_level`, or a `keep` without it, it compares the empty value. In a log query behind a `drop` or `keep` matcher on the label (`| drop detected_level="error"`, `| keep detected_level!="info"`), or behind a `json` or `logfmt` parser after the label was removed (`| keep a="1" | json`, where the line's own `detected_level` key becomes the label), the plan reads the ingest level and the line's key ahead of the stages, as Loki holds them: `{…} | drop detected_level="error" | json | detected_level="error"` answered the lines whose `level` field (stored, or the line's own key) said error, where Loki answers only the lines whose ingest level was error and whose own `detected_level` key says error, since the drop removed the label from them before `json` wrote the key. Such a query keeps both of its parsers when it names `json` and `logfmt` (the parser probe no longer drops one), and its entries are no longer dropped afterwards for a line key called `detected_level`. Its VictoriaLogs prefilter goes into a filter pipe of its own, which VictoriaLogs merges into the query's filter, so the query_range window probes read the selector as before. In a metric query grouped `by (detected_level)`, or evaluated from ordered JSON rows, the filter reads the ingest level too: `sum by (detected_level) (count_over_time({…} | logfmt | detected_level!="info" [1m]))` on lines of a stream stored as `level="info"` whose own `level` key says otherwise answered a `detected_level="info"` series where Loki answers none; the grouping keeps the ingest level even when the line has a `detected_level` key. No VictoriaLogs call is added. Log queries with `decolorize` are now served from the query plan (same VictoriaLogs query). A line holding a key called `detected_level` is no longer dropped by a filter on the label, with or without a stage ahead of it. Still read as before: a metric query with such a filter behind a stage that neither groups by `detected_level` nor is evaluated from ordered JSON rows (its exact text would add a level probe), the response labels of a `detected_level` entry behind `| json` or `| logfmt` on a line with a level key, and a filter behind another stage that writes the label (a metric query behind a `drop` or `keep` matcher on it, a `label_format` from or to it, `unpack`, a second removal or parser after a removal). Cached answers of affected queries are fenced (`@level-filter-after-stage-v1:`).
+
+## [2.412.0] - 2026-12-02
+
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
+
+## [2.411.1] - 2026-12-01
+
+### Fixed
+
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
+## [2.411.0] - 2026-12-01
+
+### Performance
+
+- `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
 
 ## [2.410.1] - 2026-12-01
 

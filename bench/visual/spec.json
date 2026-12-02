@@ -515,6 +515,23 @@
    ]
   },
   {
+   "id": "lvl-explore-logs-logfmt-worker-dl",
+   "kind": "explore",
+   "query": "{service_name=\"worker-service\"} | logfmt | detected_level=\"error\"",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/level-filter-after-stage",
+    "severity-detected-level-derivation",
+    "parser-logfmt",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/level-filter-after-stage"
+   ]
+  },
+  {
    "id": "lvl-explore-logs-json-dl",
    "kind": "explore",
    "query": "{service_name=\"api-gateway\"} | json | detected_level=\"error\"",
@@ -522,6 +539,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "semantics/json-metric-detected-level-derivation",
@@ -536,6 +554,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "semantics/json-metric-detected-level-derivation",
@@ -593,6 +612,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "parser-logfmt",
@@ -2061,6 +2081,22 @@
     "series-limits-and-partial-results",
     "loki_api_v1_detected_fields",
     "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "dd-fields-extracted-suffix",
+   "kind": "drilldown",
+   "path": "service/{service}/fields",
+   "service": true,
+   "serviceName": "api-gateway",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": [
+    "semantics/detected-fields-extracted-suffix",
+    "loki_api_v1_detected_fields"
+   ],
+   "fixes": [
+    "semantics/detected-fields-extracted-suffix"
    ]
   },
   {
