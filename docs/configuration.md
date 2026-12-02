@@ -881,6 +881,8 @@ Tenant mappings and field mappings can be reloaded without restart via SIGHUP:
 kill -HUP $(pidof loki-vl-proxy)
 ```
 
+A tenant-map reload also drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream), so a remapped org lists them again under its new VictoriaLogs tenant.
+
 ### Published Tenant Limits Compatibility Surface
 
 The proxy also exposes tenant-limit compatibility endpoints for Grafana and Logs Drilldown bootstrap:

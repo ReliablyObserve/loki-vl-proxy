@@ -38,7 +38,13 @@ reason: |
   verdicts keepUnwrapIdentity and dynamicUnwrapIdentity to the lowering run with
   the request's own view, over the plan corpus and reserved-name shapes (a
   filter on _stream_id after a stage lowers only when _stream.id is learned). internal/proxy/learned_alias_tenant_test.go keeps the
-  first report's reproduction.
+  first report's reproduction. internal/proxy/learned_alias_cache_namespace_test.go
+  holds the cache identities to the namespace version: every scoped key
+  family changes under the underscores style and none under passthrough,
+  learning aliases never changes a key, and a request battery after the other
+  build makes its cold VictoriaLogs calls in the memory, disk and peer tiers
+  (both directions, and after a peer bulk restore) while the writer's build
+  reuses the entries.
 owner_decision: |
   Approved 2026-12-01: learned aliases are kept per tenant.
 waiver: null
