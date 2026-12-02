@@ -325,11 +325,11 @@ func (p *Proxy) restrictionUnprovenKey(ctx context.Context, base string, r *valu
 // as the raw read): one field_names call over the window, never split into the metadata inventory's buckets (a cold
 // window would cost a call per bucket). A window that ends before the inventory's seal lag (metadataInventorySealLag)
 // is listed through the label routes' field names cache (fetchAllFieldNamesCached's key: tenant, auth scope, query
-// and window; its TTL and peer tier) with the metadata calls' coalescing, so a request over the same selector and
-// window (another value, another aggregation, a Drilldown listing of the same text) reuses it. A window that reaches
-// the unsealed edge is listed by its own call after the read, neither cached nor coalesced: rows written after
-// another listing was taken may have been read. A listing without the time field (no row, or an answer that is not
-// a listing) proves nothing.
+// and window; 30 s in the replica's memory, with no disk or peer tier) with the metadata calls' coalescing, so a
+// request over the same selector and window (another value, another aggregation, a Drilldown listing of the same
+// text) reuses it. A window that reaches the unsealed edge is listed by its own call after the read, neither cached
+// nor coalesced: rows written after another listing was taken may have been read. A listing without the time field
+// (no row, or an answer that is not a listing) proves nothing.
 func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, from, to time.Time) ([]string, bool) {
 	params := url.Values{}
 	params.Set("query", base)
