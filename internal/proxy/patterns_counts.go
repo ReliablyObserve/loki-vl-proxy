@@ -212,7 +212,7 @@ type patternQueryScope struct {
 
 // patternSelectorFilter is the VictoriaLogs filter of a /patterns query that is a bare stream selector, from its
 // parsed tree: the filter the translator writes for it. ok is false for another query.
-func (p *Proxy) patternSelectorFilter(query string) (logsql.FilterExpr, bool) {
+func (p *Proxy) patternSelectorFilter(lt *LabelTranslator, query string) (logsql.FilterExpr, bool) {
 	lq, err := parsedLogQuery(strings.TrimSpace(query))
 	if err != nil || len(lq.Pipeline) > 0 {
 		return nil, false
@@ -220,8 +220,8 @@ func (p *Proxy) patternSelectorFilter(query string) (logsql.FilterExpr, bool) {
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	var labelFn translate.LabelTranslateFunc
-	if p.labelTranslator != nil {
-		labelFn = p.labelTranslator.ToVL
+	if lt != nil {
+		labelFn = lt.ToVL
 	}
 	p.configMu.RUnlock()
 	filter, err := translate.StreamSelectorFilter(lq.Selector.Matchers, labelFn, streamFields)
@@ -233,8 +233,8 @@ func (p *Proxy) patternSelectorFilter(query string) (logsql.FilterExpr, bool) {
 
 // patternScope reads a request into a patternQueryScope. ok is false for a request they do not answer: a query that
 // is not a bare stream selector, or bounds or a step it cannot read.
-func (p *Proxy) patternScope(query, startParam, endParam, stepParam string) (patternQueryScope, bool) {
-	filter, ok := p.patternSelectorFilter(query)
+func (p *Proxy) patternScope(lt *LabelTranslator, query, startParam, endParam, stepParam string) (patternQueryScope, bool) {
+	filter, ok := p.patternSelectorFilter(lt, query)
 	if !ok {
 		return patternQueryScope{}, false
 	}
@@ -259,7 +259,7 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 	if !p.patternsCounts {
 		return nil, false
 	}
-	scope, ok := p.patternScope(query, startParam, endParam, stepParam)
+	scope, ok := p.patternScope(p.labelsFor(r.Context()), query, startParam, endParam, stepParam)
 	if !ok {
 		return nil, false
 	}

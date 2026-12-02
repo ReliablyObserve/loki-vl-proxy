@@ -61,7 +61,7 @@ func TestParsedValueRestrictionVictoriaLogsSuperset(t *testing.T) {
 				if !ok {
 					continue
 				}
-				r := p.parsedValueRestriction(plan)
+				r := p.parsedValueRestriction(p.labelTranslator, plan)
 				if r == nil {
 					continue
 				}
@@ -130,7 +130,7 @@ func TestParsedValueRestrictionVictoriaLogsSuperset(t *testing.T) {
 			}
 			sort.Strings(names)
 			plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="coll"} | logfmt | ID="vvv" [1m]))`)
-			if r := p.parsedValueRestriction(plan); !strings.Contains(strings.Join(names, ","), "ID.") || r.coversFieldNames(p, names) {
+			if r := p.parsedValueRestriction(p.labelTranslator, plan); !strings.Contains(strings.Join(names, ","), "ID.") || r.coversFieldNames(p, names) {
 				t.Fatalf("VictoriaLogs' field names %v must list ID. and fail the coverage check", names)
 			}
 			if passing == 0 || len(checks) < 100 {

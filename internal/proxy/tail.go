@@ -865,9 +865,9 @@ func (p *Proxy) tailEntries(ctx context.Context, tp *tailPipeline, rows []byte) 
 		rows = kept.Bytes()
 	}
 	if tp.noop && !tp.levelAsMetadata {
-		return p.indexLabelTailEntries(rows, tp.lineFields), nil
+		return p.indexLabelTailEntries(p.labelsFor(ctx), rows, tp.lineFields), nil
 	}
-	streams, _, err := p.vlReaderToLokiStreams(bytes.NewReader(rows), tp.query, "", tp.levelAsMetadata, tp.levelAsMetadata, false)
+	streams, _, err := p.vlReaderToLokiStreams(ctx, bytes.NewReader(rows), tp.query, "", tp.levelAsMetadata, tp.levelAsMetadata, false)
 	if err != nil {
 		return nil, err
 	}
@@ -949,7 +949,7 @@ func tailLevelMetadata(tuple []interface{}) []interface{} {
 
 // indexLabelTailEntries returns the entries of a tail query without
 // pipeline stages in Loki's default encoding: the index labels and the line.
-func (p *Proxy) indexLabelTailEntries(rows []byte, lineFields map[string]bool) []tailEntry {
+func (p *Proxy) indexLabelTailEntries(lt *LabelTranslator, rows []byte, lineFields map[string]bool) []tailEntry {
 	var entries []tailEntry
 	scanner := bufio.NewScanner(bytes.NewReader(rows))
 	scanner.Buffer(make([]byte, 0, tailScanBufferInitial), 8*1024*1024)
@@ -962,14 +962,14 @@ func (p *Proxy) indexLabelTailEntries(rows []byte, lineFields map[string]bool) [
 		if err := json.Unmarshal(line, &vlLine); err != nil {
 			continue
 		}
-		if e, ok := p.indexLabelTailEntry(vlLine, lineFields); ok {
+		if e, ok := p.indexLabelTailEntry(lt, vlLine, lineFields); ok {
 			entries = append(entries, e)
 		}
 	}
 	return entries
 }
 
-func (p *Proxy) indexLabelTailEntry(vlLine map[string]interface{}, lineFields map[string]bool) (tailEntry, bool) {
+func (p *Proxy) indexLabelTailEntry(lt *LabelTranslator, vlLine map[string]interface{}, lineFields map[string]bool) (tailEntry, bool) {
 	timeStr, _ := stringifyEntryValue(vlLine["_time"])
 	t, err := time.Parse(time.RFC3339Nano, timeStr)
 	if err != nil {
@@ -982,11 +982,11 @@ func (p *Proxy) indexLabelTailEntry(vlLine map[string]interface{}, lineFields ma
 	for k, v := range stream {
 		labels[k] = v
 	}
-	if !p.labelTranslator.IsPassthrough() {
-		labels = p.labelTranslator.TranslateLabelsMap(labels)
+	if !lt.IsPassthrough() {
+		labels = lt.TranslateLabelsMap(labels)
 	}
-	if p.labelTranslator.answersBothNames() {
-		p.labelTranslator.addBothNames(labels, nil)
+	if lt.answersBothNames() {
+		lt.addBothNames(labels, nil)
 	}
 	ensureSyntheticServiceName(labels)
 	ts := strconv.FormatInt(t.UnixNano(), 10)

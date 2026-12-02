@@ -163,7 +163,7 @@ func TestPatternsAnsweredLocallyWhenTheOwnersAreDown(t *testing.T) {
 	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-40*time.Minute), 200)...)
 	now := stateNow
 	sp := newStatePeers(t, vl, &now, 3)
-	scope, _ := sp.proxies[0].patternScope(`{app="api"}`, "1", "2", "")
+	scope, _ := sp.proxies[0].patternScope(sp.proxies[0].labelTranslator, `{app="api"}`, "1", "2", "")
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Scope-OrgID", "0")
 	replicas := sp.proxies[0].peerCache.Replicas(sp.proxies[0].patternStateKey(req, scope))
@@ -191,7 +191,7 @@ func TestPatternsSkipAFrozenOwnerWithinThePeerTimeout(t *testing.T) {
 	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-40*time.Minute), 200)...)
 	now := stateNow
 	sp := newStatePeers(t, vl, &now, 3, peerTimeout)
-	scope, _ := sp.proxies[0].patternScope(`{app="api"}`, "1", "2", "")
+	scope, _ := sp.proxies[0].patternScope(sp.proxies[0].labelTranslator, `{app="api"}`, "1", "2", "")
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Scope-OrgID", "0")
 	replicas := sp.proxies[0].peerCache.Replicas(sp.proxies[0].patternStateKey(req, scope))
@@ -224,7 +224,7 @@ func TestPatternStateKeysKeepTenantsApart(t *testing.T) {
 	now := stateNow
 	sp := newStatePeers(t, vl, &now, 1)
 	p := sp.proxies[0]
-	scope, _ := p.patternScope(`{app="api"}`, "1", "2", "")
+	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, "1", "2", "")
 	a := httptest.NewRequest(http.MethodGet, "/", nil)
 	a.Header.Set("X-Scope-OrgID", "team-a")
 	b := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -268,7 +268,7 @@ func TestPatternsForwardedEmptyAnswerIsAskedAgain(t *testing.T) {
 // replica) and one that holds neither.
 func (sp *statePeers) roles(t *testing.T, query string) (owner, replica, asker int) {
 	t.Helper()
-	scope, _ := sp.proxies[0].patternScope(query, "1", "2", "")
+	scope, _ := sp.proxies[0].patternScope(sp.proxies[0].labelTranslator, query, "1", "2", "")
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Scope-OrgID", "0")
 	replicas := sp.proxies[0].peerCache.Replicas(sp.proxies[0].patternStateKey(req, scope))
@@ -401,7 +401,7 @@ func TestPatternsForwardBudget(t *testing.T) {
 	owner, _, asker := sp.roles(t, `{app="api"}`)
 	ap := sp.proxies[asker]
 	ap.patternsOwnerForwardMargin = 2 * time.Second
-	scope, _ := ap.patternScope(`{app="api"}`, "1", "2", "")
+	scope, _ := ap.patternScope(ap.labelTranslator, `{app="api"}`, "1", "2", "")
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/patterns", nil).WithContext(short)
 	req.Header.Set("X-Scope-OrgID", "0")
 	if got := ap.patternsFromOwner(req, scope); got.answered || got.noState {

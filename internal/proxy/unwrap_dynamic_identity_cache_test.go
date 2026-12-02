@@ -89,7 +89,7 @@ func TestDynamicIdentityCacheReuse(t *testing.T) {
 	const step = 10 * time.Second
 	for _, q := range dynamicIdentityCacheQueries {
 		q = strings.ReplaceAll(q, "$__auto", step.String())
-		if !p.dynamicUnwrapIdentity(q) {
+		if !p.dynamicUnwrapIdentity(p.labelTranslator, q) {
 			t.Fatalf("%s: not served from the dynamic identity", q)
 		}
 		// Instant: one stats call, cold and repeated. The proxy does not keep instant answers (nor does Loki by

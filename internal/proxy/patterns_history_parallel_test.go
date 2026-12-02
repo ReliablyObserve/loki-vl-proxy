@@ -62,7 +62,7 @@ func patternHistoryProxy(t *testing.T, vl *fakeStateVL) (*Proxy, *patternHistory
 	p.queryRangeHistoryCacheTTL = time.Hour // settled windows are cached, as with the deployed default
 	now := stateNow
 	start := now.Add(-24 * time.Hour)
-	filter, ok := p.patternSelectorFilter(`{app="api"}`)
+	filter, ok := p.patternSelectorFilter(p.labelTranslator, `{app="api"}`)
 	if !ok {
 		t.Fatal("selector not answered by the counts flow")
 	}

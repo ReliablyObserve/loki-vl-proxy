@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+
 ### Performance
 
 - A Logs Drilldown patterns page over a range longer than three hours, such as `{env="production"}` over 24h, counts the part of the range before the pattern state's samples window by window. It counted all of it in one VictoriaLogs read, which on a busy selector returned more rows than `-patterns-max-counts-rows`: the history was dropped, the chart showed only the last three hours, and every request read the 21 hours again (about 2 s of VictoriaLogs work each time). Measured on the A/B stack (Loki 3.7.10, VictoriaLogs v1.54.0, 7.45M lines over 26h): 24h after the 1h and 6h pages, from 1.86-3.68 s on every request to 0.13-0.21 s with no VictoriaLogs call once the history is counted, against Loki's 0.36-0.53 s; the answer counts all 1.42M lines of the range instead of 0.19M. The history and the counts flow now count a window alike and reuse each other's cached windows (the window cache key changes once).
