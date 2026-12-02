@@ -395,18 +395,38 @@ func TestJSONParserErrorEndsRawRowReadAtFirstFailingLine(t *testing.T) {
 			t.Cleanup(srv.Close)
 			p := newTestProxy(t, srv.URL)
 			v := url.Values{"query": {query}, "time": {strconv.FormatInt(at.Add(30*time.Second).UnixNano(), 10)}}
-			rec := httptest.NewRecorder()
-			p.handleQuery(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?"+v.Encode(), nil))
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "JSONParserErr") {
-				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			serve := func() (int, string) {
+				rec := httptest.NewRecorder()
+				p.handleQuery(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?"+v.Encode(), nil))
+				return rec.Code, rec.Body.String()
+			}
+			if code, body := serve(); code != http.StatusBadRequest || !strings.Contains(body, "JSONParserErr") {
+				t.Fatalf("status %d: %s", code, body)
 			}
 			mu.Lock()
-			defer mu.Unlock()
 			if full := rows * 120; written > full/4 {
 				t.Errorf("the read took %d of about %d bytes: it must end at the first failing line", written, full)
 			}
 			if lookups == 0 || lookups > jsonMaxLookups {
 				t.Errorf("%d lookups, want 1 to %d", lookups, jsonMaxLookups)
+			}
+			mu.Unlock()
+			// An error is never cached or shared as an answer: a repeat and concurrent identical requests each
+			// answer Loki's 400.
+			var wg sync.WaitGroup
+			answers := make([]int, 5)
+			for i := range answers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					answers[i], _ = serve()
+				}()
+			}
+			wg.Wait()
+			for i, code := range answers {
+				if code != http.StatusBadRequest {
+					t.Errorf("repeat %d answered %d, want 400", i, code)
+				}
 			}
 		})
 	}

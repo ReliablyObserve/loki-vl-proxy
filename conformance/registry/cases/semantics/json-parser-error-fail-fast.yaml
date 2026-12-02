@@ -33,10 +33,15 @@ why: |
 
   Fixed: the probe of the JSON parser error check (jsonErrorProbeFor) is built from the pipeline without the
   line_format and label_format stages that end it (withoutTrailingFormatStages), since they do not change which
-  rows Loki fails on; a label_format makes every label required (the plan's noLabels is cleared). The raw-row reads
-  decide the check at the first marked row (decideOnMark): the same marks are confirmed in the same order against
-  the same lookup budget, so a request Loki answers sends no other request, and a request Loki fails ends its read
-  at the first failing line and answers Loki's 400 (never the proxy's limit error, never after the whole body).
+  rows Loki fails on. What changes is the parser's hints: a label_format's reads (a template's {{.name}}, a
+  rename's source) join the grouping's and the filters' (a sum without grouping then parses, and a line cut before
+  such a label fails), a line_format's template adds none (recorded on lines cut after and before the keys: stream
+  edge-service of the differential). The raw-row reads decide the check at the first marked row (decideOnMark),
+  in the order the rows are read (main confirmed them in time order after the read): the same lookup budget (eight
+  a request), the same lookups for the same marked rows, so a request Loki answers sends no other request, and a
+  request Loki fails ends its read at the first failing line it reads and answers Loki's 400 (never the proxy's
+  limit error, never after the whole body). The series the error names is the first failing row read, which Loki
+  chooses arbitrarily among the series failing at its first failing step as well.
 
   Open, owner decision: Loki as deployed with query sharding answers 400 for an instant
   `avg_over_time(... | json | unwrap duration_ms [1h]) by (app)` over the census data (I7: the error series named is

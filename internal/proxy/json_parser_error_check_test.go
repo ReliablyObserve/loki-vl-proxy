@@ -3,6 +3,8 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +113,12 @@ func TestJSONErrorProbesFormatStages(t *testing.T) {
 		{`sum(count_over_time({job="sp"} | json | line_format "{{.a}}" [1m]))`, 0, true},
 		{`sum(bytes_over_time({job="sp"} | json | label_format x="{{.a}}" [1m]))`, 1, false},
 		{`sum(bytes_over_time({job="sp"} | json | line_format "{{.a}}" | label_format x="{{.a}}" [1m]))`, 1, false},
+		// A label_format's reads join the grouping's and the filters' as the parser's hints (recorded Loki answers); a
+		// template that reads no label adds none.
+		{`sum(count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 0, true},
+		{`sum by (app) (count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x=a, y="{{.b}}" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, 1, false},
 		// A filter, a drop or a later stage reads what the format stage wrote: not stripped, not checked.
 		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | a="x" [1m]))`, 0, false},
 		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 0, false},
@@ -139,6 +147,47 @@ func TestJSONErrorProbesFormatStages(t *testing.T) {
 			if p.plan.noLabels != tc.noLabels {
 				t.Errorf("%s: noLabels %v, want %v", tc.query, p.plan.noLabels, tc.noLabels)
 			}
+		}
+	}
+}
+
+// The labels the probe asks the parser for are the grouping's, the filters' and a label_format's reads, not a
+// line_format's.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorProbeParserHints(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  []string // nil: every label
+	}{
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" [1m]))`, []string{"method", "path"}},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=method [1m]))`, []string{"method", "x"}},
+		{`sum(count_over_time({job="sp"} | json | label_format x=path, y="{{.method}}-{{.path}}" [1m]))`, []string{"method", "path"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | line_format "{{.path}}" [1m]))`, []string{"method"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | line_format "{{.path}}" | label_format x="{{.a}}" [1m]))`, []string{"a", "method"}},
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, nil},
+		{`rate({job="sp"} | json | label_format x="{{.path}}" [1m])`, nil},
+		{`sum without (pod) (rate({job="sp"} | json | label_format x="{{.path}}" [1m]))`, nil},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Errorf("%s: %d probes", tc.query, len(probes))
+			continue
+		}
+		var got []string
+		for name := range probes[0].plan.required {
+			got = append(got, name)
+		}
+		sort.Strings(got)
+		if probes[0].plan.required == nil && tc.want != nil || tc.want != nil && !slices.Equal(got, tc.want) {
+			t.Errorf("%s: parser hints %v (nil %v), want %v", tc.query, got, probes[0].plan.required == nil, tc.want)
+		}
+		if probes[0].plan.required != nil && tc.want == nil {
+			t.Errorf("%s: parser hints %v, want every label", tc.query, got)
 		}
 	}
 }

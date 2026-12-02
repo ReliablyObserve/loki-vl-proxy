@@ -110,7 +110,7 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 	if !hasJSONParser(ra) {
 		return unpackErrorProbeFor(ra, parent)
 	}
-	stripped, formatsLabels, ok := withoutTrailingFormatStages(ra)
+	stripped, formatted, reads, readsAll, ok := withoutTrailingFormatStages(ra)
 	if !ok {
 		return jsonErrorProbe{}, false
 	}
@@ -121,9 +121,8 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 		expr = &logqlpkg.VectorAggregation{Op: logqlpkg.VectorSum, Grouping: parent.Grouping, Inner: &leaf}
 	}
 	plan, ok := compileOrderedJSONMetricExpr(expr)
-	if ok && formatsLabels && plan.noLabels {
-		// A sum without grouping over a label_format reads every label: Loki parses every line in full.
-		plan.noLabels, plan.required = false, nil
+	if ok && formatted {
+		plan.requireFormatReads(reads, readsAll)
 	}
 	if !ok || plan.parser != "json" || plan.noLabels || plan.preserveError || plan.dropsParserErrors() {
 		return jsonErrorProbe{}, false
@@ -135,45 +134,76 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 // its pipeline. Such a stage rewrites the line or adds labels after every parser has run: it neither clears nor
 // sets __error__ on a line the parser rejected (recorded Loki answers: parser_error_failfast_loki_diff_test.go,
 // templates with functions, printf and conditions included), so the rows Loki fails on are the rows of the
-// pipeline without it. labels is true when a label_format was removed: Loki then needs every label, and parses
-// under a sum without grouping, where it skips the parser under a line_format alone. ok is false for a trailing
-// stage the check cannot take for a plain rewrite: a template Loki does not accept (untyped), and a label_format
-// that writes an internal label (`__error__`).
-func withoutTrailingFormatStages(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, labels, ok bool) {
+// pipeline without it, except for the labels Loki's parser is asked to extract: a label_format reads labels (a
+// template's {{.name}} and a rename's source), which join the grouping's and the filters' as the parser's hints,
+// while a line_format's template adds none (recorded Loki answers: a line cut before such a label fails the
+// metric, and under a sum without grouping Loki parses only for a label_format). reads lists those names and
+// all is true when a template reads the whole label map. ok is false for a trailing stage the check cannot take
+// for a plain rewrite: a template Loki does not accept (untyped), and a label_format that writes an internal
+// label (`__error__`).
+func withoutTrailingFormatStages(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, formatted bool, reads []string, all, ok bool) {
 	lq, isLog := ra.Inner.(*logqlpkg.LogQuery)
 	if !isLog {
-		return ra, false, true
+		return ra, false, nil, false, true
 	}
 	end := len(lq.Pipeline)
 	for end > 0 {
 		switch st := lq.Pipeline[end-1].(type) {
 		case *logqlpkg.LineFormatStage:
 			if logqlpkg.ParseLineTemplate(st.Template) == nil {
-				return nil, false, false
+				return nil, false, nil, false, false
 			}
 		case *logqlpkg.LabelFormatStage:
-			labels = true
+			formatted = true
 			for _, f := range st.Formats {
 				if strings.HasPrefix(f.Name, "__") {
-					return nil, false, false
+					return nil, false, nil, false, false
 				}
-				if !f.Rename && logqlpkg.ParseLineTemplate(f.Value) == nil {
-					return nil, false, false
+				if f.Rename {
+					reads = append(reads, f.Value)
+					continue
 				}
+				tmpl := logqlpkg.ParseLineTemplate(f.Value)
+				if tmpl == nil {
+					return nil, false, nil, false, false
+				}
+				reads = append(reads, tmpl.Fields...)
+				all = all || tmpl.ReadsDot
 			}
 		default:
 			if end == len(lq.Pipeline) {
-				return ra, false, true
+				return ra, false, nil, false, true
 			}
 			cut := *lq
 			cut.Pipeline = lq.Pipeline[:end:end]
 			out := *ra
 			out.Inner = &cut
-			return &out, labels, true
+			return &out, formatted, reads, all, true
 		}
 		end--
 	}
-	return nil, false, false // a pipeline of format stages alone has no parser
+	return nil, false, nil, false, false // a pipeline of format stages alone has no parser
+}
+
+// requireFormatReads adds the labels a stripped label_format reads to the parser's hints: Loki asks the parser for
+// them as it does for the grouping's, so a sum without grouping needs a label, and a line cut before one of them
+// fails. A plan that already reads every label (no aggregation, or `without`) keeps doing so; so does one whose
+// template reads the whole label map.
+func (plan *orderedJSONMetricPlan) requireFormatReads(reads []string, all bool) {
+	if plan.required == nil {
+		return
+	}
+	if all {
+		plan.required, plan.noLabels = nil, false
+		return
+	}
+	for _, name := range reads {
+		plan.required[name] = true
+		if base, ok := strings.CutSuffix(name, extractedSuffix); ok {
+			plan.required[base] = true
+		}
+	}
+	plan.noLabels = len(plan.required) == 0
 }
 
 // hasJSONParser reports whether the range aggregation's pipeline holds a JSON
@@ -622,10 +652,6 @@ func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64)
 	return true
 }
 
-// errJSONParserErrorFound ends a raw-row read whose check already answered Loki's error: the rest of the read
-// cannot change the answer.
-var errJSONParserErrorFound = errors.New("json parser error answered")
-
 // takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it.
 func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) error {
 	if !marked {
@@ -644,11 +670,13 @@ func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry ma
 }
 
 // decideOnMark runs the request's check on the marks a raw-row read has met, as soon as it meets one, so that a
-// request Loki fails ends at the first failing line instead of after the whole read (the read can reach the
-// buffered-body limit first, which answered a 500 where Loki answers its 400). It sends no request the end of the
-// read would not: the same marks are confirmed, in the same order, against the same lookup budget; a mark Loki does
-// not fail on costs the lookup it always cost. The error is written through the check's writer, which also stops
-// the request's other reads. It returns errJSONParserErrorFound once the answer went out, nil otherwise.
+// request Loki fails ends at the first failing line it reads instead of after the whole read (the read can reach
+// the buffered-body limit first, which answered a 500 where Loki answers its 400). It sends no request the end of
+// the read would not: the marks are confirmed against the same lookup budget, one lookup per distinct marked row
+// at most as before, and a mark Loki does not fail on costs the lookup it always cost. Loki's error is written
+// through the check's writer, which also stops the request's other reads, and is returned: the read ends with the
+// typed error the check decided, so the handler's own error layer records the 400 and not an internal failure.
+// It returns nil while the check has not failed.
 func (p *Proxy) decideOnMark(ctx context.Context) error {
 	c := unwrapCheckFrom(ctx)
 	if c == nil || c.json == nil || c.writer == nil {
@@ -656,11 +684,13 @@ func (p *Proxy) decideOnMark(ctx context.Context) error {
 	}
 	l := c.writer
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.decide()
-	failed := l.err != nil || l.backendErr != nil
-	l.mu.Unlock()
-	if failed {
-		return errJSONParserErrorFound
+	if l.err != nil {
+		return l.err
+	}
+	if l.backendErr != nil {
+		return l.backendErr
 	}
 	return nil
 }

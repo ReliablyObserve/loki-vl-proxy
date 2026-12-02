@@ -48,6 +48,9 @@ var parserErrorFailFastQueries = []string{
 	`stdvar(rate({env="production"} | json | line_format "{{.method}}" [1m]))`,
 	`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [1m])) / 2`,
 	`rate({env="production"} | json | label_format x="{{.app}}" [1m])`,
+	// A label_format that reads no label adds no hint: Loki parses nothing under a sum without grouping.
+	`sum(count_over_time({env="production"} | json | label_format x="const" [1m]))`,
+	`sum by (app) (count_over_time({env="production"} | json | label_format x="const" [1m]))`,
 	// Loki answers: no label needed, or a stage keeps or filters the failing lines.
 	`sum(count_over_time({env="production"} | json | line_format "{{.method}}" [1m]))`,
 	`sum(bytes_over_time({env="production"} | json | label_format x="{{.app}}" [1m]))`,
@@ -59,6 +62,26 @@ var parserErrorFailFastQueries = []string{
 	`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" | drop __error__, __error_details__ [1m]))`,
 	`sum by (app) (count_over_time({env="production"} | line_format "{{.method}}" [1m]))`,
 	`sum by (app) (count_over_time({env="production"} | logfmt | line_format "{{.level}}" | drop __error__, __error_details__ [1m]))`,
+	// Lines cut after the keys the grouping and the templates read, and before the last of them (stream
+	// edge-service): the parser fails with the labels it extracted before the failure, so the hints Loki derives from
+	// the grouping, the filters and the label_format templates can change the answer.
+	`sum by (method) (count_over_time({env="edge"} | json | line_format "{{.path}}" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x=path [1m]))`,
+	`sum by (app) (count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m]))`,
+	`sum by (x) (count_over_time({env="edge"} | json | label_format x=method [1m]))`,
+	`sum by (x) (count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m]))`,
+	`sum by (path) (count_over_time({env="edge"} | json | label_format x="{{.method}}" [1m]))`,
+	`sum(count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m]))`,
+	`sum(count_over_time({env="edge"} | json | label_format x="{{.method}}" [1m]))`,
+	`sum(count_over_time({env="edge"} | json | label_format x=path, y=method [1m]))`,
+	`sum(count_over_time({env="edge"} | json | line_format "{{.path}}" [1m]))`,
+	`sum by (app) (count_over_time({env="edge"} | json | line_format "{{.path}}" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | line_format "{{.path}}" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | drop __error__, __error_details__ [1m]))`,
+	`stddev(count_over_time({env="edge"} | json [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}", y="{{.method}}" [1m]))`,
+	`count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m])`,
 	// An unwrap over the same lines: Loki drops the rejected lines' samples and answers (U1, U10, I1, G1 of the census).
 	`first_over_time({env="production"} | json | unwrap duration_ms [1m])`,
 	`avg_over_time({env="production"} | json | unwrap duration_ms [1m])`,
@@ -105,12 +128,27 @@ func parserErrorFailFastFixture() metricFixture {
 			return `2026-01-01 00:00:00 UTC [12345] app_prod LOG: duration: ` + strconv.Itoa(i%97+1) + `.5 ms  statement: SELECT 1`
 		}},
 	}
+	kinds = append(kinds, kind{"edge-service", func(i int) string {
+		// A line in four is cut after the keys a grouping or a template reads, and a line in four before the last
+		// of them.
+		switch i % 4 {
+		case 0:
+			return `{"app":"web","method":"GET","path":"/a"`
+		case 1:
+			return `{"app":"web","method":"GET"`
+		}
+		return `{"app":"web","method":"GET","path":"/a","duration_ms":` + strconv.Itoa(i%97+1) + `}`
+	}})
 	f := metricFixture{}
 	first := metricEnd.Add(-metricWindow - 20*time.Minute)
 	span := metricEnd.Sub(first)
 	const perStream = 240
 	for s, k := range kinds {
-		f.Streams = append(f.Streams, map[string]string{"env": "production", "app": k.app, "service_name": k.app, "cluster": "us-east-1"})
+		env := "production"
+		if k.app == "edge-service" {
+			env = "edge" // its own environment: the other queries' selector does not read the truncated lines
+		}
+		f.Streams = append(f.Streams, map[string]string{"env": env, "app": k.app, "service_name": k.app, "cluster": "us-east-1"})
 		for i := 0; i < perStream; i++ {
 			at := first.Add(span*time.Duration(i)/perStream + time.Duration(s)*7*time.Millisecond + 500*time.Microsecond)
 			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: k.line(i)})
