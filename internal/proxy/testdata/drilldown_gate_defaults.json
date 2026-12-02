@@ -110,6 +110,7 @@
       "MaxZeroFillBuckets": 32768,
       "MaxQueryLengthBytes": 131072,
       "LabelValuesMaxResponseBytes": 67108864,
+      "SeriesMaxResponseBytes": 67108864,
       "MaxQueryASTNodes": 0,
       "MaxQueryNestingDepth": 0,
       "MaxQueryPlanTime": 10000000000

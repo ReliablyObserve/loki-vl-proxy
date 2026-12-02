@@ -14,6 +14,7 @@ import (
 const (
 	flagBackendMaxBufferedResponseBytes = "-backend-max-buffered-response-bytes"
 	flagLabelValuesMaxResponseBytes     = "-label-values-max-response-bytes"
+	flagSeriesMaxResponseBytes          = "-series-max-response-bytes"
 	flagManualRangeMetricRowLimit       = "-manual-range-metric-row-limit"
 	flagMaxStatsQuerySeries             = "-max-stats-query-series"
 	flagOrderedJSONMetricMaxBytes       = "-ordered-json-metric-max-bytes"

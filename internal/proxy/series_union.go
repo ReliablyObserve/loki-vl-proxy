@@ -1,0 +1,325 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"unsafe"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+)
+
+// /loki/api/v1/series answers the union of every match[] selector (and every
+// match selector) as one answer. The selectors become one VictoriaLogs
+// /select/logsql/streams query, each translated selector in parentheses and
+// joined with `or`, so VictoriaLogs finds each stream once; the request reads
+// the answer from the response body as it arrives and keeps the Loki answer
+// only, never the VictoriaLogs body (about 1.1x its size). The answer is
+// bounded by -series-max-response-bytes, where Loki's querier fails a response
+// above the gRPC message size it accepts.
+
+// seriesMatchGroups are the selectors of a /series request: Loki reads match
+// and match[] alike (loghttp.ParseSeriesQuery), each text once. The empty list
+// means every series.
+func seriesMatchGroups(r *http.Request) []string {
+	groups := make([]string, 0, len(r.Form["match[]"])+len(r.Form["match"]))
+	seen := make(map[string]struct{}, cap(groups))
+	for _, g := range append(append([]string(nil), r.Form["match[]"]...), r.Form["match"]...) {
+		if _, dup := seen[g]; dup {
+			continue
+		}
+		seen[g] = struct{}{}
+		groups = append(groups, g)
+	}
+	return groups
+}
+
+// seriesUnionQuery is the VictoriaLogs query of the union of groups: "*" for
+// no group or for a group that selects every stream, the one translated
+// selector for one group, and the parenthesised translations joined with `or`
+// otherwise.
+func (p *Proxy) seriesUnionQuery(ctx context.Context, groups []string) (string, error) {
+	if len(groups) == 0 {
+		return "*", nil
+	}
+	parts := make([]string, 0, len(groups))
+	seen := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		q, err := p.translateQueryWithContext(ctx, g)
+		if err != nil {
+			return "", err
+		}
+		if q == "*" {
+			return "*", nil
+		}
+		if _, dup := seen[q]; dup {
+			continue
+		}
+		seen[q] = struct{}{}
+		parts = append(parts, q)
+	}
+	if len(parts) == 1 {
+		return parts[0], nil
+	}
+	var sb strings.Builder
+	for i, q := range parts {
+		if i > 0 {
+			sb.WriteString(" or ")
+		}
+		sb.WriteByte('(')
+		sb.WriteString(q)
+		sb.WriteByte(')')
+	}
+	return sb.String(), nil
+}
+
+// seriesAnswer is what one /select/logsql/streams call leaves for the request
+// (and, through the coalescer, for every identical request in flight): the
+// Loki JSON answer built from the streams, or a VictoriaLogs error status and
+// body. It is shared read-only.
+type seriesAnswer struct {
+	status int
+	body   []byte
+	limit  int64
+}
+
+// SharedValue makes the answer the value identical requests share
+// (middleware.SharedValuer).
+func (a *seriesAnswer) SharedValue() any { return a }
+
+// Read and Close let the answer stand as the shared call's body; the
+// coalescer reads its value, never its bytes.
+func (a *seriesAnswer) Read([]byte) (int, error) { return 0, io.EOF }
+func (a *seriesAnswer) Close() error             { return nil }
+
+// maxSeriesBackendErrorBytes bounds the VictoriaLogs error text kept from a
+// failed streams call.
+const maxSeriesBackendErrorBytes = 64 << 10
+
+// seriesAnswerHeader and seriesAnswerFooter frame the Loki answer.
+const (
+	seriesAnswerHeader = `{"status":"success","data":[`
+	seriesAnswerFooter = `]}`
+)
+
+// seriesAnswerFor reads the streams VictoriaLogs lists for query and params
+// as a Loki /series answer of at most limit bytes (0: no bound).
+func (p *Proxy) seriesAnswerFor(ctx context.Context, params url.Values, limit int64) (*seriesAnswer, error) {
+	resp, err := p.vlGetInner(ctx, "/select/logsql/streams", params)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusBadRequest {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxSeriesBackendErrorBytes))
+		return &seriesAnswer{status: resp.StatusCode, body: msg, limit: limit}, nil
+	}
+	body, err := p.buildSeriesAnswer(ctx, resp.Body, limit)
+	if err != nil {
+		return nil, err
+	}
+	return &seriesAnswer{status: http.StatusOK, body: body, limit: limit}, nil
+}
+
+// buildSeriesAnswer writes the Loki /series answer for the streams in a
+// VictoriaLogs /select/logsql/streams body, reading r in chunks: memory is the
+// answer (at most limit bytes when limit > 0) plus one entry, never the body.
+func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
+	lt := p.labelsFor(ctx)
+	fjp := vlFJParserPool.Get()
+	defer vlFJParserPool.Put(fjp)
+	kp := seriesKeysPool.Get().(*[]string)
+	keys := (*kp)[:0]
+	defer func() { *kp = keys; seriesKeysPool.Put(kp) }()
+
+	sb := jsonBuilderPool.Get().(*strings.Builder)
+	sb.Reset()
+	pooled := true
+	defer func() {
+		// A builder that holds a large answer leaves the pool with it: the answer is its bytes, not a copy.
+		if pooled {
+			jsonBuilderPool.Put(sb)
+		}
+	}()
+	sb.WriteString(seriesAnswerHeader)
+	first := true
+
+	err := eachVLStreamsEntry(r, func(elem []byte) error {
+		item, perr := fjp.ParseBytes(elem)
+		if perr != nil {
+			return errVLBodyNotJSON
+		}
+		stream := parseStreamLabels(string(item.GetStringBytes("value")))
+		if len(stream) == 0 {
+			return nil
+		}
+		labels := lt.TranslateLabelsMap(stream)
+		ensureSyntheticServiceName(labels)
+		keys = keys[:0]
+		for k := range labels {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if !first {
+			sb.WriteByte(',')
+		}
+		first = false
+		writeSeriesEntry(sb, keys, labels)
+		if size := int64(sb.Len() + len(seriesAnswerFooter)); seriesAnswerOverLimit(size, limit) {
+			p.observeInternalOperation(ctx, "series_response_cap", "rejected", 0)
+			p.log.Warn("series response exceeds -series-max-response-bytes",
+				"backend.route", "/select/logsql/streams", "bytes_read", size, "limit", limit, "limit_flag", flagSeriesMaxResponseBytes)
+			return newSeriesTooLarge(size, limit)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sb.WriteString(seriesAnswerFooter)
+	if sb.Len() > 1<<20 {
+		// The builder is not reused: its bytes are the answer, read-only from here on (no second copy of a large one).
+		pooled = false
+		return unsafe.Slice(unsafe.StringData(sb.String()), sb.Len()), nil
+	}
+	out := make([]byte, sb.Len())
+	copy(out, sb.String())
+	return out, nil
+}
+
+// seriesAnswerOverLimit is the one bound check of the series answer: size bytes
+// of Loki JSON against limit (0: no bound).
+func seriesAnswerOverLimit(size, limit int64) bool { return limit > 0 && size > limit }
+
+// writeSeriesEntry writes one series: its labels as a JSON object in key
+// order.
+func writeSeriesEntry(sb *strings.Builder, keys []string, labels map[string]string) {
+	sb.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		appendJSONStringToBuilder(sb, k)
+		sb.WriteByte(':')
+		appendJSONStringToBuilder(sb, labels[k])
+	}
+	sb.WriteByte('}')
+}
+
+// newSeriesTooLarge is a /series answer above -series-max-response-bytes:
+// Loki's answer to a response over the message size its querier accepts.
+func newSeriesTooLarge(read, limit int64) error {
+	return lokierr.ResponseTooLarge(flagSeriesMaxResponseBytes, read, limit, &seriesResponseTooLargeError{read: read, limit: limit})
+}
+
+// seriesResponseTooLargeError is the cause kept for the log line: the answer
+// reached read bytes when the build stopped, past limit.
+type seriesResponseTooLargeError struct{ read, limit int64 }
+
+func (e *seriesResponseTooLargeError) Error() string {
+	return fmt.Sprintf("series response of %d bytes exceeds %s %d", e.read, flagSeriesMaxResponseBytes, e.limit)
+}
+
+// vlStreamsChunk is the read size of the streams body scanner.
+const vlStreamsChunk = 64 << 10
+
+// eachVLStreamsEntry calls visit with each element (an object) of the
+// "values" array of a VictoriaLogs /select/logsql/streams body, reading r in
+// chunks: it holds one element, not the body. An empty body has no elements.
+// A body that is not a JSON object, or ends inside a value, is
+// errVLBodyNotJSON. The element passed to visit is valid until visit returns.
+func eachVLStreamsEntry(r io.Reader, visit func(elem []byte) error) error {
+	buf := make([]byte, vlStreamsChunk)
+	var sc vlStreamsScanner
+	for {
+		n, rerr := r.Read(buf)
+		if err := sc.feed(buf[:n], visit); err != nil {
+			return err
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				if sc.depth != 0 || sc.inString {
+					return errVLBodyNotJSON
+				}
+				return nil
+			}
+			return rerr
+		}
+	}
+}
+
+// vlStreamsScanner is the state of eachVLStreamsEntry between reads.
+type vlStreamsScanner struct {
+	elem     []byte
+	depth    int
+	inString bool
+	escaped  bool
+	started  bool
+	closed   bool // the top-level object has ended: only blanks may follow
+}
+
+func isJSONSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+// feed reads one chunk: it calls visit with every element the chunk completes and keeps the part of an open one.
+func (s *vlStreamsScanner) feed(chunk []byte, visit func(elem []byte) error) error {
+	if !s.started {
+		if t := bytes.TrimLeft(chunk, " \t\r\n"); len(t) > 0 {
+			if t[0] != '{' {
+				return errVLBodyNotJSON
+			}
+			s.started = true
+		}
+	}
+	from := 0 // start of the part of chunk that belongs to the open element
+	for i := 0; i < len(chunk); i++ {
+		c := chunk[i]
+		switch {
+		case s.closed:
+			if !isJSONSpace(c) {
+				return errVLBodyNotJSON
+			}
+		case s.inString:
+			switch {
+			case s.escaped:
+				s.escaped = false
+			case c == '\\':
+				s.escaped = true
+			case c == '"':
+				s.inString = false
+			}
+		case c == '"':
+			s.inString = true
+		case c == '{' || c == '[':
+			if s.depth == 2 && c == '{' {
+				s.elem, from = s.elem[:0], i
+			}
+			s.depth++
+		case c == '}' || c == ']':
+			s.depth--
+			if s.depth < 0 {
+				return errVLBodyNotJSON
+			}
+			if s.depth == 0 {
+				s.closed = true
+			}
+			if s.depth == 2 && c == '}' {
+				s.elem = append(s.elem, chunk[from:i+1]...)
+				if err := visit(s.elem); err != nil {
+					return err
+				}
+				s.elem, from = s.elem[:0], i+1
+			}
+		}
+	}
+	if s.depth > 2 {
+		// The open element continues in the next chunk.
+		s.elem = append(s.elem, chunk[from:]...)
+	}
+	return nil
+}

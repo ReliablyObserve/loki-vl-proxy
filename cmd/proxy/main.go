@@ -315,6 +315,7 @@ type proxyRuntimeConfig struct {
 	maxQueryNestingDepth                int
 	maxQueryPlanTime                    time.Duration
 	labelValuesMaxResponseBytes         int
+	seriesMaxResponseBytes              int
 	backendHeavyQueryQueueWait          time.Duration
 	backendHeavyQueryMinRange           time.Duration
 	backendMaxConcurrentMetadataScans   int
@@ -712,6 +713,7 @@ func run(
 	drilldownMaxStatsBuckets := fs.Int("drilldown-max-stats-buckets", proxy.DefaultDrilldownMaxStatsBuckets, "Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working")
 	maxZeroFillBuckets := fs.Int("max-zero-fill-buckets", proxy.DefaultMaxZeroFillBuckets, "Maximum buckets the proxy zero-fills in a metric response. 0 uses the built-in default of 32768")
 	labelValuesMaxResponseBytes := fs.Int("label-values-max-response-bytes", proxy.DefaultLabelValuesMaxResponseBytes, "Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/{name}/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB")
+	seriesMaxResponseBytes := fs.Int("series-max-response-bytes", proxy.DefaultSeriesMaxResponseBytes, "Maximum bytes of a /loki/api/v1/series answer, the union of every match[] selector. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)`, and nothing is cached. 0 uses the built-in default of 64 MiB")
 	maxQueryLengthBytes := fs.Int("max-query-length-bytes", proxy.DefaultMaxQueryLengthBytes, "Maximum LogQL query string length in bytes. The default matches Loki's syntax.maxInputSize (131072), so the proxy rejects only what Loki rejects; lower it to reject long queries earlier. 0 uses the built-in default")
 	maxQueryASTNodes := fs.Int("max-query-ast-nodes", 0, "Maximum number of nodes a parsed LogQL query may have: every expression node, pipeline stage and stream selector matcher. A longer query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: too many nodes`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes: a query never has more nodes than bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse complex queries")
 	maxQueryNestingDepth := fs.Int("max-query-nesting-depth", 0, "Maximum nesting depth of a parsed LogQL query: the longest chain of nested expressions (parentheses add none). A deeper query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: nesting too deep`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse deeply nested queries")
@@ -1336,6 +1338,7 @@ func run(
 			maxQueryNestingDepth:                *maxQueryNestingDepth,
 			maxQueryPlanTime:                    *maxQueryPlanTime,
 			labelValuesMaxResponseBytes:         *labelValuesMaxResponseBytes,
+			seriesMaxResponseBytes:              *seriesMaxResponseBytes,
 			backendHeavyQueryQueueWait:          *backendHeavyQueryQueueWait,
 			backendHeavyQueryMinRange:           *backendHeavyQueryMinRange,
 			backendMaxConcurrentMetadataScans:   *backendMaxConcurrentMetadataScans,
@@ -2849,6 +2852,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			MaxQueryNestingDepth:              cfg.maxQueryNestingDepth,
 			MaxQueryPlanTime:                  explicitDuration(cfg.maxQueryPlanTime),
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
+			SeriesMaxResponseBytes:            cfg.seriesMaxResponseBytes,
 		},
 		BackendHeavyQueryQueueWait:          cfg.backendHeavyQueryQueueWait,
 		BackendHeavyQueryMinRange:           cfg.backendHeavyQueryMinRange,
@@ -2934,6 +2938,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-max-query-ast-nodes", cfg.maxQueryASTNodes},
 		{"-max-query-nesting-depth", cfg.maxQueryNestingDepth},
 		{"-label-values-max-response-bytes", cfg.labelValuesMaxResponseBytes},
+		{"-series-max-response-bytes", cfg.seriesMaxResponseBytes},
 		{"-error-cache-max-entries", cfg.errorCacheMaxEntries},
 		{"-error-cache-max-bytes", cfg.errorCacheMaxBytes},
 	} {
