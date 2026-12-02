@@ -25,6 +25,9 @@ type levelFilterNodes struct {
 	Prefilter, PrefilterPipe logsql.FilterExpr
 	// Match is the filter on the derived value.
 	Match logsql.FilterExpr
+	// Held is set for the plan of a filter on a value a drop or keep stage changed (heldLevelPlan): its pipes are its
+	// own, never joined into another filter's chain.
+	Held bool
 	// Pipes are the pipes of the filter alone: the chain and the match (none when every row passes).
 	Pipes []logsql.Pipe
 }
@@ -551,6 +554,14 @@ func joinLevelFilters(plans []*levelFilterNodes, mode translate.DetectedLevelFil
 		return nil
 	case 1:
 		return kept[0].Pipes
+	}
+	if slices.ContainsFunc(kept, func(p *levelFilterNodes) bool { return p.Held }) {
+		// A held plan reads fields of its own: each plan's pipes, one after another.
+		var pipes []logsql.Pipe
+		for _, p := range kept {
+			pipes = append(pipes, p.Pipes...)
+		}
+		return pipes
 	}
 	matches := make([]logsql.FilterExpr, len(kept))
 	pre := make([]logsql.FilterExpr, len(kept))
