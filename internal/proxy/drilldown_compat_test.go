@@ -690,11 +690,15 @@ func TestDrilldown_DetectedFields_ParseStructuredLogsInsteadOfIndexedLabels(t *t
 	}
 }
 
-// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards the compliance decision
-// that the proxy exposes raw VL field names (service.name, session_id, load_ms) rather than
-// adding Loki's _extracted suffix convention (service_name_extracted, level_extracted, etc.).
-// Loki renames JSON fields that conflict with stream labels using _extracted; the proxy does not.
-// This behavior is intentionally different and must not be changed. Stamped compliant 2026-04-25.
+// TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields guards a proxy that accepts dotted names (as
+// -logql-dotted-names=accept does; this test proxy has no Loki-compatible profile): the stored
+// service.name keeps its name rather than Loki's service_name_extracted (stamped compliant 2026-04-25,
+// profiles/detected-fields-no-extracted-suffix), and the line's nested service.name key, read under its dotted name,
+// is not listed as service_name_extracted. Loki's profile lists that line key as service_name_extracted, as Loki does
+// (TestDetectedFields_NoLogfmtTokenFields_EdgeTable). Any key named like a label of the row's own stream is listed as
+// Loki lists it, name_extracted (semantics/detected-fields-extracted-suffix), here level_extracted.
+//
+// conformance: semantics/detected-fields-extracted-suffix
 func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
 	// VL returns flat indexed fields plus _msg containing the original nested JSON.
 	// This mirrors what VictoriaLogs v1.50+ returns when JSON logs with nested objects
@@ -729,11 +733,15 @@ func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
 		got[obj["label"].(string)] = struct{}{}
 	}
 
-	// Proxy must NOT produce any _extracted suffix — that is Loki's convention, not ours.
-	for label := range got {
-		if strings.HasSuffix(label, "_extracted") {
-			t.Errorf("proxy must not emit _extracted suffix (Loki convention); got label %q in %v", label, got)
+	// Dotted names accepted: no service_name_extracted or service_extracted.
+	for _, label := range []string{"service_name_extracted", "service_extracted"} {
+		if _, ok := got[label]; ok {
+			t.Errorf("with dotted names accepted the proxy must not emit %s; got %v", label, got)
 		}
+	}
+	// Any other collision is listed as Loki lists it.
+	if _, ok := got["level_extracted"]; !ok {
+		t.Errorf("level in the line beside the level stream label must be listed as level_extracted, as Loki does; got %v", got)
 	}
 
 	// Core JSON fields must appear under their original names.
@@ -744,10 +752,12 @@ func TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields(t *testing.T) {
 	}
 }
 
-// TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted guards that when
-// the stream label "level" conflicts with a JSON field "level" in _msg, the proxy drops the
-// JSON-parsed level from detected_fields entirely — it does NOT rename it to level_extracted
-// (which is Loki's behaviour). detected_level must still be synthesised from the stream label.
+// TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted guards that when the stream label
+// "level" conflicts with a JSON field "level" in _msg, the proxy lists the JSON-parsed level as level_extracted, as
+// Loki does (semantics/detected-fields-extracted-suffix; recorded on the bench stack, Loki 3.7.10: level_extracted,
+// parsers [json], jsonPath [level]), and never as plain level. detected_level is still synthesised.
+//
+// conformance: semantics/detected-fields-extracted-suffix
 func TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted(t *testing.T) {
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -777,8 +787,11 @@ func TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted(
 		got[obj["label"].(string)] = struct{}{}
 	}
 
-	if _, exists := got["level_extracted"]; exists {
-		t.Errorf("proxy must not emit level_extracted (Loki convention); it must drop level entirely when it conflicts with a stream label; got %v", got)
+	if _, exists := got["level_extracted"]; !exists {
+		t.Errorf("a JSON level beside the level stream label must be listed as level_extracted, as Loki does; got %v", got)
+	}
+	if _, exists := got["level"]; exists {
+		t.Errorf("the stream label level must not be listed as a detected field; got %v", got)
 	}
 	if _, exists := got["detected_level"]; !exists {
 		t.Errorf("detected_level must still be synthesised even when level conflicts with stream label; got %v", got)
