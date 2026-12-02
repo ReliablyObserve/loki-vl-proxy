@@ -164,6 +164,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 |---|---|---|---|---|---|---|
 | `parser-json` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `parser-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/parsed-key-sum-skips-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/stream-grouped-sum-skips-parsers` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
