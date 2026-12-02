@@ -488,7 +488,6 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
         "internal/proxy/label_handlers.go",
