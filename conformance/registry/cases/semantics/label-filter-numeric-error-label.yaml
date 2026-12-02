@@ -55,25 +55,26 @@ why: |
 
   VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean rows
   over 24h, median of 9 interleaved runs, main's text against the
-  lowering's own text, run 2026-12-02; the absolute times move with the
-  host's load, compare inside a column):
+  lowering's own text, run 2026-12-02 on a loaded host; compare inside a
+  column):
 
   | read | v1.54.0 | v1.49.0 |
   | --- | --- | --- |
-  | json status >= 500, main's text | 246 ms | 236 ms |
-  | json status >= 500, guarded exact form | 312 ms | 314 ms |
-  | json status == 500, guarded exact form | 297 ms | 291 ms |
-  | json latency > 5s (duration strings), main's text | 248 ms | 248 ms |
-  | json latency > 5s (duration strings), guarded exact form | 448 ms | 437 ms |
-  | parse cost, empty selection, main | 0.17 ms | 0.19 ms |
-  | parse cost, empty selection, guarded exact form | 0.44 ms | 0.47 ms |
-  | per-row Loki reading (json exact A), measured alternative | 430 ms | 452 ms |
+  | json status >= 500, main's text | 301 ms | 297 ms |
+  | json status >= 500, guarded exact form | 372 ms | 360 ms |
+  | json status == 500, guarded exact form | 351 ms | 343 ms |
+  | json latency > 5s (duration strings), main's text | 302 ms | 297 ms |
+  | json latency > 5s (duration strings), guarded exact form | 506 ms | 496 ms |
+  | json size > 2MB (size strings), main's text | 338 ms | 335 ms |
+  | json size > 2MB (size strings), guarded exact form | 483 ms | 492 ms |
+  | parse cost, empty selection, guarded exact form | 0.52 ms | 0.50 ms |
 
-  A number costs about a quarter more, a duration about four fifths more
-  (a size's plain form is an anchored regexp too; not measured here):
-  VictoriaLogs matches every row's value against the kind's anchored plain
-  form, and the duration form is the longer regexp. The guard flags no row
-  of this data, so the time is the guard's own. An unanchored character
+  A number costs about a quarter more, a size about half more and a
+  duration about two thirds more (an earlier run of the same test on a
+  quieter host: number +27%, duration +81%): VictoriaLogs matches every
+  row's value against the kind's anchored plain form, and the duration form
+  is the longest regexp. The guard flags no row of this data, so the time
+  is the guard's own; the answers equal main's. An unanchored character
   class in the guard's place adds about a third of what the anchored form
   adds (measured beside it, 2026-12-02), but alone it does not flag a bare
   number under a duration filter, which Loki fails to convert; a cheaper
