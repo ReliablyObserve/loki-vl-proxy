@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
 
+## [2.411.1] - 2026-12-01
+
+### Fixed
+
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
 ## [2.411.0] - 2026-12-01
 
 ### Performance
