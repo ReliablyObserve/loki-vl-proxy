@@ -131,8 +131,7 @@ func operandSamplesOver(body []byte, limit int64) (samples int64, over bool) {
 		return 0, false
 	}
 	// kinds holds the open containers: '{', '[', or 'v' for the array of a "values" key.
-	var kinds [32]byte
-	depth := 0
+	kinds := make([]byte, 0, 32)
 	quoted, escaped := false, false
 	strStart, strEnd := -1, -1 // the last string read, a key once a ':' follows it
 	keyStart, keyEnd := 0, 0   // the key of the value being read; empty when none
@@ -160,28 +159,27 @@ func operandSamplesOver(body []byte, limit int64) (samples int64, over bool) {
 			keyStart, keyEnd = 0, 0
 		case '{', '[':
 			kind := c
-			if c == '[' && depth > 0 {
-				switch {
-				case kinds[depth-1] == 'v':
+			if c == '[' && len(kinds) > 0 {
+				switch top := kinds[len(kinds)-1]; {
+				case top == 'v':
 					samples++
-				case kinds[depth-1] == '{' && isKey("value"):
+				case top == '{' && isKey("value"):
 					samples++
-				case kinds[depth-1] == '{' && isKey("values"):
+				case top == '{' && isKey("values"):
 					kind = 'v'
 				}
 				if samples > limit {
 					return samples, true
 				}
 			}
-			if depth == len(kinds) {
+			if len(kinds) == cap(kinds) {
 				return samples, false
 			}
-			kinds[depth] = kind
-			depth++
+			kinds = append(kinds, kind)
 			keyStart, keyEnd = 0, 0
 		case '}', ']':
-			if depth > 0 {
-				depth--
+			if len(kinds) > 0 {
+				kinds = kinds[:len(kinds)-1]
 			}
 		}
 	}
