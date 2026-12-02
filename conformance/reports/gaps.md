@@ -66,14 +66,14 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 3 | 108 | unknown |
-| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 8 | proven |
+| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 9 | proven |
 | resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 11 | 11 | proven |
 | semantics | `backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | 6 | 1 | unknown |
 | semantics | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | 3 | 2 | unknown |
 | resource_control | `cache-answer-ttl-shorten-only` — An operator can shorten the cache TTL of each Loki answer class, never lengthen it, and replicas or restarts with other settings never serve each other's entries | 11 | 2 | partial |
 | observability | `cache-eviction-signals` — The cache says why entries leave a tier or never enter it, how old and how reused they were, and which TTL each answer class has | 8 | 4 | partial |
 | semantics | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | 13 | 5 | unknown |
-| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 15 | unknown |
+| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 16 | unknown |
 | resource_control | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | 12 | 19 | partial |
 | performance | `cache-reuse-retention` — Under capacity pressure the memory cache keeps entries that are read again, and can hand evicted reused entries to the disk cache, without changing a TTL or an answer | 7 | 3 | partial |
 | observability | `cache-sizing-signals` — The cache says whether a larger budget or a longer TTL would answer more, how large the working set is, how long until a key is asked again, and its byte hit ratio per answer class | 7 | 3 | partial |
@@ -84,6 +84,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `delete-api-requires-token` — The delete API is closed unless the caller presents its own delete token | 5 | 4 | proven |
 | resource_control | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | 14 | 0 | proven |
 | semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 23 | 11 | unknown |
+| semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
 | limits | `heavy-metric-fetch-bounds` — Metric evaluation reads bounded work from VictoriaLogs, or refuses early | 13 | 7 | partial |
 | semantics | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | 2 | 2 | proven |
 | resource_control | `json-metric-unparsed-line-lookup-once` — A `| json` metric looks up a line Loki's parser rejects once, and one spelling sends one set of VictoriaLogs requests | 3 | 1 | partial |
@@ -91,15 +92,16 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 8 | 0 | unknown |
 | identity | `metric-series-identity` — A metric series is named by the stream, its metadata and its parsed labels | 6 | 53 | partial |
 | semantics | `numeric-and-response-formatting` — Timestamps, number formatting and empty shapes | 5 | 1 | gap |
+| observability | `observability-cache-reuse-signals` — The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds | 15 | 4 | unknown |
 | observability | `observability-metrics-histograms-and-labels` — Duration histograms tell a slow request from a timeout, and the proxy's endpoint label survives a scrape | 7 | 4 | unknown |
-| observability | `observability-query-flow` — Every client request reports how many parses, translations, cache lookups and VictoriaLogs calls it caused, and what each took | 7 | 8 | unknown |
+| observability | `observability-query-flow` — Every client request reports how many parses, translations, cache lookups and VictoriaLogs calls it caused, and what each took | 7 | 9 | unknown |
 | observability | `observability-slow-query-log` — A slow request and a slow VictoriaLogs call are counted and logged with their queries and steps | 8 | 5 | unknown |
 | observability | `observability-vl-savings` — The proxy reports the VictoriaLogs work its reuse avoided and how each client request was served | 12 | 3 | unknown |
-| limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 11 | proven |
+| limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 13 | proven |
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 15 | partial |
 | semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 10 | partial |
-| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 6 | partial |
+| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
 | resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 6 | partial |
@@ -115,7 +117,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | 4 | 3 | unknown |
 | limits | `series-limits-and-partial-results` — Series limits: error, or partial result with a warning | 13 | 13 | partial |
 | identity | `service-name-derivation` — service_name follows Loki's discovery order | 20 | 1 | partial |
-| severity | `severity-detected-level-derivation` — detected_level is derived on the read path | 12 | 22 | partial |
+| severity | `severity-detected-level-derivation` — detected_level is derived on the read path | 12 | 23 | partial |
 | severity | `severity-exposure-surfaces` — Where detected_level and level must appear | 7 | 5 | partial |
 | resource_control | `shutdown-releases-background-work` — Shutting a proxy down stops every goroutine it started | 3 | 7 | unknown |
 | semantics | `tail-reads-settled-rows` — A live tail reads only rows VictoriaLogs has made searchable, so no line of a stream is skipped | 2 | 3 | unknown |
@@ -162,6 +164,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 |---|---|---|---|---|---|---|
 | `parser-json` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `parser-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/parsed-key-sum-skips-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/stream-grouped-sum-skips-parsers` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |

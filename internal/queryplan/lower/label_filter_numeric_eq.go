@@ -274,36 +274,70 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 // sanitized key alternatives and formatting retain their previous path until
 // their error-side effects have their own recorded proof.
 func NumericEqualityErrorPipeline(stages []logql.Stage) bool {
+	return NumericEqualityErrorPrefix(stages).Holds(len(stages))
+}
+
+// NumericEqualityPrefixes answers NumericEqualityErrorPipeline for every
+// prefix of one pipeline (NumericEqualityErrorPrefix).
+type NumericEqualityPrefixes struct {
+	// accepted is the number of leading stages the walk accepts: the index of
+	// the first stage that rules out every prefix holding it, or the
+	// pipeline's length.
+	accepted int
+	// first is the index of the first numeric equality filter, or the
+	// pipeline's length when there is none.
+	first int
+}
+
+// Holds reports NumericEqualityErrorPipeline(stages[:n]) for the stages the
+// prefixes come from: the prefix holds no ruled-out stage and holds a numeric
+// equality filter.
+func (p NumericEqualityPrefixes) Holds(n int) bool {
+	return n <= p.accepted && p.first < n
+}
+
+// NumericEqualityErrorPrefix walks stages once and answers
+// NumericEqualityErrorPipeline for each of their prefixes: a stage is judged
+// only from the stages before it, so the walk of a prefix is the start of the
+// walk of the whole pipeline. A caller that needs the answer for many
+// prefixes (one per label filter stage) reads them all from this one walk.
+func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
+	out := NumericEqualityPrefixes{accepted: len(stages), first: len(stages)}
 	parsers, numeric := 0, false
-	for _, stage := range stages {
+	for i, stage := range stages {
+		out.accepted = i
 		switch s := stage.(type) {
 		case *logql.ParserStage:
 			parsers++
 			if parsers != 1 || (s.Type != logql.ParserJSON && s.Type != logql.ParserLogfmt) || s.Param != "" || len(s.Fields) != 0 {
-				return false
+				return out
 			}
 		case *logql.LabelFilterStage:
 			e := s.Expr
 			if e == nil || !e.IsLeaf() {
-				return false
+				return out
 			}
 			if isNumericComparison(e) {
 				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
-					return false
+					return out
 				}
 				if _, ok := numericEqualityBound(e); !ok {
-					return false
+					return out
+				}
+				if !numeric {
+					out.first = i
 				}
 				numeric = true
 			} else if e.Kind != logql.LabelFilterValueString || e.Name == "__error_details__" || (e.Name == "__error__" && !numeric) {
-				return false
+				return out
 			}
 		case *logql.LineFilterStage:
 		default:
-			return false
+			return out
 		}
 	}
-	return numeric
+	out.accepted = len(stages)
+	return out
 }
 
 // leafFilter is the filter of a leaf on one field after a parser: the numeric comparison of a numeric equality after a

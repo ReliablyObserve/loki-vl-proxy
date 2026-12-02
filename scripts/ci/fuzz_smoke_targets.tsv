@@ -18,12 +18,14 @@ smoke	internal/clientauth	FuzzParseAuthorization	12s	-	Authorization header pars
 smoke	internal/proxy	FuzzNormalizeMetadataPairsFromJSON	12s	-	structured metadata normalization
 smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-	merged categorized stream contract
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
+smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzParseLokiDuration	12s	-	parse Loki duration
 smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp
 smoke	internal/proxy	FuzzPlaceholderExclusion	12s	-	the placeholder exclusion of -json-line-fields-as-line-keys terminates and writes a filter VictoriaLogs parses
 smoke	internal/proxy	FuzzMayHoldDropStage	12s	-	the precheck in front of the detected_level source-drop fence regexp never hides a match
 smoke	internal/proxy	FuzzStreamLevelSeriesFenceSpelling	12s	-	the stream level fence covers every case and blank spelling the parser reads
 smoke	internal/proxy	FuzzStreamGroupedCut	12s	-	the cut query of a sum grouped by stream labels over json and logfmt keeps the selector, filters, range, offset, grouping and ranking
+smoke	internal/proxy	FuzzParsedValueRestriction	12s	-	a line an exact filter after json or logfmt lets through matches the raw-read restriction, which stays one LogsQL filter pipe
 smoke	internal/proxy	FuzzEnsureStreamDetectedLevel	12s	-	a series built from one stream takes the stream's level field, else the row's level field, normalised; the level label and a present detected_level never change
 smoke	internal/proxy	FuzzDetectedLevelMatchesReference	12s	-	the byte-level detected_level derivation equals the reference held to recorded Loki answers on any line, stream label and stored field
 smoke	internal/proxy	FuzzScalarStatsBinaryOf	12s	-	a stats query joined to a number is read back to the same operator and number
@@ -33,6 +35,7 @@ smoke	internal/proxy	FuzzConvertUnwrap	12s	-	the unwrap conversion is ParseFloat
 smoke	internal/proxy	FuzzLokiLogfmtPairs	12s	-	the logfmt reading terminates, yields valid keys and reads back the pairs it yields
 smoke	internal/proxy	FuzzResponseKeyFencesMatchParsedTree	12s	-	every response key fence fires for the construct the parsed tree holds, in any keyword case, comment and name spelling, and keeps the keys its older screen fired for
 smoke	internal/proxy	FuzzNumericEqualityFence	12s	-	the numeric equality response fence fires on every query whose plan writes a numeric, duration or bytes equality after a json or logfmt parser
+smoke	internal/proxy	FuzzLevelAfterStageFence	12s	-	the fence of a detected_level filter after a stage fires on every query whose plan writes one
 smoke	internal/proxy	FuzzTumblingStatsRangeParams	12s	-	the tumbling stats_query_range form built once equals the form built and overwritten
 smoke	internal/proxy	FuzzSeriesKeyFromMetric	20s	60s	series key from metric
 smoke	internal/proxy	FuzzTenantHeader	12s	-	X-Scope-OrgID check: Loki's tenant ID rules, own-tenant routing
@@ -73,6 +76,7 @@ smoke	internal/proxy	FuzzErrorBodyShapes	12s	-	Loki error body shapes
 smoke	internal/proxy	FuzzProxyLifecycleNoGoroutineLeak	12s	-	proxy lifecycle leaves no goroutines
 smoke	internal/proxy	FuzzTopKPerStep	20s	60s	topk and bottomk per step
 smoke	internal/proxy	FuzzQueryRangeWindowLeadWindow	20s	60s	windowed log query first-window read plan
+smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query head split window and tail pieces against a cold proxy
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
@@ -251,3 +255,5 @@ smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no 
 smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
+smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the recursive prefix walk, snapshots kept apart
+smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure with shared snapshot state equals the copying prefix walk on longer queries, row answers included

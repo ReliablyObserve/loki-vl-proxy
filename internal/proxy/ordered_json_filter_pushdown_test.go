@@ -1400,8 +1400,9 @@ func TestOrderedJSONFilterPushdownProbesKeepRawEvaluator(t *testing.T) {
 			// The probes run concurrently and the first one that finds a risky
 			// line cancels the others, so a sibling probe may not reach
 			// VictoriaLogs at all.
-			if fake.raw != 1 || len(fake.guards) == 0 || len(fake.guards) > tc.guards+levelProbes {
-				t.Fatalf("expected the probe to keep the raw evaluator: raw=%d guards=%q stats=%q", fake.raw, fake.guards, fake.stats)
+			full := pushdownFullRawReads(p, plan, fake.rawQueries)
+			if !pushdownKeepsRawEvaluator(fake.raw, full) || len(fake.guards) == 0 || len(fake.guards) > tc.guards+levelProbes {
+				t.Fatalf("expected the probe to keep the raw evaluator: raw=%d full=%d guards=%q stats=%q", fake.raw, full, fake.guards, fake.stats)
 			}
 		})
 	}
@@ -1672,7 +1673,7 @@ func TestLogfmtFilterPushdownAliasKeepsRawEvaluator(t *testing.T) {
 			// A risky line cancels the probes still running; the stored level
 			// fields alone decide the level of a window of stream levels, without
 			// the level probes.
-			if fake.raw != tc.raw || len(fake.guards) == 0 || len(fake.guards) > 1+levelProbes || tc.raw == 0 && len(fake.guards) != 1 && len(fake.guards) != 1+levelProbes {
+			if !pushdownRawReadsAre(fake.raw, pushdownFullRawReads(p, plan, fake.rawQueries), tc.raw) || len(fake.guards) == 0 || len(fake.guards) > 1+levelProbes || tc.raw == 0 && len(fake.guards) != 1 && len(fake.guards) != 1+levelProbes {
 				t.Fatalf("raw=%d guards=%d, want raw=%d", fake.raw, len(fake.guards), tc.raw)
 			}
 		})
@@ -2293,4 +2294,32 @@ func referenceDerivedLevel(base map[string]string, row pushdownRow) {
 	}
 	levels := logRowLevels{bodyScan: true}
 	withDerivedLevel(base, levels.stringRow(entry, logRowStream{labels: row.stream, levels: levelFieldsFromLabels(row.stream)}), row.stream)
+}
+
+// pushdownFullRawReads counts the raw reads that do not carry the plan's parsed value restriction. An exact filter
+// after a parser first reads only the rows it can let through (ordered_json_value_restriction.go): a restricted read
+// holds the restriction's own pipe text, which no other read (a level restriction's `| filter (` among them) holds.
+func pushdownFullRawReads(p *Proxy, plan *orderedJSONMetricPlan, reads []fakeRawQuery) int {
+	r := p.parsedValueRestriction(plan)
+	full := 0
+	for _, read := range reads {
+		if r == nil || !strings.Contains(read.query, r.pipe) {
+			full++
+		}
+	}
+	return full
+}
+
+// pushdownKeepsRawEvaluator is true when the raw evaluator ran: a restricted read that answered alone, a full read, or
+// a restricted read that was not proven to cover the label and the full read after it. Never two full reads.
+func pushdownKeepsRawEvaluator(raw, full int) bool {
+	return raw >= 1 && raw <= 2 && full <= 1 && raw-full <= 1
+}
+
+// pushdownRawReadsAre is the same for a case that expects want raw reads (1 for a raw evaluator, 0 for none).
+func pushdownRawReadsAre(raw, full, want int) bool {
+	if want == 0 {
+		return raw == 0
+	}
+	return pushdownKeepsRawEvaluator(raw, full)
 }

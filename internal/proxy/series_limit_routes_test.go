@@ -128,6 +128,22 @@ func (f *seriesLimitFakeVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(f.hits(r.Form["field"], start, end, step, offset))
+	case "/select/logsql/field_names":
+		// The listing that proves a parsed value restriction (ordered_json_value_restriction.go): the stored
+		// fields of the fixture rows.
+		f.record("field_names")
+		w.Header().Set("Content-Type", "application/json")
+		var names []string
+		for name := range (seriesLimitLine{}).fields() {
+			names = append(names, name)
+		}
+		names = append(names, "_msg", "_stream", "_time", "level")
+		sort.Strings(names)
+		items := make([]string, len(names))
+		for i, name := range names {
+			items[i] = `{"value":` + strconv.Quote(name) + `,"hits":1}`
+		}
+		_, _ = w.Write([]byte(`{"values":[` + strings.Join(items, ",") + `]}`))
 	default:
 		f.t.Errorf("fake VL: unexpected %s %s", r.URL.Path, query)
 		w.Header().Set("Content-Type", "application/json")

@@ -85,3 +85,10 @@ gap:
   proxy: 'single json/logfmt parser and plain-key numeric equality preserve nonempty grammar conversion failures, their labels and metric errors; 126/7286 storage decisions remain different (empty, overflow, sanitized/extracted keys); other parser/stage/literal forms retain their existing paths'
   planned_test: 'TestNumericEqualityAfterParserMatchesLoki (81 recorded queries, exact remaining-loss digest); TestNumericEqualityServedFromPlan; TestNumericLabelFilterErrorStageOrder; TestCompat_NumericEqualityLikeLoki (core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
@@ -289,7 +291,15 @@ type lineFieldExposure struct {
 	// a logfmt line as fields, which an extraction list does not expose.
 	logfmt bool
 	unpack bool
-	names  map[string]bool
+	// placeholderLine is set with -json-line-fields-as-line-keys: a row whose
+	// _msg is the placeholder defaultMsg is classified against the line rebuilt
+	// from its fields (leaving out placeholderLineFields), as a JSON line
+	// VictoriaLogs kept (json_line_keys.go). It sits with the other flags so
+	// the struct, which every label filter's snapshot copies, has no padding.
+	placeholderLine bool
+	// names are the fields pipelineLineFields returns for the pipeline
+	// (exposedNames).
+	names exposedNames
 	// extractions are the entries of json and logfmt extraction lists. Loki
 	// gives every one of them a label, empty when the line lacks the key.
 	extractions []lineExtraction
@@ -299,11 +309,8 @@ type lineFieldExposure struct {
 	// labelFormats are the label_format entries, each with what the stages
 	// before it expose (fixLabelFormats).
 	labelFormats []labelFormatTarget
-	// placeholderLine is set with -json-line-fields-as-line-keys: a row whose
-	// _msg is the placeholder defaultMsg is classified against the line rebuilt
-	// from its fields (leaving out placeholderLineFields), as a JSON line
-	// VictoriaLogs kept (json_line_keys.go).
-	placeholderLine       bool
+	// defaultMsg and placeholderLineFields are the placeholder reading's
+	// message and fields (placeholderLine).
 	defaultMsg            string
 	placeholderLineFields map[string]bool
 	// logfmtOnly are the names only a logfmt extraction list writes: on a
@@ -350,6 +357,9 @@ type lineFieldFilter struct {
 	// bytes comparison.
 	matchesEmpty bool
 	before       lineFieldExposure
+	// heldLevel marks a filter on detected_level the query plan writes from the value Loki holds behind the stages
+	// before it (lower.HeldLevel); heldIngest one whose held value reads the ingest level.
+	heldLevel, heldIngest bool
 }
 
 // lineFieldExposure returns the pipeline exposure of a log query in the
@@ -365,7 +375,37 @@ func (p *Proxy) lineFieldExposure(query string) *lineFieldExposure {
 	}
 	exposure := pipelineAddsLabels(lq.Pipeline)
 	p.withPlaceholderLine(&exposure, lq.Pipeline)
+	p.planHeldLevel(&exposure)
 	return &exposure
+}
+
+// parsesHeldLevel reports a log query the query plan serves with a filter on detected_level behind a json or logfmt
+// parser that follows a removal of the label (lower.HeldLevelParsed): that parser writes the value Loki filters, so the
+// query keeps both its parsers (preferWorkingParser leaves neither out). Served as planHeldLevel says.
+func (p *Proxy) parsesHeldLevel(query string) bool {
+	if !p.queryPlanLowering || p.flippedLogStages&lower.LogLevelFilter == 0 || !strings.Contains(query, detectedLevelLabel) {
+		return false
+	}
+	plan := resolvedPlan(query)
+	if plan == nil {
+		return false
+	}
+	parsed, ingest := lower.HeldLevelParsed(plan)
+	return parsed && (!ingest || p.detectedLevelBodyScan)
+}
+
+// planHeldLevel takes out of e the filters on detected_level the query plan writes from the value Loki holds behind
+// a drop or keep matcher on the label or a parser after a removal (lineFieldFilter.heldLevel): VictoriaLogs answered
+// Loki's entries, so no row is dropped for a line key of the name. They stay where the string translator writes the
+// query: with the lowering off or the level filters not served from it, and for a value read from the ingest level
+// under -detected-level-body-scan=false, which the plan leaves to the translator.
+func (p *Proxy) planHeldLevel(e *lineFieldExposure) {
+	if !p.queryPlanLowering || p.flippedLogStages&lower.LogLevelFilter == 0 {
+		return
+	}
+	e.filters = slices.DeleteFunc(e.filters, func(f lineFieldFilter) bool {
+		return f.heldLevel && (!f.heldIngest || p.detectedLevelBodyScan)
+	})
 }
 
 // backendLogQuery returns the query sent to VictoriaLogs for a log query,
@@ -465,8 +505,18 @@ func (p *Proxy) lokiCompatibleProfile() bool {
 
 // pipelineAddsLabels returns what the stages of a log pipeline expose (see
 // lineFieldExposure).
+//
+// A label filter or label_format stage records what the stages before it
+// expose. That prefix exposure is the running state of this very loop, so it
+// is taken from it (exposureAt) instead of being recomputed from the prefix:
+// recomputing called this function again on every prefix, which called it
+// again on each of that prefix's filter stages, and so on, doubling the work
+// with every label filter.
+//
+// The snapshots of the stages share the running state of the walk.
 func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
+	numeric := numericEqualityPrefixes(pipeline)
 	for i, stage := range pipeline {
 		switch s := stage.(type) {
 		case *logqlpkg.ParserStage:
@@ -484,6 +534,7 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			case logqlpkg.ParserRegexp:
 				if re, err := regexp.Compile(s.Param); err == nil {
 					exposure.regexps = append(exposure.regexps, re)
+					exposure.names.addCaptures(re)
 				}
 			case logqlpkg.ParserJSON:
 				exposure.jsonAll = exposure.jsonAll || full
@@ -493,12 +544,15 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			case logqlpkg.ParserUnpack:
 				exposure.unpack = true
 			}
+			exposure.names.addParserStage(s)
 		case *logqlpkg.LabelFilterStage:
-			exposure.filters = append(exposure.filters, labelFilterConditions(s.Expr, exposureBefore(pipeline[:i]))...)
+			conditions := labelFilterConditions(s.Expr, exposureAt(exposure, pipeline[:i], numeric))
+			exposure.filters = append(exposure.filters, levelFilterRules(conditions, pipeline[:i])...)
 		case *logqlpkg.LabelFormatStage:
-			before := exposureBefore(pipeline[:i])
+			before := exposureAt(exposure, pipeline[:i], numeric)
 			for _, f := range s.Formats {
 				exposure.labelFormats = append(exposure.labelFormats, newLabelFormatTarget(f, before))
+				exposure.names.add(f.Name)
 			}
 		case *logqlpkg.KeepStage:
 			exposure.kept = keepStageNames(s, exposure.kept)
@@ -507,19 +561,68 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			exposure.kept = nil
 		}
 	}
-	exposure.names = pipelineLineFields(pipeline)
-	if numericEqualityPipeline(pipeline) {
+	if numeric.Holds(len(pipeline)) {
 		exposure.numericPipeline = pipeline
 	}
 	return exposure
 }
 
-// exposureBefore is what the stages of a pipeline prefix expose, without
-// the per-stage details only the whole pipeline uses.
-func exposureBefore(prefix []logqlpkg.Stage) lineFieldExposure {
-	before := pipelineAddsLabels(prefix)
+// exposureAt is what the stages of a pipeline prefix expose: the exposure
+// pipelineAddsLabels(prefix) returns without the per-stage details only the
+// whole pipeline uses (filters, labelFormats, extractions), taken from the
+// running state of pipelineAddsLabels after it has walked exactly the stages
+// of prefix. It copies nothing the running state holds, so every snapshot
+// shares it, and nothing the walk does later shows in a snapshot:
+//   - names: the running set read up to its current size (exposedNames);
+//   - regexps: the running slice capped at its length, so a later append
+//     writes a new array, never into the snapshot's elements;
+//   - kept: keepStageNames builds a new map for every keep stage and a parser
+//     stage drops it. Nothing writes into the map once it is stored
+//     (TestExposureSharedStateIsNeverWrittenInPlace);
+//   - numericPipeline: the prefix itself, when numericEqualityPipeline holds
+//     for it (read from the one walk numeric made).
+func exposureAt(running lineFieldExposure, prefix []logqlpkg.Stage, numeric lower.NumericEqualityPrefixes) lineFieldExposure {
+	before := running
 	before.filters, before.labelFormats, before.extractions = nil, nil, nil
+	before.regexps = running.regexps[:len(running.regexps):len(running.regexps)]
+	before.numericPipeline = nil
+	if numeric.Holds(len(prefix)) {
+		before.numericPipeline = prefix
+	}
 	return before
+}
+
+// levelFilterRules applies what detected_level means behind prefix to the conditions of a label filter stage.
+func levelFilterRules(conditions []lineFieldFilter, prefix []logqlpkg.Stage) []lineFieldFilter {
+	if !removesDetectedLevel(prefix) {
+		// Loki attaches detected_level at ingest: a line key of that name never hides the label.
+		return slices.DeleteFunc(conditions, func(f lineFieldFilter) bool { return f.name == detectedLevelLabel })
+	}
+	if held, ingest := lower.HeldLevel(prefix); held {
+		// Behind a drop or keep matcher on it, or a parser after a removal, the query plan filters the value Loki
+		// holds there (Proxy.planHeldLevel).
+		for j := range conditions {
+			if conditions[j].name == detectedLevelLabel {
+				conditions[j].heldLevel, conditions[j].heldIngest = true, ingest
+			}
+		}
+	}
+	return conditions
+}
+
+// removesDetectedLevel reports a drop or a keep that may remove detected_level: a drop naming it, or any keep that
+// does not list it.
+func removesDetectedLevel(pipeline []logqlpkg.Stage) bool {
+	return slices.ContainsFunc(pipeline, func(st logqlpkg.Stage) bool {
+		switch s := st.(type) {
+		case *logqlpkg.DropStage:
+			return slices.Contains(s.Labels, detectedLevelLabel) ||
+				slices.ContainsFunc(s.Matchers, func(m logqlpkg.DropMatcher) bool { return m.Name == detectedLevelLabel })
+		case *logqlpkg.KeepStage:
+			return !slices.Contains(s.Labels, detectedLevelLabel)
+		}
+		return false
+	})
 }
 
 // labelFilterConditions returns the conditions of a label filter stage that
@@ -603,7 +706,7 @@ func (e *lineFieldExposure) exposesJSONLine(lineKeys map[string]bool) bool {
 // key that this pipeline did not expose. The value can still determine Loki's
 // ingest-time detected_level, but it must not become a log stream label.
 func (e *lineFieldExposure) hidesStoredLevel(line []byte) bool {
-	if e == nil || e.names["level"] || len(line) == 0 {
+	if e == nil || e.names.has("level") || len(line) == 0 {
 		return false
 	}
 	if line[0] == '{' {
@@ -632,7 +735,7 @@ func (e *lineFieldExposure) hidesStoredLevel(line []byte) bool {
 // otherwise structured metadata.
 func (e *lineFieldExposure) fieldCategory(key string, lineKeys map[string]bool, line []byte, lineMissing, classifyAsParsed bool) (parsed, hidden bool) {
 	switch {
-	case e.names[key]:
+	case e.names.has(key):
 		return true, false
 	case lineKeys != nil:
 		if !isJSONLineField(key, lineKeys) {
@@ -662,7 +765,7 @@ func (e *lineFieldExposure) mayReadKey(key string, lineKeys map[string]bool, lin
 	switch {
 	case e == nil:
 		return false
-	case e.names[key]:
+	case e.names.has(key):
 		return true
 	case lineKeys != nil:
 		return e.exposesJSONLine(lineKeys) && isJSONLineField(key, lineKeys)
@@ -736,7 +839,7 @@ func (e *lineFieldExposure) extractedName(name string) (string, bool) {
 		// A later | keep that does not name it removes the renamed label.
 		return renamed, false
 	}
-	return renamed, !e.names[renamed]
+	return renamed, !e.names.has(renamed)
 }
 
 // keepStageNames returns the labels a | keep stage names, bare or with a
@@ -830,7 +933,7 @@ type lineRow struct {
 // not expose: Loki's entry has no such label there.
 func (r *lineRow) hiddenBefore(e, before *lineFieldExposure, name string) bool {
 	jsonLine := r.keys != nil
-	if before.names[name] {
+	if before.names.has(name) {
 		return false
 	}
 	if jsonLine && before.exposesJSONLine(r.keys) {
@@ -1120,7 +1223,7 @@ func (e *lineFieldExposure) filtersLineFields() bool {
 // response carries no categorized metadata: stage labels join the stream
 // labels, or a label filter may drop rows.
 func (e *lineFieldExposure) needsClassification() bool {
-	return e != nil && (len(e.names) > 0 || len(e.numericPipeline) > 0 || e.filtersLineFields())
+	return e != nil && (!e.names.empty() || len(e.numericPipeline) > 0 || e.filtersLineFields())
 }
 
 // streamLabelMerge returns which extracted labels join a log entry's stream
@@ -1134,7 +1237,7 @@ func (e *lineFieldExposure) streamLabelMerge(mergeParsed bool, captureFields map
 	if e == nil {
 		return mergeParsed, captureFields, false
 	}
-	stageLabels := e.unpack || len(e.names) > 0
+	stageLabels := e.unpack || !e.names.empty()
 	if !categorizedLabels {
 		return true, nil, true
 	}

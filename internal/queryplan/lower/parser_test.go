@@ -223,27 +223,26 @@ func TestPlanLowersParsers(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestPlanDelegatesParserShapes(t *testing.T) {
 	for q, construct := range map[string]string{
-		`{app="a"} | json a_b="a_b" | a_b="1"`:        "LogSelect label filter json extraction label",
-		`{app="a"} | json a="service_name" | a="1"`:   "LogSelect label filter json extraction label",
-		`{app="a"} | json | a_b=0x10`:                 "LogSelect label filter numeric equality literal form",
-		`{app="a"} | json | extract ="x"`:             "LogSelect label filter extract name",
-		"{app=\"a\"} | regexp `(?P<a>\\d+)` != \"y\"": "LogSelect line filter after parser arguments",
-		"{app=\"a\"} | pattern `<a> <b>` !~ \"y\"":    "LogSelect line filter after parser arguments",
-		`{app="a"} | unpack`:                          unpackLineConstruct,
-		`{app="a"} | json a="b\"c"`:                   "LogSelect json extraction",
-		"{app=\"a\"} | json a=`raw`":                  "LogSelect json extraction",
-		`{app="a"} | json a="b,c"`:                    "LogSelect json extraction",
-		`{app="a"} | json a=" b"`:                     "LogSelect json extraction",
-		`{app="a"} | json a="[0]"`:                    "LogSelect json extraction",
-		`{app="a"} | json a="x", a="y"`:               "LogSelect json extraction",
-		`{app="a"} | json a="b\\c"`:                   "LogSelect json extraction",
-		`{app="a"} | json a="b" != "y"`:               "LogSelect line filter after parser arguments",
-		`{app="a"} | logfmt --strict !~ "y"`:          "LogSelect line filter after parser arguments",
-		`{app="a"} | drop a="x" != "y"`:               "LogSelect line filter after parser arguments",
-		`{app="a"} | keep a="x" !~ "y"`:               "LogSelect line filter after parser arguments",
-		`{app="a"} | drop a="x\"y"`:                   "LogSelect drop matcher value",
-		`{app="a"} | drop level | detected_level="e"`: levelAfterStageConstruct,
-		`{app="a"} | json | detected_level="e"`:       levelAfterStageConstruct,
+		`{app="a"} | json a_b="a_b" | a_b="1"`:                                 "LogSelect label filter json extraction label",
+		`{app="a"} | json a="service_name" | a="1"`:                            "LogSelect label filter json extraction label",
+		`{app="a"} | json | a_b=0x10`:                                          "LogSelect label filter numeric equality literal form",
+		`{app="a"} | json | extract ="x"`:                                      "LogSelect label filter extract name",
+		"{app=\"a\"} | regexp `(?P<a>\\d+)` != \"y\"":                          "LogSelect line filter after parser arguments",
+		"{app=\"a\"} | pattern `<a> <b>` !~ \"y\"":                             "LogSelect line filter after parser arguments",
+		`{app="a"} | unpack`:                                                   unpackLineConstruct,
+		`{app="a"} | json a="b\"c"`:                                            "LogSelect json extraction",
+		"{app=\"a\"} | json a=`raw`":                                           "LogSelect json extraction",
+		`{app="a"} | json a="b,c"`:                                             "LogSelect json extraction",
+		`{app="a"} | json a=" b"`:                                              "LogSelect json extraction",
+		`{app="a"} | json a="[0]"`:                                             "LogSelect json extraction",
+		`{app="a"} | json a="x", a="y"`:                                        "LogSelect json extraction",
+		`{app="a"} | json a="b\\c"`:                                            "LogSelect json extraction",
+		`{app="a"} | json a="b" != "y"`:                                        "LogSelect line filter after parser arguments",
+		`{app="a"} | logfmt --strict !~ "y"`:                                   "LogSelect line filter after parser arguments",
+		`{app="a"} | drop a="x" != "y"`:                                        "LogSelect line filter after parser arguments",
+		`{app="a"} | keep a="x" !~ "y"`:                                        "LogSelect line filter after parser arguments",
+		`{app="a"} | drop a="x\"y"`:                                            "LogSelect drop matcher value",
+		`{app="a"} | drop detected_level | json | logfmt | detected_level="e"`: levelAfterStageConstruct,
 	} {
 		expr, err := logql.Parse(q)
 		if err != nil {
@@ -469,8 +468,10 @@ func FuzzParserLowering(f *testing.F) {
 		}
 		for _, prof := range profiles {
 			// A keep matcher a later stage reads lowers to the blanked field, not to the translator's text
-			// (semantics/keep-names-and-matchers, TestKeepNamesAndMatchersText).
-			if lowered, legacy, _, same, delegated, ok := parserLowering(t, q, prof); ok && !delegated && !same && !queryWritesKeepBlank(q) && !queryWritesKeepStreamValue(q, prof.label) {
+			// (semantics/keep-names-and-matchers, TestKeepNamesAndMatchersText). A filter on detected_level after a stage
+			// lowers ahead of the stages, as Loki reads it (semantics/level-filter-after-stage,
+			// TestLevelFilterAfterStageMatchesLoki).
+			if lowered, legacy, _, same, delegated, ok := parserLowering(t, q, prof); ok && !delegated && !same && !queryWritesKeepBlank(q) && !queryWritesKeepStreamValue(q, prof.label) && !queryWritesLevelAfterStage(q) {
 				t.Fatalf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}

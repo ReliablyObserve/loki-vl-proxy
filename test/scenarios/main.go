@@ -81,7 +81,8 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
-	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909",
+	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964",
 }
 
 func load(root string) (records, error) {
@@ -203,7 +204,10 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 }
 
 func provenance(m meta) string {
-	s := fmt.Sprintf("Measured %s for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.Date, m.PR, m.PR)
+	s := "Measured " + m.Date
+	if m.PR > 0 { // a record measured before its pull request had a number names none
+		s += fmt.Sprintf(" for [#%d](https://github.com/ReliablyObserve/loki-vl-proxy/pull/%d)", m.PR, m.PR)
+	}
 	if m.Merged != "" {
 		s += fmt.Sprintf(" (merged as `%s`)", m.Merged)
 	}
@@ -773,6 +777,278 @@ func drilldownBudget(r records) string {
 	return b.String()
 }
 
+// drilldownNewRangeRequests are the request rows of the drilldown-new-range-1821 record, in table order.
+var drilldownNewRangeRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields"}
+
+// drilldownNewRange renders the Drilldown list requests after a 15m to 3h range change: time per round and build,
+// with the partial answers named, and the replica that never answered the shorter range.
+func drilldownNewRange(r records) string {
+	rec := r["drilldown-new-range-1821"]
+	m := rec.Meta
+	var b strings.Builder
+	fmt.Fprintf(&b, "Measured %s for #1821 (item 3). Main `%s`, change `%s`. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+	cell := func(build, phase, path string) string {
+		x := rec.pick(func(x row) bool { return x.Build == build && x.Phase == phase && x.Path == path })
+		if len(x) == 0 {
+			return "-"
+		}
+		s := span(values(x, secs), seconds) + " s"
+		partial := 0
+		for _, y := range x {
+			if y.Ask == "partial" {
+				partial++
+			}
+		}
+		if partial > 0 {
+			s += fmt.Sprintf(" (partial in %d of %d)", partial, len(x))
+		}
+		return s
+	}
+	var rows [][]string
+	for _, req := range drilldownNewRangeRequests {
+		c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+		for _, phase := range []string{"15m", "3h", "3h +40s"} {
+			for _, build := range []string{"main", "pr"} {
+				c = append(c, cell(build, phase, req))
+			}
+		}
+		rows = append(rows, c)
+	}
+	table(&b, []string{"Drilldown request", "15m: main", "15m: change", "3h right after: main", "3h right after: change", "3h 40 s later: main", "3h 40 s later: change"}, rows)
+	fmt.Fprintf(&b, "\nA second replica that never answered the 15m range, asked for `/labels` over 3h: main %s, change %s.\n",
+		cell("main", "peer", "labels"), cell("pr", "peer", "labels"))
+	return b.String()
+}
+
+// patternsOwnerForward is one /patterns request on a replica that does not hold the selector's pattern state, per
+// scenario (Phase, its title in Query) and replication factor (Cell), main against the change: the request's time and
+// the VictoriaLogs calls of the whole fleet for it.
+func patternsOwnerForward(r records) string {
+	rec := r["patterns-owner-forward"]
+	var rows [][]string
+	var phases []string
+	titles := map[string]string{}
+	for _, x := range rec.Rows {
+		if _, ok := titles[x.Phase]; !ok {
+			phases = append(phases, x.Phase)
+			titles[x.Phase] = x.Query
+		}
+	}
+	same, pairs := 0, 0
+	for _, phase := range phases {
+		for _, cell := range []string{"rf1", "rf2"} {
+			cells := []string{titles[phase], strings.ToUpper(cell[:2]) + cell[2:]}
+			var shas []string
+			for _, b := range buildNames {
+				s := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Build == b.id })
+				if len(s) == 0 {
+					cells = append(cells, "-")
+					continue
+				}
+				took := span(values(s, ms), whole) + " ms"
+				if slices.Max(values(s, ms)) >= 1000 {
+					secs := make([]float64, len(s))
+					for i, x := range s {
+						secs[i] = x.MS / 1000
+					}
+					took = span(secs, tenth) + " s"
+				}
+				cells = append(cells, took+"; "+span(values(s, calls), whole)+" VL calls")
+				shas = append(shas, s[0].SHA)
+			}
+			if len(shas) == 0 {
+				continue // not measured at this replication factor
+			}
+			if len(shas) == 2 {
+				pairs++
+				if shas[0] == shas[1] {
+					same++
+				}
+			}
+			rows = append(rows, cells)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"scenario", "replication", "main", "change"}, rows)
+	ok := rec.pick(func(x row) bool { return x.Status == 200 })
+	fmt.Fprintf(&b, "\nRequests answered 200: %d of %d. Scenarios where main and the change answered the same patterns: %d of %d.\n", len(ok), len(rec.Rows), same, pairs)
+	return b.String()
+}
+
+// issuesProvenance is the provenance line of a record measured for issues rather than for one pull request:
+// every build is a released or merged one, named in Meta.Build.
+func issuesProvenance(m meta) string {
+	return fmt.Sprintf("Measured %s on main `%s`; earlier builds: %s. Stack: %s. Data: %s.\n\n", m.Date, m.Main, m.Build, m.Stack, m.Data)
+}
+
+// issuesRankedCells are the #1795 rows of the issues-1795-1821 record, in table order.
+var issuesRankedCells = []struct{ cell, what string }{
+	{"full", "the issue's query, 5,000 client addresses"},
+	{"narrow", "the same, addresses 10.10-10.19 only (about 200)"},
+	{"adaptive", "`sum by (peer_ip) (sum_over_time(… | regexp … | unwrap size [1h]))`"},
+	{"floor", "the issue's query, `-range-metric-step-mode=floor -range-metric-min-step=1s`"},
+}
+
+// issuesCloseRanked renders the #1795 rows: status, time, the step answered and how many points equal Loki's.
+func issuesCloseRanked(r records) string {
+	rec := r["issues-1795-1821"]
+	var b strings.Builder
+	b.WriteString(issuesProvenance(rec.Meta))
+	var rows [][]string
+	for _, c := range issuesRankedCells {
+		for _, x := range rec.pick(func(x row) bool { return x.Phase == "1795" && x.Cell == c.cell }) {
+			answer := strconv.Itoa(x.Status)
+			if x.Status == 200 {
+				answer += fmt.Sprintf(", %d series", x.Sample)
+			}
+			if x.Path != "" {
+				answer += ", step " + strings.Replace(x.Path, ";", " → ", 1)
+			}
+			if x.Ask != "" {
+				answer += ": " + strings.ReplaceAll(x.Ask, "|", "\\|")
+			}
+			checked := "-"
+			if x.Items > 0 {
+				checked = fmt.Sprintf("%d of %d", x.Requests, x.Items)
+			}
+			rows = append(rows, []string{strings.ReplaceAll(c.what, "|", "\\|"), x.Range, x.Build, answer, seconds(x.Secs) + " s", whole(x.VLCalls), checked})
+		}
+	}
+	table(&b, []string{"query (80 s fixed range)", "step sent", "build", "answer", "time", "VL calls", "points equal to Loki"}, rows)
+	return b.String()
+}
+
+// issuesDrilldownRequests are the #1821 request rows of the issues-1795-1821 record, in table order.
+var issuesDrilldownRequests = []string{"labels", "labels {sel}", "label/pod/values", "detected_labels", "detected_fields",
+	"index/stats", "patterns", "instant json|logfmt count"}
+
+// issuesCloseDrilldown renders the #1821 rows: each Drilldown request after the range change per build and delay,
+// and the Grafana pages at the 4 s delay.
+func issuesCloseDrilldown(r records) string {
+	rec := r["issues-1795-1821"]
+	var b strings.Builder
+	b.WriteString(issuesProvenance(rec.Meta))
+	builds := []string{"v2.366.0", "v2.396.0", "main"}
+	for _, delay := range []string{"4s", "1.6s"} {
+		var header = []string{"request, every VictoriaLogs call delayed " + strings.TrimSuffix(delay, "s") + " s"}
+		var present []string
+		for _, bl := range builds {
+			if len(rec.pick(func(x row) bool { return x.Phase == "1821" && x.Range == delay && x.Build == bl })) > 0 {
+				present = append(present, bl)
+				header = append(header, bl+": 15m / 3h after it / 3h 40 s later")
+			}
+		}
+		var rows [][]string
+		for _, req := range issuesDrilldownRequests {
+			c := []string{"`" + strings.ReplaceAll(req, "|", "\\|") + "`"}
+			for _, bl := range present {
+				var parts []string
+				for _, ph := range []string{"15m", "3h", "3h +40s"} {
+					x := rec.pick(func(x row) bool {
+						return x.Phase == "1821" && x.Range == delay && x.Build == bl && x.Path == req && x.Ask == ph
+					})
+					v := "-"
+					if len(x) > 0 {
+						v = seconds(x[0].Secs)
+						if x[0].Status != 200 {
+							v += fmt.Sprintf(" (%d)", x[0].Status)
+						}
+					}
+					parts = append(parts, v)
+				}
+				c = append(c, strings.Join(parts, " / ")+" s")
+			}
+			rows = append(rows, c)
+		}
+		table(&b, header, rows)
+		b.WriteString("\n")
+	}
+	var pageRowsOut [][]string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
+		c := []string{page}
+		for _, bl := range builds {
+			for _, ph := range []string{"3h", "3h repeat"} {
+				get := func(cell string) string {
+					x := rec.pick(func(x row) bool {
+						return x.Phase == "page" && x.Build == bl && x.Page == page && x.Ask == ph && x.Cell == cell
+					})
+					if len(x) == 0 || x[0].MS <= 0 {
+						return "-"
+					}
+					return tenth(x[0].MS / 1000)
+				}
+				c = append(c, get("first chart")+" / "+get("complete")+" s")
+			}
+		}
+		pageRowsOut = append(pageRowsOut, c)
+	}
+	table(&b, []string{"Logs Drilldown page, 4 s per call (first chart / complete)", "v2.366.0, 3h after 15m", "v2.366.0, 3h again",
+		"v2.396.0, 3h after 15m", "v2.396.0, 3h again", "main, 3h after 15m", "main, 3h again"}, pageRowsOut)
+	return b.String()
+}
+
+// parsedValueRestriction is the logs volume of a logfmt selector with an exact filter after the parser, on rows that
+// send it to the raw-row evaluator: each ask at the default limits, then with a lower raw-row byte limit, then a load
+// of distinct windows with VictoriaLogs' CPU.
+func parsedValueRestriction(r records) string {
+	rec := r["parsed-value-restriction-1964"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	one := func(phase, cell, ask, build string) row {
+		rows := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Ask == ask && x.Build == build })
+		if len(rows) == 0 {
+			return row{}
+		}
+		return rows[len(rows)-1]
+	}
+	same := func(x row) string {
+		switch {
+		case x.EqualRef == nil:
+			return "-"
+		case *x.EqualRef:
+			return "yes"
+		}
+		return "no (" + strconv.Itoa(x.Status) + ")"
+	}
+	var order [][2]string
+	for _, x := range rec.Rows {
+		k := [2]string{x.Cell, x.Ask}
+		if x.Phase != "load" && !slices.Contains(order, k) {
+			order = append(order, k)
+		}
+	}
+	var rows [][]string
+	for _, k := range order {
+		main, change, loki := one("default limits", k[0], k[1], "main"), one("default limits", k[0], k[1], "change"), one("default limits", k[0], k[1], "loki")
+		rows = append(rows, []string{k[0], k[1], seconds(main.Secs) + " s", seconds(change.Secs) + " s", seconds(loki.Secs) + " s",
+			whole(main.VLCalls) + " / " + whole(change.VLCalls), same(main) + " / " + same(change)})
+	}
+	table(&b, []string{"query", "ask", "main", "change", "Loki", "VL calls main / change", "same answer as Loki, main / change"}, rows)
+	const capped = "-ordered-json-metric-max-bytes=2097152"
+	b.WriteString("\nWith `" + capped + "` on both builds:\n\n")
+	rows = nil
+	for _, k := range order {
+		main, change := one(capped, k[0], k[1], "main"), one(capped, k[0], k[1], "change")
+		rows = append(rows, []string{k[0], k[1], strconv.Itoa(main.Status), strconv.Itoa(change.Status), same(main) + " / " + same(change)})
+	}
+	table(&b, []string{"query", "ask", "main status", "change status", "same answer as Loki, main / change"}, rows)
+	b.WriteString("\nLoad, query J over distinct windows (no cache reuse), one round per line:\n\n")
+	rows = nil
+	for _, main := range rec.pick(func(x row) bool { return x.Phase == "load" && x.Build == "main" }) {
+		change := rec.pick(func(x row) bool { return x.Phase == "load" && x.Build == "change" && x.Round == main.Round })
+		if len(change) == 0 {
+			continue
+		}
+		c := change[0]
+		rows = append(rows, []string{strconv.Itoa(main.Round), strconv.Itoa(main.Requests) + " / " + strconv.Itoa(c.Requests),
+			seconds(main.Secs) + " / " + seconds(c.Secs) + " s", seconds(main.VLSeconds) + " / " + seconds(c.VLSeconds) + " s",
+			whole(main.VLCalls) + " / " + whole(c.VLCalls), strconv.Itoa(main.Not200) + " / " + strconv.Itoa(c.Not200)})
+	}
+	table(&b, []string{"round", "requests main / change", "p50 main / change", "VictoriaLogs CPU main / change", "VL calls main / change", "not 200 main / change"}, rows)
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -783,7 +1059,8 @@ var blocks = map[string][]struct {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
-		{"drilldown-answer-budget", drilldownBudget},
+		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction},
 	},
 }
 

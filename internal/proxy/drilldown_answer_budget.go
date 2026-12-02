@@ -49,6 +49,17 @@ import (
 // half of them per tenant, within the background timeout, cancelled at
 // Shutdown) and stores the exact answer for the next request. An empty answer
 // is never kept as a last answer, so an empty success is never served stale.
+//
+// A request of a list endpoint (labels, label values, detected labels, detected
+// fields) whose window length has no usable last answer may use the last
+// answer of a shorter Drilldown time range of the same view whose window lies
+// inside the request's (the time picker moved from 15m to 3h): read within
+// the bound, ending at most the bound before the request's end. It lists part
+// of what the request's window holds, so it is written with Loki's warnings
+// field ("still loading, refresh to see more") as well as
+// X-Proxy-Stale-Response, never stored under any key, and the request's own
+// read completes in the background as above. Volume and index stats, whose
+// numbers a shorter window lowers, never use it.
 // Without a usable last answer the request waits for VictoriaLogs as before.
 // Requests of other clients are unchanged (-metadata-max-staleness still
 // covers their near-now label answers).
@@ -61,6 +72,9 @@ const (
 	drilldownDeletedPrefix = "ddlast:deleted:"
 	// drilldownLastAnswerMagic heads an encoded last answer.
 	drilldownLastAnswerMagic = "DDL1"
+	// drilldownPartialWarning is the warning of an answer that lists only part
+	// of its window (the last answer of a shorter time range of the view).
+	drilldownPartialWarning = "still loading, refresh to see more"
 	// drilldownClockTolerance is how far in the future a read start written by
 	// another replica may be (clock skew) and still be used.
 	drilldownClockTolerance = 2 * time.Second
@@ -79,6 +93,80 @@ type drilldownLastAnswerRef struct {
 	orgID          string
 	startNs, endNs int64 // the request's window
 	bound          time.Duration
+	// span is the window's length in seconds, the dd_span parameter of key.
+	span int64
+	// atOnce answers a usable last answer at once, without waiting
+	// -drilldown-answer-budget for the read, which then runs behind
+	// (detected_labels: its whole-window answer is never shared by a moved
+	// window, so every refresh would otherwise wait the budget).
+	atOnce bool
+}
+
+// drilldownContainedSpans are the lengths of Grafana's quick time ranges, in
+// seconds: a request of a longer range may use the last answer of a shorter
+// one inside its window.
+var drilldownContainedSpans = []struct {
+	seconds int64
+	param   string // "dd_span=" and the seconds
+}{
+	{604800, "dd_span=604800"}, {172800, "dd_span=172800"}, {86400, "dd_span=86400"}, {43200, "dd_span=43200"},
+	{21600, "dd_span=21600"}, {10800, "dd_span=10800"}, {3600, "dd_span=3600"}, {1800, "dd_span=1800"},
+	{900, "dd_span=900"}, {300, "dd_span=300"},
+}
+
+// drilldownListEndpoint reports an endpoint whose answer is a list a shorter
+// window can only shorten: its last answer may stand in, marked partial.
+func drilldownListEndpoint(endpoint string) bool {
+	return drilldownListIndex(endpoint) >= 0
+}
+
+// drilldownListIndex numbers the list endpoints (-1 for the others).
+func drilldownListIndex(endpoint string) int {
+	switch endpoint {
+	case "labels":
+		return 0
+	case "label_values":
+		return 1
+	case "detected_labels":
+		return 2
+	case "detected_fields":
+		return 3
+	}
+	return -1
+}
+
+// noteDrilldownListRead adds the time of a Drilldown list read of endpoint
+// to its recent read time: halfway from the recent time to this read's.
+func (p *Proxy) noteDrilldownListRead(endpoint string, took time.Duration) {
+	i := drilldownListIndex(endpoint)
+	if i < 0 || took <= 0 {
+		return
+	}
+	recent := &p.metadataEdges.ddListRead[i]
+	for {
+		old := recent.Load()
+		next := int64(took)
+		if old > 0 {
+			next = old + (int64(took)-old)/2
+		}
+		if recent.CompareAndSwap(old, max(next, 1)) {
+			return
+		}
+	}
+}
+
+// drilldownListReadsSlow reports whether a shorter range's answer may be
+// needed for endpoint: before its first read on this replica, or while its
+// recent reads take at least half of -drilldown-answer-budget. Only then does
+// a request look the shorter ranges up, so a replica whose VictoriaLogs
+// answers within the budget makes no lookup for them.
+func (p *Proxy) drilldownListReadsSlow(endpoint string) bool {
+	i := drilldownListIndex(endpoint)
+	if i < 0 {
+		return false
+	}
+	recent := p.metadataEdges.ddListRead[i].Load()
+	return recent == 0 || time.Duration(recent) >= p.drilldownAnswerBudget/2
 }
 
 // drilldownLastAnswerFor returns the last-answer reference of r: a request of
@@ -105,12 +193,13 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 		// A historic window reads settled data; it is never answered stale.
 		return drilldownLastAnswerRef{}
 	}
-	normalizeReadCacheParams(endpoint, params, true)
+	ignoreBrowse := p.ignoresLabelBrowseParams(endpoint)
+	normalizeReadCacheParams(endpoint, params, true, ignoreBrowse)
 	for _, name := range []string{"start", "end", "from", "to", "time"} {
 		params.Del(name)
 	}
 	// The window's length, to the second: Drilldown's relative ranges keep it.
-	params.Set("dd_span", strconv.FormatInt((endNs-startNs+int64(time.Second)/2)/int64(time.Second), 10))
+	span := (endNs - startNs + int64(time.Second)/2) / int64(time.Second)
 	parts := append([]string(nil), extraParts...)
 	if version := p.sampledFieldCacheVersion(r, endpoint); version != "" {
 		parts = append(parts, version)
@@ -118,8 +207,10 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 	if authScope := p.fingerprintFromCtx(r.Context(), r); authScope != "" {
 		parts = append(parts, "auth:"+authScope)
 	}
-	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, parts...) + p.readCacheKeyTTLFence(endpoint)
-	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound}
+	spanText := strconv.FormatInt(span, 10)
+	params.Set("dd_span", spanText)
+	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, parts...) + p.readCacheKeyTTLFence(endpoint)
+	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound, span: span}
 }
 
 // drilldownMaxStalenessFor is -drilldown-max-staleness for orgID: the
@@ -191,6 +282,9 @@ func decodeDrilldownLastAnswer(raw []byte) (drilldownLastAnswer, bool) {
 // read can only lack items by reading less than the older one did, and a
 // stale answer must never list less than an exact one did.
 func (p *Proxy) storeDrilldownLastAnswer(ref drilldownLastAnswerRef, readStart time.Time, body []byte) {
+	if ref.ok && !readStart.IsZero() {
+		p.noteDrilldownListRead(ref.endpoint, time.Since(readStart))
+	}
 	if !ref.ok || readStart.IsZero() || drilldownAnswerEmpty(ref.endpoint, body) {
 		return
 	}
@@ -364,6 +458,107 @@ func (p *Proxy) usableDrilldownLastAnswer(ctx context.Context, ref drilldownLast
 	return last, true
 }
 
+// containedDrilldownLastAnswer returns the last answer of a shorter time range
+// of ref's view whose window lies inside ref's window (see the file comment),
+// trying the longest range first.
+func (p *Proxy) containedDrilldownLastAnswer(ctx context.Context, ref drilldownLastAnswerRef) (drilldownLastAnswer, bool) {
+	if !p.drilldownListReadsSlow(ref.endpoint) {
+		return drilldownLastAnswer{}, false
+	}
+	now := time.Now()
+	at, end := drilldownSpanParamAt(ref)
+	if at < 0 {
+		return drilldownLastAnswer{}, false
+	}
+	for _, shorter := range drilldownContainedSpans {
+		if shorter.seconds >= ref.span {
+			continue
+		}
+		raw, _, _, _, hit := p.endpointReadCacheEntryAge(ctx, ref.endpoint, ref.key[:at]+shorter.param+ref.key[end:])
+		if !hit {
+			continue
+		}
+		last, ok := decodeDrilldownLastAnswer(raw)
+		if !ok || !drilldownContainedAnswerFits(ref, last, now) || drilldownAnswerEmpty(ref.endpoint, last.body) {
+			continue
+		}
+		if p.drilldownDeletedAfter(ctx, ref.orgID, last.readStart) {
+			continue
+		}
+		return last, true
+	}
+	return drilldownLastAnswer{}, false
+}
+
+// drilldownSpanParamAt is where ref's key holds its dd_span parameter
+// ([at, end)), for the keys of the same view at the shorter Drilldown ranges
+// (ref's key with that parameter replaced): -1 for endpoints other than lists,
+// and when the parameter is not found exactly once. It ends at the next
+// parameter (&), part (:), the answer TTL fence (@ttl=) or the key's end;
+// encoded values hold none of these.
+func drilldownSpanParamAt(ref drilldownLastAnswerRef) (int, int) {
+	if !drilldownListEndpoint(ref.endpoint) || ref.span <= 0 {
+		return -1, -1
+	}
+	const name = "dd_span="
+	at, atEnd := -1, -1
+	for from := 0; ; {
+		k := strings.Index(ref.key[from:], name)
+		if k < 0 {
+			break
+		}
+		i := from + k
+		from = i + 1
+		end := i + len(name)
+		var v int64
+		for end < len(ref.key) && ref.key[end] >= '0' && ref.key[end] <= '9' && v <= ref.span {
+			v = v*10 + int64(ref.key[end]-'0')
+			end++
+		}
+		if v != ref.span || end == i+len(name) || i == 0 || (ref.key[i-1] != '&' && ref.key[i-1] != ':') {
+			continue
+		}
+		if end < len(ref.key) && ref.key[end] != '&' && ref.key[end] != ':' && ref.key[end] != '@' {
+			continue
+		}
+		if at >= 0 {
+			return -1, -1
+		}
+		at, atEnd = i, end
+	}
+	return at, atEnd
+}
+
+// drilldownContainedKeys are the last-answer keys of ref's view at the
+// shorter Drilldown ranges, longest first, in the order
+// containedDrilldownLastAnswer looks them up.
+func drilldownContainedKeys(ref drilldownLastAnswerRef) []string {
+	at, end := drilldownSpanParamAt(ref)
+	if at < 0 {
+		return nil
+	}
+	var out []string
+	for _, shorter := range drilldownContainedSpans {
+		if shorter.seconds < ref.span {
+			out = append(out, ref.key[:at]+shorter.param+ref.key[end:])
+		}
+	}
+	return out
+}
+
+// drilldownContainedAnswerFits applies the time conditions of a shorter
+// range's last answer: read within the bound (and not in the future beyond the
+// clock tolerance), its window inside the request's, ending at most the bound
+// before the request's end.
+func drilldownContainedAnswerFits(ref drilldownLastAnswerRef, last drilldownLastAnswer, now time.Time) bool {
+	age := now.Sub(last.readStart)
+	if age > ref.bound || age < -drilldownClockTolerance {
+		return false
+	}
+	behind := ref.endNs - last.endNs
+	return last.startNs >= ref.startNs && last.endNs > last.startNs && behind >= 0 && behind <= int64(ref.bound)
+}
+
 // drilldownLastAnswerFits applies the time conditions: read within the bound
 // (and not in the future beyond the clock tolerance), and the request's window
 // moved forward from the answered one by at most the bound.
@@ -458,8 +653,12 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		return metadataEdgeAnswer{}
 	}
 	last, ok := p.usableDrilldownLastAnswer(ctx, ref)
+	partial := false
 	if !ok {
-		return metadataEdgeAnswer{}
+		if last, ok = p.containedDrilldownLastAnswer(ctx, ref); !ok {
+			return metadataEdgeAnswer{}
+		}
+		partial = true
 	}
 	var results <-chan singleflight.Result
 	switch p.drilldownRefreshFor(ref.key, cacheKey, ref.orgID) {
@@ -473,6 +672,11 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		})
 		if results == nil {
 			return metadataEdgeAnswer{}
+		}
+		if ref.atOnce && !partial {
+			// Only a moved window of the same length is answered at once; a
+			// longer range answered from a shorter one still waits the budget.
+			break
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
 		defer budget.Stop()
@@ -496,9 +700,16 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	markStaleResponse(w.Header())
-	_, _ = w.Write(last.body)
+	outcome := "stale"
+	if partial {
+		// Part of the window only: say so in the answer, as a partial chart does.
+		_, _ = w.Write(withLokiWarning(last.body, drilldownPartialWarning))
+		outcome = "partial"
+	} else {
+		_, _ = w.Write(last.body)
+	}
 	p.metrics.RecordRequest(ref.endpoint, http.StatusOK, time.Since(started))
-	p.observeInternalOperation(ctx, "drilldown_answer", "stale", time.Since(started))
+	p.observeInternalOperation(ctx, "drilldown_answer", outcome, time.Since(started))
 	p.observeInternalOperation(ctx, "drilldown_answer_staleness", ref.endpoint, staleness)
 	return metadataEdgeAnswer{served: true}
 }

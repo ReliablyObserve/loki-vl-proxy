@@ -1,0 +1,105 @@
+id: semantics/parsed-key-sum-skips-logfmt
+title: A sum over `| json` and `| logfmt` grouped by a parsed key is counted from the json query where no line holds a logfmt key of it, like Loki
+pending: true
+proves:
+  - parser-json
+  - parser-logfmt
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `sum by (method) (count_over_time({env="production", app="api-gateway"} |
+  json | logfmt | drop __error__, __error_details__ [5m]))` (SG6 of the
+  parser A/B set) answered 400 "limit reached while evaluating the query" at
+  24h where Loki answers 200, and took 2.3-9.5x Loki's time at 1h and 6h: the
+  ordered JSON evaluator read every selected row and ran both parsers in the
+  proxy (the mixed native class needs a `| method!=""` filter).
+
+  Loki's logfmt parser reads no key from a JSON object line (recorded: a
+  `method=` pair inside a JSON string value, tab or quote before it, adds no
+  label), and a parser is skipped on a line that already carries
+  `__error__`, so after `| json` it reads only lines the JSON parser
+  accepted; before it (`| logfmt | json`) it reads every line. So with the
+  errors dropped after the last parser, the sum is the one of the query with
+  its `| logfmt` stage taken out wherever no line holds a grouping key as a
+  logfmt key. parsedKeyCutOf (internal/proxy/parsed_key_parsers.go) builds
+  that query from the request's typed tree; serveParsedKeyParsers sends it
+  through the handler (the single-parser route: VictoriaLogs stats, its JSON
+  rules, caches and steps) and serves it only when one VictoriaLogs count of
+  the lines matching `k([\x00-\x20=]|$)` (a superset of
+  a logfmt key k: a logfmt key runs from a space or the line's start to an
+  `=`, a space or the line's end, and is sanitized rune by rune; the name
+  comes first, a literal the regexp engine scans for) finds none.
+  The count is a stats_query_range per step through the stats extent cache,
+  like the answer's buckets (kept and shared under the tenant's and
+  credentials' scope, cleared by /admin/cache/flush); where the answer read a
+  range fresh from VictoriaLogs (streamGroupedFreshReads), that range is
+  read fresh too, so the count is never older than the answer. It applies
+  when the stream grouped route (semantics/stream-grouped-sum-skips-parsers)
+  turns a sum away because a grouping label is not a stream label of every
+  line; anything else, and a found key, goes on to the ordered JSON
+  evaluator, as before.
+
+  Decision (owner, 2026-11-29): the counts are cached reads like the answer,
+  with no memo and no expiry. `sort` and `sort_desc` keep the evaluator (their
+  json form adds points at a step below the range). One case is left, its
+  acceptance pending with the owner: the cut query's VictoriaLogs
+  stats may be the ones another client's query sends; a fresher fill of the
+  answer's buckets by that query is not seen by the counts, which can then be
+  up to the 1h extent TTL older than the answer for a line written later
+  than -query-range-freshness after its timestamp.
+
+  Evidence: TestParsedKeyParsersMatchLoki (internal/querycorpus) against
+  Loki's engine and VictoriaLogs v1.49.0 and v1.54.0 through the proxy's
+  handlers, instant and three step relations, both parser orders, rate,
+  bytes, two labels, topk, `* 2`, offset: plain JSON (served from VictoriaLogs
+  stats, no raw row), every JSON spelling of the key (number, bool, null,
+  object, array, nested, duplicate, unicode escape, quote inside, another
+  case, `_extracted`), logfmt pairs inside JSON values (tab, quote, bare
+  key), logfmt lines, invalid JSON, the key as a stream label of one stream
+  and as structured metadata. Mutants: without the count, the logfmt lines
+  answer `{}` where Loki groups by their key (12 runs). TestParsedKeyCutOf,
+  TestParsedKeyHazardPattern and TestParsedKeyParsersRoute hold the cut, the
+  pattern, the fallbacks, the extent reuse, tenant scope and the flush.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (method) (count_over_time({env="production", app="api-gateway"} | json | logfmt | drop __error__, __error_details__ [5m]))'
+    start: now-24h
+    end: now
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200, one series per method with Loki's counts, from VictoriaLogs stats of the json query and one logfmt key
+    count per step that finds none.
+corpus:
+  size: 3
+  dimensions:
+    shapes:
+      - query: 'sum by (method) (count_over_time({app="x"} | json | logfmt | drop __error__, __error_details__ [5m]))'
+      - query: 'sum by (method) (rate({app="x"} | logfmt | json | drop __error__ [5m]))'
+      - query: 'topk(2, sum by (method, app) (count_over_time({app="x"} | json | logfmt | drop __error__, __error_details__ [5m])))'
+gap:
+  status: fixed
+  fixed_by: '#1877'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/parsed_key_parsers.go serveParsedKeyParsers, parsedKeyCutOf, parsedKeyHazard'
+  loki: 'logfmt reads no key from a JSON object; a parser is skipped on a line with __error__ (recorded with the Loki engine, TestParsedKeyParsersMatchLoki)'
+  proxy: 'the json query counted by VictoriaLogs stats, served after a logfmt key count per step that finds none'
+  planned_test: 'TestParsedKeyParsersMatchLoki (internal/querycorpus); TestParsedKeyCutOf, TestParsedKeyHazardPattern, TestParsedKeyParsersRoute (internal/proxy)'
+  clusters: []
+  visual: none
+  visual_reason: 'the wrong answer is the 24h 400 past -manual-range-metric-row-limit, outside the ranges a PR visual run captures; at 1h and 6h main and the PR render the same series, the gain there is time, measured by the perf A/B set parser-stream-grouped'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
