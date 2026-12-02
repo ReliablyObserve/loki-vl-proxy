@@ -7,15 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
+## [2.411.1] - 2026-12-01
+
 ### Fixed
 
-- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
+
+## [2.411.0] - 2026-12-01
 
 ### Performance
 
 - A `| json` or `| logfmt` metric query that the raw-row evaluator answers reads only the rows an exact label filter after the parser can let through (`| logfmt | ID="v"`), with the same answer: Grafana Explore's logs volume (`sum by (level, detected_level)`) over a large selector with such a filter answers where it failed with `500 ResourceExhausted` at the decoded-body limit. With a translated label style the read adds one `field_names` call (#1937).
 
 - `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
+
+## [2.410.1] - 2026-12-01
+
+### Fixed
+
+- With `-field-value-translation`, a query with an alias and the same query with the canonical value share one response cache entry whatever order a client sends its parameters in. The cache keys read the raw query, a rewritten request was encoded again with sorted parameters and an unchanged request kept the order of its client, so a client that does not sort its parameters (Grafana, curl) got two keys, and the cached answer of one spelling did not serve the other. Every request now gets the one encoding while a table is configured. Answers do not change.
 
 ## [2.410.0] - 2026-12-01
 

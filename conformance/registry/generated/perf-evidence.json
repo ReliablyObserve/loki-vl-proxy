@@ -115045,6 +115045,7 @@
       "warm_p50": 0.011
     }
   ],
+  "semantics/label-filter-numeric-equality": [],
   "semantics/label-inventory-exact-and-incremental": [
     {
       "baseline": "release",

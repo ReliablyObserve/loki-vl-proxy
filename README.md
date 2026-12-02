@@ -19,7 +19,7 @@
 [![Helm Chart Pulls](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/ghcr-chart-pulls.json)](https://github.com/ReliablyObserve/Loki-VL-proxy/pkgs/container/charts%2Floki-vl-proxy)
 [![Source Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-code.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
 [![Test Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-tests.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
-[![Tests](https://img.shields.io/badge/tests-65360%20passed-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-65364%20passed-brightgreen)](#tests)
 [![Coverage](https://img.shields.io/badge/coverage-92.0%25-brightgreen)](#tests)
 [![LogQL Compatibility](https://img.shields.io/badge/LogQL%20compatibility-tested-blue)](#logql-compatibility)
 [![License](https://img.shields.io/github/license/ReliablyObserve/Loki-VL-proxy)](LICENSE)
@@ -84,15 +84,15 @@ The aim is a production workhorse for the whole query path: Grafana Explore, Log
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-01 on `10523d8ab43a` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 57 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-02 on `ee6e40dfa29b` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 55 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 202 open, 198 fixed, 16 documented, 8 owner-kept, 5 upstream; open by impact: 113 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 21 api-only, 48 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 192 match, 94 differ on equal data, 42 not comparable on that day's data, 137 blocked; v1.54.0: 191 match, 96 differ on equal data, 42 not comparable on that day's data, 136 blocked.
+- Registry: 201 open, 200 fixed, 16 documented, 9 owner-kept, 6 upstream; open by impact: 113 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 21 api-only, 47 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 192 match, 95 differ on equal data, 42 not comparable on that day's data, 140 blocked; v1.54.0: 192 match, 97 differ on equal data, 42 not comparable on that day's data, 138 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-01 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-02 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-11-30 (Loki 3.7.10): 598 comparable shape x range pairs, 381 faster, 205 on par, 12 slower; 3 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-01: 260 rows, 2 above 2x Loki, 6 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-01: registry cases on v1.49.0: 270 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 270 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 18 of 260 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-02: 260 rows, 5 above 2x Loki, 6 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-02: registry cases on v1.49.0: 270 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 270 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); perf smoke: 20 of 260 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 

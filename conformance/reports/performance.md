@@ -261,6 +261,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/label-browser-moved-window-from-memory` | 4 × 4 ranges | 16 same | worst 0.23s / 0.00s (24h) | 0.06s † / 0.06s | same | locked 2026-11-25 |
 | `semantics/label-filter-before-parser-pushdown` | 2 × 4 ranges | 8 same | worst 0.71s / 0.01s (24h) | 2.79s / 0.08s | same | locked 2026-10-27 |
 | `semantics/label-filter-expression-syntax` | 3 × 4 ranges | 12 same | worst 1.46s / 0.01s (24h) | 2.70s / 0.03s | same | not locked |
+| `semantics/label-filter-numeric-equality` | — | not measured | | | | not locked |
 | `semantics/label-inventory-exact-and-incremental` | 12 × 4 ranges | 48 same | worst 0.23s / 0.00s (24h) | 0.06s † / 0.06s | differs | locked 2026-10-27 |
 | `semantics/label-replace-around-ranking-and-vector` | 1 × 1 ranges | 1 same | worst 0.00s / 0.00s (instant) | 0.06s / 0.06s | same | not locked |
 | `semantics/label-replace-instant-vector` | 1 × 1 ranges | 1 same | worst 0.00s / 0.00s (instant) | 0.01s / 0.01s | same | not locked |
