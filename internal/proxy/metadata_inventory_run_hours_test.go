@@ -33,15 +33,15 @@ func runHoursWindow() (start, end time.Time) {
 // pinned day, and the request's VictoriaLogs calls in a header.
 func newRunHoursProxy(t testing.TB, c http.Handler, end time.Time) (*Proxy, *http.ServeMux) {
 	t.Helper()
-	return newRunHoursProxyOn(t, c, end, cache.New(time.Hour, 100000))
+	return newRunHoursProxyOn(t, httptest.NewServer(c), end, cache.New(time.Hour, 100000))
 }
 
-// newRunHoursProxyOn is newRunHoursProxy over a given cache: two proxies over
-// one cache are two replicas that load each other's entries (the disk or peer
-// tier), each with no state of its own in memory.
-func newRunHoursProxyOn(t testing.TB, c http.Handler, end time.Time, ch *cache.Cache) (*Proxy, *http.ServeMux) {
+// newRunHoursProxyOn is newRunHoursProxy over a given VictoriaLogs server and
+// cache: two proxies over one server and one cache are two replicas of a
+// fleet that load each other's entries (the disk or peer tier), each with no
+// state of its own in memory. The server is closed with the test.
+func newRunHoursProxyOn(t testing.TB, srv *httptest.Server, end time.Time, ch *cache.Cache) (*Proxy, *http.ServeMux) {
 	t.Helper()
-	srv := httptest.NewServer(c)
 	t.Cleanup(srv.Close)
 	p, err := New(Config{
 		BackendURL:                    srv.URL,
@@ -50,6 +50,7 @@ func newRunHoursProxyOn(t testing.TB, c http.Handler, end time.Time, ch *cache.C
 		MetadataInventoryParallelism:  4,
 		RecentTailRefreshMaxStaleness: 2 * time.Second,
 		DebugVLCallsHeader:            true,
+		CacheKeySecret:                "replicas-share-this-secret",
 		TenantMap: map[string]TenantMapping{
 			"a": {AccountID: "10", ProjectID: "0"},
 			"b": {AccountID: "20", ProjectID: "0"},
@@ -505,7 +506,7 @@ func TestInventoryRunCountsHarness(t *testing.T) {
 // A replica that loads the buckets another replica stored (a shared cache
 // stands for the disk or peer tier), while rows were written late into some of
 // their hours since, is a replica whose entries hold older row counts: its
-// first listing makes the run's count and one count by hour, rescans at least
+// first listing makes the run's count and one count by hour, rescans exactly
 // the changed hours and answers what a proxy with no cache answers.
 //
 // conformance: quality/labels-backfill-into-cached-bucket, semantics/metadata-answers-include-last-24h-like-loki
@@ -514,24 +515,35 @@ func TestInventoryRunCounts_ReplicaLoadingOlderRowCounts(t *testing.T) {
 	vl := &fakeVictoriaLogs{}
 	seedStableLabels(vl, end.Add(time.Hour))
 	c := &countingVL{inner: vl}
-	shared := cache.New(time.Hour, 100000)
-	_, muxA := newRunHoursProxyOn(t, c, end, shared)
+	shared, srv := cache.New(time.Hour, 100000), httptest.NewServer(c)
+	// Replicas of one fleet share the cache key secret and the backend; the
+	// key of an entry names both, so a replica of another fleet finds none.
+	_, muxA := newRunHoursProxyOn(t, srv, end, shared)
 	_, _ = askCounted(t, muxA, "0", "", start, end)
 	addLateRows(vl, 16, "")
 	defer cache.AdvanceClockForTesting(30 * time.Second)()
-	_, muxB := newRunHoursProxyOn(t, c, end, shared)
+	pB, muxB := newRunHoursProxyOn(t, srv, end, shared)
+	runHoursOK := func() string {
+		rec := httptest.NewRecorder()
+		pB.metrics.Handler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		for _, l := range strings.Split(rec.Body.String(), "\n") {
+			if strings.HasPrefix(l, "loki_vl_proxy_internal_operation_total{") && strings.Contains(l, `operation="metadata_inventory_run_hours"`) && strings.Contains(l, `outcome="ok"`) {
+				return l[strings.LastIndex(l, " ")+1:]
+			}
+		}
+		return "none"
+	}
 	_, _ = vl.reset()
-	batches := c.batchCalls.Load()
 	body, _ := askCounted(t, muxB, "0", "", start, end)
 	got, spans := vl.reset()
-	if n := got["/select/logsql/query"]; n > 2 || c.batchCalls.Load()-batches != 1 {
-		t.Fatalf("replica B: %d counts (%d by hour) for 16 changed hours, want 2", n, c.batchCalls.Load()-batches)
+	if n := got["/select/logsql/query"]; n != 2 {
+		t.Fatalf("replica B: %d counts for 16 changed hours, want the run's count and one count by hour", n)
 	}
-	// A replica with no confirmation of its own in memory rescans the hours
-	// it cannot confirm, whatever the run's count (as on base): at least the
-	// 16 that changed.
-	if n := hourScans(spans); n < 16 {
-		t.Fatalf("replica B: %d hour rescans, want at least the 16 changed hours", n)
+	if n := runHoursOK(); n != "1" {
+		t.Fatalf("replica B: count by hour outcome ok = %s, want 1", n)
+	}
+	if n := hourScans(spans); n != 16 {
+		t.Fatalf("replica B: %d hour rescans, want the 16 changed hours", n)
 	}
 	if want := coldAnswer(t, vl, "", start, end); body != want {
 		t.Fatalf("replica B answer %s, want %s", body, want)
