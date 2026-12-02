@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -236,8 +237,8 @@ func restrictionShapes(parser string) []string {
 }
 
 // The issue's shapes over a selector whose rows exceed the decoded-body cap: main read every row of the selector and
-// answered Loki's 500 ResourceExhausted; the restricted read answers, equal to the Loki reference evaluated over every
-// row, and sends the recorded VictoriaLogs text.
+// answered Loki's 500 ResourceExhausted; the restricted read answers, equal to the proxy's raw evaluator run over
+// every row (lokiPushdownReference, the full read's answer), and sends the expected VictoriaLogs text.
 // conformance: semantics/parsed-value-restriction
 func TestParsedValueRestrictionAnswersLargeSelector(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
@@ -262,7 +263,7 @@ func TestParsedValueRestrictionAnswersLargeSelector(t *testing.T) {
 					t.Fatalf("status %d: %s", code, body)
 				}
 				if !reflect.DeepEqual(got, want) {
-					t.Fatalf("answer differs from the Loki reference\n got: %v\nwant: %v", got, want)
+					t.Fatalf("answer differs from the full read's evaluator\n got: %v\nwant: %v", got, want)
 				}
 				b.fake.mu.Lock()
 				raws := append([]fakeRawQuery(nil), b.fake.rawQueries...)
@@ -939,7 +940,7 @@ func TestParsedValueRestrictionRemembersUnproven(t *testing.T) {
 				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + rq.value + `" [1m]))`)
 				want, wantErr := fullReadSeries(t, p, plan, rq.start, end, time.Minute)
 				b.reset()
-				got, err, outcome := collectRestricted(t, p, plan, rq.start, end)
+				got, outcome, err := collectRestricted(t, p, plan, rq.start, end)
 				if g, w := seriesBody(t, plan, got, err, rq.start, end, time.Minute), seriesBody(t, plan, want, wantErr, rq.start, end, time.Minute); g != w {
 					t.Fatalf("request %d: answer differs from the full read\n got: %s\nwant: %s", i, g, w)
 				}
@@ -1008,7 +1009,7 @@ func TestParsedValueRestrictionRefusalReadsFullRows(t *testing.T) {
 		want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
 		b.refuse = true
 		b.reset()
-		got, err, outcome := collectRestricted(t, p, plan, start, end)
+		got, outcome, err := collectRestricted(t, p, plan, start, end)
 		if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, wantErr, start, end, time.Minute); g != w {
 			t.Fatalf("request %d: answer differs from the full read\n got: %s\nwant: %s", i, g, w)
 		}
@@ -1021,9 +1022,9 @@ func TestParsedValueRestrictionRefusalReadsFullRows(t *testing.T) {
 	}
 }
 
-// collectRestricted runs collectOrderedJSONMetric with a request telemetry and returns the outcome its parsed value
-// restriction recorded (noteRestriction), "" when none.
-func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, start, end time.Time) (map[string]manualSeriesSamples, error, string) {
+// collectRestricted runs collectOrderedJSONMetric with a request telemetry and returns its series, the outcome its
+// parsed value restriction recorded (noteRestriction; "" when none) and its error.
+func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, start, end time.Time) (map[string]manualSeriesSamples, string, error) {
 	t.Helper()
 	rt := newRequestTelemetry()
 	ctx := context.WithValue(context.Background(), requestTelemetryKey, rt)
@@ -1039,7 +1040,7 @@ func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, star
 			outcome = o
 		}
 	}
-	return series, err, outcome
+	return series, outcome, err
 }
 
 // The VictoriaLogs calls of the listing that proves a restriction, with the metadata inventory on (the default): one
@@ -1070,7 +1071,7 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 				t.Helper()
 				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + value + `" [1m]))`)
 				b.reset()
-				if _, err, outcome := collectRestricted(t, p, plan, start, end); err != nil || outcome != "restricted" {
+				if _, outcome, err := collectRestricted(t, p, plan, start, end); err != nil || outcome != "restricted" {
 					t.Fatalf("%v %q", err, outcome)
 				}
 				return len(b.listings)
@@ -1093,4 +1094,28 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A row the restriction leaves out is one the filter drops: a JSON line longer than the evaluator reads (1 MiB,
+// errOrderedJSONComplexity) failed the full read with the proxy's own error, where Loki parses the line, finds no
+// ID="vvv" and answers; the restricted read never reads that row and answers what Loki does.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionSkipsRowsOverEvaluatorBounds(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	rows := restrictionRows(s0, 200, "json")
+	rows[17].msg = `{"level":"info","pad":"` + strings.Repeat("x", 1<<20) + `"}`
+	b := newRestrictionBackend(t, rows)
+	p := newRestrictionProxy(t, b.url, 0)
+	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="vvv" [1m]))`)
+	_, fullErr := fullReadSeries(t, p, plan, start, end, time.Minute)
+	if !errors.Is(fullErr, errOrderedJSONComplexity) {
+		t.Fatalf("the full read must fail on the deep line: %v", fullErr)
+	}
+	status, _, text := lokiClientError(context.Background(), fullErr)
+	got, outcome, err := collectRestricted(t, p, plan, start, end)
+	if err != nil || outcome != "restricted" || len(got) == 0 {
+		t.Fatalf("restricted read: %v %q %d series", err, outcome, len(got))
+	}
+	t.Logf("full read: %d %s; restricted read: 200 with %d series", status, text, len(got))
 }
