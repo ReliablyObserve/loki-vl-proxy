@@ -52,7 +52,7 @@ func TestCompat_OTelNamedLabelFilterAfterParserLikeLoki(t *testing.T) {
 		`sum(count_over_time(` + logfmt + ` | logfmt | host_id="h-1" [1m]))`,
 		`sum by (detected_level) (count_over_time(` + logfmt + ` | logfmt | k8s_pod_name=~"pod-[12]" [1m]))`,
 		`sum by (service_version) (count_over_time(` + jsonApp + ` | json | drop __error__ | service_version!="" [1m]))`,
-		`sum(count_over_time(` + jsonApp + ` | json | host_id="h-1" [1m]))`,
+		`sum(count_over_time(` + jsonApp + ` | json | host_id="h-0" [1m]))`,
 	} {
 		for _, endpoint := range []string{"query", "query_range"} {
 			t.Run(endpoint+"/"+strconv.Itoa(i), func(t *testing.T) {
