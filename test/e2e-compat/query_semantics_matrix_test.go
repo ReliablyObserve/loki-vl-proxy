@@ -143,6 +143,10 @@ type querySemanticsCase struct {
 	RequireEmptyGroup   bool              `json:"require_empty_group,omitempty"`
 	SourceControl       string            `json:"source_control,omitempty"`
 	RequireEmptyResult  bool              `json:"require_empty_result,omitempty"`
+	// ExpectProxyOperation names an operation/outcome of loki_vl_proxy_internal_operation_total the proxy must count
+	// while answering the case: the route the case exists to prove (parsed_value_restriction/restricted is the
+	// restricted raw read, not the stats pushdown).
+	ExpectProxyOperation string `json:"expect_proxy_operation,omitempty"`
 }
 
 func querySemanticsOneSource(body string) error {
@@ -1068,6 +1072,29 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 		Labels: map[string]string{"app": "matrix-mixed-body-level", "service_name": "matrix-mixed-body-level", "query_semantics_run_id": tenant},
 		Lines:  []string{`level=error msg="r1" amount=1`, `level=error detected_level=shadow`},
 	}, tenant)
+	// The parsed value restriction's rows: a logfmt line with an escaped quote, and a JSON line whose nested key
+	// spells the filtered label (upstream.service read as upstream_service), which Loki's parsers and VictoriaLogs'
+	// unpack read differently, so the parse-risk probe sends a metric with an exact filter after the parser to the
+	// raw-row evaluator, whose read the restriction narrows (registry case semantics/parsed-value-restriction).
+	for _, level := range []string{"error", "info"} {
+		pushStreamForTenant(t, ingestionAnchor, streamDef{
+			Labels: map[string]string{"app": "matrix-restriction", "env": "production", "level": level, "query_semantics_run_id": tenant},
+			Lines: []string{
+				`level=` + level + ` msg="db \"pool\" exhausted" db=payments table=orders`,
+				`level=` + level + ` msg="rollback" db=payments table=users`,
+				`level=` + level + ` msg="slow query" db=reports table=orders`,
+				`level=` + level + ` msg="ok" db=reports table=sessions`,
+			},
+		}, tenant)
+		pushStreamForTenant(t, ingestionAnchor, streamDef{
+			Labels: map[string]string{"app": "matrix-restriction-json", "env": "production", "level": level, "query_semantics_run_id": tenant},
+			Lines: []string{
+				`{"level":"` + level + `","msg":"busy","upstream":{"service":"payment-service"}}`,
+				`{"level":"` + level + `","msg":"ok","upstream_service":"auth-service"}`,
+				`{"level":"` + level + `","msg":"retry","upstream_service":"payment-service"}`,
+			},
+		}, tenant)
+	}
 	// Raw-complement queries retain their recorded one-minute window. Seed
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
@@ -1080,6 +1107,8 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	forceVLFlush(t)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)
+	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
+	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-json",query_semantics_run_id=%q}`, tenant), tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		selector := fmt.Sprintf(`{app=%q,query_semantics_run_id=%q}`, witness.Stream.Labels["app"], tenant)
 		waitForLokiMetricDataSelectorForTenant(t, selector, tenant)
@@ -1129,7 +1158,19 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 				params.Set("query", query)
 			}
 			t.Logf("matrix_case id=%s comparison=%s known_deviation=%s", tc.ID, tc.Compare, tc.KnownDeviation)
+			var operation string
+			var operationBefore int64
+			if tc.ExpectProxyOperation != "" {
+				name, outcome, _ := strings.Cut(tc.ExpectProxyOperation, "/")
+				operation = fmt.Sprintf(`loki_vl_proxy_internal_operation_total{operation=%q,outcome=%q} `, name, outcome)
+				operationBefore = proxyMetricValue(t, proxyURL, operation)
+			}
 			proxyStatus, proxyBody, proxyResp := querySemanticsGET(t, proxyURL, tc.Endpoint, params, tenant)
+			if operation != "" {
+				if after := proxyMetricValue(t, proxyURL, operation); after <= operationBefore {
+					t.Fatalf("the proxy did not take the route %s for %s (%s %d -> %d)", tc.ExpectProxyOperation, tc.ID, operation, operationBefore, after)
+				}
+			}
 			lokiStatus, lokiBody, lokiResp := querySemanticsGET(t, lokiURL, tc.Endpoint, params, tenant)
 			if _, control := sources[tc.ID]; control {
 				for _, body := range []string{proxyBody, lokiBody} {

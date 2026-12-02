@@ -540,6 +540,63 @@ Measured 2026-12-01 on main `ce448423f`; earlier builds: the releases v2.366.0 (
 
 [//]: # (scenario:issues-1821:end)
 
+## Explore: logs volume of a logfmt query with an exact filter
+
+A user opens Grafana Explore on `{app="pay-demo",env="production"} | logfmt | table="orders"`. Grafana adds the logs
+volume, `sum by (level, detected_level) (count_over_time(<query> | drop __error__, __error_details__ [step]))` (query J
+below, at a 10 s step), and a level count without the drop is the same read (query K, `sum by (detected_level)`, at a
+60 s step). The selector holds a line with an escaped quote, which Loki's logfmt parser and VictoriaLogs' unpack read
+differently, so these metrics go to the proxy's raw-row evaluator. On main that read held every row of the selector;
+the change reads only the rows the filter `table="orders"` can let through (registry case
+`semantics/parsed-value-restriction`), with the same answer.
+
+- Ask: the first request of a window (cold), the same request again (repeat), another value over the same selector and
+  window (other value), and the window moved by a minute (refresh). VictoriaLogs calls are the request's own, read from
+  `X-Loki-VL-Backend-Calls`.
+- The change adds one `field_names` call on a window it has not listed; another value or aggregation over a listed
+  window reuses the listing.
+- With a lower raw-row byte limit, main answers Loki's `ResourceExhausted` error where the change answers Loki's
+  series. A value whose own rows pass the limit (the other value here) answers that error on both builds.
+- The cold request of both queries stays above twice Loki's time on the change; it is faster than main.
+- Loki answers a repeat and a refresh from its results cache; the proxies keep no answer for query J at this step.
+
+[//]: # (scenario:parsed-value-restriction:start)
+
+Measured 2026-12-02 for [#1964](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1964). Main `2a0b07680`, change `0f83d7854`. Stack: local stacks on one VM, one at a time: VictoriaLogs v1.54.0, Loki 3.7.10, both builds as host processes with the e2e stack proxy's flags and -debug-vl-calls-header (VictoriaLogs calls read from X-Loki-VL-Backend-Calls); the 2 MiB rows ran on the visual-proof stack with that flag added to both builds. Data: 120,000 logfmt lines over one hour in three streams, pushed alike to Loki and VictoriaLogs (counts checked equal): 1 line in 500 holds an escaped quote, which sends a metric with a filter after `| logfmt` to the raw-row evaluator, 1 in 40 has `table=orders`, 1 in 25 a stack trace with \n and \t; one sample per cell, on a host running other test suites; the load rows are 30 requests over distinct windows per round, with VictoriaLogs CPU seconds read from its /metrics.
+
+| query | ask | main | change | Loki | VL calls main / change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| J | cold | 0.48 s | 0.17 s | 0.047 s | 20 / 21 | yes / yes |
+| J | repeat | 0.43 s | 0.16 s | 0.002 s | 4 / 4 | yes / yes |
+| J | other value | 0.44 s | 0.24 s | 0.051 s | 4 / 4 | yes / yes |
+| J | refresh +60s | 0.43 s | 0.17 s | 0.005 s | 4 / 5 | yes / yes |
+| K | cold | 0.39 s | 0.11 s | 0.047 s | 5 / 6 | yes / yes |
+| K | repeat | 0.000 s | 0.000 s | 0.002 s | 0 / 0 | yes / yes |
+| K | other value | 0.42 s | 0.18 s | 0.051 s | 5 / 5 | yes / yes |
+| K | refresh +60s | 0.38 s | 0.12 s | 0.005 s | 5 / 6 | yes / yes |
+
+With `-ordered-json-metric-max-bytes=2097152` on both builds:
+
+| query | ask | main status | change status | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- |
+| J | cold | 500 | 200 | no (500) / yes |
+| J | repeat | 500 | 200 | no (500) / yes |
+| J | other value | 500 | 500 | no (500) / no (500) |
+| J | refresh +60s | 500 | 200 | no (500) / yes |
+| K | cold | 500 | 200 | no (500) / yes |
+| K | repeat | 500 | 200 | no (500) / yes |
+| K | other value | 500 | 500 | no (500) / no (500) |
+| K | refresh +60s | 500 | 200 | no (500) / yes |
+
+Load, query J over distinct windows (no cache reuse), one round per line:
+
+| round | requests main / change | p50 main / change | VictoriaLogs CPU main / change | VL calls main / change | not 200 main / change |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 30 / 30 | 0.33 / 0.14 s | 3.88 / 2.81 s | 79 / 100 | 0 / 0 |
+| 2 | 30 / 30 | 0.26 / 0.12 s | 4.21 / 2.80 s | 73 / 94 | 0 / 0 |
+
+[//]: # (scenario:parsed-value-restriction:end)
+
 ## Not shown here
 
 Figures quoted in the pull requests of these changes that this page does not repeat.
