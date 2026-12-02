@@ -103,8 +103,10 @@ def git_out(root, *args):
 
 
 def case_contract(text):
-    """Ignore only historical narrative and cluster ownership, retaining all other fields."""
+    """Ignore only historical narrative, cluster ownership and the perf bound, retaining all other fields.
+    The perf block states how fast the case's shapes must stay against Loki; it is not what the case claims."""
     text = re.sub(r"^why:[^\n]*(?:\n(?:[ \t]+[^\n]*|[ \t]*))*", "", text, flags=re.M)
+    text = re.sub(r"^perf:[^\n]*(?:\n(?:[ \t]+[^\n]*|[ \t]*))*", "", text, flags=re.M)
     gap = pg.block(text, "gap")
     if gap:
         contract = re.sub(r"^  clusters:[^\n]*(?:\n(?: {4,}[^\n]*|[ \t]*))*", "", gap, flags=re.M)
