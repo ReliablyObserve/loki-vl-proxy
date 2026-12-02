@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
 ### Performance
 
 - A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
