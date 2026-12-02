@@ -44,6 +44,15 @@ proxy: |
   aliases. Unchanged: a tenant that stores both x.y.z and x_y_z reads x_y_z
   from x.y.z once it has learned the alias, and a translation cached before a
   tenant learned an alias serves until the translation cache's TTL (5 minutes).
+  Answers cached by builds that kept the aliases in one map for all tenants
+  are never read: in this style the routing namespace that every cache key
+  carries ends with learnedAliasesPerTenantVersion, so after the upgrade each
+  cached answer is rebuilt once, in memory, on disk and on peers, and during
+  a rolling upgrade replicas of the two builds serve none of each other's
+  answers. The passthrough style learns no alias and keeps its keys.
+  The pattern snapshot (-patterns-persist-path and its peer copy) finds an
+  entry by tenant and query alone, so its own version (2) fences it in every
+  style: an earlier build's snapshot is not restored from disk or a peer.
 
 implementation:
   - internal/proxy/label_alias_scopes.go
@@ -55,3 +64,33 @@ implementation:
 
 cases:
   - semantics/learned-aliases-per-tenant
+
+decisions:
+  - id: learned-aliases-cache-namespace-version
+    chosen: 'A constant version (learned-aliases-per-tenant-v1) at the end of the routing namespace digest of a proxy whose label style learns aliases (underscores); every cache identity carries the namespace through the tenant scope fingerprint'
+    over:
+      - 'no version (answers cached by builds before 2.417.0, which may hold another tenant''s aliases, stay readable on disk and on peers until their TTL, up to a day for query_range windows and longer for patterns)'
+      - 'a version for every label style (the passthrough style learns no alias, so its cached answers are right and would be rebuilt for nothing)'
+      - 'a fence per key family (each family would need its own bump and a family missed keeps serving; the namespace already reaches every scoped key)'
+      - 'a digest of the learned aliases in the namespace (keys would change whenever a tenant learns a name, splitting every cache)'
+    why: |
+      Builds before 2.417.0 kept learned aliases in one process-wide map, so a
+      cached answer may have been translated with another tenant's aliases. The
+      routing namespace is the input of the tenant scope fingerprint that every
+      cache identity carries (response keys, label and detected-field keys,
+      stats extents, query steps, pattern windows and state, label index and
+      inventory, query statistics), so one constant moves them all. The cost is
+      one cold cache per replica at the upgrade; the passthrough style keeps
+      its keys. Earlier builds have no such constant, so the two builds never
+      compute the same key: pushes and peer bulk restores between them copy
+      entries that are never read.
+      The pattern snapshot is the one store whose entries are found without
+      the namespace (tenant and query alone, as the last answer when mining
+      finds nothing), so its version moves to 2 in every style; peers ask for
+      it under a new key, so neither build restores the other's snapshot.
+    evidence: 'internal/proxy (2026-12-02): TestLearnedAliasNamespaceFencesEveryScopedKey (12 key families change under underscores, with and without an org and with forwarded credentials; none changes under passthrough or an unset style); TestLearnedAliasNamespaceOldEntriesMissInEveryTier (a request battery of labels, label values, log and metric query_range, series and detected_fields: after the other build every request makes its cold VictoriaLogs calls, in the memory tier, the disk tier across a restart, the peer tier in both directions and after a peer bulk restore, while a process of the writer''s build reuses the entries: 53 of 55 cold calls saved in memory, 52 of 55 on disk and on peers, 42 of 55 after a peer bulk restore); TestLearnedAliasPatternSnapshotOfEarlierBuildNotRestored (a version 1 snapshot is not restored from disk or from a peer and its answer is not served as the last snapshot; this build''s snapshot restores and is offered to peers only under the new key); all fail with the versions removed'
+    code: [internal/proxy/request_scope.go, internal/proxy/proxy.go, internal/proxy/patterns_persistence.go]
+    tests: [TestLearnedAliasNamespaceFencesEveryScopedKey, TestLearnedAliasNamespaceIgnoresLearnedAliases, TestLearnedAliasNamespaceOldEntriesMissInEveryTier, TestLearnedAliasPatternSnapshotOfEarlierBuildNotRestored, TestPatternsRestoreFromDisk_AndWarmStartup, TestCacheKeysWithoutCredentialsMatchRecordedKeys, TestJSONLineKeysOffChangesNothing]
+    quality: 'No answer cached by an earlier build is read after the upgrade in any tier; no key changes when a tenant learns an alias; the passthrough style keeps every key.'
+    performance: 'BenchmarkBuildRoutingNamespace (start-up and reload only); request paths read the stored namespace as before.'
+    pending: true

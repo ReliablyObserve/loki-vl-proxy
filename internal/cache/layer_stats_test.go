@@ -90,7 +90,7 @@ func TestLayerClassifierAndExplicitRawKeys(t *testing.T) {
 		"vlinv-v1:a": LayerVL, "query_range_window_has_hits:a": LayerVL,
 		"secret:query:a": LayerUnknown, "query": LayerUnknown,
 		"query-steps:v2:a": LayerUnknown, "stats-extent:v2:a": LayerUnknown,
-		"__patterns_snapshot:v2": LayerUnknown, "vlinv:a": LayerUnknown,
+		"__patterns_snapshot:v2": LayerLoki, "__patterns_snapshot:v3": LayerUnknown, "__label_values_index_snapshot:v2": LayerUnknown, "vlinv:a": LayerUnknown,
 		"stats-pushdown-risk:q": LayerUnknown, "level-presence:q": LayerUnknown,
 		"level-needs-chain:q": LayerUnknown, "patternsnapshot:q": LayerUnknown,
 	} {
