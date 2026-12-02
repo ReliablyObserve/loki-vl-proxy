@@ -617,6 +617,7 @@
       "internal/proxy/label_values_stream_proof_oracle_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
+      "internal/proxy/metadata_inventory_run_hours_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_inventory_warm_cardinality_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
@@ -644,6 +645,7 @@
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_fine_fanout_test.go",
+      "internal/proxy/metadata_inventory_run_hours_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
@@ -1427,6 +1429,7 @@
       "internal/proxy/label_backfill_cached_bucket_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_inventory_memory_test.go",
+      "internal/proxy/metadata_inventory_run_hours_test.go",
       "test/e2e-compat/labels_backfill_cached_bucket_test.go"
     ],
     "quality/logfmt-parse-risk-candidates": [
@@ -2381,6 +2384,7 @@
       "internal/proxy/label_backfill_cached_bucket_test.go",
       "internal/proxy/label_empty_run_test.go",
       "internal/proxy/label_metadata_freshness_test.go",
+      "internal/proxy/metadata_inventory_run_hours_test.go",
       "internal/proxy/recent_tail_bypass_clamp_test.go",
       "test/e2e-compat/label_freshness_e2e_test.go",
       "test/e2e-compat/labels_backfill_cached_bucket_test.go"
@@ -5108,6 +5112,12 @@
       "semantics/error-coalescing-request-flights",
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-exact-and-incremental"
+    ],
+    "internal/proxy/metadata_inventory_run_hours_test.go": [
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "quality/labels-backfill-into-cached-bucket",
+      "semantics/metadata-answers-include-last-24h-like-loki"
     ],
     "internal/proxy/metadata_inventory_test.go": [
       "backend-admission-and-heavy-query-queueing",
@@ -8158,7 +8168,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 992,
+  "tests_with_markers": 993,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
