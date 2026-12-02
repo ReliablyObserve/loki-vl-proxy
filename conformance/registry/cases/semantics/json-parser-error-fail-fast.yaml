@@ -82,7 +82,7 @@ compare:
     unwrap that drops the rejected lines).
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#2002"
   impact: explore-visible
   effort: M
   area: 'internal/proxy json_parser_error_check.go (probe, early decision), range_metric_compat.go and query_translation.go (raw-row reads)'
