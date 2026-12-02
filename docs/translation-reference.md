@@ -258,6 +258,20 @@ For non-parser metric queries, the default path remains single-shot `stats_query
 - unwrap-required functions fail with Loki-style `invalid aggregation <func> without unwrap` errors when unwrap is omitted
 - manual compatibility execution is scoped to affected metric families and does not replace direct backend stats execution globally
 
+#### Raw-row reads with an exact filter after a parser
+
+When a `| json` or `| logfmt` metric is answered by the raw-row evaluator (a parse-risk probe found a line Loki and VictoriaLogs read differently, or the pipeline is one the stats pushdown does not cover), the fetch query keeps only the rows an exact label filter after the parser (`| logfmt | ID="v"`) can let through. It adds one filter pipe per such filter:
+
+```logsql
+<selector and line filters> | filter ~"v" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[<letters>]" OR ID:*
+```
+
+- `~"v"`: the line holds the value, as the translator writes `|= "v"`. A value without an escape is its own text in the line.
+- The two regexps (a backslash, then a character outside the safe escapes): the line holds an escape that may decode to a character of the value: `\u`, `\x` or any other; `\"`, `\\`, `\/` when the value holds that character; `\b`, `\f`, `\n`, `\r`, `\t` when the value holds the character the escape decodes to, or holds both the escape's letter and a backslash. A JSON string and a quoted logfmt value decode such an escape, an unquoted logfmt value keeps it as written, so a value with an `n` or a `t` but no backslash (a service name) does not keep every line of a stack trace (`\n\tat ...`).
+- `ID:*` and the other stored names of the label (its VictoriaLogs spelling, a custom mapping, an alias): the label comes from a stream label or structured metadata.
+
+The evaluator still applies every stage, so the answer does not change. With a translated label style (`-label-style=underscores`, field mappings), the field names of the window are listed after the read (one `field_names` call per window, never split into the metadata inventory's buckets); a name the pipe does not list that exposes the label (for example `ID.`, which the underscore style reads as `ID`) sends the request to the full read, and the listing teaches that name as an alias of the label, so the next request names it in its pipe. A window that ends before the last minute is listed through the label routes' field names cache (keyed by tenant, auth scope, query and window; 30 s), so another value or another aggregation over the same selector and window lists nothing; a window that reaches the last minute is listed after every read. A restriction that was not proven (an uncovered name, a listing that fails or holds no `_time`, a refusal) is remembered for the same selector and labels for that cache's TTL, and those requests read the full rows at once. A restricted text longer than VictoriaLogs' `-search.maxQueryLen` (its default, or the value its last refusal named), or one VictoriaLogs refuses, is read as without the restriction. The restricted read and a full read after it share one row limit and one byte limit. Each outcome is counted in `loki_vl_proxy_internal_operation_total{operation="parsed_value_restriction"}` (`restricted`, `uncovered`, `unproven_cached`, `refused`, `too_long`). A value holding a space or U+FFFD (JSON and Loki's logfmt turn an invalid byte into one of them), a non-exact filter (`!=`, `=~`, `!~`, `ip()`), two parsers, `unpack`, a projected JSON key, `-json-line-fields-as-line-keys` and the labels the read path derives (`detected_level`, `level`, `service_name`) keep the full read. A read that still passes `-backend-max-decoded-response-bytes` answers Loki's `ResourceExhausted` error with the limit flag in the request log line. Registry case `semantics/parsed-value-restriction`.
+
 ### Formatting and Normalization
 
 | LogQL feature | Proxy behavior |
