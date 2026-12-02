@@ -746,6 +746,7 @@
       "test/e2e-compat/marker_text_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_capture_identity_test.go",
@@ -919,6 +920,7 @@
       "test/e2e-compat/numeric_equality_like_loki_test.go",
       "test/e2e-compat/ordered_json_result_cache_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_probe_drop_test.go",
@@ -2463,7 +2465,8 @@
       "internal/proxy/otel_parsed_label_filter_loki_test.go",
       "internal/querycorpus/plan_loki_vl_diff_test.go",
       "internal/queryplan/lower/label_filter_parsed_test.go",
-      "internal/translate/stored_dotted_spelling_test.go"
+      "internal/translate/stored_dotted_spelling_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go"
     ],
     "semantics/parenthesized-log-range": [
       "internal/logql/log_range_alternatives_test.go",
@@ -7740,6 +7743,11 @@
       "quality/query-range-settled-steps",
       "window-bounds-and-step-alignment"
     ],
+    "test/e2e-compat/otel_parsed_label_filter_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/otel-name-label-filter-after-parser"
+    ],
     "test/e2e-compat/parenthesized_range_or_filters_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8222,7 +8230,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1001,
+  "tests_with_markers": 1002,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

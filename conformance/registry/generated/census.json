@@ -954,6 +954,7 @@
     "semantics/otel-label-grouping-after-parser | query",
     "semantics/otel-name-label-filter-after-parser | compare:exact",
     "semantics/otel-name-label-filter-after-parser | gap:fixed",
+    "semantics/otel-name-label-filter-after-parser | perf",
     "semantics/otel-name-label-filter-after-parser | query",
     "semantics/outer-by-over-without-reads-level-as-label | compare:observed",
     "semantics/outer-by-over-without-reads-level-as-label | gap:open",
@@ -3839,6 +3840,9 @@
     "test/e2e-compat/ordered_json_steps_cache_test.go | loki_api_v1_query_range",
     "test/e2e-compat/ordered_json_steps_cache_test.go | quality/query-range-settled-steps",
     "test/e2e-compat/ordered_json_steps_cache_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/otel_parsed_label_filter_test.go | loki_api_v1_query",
+    "test/e2e-compat/otel_parsed_label_filter_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/otel_parsed_label_filter_test.go | semantics/otel-name-label-filter-after-parser",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | loki_api_v1_query",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | loki_api_v1_query_range",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | semantics/line-filter-or-alternatives",
@@ -4145,7 +4149,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 998,
+      "go": 999,
       "playwright": 3
     },
     "page_kinds": {
@@ -4164,7 +4168,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 129,
+    "shape_covers_distinct": 130,
     "shapes_path_only": 10,
     "unwired_items": 155,
     "wired_items": 543

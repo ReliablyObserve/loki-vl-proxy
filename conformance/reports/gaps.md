@@ -185,3 +185,4 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/json-filter-pushdown-translated-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
 | `semantics/json-filter-pushdown-underscore-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
 | `semantics/keep-leaves-labels-loki-drops` | 1 | 0.20s (K6 count by kept key, json, 6h) | 0.13s | 0.01s | 0.01s | — |
+| `semantics/otel-name-label-filter-after-parser` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |

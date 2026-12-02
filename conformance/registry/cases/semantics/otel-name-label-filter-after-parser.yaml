@@ -86,7 +86,10 @@ compare:
     22 metric queries and 10 log queries over logfmt and json lines with the
     keys on the line, spelled with dots, missing, and stored as structured
     metadata, equal to Loki's recorded engine and pipeline answers on
-    VictoriaLogs v1.49.0 and v1.54.0).
+    VictoriaLogs v1.49.0 and v1.54.0). Live:
+    TestCompat_OTelNamedLabelFilterAfterParserLikeLoki (test/e2e-compat, group
+    core: six metric shapes at an instant and over a range and three log
+    queries over logfmt and JSON lines against real Loki).
 gap:
   status: fixed
   impact: explore-visible
@@ -94,8 +97,15 @@ gap:
   area: 'internal/queryplan/lower/label_filter_parsed.go parsedLeaf'
   loki: 'after a parser, a label is the stored value where the entry holds it and the parsed key otherwise (Loki oracle 2026-11-12 above; recorded engine answers, otel_parsed_label_filter)'
   proxy: 'the filter read the stored OpenTelemetry field alone'
-  planned_test: 'TestOTelParsedLabelFilterMatchesLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries (internal/querycorpus)'
+  planned_test: 'TestOTelParsedLabelFilterMatchesLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries (internal/querycorpus), TestCompat_OTelNamedLabelFilterAfterParserLikeLoki (test/e2e-compat, group core)'
   fixed_by: "this change"
   clusters: []
   visual: none
   visual_reason: 'the visual stack''s log generator writes no logfmt or JSON key named like a built-in OpenTelemetry attribute (host_id, k8s_pod_name, service_version) in a service the Drilldown pages open; the difference is shown by the recorded differential and the case stream of test/casefixtures'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
