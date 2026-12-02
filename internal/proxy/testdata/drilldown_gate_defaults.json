@@ -112,7 +112,12 @@
       "LabelValuesMaxResponseBytes": 67108864,
       "MaxQueryASTNodes": 0,
       "MaxQueryNestingDepth": 0,
-      "MaxQueryPlanTime": 10000000000
+      "MaxQueryPlanTime": 10000000000,
+      "BinaryMetricMaxEvaluations": 1024,
+      "BinaryMetricMaxDepth": 64,
+      "BinaryMetricMaxOperandSamples": 1000000,
+      "BinaryMetricMaxOutputSamples": 1000000,
+      "MetricEvalMaxPoints": 1000000
     },
     "ExtraLabelFields": null,
     "FieldMappingLabelMode": "",
