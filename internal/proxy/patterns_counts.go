@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -318,26 +319,20 @@ func (p *Proxy) patternWindowInputsCached(r *http.Request, filter logsql.FilterE
 		}
 		p.observeInternalOperation(ctx, "patterns_window_cache", "miss", time.Since(lookup))
 	}
-	return p.countPatternWindow(ctx, filter, step, w, cacheKey)
-}
-
-// countPatternWindow counts the lines of one window, [w.startNs, w.endNs], and caches its inputs under cacheKey (none
-// when empty). The counts flow and the history count a window alike, so either reads the other's window from the
-// cache: a step that crosses a window's edge is counted in each window over the lines inside it, and the windows'
-// counts of that step add up to the step's.
-func (p *Proxy) countPatternWindow(ctx context.Context, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow, cacheKey string) (patternWindowInputs, bool) {
 	inputs, ok := p.readPatternWindowInputs(ctx, filter, step, w.startNs, w.endNs)
 	if ok && cacheKey != "" && ctx.Err() == nil {
 		if encoded, err := json.Marshal(inputs); err == nil {
-			p.cache.SetWithTTL(cacheKey, encoded, p.queryRangeWindowTTL(w.endNs))
+			p.cache.SetWithTTL(cacheKey, encoded, ttl)
 		}
 	}
 	return inputs, ok
 }
 
-// patternWindowInputsKey names a window's counted inputs in the cache. "counts2": the history once cached a window
-// with each step counted whole in the window it starts in, the counts flow over the window's own lines; since both
-// count a window over its own lines (countPatternWindow), records of the earlier form are not read.
+// patternWindowInputsKey names a window's counted inputs in the cache: the counts flow's, each window counted over
+// its own lines. "counts2": the history once cached its windows under the same key with each step counted whole in
+// the window it starts in, so the two flows read each other's windows and lost or doubled the lines of a step that
+// crosses a window's edge; the history has its own key now (patternHistoryWindowKey) and records of either earlier
+// form are not read.
 func (p *Proxy) patternWindowInputsKey(r *http.Request, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow) string {
 	stepParam := strconv.FormatInt(int64(step/time.Second), 10) + "s"
 	return p.patternWindowCacheKey(r, "counts2 "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
@@ -347,6 +342,13 @@ func (p *Proxy) patternWindowInputsKey(r *http.Request, filter logsql.FilterExpr
 // each with its smallest and largest real message and its earliest time, which are mined; and their counts per
 // step, which become the patterns' samples.
 func (p *Proxy) readPatternWindowInputs(ctx context.Context, filter logsql.FilterExpr, step time.Duration, startNs, endNs int64) (patternWindowInputs, bool) {
+	inputs, err := p.countPatternWindowInputs(ctx, filter, step, startNs, endNs)
+	return inputs, err == nil
+}
+
+// countPatternWindowInputs is readPatternWindowInputs with the failure: errPatternCountsRows when a query has more
+// rows than -patterns-max-counts-rows.
+func (p *Proxy) countPatternWindowInputs(ctx context.Context, filter logsql.FilterExpr, step time.Duration, startNs, endNs int64) (patternWindowInputs, error) {
 	maxRows := p.limits().PatternsCountsRows
 	levels := p.newLogRowLevels()
 	ctx, cancel := context.WithCancel(ctx)
@@ -401,10 +403,15 @@ func (p *Proxy) readPatternWindowInputs(ctx context.Context, filter logsql.Filte
 		}
 	}()
 	wg.Wait()
-	if groupsErr != nil || timelineErr != nil {
-		return patternWindowInputs{}, false
+	switch {
+	case errors.Is(groupsErr, errPatternCountsRows) || errors.Is(timelineErr, errPatternCountsRows):
+		return patternWindowInputs{}, errPatternCountsRows
+	case groupsErr != nil:
+		return patternWindowInputs{}, groupsErr
+	case timelineErr != nil:
+		return patternWindowInputs{}, timelineErr
 	}
-	return inputs, true
+	return inputs, nil
 }
 
 // minePatternWindowInputs mines the windows' groups in one pass, in the order their earliest lines came in (then by
@@ -449,6 +456,9 @@ type errPatternCounts struct{ reason string }
 
 func (e errPatternCounts) Error() string { return "patterns counts: " + e.reason }
 
+// errPatternCountsRows is a counts query that has more rows than -patterns-max-counts-rows.
+var errPatternCountsRows = errPatternCounts{"more rows than -patterns-max-counts-rows"}
+
 // readPatternCountRows runs a counts query over [startNs, endNs] and hands each row to read, which returns false
 // for a row it cannot use. More than maxRows rows, a row read rejects or a failed request is an error.
 func (p *Proxy) readPatternCountRows(ctx context.Context, q *logsql.Query, startNs, endNs int64, maxRows int, read func(*fj.Value) bool) error {
@@ -485,7 +495,7 @@ func scanPatternRows(r io.Reader, maxRows int, read func(*fj.Value) bool) error 
 			continue
 		}
 		if rows++; rows > maxRows {
-			return errPatternCounts{"more rows than -patterns-max-counts-rows"}
+			return errPatternCountsRows
 		}
 		v, err := parser.ParseBytes(line)
 		if err != nil {

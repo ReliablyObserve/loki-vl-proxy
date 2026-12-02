@@ -16,10 +16,10 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// The history's per-window counts, on VictoriaLogs itself (v1.49.0, the oldest supported, and v1.54.0 through the
+// The history's counts, on VictoriaLogs itself (v1.49.0, the oldest supported, and v1.54.0 through the
 // serve oracle): a 21h history whose timeline over the whole span holds more rows than -patterns-max-counts-rows,
-// counted window by window within it, answers every line of every level in every step of the range, a step that
-// crosses a window's edge included, whichever windows the counts flow counted first. LVP_RUN_ORACLES=1 runs it.
+// read in chunks within it, answers every line of every level in every step of the range, a step that crosses a
+// window's or a read's edge included, whichever windows were cached already. LVP_RUN_ORACLES=1 runs it.
 //
 // conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
@@ -68,12 +68,13 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 				step, _ := patternCountsStep(start.UnixNano(), now.UnixNano(), "")
 				scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: now.Add(-lokiPatternRetention).UnixNano(), step: step}
 				if round > 0 {
-					// Some windows counted by the counts flow first, under the same keys.
+					// An earlier read cached the windows; some are lost since, so cached windows and runs read again mix.
+					if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+						t.Fatalf("round %d: first history read failed", round)
+					}
 					for _, w := range patternHistoryWindows(scope) {
 						if rng.Intn(2) == 0 {
-							if _, ok := p.patternWindowInputsCached(r, filter, step, w, true); !ok {
-								t.Fatal("counts flow window not counted")
-							}
+							p.cache.Invalidate(p.patternHistoryWindowKey(r, filter, step, w))
 						}
 					}
 				}

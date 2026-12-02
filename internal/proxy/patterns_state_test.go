@@ -598,9 +598,8 @@ func TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns(t *testing.T) {
 	if want := "info order <_> shipped to berlin=3100"; got != want {
 		t.Fatalf("12h answer %q, want %q: the state's pattern with every line of the range", got, want)
 	}
-	// The history, [now-12h, now-3h], is nine 1h windows, each counted by a groups and a timeline query.
-	if vl.countsCalls != 2*9 {
-		t.Fatalf("the history of a first request was counted in %d queries, want a groups and a timeline query for each of its 9 windows", vl.countsCalls)
+	if vl.countsCalls != 2 {
+		t.Fatalf("the history of a first request was counted in %d queries, want one groups and one timeline query", vl.countsCalls)
 	}
 	calls := vl.countsCalls
 	now = now.Add(30 * time.Second)

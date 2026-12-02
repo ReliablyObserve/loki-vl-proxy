@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -33,10 +31,11 @@ func historyRowsProxy(t *testing.T, vl *fakeStateVL, now *time.Time, maxRows int
 	return p
 }
 
-// A 24h range's history (the 21h before the state's samples) is counted window by window: each window's counts stay
-// within -patterns-max-counts-rows whatever the range's length. Counted over the whole history at once, a busy
-// selector's timeline (its groups times the range's steps) passed the bound, the history was dropped and read again
-// on every request (a 24h Drilldown patterns page answered the retention's samples alone, in seconds, each time).
+// A 24h range's history (the 21h before the state's samples) whose timeline over the whole span passes
+// -patterns-max-counts-rows is read in chunks of windows that fit, halving the span until each read does, and the
+// chunk size is remembered: the next read of the selector's history goes straight to it. Read over the whole history
+// at once only, a busy selector's history was dropped and read again on every request (a 24h Drilldown patterns page
+// answered the retention's samples alone, in seconds, each time). A history that fits is still read in one round.
 //
 // conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternHistoryCountsEachWindowWithinTheRowBound(t *testing.T) {
@@ -65,18 +64,28 @@ func TestPatternHistoryCountsEachWindowWithinTheRowBound(t *testing.T) {
 	patternHistoryRanges = nil // no history counted ahead: this test counts the request's own reads
 	t.Cleanup(func() { patternHistoryRanges = ranges })
 
-	p := historyRowsProxy(t, vl, &now, 40)
+	// 70 rows: three 2h windows of about 22 steps fit, a fourth does not.
+	p := historyRowsProxy(t, vl, &now, 70)
 	got, _ := statePatterns(t, p, "", `{app="api"}`, start, now)
 	if want := fmt.Sprintf("info order <_> shipped to berlin=%d", inRange(start)+100); got != want {
 		t.Fatalf("24h answer %q, want %q: the state's pattern with every line of the range", got, want)
 	}
-	scope := patternQueryScope{startNs: start.UnixNano(), endNs: retainFrom.UnixNano(), step: 345 * time.Second}
-	windows := len(patternHistoryWindows(scope))
-	if windows < 10 {
-		t.Fatalf("%d history windows, want a 21h history's", windows)
+	// The request's history: its scope (the selector's filter with the minable-lines filter), up to the retention.
+	scope, ok := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(retainFrom.Add(3*time.Hour).UnixNano(), 10), "")
+	if !ok {
+		t.Fatal("no scope")
 	}
-	if vl.countsCalls != 2*windows {
-		t.Fatalf("the history was counted in %d queries, want a groups and a timeline query for each of its %d windows", vl.countsCalls, windows)
+	scope.endNs = retainFrom.UnixNano()
+	filter := scope.filter
+	windows := patternHistoryWindows(scope)
+	if len(windows) < 10 {
+		t.Fatalf("%d history windows, want a 21h history's", len(windows))
+	}
+	r := patternHistoryRequest(context.Background())
+	memo, ok := p.cache.Get(p.patternHistoryChunkKey(r, scope))
+	size, _ := strconv.Atoi(string(memo))
+	if !ok || size < 1 || size > 3 {
+		t.Fatalf("remembered chunk %q (%v), want the windows a read fits (3 at most)", memo, ok)
 	}
 	calls := vl.countsCalls
 	now = now.Add(30 * time.Second)
@@ -87,12 +96,23 @@ func TestPatternHistoryCountsEachWindowWithinTheRowBound(t *testing.T) {
 	if n := vl.countsCalls - calls; n != 0 {
 		t.Fatalf("refresh counted %d queries again, want none: every history window is cached", n)
 	}
+	// The windows lost (a restart): read again straight in chunks of the remembered size, no read over the bound.
+	for _, w := range windows {
+		p.cache.Invalidate(p.patternHistoryWindowKey(r, filter, scope.step, w))
+	}
+	calls = vl.countsCalls
+	if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+		t.Fatal("history not counted again")
+	}
+	if n, want := vl.countsCalls-calls, 2*((len(windows)+size-1)/size); n != want {
+		t.Fatalf("history counted again in %d queries, want %d: a groups and a timeline query per chunk of %d windows", n, want, size)
+	}
 }
 
-// The history's counts are the lines' own, step by step, whichever windows were counted by this request, by an
-// earlier one, or by the counts flow (patternsFromCounts caches the windows it counts under the same keys): over
-// random lines, ranges and steps, the counts of every group and step the history answers equal the lines of the range
-// in that step, a step that crosses a window's edge included. A differential against the lines themselves.
+// The history's counts are the lines' own, step by step, whichever windows were cached and however the missing ones
+// were split into reads: over random lines, ranges, steps and row bounds, the counts of every group and step the
+// history answers equal the lines of the range in that step, a step that crosses a window's or a read's edge
+// included. A differential against the lines themselves.
 //
 // conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T) {
@@ -121,21 +141,33 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 	}
 	for round := 0; round < 12; round++ {
 		now := stateNow
-		p := historyRowsProxy(t, vl, &now, 0)
 		r := patternHistoryRequest(context.Background())
-		filter, _ := p.patternSelectorFilter(p.labelTranslator, `{app="api"}`)
+		filter, _ := historyRowsProxy(t, vl, &now, 0).patternSelectorFilter(nil, `{app="api"}`)
 		span := time.Duration(4+rng.Intn(20)) * time.Hour
 		end := stateNow.Add(-time.Duration(rng.Intn(3600)) * time.Second)
 		start := end.Add(-span).Add(-time.Duration(rng.Intn(3600)) * time.Second)
 		step, _ := patternCountsStep(start.UnixNano(), end.UnixNano(), []string{"", "", "60s", "10s", "137s"}[rng.Intn(5)])
 		scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: end.UnixNano(), step: step}
 		windows := patternHistoryWindows(scope)
-		// Some windows are counted ahead by the counts flow, as a first ask over the range caches them.
+		// The default bound, or one a window's rows fit (9 groups, its steps and the edges) but not two windows': the
+		// missing windows are then read in chunks.
+		maxRows := 0
+		if rng.Intn(2) == 0 {
+			widest := int64(0)
+			for _, w := range windows {
+				widest = max(widest, w.endNs-w.startNs)
+			}
+			maxRows = 9 * (int(widest/int64(step)) + 3)
+		}
+		p := historyRowsProxy(t, vl, &now, maxRows)
+		// An earlier read cached the windows; some are lost since (evicted, a restart), so the read mixes cached
+		// windows with runs of missing ones read again.
+		if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+			t.Fatalf("round %d: first history read failed", round)
+		}
 		for _, w := range windows {
-			if rng.Intn(3) == 0 && p.queryRangeWindowTTL(w.endNs) > 0 {
-				if _, ok := p.patternWindowInputsCached(r, filter, step, w, true); !ok {
-					t.Fatal("counts flow window not counted")
-				}
+			if rng.Intn(2) == 0 {
+				p.cache.Invalidate(p.patternHistoryWindowKey(r, filter, step, w))
 			}
 		}
 		inputs, ok := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(4))
@@ -158,99 +190,35 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 			want[fmt.Sprintf("%s@%d", groupKey(row.level, row.msg), bucket)]++
 		}
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("round %d (%s, step %s, %d windows): %d counted steps, want %d from the lines", round, span, step, len(windows), len(got), len(want))
+			t.Fatalf("round %d (%s, step %s, %d windows, row bound %d): %d counted steps, want %d from the lines", round, span, step, len(windows), maxRows, len(got), len(want))
 		}
 	}
 }
 
-// A missing window that another reader counted after the lookup (a request while the prewarm reads one window at a
-// time, or the prewarm after a request) is read from the cache, not counted from VictoriaLogs again.
+// A history VictoriaLogs fails to count is not answered: nothing of it is cached, and the request answers the
+// state's patterns without the history (addPatternHistory), as before.
 //
 // conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts
-func TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain(t *testing.T) {
+func TestPatternHistoryFailureCachesNothing(t *testing.T) {
 	vl := patternHistoryLines()
-	p, rec, scope := patternHistoryProxy(t, vl)
-	r := patternHistoryRequest(context.Background())
-	first, ok := p.patternHistoryInputsWith(r, scope, 1)
-	if !ok {
-		t.Fatal("first read failed")
-	}
-	rec.take()
-	windows := patternHistoryWindows(scope)
-	keys := make([]string, len(windows))
-	missing := make([]int, len(windows))
-	for i, w := range windows {
-		keys[i] = p.patternWindowInputsKey(r, scope.filter, scope.step, w)
-		missing[i] = i
-	}
-	inputs := make([]patternWindowInputs, len(windows))
-	if !p.countPatternHistoryWindows(r.Context(), scope, windows, missing, inputs, keys, 2) {
-		t.Fatal("windows not counted")
-	}
-	if forms := rec.take(); len(forms) != 0 {
-		t.Fatalf("%d VictoriaLogs requests for windows counted meanwhile, want none", len(forms))
-	}
-	for i := range inputs {
-		inputs[i] = inputs[i].from(scope.startNs)
-	}
-	if !reflect.DeepEqual(inputs, first) {
-		t.Fatal("windows read from the cache differ from the counted ones")
-	}
-}
-
-// A history window VictoriaLogs fails to count fails the history: the windows after it are not read, the failed one
-// is not cached, and the request answers the state's patterns without the history (addPatternHistory), as before.
-//
-// conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts
-func TestPatternHistoryWindowFailureStopsTheRest(t *testing.T) {
-	vl := patternHistoryLines()
-	backend := vl.server(t).URL
 	p, _, scope := patternHistoryProxy(t, vl)
-	windows := patternHistoryWindows(scope)
-	failStart := windows[2].startNs
-	var mu sync.Mutex
-	var starts []int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		start, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
-		mu.Lock()
-		starts = append(starts, start)
-		mu.Unlock()
-		if start == failStart {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		resp, err := http.PostForm(backend+r.URL.Path, r.Form)
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		defer resp.Body.Close()
-		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, resp.Body)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)
 	p.backend = u
 	r := patternHistoryRequest(context.Background())
 	if _, ok := p.patternHistoryInputsWith(r, scope, 1); ok {
-		t.Fatal("a history with a failed window answered")
+		t.Fatal("a failed history answered")
 	}
-	mu.Lock()
-	read := append([]int64(nil), starts...)
-	mu.Unlock()
-	// One at a time, the windows are read in their order (newest first): none after the failed one.
-	later := map[int64]bool{}
-	for _, w := range windows[3:] {
-		later[w.startNs] = true
-	}
-	for _, start := range read {
-		if later[start] {
-			t.Fatalf("a window after the failed one was read (start %d)", start)
+	for _, w := range patternHistoryWindows(scope) {
+		if _, ok := p.cache.Get(p.patternHistoryWindowKey(r, scope.filter, scope.step, w)); ok {
+			t.Fatal("a window of a failed history was cached")
 		}
 	}
-	if _, ok := p.cache.Get(p.patternWindowInputsKey(r, scope.filter, scope.step, windows[2])); ok {
-		t.Fatal("the failed window was cached")
+	if _, ok := p.cache.Get(p.patternHistoryChunkKey(r, scope)); ok {
+		t.Fatal("a failure was remembered as a chunk size")
 	}
 	entries := []patternResultEntry{{Pattern: "order <_> shipped to berlin", Level: "info", Samples: [][]interface{}{{int64(1), 3}}}}
 	if got := p.addPatternHistory(r, scope, entries); !reflect.DeepEqual(got, entries) {
@@ -260,8 +228,7 @@ func TestPatternHistoryWindowFailureStopsTheRest(t *testing.T) {
 
 // The history windows one replica counted reach the others through the peer tier, not through the state owner's
 // forwarding: a replica whose memory holds none of them (a restart, a disk lost) reads every window from the peers,
-// answers the same inputs, and asks VictoriaLogs nothing. The counts flow's windows reach a replica's history the same
-// way, under the same keys.
+// answers the same inputs, and asks VictoriaLogs nothing.
 //
 // conformance: semantics/patterns-history-window-row-bound, peer-cache-patterns, drilldown/patterns-full-range-counts
 func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
@@ -298,7 +265,7 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 	windows := patternHistoryWindows(scope)
 	keys := make([]string, len(windows))
 	for i, w := range windows {
-		keys[i] = writer.patternWindowInputsKey(r, filter, step, w)
+		keys[i] = writer.patternHistoryWindowKey(r, filter, step, w)
 	}
 	counts := func() int {
 		vl.mu.Lock()
@@ -308,17 +275,6 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 
 	for name, fill := range map[string]func() ([]patternWindowInputs, bool){
 		"history": func() ([]patternWindowInputs, bool) { return writer.patternHistoryInputsWith(r, scope, 1) },
-		"counts flow": func() ([]patternWindowInputs, bool) {
-			out := make([]patternWindowInputs, len(windows))
-			for i, w := range windows {
-				var ok bool
-				if out[i], ok = writer.patternWindowInputsCached(r, filter, step, w, true); !ok {
-					return nil, false
-				}
-				out[i] = out[i].from(scope.startNs)
-			}
-			return out, true
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, p := range sp.proxies {

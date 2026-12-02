@@ -1,5 +1,5 @@
 id: semantics/patterns-history-window-row-bound
-title: A 24h patterns range counts its history window by window, within the counts row bound (fixed)
+title: A 24h patterns range counts its history within the counts row bound, splitting a read only when it does not fit (fixed)
 proves:
   - loki_api_v1_patterns
 consumer: drilldown
@@ -23,28 +23,34 @@ why: |
   the pull request smoke of #1844 (2026-11-28) measured 6.4 s warm (13x).
 
   Chosen:
-  - Each missing history window is counted on its own (countPatternWindow, a
-    groups and a timeline query over the window's own lines, as the counts
-    flow counts a window), up to patternHistoryParallel windows at a time on
-    a request and one at a time in the prewarm, and cached. A window's rows
-    are its groups and its groups' steps in the window, so a read stays
-    within the bound whatever the range's length; the bound is not raised.
-  - The history and the counts flow (patternsFromCounts) count a window
-    alike, so each reuses the other's cached windows: a step that crosses a
-    window's edge is counted in each window over the lines inside it, and the
-    windows' counts add up to the step's. Before, the history counted such a
-    step whole in the window it started in and the counts flow over the
-    window's lines, under the same key: a history reading a window the counts
-    flow cached lost or doubled the lines of those steps. The window key's
-    query part is now "counts2", so records of the earlier form are not read.
-  - A window another reader of the proxy cached after the lookup (a request
-    while the prewarm reads, or the prewarm after a request) is read from the
-    cache, not counted again.
-  Over: raising -patterns-max-counts-rows (a hard cap is not the fix, and the
-  answer would still grow with the range); splitting a run only after it
-  overflows (a whole wasted pass first); counting the run in one groups query
-  bucketed by window (VictoriaLogs counts the same lines either way: one 24h
-  pair measured 2.3 s, 24 window queries 2.4-2.6 s at 2 or 16 at once).
+  - The missing windows of a run are still read together, one groups and
+    one timeline query over the run's span, so a history that fits the
+    bound costs one round of VictoriaLogs calls whatever its length. A read
+    that has more rows than -patterns-max-counts-rows is split in halves
+    until it fits, down to one window (readPatternHistoryChunks); the size
+    that fit is remembered per tenant, selector and step for an hour
+    (patternHistoryChunkKey, in the cache and so shared with the peers), so
+    later reads of the selector (the next request, the prewarm, another
+    replica) go straight to it. The bound is not raised.
+  - The history keeps its windows under its own key
+    (patternHistoryWindowKey, each step whole in the window it starts in);
+    the counts flow's windows, each counted over its own lines, move to the
+    "counts2" key. Both had shared one key, so a history reading a window
+    the counts flow cached lost or doubled the lines of a step crossing a
+    window's edge; records of the earlier form are not read.
+  Over:
+  - Raising -patterns-max-counts-rows: a hard cap is not the fix, and the
+    answer would still grow with the range.
+  - One read per window always: measured 2026-12-02 on the A/B data
+    VictoriaLogs counts the same lines either way (one 24h pair 2.3 s, 24
+    window queries 2.4-2.6 s at 2 or 16 at once), but with a slow
+    VictoriaLogs every call costs its latency: the Drilldown request budget
+    gate (drilldown/page-request-budgets, 4 s a call) measured the 24h
+    patterns request at 6 serial rounds (24 s) instead of 1 and the history
+    never finished within the page's request, so no window was cached and
+    every repeat read it again.
+  - Counting the run in one groups query bucketed by window: the same
+    VictoriaLogs work, with up to all windows' stats state held at once.
 request:
   method: GET
   path: /loki/api/v1/patterns
@@ -64,11 +70,10 @@ compare:
   expect: |
     The state's patterns with every line of the range counted (each step's
     count equals the lines of the range in that step, whichever windows were
-    cached and by which flow), each history read within
-    -patterns-max-counts-rows, and a refresh answered with no VictoriaLogs
-    call (TestPatternHistoryCountsEachWindowWithinTheRowBound,
+    cached and however the reads were split), each history read within
+    -patterns-max-counts-rows, a history that fits read in one round, and a
+    refresh answered with no VictoriaLogs call (TestPatternHistoryCountsEachWindowWithinTheRowBound,
     TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached,
-    TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain,
     internal/proxy), on VictoriaLogs v1.49.0 and v1.54.0 too
     (TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs), and a replica
     without the windows reads them from the peers, asking VictoriaLogs
@@ -80,10 +85,10 @@ gap:
   visual: none
   visual_reason: 'the overflow needs a selector whose 21h timeline holds more rows than -patterns-max-counts-rows; the visual-smoke data set does not reach it, so its pages answer alike on main and the change. Shown in a local Logs Drilldown capture (env=production over 24h on the A/B data: the change charts the whole day, main its last three hours) and pinned by the unit, VictoriaLogs-oracle and peer tests'
   effort: S
-  area: 'internal/proxy/patterns_history.go (patternHistoryInputsWith, countPatternHistoryWindows), patterns_counts.go (countPatternWindow, patternWindowInputsKey)'
+  area: 'internal/proxy/patterns_history.go (readPatternHistoryChunks, readPatternHistoryRun, patternHistoryWindowKey, patternHistoryChunkKey), patterns_counts.go (countPatternWindowInputs, patternWindowInputsKey)'
   loki: 'the retention''s samples (3h) of the patterns its pattern ingester holds'
-  proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, each history window counted within the row bound and cached'
-  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryWindowFailureStopsTheRest, TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
+  proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, in as few reads as the row bound allows, the windows cached'
+  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryFailureCachesNothing, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0
