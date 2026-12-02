@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,16 +25,17 @@ func BenchmarkFieldMappingLabels(b *testing.B) {
 		p := &Proxy{labelTranslator: NewLabelTranslator(LabelStyleUnderscores, mappingTestMappings()),
 			declaredLabelNames: []string{"cluster", "host.name"}}
 		p.labelTranslator.SetFieldMappingLabelMode(mode)
+		lt := p.labelsFor(context.Background()) // the request's view, read once per request as the handlers do
 		b.Run("listing/"+string(mode), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = p.lokiLabelListing(listed)
+				_ = p.lokiLabelListing(context.Background(), listed)
 			}
 		})
 		b.Run("stream/"+string(mode), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = p.labelTranslator.TranslateLabelsMap(stream)
+				_ = lt.TranslateLabelsMap(stream)
 			}
 		})
 		b.Run("detectedScan/"+string(mode), func(b *testing.B) {
@@ -46,7 +48,7 @@ func BenchmarkFieldMappingLabels(b *testing.B) {
 		})
 		b.Run("volumeRow/"+string(mode), func(b *testing.B) {
 			b.ReportAllocs()
-			req := volumeRequest{limit: 100}
+			req := volumeRequest{limit: 100, labels: lt}
 			plan := volumePlan{keys: []string{"pod", "host_name"}, required: map[string]bool{"pod": true}}
 			row := map[string]string{"k8s.pod.name": "api-1", "host.name": "node-a"}
 			metrics := map[string]map[string]string{}

@@ -18,6 +18,7 @@ smoke	internal/clientauth	FuzzParseAuthorization	12s	-	Authorization header pars
 smoke	internal/proxy	FuzzNormalizeMetadataPairsFromJSON	12s	-	structured metadata normalization
 smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-	merged categorized stream contract
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
+smoke	internal/proxy	FuzzLearnedAliasScopes	12s	-	learned field aliases are kept per tenant: each reads as a reference only its own listings reached
 smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzParseLokiDuration	12s	-	parse Loki duration
 smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp

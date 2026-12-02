@@ -347,6 +347,11 @@
     "json-metric-unparsed-line-lookup-once": [
       "internal/proxy/ordered_json_unparsed_row_test.go"
     ],
+    "label-aliases-per-tenant": [
+      "internal/proxy/label_alias_guards_test.go",
+      "internal/proxy/label_alias_scopes_test.go",
+      "internal/proxy/learned_alias_tenant_test.go"
+    ],
     "limits/admission-limits-answer-queue-full": [
       "internal/proxy/limit_errors_test.go"
     ],
@@ -629,6 +634,7 @@
       "internal/proxy/drilldown_answer_contained_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
+      "internal/proxy/label_alias_scopes_test.go",
       "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_cache_behavior_test.go",
@@ -641,6 +647,7 @@
       "internal/proxy/labels_alias_test.go",
       "internal/proxy/labels_cache_warm_test.go",
       "internal/proxy/labels_post_form_cache_test.go",
+      "internal/proxy/learned_alias_tenant_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_fine_fanout_test.go",
@@ -799,10 +806,12 @@
       "internal/proxy/keep_blank_list_loki_test.go",
       "internal/proxy/keep_extracted_collision_test.go",
       "internal/proxy/keep_series_grouping_test.go",
+      "internal/proxy/label_alias_scopes_test.go",
       "internal/proxy/label_filter_expression_test.go",
       "internal/proxy/label_replace_duplicates_fold_test.go",
       "internal/proxy/label_replace_routing_test.go",
       "internal/proxy/label_replace_semantics_test.go",
+      "internal/proxy/learned_alias_tenant_test.go",
       "internal/proxy/level_filter_answers_test.go",
       "internal/proxy/line_fields_without_parser_test.go",
       "internal/proxy/logfmt_risk_candidates_test.go",
@@ -2293,6 +2302,10 @@
     "semantics/last-over-time-vl149-row-max-wrong-row": [
       "internal/querycorpus/first_last_loki_diff_test.go"
     ],
+    "semantics/learned-aliases-per-tenant": [
+      "internal/proxy/label_alias_scopes_test.go",
+      "internal/proxy/learned_alias_tenant_test.go"
+    ],
     "semantics/level-filter-after-stage": [
       "internal/proxy/level_after_stage_test.go",
       "internal/proxy/level_filter_answers_test.go",
@@ -3635,7 +3648,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 810,
+  "registry_items": 812,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4851,6 +4864,15 @@
       "semantics/translator-reads-only-space-between-tokens",
       "semantics/vector-call-blank-before-parenthesis-as-query"
     ],
+    "internal/proxy/label_alias_guards_test.go": [
+      "label-aliases-per-tenant"
+    ],
+    "internal/proxy/label_alias_scopes_test.go": [
+      "label-aliases-per-tenant",
+      "loki_api_v1_labels",
+      "loki_api_v1_query_range",
+      "semantics/learned-aliases-per-tenant"
+    ],
     "internal/proxy/label_backfill_cached_bucket_test.go": [
       "quality/labels-backfill-into-cached-bucket",
       "semantics/metadata-answers-include-last-24h-like-loki"
@@ -4993,6 +5015,12 @@
     "internal/proxy/labels_post_form_cache_test.go": [
       "loki_api_v1_label",
       "loki_api_v1_labels"
+    ],
+    "internal/proxy/learned_alias_tenant_test.go": [
+      "label-aliases-per-tenant",
+      "loki_api_v1_labels",
+      "loki_api_v1_query_range",
+      "semantics/learned-aliases-per-tenant"
     ],
     "internal/proxy/level_after_stage_test.go": [
       "cache-response-key-versions",
@@ -8182,7 +8210,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 996,
+  "tests_with_markers": 999,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8340,5 +8368,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 541
+  "wired_items": 543
 }

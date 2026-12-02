@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+
 ### Performance
 
 - Logs Drilldown charts answer within a second when VictoriaLogs is slow (#1821). A Drilldown chart (a metric `query_range` of the Logs Drilldown app: the level chart of each service on the landing page, the service page's charts) asks for a window relative to now, so every visit and refresh read its newest buckets from VictoriaLogs and waited for that read.
@@ -17,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Logs Drilldown 3.2.0 does not display Loki's `warnings` field, so in Drilldown the warning is data only: a Drilldown user sees the chart up to its newest point; the warning and `X-Proxy-Stale-Response` are there for API clients and Explore.
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
+
+## [2.416.0] - 2026-12-02
+
+### Performance
+
 - A `| json` or `| logfmt` metric query that the raw-row evaluator answers reads only the rows an exact label filter after the parser can let through (`| logfmt | ID="v"`), with the same answer: Grafana Explore's logs volume (`sum by (level, detected_level)`) over a large selector with such a filter answers where it failed with `500 ResourceExhausted` at the decoded-body limit. With a translated label style (the default underscores) the read is proven by one `field_names` call per window, cached for a settled window under the label routes' key; a restriction that was not proven is remembered for the same selector, so the next requests read the full rows at once. The restricted read and a full read after it share one row and byte budget, a restricted text over VictoriaLogs' query length limit or refused by it reads the full rows, and an escape such as `\n` or `\t` in a line no longer keeps it when the value holds the escape's letter but no backslash (a stack trace with a service name filter). A selector whose full read held a row over the evaluator's own bounds (a line over 1 MiB) that the filter cannot let through answers 200 as Loki does instead of a 500 (#1937).
 
 ## [2.415.1] - 2026-12-02

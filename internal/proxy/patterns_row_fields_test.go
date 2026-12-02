@@ -168,15 +168,15 @@ func TestPatternRowsQueryKeepsTheFilter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", query, err)
 			}
-			if got := p.patternRowsQuery(query, text); got != text+pipe {
+			if got := p.patternRowsQuery(p.labelTranslator, query, text); got != text+pipe {
 				t.Fatalf("%s %s: read %q, want the translated %q and the fields pipe", labelStyle, query, got, text)
 			}
-			if _, err := logsql.Parse(p.patternRowsQuery(query, text)); err != nil {
+			if _, err := logsql.Parse(p.patternRowsQuery(p.labelTranslator, query, text)); err != nil {
 				t.Fatalf("%s: %v", query, err)
 			}
 		}
 		for _, query := range []string{"*", `app:="x"`} {
-			if got := p.patternRowsQuery(query, query); got != query {
+			if got := p.patternRowsQuery(p.labelTranslator, query, query); got != query {
 				t.Fatalf("%q read as %q, want it as translated", query, got)
 			}
 		}
@@ -218,6 +218,6 @@ func BenchmarkPatternRowsQuery(b *testing.B) {
 	text, _ := p.translatePatternQuery(context.Background(), query)
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = p.patternRowsQuery(query, text)
+		_ = p.patternRowsQuery(p.labelTranslator, query, text)
 	}
 }

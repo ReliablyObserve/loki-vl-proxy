@@ -72,7 +72,7 @@ func TestJSONLineErrorLabelsMatchRecordedLoki(t *testing.T) {
 			t.Fatalf("%s: marks no line", row.Query)
 		}
 		for _, categorized := range []bool{false, true} {
-			streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(vlRowOf(row.Line)), row.Query, "", categorized, categorized, false)
+			streams, _, err := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(vlRowOf(row.Line)), row.Query, "", categorized, categorized, false)
 			if err != nil {
 				t.Fatalf("%s %q: %v", row.Query, row.Line, err)
 			}
@@ -88,7 +88,7 @@ func TestJSONLineErrorLabelsMatchRecordedLoki(t *testing.T) {
 					categorized, labels["__error__"], labels["__error_details__"], row.Error, row.Details)
 			}
 			// The windowed converter: the stream labels, or the entry's parsed labels with categorize-labels.
-			entries := p.vlLogsToLokiWindowEntries([]byte(vlRowOf(row.Line)), row.Query, categorized, categorized)
+			entries := p.vlLogsToLokiWindowEntries(context.Background(), []byte(vlRowOf(row.Line)), row.Query, categorized, categorized)
 			if len(entries) != 1 {
 				t.Fatalf("%s %q: %d window entries", row.Query, row.Line, len(entries))
 			}
@@ -237,7 +237,7 @@ func TestJSONLineErrorLabelsLeaveUnpackedRowsAlone(t *testing.T) {
 		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 		for _, q := range []string{`{app="s"} | json`, `{app="s"} | json a`} {
 			for _, categorized := range []bool{false, true} {
-				streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(rows), q, "", categorized, categorized, false)
+				streams, _, err := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(rows), q, "", categorized, categorized, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -252,7 +252,7 @@ func TestJSONLineErrorLabelsLeaveUnpackedRowsAlone(t *testing.T) {
 						}
 					}
 				}
-				for _, e := range p.vlLogsToLokiWindowEntries([]byte(rows), q, categorized, categorized) {
+				for _, e := range p.vlLogsToLokiWindowEntries(context.Background(), []byte(rows), q, categorized, categorized) {
 					if e.Stream["__error__"] != "" || e.Parsed["__error__"] != "" {
 						t.Errorf("window: line keys %v %s categorized %v: %v %v", lineKeys, q, categorized, e.Stream, e.Parsed)
 					}

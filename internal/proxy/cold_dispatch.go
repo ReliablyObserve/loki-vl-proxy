@@ -416,6 +416,7 @@ func (p *Proxy) processLogQueryResponse(w http.ResponseWriter, r *http.Request, 
 
 	collectPatterns := p.patternsEnabled && p.patternsAutodetectFromQueries
 	streams, patterns, err := p.vlReaderToLokiStreams(
+		r.Context(),
 		resp.Body,
 		r.FormValue("query"),
 		r.FormValue("step"),

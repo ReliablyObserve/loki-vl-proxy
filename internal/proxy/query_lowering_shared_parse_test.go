@@ -209,10 +209,10 @@ func TestTurnedAwayByStagesNamesNoServedQuery(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestCacheTranslationPrefixesAPipe(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
-	if got := p.cacheTranslation("k-pipe", "  | unpack_json"); got != "* | unpack_json" {
+	if got := p.cacheTranslation(p.labelTranslator, "k-pipe", "  | unpack_json"); got != "* | unpack_json" {
 		t.Fatalf("cacheTranslation = %q", got)
 	}
-	if got := p.cacheTranslation("k-plain", `app:="a"`); got != `app:="a"` {
+	if got := p.cacheTranslation(p.labelTranslator, "k-plain", `app:="a"`); got != `app:="a"` {
 		t.Fatalf("cacheTranslation = %q", got)
 	}
 	if cached, ok := p.translationCache.Get("k-pipe"); !ok || string(cached) != "* | unpack_json" {
