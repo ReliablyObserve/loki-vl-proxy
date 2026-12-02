@@ -131,6 +131,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 
 	collectPatterns := p.patternsEnabled && p.patternsAutodetectFromQueries
 	streams, patterns, err := p.vlReaderToLokiStreams(
+		r.Context(),
 		resp.Body,
 		r.FormValue("query"),
 		r.FormValue("step"),
@@ -295,6 +296,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 	mergeParsed, captureFields, mergeMetadata := exposure.streamLabelMerge(mergeParsed, captureFields, categorizedLabels, emitStructuredMetadata)
 	levelAsMetadata := categorizedLabels && emitStructuredMetadata
 	levelStages := newLevelDropKeep(bareDropFields, keeps)
+	lt := p.labelsFor(ctx)
 	for scanner.Scan() {
 		line := bytes.Trim(scanner.Bytes(), " \t\r") // the buffered decoder trims the same bytes
 		if len(line) == 0 {
@@ -345,28 +347,28 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 			applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 		}
 		dropEntryFields(bareDropFields, structuredMetadata, parsedFields)
-		keeps.entry(structuredMetadata, parsedFields, p.labelTranslator)
+		keeps.entry(structuredMetadata, parsedFields, lt)
 		translatedLabels := labels
-		if !p.labelTranslator.IsPassthrough() {
-			translatedLabels = p.labelTranslator.TranslateLabelsMap(labels)
+		if !lt.IsPassthrough() {
+			translatedLabels = lt.TranslateLabelsMap(labels)
 		}
 		ensureSyntheticServiceName(translatedLabels)
 		// Apply drop conditions to stream labels: Loki | drop field=value removes the
 		// field from the label set when the value matches, even for stream labels.
 		if len(dropConditions) > 0 {
-			if _, newLabels, changed := applyDropConditionsToStreamLabels(dropConditions, streamLabels, translatedLabels, p.labelTranslator); changed {
+			if _, newLabels, changed := applyDropConditionsToStreamLabels(dropConditions, streamLabels, translatedLabels, lt); changed {
 				translatedLabels = newLabels
 			}
 		}
 		// Apply bare-field drop to stream labels, then the keep stages.
 		// | drop f removes f from the stream label set unconditionally.
 		if len(bareDropFields) > 0 {
-			if _, newLabels, changed := applyBareDropToStreamLabels(bareDropFields, streamLabels, translatedLabels, p.labelTranslator); changed {
+			if _, newLabels, changed := applyBareDropToStreamLabels(bareDropFields, streamLabels, translatedLabels, lt); changed {
 				translatedLabels = newLabels
 			}
 		}
 		if len(keeps) > 0 {
-			if newLabels, changed := keeps.streamLabels(translatedLabels, p.labelTranslator); changed {
+			if newLabels, changed := keeps.streamLabels(translatedLabels, lt); changed {
 				translatedLabels = newLabels
 			}
 		}
@@ -694,7 +696,7 @@ func (d cachedLogQueryStreamDescriptor) finalLabels() map[string]string {
 }
 
 //nolint:gocyclo // line-by-line VL→Loki stream conversion with categorized labels, structured metadata, dup-timestamp handling and optional pattern collection; branching is inherent to the conversion contract.
-func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, categorizedLabels bool, emitStructuredMetadata bool, collectPatterns bool) ([]map[string]interface{}, []map[string]interface{}, error) {
+func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, originalQuery, step string, categorizedLabels bool, emitStructuredMetadata bool, collectPatterns bool) ([]map[string]interface{}, []map[string]interface{}, error) {
 	type streamEntry struct {
 		Labels   map[string]string
 		Values   []interface{}
@@ -715,6 +717,7 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 	streamOrder := make([]string, 0, 32)
 	streamDescriptorCache := make(map[string]cachedLogQueryStreamDescriptor, 16)
 	rowLevels := p.newLogRowLevels()
+	lt := p.labelsFor(ctx)
 	exposureCache := make(map[string][]metadataFieldExposure, 16)
 	classifyAsParsed := hasLabelParserStage(originalQuery)
 	exposure := p.lineFieldExposure(originalQuery)
@@ -810,7 +813,7 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 		// logRowStreamDescriptor uses m[string([]byte)] (zero-alloc lookup)
 		// and only promotes to heap strings on cache miss (once per unique
 		// stream and level pair).
-		desc := p.logRowStreamDescriptor(rawStream, rowStream, levelBytes, detected, levelAsMetadata, levelStages, streamDescriptorCache)
+		desc := p.logRowStreamDescriptor(lt, rawStream, rowStream, levelBytes, detected, levelAsMetadata, levelStages, streamDescriptorCache)
 
 		// classifyEntryMetadataFieldsFJ returns smBuf/pfBuf directly (no copy).
 		// buildStreamValue → metadataFieldMap copies them before the next iteration
@@ -836,14 +839,14 @@ func (p *Proxy) vlReaderToLokiStreams(r io.Reader, originalQuery, step string, c
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}
 			dropEntryFields(bareDropFields, structuredMetadata, parsedFields)
-			keeps.entry(structuredMetadata, parsedFields, p.labelTranslator)
+			keeps.entry(structuredMetadata, parsedFields, lt)
 			if mergeMetadata {
 				parsedFields = mergeMetadataIntoParsed(structuredMetadata, parsedFields, pfBuf)
 			}
 		}
 		streamKey, streamLabels := resolveLogQueryStream(
 			desc, dropConditions, bareDropFields, keeps,
-			parsedFields, mergeParsed, captureFields, p.labelTranslator,
+			parsedFields, mergeParsed, captureFields, lt,
 		)
 		se, ok := streamMap[streamKey]
 		if !ok {
@@ -1259,7 +1262,7 @@ func setDetectedLevelMetadata(structuredMetadata, smBuf, streamLabels map[string
 // levelAsMetadata the stream labels are the stored stream fields only.
 // Otherwise the raw level field and the derived detected_level join the
 // stream labels, and entries with different values form separate streams.
-func (p *Proxy) logRowStreamDescriptor(rawStream []byte, s logRowStream, levelBytes []byte, d detectedLevel, levelAsMetadata bool, stages levelDropKeep, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
+func (p *Proxy) logRowStreamDescriptor(lt *LabelTranslator, rawStream []byte, s logRowStream, levelBytes []byte, d detectedLevel, levelAsMetadata bool, stages levelDropKeep, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
 	// Build the key "<stream>\x00<level>\x00<detected_level>" in a stack
 	// buffer; m[string(key)] is a zero-alloc lookup, and append moves longer
 	// keys to the heap instead of truncating them.
@@ -1288,8 +1291,8 @@ func (p *Proxy) logRowStreamDescriptor(rawStream []byte, s logRowStream, levelBy
 	ensureSyntheticServiceName(rawLabels)
 
 	translatedLabels := rawLabels
-	if p != nil && p.labelTranslator != nil && !p.labelTranslator.IsPassthrough() {
-		translatedLabels = p.labelTranslator.TranslateLabelsMap(rawLabels)
+	if lt != nil && !lt.IsPassthrough() {
+		translatedLabels = lt.TranslateLabelsMap(rawLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}
 	var staged *stagedStreamLabels
@@ -1316,7 +1319,7 @@ const maxPresizedStreamLabels = 1 << 10
 // used by the metric paths that group raw rows by stream and level: detected_level
 // there takes the stream rule (ensureStreamDetectedLevel) until metric grouping
 // derives it.
-func (p *Proxy) logQueryStreamDescriptorMiss(rawStream, level, cacheKey string, streamLabelCache map[string]map[string]string, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
+func (p *Proxy) logQueryStreamDescriptorMiss(lt *LabelTranslator, rawStream, level, cacheKey string, streamLabelCache map[string]map[string]string, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
 	baseLabels, ok := streamLabelCache[rawStream]
 	if !ok {
 		baseLabels = parseStreamLabels(rawStream)
@@ -1347,10 +1350,10 @@ func (p *Proxy) logQueryStreamDescriptorMiss(rawStream, level, cacheKey string, 
 	ensureStreamDetectedLevel(rawLabels, baseLabels)
 	ensureSyntheticServiceName(rawLabels)
 
-	passthrough := p == nil || p.labelTranslator == nil || p.labelTranslator.IsPassthrough()
+	passthrough := lt == nil || lt.IsPassthrough()
 	translatedLabels := rawLabels
 	if !passthrough {
-		translatedLabels = p.labelTranslator.TranslateLabelsMap(rawLabels)
+		translatedLabels = lt.TranslateLabelsMap(rawLabels)
 		ensureStreamDetectedLevel(translatedLabels, baseLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}
@@ -1366,12 +1369,12 @@ func (p *Proxy) logQueryStreamDescriptorMiss(rawStream, level, cacheKey string, 
 	return desc
 }
 
-func (p *Proxy) logQueryStreamDescriptor(rawStream, level string, streamLabelCache map[string]map[string]string, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
+func (p *Proxy) logQueryStreamDescriptor(lt *LabelTranslator, rawStream, level string, streamLabelCache map[string]map[string]string, descriptorCache map[string]cachedLogQueryStreamDescriptor) cachedLogQueryStreamDescriptor {
 	cacheKey := rawStream + "\x00" + strings.TrimSpace(level)
 	if desc, ok := descriptorCache[cacheKey]; ok {
 		return desc
 	}
-	return p.logQueryStreamDescriptorMiss(rawStream, strings.TrimSpace(level), cacheKey, streamLabelCache, descriptorCache)
+	return p.logQueryStreamDescriptorMiss(lt, rawStream, strings.TrimSpace(level), cacheKey, streamLabelCache, descriptorCache)
 }
 
 // classifyEntryMetadataFields fills smBuf and pfBuf with structured metadata

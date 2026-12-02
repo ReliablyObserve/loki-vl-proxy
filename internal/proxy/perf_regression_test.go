@@ -869,7 +869,7 @@ func TestExtractManualSampleValueFJ_Count(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"_time":"2024-01-01T00:00:00Z","_msg":"any","_stream":"{}"}`)
-	got, ok := p.extractManualSampleValueFJ(v, "__count__", "")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "__count__", "")
 	if !ok || got != 1.0 {
 		t.Fatalf("__count__ must return 1; ok=%v val=%v", ok, got)
 	}
@@ -880,7 +880,7 @@ func TestExtractManualSampleValueFJ_Bytes_UsesMsg(t *testing.T) {
 	var fjp fj.Parser
 	msg := "hello world"
 	v, _ := fjp.Parse(fmt.Sprintf(`{"_time":"2024-01-01T00:00:00Z","_msg":%q,"_stream":"{}"}`, msg))
-	got, ok := p.extractManualSampleValueFJ(v, "__bytes__", "")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "__bytes__", "")
 	if !ok || got != float64(len(msg)) {
 		t.Fatalf("__bytes__ must return len(_msg)=%d; ok=%v val=%v", len(msg), ok, got)
 	}
@@ -890,7 +890,7 @@ func TestExtractManualSampleValueFJ_Bytes_EmptyMsg(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"_time":"2024-01-01T00:00:00Z","_msg":"","_stream":"{}"}`)
-	got, ok := p.extractManualSampleValueFJ(v, "__bytes__", "")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "__bytes__", "")
 	if !ok || got != 0 {
 		t.Fatalf("__bytes__ with empty msg must return 0; ok=%v val=%v", ok, got)
 	}
@@ -900,7 +900,7 @@ func TestExtractManualSampleValueFJ_FloatField_Default(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"_msg":"x","latency":3.14,"latency_ms":314}`)
-	got, ok := p.extractManualSampleValueFJ(v, "latency", "")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "latency", "")
 	if !ok || got != 3.14 {
 		t.Fatalf("numeric field: expected 3.14; ok=%v val=%v", ok, got)
 	}
@@ -910,7 +910,7 @@ func TestExtractManualSampleValueFJ_MissingField_ReturnsFalse(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"_msg":"x"}`)
-	_, ok := p.extractManualSampleValueFJ(v, "missing_field", "")
+	_, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "missing_field", "")
 	if ok {
 		t.Fatal("expected false for missing field")
 	}
@@ -920,7 +920,7 @@ func TestExtractManualSampleValueFJ_DurationConv(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"duration":"100ms"}`)
-	got, ok := p.extractManualSampleValueFJ(v, "duration", "duration")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "duration", "duration")
 	if !ok {
 		t.Fatal("expected ok=true for duration conv")
 	}
@@ -934,7 +934,7 @@ func TestExtractManualSampleValueFJ_BytesConv(t *testing.T) {
 	p := newGapTestProxy(t, "http://unused")
 	var fjp fj.Parser
 	v, _ := fjp.Parse(`{"size":"1KB"}`)
-	got, ok := p.extractManualSampleValueFJ(v, "size", "bytes")
+	got, ok := p.extractManualSampleValueFJ(p.labelTranslator, v, "size", "bytes")
 	if !ok {
 		t.Fatal("expected ok=true for bytes conv")
 	}

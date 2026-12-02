@@ -70,7 +70,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		labels = p.lokiLabelListing(labels)
+		labels = p.lokiLabelListing(ctx, labels)
 		// Loki answers label names sorted, as the cached answer is; VictoriaLogs
 		// orders its listing by hits.
 		sort.Strings(labels)
@@ -521,13 +521,14 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 		// Get a pooled keys slice (outside the loop to reuse across all stream entries)
 		kp := seriesKeysPool.Get().(*[]string)
 		keys := (*kp)[:0]
+		lt := p.labelsFor(r.Context())
 		for _, item := range arr {
 			streamStr := string(item.GetStringBytes("value"))
 			stream := parseStreamLabels(streamStr)
 			if len(stream) == 0 {
 				continue
 			}
-			labels := p.labelTranslator.TranslateLabelsMap(stream)
+			labels := lt.TranslateLabelsMap(stream)
 			ensureSyntheticServiceName(labels)
 
 			// Reuse the keys slice (reset length, keep capacity)
@@ -700,6 +701,7 @@ func (p *Proxy) resolveTargetLabelFields(ctx context.Context, targetLabels strin
 	if len(fields) == 0 {
 		return nil
 	}
+	lt := p.labelsFor(ctx)
 
 	var (
 		available []string
@@ -709,7 +711,7 @@ func (p *Proxy) resolveTargetLabelFields(ctx context.Context, targetLabels strin
 	needsInventory := false
 	if p.labelTranslator != nil && p.labelTranslator.style == LabelStyleUnderscores {
 		for _, field := range fields {
-			translated := p.labelTranslator.ToVL(field)
+			translated := lt.ToVL(field)
 			if translated == strings.TrimSpace(field) && strings.Contains(field, "_") {
 				needsInventory = true
 				break
@@ -741,9 +743,9 @@ func (p *Proxy) resolveTargetLabelFields(ctx context.Context, targetLabels strin
 		if name == "" {
 			continue
 		}
-		mapped := p.labelTranslator.ToVL(name)
+		mapped := lt.ToVL(name)
 		if len(available) > 0 {
-			candidates := p.labelTranslator.ResolveLabelCandidates(name, available)
+			candidates := lt.ResolveLabelCandidates(name, available)
 			if len(candidates.candidates) > 0 {
 				if candidates.ambiguous {
 					p.log.Debug("ambiguous label alias for targetLabels; using first candidate",
@@ -998,7 +1000,7 @@ func (p *Proxy) detectedLabelValuesForField(ctx context.Context, fieldName, quer
 	for name := range summaries {
 		available = append(available, name)
 	}
-	resolution := p.labelTranslator.ResolveLabelCandidates(fieldName, available)
+	resolution := p.labelsFor(ctx).ResolveLabelCandidates(fieldName, available)
 	if len(resolution.candidates) == 0 {
 		resolution = fieldResolution{candidates: []string{fieldName}}
 		// A mapping name the alias mode does not list reads its field's labels.

@@ -427,7 +427,12 @@ cluster, so check at least:
 - Resource bounds on crafted input: memory, CPU, regexp compilation, nesting
   and recursion depth, fan-out, cache growth. Fuzz new parsers and decoders.
 - Tenant isolation: cache and plan keys carry the tenant scope; no answer is
-  reused across tenants or served to a peer for another tenant.
+  reused across tenants or served to a peer for another tenant. State learned
+  from a tenant's data is kept per VictoriaLogs tenant scope: a request reads the
+  learned field aliases only through `p.labelsFor(ctx)`, the view of its scope
+  (`internal/proxy/label_alias_scopes.go`; `TestNoRequestPathReadsAliasesUnscoped`
+  fails on an unscoped read), and an in-memory memo of text computed through
+  them keys in `aliasMemoKey()`.
 - Credentials in keys: a credential (forwarded header or cookie, backend
   basic auth) reaches a cache key, snapshot or log line only through the keyed
   digest in `internal/proxy/credential_digest.go`, never as a plain hash. A

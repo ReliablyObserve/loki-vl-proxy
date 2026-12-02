@@ -63,6 +63,7 @@ func (lt *LabelTranslator) SetFieldMappingLabelMode(mode FieldMappingLabelMode) 
 	if mode != FieldMappingLabelModeOriginal && mode != FieldMappingLabelModeAlias && mode != FieldMappingLabelModeBoth {
 		return
 	}
+	defer lt.learnedScopes.dropViews()
 	lt.labelMode = mode
 	lt.listing = make(map[string][]string, len(lt.vlToLoki))
 	lt.aliases = make(map[string][]string, len(lt.vlToLoki))
@@ -408,7 +409,7 @@ func (lt *LabelTranslator) otherListedNames(labels map[string]string) []string {
 }
 
 // lokiLabelListing is the /labels answer for a VictoriaLogs name listing.
-func (p *Proxy) lokiLabelListing(listed []string) []string {
+func (p *Proxy) lokiLabelListing(ctx context.Context, listed []string) []string {
 	filtered := make([]string, 0, len(listed))
 	for _, v := range listed {
 		// Filter VL internal fields only (before translation). A detected_level
@@ -419,9 +420,10 @@ func (p *Proxy) lokiLabelListing(listed []string) []string {
 		filtered = append(filtered, v)
 	}
 	// Apply label name translation (e.g., dots → underscores)
-	labels := p.labelTranslator.TranslateLabelsList(filtered)
-	if len(listed) > 0 && p.labelTranslator.listsAliases() {
-		labels = appendUniqueStrings(labels, p.declaredListingNames(listed)...)
+	lt := p.labelsFor(ctx)
+	labels := lt.TranslateLabelsList(filtered)
+	if len(listed) > 0 && lt.listsAliases() {
+		labels = appendUniqueStrings(labels, p.declaredListingNames(lt, listed)...)
 	}
 	return appendSyntheticLabels(labels)
 }
@@ -432,11 +434,10 @@ func (p *Proxy) lokiLabelListing(listed []string) []string {
 //   - another declared field that listed does not hold is listed under its
 //     -label-style name when it is mapped (an alias is listed for a field with
 //     data only), and as in the default mode when it is not.
-func (p *Proxy) declaredListingNames(listed []string) []string {
+func (p *Proxy) declaredListingNames(lt *LabelTranslator, listed []string) []string {
 	if len(p.declaredLabelNames) == 0 {
 		return nil
 	}
-	lt := p.labelTranslator
 	// The default mode learns these from the listing it appends them to.
 	lt.LearnFieldAliases(p.declaredLabelFields)
 	have := make(map[string]struct{}, len(listed))

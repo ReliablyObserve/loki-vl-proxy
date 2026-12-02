@@ -27,7 +27,7 @@ func BenchmarkPatternHistoryCachedWindows(b *testing.B) {
 	now := time.Now().UTC().Add(-48 * time.Hour).Truncate(2 * time.Hour)
 	end := now.Add(-lokiPatternRetention)
 	start := now.Add(-24 * time.Hour) // on a window boundary: no window is cut
-	filter, _ := p.patternSelectorFilter(`{app="api"}`)
+	filter, _ := p.patternSelectorFilter(p.labelTranslator, `{app="api"}`)
 	step, _ := patternCountsStep(start.UnixNano(), now.UnixNano(), "")
 	scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: end.UnixNano(), step: step}
 	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/patterns", nil).WithContext(context.Background())

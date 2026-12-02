@@ -489,7 +489,7 @@ func BenchmarkQueryRangeWindowEntries_ParsedJSON(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		entries := p.vlLogsToLokiWindowEntries(body, query, false, false)
+		entries := p.vlLogsToLokiWindowEntries(context.Background(), body, query, false, false)
 		_ = groupQueryRangeWindowEntries(entries, "backward", false, false)
 	}
 }
@@ -506,7 +506,7 @@ func BenchmarkLogQueryStreams_ParsedJSON(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), query, "", false, false, false); err != nil {
+		if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), query, "", false, false, false); err != nil {
 			b.Fatal(err)
 		}
 	}

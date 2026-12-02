@@ -691,7 +691,7 @@ func TestOrderedJSONRowProjection(t *testing.T) {
 			if !ok {
 				t.Fatal("expected an ordered JSON plan")
 			}
-			if got := p.orderedJSONRowProjection(plan); got != tc.want {
+			if got := p.orderedJSONRowProjection(p.labelTranslator, plan); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -1819,7 +1819,7 @@ func TestOrderedJSONRowProjectionKeepsTheStoredLevelFields(t *testing.T) {
 			if !ok || !plan.derivesLevel {
 				t.Fatal("expected a plan deriving detected_level")
 			}
-			if got := p.orderedJSONRowProjection(plan); got != "" {
+			if got := p.orderedJSONRowProjection(p.labelTranslator, plan); got != "" {
 				t.Fatalf("projection %q hides the stored level fields from the derivation", got)
 			}
 			got := rowEvaluatorMatrix(t, p, plan, start, end, time.Minute)

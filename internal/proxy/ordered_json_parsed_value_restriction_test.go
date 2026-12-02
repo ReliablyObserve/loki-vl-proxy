@@ -206,7 +206,7 @@ func fullReadSeries(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, start, 
 	if err != nil {
 		return nil, err
 	}
-	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(plan), start.Add(-plan.window), end, start, end, step); err != nil {
+	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(p.labelTranslator, plan), start.Add(-plan.window), end, start, end, step); err != nil {
 		return nil, err
 	}
 	return reader.series, nil
@@ -416,7 +416,7 @@ func TestParsedValueRestrictionMatchesFullRead(t *testing.T) {
 					continue
 				}
 				plans++
-				r := p.parsedValueRestriction(plan)
+				r := p.parsedValueRestriction(p.labelTranslator, plan)
 				if r == nil {
 					if !strings.Contains(v, " ") {
 						t.Fatalf("%s: no restriction for an eligible value", query)
@@ -527,7 +527,7 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 				t.Fatalf("raw reads %d, listings %d; want %d, %d", b.rawReads, len(b.listings), tc.reads, tc.listings)
 			}
 			// The rows held by the stored field count: without them the answer would be smaller.
-			if r := p.parsedValueRestriction(plan); r == nil || (tc.reads == 1 && !strings.Contains(r.pipe, quoteLogsQLIdent(tc.field)+":*")) {
+			if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || (tc.reads == 1 && !strings.Contains(r.pipe, quoteLogsQLIdent(tc.field)+":*")) {
 				t.Fatalf("restriction %+v does not keep the rows of %s", r, tc.field)
 			}
 		})
@@ -535,7 +535,7 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 	// Mutant: a restriction that skips the listing loses the rows of the sanitized spelling.
 	b := newRestrictionBackend(t, rows("ID."))
 	p := newRestrictionProxy(t, b.url, 0)
-	r := p.parsedValueRestriction(plan)
+	r := p.parsedValueRestriction(p.labelTranslator, plan)
 	r.verify = false
 	ctx := context.Background()
 	base, _ := p.translateQueryWithContext(ctx, plan.statsQuery())
@@ -591,7 +591,7 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	p.jsonLineFieldsAsLineKeys = true
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`)
-	if p.jsonLineKeysActive() && p.parsedValueRestriction(plan) != nil {
+	if p.jsonLineKeysActive() && p.parsedValueRestriction(p.labelTranslator, plan) != nil {
 		t.Fatal("a placeholder line built from fields is restricted")
 	}
 }
@@ -625,7 +625,7 @@ func TestParsedValueRestrictionPipeText(t *testing.T) {
 		if !ok {
 			t.Fatalf("%q: no plan", tc.value)
 		}
-		r := p.parsedValueRestriction(plan)
+		r := p.parsedValueRestriction(p.labelTranslator, plan)
 		got := ""
 		if r != nil {
 			got = r.pipe
@@ -680,7 +680,7 @@ func FuzzParsedValueRestriction(f *testing.F) {
 		if !ok {
 			return
 		}
-		r := p.parsedValueRestriction(plan)
+		r := p.parsedValueRestriction(p.labelTranslator, plan)
 		if r == nil {
 			return
 		}
@@ -754,24 +754,24 @@ func TestParsedValueRestrictionOverCapKeepsLokiError(t *testing.T) {
 func TestParsedValueRestrictionExposures(t *testing.T) {
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	for name, want := range map[string]bool{"ID": true, "ID.": true, "ID..": true, "I.D": false, "IDx": false, "_msg": false} {
-		if got := p.exposesLabel(name, "ID"); got != want {
+		if got := p.exposesLabel(p.labelTranslator, name, "ID"); got != want {
 			t.Fatalf("underscore style: field %q exposes ID %v, want %v", name, got, want)
 		}
 	}
 	p.labelTranslator = NewLabelTranslator(LabelStylePassthrough, nil)
-	if p.exposesLabel("ID.", "ID") || !p.exposesLabel("ID", "ID") {
+	if p.exposesLabel(p.labelTranslator, "ID.", "ID") || !p.exposesLabel(p.labelTranslator, "ID", "ID") {
 		t.Fatal("passthrough style: only the label's own name exposes it")
 	}
 	p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, []FieldMapping{{VLField: "id.x", LokiLabel: "ID"}})
 	p.labelTranslator.SetFieldMappingLabelMode(FieldMappingLabelModeBoth)
-	if !p.exposesLabel("id.x", "ID") {
+	if !p.exposesLabel(p.labelTranslator, "id.x", "ID") {
 		t.Fatal("both mode: the mapped field exposes its label")
 	}
-	if got := p.parsedValueStoredNames("ID"); !reflect.DeepEqual(got, []string{"ID", "id.x"}) {
+	if got := p.parsedValueStoredNames(p.labelTranslator, "ID"); !reflect.DeepEqual(got, []string{"ID", "id.x"}) {
 		t.Fatalf("stored names %v", got)
 	}
 	p.labelTranslator = nil
-	if got := p.parsedValueStoredNames("ID"); !reflect.DeepEqual(got, []string{"ID"}) || p.exposesLabel("ID.", "ID") {
+	if got := p.parsedValueStoredNames(p.labelTranslator, "ID"); !reflect.DeepEqual(got, []string{"ID"}) || p.exposesLabel(p.labelTranslator, "ID.", "ID") {
 		t.Fatalf("no translator: stored names %v", got)
 	}
 	// An unpack split plan keeps the full read.
@@ -820,7 +820,7 @@ func TestParsedValueRestrictionKeepsRecordedLokiLabels(t *testing.T) {
 			if !ok {
 				continue
 			}
-			restriction := p.parsedValueRestriction(plan)
+			restriction := p.parsedValueRestriction(p.labelTranslator, plan)
 			if restriction == nil {
 				continue
 			}
@@ -843,7 +843,7 @@ func TestParsedValueRestrictionTooLongReadsFullRows(t *testing.T) {
 	b := newRestrictionBackend(t, restrictionRows(s0, 100, "logfmt"))
 	p := newRestrictionProxy(t, b.url, 0)
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
-	r := p.parsedValueRestriction(plan)
+	r := p.parsedValueRestriction(p.labelTranslator, plan)
 	long := strings.Repeat("x", vlDefaultMaxQueryLen)
 	reader, _ := p.newOrderedJSONRowReader()
 	if _, done, err := p.readRestrictedOrderedJSONRows(context.Background(), plan, r, reader, long, long, start.Add(-plan.window), start, end, time.Minute); done || err != nil {

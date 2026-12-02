@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -143,7 +144,7 @@ func TestOptimization_VLReaderToLokiStreams_CollectsPatterns(t *testing.T) {
 		"",
 	}, "\n")
 
-	streams, patterns, err := p.vlReaderToLokiStreams(bytes.NewReader([]byte(body)), `{app="api"} |= "users"`, "1m", false, false, true)
+	streams, patterns, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader([]byte(body)), `{app="api"} |= "users"`, "1m", false, false, true)
 	if err != nil {
 		t.Fatalf("vlReaderToLokiStreams error: %v", err)
 	}
