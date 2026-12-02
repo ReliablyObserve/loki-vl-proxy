@@ -82,7 +82,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
-	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "numeric-filter-errors",
 }
 
 func load(root string) (records, error) {
@@ -705,6 +705,55 @@ func unpackMetrics(r records) string {
 	return b.String()
 }
 
+// numericFilterErrors is a numeric label filter after a parser asked cold through the API: per query and range the
+// median of the cold samples of each build and of Loki with the status they answered, the VictoriaLogs calls of the
+// last cold sample, and whether each build's answer equals Loki's (status, series and values).
+func numericFilterErrors(r records) string {
+	rec := r["numeric-filter-errors"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	type key struct{ cell, rng string }
+	var order []key
+	seen := map[key]bool{}
+	for _, x := range rec.Rows {
+		k := key{x.Cell, x.Range}
+		if !seen[k] {
+			seen[k] = true
+			order = append(order, k)
+		}
+	}
+	var rows [][]string
+	for _, k := range order {
+		cell := func(build string) []row {
+			return rec.pick(func(x row) bool { return x.Cell == k.cell && x.Range == k.rng && x.Build == build })
+		}
+		main, change, loki := cell("main"), cell("change"), cell("loki")
+		last := func(rs []row) row {
+			if len(rs) == 0 {
+				return row{}
+			}
+			return rs[len(rs)-1]
+		}
+		timed := func(rs []row) string {
+			return whole(median(values(rs, ms))) + " ms (" + strconv.Itoa(last(rs).Status) + ")"
+		}
+		equal := func(rs []row) string {
+			if last(rs).EqualRef == nil {
+				return "-"
+			}
+			if *last(rs).EqualRef {
+				return "yes"
+			}
+			return "no"
+		}
+		rows = append(rows, []string{cellName(strings.ReplaceAll(k.cell, "|", `\|`)), k.rng, timed(main), timed(change), timed(loki),
+			whole(last(main).VLCalls) + " / " + whole(last(change).VLCalls), equal(main) + " / " + equal(change)})
+	}
+	table(&b, []string{"query", "range", "main (median cold, status)", "change (median cold, status)", "Loki (median, status)",
+		"VL calls main / change", "same answer as Loki, main / change"}, rows)
+	return b.String()
+}
+
 // drilldownBudgetCells are the Drilldown metadata requests of #1909's record.
 var drilldownBudgetCells = []string{"volume", "labels", "values_pod", "detected_labels", "detected_fields", "index_stats"}
 
@@ -1061,6 +1110,7 @@ var blocks = map[string][]struct {
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
 		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
 		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction},
+		{"numeric-filter-errors", numericFilterErrors},
 	},
 }
 
