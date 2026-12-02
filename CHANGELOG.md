@@ -8,10 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+
 - The `query_range` window prefilter cut the LogsQL at the first `|` byte to build its `/select/logsql/hits` query, quotes not considered, so a regexp or phrase filter containing a pipe (`|~ "a|b"`) reached VictoriaLogs as an unterminated token (`~"a`), was refused ("compound token cannot start with"), and the request read every split window instead of skipping the empty ones. The prefilter query now ends at the first pipe outside a quoted token. (#TBD)
 
 ### Performance
 
+- A `| json` or `| logfmt` metric query that the raw-row evaluator answers reads only the rows an exact label filter after the parser can let through (`| logfmt | ID="v"`), with the same answer: Grafana Explore's logs volume (`sum by (level, detected_level)`) over a large selector with such a filter answers where it failed with `500 ResourceExhausted` at the decoded-body limit. With a translated label style (the default underscores) the read is proven by one `field_names` call per window, cached for a settled window under the label routes' key; a restriction that was not proven is remembered for the same selector, so the next requests read the full rows at once. The restricted read and a full read after it share one row and byte budget, a restricted text over VictoriaLogs' query length limit or refused by it reads the full rows, and an escape such as `\n` or `\t` in a line no longer keeps it when the value holds the escape's letter but no backslash (a stack trace with a service name filter). A selector whose full read held a row over the evaluator's own bounds (a line over 1 MiB) that the filter cannot let through answers 200 as Loki does instead of a 500 (#1937).
 - A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ## [2.415.0] - 2026-12-02
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
+
 
 ## [2.414.0] - 2026-12-02
 
