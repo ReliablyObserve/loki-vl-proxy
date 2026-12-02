@@ -115045,6 +115045,7 @@
       "warm_p50": 0.011
     }
   ],
+  "semantics/label-filter-numeric-equality": [],
   "semantics/label-inventory-exact-and-incremental": [
     {
       "baseline": "release",
@@ -118013,6 +118014,7 @@
       "warm_p50": 0.001
     }
   ],
+  "semantics/level-filter-after-stage": [],
   "semantics/line-filter-or-alternatives": [
     {
       "baseline": "release",
@@ -122143,6 +122145,164 @@
       "valid": true,
       "verdict_vs_baseline": "same",
       "warm_p50": 0.003
+    }
+  ],
+  "semantics/parsed-key-sum-skips-logfmt": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.099,
+      "date": "2026-11-30",
+      "label": "daily-parser-stream-grouped-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.03,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 392,
+          "entriesFound": 2,
+          "entriesRequested": 2
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.009,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "parser-stream-grouped",
+      "shape": "SG6 count by a parsed key, json, logfmt, drop (control)",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.011
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 2.212,
+      "date": "2026-11-30",
+      "label": "daily-parser-stream-grouped-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.402,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 25
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 12862,
+          "entriesFound": 26,
+          "entriesRequested": 26
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.013,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "parser-stream-grouped",
+      "shape": "SG6 count by a parsed key, json, logfmt, drop (control)",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.011
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.558,
+      "date": "2026-11-30",
+      "label": "daily-parser-stream-grouped-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.254,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 7
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 2980,
+          "entriesFound": 8,
+          "entriesRequested": 8
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.013,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "6h",
+      "set": "parser-stream-grouped",
+      "shape": "SG6 count by a parsed key, json, logfmt, drop (control)",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.013
     }
   ],
   "semantics/parser-probe-drop-keeps-range": [

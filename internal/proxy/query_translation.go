@@ -787,7 +787,7 @@ func operandsKeepTheirParsers(logql string) bool {
 
 func (p *Proxy) preferWorkingParser(ctx context.Context, logql, start, end string) string {
 	opStart := time.Now()
-	if !hasParserStage(logql, "json") || !hasParserStage(logql, "logfmt") || operandsKeepTheirParsers(logql) {
+	if !hasParserStage(logql, "json") || !hasParserStage(logql, "logfmt") || operandsKeepTheirParsers(logql) || p.parsesHeldLevel(logql) {
 		p.observeInternalOperation(ctx, "prefer_working_parser", "bypass", time.Since(opStart))
 		return logql
 	}

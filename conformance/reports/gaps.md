@@ -73,7 +73,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `cache-answer-ttl-shorten-only` — An operator can shorten the cache TTL of each Loki answer class, never lengthen it, and replicas or restarts with other settings never serve each other's entries | 11 | 2 | partial |
 | observability | `cache-eviction-signals` — The cache says why entries leave a tier or never enter it, how old and how reused they were, and which TTL each answer class has | 8 | 4 | partial |
 | semantics | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | 13 | 5 | unknown |
-| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 15 | unknown |
+| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 16 | unknown |
 | resource_control | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | 12 | 19 | partial |
 | performance | `cache-reuse-retention` — Under capacity pressure the memory cache keeps entries that are read again, and can hand evicted reused entries to the disk cache, without changing a TTL or an answer | 7 | 3 | partial |
 | observability | `cache-sizing-signals` — The cache says whether a larger budget or a longer TTL would answer more, how large the working set is, how long until a key is asked again, and its byte hit ratio per answer class | 7 | 3 | partial |
@@ -117,7 +117,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | 4 | 3 | unknown |
 | limits | `series-limits-and-partial-results` — Series limits: error, or partial result with a warning | 13 | 13 | partial |
 | identity | `service-name-derivation` — service_name follows Loki's discovery order | 20 | 1 | partial |
-| severity | `severity-detected-level-derivation` — detected_level is derived on the read path | 12 | 22 | partial |
+| severity | `severity-detected-level-derivation` — detected_level is derived on the read path | 12 | 23 | partial |
 | severity | `severity-exposure-surfaces` — Where detected_level and level must appear | 7 | 5 | partial |
 | resource_control | `shutdown-releases-background-work` — Shutting a proxy down stops every goroutine it started | 3 | 7 | unknown |
 | semantics | `tail-reads-settled-rows` — A live tail reads only rows VictoriaLogs has made searchable, so no line of a stream is skipped | 2 | 3 | unknown |
@@ -164,6 +164,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 |---|---|---|---|---|---|---|
 | `parser-json` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `parser-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
+| `semantics/parsed-key-sum-skips-logfmt` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/stream-grouped-sum-skips-parsers` | 3 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |

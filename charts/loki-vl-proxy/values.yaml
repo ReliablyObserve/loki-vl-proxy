@@ -139,7 +139,7 @@ extraArgs:
   # drilldown-series-limit-mode: "loki"                # Logs Drilldown range answer over the series limit: loki (default) = Loki's (the series met first, cut at the step where the first series past the limit appears); busiest = the busiest series over the whole range
   # drilldown-series-limit-split-interval: "1h"        # loki mode: Loki's split_queries_by_interval; each split of a Drilldown range answer over the limit is cut on its own; 0 = one split
   # drilldown-series-limit-instant-split-interval: "1h" # loki mode: Loki's split_instant_metric_queries_by_interval; a Drilldown instant answer over the limit with a longer range carries no warning; 0 = always warn
-  # stats-query-range-concurrency: "4"                  # max concurrent stats_query_range calls to VL; higher = more VL CPU pressure; 0 = built-in default of 4
+  # stats-query-range-concurrency: "6"                  # max concurrent stats_query_range calls to VL; higher = more VL CPU pressure; 0 = built-in default of 6
   # drilldown-burst-window-ms: "50"
   # drilldown-burst-max-fields: "30"
   # drilldown-field-batch-window-ms: "100"               # deprecated, no effect: Drilldown field breakdowns are answered exactly
