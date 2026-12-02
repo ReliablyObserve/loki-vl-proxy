@@ -486,6 +486,33 @@ func semanticsStreamsRest() []Stream {
 			Route:   RouteLokiPushRaw,
 		},
 		{
+			// Keys named like OpenTelemetry attributes on the line only (host_id is host.id under -label-style=underscores):
+			// the filter after the parser reads the parsed key where the entry stores no host.id field.
+			Name:   "otel-parsed-label",
+			Cases:  []string{"semantics/otel-name-label-filter-after-parser"},
+			Labels: m{"app": "otel-parsed-label"},
+			Entries: lines(
+				`level=info host_id=h-0 k8s_pod_name=pod-0 msg=plain`,
+				`level=info host_id=h-1 k8s_pod_name=pod-1 msg=plain`,
+				`level=warn host_id=h-1 k8s_pod_name=pod-2 msg=plain`,
+				`level=info msg=nokey`,
+			),
+			Route: RouteJSONLine,
+		},
+		{
+			// The same keys beside a stored host.id (structured metadata host_id on Loki) and spelled with a dot: the
+			// grouping answers one series per VictoriaLogs group (semantics/otel-label-grouping-after-parser).
+			Name:   "otel-parsed-label-mixed",
+			Cases:  []string{"semantics/otel-label-grouping-after-parser"},
+			Labels: m{"app": "otel-parsed-label-mixed"},
+			Entries: []Entry{
+				{Line: `level=info host_id=h-1 msg=plain`},
+				{Line: `level=info host.id=h-1 msg=dotted`},
+				{Line: `level=info host_id=h-2 msg=stored`, LokiMetadata: m{"host_id": "stored-1"}, VLFields: m{"host.id": "stored-1"}},
+			},
+			Route: RouteJSONLine,
+		},
+		{
 			// 12 lines: Loki groups sum by (a) as `1`: 7 and none: 5; the proxy reads 5 groups (a=2, a="unterminated, a==1).
 			Name:   "logfmt-malformed",
 			Cases:  []string{"semantics/logfmt-malformed-lines"},

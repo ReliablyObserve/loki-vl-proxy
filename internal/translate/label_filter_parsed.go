@@ -99,10 +99,28 @@ func ParsedKeysOf(label, translated string) []string {
 // After a json or logfmt parser such a label is the stored value where the entry holds the field and the parser's
 // key otherwise. service_name is not one: the proxy derives it for every entry, as Loki attaches it to every stream.
 func StoredDottedSpelling(label, translated string) bool {
-	if translated == label || label == "service_name" || !hasByte(translated, '.') || ParsedKeysOf(label, label) == nil {
+	if translated == label || label == "service_name" || len(translated) != len(label) || label == "" || label[0] == '_' ||
+		translated[len(translated)-1] == '.' {
 		return false
 	}
-	return slices.Contains(ParsedKeyVariants(label), translated)
+	// Byte by byte, with no list of spellings: every byte equal, or an underscore of the label a dot of the field.
+	dotted := false
+	for i := 0; i < len(label); i++ {
+		switch c := label[i]; {
+		case c == translated[i]:
+			if c == '.' || c == '-' || c == ParsedKeySep[0] || c == ExtractedMarker[0] {
+				return false // not a sanitized label name (ParsedKeysOf)
+			}
+		case c == '_' && translated[i] == '.':
+			if i > 0 && translated[i-1] == '.' {
+				return false // adjacent dots: no key a parser stores
+			}
+			dotted = true
+		default:
+			return false
+		}
+	}
+	return dotted
 }
 
 // ParsedKeyMatchesEmpty reports whether a label filter accepts an absent (empty) label, where value is the

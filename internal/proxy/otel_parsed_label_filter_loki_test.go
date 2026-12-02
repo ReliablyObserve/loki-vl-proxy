@@ -103,7 +103,7 @@ var otelParsedLabelQueries = func() []string {
 // answers (recorded with the engine oracle) over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve,
 // LVP_RUN_ORACLES=1).
 //
-// conformance: semantics/otel-label-filter-after-parser
+// conformance: semantics/otel-name-label-filter-after-parser
 func TestOTelParsedLabelFilterMatchesLoki(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	streams, store := otelParsedLabelData(s0)

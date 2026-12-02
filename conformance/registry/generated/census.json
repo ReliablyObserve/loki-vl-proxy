@@ -949,8 +949,11 @@
     "semantics/ordered-capture-target-reuse-residual | compare:observed",
     "semantics/ordered-capture-target-reuse-residual | gap:open",
     "semantics/ordered-capture-target-reuse-residual | query",
+    "semantics/otel-label-grouping-after-parser | compare:observed",
+    "semantics/otel-label-grouping-after-parser | gap:open",
+    "semantics/otel-label-grouping-after-parser | query",
     "semantics/otel-name-label-filter-after-parser | compare:observed",
-    "semantics/otel-name-label-filter-after-parser | gap:open",
+    "semantics/otel-name-label-filter-after-parser | gap:fixed",
     "semantics/otel-name-label-filter-after-parser | query",
     "semantics/outer-by-over-without-reads-level-as-label | compare:observed",
     "semantics/outer-by-over-without-reads-level-as-label | gap:open",
@@ -2528,6 +2531,7 @@
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_vector_test.go | semantics/pipeline-error-text-parity",
+    "internal/proxy/otel_parsed_label_filter_loki_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/proxy/outbound_guard_test.go | semantics/reserved-field-name-case-outbound",
     "internal/proxy/parenthesized_range_test.go | loki_api_v1_query",
     "internal/proxy/parenthesized_range_test.go | loki_api_v1_query_range",
@@ -3360,6 +3364,7 @@
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_syntax_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_parsed_test.go | architecture-syntax-package-layering",
+    "internal/queryplan/lower/label_filter_parsed_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/queryplan/lower/label_filter_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/level_after_stage_oracle_test.go | semantics/level-filter-after-stage",
     "internal/queryplan/lower/log_screen_test.go | architecture-syntax-package-layering",
@@ -3463,6 +3468,7 @@
     "internal/translate/selector_test.go | architecture-syntax-package-layering",
     "internal/translate/service_name_stream_filter_proof_test.go | semantics/service-name-stream-route",
     "internal/translate/service_name_stream_filter_test.go | semantics/service-name-stream-filter",
+    "internal/translate/stored_dotted_spelling_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/translate/stream_alias_test.go | field-mapping-label-names",
     "internal/translate/unwrap_gate_syntax_test.go | semantics/unwrap-gate-parsefloat-divergences",
     "internal/translate/vector_test.go | architecture-syntax-package-layering",
@@ -4124,13 +4130,13 @@
     "case_consumers": {
       "any": 50,
       "api": 126,
-      "drilldown": 74,
+      "drilldown": 75,
       "explore": 293,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 992,
+      "go": 994,
       "playwright": 3
     },
     "page_kinds": {
@@ -4151,7 +4157,7 @@
     },
     "shape_covers_distinct": 129,
     "shapes_path_only": 10,
-    "unwired_items": 154,
+    "unwired_items": 155,
     "wired_items": 543
   },
   "gates": [

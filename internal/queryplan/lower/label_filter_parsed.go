@@ -176,19 +176,8 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 	}
 	if keys == nil {
 		f := lb.leafFilter(e, lb.label)
-		if plainName && lb.keyParsers > 0 && len(lb.streamAliasFields(label)) == 0 && translate.StoredDottedSpelling(label, translated) {
-			// A label the translation reads from a stored field that spells it with dots (an OTel attribute: host_id
-			// is host.id): Loki's label of that name is the stored value where the entry holds it (a parsed key of
-			// the name is then name_extracted), else the parser's key, so the filter reads both.
-			parsed, c := lb.parsedKeysFilter(e, slices.DeleteFunc(translate.ParsedKeyVariants(label), func(k string) bool { return k == translated }))
-			if c != "" {
-				return logsql.FieldFilter{}, c
-			}
-			has := logsql.FieldFilter{Field: translate.LogsQLFieldName(translated), Op: logsql.FieldOpAny}
-			return logsql.Group{Expr: logsql.AnyOf{
-				logsql.Group{Expr: logsql.AllOf{has, f}},
-				logsql.Group{Expr: logsql.AllOf{logsql.NotExpr{Expr: has}, parsed}},
-			}}, ""
+		if g, c, ok := lb.storedDottedLeaf(e, plainName, label, translated, f); ok {
+			return g, c
 		}
 		if fields := lb.streamAliasFields(label); len(fields) > 0 && lb.keyParsers > 0 {
 			// An alias's stream label (-field-mapping-label-mode alias and both) where the entry's stream holds its
@@ -222,6 +211,27 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 		lb.noteBase(base)
 	}
 	return f, ""
+}
+
+// storedDottedLeaf is the filter of a leaf after a parser on a label the translation reads from a stored field that
+// spells it with dots (an OTel attribute: host_id is host.id), where stored is the filter on that field: Loki's label
+// of that name is the stored value where the entry holds it (a parsed key of the name is then name_extracted), else
+// the parser's key, so the filter reads both.
+// ok is false for any other label (a json alias or an extraction name, plainName false, or no parser before it), which
+// keeps the filter on the stored field.
+func (lb *leafBuilder) storedDottedLeaf(e *logql.LabelFilterExpr, plainName bool, label, translated string, stored logsql.FilterExpr) (f logsql.FilterExpr, c string, ok bool) {
+	if !plainName || lb.keyParsers == 0 || len(lb.streamAliasFields(label)) != 0 || !translate.StoredDottedSpelling(label, translated) {
+		return nil, "", false
+	}
+	parsed, c := lb.parsedKeysFilter(e, slices.DeleteFunc(translate.ParsedKeyVariants(label), func(k string) bool { return k == translated }))
+	if c != "" {
+		return logsql.FieldFilter{}, c, true
+	}
+	has := logsql.FieldFilter{Field: translate.LogsQLFieldName(translated), Op: logsql.FieldOpAny}
+	return logsql.Group{Expr: logsql.AnyOf{
+		logsql.Group{Expr: logsql.AllOf{has, stored}},
+		logsql.Group{Expr: logsql.AllOf{logsql.NotExpr{Expr: has}, parsed}},
+	}}, "", true
 }
 
 // parsedKeysFilter is the filter of a leaf on the keys a parser can have stored its label under: an existence check
@@ -287,4 +297,49 @@ func plainKey(key string) bool {
 		}
 	}
 	return key != ""
+}
+
+// WritesStoredDottedLabel reports a plan with a label filter after a json or logfmt parser on a label the profile's
+// translation reads from a stored field that spells it with dots (translate.StoredDottedSpelling): the plan reads the
+// stored field where the entry holds it and the parser's key otherwise, where the string translator reads the stored
+// field alone (semantics/otel-name-label-filter-after-parser). It names the rows whose text differs from the translator's;
+// the shadows hold them to Loki through the case's differential.
+func WritesStoredDottedLabel(p *queryplan.Plan, prof Profile) bool {
+	return prof.Label != nil && nodeWritesStoredDotted(p.Root, prof.Label)
+}
+
+func nodeWritesStoredDotted(n queryplan.Node, label func(string) string) bool {
+	switch n := n.(type) {
+	case *queryplan.LogSelect:
+		parsed := false
+		for _, st := range n.Stages {
+			switch s := st.(type) {
+			case *queryplan.Parse:
+				parsed = parsed || s.Type == logql.ParserJSON || s.Type == logql.ParserLogfmt
+			case *queryplan.LabelFilter:
+				if parsed && s.Expr != nil && filterReadsStoredDotted(s.Expr, label) {
+					return true
+				}
+			}
+		}
+	case *queryplan.RangeAgg:
+		return n.In != nil && nodeWritesStoredDotted(n.In, label)
+	case *queryplan.VectorAgg:
+		return nodeWritesStoredDotted(n.In, label)
+	case *queryplan.Rank:
+		return nodeWritesStoredDotted(n.In, label)
+	case *queryplan.LabelReplace:
+		return nodeWritesStoredDotted(n.In, label)
+	case *queryplan.BinOp:
+		return nodeWritesStoredDotted(n.L, label) || nodeWritesStoredDotted(n.R, label)
+	}
+	return false
+}
+
+func filterReadsStoredDotted(e *logql.LabelFilterExpr, label func(string) string) bool {
+	if !e.IsLeaf() {
+		return filterReadsStoredDotted(e.Left, label) || filterReadsStoredDotted(e.Right, label)
+	}
+	name := translate.SanitizeFieldIdentifier(e.Name)
+	return translate.StoredDottedSpelling(name, label(name))
 }

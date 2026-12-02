@@ -18,6 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankspace"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
@@ -108,6 +109,12 @@ func TestQueryPlanLowering_LogCorpusTextParity(t *testing.T) {
 				if plan := resolvedPlan(q); plan != nil && lower.WritesKeepBlank(plan) {
 					// A matcher keep before a stage that reads its name: the plan blanks the values Loki's keep removes
 					// (semantics/keep-names-and-matchers, held to Loki by TestPlanMatchesLokiOnLogQueries).
+					continue
+				}
+				if plan := resolvedPlan(q); plan != nil && writesStoredDottedLabel(on, plan) {
+					// A filter after a parser on a label read from a stored field spelled with dots: the plan reads the
+					// stored field or the parsed key (semantics/otel-name-label-filter-after-parser, held to Loki by
+					// TestOTelParsedLabelFilterMatchesLoki), the translator the stored field alone.
 					continue
 				}
 				got, gotErr := on.translateLogResponseQuery(ctx, q)
@@ -316,7 +323,10 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	// A numeric equality after a parser is served from the plan, which compares the value as a number where the
 	// translator writes the literal's text (semantics/label-filter-numeric-equality): held to Loki by its differential.
 	// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).
-	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan)) {
+	// So is a filter after a parser on a label read from a stored field spelled with dots
+	// (semantics/otel-name-label-filter-after-parser).
+	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
+		writesStoredDottedLabel(on, plan)) {
 		return ""
 	}
 	reads := spelledAsTranslatorReads(q)
@@ -587,4 +597,12 @@ func TestQueryPlanLowering_ServesParserAndFormatStages(t *testing.T) {
 	if n := shadowCounts(t, off)["flipped LogSelect"]; n != 0 {
 		t.Errorf("flag off: %d translations served from the plan", n)
 	}
+}
+
+// writesStoredDottedLabel is lower.WritesStoredDottedLabel with the proxy's label translation.
+func writesStoredDottedLabel(p *Proxy, plan *queryplan.Plan) bool {
+	if p.labelTranslator == nil {
+		return false
+	}
+	return lower.WritesStoredDottedLabel(plan, lower.Profile{Label: p.labelTranslator.ToVL})
 }

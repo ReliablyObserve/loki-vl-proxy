@@ -2451,7 +2451,10 @@
       "test/e2e-compat/range_metric_offset_series_limit_test.go"
     ],
     "semantics/otel-name-label-filter-after-parser": [
-      "internal/querycorpus/plan_loki_vl_diff_test.go"
+      "internal/proxy/otel_parsed_label_filter_loki_test.go",
+      "internal/querycorpus/plan_loki_vl_diff_test.go",
+      "internal/queryplan/lower/label_filter_parsed_test.go",
+      "internal/translate/stored_dotted_spelling_test.go"
     ],
     "semantics/parenthesized-log-range": [
       "internal/logql/log_range_alternatives_test.go",
@@ -3640,7 +3643,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 812,
+  "registry_items": 813,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5382,6 +5385,9 @@
     "internal/proxy/ordered_json_vector_test.go": [
       "semantics/pipeline-error-text-parity"
     ],
+    "internal/proxy/otel_parsed_label_filter_loki_test.go": [
+      "semantics/otel-name-label-filter-after-parser"
+    ],
     "internal/proxy/outbound_guard_test.go": [
       "semantics/reserved-field-name-case-outbound"
     ],
@@ -6852,7 +6858,8 @@
       "semantics/label-filter-numeric-equality"
     ],
     "internal/queryplan/lower/label_filter_parsed_test.go": [
-      "architecture-syntax-package-layering"
+      "architecture-syntax-package-layering",
+      "semantics/otel-name-label-filter-after-parser"
     ],
     "internal/queryplan/lower/label_filter_test.go": [
       "architecture-syntax-package-layering"
@@ -7090,6 +7097,9 @@
     ],
     "internal/translate/service_name_stream_filter_test.go": [
       "semantics/service-name-stream-filter"
+    ],
+    "internal/translate/stored_dotted_spelling_test.go": [
+      "semantics/otel-name-label-filter-after-parser"
     ],
     "internal/translate/stream_alias_test.go": [
       "field-mapping-label-names"
@@ -8186,7 +8196,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 995,
+  "tests_with_markers": 997,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8293,6 +8303,7 @@
     "semantics/mixed-parser-log-level-collision",
     "semantics/nested-aggregation-query-length",
     "semantics/ordered-capture-target-reuse-residual",
+    "semantics/otel-label-grouping-after-parser",
     "semantics/outer-by-over-without-reads-level-as-label",
     "semantics/parse-error-labels-on-log-lines",
     "semantics/parsed-unwrap-vector-fold-values-residual",
