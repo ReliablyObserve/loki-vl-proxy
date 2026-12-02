@@ -25,7 +25,10 @@ why: |
   /detected_labels, /detected_fields, instant /index/volume or /index/stats
   that misses the response cache (or bypasses a near-now entry) reads
   VictoriaLogs detached and waits -drilldown-answer-budget (default 1s) for
-  it. In time it gets the exact answer. Otherwise it gets the last answer of
+  it (a /detected_labels request does not wait: its whole-window answer
+  is never shared by a moved window, so it gets the last answer at once and
+  the read runs behind; TestDrilldownAnswer_DetectedLabelsMovedWindowAnsweredAtOnce).
+  In time it gets the exact answer. Otherwise it gets the last answer of
   the same view: same tenant, auth scope, endpoint, query, every other
   parameter and window length, whose window ends at most the bound before
   the request's (both ends moved forward by no more than the bound), read
