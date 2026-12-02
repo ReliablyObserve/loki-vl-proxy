@@ -1632,6 +1632,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_labels", orgID)
+	lastAnswer.atOnce = true
 	var edge metadataEdgeAnswer
 	if lastAnswer.ok {
 		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {

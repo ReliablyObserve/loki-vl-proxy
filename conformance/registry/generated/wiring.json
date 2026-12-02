@@ -273,6 +273,7 @@
     ],
     "drilldown/new-range-partial-answer": [
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "test/e2e-fleet/drilldown_new_range_partial_test.go"
     ],
     "drilldown/patterns-full-range-counts": [
@@ -580,6 +581,7 @@
       "test/e2e-compat/stage_field_exposure_test.go"
     ],
     "loki_api_v1_detected_labels": [
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "internal/proxy/label_matcher_regexp_routes_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go"
     ],
@@ -1391,6 +1393,7 @@
     "quality/drilldown-answer-budget": [
       "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/drilldown_detected_labels_at_once_test.go",
       "test/e2e-fleet/drilldown_last_answer_test.go",
       "test/e2e-fleet/drilldown_new_range_partial_test.go"
     ],
@@ -4519,6 +4522,11 @@
       "profiles/detected-fields-structured-metadata-beside-json-line",
       "semantics/detected-fields-extracted-suffix",
       "semantics/two-parsers-keep-one"
+    ],
+    "internal/proxy/drilldown_detected_labels_at_once_test.go": [
+      "drilldown/new-range-partial-answer",
+      "loki_api_v1_detected_labels",
+      "quality/drilldown-answer-budget"
     ],
     "internal/proxy/drilldown_fields_json_path_test.go": [
       "drilldown/fields-pill-json-path-extracted-empty",
@@ -8168,7 +8176,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 992,
+  "tests_with_markers": 993,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
