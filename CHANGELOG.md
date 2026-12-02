@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance
-
-- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
-
 ### Security
 
 - Answers cached by earlier builds are not read after the upgrade when the proxy learns field aliases (`-label-style=underscores`, the default). Builds before 2.417.0 kept the learned aliases in one map for all tenants, so an answer they cached (in memory, on disk or on a peer) may have been translated with another tenant's aliases. The routing namespace that every cache key carries now ends with a version in this style, so each cached answer is rebuilt once, from VictoriaLogs, after the upgrade. During a rolling upgrade, replicas of earlier builds and of this build do not serve each other's cached answers: entries a peer pushes or a peer bulk restore copies from the other build are never read and expire with their TTL. `-label-style=passthrough`, which learns no alias, keeps every cache key. The pattern snapshot (`-patterns-persist-path` and its peer copy), which is found by tenant and query alone, moves to version 2 in every style: a snapshot an earlier build saved is not restored from disk or from a peer, and the next write replaces it.
@@ -18,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A tenant-map reload (SIGHUP or `-tenant-map-file`) drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream). Before, an org remapped to another VictoriaLogs tenant was translated with the names listed under its earlier tenant until the next listing (up to a minute). The names are now also kept per routing configuration, so a request routed before a reload never stores names a request routed after it reads; after a field-mapping reload they are listed again.
+
+## [2.420.0] - 2026-12-02
+
+### Performance
+
+- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
 
 ## [2.419.0] - 2026-12-02
 
