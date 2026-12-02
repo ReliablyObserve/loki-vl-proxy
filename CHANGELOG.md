@@ -11,9 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A label filter after `| logfmt` or `| json` on a label named like an OpenTelemetry attribute (`host_id`, `k8s_pod_name`, `service_version` and the other names `-translate-otel-attributes` maps under the default `-label-style=underscores`, and learned aliases spelled with dots) dropped every line whose entry did not store the dotted field. The Logs Drilldown Fields breakdown `sum by (host_id) (count_over_time({cluster="cy"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))` answered no series where Loki answered one per host, and `{cluster="cy"} | logfmt | host_id="h-1"` returned no lines. The query plan wrote the filter on the stored field `host.id` alone; it now reads the stored field where the entry holds it and the parsed key otherwise, as Loki's label of that name reads. Held to Loki's recorded answers over VictoriaLogs v1.49.0 and v1.54.0 for 22 metric and 10 log queries (semantics/otel-name-label-filter-after-parser). A grouping by such a label over entries holding both spellings still answers one series per spelling (semantics/otel-label-grouping-after-parser, open).
 
-### Security
+## [2.419.0] - 2026-12-02
 
-- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+### Tests
+
+- Every Logs Drilldown page request now has a budget that a pull request cannot exceed: VictoriaLogs calls, serial rounds, answer time and failed answers, per request and per page (landing, a landing tab, a service's Logs, Labels and Fields), at 1h and 24h, opened cold, repeated and refreshed, mid-hour and just after a UTC midnight. `TestDrilldownRequestBudgets` runs a whole proxy with the shipped flag defaults inside a virtual clock (testing/synctest) behind an in-memory VictoriaLogs that answers every select in 4 s, so a 60 s label wait like issue 1821's shows as calls and rounds on every pull request, without timing noise. The budgets start at today's numbers in `conformance/registry/drilldown-request-budgets.json` and only fall: a change that removes calls must lower them (`LVP_DRILLDOWN_BUDGETS_UPDATE=1`). The batched hour count of a label listing now makes its other segments wait on a `sync.WaitGroup` instead of inside a `sync.Once`; behaviour is unchanged, and the wait no longer stalls such a virtual clock.
+  - The whole-page loads open at a fixed instant of each scenario, so a change that answers earlier requests sooner does not move the page's window and its calls.
+  - A request's calls are every VictoriaLogs select the replica sent while it was loaded and settled: its own reads, before or after its answer, and the background work it set off (an asynchronous cache refresh, a prefetch). A load settles for at least 30 s and then until VictoriaLogs has been idle for 5 s, so a chain of background reads is counted whole by the load that set it off; the page phase opens 20 minutes into each scenario. Before, only the reads started before the answer counted, so a change that left a read running behind the answer, or moved it into a background refresh, looked cheaper than it was. The budgets under this measure were recorded on the code they were first recorded on (main before 2.401.0): none is above the earlier measure's.
+
+## [2.418.0] - 2026-12-02
 
 ### Performance
 
@@ -25,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Logs Drilldown 3.2.0 does not display Loki's `warnings` field, so in Drilldown the warning is data only: a Drilldown user sees the chart up to its newest point; the warning and `X-Proxy-Stale-Response` are there for API clients and Explore.
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
+
+## [2.417.0] - 2026-12-02
+
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
 
 ## [2.416.0] - 2026-12-02
 
