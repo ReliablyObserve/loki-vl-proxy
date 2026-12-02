@@ -63,7 +63,7 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 				u, _ := url.Parse(srv.URL)
 				p.backend = u
 				r := patternHistoryRequest(context.Background())
-				filter, _ := p.patternSelectorFilter(`{app="api"}`)
+				filter, _ := p.patternSelectorFilter(p.labelTranslator, `{app="api"}`)
 				start := now.Add(-24 * time.Hour).Add(-time.Duration(rng.Intn(3600)) * time.Second)
 				step, _ := patternCountsStep(start.UnixNano(), now.UnixNano(), "")
 				scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: now.Add(-lokiPatternRetention).UnixNano(), step: step}

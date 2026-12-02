@@ -123,7 +123,7 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 		now := stateNow
 		p := historyRowsProxy(t, vl, &now, 0)
 		r := patternHistoryRequest(context.Background())
-		filter, _ := p.patternSelectorFilter(`{app="api"}`)
+		filter, _ := p.patternSelectorFilter(p.labelTranslator, `{app="api"}`)
 		span := time.Duration(4+rng.Intn(20)) * time.Hour
 		end := stateNow.Add(-time.Duration(rng.Intn(3600)) * time.Second)
 		start := end.Add(-span).Add(-time.Duration(rng.Intn(3600)) * time.Second)
@@ -290,7 +290,7 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 		p.cache.SetL3(p.peerCache)              // the peer tier behind the local cache, as cmd/proxy wires it
 	}
 	writer, reader := sp.proxies[0], sp.proxies[1]
-	filter, _ := writer.patternSelectorFilter(`{app="api"}`)
+	filter, _ := writer.patternSelectorFilter(writer.labelTranslator, `{app="api"}`)
 	start := now.Add(-24 * time.Hour)
 	step, _ := patternCountsStep(start.UnixNano(), now.UnixNano(), "")
 	scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: now.Add(-lokiPatternRetention).UnixNano(), step: step}
