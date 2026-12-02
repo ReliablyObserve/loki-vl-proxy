@@ -18,6 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
@@ -50,7 +51,7 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		bad := []string{"1KB", "abc", "0x1F4", "Infinity"}
 		for i := 0; i < len(rows); i += every {
 			v := bad[(i/every)%len(bad)]
-			rows[i].Fields = [][2]string{{"code", v}, {"_msg", `{"status":"` + v + `","latency_ms":1,"msg":"request done"}`}}
+			rows[i].Fields = [][2]string{{"code", v}, {"_msg", `{"status":"` + v + `","latency":"1ms","msg":"request done"}`}}
 		}
 	}
 	const tenant = 9
@@ -102,9 +103,11 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"text label guarded exact, prefilter+flag", `app:="nf" (pod:>=500 OR (` + guard("pod") + `)) | format if (` + guard("pod") + `) "1" as __lvp_c | filter ` + flaggedKeep("pod") + ` | format if (__lvp_c:="1" ` + errorish("pod") + `) "LabelFilterErr" as __error__` + counted},
 		{"empty: json guarded exact (parse cost)", `app:="none" | unpack_json | format if (` + guard("status") + `) "1" as __lvp_c | filter ` + flaggedKeep("status") + ` | format if (__lvp_c:="1" ` + errorish("status") + `) "LabelFilterErr" as __error__` + counted},
 		{"empty: json main (parse cost)", `app:="none" | unpack_json | filter status:>=500` + stats},
+		{"json main's text (the translator's)", nfTranslated(t, `{app="nf"} | json | status >= 500`) + stats},
+		{"json main's text (the translator's), duration", nfTranslated(t, `{app="nf"} | json | latency > 5s`) + stats},
 		{"json the lowering's guarded form", nfLowered(t, `{app="nf"} | json | status >= 500`) + counted},
 		{"json the lowering's guarded form, ==", nfLowered(t, `{app="nf"} | json | status == 500`) + counted},
-		{"json the lowering's guarded form, duration", nfLowered(t, `{app="nf"} | json | latency_ms > 5s`) + counted},
+		{"json the lowering's guarded form, duration", nfLowered(t, `{app="nf"} | json | latency > 5s`) + counted},
 		{"empty: json the lowering's guarded form (parse cost)", nfLowered(t, `{app="none"} | json | status >= 500`) + counted},
 	}
 	runs := 9
@@ -171,6 +174,16 @@ func nfLowered(t *testing.T, q string) string {
 	return op.(physical.VLQuery).Text
 }
 
+// nfTranslated is the frozen string translator's text of q: what main sends for an ordering after a parser.
+func nfTranslated(t *testing.T, q string) string {
+	t.Helper()
+	text, err := translator.TranslateLogQLWithLabels(q, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
 // nfSum is the total of the values of a stats_query_range answer by their name (c, __lvp_err, __lvp_cand, and c of
 // the flagged groups as bad), so the reads can be told apart.
 func nfSum(body string) string {
@@ -209,8 +222,8 @@ func nfSum(body string) string {
 	return "(" + strings.TrimSpace(b.String()) + ")"
 }
 
-// nfCostRows are n clean rows over 24h of six streams: a JSON line with an integer status and a float latency, and
-// the same status stored as the field code.
+// nfCostRows are n clean rows over 24h of six streams: a JSON line with an integer status and a latency (a duration
+// string in milliseconds), and the same status stored as the field code.
 func nfCostRows(n int) []oraclerun.ServeRow {
 	first := metricEnd.Add(-24 * time.Hour)
 	every := 24 * time.Hour / time.Duration(n)
@@ -222,7 +235,7 @@ func nfCostRows(n int) []oraclerun.ServeRow {
 		out = append(out, oraclerun.ServeRow{
 			TS:     first.Add(time.Duration(i) * every).UnixNano(),
 			Stream: [][2]string{{"app", "nf"}, {"pod", string(rune('a' + s))}, {"shard", strconv.Itoa(100 + s)}},
-			Fields: [][2]string{{"code", status}, {"_msg", `{"status":` + status + `,"latency_ms":` + latency + `,"msg":"request done"}`}},
+			Fields: [][2]string{{"code", status}, {"_msg", `{"status":` + status + `,"latency":"` + latency + `ms","msg":"request done"}`}},
 		})
 	}
 	return out

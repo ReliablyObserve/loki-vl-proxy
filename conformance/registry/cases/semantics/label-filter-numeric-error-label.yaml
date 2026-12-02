@@ -48,19 +48,31 @@ why: |
   differences listed below for such pipelines (about ten comparisons: 13 of
   `n >= 1` on short names, 6 size equalities; TestNumericGuardFallsBackPastTheTextBudget).
 
-  Accepted VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean
-  rows over 24h, median of 9 interleaved runs, the lowering's own text, run
-  2026-11-28):
+  VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean rows
+  over 24h, median of 9 interleaved runs, main's text against the
+  lowering's own text, run 2026-12-02; the absolute times move with the
+  host's load, compare inside a column):
 
   | read | v1.54.0 | v1.49.0 |
   | --- | --- | --- |
-  | json status >= 500, main (range filter only) | 335 ms | 327 ms |
-  | json status >= 500, guarded exact form | 438 ms | 400 ms |
-  | json status == 500, guarded exact form | 410 ms | 372 ms |
-  | json latency_ms > 5s, guarded exact form | 341 ms | 308 ms |
-  | parse cost, empty selection, main | 0.31 ms | 0.29 ms |
-  | parse cost, empty selection, guarded exact form | 0.75 ms | 0.91 ms |
-  | per-row Loki reading (json exact A), measured alternative | 599 ms | 588 ms |
+  | json status >= 500, main's text | 246 ms | 236 ms |
+  | json status >= 500, guarded exact form | 312 ms | 314 ms |
+  | json status == 500, guarded exact form | 297 ms | 291 ms |
+  | json latency > 5s (duration strings), main's text | 248 ms | 248 ms |
+  | json latency > 5s (duration strings), guarded exact form | 448 ms | 437 ms |
+  | parse cost, empty selection, main | 0.17 ms | 0.19 ms |
+  | parse cost, empty selection, guarded exact form | 0.44 ms | 0.47 ms |
+  | per-row Loki reading (json exact A), measured alternative | 430 ms | 452 ms |
+
+  A number costs about a quarter more, a duration about four fifths more
+  (a size's plain form is an anchored regexp too; not measured here):
+  VictoriaLogs matches every row's value against the kind's anchored plain
+  form, and the duration form is the longer regexp. The guard flags no row
+  of this data, so the time is the guard's own. An unanchored character
+  class in the guard's place adds about a third of what the anchored form
+  adds (measured beside it, 2026-12-02), but alone it does not flag a bare
+  number under a duration filter, which Loki fails to convert; a cheaper
+  guard needs its own sweep proof.
 
   Proof: TestNumericGuardSweepMatchesLoki holds every line of a sweep of
   number, duration and size spellings under >=, <, == and != to the Loki
@@ -186,10 +198,10 @@ gap:
   status: open
   impact: explore-visible
   effort: M
-  area: 'internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
+  area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
   proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with _ . -, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
-  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
+  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"
     - "09c0093e"
@@ -202,3 +214,10 @@ gap:
     - "c48f928d"
     - "ef9bfaad"
     - 'd5264820'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
