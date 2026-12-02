@@ -470,7 +470,7 @@
     "semantics/detected-fields-empty-answer | perf",
     "semantics/detected-fields-empty-answer | query",
     "semantics/detected-fields-extracted-suffix | compare:observed",
-    "semantics/detected-fields-extracted-suffix | gap:open",
+    "semantics/detected-fields-extracted-suffix | gap:fixed",
     "semantics/detected-fields-extracted-suffix | query",
     "semantics/detected-fields-index-outside-sample | compare:structural",
     "semantics/detected-fields-index-outside-sample | gap:fixed",
@@ -1997,6 +1997,7 @@
     "internal/proxy/drilldown_byte_overflow_test.go | operator-configurable-limits",
     "internal/proxy/drilldown_compat_test.go | loki_api_v1_detected_fields",
     "internal/proxy/drilldown_compat_test.go | profiles/detected-fields-structured-metadata-beside-json-line",
+    "internal/proxy/drilldown_compat_test.go | semantics/detected-fields-extracted-suffix",
     "internal/proxy/drilldown_compat_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/drilldown_fields_json_path_test.go | drilldown/fields-pill-json-path-extracted-empty",
     "internal/proxy/drilldown_fields_json_path_test.go | loki_api_v1_query_range",
@@ -4113,7 +4114,7 @@
       "playwright": 3
     },
     "page_kinds": {
-      "drilldown": 23,
+      "drilldown": 24,
       "explore": 161,
       "label-browser": 1,
       "log-context": 1,
@@ -4130,8 +4131,8 @@
     },
     "shape_covers_distinct": 128,
     "shapes_path_only": 10,
-    "unwired_items": 155,
-    "wired_items": 539
+    "unwired_items": 154,
+    "wired_items": 540
   },
   "gates": [
     "A/B shape selection",
@@ -4159,6 +4160,7 @@
     "dd-field-service_version",
     "dd-fields",
     "dd-fields-batch-etl",
+    "dd-fields-extracted-suffix",
     "dd-fields-json-sample-filter",
     "dd-fields-recent-sample",
     "dd-label-pod-over-series-limit",

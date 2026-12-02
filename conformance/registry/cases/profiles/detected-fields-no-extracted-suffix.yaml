@@ -9,9 +9,10 @@ why: |
   Where structured metadata service.name collides with the stream label
   service_name, Loki's detected_fields lists service_name_extracted; the proxy
   lists service / service.name. The owner stamped this as the intended
-  behaviour (2026-04-25). It covers only those service fields: every other
-  `_extracted` field Loki lists (level_extracted, version_extracted, ...) is
-  an ordinary difference (semantics/detected-fields-extracted-suffix).
+  behaviour (2026-04-25). It covers only stored metadata: a key parsed from
+  the log line named like a stream label, the service names included, is
+  listed as Loki lists it, name_extracted (owner decision 2026-12-01,
+  semantics/detected-fields-extracted-suffix).
 request:
   method: GET
   path: /loki/api/v1/detected_fields

@@ -372,6 +372,23 @@ var detectedFieldsModes = []detectedFieldsMode{
 	{name: "loki-profile", opts: []testProxyOption{withLokiProfileNames()}},
 }
 
+// fieldsInMode is want as mode lists it. The Loki-compatible profile (the shipped default) names the line's nested
+// service.name key service_name, which collides with the stream's service_name label, so it is listed as
+// service_name_extracted as Loki lists it; the test proxy without a profile accepts dotted names (as
+// -logql-dotted-names=accept does), reads that key under its dotted name and lists no service_name_extracted.
+func fieldsInMode(mode detectedFieldsMode, want []string) []string {
+	if want == nil || mode.name != "default" {
+		return want
+	}
+	out := make([]string, 0, len(want))
+	for _, w := range want {
+		if w != "service_name_extracted" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 func newDetectedFieldsTestProxy(t testing.TB, backend string, opts ...testProxyOption) *Proxy {
 	t.Helper()
 	cfg := Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error"}
@@ -433,9 +450,12 @@ const drilldownParserTail = `    | json  | logfmt | drop __error__, __error_deta
 
 // conformance: semantics/detected-fields-no-logfmt-token-fields
 func TestDetectedFields_NoLogfmtTokenFields_EdgeTable(t *testing.T) {
-	apiJSON := []string{"detected_level", "duration_ms", "error", "ip", "method", "path", "region", "request_id", "span_id", "status", "trace_id", "user_id"}
+	// level, version and service_name are labels of the api-gateway streams: Loki lists the line's keys as
+	// level_extracted, version_extracted and service_name_extracted (the line's service.name; recorded on the bench
+	// stack, Loki 3.7.10).
+	apiJSON := []string{"detected_level", "duration_ms", "error", "ip", "level_extracted", "method", "path", "region", "request_id", "service_name_extracted", "span_id", "status", "trace_id", "user_id", "version_extracted"}
 	otelJSON := []string{"detected_level", "dropped", "export_ms", "message", "pipeline", "received"}
-	payment := []string{"attempt", "detected_level", "latency_ms", "msg", "provider", "tx_id"}
+	payment := []string{"attempt", "detected_level", "latency_ms", "level_extracted", "msg", "provider", "tx_id"}
 	cases := []struct {
 		name    string
 		lines   []fakeVLLine
@@ -485,9 +505,9 @@ func TestDetectedFields_NoLogfmtTokenFields_EdgeTable(t *testing.T) {
 						t.Errorf("label %q is a logfmt token of the line, not a field (got %v)", label, sortedKeys(got))
 					}
 				}
-				if tc.want != nil {
-					if g := sortedKeys(got); strings.Join(g, ",") != strings.Join(tc.want, ",") {
-						t.Errorf("labels\n got %v\nwant %v", g, tc.want)
+				if want := fieldsInMode(mode, tc.want); want != nil {
+					if g := sortedKeys(got); strings.Join(g, ",") != strings.Join(want, ",") {
+						t.Errorf("labels\n got %v\nwant %v", g, want)
 					}
 				}
 				for _, w := range tc.wantAny {
@@ -716,7 +736,9 @@ func lokiDetectedFieldLabels(lines []fakeVLLine, queryHasParsers bool) map[strin
 			return
 		}
 		if _, clash := stream[key]; clash {
-			return // Loki: key_extracted
+			// Loki lists key_extracted, the service names included.
+			out[key+"_extracted"] = struct{}{}
+			return
 		}
 		out[key] = struct{}{}
 	}

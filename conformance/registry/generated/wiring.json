@@ -1652,6 +1652,9 @@
       "internal/proxy/label_filter_readers_differential_test.go",
       "test/e2e-compat/detected_fields_empty_answer_test.go"
     ],
+    "semantics/detected-fields-extracted-suffix": [
+      "internal/proxy/drilldown_compat_test.go"
+    ],
     "semantics/detected-fields-index-outside-sample": [
       "test/e2e-compat/detected_fields_logfmt_tokens_test.go"
     ],
@@ -4501,6 +4504,7 @@
     "internal/proxy/drilldown_compat_test.go": [
       "loki_api_v1_detected_fields",
       "profiles/detected-fields-structured-metadata-beside-json-line",
+      "semantics/detected-fields-extracted-suffix",
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/drilldown_fields_json_path_test.go": [
@@ -8205,7 +8209,6 @@
     "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",
     "semantics/decolorize-derived-level-content",
-    "semantics/detected-fields-extracted-suffix",
     "semantics/detected-level-labels-after-parser",
     "semantics/drop-keep-plain-name-after-parser",
     "semantics/drop-matcher-metric-series",
@@ -8295,5 +8298,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 539
+  "wired_items": 540
 }
