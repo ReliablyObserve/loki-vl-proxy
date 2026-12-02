@@ -236,8 +236,8 @@ reads:
 			defer func() { <-sem }()
 			if keys[i] != "" {
 				// Counted meanwhile by another reader of this proxy (a request, or the prewarm, which reads one
-				// window at a time): not counted again.
-				if cached, ok := p.cache.Get(keys[i]); ok && json.Unmarshal(cached, &inputs[i]) == nil {
+				// window at a time): not counted again. Memory and disk only: the lookup just asked the peers.
+				if cached, ok := p.cache.GetLocal(keys[i]); ok && json.Unmarshal(cached, &inputs[i]) == nil {
 					return
 				}
 			}

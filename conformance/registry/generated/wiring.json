@@ -281,6 +281,7 @@
       "internal/proxy/patterns_exact_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
       "internal/proxy/patterns_history_rows_test.go",
+      "internal/proxy/patterns_history_vl_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_state_test.go",
@@ -664,6 +665,7 @@
       "internal/proxy/patterns_exact_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
       "internal/proxy/patterns_history_rows_test.go",
+      "internal/proxy/patterns_history_vl_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_non_selector_test.go",
       "internal/proxy/patterns_owner_test.go",
@@ -1221,6 +1223,7 @@
     "peer-cache-patterns": [
       "internal/cache/peer_hedge_test.go",
       "internal/cache/peer_test.go",
+      "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
       "internal/proxy/patterns_state_test.go",
@@ -2512,7 +2515,8 @@
       "internal/proxy/patterns_history_parallel_test.go"
     ],
     "semantics/patterns-history-window-row-bound": [
-      "internal/proxy/patterns_history_rows_test.go"
+      "internal/proxy/patterns_history_rows_test.go",
+      "internal/proxy/patterns_history_vl_test.go"
     ],
     "semantics/pipeline-error-text-parity": [
       "internal/proxy/json_parser_error_check_handler_test.go",
@@ -5454,6 +5458,12 @@
     "internal/proxy/patterns_history_rows_test.go": [
       "drilldown/patterns-full-range-counts",
       "loki_api_v1_patterns",
+      "peer-cache-patterns",
+      "semantics/patterns-history-window-row-bound"
+    ],
+    "internal/proxy/patterns_history_vl_test.go": [
+      "drilldown/patterns-full-range-counts",
+      "loki_api_v1_patterns",
       "semantics/patterns-history-window-row-bound"
     ],
     "internal/proxy/patterns_mine_parallel_test.go": [
@@ -8168,7 +8178,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 993,
+  "tests_with_markers": 994,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

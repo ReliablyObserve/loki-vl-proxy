@@ -69,7 +69,10 @@ compare:
     call (TestPatternHistoryCountsEachWindowWithinTheRowBound,
     TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached,
     TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain,
-    internal/proxy).
+    internal/proxy), on VictoriaLogs v1.49.0 and v1.54.0 too
+    (TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs), and a replica
+    without the windows reads them from the peers, asking VictoriaLogs
+    nothing (TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers).
 gap:
   status: fixed
   fixed_by: 'this change'
@@ -78,5 +81,5 @@ gap:
   area: 'internal/proxy/patterns_history.go (patternHistoryInputsWith, countPatternHistoryWindows), patterns_counts.go (countPatternWindow, patternWindowInputsKey)'
   loki: 'the retention''s samples (3h) of the patterns its pattern ingester holds'
   proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, each history window counted within the row bound and cached'
-  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
+  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryWindowFailureStopsTheRest, TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
   clusters: []

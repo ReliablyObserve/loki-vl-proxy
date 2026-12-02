@@ -17,6 +17,8 @@ import (
 	"time"
 
 	fj "github.com/valyala/fastjson"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
 // historyRowsProxy is a state proxy whose counts queries may return at most maxRows rows each.
@@ -253,5 +255,101 @@ func TestPatternHistoryWindowFailureStopsTheRest(t *testing.T) {
 	entries := []patternResultEntry{{Pattern: "order <_> shipped to berlin", Level: "info", Samples: [][]interface{}{{int64(1), 3}}}}
 	if got := p.addPatternHistory(r, scope, entries); !reflect.DeepEqual(got, entries) {
 		t.Fatalf("a failed history changed the state's patterns: %+v", got)
+	}
+}
+
+// The history windows one replica counted reach the others through the peer tier, not through the state owner's
+// forwarding: a replica whose memory holds none of them (a restart, a disk lost) reads every window from the peers,
+// answers the same inputs, and asks VictoriaLogs nothing. The counts flow's windows reach a replica's history the same
+// way, under the same keys.
+//
+// conformance: semantics/patterns-history-window-row-bound, peer-cache-patterns, drilldown/patterns-full-range-counts
+func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
+	vl := patternHistoryLines()
+	now := stateNow
+	// Write-through on, as deployed (-peer-write-through, -peer-write-through-min-ttl 30s).
+	sp := newStatePeersWith(t, vl, &now, 3, func(cfg *cache.PeerConfig) {
+		cfg.WriteThrough, cfg.WriteThroughMinTTL = true, 30*time.Second
+	})
+	for _, p := range sp.proxies {
+		p.queryRangeHistoryCacheTTL = time.Hour // settled windows are cached, as with the deployed default
+		p.cache.SetL3(p.peerCache)              // the peer tier behind the local cache, as cmd/proxy wires it
+	}
+	writer, reader := sp.proxies[0], sp.proxies[1]
+	filter, _ := writer.patternSelectorFilter(`{app="api"}`)
+	start := now.Add(-24 * time.Hour)
+	step, _ := patternCountsStep(start.UnixNano(), now.UnixNano(), "")
+	scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: now.Add(-lokiPatternRetention).UnixNano(), step: step}
+	r := patternHistoryRequest(context.Background())
+	windows := patternHistoryWindows(scope)
+	keys := make([]string, len(windows))
+	for i, w := range windows {
+		keys[i] = writer.patternWindowInputsKey(r, filter, step, w)
+	}
+	counts := func() int {
+		vl.mu.Lock()
+		defer vl.mu.Unlock()
+		return vl.countsCalls
+	}
+
+	for name, fill := range map[string]func() ([]patternWindowInputs, bool){
+		"history": func() ([]patternWindowInputs, bool) { return writer.patternHistoryInputsWith(r, scope, 1) },
+		"counts flow": func() ([]patternWindowInputs, bool) {
+			out := make([]patternWindowInputs, len(windows))
+			for i, w := range windows {
+				var ok bool
+				if out[i], ok = writer.patternWindowInputsCached(r, filter, step, w, true); !ok {
+					return nil, false
+				}
+				out[i] = out[i].from(scope.startNs)
+			}
+			return out, true
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, p := range sp.proxies {
+				p.cache.PurgeAll()
+			}
+			first, ok := fill()
+			if !ok {
+				t.Fatal("the writer did not count the windows")
+			}
+			// The write reaches the keys' owners in the ring.
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				pushed := 0
+				for _, key := range keys {
+					for _, p := range sp.proxies[1:] {
+						if _, ok := p.cache.GetLocal(key); ok {
+							pushed++
+							break
+						}
+					}
+				}
+				if pushed == len(keys) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%d of %d windows reached another replica", pushed, len(keys))
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			reader.cache.PurgeAll() // the reader holds no window: every one comes from a peer
+			hits := reader.peerCache.PeerHits.Load()
+			before := counts()
+			got, ok := reader.patternHistoryInputsWith(r, scope, 2)
+			if !ok {
+				t.Fatal("the reader's history was not answered")
+			}
+			if n := counts() - before; n != 0 {
+				t.Fatalf("the reader asked VictoriaLogs %d counts queries, want none", n)
+			}
+			if !reflect.DeepEqual(got, first) {
+				t.Fatal("the reader's windows differ from the writer's")
+			}
+			if n := reader.peerCache.PeerHits.Load() - hits; n == 0 {
+				t.Fatal("no window was read from a peer")
+			}
+		})
 	}
 }
