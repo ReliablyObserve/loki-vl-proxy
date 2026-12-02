@@ -580,7 +580,7 @@ func (p *Proxy) extractionListNeedsRawLevelRows(baseQuery string, groupBy []stri
 		return false
 	}
 	exposure := p.lineFieldExposure(baseQuery)
-	return exposure != nil && len(exposure.extractions) > 0 && !exposure.names["level"]
+	return exposure != nil && len(exposure.extractions) > 0 && !exposure.names.has("level")
 }
 
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {

@@ -739,6 +739,7 @@
     "semantics/label-filter-number-literal-scan | query",
     "semantics/label-filter-numeric-equality | compare:observed",
     "semantics/label-filter-numeric-equality | gap:open",
+    "semantics/label-filter-numeric-equality | perf",
     "semantics/label-filter-numeric-equality | query",
     "semantics/label-filter-numeric-error-label | compare:observed",
     "semantics/label-filter-numeric-error-label | gap:open",
@@ -2596,6 +2597,7 @@
     "internal/proxy/pipeline_exposure_differential_test.go | loki_api_v1_query_range",
     "internal/proxy/pipeline_exposure_differential_test.go | profiles/label-filter-on-line-field",
     "internal/proxy/pipeline_exposure_differential_test.go | profiles/stage-field-exposure",
+    "internal/proxy/pipeline_exposure_sharing_test.go | profiles/stage-field-exposure",
     "internal/proxy/plain_stream_labels_test.go | loki_api_v1_query_range",
     "internal/proxy/plain_stream_labels_test.go | semantics/plain-name-after-parser-reads-stream-label",
     "internal/proxy/plan_defect_test.go | loki_api_v1_tail",
@@ -3321,6 +3323,8 @@
     "internal/queryplan/lower/keyword_field_names_test.go | semantics/translator-writes-keyword-field-names-bare",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go | semantics/label-filter-numeric-equality",
+    "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_syntax_test.go | semantics/label-filter-numeric-equality",
@@ -4090,7 +4094,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 980,
+      "go": 982,
       "playwright": 3
     },
     "page_kinds": {
@@ -4109,7 +4113,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 125,
+    "shape_covers_distinct": 126,
     "shapes_path_only": 10,
     "unwired_items": 155,
     "wired_items": 538
@@ -4998,6 +5002,7 @@
     "sliding-sum-without/SW6 max without pod (control)",
     "stage-field-exposure/SF1 logs, json extraction list",
     "stage-field-exposure/SF10 volume, structured-metadata filter",
+    "stage-field-exposure/SF11 logs, json then numeric label equality",
     "stage-field-exposure/SF2 logs, logfmt extraction list",
     "stage-field-exposure/SF3 logs, json then line_format",
     "stage-field-exposure/SF4 logs, line_format without a parser",
