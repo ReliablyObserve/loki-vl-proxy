@@ -109,6 +109,37 @@
    ]
   },
   {
+   "id": "explore-numeric-ordering-error-logs",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | status>=1s",
+   "ranges": [
+    "15m"
+   ],
+   "ci_ranges": [
+    "15m"
+   ],
+   "covers": [
+    "semantics/label-filter-numeric-error-label"
+   ],
+   "fixes": [
+    "semantics/label-filter-numeric-error-label"
+   ]
+  },
+  {
+   "id": "explore-numeric-ordering-count",
+   "kind": "explore",
+   "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | status>=500 [$__auto]))",
+   "ranges": [
+    "15m"
+   ],
+   "ci_ranges": [
+    "15m"
+   ],
+   "covers": [
+    "semantics/label-filter-numeric-error-label"
+   ]
+  },
+  {
    "id": "explore-ranked-parser-fine-step",
    "kind": "explore",
    "query": "topk(3, sum by (status) (count_over_time({app=\"nginx-ingress\"} | regexp `\" (?P<status>[0-9]{3}) ` [1h])))",
