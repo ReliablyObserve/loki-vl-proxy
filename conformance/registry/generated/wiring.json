@@ -364,6 +364,7 @@
       "internal/proxy/drilldown_breakdown_exact_test.go",
       "internal/proxy/drilldown_breakdown_matrix_test.go",
       "internal/proxy/drilldown_longrange_survival_test.go",
+      "internal/proxy/stats_query_range_throttle_test.go",
       "test/e2e-compat/drilldown_field_bounds_test.go",
       "test/e2e-compat/drilldown_field_breakdown_test.go",
       "test/e2e-compat/drilldown_longrange_fields_burst_test.go",
@@ -5895,6 +5896,9 @@
       "quality/stats-tumbling-relabel-one-pass",
       "series-limits-and-partial-results"
     ],
+    "internal/proxy/stats_query_range_throttle_test.go": [
+      "limits/drilldown-breakdown-exact"
+    ],
     "internal/proxy/stats_shift_params_test.go": [
       "window-bounds-and-step-alignment"
     ],
@@ -8140,7 +8144,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 989,
+  "tests_with_markers": 990,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
