@@ -164,7 +164,7 @@ func (p *Proxy) proxyStatsQueryRangeDirectAnchored(w http.ResponseWriter, r *htt
 	// field. VL groups by whichever exists; the response translation coalesces the two
 	// fields into a single Loki label, preferring the non-empty value.
 	origGroupBy := parseOriginalByLabels(r.FormValue("query"))
-	logsqlQuery = fieldBreakdownQuery(p.addUnderscorefallbackByLabels(logsqlQuery, origGroupBy))
+	logsqlQuery = fieldBreakdownQuery(p.addUnderscorefallbackByLabels(p.labelsFor(r.Context()), logsqlQuery, origGroupBy))
 
 	ctx := r.Context()
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
@@ -859,9 +859,9 @@ func limitLokiResultSeriesFor(ctx context.Context, body []byte, maxSeries int) [
 // is augmented, so multi-stage pipelines (rate's inner count and outer sum) keep
 // both fields through to the final stats pipe. origGroupBy, when given, limits
 // the fallbacks to labels the Loki query grouped by.
-func (p *Proxy) addUnderscorefallbackByLabels(logsqlQuery string, origGroupBy []string) string {
-	if p.labelTranslator == nil || p.labelTranslator.IsPassthrough() ||
-		p.labelTranslator.style != LabelStyleUnderscores {
+func (p *Proxy) addUnderscorefallbackByLabels(lt *LabelTranslator, logsqlQuery string, origGroupBy []string) string {
+	if lt == nil || lt.IsPassthrough() ||
+		lt.style != LabelStyleUnderscores {
 		return logsqlQuery
 	}
 	const marker = "| stats by ("
@@ -889,14 +889,14 @@ func (p *Proxy) addUnderscorefallbackByLabels(logsqlQuery string, origGroupBy []
 			if !strings.Contains(vlField, ".") {
 				continue
 			}
-			lokiLabel := p.labelTranslator.ToLoki(vlField)
+			lokiLabel := lt.ToLoki(vlField)
 			if lokiLabel == vlField || strings.Contains(lokiLabel, ".") || present[lokiLabel] ||
-				p.labelTranslator.ToVL(lokiLabel) != vlField {
+				lt.ToVL(lokiLabel) != vlField {
 				continue
 			}
 			// An alias (alias and both modes) is no underscore spelling of the
 			// field: after a parser a field of that name is the parsed key.
-			if p.labelTranslator.isAliasLabel(lokiLabel) {
+			if lt.isAliasLabel(lokiLabel) {
 				continue
 			}
 			if len(origGroupBy) > 0 && !containsString(origGroupBy, lokiLabel) {
@@ -1856,7 +1856,7 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 
 	// Group Loki-push rows (service_name) and OTel rows (service.name) under
 	// one Loki label, as proxyStatsQueryRangeDirect does.
-	logsqlQuery = p.addUnderscorefallbackByLabels(logsqlQuery, parseOriginalByLabels(r.FormValue("query")))
+	logsqlQuery = p.addUnderscorefallbackByLabels(p.labelsFor(r.Context()), logsqlQuery, parseOriginalByLabels(r.FormValue("query")))
 	logsqlQuery, guarded := withEmptyInputGuard(logsqlQuery)
 	params := url.Values{}
 	params.Set("query", logsqlQuery)

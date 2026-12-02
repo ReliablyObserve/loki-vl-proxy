@@ -2300,7 +2300,7 @@ func referenceDerivedLevel(base map[string]string, row pushdownRow) {
 // after a parser first reads only the rows it can let through (ordered_json_value_restriction.go): a restricted read
 // holds the restriction's own pipe text, which no other read (a level restriction's `| filter (` among them) holds.
 func pushdownFullRawReads(p *Proxy, plan *orderedJSONMetricPlan, reads []fakeRawQuery) int {
-	r := p.parsedValueRestriction(plan)
+	r := p.parsedValueRestriction(p.labelTranslator, plan)
 	full := 0
 	for _, read := range reads {
 		if r == nil || !strings.Contains(read.query, r.pipe) {

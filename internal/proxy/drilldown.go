@@ -593,7 +593,7 @@ func parseEntryTime(value interface{}) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func (p *Proxy) derivedVolumeSourceFields(targets []string) []string {
+func (p *Proxy) derivedVolumeSourceFields(lt *LabelTranslator, targets []string) []string {
 	fields := make([]string, 0, len(targets)+8)
 	addField := func(name string) {
 		name = strings.TrimSpace(name)
@@ -601,8 +601,8 @@ func (p *Proxy) derivedVolumeSourceFields(targets []string) []string {
 			return
 		}
 		fields = appendUniqueStrings(fields, name)
-		if p != nil && p.labelTranslator != nil {
-			fields = appendUniqueStrings(fields, strings.TrimSpace(p.labelTranslator.ToVL(name)))
+		if lt != nil {
+			fields = appendUniqueStrings(fields, strings.TrimSpace(lt.ToVL(name)))
 		}
 	}
 
@@ -2603,7 +2603,7 @@ func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string
 		if len(names) == 0 {
 			continue
 		}
-		p.labelTranslator.LearnFieldAliases(names)
+		p.labelsFor(ctx).LearnFieldAliases(names)
 		return names, params
 	}
 	return nil, nil

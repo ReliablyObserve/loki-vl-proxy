@@ -321,7 +321,7 @@ func mergeOrderedJSONRowSeries(merged, rows map[string]manualSeriesSamples, byte
 // or a label has no such prefix. Also empty for a plan that derives
 // detected_level: the derivation reads every stored level field (and the OTLP
 // severity fields), which no label of the plan names.
-func (p *Proxy) orderedJSONRowProjection(plan *orderedJSONMetricPlan) string {
+func (p *Proxy) orderedJSONRowProjection(lt *LabelTranslator, plan *orderedJSONMetricPlan) string {
 	// A surviving mixed-parser error carries the entire failing series;
 	// unrelated stored metadata and the ingest level are part of its message.
 	if plan.required == nil || plan.derivesLevel || plan.mixedErrorsCanSurvive {
@@ -340,16 +340,16 @@ func (p *Proxy) orderedJSONRowProjection(plan *orderedJSONMetricPlan) string {
 	sort.Strings(labels)
 	for _, label := range labels {
 		add(label)
-		if p.labelTranslator == nil {
+		if lt == nil {
 			continue
 		}
-		add(p.labelTranslator.ToVL(label))
-		for vl, loki := range p.labelTranslator.vlToLoki {
+		add(lt.ToVL(label))
+		for vl, loki := range lt.vlToLoki {
 			if loki == label {
 				add(vl)
 			}
 		}
-		if p.labelTranslator.style != LabelStyleUnderscores {
+		if lt.style != LabelStyleUnderscores {
 			continue
 		}
 		if strings.Contains(label, "__") || strings.HasSuffix(label, "_") {
@@ -391,7 +391,7 @@ func orderedJSONASCIIAlnum(s string) bool {
 // vouch for from the buckets holding them (rowEdges), evaluates them with the
 // row evaluator and adds them to the stats series.
 func (p *Proxy) addOrderedJSONRowLines(ctx context.Context, plan *orderedJSONMetricPlan, merged map[string]manualSeriesSamples, base string, rowEdges []int64, hazard bool, bucket time.Duration, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, error) {
-	rowQuery := base + " | filter " + jsonObjectStartFilter + jsonValidityPipes(true) + " | filter " + jsonInvalidCondition(hazard) + " | delete " + jsonValidField + p.orderedJSONRowProjection(plan)
+	rowQuery := base + " | filter " + jsonObjectStartFilter + jsonValidityPipes(true) + " | filter " + jsonInvalidCondition(hazard) + " | delete " + jsonValidField + p.orderedJSONRowProjection(p.labelsFor(ctx), plan)
 	if plan.window < step {
 		// Only the lines inside a window, as the stats counted them.
 		rowQuery = withWindowPhaseFilter(ctx, rowQuery, start, step, plan.window)

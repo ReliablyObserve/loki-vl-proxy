@@ -138,6 +138,6 @@ func BenchmarkStatsTranslation_addUnderscorefallbackByLabels(b *testing.B) {
 	origGroupBy := []string{"service_name", "detected_level"}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = p.addUnderscorefallbackByLabels(logsqlQuery, origGroupBy)
+		_ = p.addUnderscorefallbackByLabels(p.labelTranslator, logsqlQuery, origGroupBy)
 	}
 }

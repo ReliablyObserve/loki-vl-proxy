@@ -74,7 +74,7 @@ func mustParse(t *testing.T, q string) logqlpkg.Expr {
 // conformance: semantics/parsed-key-sum-skips-logfmt
 func TestParsedKeyHazardPattern(t *testing.T) {
 	p := streamGroupedTestProxy(t, "http://127.0.0.1:1", true)
-	hazard := p.parsedKeyHazard(streamGroupedCut{selector: mustParse(t, `count_over_time({app="a"}[1m])`).(*logqlpkg.RangeAggregation).Inner.(*logqlpkg.LogQuery).Selector, labels: []string{"method"}})
+	hazard := p.parsedKeyHazard(p.labelTranslator, streamGroupedCut{selector: mustParse(t, `count_over_time({app="a"}[1m])`).(*logqlpkg.RangeAggregation).Inner.(*logqlpkg.LogQuery).Selector, labels: []string{"method"}})
 	if hazard == nil {
 		t.Fatal("no hazard filter")
 	}
@@ -97,7 +97,7 @@ func TestParsedKeyHazardPattern(t *testing.T) {
 			t.Errorf("%q: matched", line)
 		}
 	}
-	if p.parsedKeyHazard(streamGroupedCut{selector: mustParse(t, `count_over_time({app="a"}[1m])`).(*logqlpkg.RangeAggregation).Inner.(*logqlpkg.LogQuery).Selector, labels: []string{"a-b"}}) != nil {
+	if p.parsedKeyHazard(p.labelTranslator, streamGroupedCut{selector: mustParse(t, `count_over_time({app="a"}[1m])`).(*logqlpkg.RangeAggregation).Inner.(*logqlpkg.LogQuery).Selector, labels: []string{"a-b"}}) != nil {
 		t.Error("a key that is not a plain name has a hazard filter")
 	}
 }

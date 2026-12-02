@@ -77,15 +77,15 @@ func TestKeepIdentityServedFromPlan(t *testing.T) {
 func TestKeepIdentityHandlersReadThePlan(t *testing.T) {
 	const kept = `quantile_over_time(0.9, {app="a"} | json | keep app, pod, n | unwrap n [5m])`
 	p := newTestProxy(t, "http://127.0.0.1:1")
-	if _, ok := p.bareParserMetricSpec(kept); ok {
+	if _, ok := p.bareParserMetricSpec(p.labelTranslator, kept); ok {
 		t.Errorf("%s: answered from raw rows", kept)
 	}
-	if _, ok := p.bareParserMetricSpec(`quantile_over_time(0.9, {app="a"} | json | unwrap n [5m])`); !ok {
+	if _, ok := p.bareParserMetricSpec(p.labelTranslator, `quantile_over_time(0.9, {app="a"} | json | unwrap n [5m])`); !ok {
 		t.Error("a query without a keep left the raw-row evaluator")
 	}
 	for q, want := range map[string]bool{kept: true, `sum(` + kept + `)`: true, `rate({app="a"} | json | keep app [5m])`: false, `quantile_over_time(0.9, {app="a"} | keep x unwrap`: false,
 		`quantile_over_time(0.9, {app="a"} | json | keep app | unwrap n [5m])`: false} {
-		if _, ok := p.keepUnwrapIdentity(q); ok != want {
+		if _, ok := p.keepUnwrapIdentity(p.labelTranslator, q); ok != want {
 			t.Errorf("%s: keep identity %v, want %v", q, ok, want)
 		}
 	}
@@ -95,10 +95,10 @@ func TestKeepIdentityHandlersReadThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = off.Shutdown(context.Background()) })
-	if _, ok := off.keepUnwrapIdentity(kept); ok {
+	if _, ok := off.keepUnwrapIdentity(off.labelTranslator, kept); ok {
 		t.Error("the handlers read the keep identity with the lowering off")
 	}
-	if _, ok := off.bareParserMetricSpec(kept); !ok {
+	if _, ok := off.bareParserMetricSpec(off.labelTranslator, kept); !ok {
 		t.Error("with the lowering off the raw-row evaluator does not answer the query as before")
 	}
 	r := httptest.NewRequest("GET", "/loki/api/v1/query", nil)
@@ -136,11 +136,11 @@ func TestKeepIdentityHandlersFollowTheFlip(t *testing.T) {
 		`first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`,
 	} {
 		_, served := p.lowerMetric(context.Background(), q, prof)
-		_, read := p.keepUnwrapIdentity(q)
+		_, read := p.keepUnwrapIdentity(p.labelTranslator, q)
 		if served != read {
 			t.Errorf("%s: served from the lowering %v, the handlers read the identity %v", q, served, read)
 		}
-		if _, raw := p.bareParserMetricSpec(q); raw == served {
+		if _, raw := p.bareParserMetricSpec(p.labelTranslator, q); raw == served {
 			t.Errorf("%s: served from the lowering %v and from raw rows %v", q, served, raw)
 		}
 	}
