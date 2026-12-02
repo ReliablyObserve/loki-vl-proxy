@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
+
 ### Breaking Changes
 
 - **The bounds of binary metric expressions and of proxy-evaluated metric windows answer Loki's limit text, and are flags.** Five bounds were hard-coded and answered with an untyped error or the proxy's own text. Their defaults are unchanged, so every request within them gets the same answer as before; only a request over one changes:
