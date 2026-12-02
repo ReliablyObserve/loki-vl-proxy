@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 126 items are locked; 5 carry an effort exception.
+30 of 128 items are locked; 5 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -138,9 +138,9 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | LS8 json count by level_extracted, collision | 6h | 0.25s | 0.12s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | explicit JSON then logfmt grouped count | 24h | 1.46s | 0.76s | 0.01s | 0.02s | `semantics/two-parsers-keep-one` |
 | explicit JSON then logfmt grouped count | 6h | 0.36s | 0.14s | 0.01s | 0.02s | `semantics/two-parsers-keep-one` |
-| SG6 count by a parsed key, json, logfmt, drop (control) | 1h | 0.10s | 0.03s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
-| SG6 count by a parsed key, json, logfmt, drop (control) | 24h | 2.21s | 0.40s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
-| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.56s | 0.25s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
+| SG6 count by a parsed key, json, logfmt, drop (control) | 1h | 0.10s | 0.03s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
+| SG6 count by a parsed key, json, logfmt, drop (control) | 24h | 2.21s | 0.40s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
+| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.56s | 0.25s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
 | E2 json duration_ms p95 by service | 6h | 0.23s | 0.15s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/query-range-settled-steps`, `semantics/unwrap-conversion-error` |
 
 14 shape×range slower than Loki beyond noise (25% and 50 ms).
@@ -268,10 +268,12 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/label-replace-new-label` | 7 × 4 ranges | 14 same | worst 0.54s / 0.01s (24h) | 0.81s / 0.02s | same | not locked |
 | `semantics/label-replace-range-binary-marker` | 1 × 3 ranges | 3 same | worst 0.07s / 0.02s (24h) | 0.33s † / 0.01s | same | not locked |
 | `semantics/labels-end-inclusive-like-loki` | 12 × 4 ranges | 48 same | worst 0.23s / 0.00s (24h) | 0.06s † / 0.06s | differs | locked 2026-10-27 |
+| `semantics/level-filter-after-stage` | — | not measured | | | | not locked |
 | `semantics/line-filter-or-alternatives` | 6 × 5 ranges | 21 same | worst 0.76s / 0.01s (24h) | 3.58s / 0.06s | same | not locked |
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.03s / 0.01s (24h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.43s / 0.01s (6h) | 1.08s / 0.08s | same | not locked |
 | `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 0.78s / 0.01s (24h) | 3.35s / 0.05s | same | locked 2026-10-27 |
+| `semantics/parsed-key-sum-skips-logfmt` | 1 × 3 ranges | 3 same | worst 2.21s / 0.01s (24h) | 0.40s / 0.01s | same; 3 slower than Loki cold | not locked |
 | `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.03s | same | not locked |
 | `semantics/pattern-line-filter` | 4 × 1 ranges | 4 same | worst 0.02s / 0.02s (1h) | 0.02s / 0.02s | same | locked 2026-10-27 |
 | `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.13s / 0.01s (24h) | 0.10s / 0.01s | same | not locked |
