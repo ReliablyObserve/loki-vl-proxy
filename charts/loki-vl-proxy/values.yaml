@@ -470,6 +470,7 @@ extraArgs:
   # drilldown-max-staleness: "5m"             # longest a Logs Drilldown answer may lag VictoriaLogs when its moved window is answered from the last answer of the same view (labels, label values, detected labels/fields, instant volume, index stats) while the read completes in the background; per tenant as drilldown_max_staleness; 0 keeps every Drilldown answer exact
   # drilldown-answer-budget: "1s"              # how long such a Drilldown request waits for its VictoriaLogs read before it gets that last answer
   # drilldown-max-background-refreshes: 16     # most detached VictoriaLogs reads such requests leave running per replica (half per tenant); 0 = no bound
+  # drilldown-chart-max-bytes: 262144          # largest Drilldown chart answer kept to fill a partial chart's newest points (0: none)
   # metadata-default-lookback: "12h"            # default time window for /labels, /label/{name}/values, and /series when the client omits start/end; 0 disables (unbounded scan)
   # warmup-max-jitter: "10s"                   # max random delay before label cache warmup starts; spread across fleet to prevent thundering herd on restart (recommended: 5–15s for ≥3 instances)
   # compat-cache-enabled: "true"                # enable Tier0 compatibility-edge cache

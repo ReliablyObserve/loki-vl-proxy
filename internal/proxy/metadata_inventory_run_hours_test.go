@@ -33,11 +33,19 @@ func runHoursWindow() (start, end time.Time) {
 // pinned day, and the request's VictoriaLogs calls in a header.
 func newRunHoursProxy(t testing.TB, c http.Handler, end time.Time) (*Proxy, *http.ServeMux) {
 	t.Helper()
+	return newRunHoursProxyOn(t, c, end, cache.New(time.Hour, 100000))
+}
+
+// newRunHoursProxyOn is newRunHoursProxy over a given cache: two proxies over
+// one cache are two replicas that load each other's entries (the disk or peer
+// tier), each with no state of its own in memory.
+func newRunHoursProxyOn(t testing.TB, c http.Handler, end time.Time, ch *cache.Cache) (*Proxy, *http.ServeMux) {
+	t.Helper()
 	srv := httptest.NewServer(c)
 	t.Cleanup(srv.Close)
 	p, err := New(Config{
 		BackendURL:                    srv.URL,
-		Cache:                         cache.New(time.Hour, 100000),
+		Cache:                         ch,
 		LogLevel:                      "error",
 		MetadataInventoryParallelism:  4,
 		RecentTailRefreshMaxStaleness: 2 * time.Second,
@@ -490,6 +498,64 @@ func TestInventoryRunCountsHarness(t *testing.T) {
 				t.Logf("HARNESS staleness=%s | %s | %s | requests %d | request calls %d (%.1f each) | background calls %d | wall %s (mean %s, max %s)",
 					staleness, route, r.step, r.n, r.calls, float64(r.calls)/float64(r.n), r.bg, r.wall.Round(time.Millisecond), (r.wall / time.Duration(r.n)).Round(time.Millisecond), r.maxDur.Round(time.Millisecond))
 			}
+		}
+	}
+}
+
+// A replica that loads the buckets another replica stored (a shared cache
+// stands for the disk or peer tier), while rows were written late into some of
+// their hours since, is a replica whose entries hold older row counts: its
+// first listing makes the run's count and one count by hour, rescans at least
+// the changed hours and answers what a proxy with no cache answers.
+//
+// conformance: quality/labels-backfill-into-cached-bucket, semantics/metadata-answers-include-last-24h-like-loki
+func TestInventoryRunCounts_ReplicaLoadingOlderRowCounts(t *testing.T) {
+	start, end := runHoursWindow()
+	vl := &fakeVictoriaLogs{}
+	seedStableLabels(vl, end.Add(time.Hour))
+	c := &countingVL{inner: vl}
+	shared := cache.New(time.Hour, 100000)
+	_, muxA := newRunHoursProxyOn(t, c, end, shared)
+	_, _ = askCounted(t, muxA, "0", "", start, end)
+	addLateRows(vl, 16, "")
+	defer cache.AdvanceClockForTesting(30 * time.Second)()
+	_, muxB := newRunHoursProxyOn(t, c, end, shared)
+	_, _ = vl.reset()
+	batches := c.batchCalls.Load()
+	body, _ := askCounted(t, muxB, "0", "", start, end)
+	got, spans := vl.reset()
+	if n := got["/select/logsql/query"]; n > 2 || c.batchCalls.Load()-batches != 1 {
+		t.Fatalf("replica B: %d counts (%d by hour) for 16 changed hours, want 2", n, c.batchCalls.Load()-batches)
+	}
+	// A replica with no confirmation of its own in memory rescans the hours
+	// it cannot confirm, whatever the run's count (as on base): at least the
+	// 16 that changed.
+	if n := hourScans(spans); n < 16 {
+		t.Fatalf("replica B: %d hour rescans, want at least the 16 changed hours", n)
+	}
+	if want := coldAnswer(t, vl, "", start, end); body != want {
+		t.Fatalf("replica B answer %s, want %s", body, want)
+	}
+}
+
+// The outcome of a count by hour is told apart in the operation counter.
+func TestRunHoursOutcome(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		ctx  context.Context
+		err  error
+		want string
+	}{
+		{context.Background(), nil, "ok"},
+		{context.Background(), fmt.Errorf("%w: status 500", errHourCountRefused), "refused"},
+		{context.Background(), fmt.Errorf("%w: bucket", errHourCountUnexpected), "unexpected"},
+		{context.Background(), context.Canceled, "cancelled"},
+		{cancelled, errHourCountRefused, "cancelled"},
+		{context.Background(), fmt.Errorf("dial tcp"), "error"},
+	} {
+		if got := runHoursOutcome(tc.ctx, tc.err); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
 		}
 	}
 }

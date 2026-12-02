@@ -256,5 +256,6 @@ smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no 
 smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
+smoke	internal/proxy	FuzzSpliceDrilldownChart	12s	-	a Drilldown chart splice of any two bodies is a matrix answer whose added points lie after the cut and not after the previous answer's end
 smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the recursive prefix walk, snapshots kept apart
 smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure with shared snapshot state equals the copying prefix walk on longer queries, row answers included

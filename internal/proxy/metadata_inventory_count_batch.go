@@ -43,10 +43,15 @@ type inventoryCountBatchKey struct{}
 // counted in one call.
 type inventoryCountRun struct {
 	start, end int64
-	once       sync.Once
-	hours      map[int64]int64 // rows by UTC hour start; hours with no row are absent
-	at         int64           // cache-clock ns taken before the count
-	err        error
+	// claim is taken by the first segment of the run; the others wait on
+	// done, which a durably blocked waiter can (testing/synctest advances its
+	// clock past the count's VictoriaLogs call; a sync.Once waiter blocks on a
+	// mutex, which stalls it).
+	claim sync.Once
+	done  sync.WaitGroup  // one count, done when it finished
+	hours map[int64]int64 // rows by UTC hour start; hours with no row are absent
+	at    int64           // cache-clock ns taken before the count
+	err   error
 }
 
 type inventoryCountBatch struct {
@@ -79,6 +84,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 		if cur == nil || cur.end != seg.start {
 			flush()
 			cur = &inventoryCountRun{start: seg.start}
+			cur.done.Add(1)
 		}
 		cur.end = seg.end
 		n++
@@ -102,7 +108,16 @@ func (p *Proxy) batchedInventoryCount(ctx context.Context, query string, seg inv
 		if seg.start < run.start || seg.end > run.end {
 			continue
 		}
-		run.once.Do(func() { p.countInventoryRun(ctx, query, run) })
+		first := false
+		run.claim.Do(func() { first = true })
+		if first {
+			func() {
+				defer run.done.Done()
+				p.countInventoryRun(ctx, query, run)
+			}()
+		} else {
+			run.done.Wait()
+		}
 		if run.err != nil {
 			return 0, 0, false
 		}
@@ -157,7 +172,7 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 	params.Set("start", strconv.FormatInt(start, 10))
 	params.Set("end", strconv.FormatInt(end, 10))
 	if !p.breaker.Allow() {
-		return nil, errors.New("circuit breaker open")
+		return nil, fmt.Errorf("%w: circuit breaker open", errHourCountRefused)
 	}
 	began := time.Now()
 	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
@@ -172,7 +187,7 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("inventory hour counts: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", errHourCountRefused, resp.StatusCode)
 	}
 	hours := map[int64]int64{}
 	sc := bufio.NewScanner(bytes.NewReader(body))
@@ -186,22 +201,22 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 			Rows string `json:"rows"`
 		}
 		if err := json.Unmarshal(line, &row); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %v", errHourCountUnexpected, err)
 		}
 		ts, err := time.Parse(time.RFC3339Nano, row.Time)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %v", errHourCountUnexpected, err)
 		}
 		h := ts.UnixNano()
 		// The first hour may start before start: a run of live buckets can
 		// begin inside an hour (confirmRunByHour).
 		if h%int64(time.Hour) != 0 || h < start-start%int64(time.Hour) || h >= end {
 			// Not a UTC hour of the run: the answer is not the one counted.
-			return nil, fmt.Errorf("inventory hour counts: unexpected bucket %s", row.Time)
+			return nil, fmt.Errorf("%w: bucket %s", errHourCountUnexpected, row.Time)
 		}
 		n, err := strconv.ParseInt(row.Rows, 10, 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %v", errHourCountUnexpected, err)
 		}
 		hours[h] += n
 	}
@@ -277,12 +292,12 @@ func (p *Proxy) confirmRunByHour(ctx context.Context, path, query string, run []
 		rows[i], at[i] = c.Rows, c.At
 	}
 	if !cached {
+		began := time.Now()
 		counts, err := p.countRunHours(ctx, query, span, notBefore)
+		p.observeInternalOperation(ctx, "metadata_inventory_run_hours", runHoursOutcome(ctx, err), time.Since(began))
 		if err != nil {
-			p.observeInternalOperation(ctx, "metadata_inventory_run_hours", "error", 0)
 			return false
 		}
-		p.observeInternalOperation(ctx, "metadata_inventory_run_hours", "ok", 0)
 		for i, u := range units {
 			rows[i], at[i] = 0, counts.at
 			for h := u.seg.start - u.seg.start%hour; h < u.seg.end; h += hour {
@@ -310,6 +325,30 @@ func (p *Proxy) confirmRunByHour(ctx context.Context, path, query string, run []
 		}
 	}
 	return true
+}
+
+// The two ways a count by hour is unusable that are told apart in
+// loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}:
+// VictoriaLogs refused it (status 4xx/5xx, breaker open), or answered what is
+// not the hours of the run. Every other failure is outcome "error".
+var (
+	errHourCountRefused    = errors.New("inventory hour counts refused")
+	errHourCountUnexpected = errors.New("inventory hour counts unexpected answer")
+)
+
+// runHoursOutcome is the outcome label of a finished count by hour.
+func runHoursOutcome(ctx context.Context, err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, errHourCountRefused):
+		return "refused"
+	case errors.Is(err, errHourCountUnexpected):
+		return "unexpected"
+	}
+	return "error"
 }
 
 // inventoryHourCounts is a run's rows by UTC hour and when they were counted.
