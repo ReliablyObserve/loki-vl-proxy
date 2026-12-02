@@ -432,7 +432,7 @@ Loki's lines are those of its three hours.
 
 [//]: # (scenario:patterns-history-24h:start)
 
-Measured 2026-12-02. Main `9e51b9139`, change `afdd02c2b`. Stack: local A/B stack (bench/ab/stack.py, loki-defaults profile): Loki 3.7.10 and VictoriaLogs v1.54.0 in a colima VM with 8 CPUs; each build a host process with the e2e stack's loki-vl-proxy-underscore flags, fresh for each pass, passes alternating main, change, main, change on the same windows. Data: 26h of the A/B seed ending 1796220960, 7.47M lines; DP2 {env="production"} at 1h, 6h, then 24h, 4 runs each, the window moving back 60 s a run (the A/B order); VL calls from X-Loki-VL-Backend-Calls.
+Measured 2026-12-02. Main `9e51b9139`, change `afdd02c2b`. Stack: local A/B stack (bench/ab/stack.py, loki-defaults profile): Loki 3.7.10 and VictoriaLogs v1.54.0 in a colima VM with 8 CPUs; each build a host process with the e2e stack's loki-vl-proxy-underscore flags, fresh for each pass, passes alternating main, change, main, change on the same windows. Data: 26h of the A/B seed ending 1796220960, 7.47M lines; DP2 `{env="production"}` at 1h, 6h, then 24h, 4 runs each, the window moving back 60 s a run (the A/B order); VL calls from X-Loki-VL-Backend-Calls.
 
 | 24h patterns request | main | change | Loki |
 | --- | --- | --- | --- |
