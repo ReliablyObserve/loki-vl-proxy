@@ -7,9 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance
-
-- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
+## [2.421.0] - 2026-12-02
 
 ### Security
 
@@ -18,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A tenant-map reload (SIGHUP or `-tenant-map-file`) drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream). Before, an org remapped to another VictoriaLogs tenant was translated with the names listed under its earlier tenant until the next listing (up to a minute). The names are now also kept per routing configuration, so a request routed before a reload never stores names a request routed after it reads; after a field-mapping reload they are listed again.
+
+## [2.420.0] - 2026-12-02
+
+### Performance
+
+- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
 
 ## [2.419.0] - 2026-12-02
 
