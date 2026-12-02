@@ -7,14 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- The `query_range` window prefilter cut the LogsQL at the first `|` byte to build its `/select/logsql/hits` query, quotes not considered, so a regexp or phrase filter containing a pipe (`|~ "a|b"`) reached VictoriaLogs as an unterminated token (`~"a`), was refused ("compound token cannot start with"), and the request read every split window instead of skipping the empty ones. The prefilter query now ends at the first pipe outside a quoted token. (#TBD)
-
 ### Performance
 
 - A `| json` or `| logfmt` metric query that the raw-row evaluator answers reads only the rows an exact label filter after the parser can let through (`| logfmt | ID="v"`), with the same answer: Grafana Explore's logs volume (`sum by (level, detected_level)`) over a large selector with such a filter answers where it failed with `500 ResourceExhausted` at the decoded-body limit. With a translated label style (the default underscores) the read is proven by one `field_names` call per window, cached for a settled window under the label routes' key; a restriction that was not proven is remembered for the same selector, so the next requests read the full rows at once. The restricted read and a full read after it share one row and byte budget, a restricted text over VictoriaLogs' query length limit or refused by it reads the full rows, and an escape such as `\n` or `\t` in a line no longer keeps it when the value holds the escape's letter but no backslash (a stack trace with a service name filter). A selector whose full read held a row over the evaluator's own bounds (a line over 1 MiB) that the filter cannot let through answers 200 as Loki does instead of a 500 (#1937).
-- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ### Breaking Changes
 
@@ -30,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The bounds are checked through one limit resolver (`internal/proxy/limit_resolver.go`) with typed IDs (`internal/limitspec`). New metric `loki_vl_proxy_limit_hits_total{limit,outcome}` counts every request answered over a registry bound (`answered`) and every one a lower-memory strategy served (`fallback`).
   - `-manual-range-metric-row-limit` keeps its `1000000` default, now one constant instead of three copies.
   - New CI ratchet `TestLimitSites` (`conformance/registry/limit-sites.json`): limit answers built outside the resolver, comparisons with a literal of 64 or more or a limit-named constant, and local fallback branches on limit errors may only fall.
+
+## [2.415.1] - 2026-12-02
+
+### Fixed
+- The `query_range` window prefilter cut the LogsQL at the first `|` byte to build its `/select/logsql/hits` query, quotes not considered, so a regexp or phrase filter containing a pipe (`|~ "a|b"`) reached VictoriaLogs as an unterminated token (`~"a`), was refused ("compound token cannot start with"), and the request read every split window instead of skipping the empty ones. The prefilter query now ends at the first pipe outside a quoted token. (#TBD)
+
+### Performance
+
+- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ## [2.415.0] - 2026-12-02
 
