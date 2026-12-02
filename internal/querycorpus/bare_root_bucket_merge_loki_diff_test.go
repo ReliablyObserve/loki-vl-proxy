@@ -21,7 +21,7 @@ import (
 //     status key), logfmt lines on two streams of job=bl, a request id on every line of job=bp (a series per line),
 //     pairs of lines at the same time with different values on job=bt, keys named like stream labels, a nested
 //     object, a dotted key on job=bc (Loki's label names), values the conversion rejects and
-//     lines without the key on job=be.
+//     lines without the key on job=be, lines the parser rejects on job=bm (json) and job=bq (logfmt).
 //   - Requests (metricRequests): an instant query, and query_range with the step equal to the range, a fifth of it
 //     and three times it.
 //   - Shapes (bareRootShapes): each function bare, with an offset, with a label filter, with a conversion.
@@ -45,6 +45,8 @@ var bareRootShapes = []string{
 	`%s({job="bd"} | json | unwrap duration(lat) [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms | __error__="" [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms [5m])`,
+	`%s({job="bm"} | json | unwrap duration_ms [5m])`,
+	`%s({job="bq"} | logfmt | unwrap duration_ms [5m])`,
 }
 
 // bareRootFunctions are the functions the bucket merge serves.
@@ -89,6 +91,8 @@ func bareRootFixture() metricFixture {
 		{"job": "bc", "app": "api", "pod": "k", "service_name": "api"},
 		{"job": "be", "app": "api", "pod": "e", "service_name": "api"},
 		{"job": "bd", "app": "api", "pod": "d", "service_name": "api"},
+		{"job": "bm", "app": "api", "pod": "m", "service_name": "api"},
+		{"job": "bq", "app": "api", "pod": "q", "service_name": "api"},
 	}}
 	span := metricWindow + 20*time.Minute
 	first := metricEnd.Add(-span)
@@ -226,6 +230,18 @@ func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki, %3d served by the bucket merge", k, table[k].match, table[k].runs, table[k].merged)
 	}
 	t.Logf("first, last, avg, stddev and stdvar over time at the root against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
+	// The merge must serve what it is built for (all but the label-filter runs of each kind), and must leave a
+	// step above the range to the raw evaluator: a fallback that still matches Loki must not pass for the new route.
+	served := (len(bareRootShapes) - 1) * len(bareRootFunctions) // all but the label-filter shape
+	for _, k := range keys {
+		want := served
+		if strings.HasSuffix(k, "step>range") {
+			want = 0
+		}
+		if table[k].merged != want {
+			t.Errorf("%s: %d runs served by the bucket merge, want %d", k, table[k].merged, want)
+		}
+	}
 	if nonEmpty < len(queries)*len(metricKinds())*len(diffProfiles())/2 {
 		t.Errorf("only %d of the runs have a non-empty Loki answer", nonEmpty)
 	}

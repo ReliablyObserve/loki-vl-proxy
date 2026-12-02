@@ -2,12 +2,16 @@ package proxy
 
 import (
 	"context"
+	stdjson "encoding/json"
 	"fmt"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -265,4 +269,73 @@ func TestBareRootBucketMergeLeavesWhatItCannotHold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A result over the series limit is answered as the raw evaluator answers it: the merge gives the request back, so
+// its status and body (an error for an API client, the partial answer of a Drilldown request) are main's.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootBucketMergeSeriesLimitIsTheRawAnswer(t *testing.T) {
+	base := time.Unix(1_800_000_000, 0).Truncate(time.Minute)
+	var rows []vlemu.Row
+	for i := 0; i < 700; i++ {
+		ts := base.Add(time.Duration(i%50) * time.Second).UnixNano()
+		labels := map[string]string{"req": fmt.Sprintf("r%04d", i)}
+		rows = append(rows, vlemu.Row{TS: ts, Stream: `{app="dw",pod="a"}`, Labels: labels, Value: float64(i), Msg: fmt.Sprintf(`{"amount":%d,"req":"r%04d"}`, i, i)})
+	}
+	s := dynWindowScenario{fn: "avg_over_time", parser: "json", bare: true, window: 5 * time.Minute, step: time.Minute, start: base.Add(time.Minute).UnixNano(), end: base.Add(2 * time.Minute).UnixNano(), rows: rows}
+	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
+	run := func(lowering bool, headers map[string]string) (int, string, int) {
+		backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.54.0"}).Handler())
+		defer backend.Close()
+		c := cfg
+		c.BackendURL, c.LogLevel, c.BackendMinVersion, c.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
+		c.DisableQueryPlanLowering = !lowering
+		c.MaxStatsQuerySeries = 500
+		p, err := New(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeTestProxy(p)
+		if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		params := url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)}, "end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"60"}}
+		h := map[string]string{"X-Scope-OrgID": "0"}
+		for k, v := range headers {
+			h[k] = v
+		}
+		res := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+params.Encode(), h)
+		return res.Code, res.Body.String(), 0
+	}
+	for name, headers := range map[string]map[string]string{
+		"api client": nil,
+		"drilldown":  {"X-Query-Tags": "Source=grafana-lokiexplore-app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantCode, wantBody, _ := run(false, headers)
+			gotCode, gotBody, _ := run(true, headers)
+			var g, w any
+			_ = stdjson.Unmarshal([]byte(gotBody), &g)
+			_ = stdjson.Unmarshal([]byte(wantBody), &w)
+			// The order of the series of a matrix is no part of the answer (the raw evaluator's is its read order).
+			sortMatrix(g)
+			sortMatrix(w)
+			if gotCode != wantCode || !reflect.DeepEqual(g, w) {
+				t.Fatalf("lowering on answers %d %.300s\nlowering off answers %d %.300s", gotCode, gotBody, wantCode, wantBody)
+			}
+		})
+	}
+}
+
+// sortMatrix puts the series of a decoded matrix answer in the order of their labels.
+func sortMatrix(v any) {
+	top, _ := v.(map[string]any)
+	data, _ := top["data"].(map[string]any)
+	result, _ := data["result"].([]any)
+	sort.Slice(result, func(i, j int) bool {
+		a, _ := stdjson.Marshal(result[i].(map[string]any)["metric"])
+		b, _ := stdjson.Marshal(result[j].(map[string]any)["metric"])
+		return string(a) < string(b)
+	})
 }
