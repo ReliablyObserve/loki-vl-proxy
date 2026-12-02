@@ -1884,6 +1884,40 @@ func TestQueryRangePrefilterQuery(t *testing.T) {
 			input: `app:="json-test" | unpack_json`,
 			want:  `app:="json-test"`,
 		},
+		// A pipe inside a quoted regexp or phrase is part of the filter, not a pipe: the
+		// translation of `|~ "intent|INTENT|Region"` must reach /hits whole. Cut at the
+		// first `|` byte, VictoriaLogs received `~"intent` and refused it ("compound token
+		// cannot start with"), so the prefilter fell back to every window.
+		{
+			name:  "pipe inside a quoted regexp is kept, the pipeline after it stripped",
+			input: `app:="api" ~"Missing the required parameter 'var1'" ~"intent|INTENT|Region" | unpack_json | fields _time, _msg`,
+			want:  `app:="api" ~"Missing the required parameter 'var1'" ~"intent|INTENT|Region"`,
+		},
+		{
+			name:  "pipe inside a quoted regexp with no pipeline passes through",
+			input: `app:="api" ~"Received Refund Response" ~"FAILURE|not supported|Invalid amount"`,
+			want:  `app:="api" ~"Received Refund Response" ~"FAILURE|not supported|Invalid amount"`,
+		},
+		{
+			name:  "escaped quote inside the regexp does not end the token",
+			input: `app:="a" ~"status\"|code" | unpack_json`,
+			want:  `app:="a" ~"status\"|code"`,
+		},
+		{
+			name:  "single-quoted and backtick tokens with pipes",
+			input: "app:='a|b' ~`x|y` | unpack_json",
+			want:  "app:='a|b' ~`x|y`",
+		},
+		{
+			name:  "pipe in a word filter phrase",
+			input: `app:="a" "either|or" | fields _msg`,
+			want:  `app:="a" "either|or"`,
+		},
+		{
+			name:  "unclosed quote keeps the whole query",
+			input: `app:="a" ~"broken | fields _msg`,
+			want:  `app:="a" ~"broken | fields _msg`,
+		},
 	}
 	for _, tc := range cases {
 		tc := tc
