@@ -31,8 +31,10 @@ const (
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
 	DefaultLabelValuesMaxResponseBytes = 64 << 20 // -label-values-max-response-bytes
-	// DefaultSeriesMaxResponseBytes is the same 64 MiB for a /loki/api/v1/series answer.
-	DefaultSeriesMaxResponseBytes = 64 << 20 // -series-max-response-bytes
+	// DefaultSeriesMaxResponseBytes: Loki 3.7.10 fails a /series answer only when the message its ingester path sends
+	// passes grpc_server_max_send_msg_size, about 4.8 bytes per series (1 MiB: 218,000 series, 16 MB of JSON), so with
+	// the 64 MiB of the e2e stack about 14 million series, 1 GiB of JSON. The default is that size.
+	DefaultSeriesMaxResponseBytes = 1 << 30 // -series-max-response-bytes
 	// DefaultMaxQueryLengthBytes is Loki's syntax.maxInputSize: Loki parses any
 	// shorter query, so the proxy must not reject one either.
 	DefaultMaxQueryLengthBytes = 128 << 10 // -max-query-length-bytes

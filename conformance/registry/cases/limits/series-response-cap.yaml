@@ -1,0 +1,49 @@
+id: limits/series-response-cap
+title: A /series answer above the size limit fails with Loki's ResourceExhausted text; the bound is far above 64 MiB, as Loki's is
+pending: true
+proves:
+  - operator-configurable-limits
+  - loki_api_v1_series
+consumer: api
+why: |
+  Loki 3.7.10 bounds a /series answer only through the message its ingester path
+  sends (grpc_server_max_send_msg_size), and that message is about 4.8 bytes
+  per series, not the JSON answer. Measured on a Loki with a 1 MiB limit: a
+  single selector of 150,000 series (11.85 MB of JSON, 11x the limit) answers
+  200, a union of 210,000 series (16.3 MB) answers 200, and 220,000 series
+  answer 500 `rpc error: code = ResourceExhausted desc = trying to send message
+  larger than max (1061006 vs. 1048576)` after about 18 s (230,000: `(1102743
+  vs. 1048576)`). The text has no `grpc: ` after `desc = ` (label values do).
+  So the limit is a series count, limit / 4.8: about 218,000 series at 1 MiB,
+  870,000 (65 MB of JSON) at the dskit default of 4 MiB, 14 million (about 1
+  GiB of JSON) at the e2e stack's 64 MiB. The proxy answered up to its 256 MiB
+  coalescer ceiling and then with a non-Loki text. It now builds the answer
+  while it reads the VictoriaLogs listing and stops at
+  -series-max-response-bytes (default 1 GiB, per tenant as
+  series_max_response_bytes), answering 500 with Loki's text; the flag is in the
+  log line only.
+request:
+  method: GET
+  path: /loki/api/v1/series
+  params:
+    match[]: '{env="production"}'
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: volume
+    reason: "a stack with millions of series; the bound is pinned on a Loki with a 1 MiB message limit and unit-tested with a small -series-max-response-bytes"
+compare:
+  mode: structural
+  fields: [status, error]
+  values:
+    mode: exact
+    reason: |
+      HTTP 500 and `rpc error: code = ResourceExhausted desc = trying to send
+      message larger than max (N vs. LIMIT)`, word for word. N differs by
+      construction: Loki's is its message size (about 4.8 bytes per series), the
+      proxy's is the size of its JSON answer when it stopped.
+applies_to:
+  loki: ">=3.0.0"
+  victorialogs: ">=v1.49.0"

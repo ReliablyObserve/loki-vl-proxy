@@ -24,26 +24,36 @@ generated:
       - ensureSyntheticServiceName: "label derived in the proxy"
 
 description: |
-  TODO: what this endpoint returns and the Loki behaviour a client depends on.
+  Lists the label sets of the streams that any of the request's selectors
+  matches in the window, each once, in no fixed order. Selectors are the
+  repeated match[] parameter and match (Loki reads both); `{}` alone is every
+  series, with no selector at all the answer is every series too. A line
+  filter, a parser stage or an empty-compatible selector is HTTP 400 for the
+  whole request. Without start and end Loki reads the last hour. The answer
+  carries the service_name Loki derives.
 context:
   consumers:
     - explore
     - datasource
     - api
   notes: |
-    TODO: how each consumer calls it, and how their parameter combinations differ.
+    Grafana's Loki data source sends one selector (the label browser, Explore's
+    query inspector); API clients and Logs Drilldown send several match[]
+    parameters, and the union is what they read.
 examples:
   - consumer: api
     request: |
-      TODO: a real request, with the exact parameters a client sends.
+      GET /loki/api/v1/series?match[]={app="a"}&match[]={app="b"}&start=...&end=...
     expectation: |
-      TODO: Loki's response shape and the values that must match.
+      {"status":"success","data":[{...streams of app a...},{...streams of app b...}]}
+      each label set once; the proxy lists the same sets, in VictoriaLogs' order.
 victorialogs:
-  # Confirmed by the differential runner at runtime; the generated block above
-  # is a static approximation. Say what VictoriaLogs answers natively, what the
-  # proxy has to compute, and why VictoriaLogs cannot do that part.
-  native: []
-  transformed: []
+  native:
+    - "the union: one /select/logsql/streams query, each translated selector in parentheses joined with `or`; VictoriaLogs lists each stream once"
+  transformed:
+    - "the Loki answer is built while the streams listing is read in chunks: labels translated, service_name derived, a label set once; bounded by -series-max-response-bytes (default 1 GiB, Loki's message limit in effect)"
   vl_cannot: |
-    TODO: the VictoriaLogs limitation that forces proxy-side work, if any.
-edge_cases: []    # case ids under conformance/registry/cases/
+    Nothing for the union. VictoriaLogs' listing carries hit counts and no Loki label names, so the labels are translated and the answer written in the proxy.
+edge_cases:
+  - semantics/series-union-of-match-selectors
+  - limits/series-response-cap

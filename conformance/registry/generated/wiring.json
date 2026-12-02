@@ -989,7 +989,10 @@
     "loki_api_v1_series": [
       "internal/proxy/field_mapping_both_answers_test.go",
       "internal/proxy/label_metadata_freshness_test.go",
-      "test/e2e-compat/label_matcher_regexp_anchoring_test.go"
+      "internal/proxy/series_union_oracle_test.go",
+      "internal/proxy/series_union_test.go",
+      "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
+      "test/e2e-compat/series_union_test.go"
     ],
     "loki_api_v1_tail": [
       "internal/proxy/extracted_suffix_collision_test.go",
@@ -1119,7 +1122,8 @@
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
       "internal/proxy/metadata_query_validation_test.go",
-      "internal/proxy/sanitized_json_key_filter_test.go"
+      "internal/proxy/sanitized_json_key_filter_test.go",
+      "internal/proxy/series_union_test.go"
     ],
     "operator-eq": [
       "internal/querycorpus/binary_ops_loki_diff_test.go"
@@ -2689,6 +2693,9 @@
       "internal/proxy/stream_window_chunks_test.go",
       "test/e2e-compat/series_level_aggregation_fine_step_test.go"
     ],
+    "semantics/series-union-of-match-selectors": [
+      "test/e2e-compat/series_union_test.go"
+    ],
     "semantics/service-name-stream-filter": [
       "internal/logsql/stream_filter_any_test.go",
       "internal/proxy/service_name_stream_filter_oracle_test.go",
@@ -3664,7 +3671,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 813,
+  "registry_items": 815,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5908,6 +5915,13 @@
       "loki_api_v1_query_range",
       "series-limits-and-partial-results"
     ],
+    "internal/proxy/series_union_oracle_test.go": [
+      "loki_api_v1_series"
+    ],
+    "internal/proxy/series_union_test.go": [
+      "loki_api_v1_series",
+      "operator-configurable-limits"
+    ],
     "internal/proxy/service_name_route_oracle_test.go": [
       "semantics/service-name-stream-route",
       "vl-stream-filter-or-groups-and-missing-label"
@@ -7912,6 +7926,10 @@
       "metric-series-identity",
       "semantics/series-level-aggregation-bounded-memory"
     ],
+    "test/e2e-compat/series_union_test.go": [
+      "loki_api_v1_series",
+      "semantics/series-union-of-match-selectors"
+    ],
     "test/e2e-compat/service_name_stream_filter_test.go": [
       "semantics/service-name-stream-filter",
       "semantics/service-name-stream-route",
@@ -8248,7 +8266,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1003,
+  "tests_with_markers": 1006,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8276,6 +8294,7 @@
     "limits/parser-metric-raw-rows-body-cap",
     "limits/series-cap-and-byte-budget-interact",
     "limits/series-limit-error-per-split",
+    "limits/series-response-cap",
     "limits/sort-byte-metric-additional-series-cut",
     "loki-error-phases",
     "loki_api_v1_cache_generation_numbers",
@@ -8406,5 +8425,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 544
+  "wired_items": 545
 }

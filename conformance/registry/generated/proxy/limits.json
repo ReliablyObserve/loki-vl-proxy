@@ -692,15 +692,15 @@
       "flag": "series-max-response-bytes",
       "helm_value": "extraArgs.series-max-response-bytes",
       "type": "Int",
-      "default": "67108864",
+      "default": "1073741824",
       "unit": "bytes",
       "bounds": "bytes of the Loki JSON answer to a /loki/api/v1/series request, the union of every match[] and match selector; the proxy reads the VictoriaLogs streams listing as it arrives and stops one entry past the limit, so it holds at most the limit and one listing entry, never the whole VictoriaLogs body; a rejected answer is shared with no request and cached nowhere",
-      "error": "500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's querier text above grpc_server_max_send_msg_size; N is the size of the answer when the proxy stopped); the request error log line names `limit_flag=-series-max-response-bytes` and `limit_value`",
+      "error": "500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)` (Loki's text above grpc_server_max_send_msg_size; N is the size of the answer when the proxy stopped); the request error log line names `limit_flag=-series-max-response-bytes` and `limit_value`",
       "metric": "loki_vl_proxy_internal_operation_total{operation=\"series_response_cap\"}",
       "alert": "none",
-      "loki_parity": "grpc_server_max_send_msg_size (dskit default 4 MiB): Loki's querier fails a larger /series answer with 500 ResourceExhausted; the proxy default is the 64 MiB the stack Loki is configured with",
+      "loki_parity": "grpc_server_max_send_msg_size (dskit default 4 MiB): measured on Loki 3.7.10, /series answers 200 until the message its ingester path sends passes the limit, about 4.8 bytes per series: with a 1 MiB limit 210,000 series (16.3 MB of JSON, 15x the limit) answer 200 and 220,000 fail with `(1061006 vs. 1048576)`; so the limit is a series count (limit / 4.8), about 14 million series at the stack's 64 MiB",
       "per_tenant": false,
-      "sizing": "The VictoriaLogs streams listing carries a hit count per stream, so the Loki answer is about 0.9x its size: on the census stack (synthetic data) `{env=\"production\"}` over 24h listed 70.7 MB from VictoriaLogs and answered 63.7 MB of Loki JSON, under the 64 MiB (67,108,864 bytes) default; the same selector answered in 0.17 s over 1h and 0.39 s over 3h. While the answer is built the proxy holds the answer and one listing entry; identical requests in flight share one answer. Lower it towards 4 MiB (the dskit default) to fail where Loki with default message sizes fails; raise it only with replica memory, since a series list that large is not something Grafana can render."
+      "sizing": "1 GiB (the default) is where Loki with the e2e stack's 64 MiB message limit stops: about 14 million series at about 75 bytes of JSON each; Loki with its default 4 MiB stops at about 870,000 series, 65 MB of JSON. The VictoriaLogs streams listing carries a hit count per stream, so the Loki answer is about 0.9x its size: on the census stack (synthetic data) `{env=\"production\"}` over 24h listed 70.7 MB from VictoriaLogs and answered 63.7 MB of Loki JSON in 0.17 s over 1h and 0.39 s over 3h. While the answer is built the proxy holds the answer and one listing entry (never the VictoriaLogs body), and identical requests in flight share one answer, so peak memory is the answer size per distinct request in flight: lower the limit to protect replica memory. Per-tenant series_max_response_bytes lowers it for one tenant."
     },
     {
       "flag": "metadata-max-staleness",

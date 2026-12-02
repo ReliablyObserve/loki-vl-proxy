@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"net/http"
 	"net/url"
@@ -149,6 +150,13 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 	}()
 	sb.WriteString(seriesAnswerHeader)
 	first := true
+	// Loki lists a label set once. VictoriaLogs lists each stream once, but two streams can read as one label set
+	// after the label names are translated (service.name and service_name, a stream that already holds the
+	// derived service_name), so each series is remembered by a 64-bit hash of its JSON: about 8 bytes a series, and a
+	// collision (about 1 in 2e8 for a million series) would leave one series out.
+	seed := maphash.MakeSeed()
+	seen := make(map[uint64]struct{})
+	var ent strings.Builder
 
 	err := eachVLStreamsEntry(r, func(elem []byte) error {
 		item, perr := fjp.ParseBytes(elem)
@@ -166,11 +174,19 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		ent.Reset()
+		writeSeriesEntry(&ent, keys, labels)
+		entry := ent.String()
+		h := maphash.String(seed, entry)
+		if _, dup := seen[h]; dup {
+			return nil
+		}
+		seen[h] = struct{}{}
 		if !first {
 			sb.WriteByte(',')
 		}
 		first = false
-		writeSeriesEntry(sb, keys, labels)
+		sb.WriteString(entry)
 		if size := int64(sb.Len() + len(seriesAnswerFooter)); seriesAnswerOverLimit(size, limit) {
 			p.observeInternalOperation(ctx, "series_response_cap", "rejected", 0)
 			p.log.Warn("series response exceeds -series-max-response-bytes",
@@ -215,7 +231,7 @@ func writeSeriesEntry(sb *strings.Builder, keys []string, labels map[string]stri
 // newSeriesTooLarge is a /series answer above -series-max-response-bytes:
 // Loki's answer to a response over the message size its querier accepts.
 func newSeriesTooLarge(read, limit int64) error {
-	return lokierr.ResponseTooLarge(flagSeriesMaxResponseBytes, read, limit, &seriesResponseTooLargeError{read: read, limit: limit})
+	return lokierr.SeriesResponseTooLarge(flagSeriesMaxResponseBytes, read, limit, &seriesResponseTooLargeError{read: read, limit: limit})
 }
 
 // seriesResponseTooLargeError is the cause kept for the log line: the answer

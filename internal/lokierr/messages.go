@@ -409,6 +409,17 @@ func ResponseTooLarge(flag string, read, limit int64, cause error) *Error {
 	return e
 }
 
+// SeriesResponseTooLarge is a /series answer above the message size the
+// proxy is told to accept, in the words Loki 3.7.10's ingester path uses for
+// it: the ResourceExhausted text without the "grpc: " prefix of the server's
+// own send check. read is the size when the proxy stopped (above limit).
+func SeriesResponseTooLarge(flag string, read, limit int64, cause error) *Error {
+	size, bound := strconv.FormatInt(read, 10), strconv.FormatInt(limit, 10)
+	e := newError(MsgResponseTooLarge, "rpc error: code = ResourceExhausted desc = trying to send message larger than max ("+size+" vs. "+bound+")", cause)
+	e.limitFlag, e.limitValue = flag, limit
+	return e
+}
+
 // NotFound is an unknown path, as Loki's router answers it.
 func NotFound() *Error { return newError(MsgNotFound, textNotFound, nil) }
 

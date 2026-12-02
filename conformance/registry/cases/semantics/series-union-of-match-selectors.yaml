@@ -1,0 +1,48 @@
+id: semantics/series-union-of-match-selectors
+title: /series answers the union of every match[] and match selector, each label set once, in no order
+pending: true
+proves:
+  - loki_api_v1_series
+consumer: api
+why: |
+  Loki 3.7.10 answers /loki/api/v1/series with every label set that any of the
+  request's selectors matches, listed once, in no fixed order (two identical
+  requests list the same sets in different orders), and reads match as well as
+  match[]. A stream matched by two selectors is one series; `{}` alone selects
+  every series, `{}` next to another group is HTTP 400 `0 matchers in group:
+  {}`; an invalid or empty-compatible selector anywhere in the request fails the
+  whole request with its parse error, and a selector no stream matches adds
+  nothing. The proxy used the first selector only, so `match[]={app="a"}&
+  match[]={app="b"}` answered the streams of app="a" alone (3 of 5 label sets
+  on the pin data set).
+  Fixed: the selectors are translated in the plan flow and sent to
+  VictoriaLogs as one /select/logsql/streams query, each in parentheses and
+  joined with `or`, so VictoriaLogs lists each stream once; a stream that holds
+  the service_name the proxy derives for another is one series as well. Every
+  selector stays inside the tenant's constraint (extra_stream_filters).
+request:
+  method: GET
+  path: /loki/api/v1/series
+  params:
+    match[]: '{app="a"}'
+    match: '{app="b"}'
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: structural
+  fields: [data]
+  values:
+    mode: exact
+    reason: |
+      The set of label sets is the contract (compared as a set: Loki's order
+      changes between identical requests). On the pin data set the answers of
+      Loki 3.7.10 and the proxy are equal for one selector, two disjoint, two
+      overlapping, a repeated selector, match plus match[], a regexp and an
+      equality union, `{}`, `{}` twice and a selector no stream matches. Streams
+      older than Loki's ingester window and flush state differ by data placement,
+      not by semantics, so the pin data is recent.
+applies_to:
+  loki: ">=3.0.0"
+  victorialogs: ">=v1.49.0"

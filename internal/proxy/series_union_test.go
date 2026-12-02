@@ -200,7 +200,7 @@ func TestSeriesUnion_AnswerBoundIsLokisMessageSizeError(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("one byte over the bound: status %d, want 500: %s", w.Code, w.Body)
 	}
-	want := fmt.Sprintf("rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (%d vs. %d)", size, size-1)
+	want := fmt.Sprintf("rpc error: code = ResourceExhausted desc = trying to send message larger than max (%d vs. %d)", size, size-1)
 	if e := readErrorRec(t, w); e.Error != want {
 		t.Fatalf("error text %q, want %q", e.Error, want)
 	}
@@ -216,9 +216,8 @@ func TestSeriesUnion_StopsReadingPastTheBound(t *testing.T) {
 	var sent atomic.Int64
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"values":[`)
-		line := `{"value":"{app=\"app-xxxxxxxxxxxxxxxxxxxx\",pod=\"pod-yyyyyyyyyyyyyyyyyyyy\"}","hits":1},`
 		for i := 0; i < 2_000_000; i++ { // about 150 MB
-			n, err := io.WriteString(w, line)
+			n, err := fmt.Fprintf(w, `{"value":"{app=\"app-xxxxxxxxxxxxxxxxxxxx\",pod=\"pod-%09d-yyyyyyyy\"}","hits":1},`, i)
 			sent.Add(int64(n))
 			if err != nil {
 				return
@@ -233,7 +232,7 @@ func TestSeriesUnion_StopsReadingPastTheBound(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d: %.200s", w.Code, w.Body)
 	}
-	if e := readErrorRec(t, w); !strings.HasPrefix(e.Error, "rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (") || !strings.HasSuffix(e.Error, " vs. 1048576)") {
+	if e := readErrorRec(t, w); !strings.HasPrefix(e.Error, "rpc error: code = ResourceExhausted desc = trying to send message larger than max (") || !strings.HasSuffix(e.Error, " vs. 1048576)") {
 		t.Fatalf("error text %q", e.Error)
 	}
 	// 150 MB are on offer; the read stops near the bound (socket buffers hold the rest).
@@ -388,13 +387,17 @@ func TestSeriesUnion_StreamingBuilderMatchesWholeBodyReference(t *testing.T) {
 		}
 		lt := p.labelsFor(context.Background())
 		var want []map[string]string
+		wantSeen := map[string]bool{}
 		for _, v := range ref.Values {
 			labels := lt.TranslateLabelsMap(parseStreamLabelsUncached(v.Value))
 			if len(labels) == 0 {
 				continue
 			}
 			ensureSyntheticServiceName(labels)
-			want = append(want, labels)
+			if k := fmt.Sprint(labels); !wantSeen[k] { // Loki lists a label set once
+				wantSeen[k] = true
+				want = append(want, labels)
+			}
 		}
 
 		for _, rd := range []io.Reader{strings.NewReader(body), iotest.OneByteReader(strings.NewReader(body)), iotest.HalfReader(strings.NewReader(body))} {
@@ -492,6 +495,10 @@ func TestSeriesUnion_PerTenantBound(t *testing.T) {
 	if w := get("6"); w.Code != http.StatusOK {
 		t.Fatalf("tenant 6: %d %.200s", w.Code, w.Body)
 	}
+	// A multi-tenant request reads each tenant under its own bound; a tenant over it fails the request with Loki's text.
+	if w := get("5|6"); w.Code != http.StatusInternalServerError || !strings.Contains(readErrorRec(t, w).Error, "trying to send message larger than max (") {
+		t.Fatalf("multi-tenant 5|6: %d %.200s", w.Code, w.Body)
+	}
 	if got := p.seriesMaxResponseBytes("6|5"); got != 512 {
 		t.Fatalf("multi-tenant bound %d, want the smallest (512)", got)
 	}
@@ -506,5 +513,40 @@ func TestSeriesUnion_PerTenantBound(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), limitSeriesMaxResponseBytes) {
 			t.Fatalf("override %v: err = %v, want a startup error naming the key", bad, err)
 		}
+	}
+}
+
+// Streams that read as one label set (a stream that already holds the service_name the proxy derives for the
+// other) are one series, as in Loki, wherever they sit in the listing.
+// conformance: loki_api_v1_series
+func TestSeriesUnion_StreamsWithOneLabelSetAreOneSeries(t *testing.T) {
+	var (
+		calls []seriesStreamsCall
+		mu    sync.Mutex
+	)
+	vl := seriesStreamsBackend(t, seriesStreamsBody(
+		`{app="y"}`, `{service_name="x",env="p"}`, `{app="y",service_name="y"}`, `{app="z"}`, `{service_name="x",env="p"}`), &calls, &mu)
+	defer vl.Close()
+	p := newTestProxy(t, vl.URL)
+	q := url.Values{"start": {"1700000000"}, "end": {"1700003600"}, "match[]": {`{env=~".+"}`}}
+	w := doCompatProxyRequest(p, "/loki/api/v1/series?"+q.Encode(), map[string]string{"X-Scope-OrgID": "0"})
+	var got struct {
+		Data []map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	seen := map[string]int{}
+	for _, l := range got.Data {
+		b, _ := json.Marshal(l)
+		seen[string(b)]++
+	}
+	for k, n := range seen {
+		if n != 1 {
+			t.Fatalf("series %s listed %d times in %s", k, n, w.Body)
+		}
+	}
+	if len(got.Data) != 3 {
+		t.Fatalf("%d series, want 3 (y, x/p, z): %s", len(got.Data), w.Body)
 	}
 }
