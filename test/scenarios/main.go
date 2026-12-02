@@ -988,15 +988,15 @@ func issuesCloseDrilldown(r records) string {
 	return b.String()
 }
 
-// drilldownChart renders #1922's record: real Grafana Logs Drilldown pages on main before #1909, main and the change (first
+// drilldownChart renders #1922's record: real Grafana Logs Drilldown pages on main, the change and Loki (first
 // visit, second visit), how far each chart's newest point lies before its request's end and before the exact
 // answer's newest point, and which answers differ from the exact one.
 func drilldownChart(r records) string {
 	rec := r["drilldown-chart-partial-1922"]
 	var b strings.Builder
 	b.WriteString(provenance(rec.Meta))
-	builds := []string{"main", "base", "pr"}
-	names := map[string]string{"main": "main before #1909", "base": "main", "pr": "change"}
+	builds := []string{"main", "pr", "loki"}
+	names := map[string]string{"main": "main", "pr": "change", "loki": "Loki"}
 	phases := []string{"cold", "second visit"}
 	var pages [][]string
 	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
