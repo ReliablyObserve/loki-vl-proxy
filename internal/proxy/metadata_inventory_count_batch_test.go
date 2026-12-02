@@ -18,15 +18,21 @@ import (
 type countingVL struct {
 	inner      *fakeVictoriaLogs
 	delay      time.Duration
-	batch      string // "", "fail" or "shifted"
+	batch      string        // "", "fail" or "shifted"
+	batchDelay time.Duration // more delay for every count by hour
 	cur, peak  atomic.Int64
 	batchCalls atomic.Int64
+	all        atomic.Int64 // every call but /health and /metrics
 }
 
 func (c *countingVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
+	if r.URL.Path != "/health" && r.URL.Path != "/metrics" {
+		c.all.Add(1)
+	}
 	if strings.HasSuffix(r.Form.Get("query"), "| stats by (_time:1h) count() as rows") {
 		c.batchCalls.Add(1)
+		time.Sleep(c.batchDelay)
 		switch c.batch {
 		case "fail":
 			http.Error(w, "refused", http.StatusBadRequest)

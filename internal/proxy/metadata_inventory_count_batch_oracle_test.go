@@ -13,7 +13,8 @@ import (
 
 // VictoriaLogs v1.49.0 and v1.54.0 count every UTC hour of a run in one `stats by (_time:1h) count()` call exactly
 // as one `count()` per hour does: rows on the hour boundaries, the first and last nanosecond of an hour, empty hours
-// (absent from the answer, so zero), a run that starts and ends inside the data, and a field filter.
+// (absent from the answer, so zero), a run that starts and ends inside the data, a run that starts or ends inside an
+// hour (its first hour is answered under the floored hour and counts only the run's part), and a field filter.
 //
 // conformance: semantics/label-browser-cold-first-listing, semantics/label-inventory-exact-and-incremental
 func TestInventoryHourCountsOnVictoriaLogs(t *testing.T) {
@@ -46,14 +47,20 @@ func TestInventoryHourCountsOnVictoriaLogs(t *testing.T) {
 			defer srv.Stop()
 			p := newInventoryTestProxyAt(t, srv.URL, 4)
 			for _, query := range []string{"*", `{app="api"}`, `app:="web"`} {
-				for _, run := range [][2]int{{0, 30}, {3, 9}, {11, 19}, {14, 17}} {
-					start, end := base.Add(time.Duration(run[0])*time.Hour).UnixNano(), base.Add(time.Duration(run[1])*time.Hour).UnixNano()
+				// In minutes from base: runs on hour bounds, and runs of live
+				// buckets that start or end inside an hour (confirmRunByHour).
+				for _, run := range [][2]int{{0, 1800}, {180, 540}, {660, 1140}, {840, 1020}, {190, 575}, {1048, 1500}, {1021, 1079}} {
+					start, end := base.Add(time.Duration(run[0])*time.Minute).UnixNano(), base.Add(time.Duration(run[1])*time.Minute).UnixNano()
 					hours, err := p.countInventoryHoursOnce(context.Background(), query, start, end)
 					if err != nil {
 						t.Fatalf("%s %v: %v", query, run, err)
 					}
-					for h := start; h < end; h += int64(time.Hour) {
-						want, err := p.countInventoryRowsOnce(context.Background(), query, inventorySegment{start: h, end: h + int64(time.Hour), level: 1})
+					for h := start - start%int64(time.Hour); h < end; h += int64(time.Hour) {
+						part := inventorySegment{start: max(start, h), end: h + int64(time.Hour), level: -1}
+						if end < part.end {
+							part.end = end
+						}
+						want, err := p.countInventoryRowsOnce(context.Background(), query, part)
 						if err != nil {
 							t.Fatal(err)
 						}
