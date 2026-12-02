@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
-
 ### Security
 
 - A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
+## [2.411.1] - 2026-12-01
+
+### Fixed
+
+- A sparse windowed log query (`-query-range-span-max`) whose span read stopped at its limit on a row the proxy cannot decode no longer reads the same rows again with a new span: the windows that span covered are read window by window, and no later span answers the same rows again. Before, such a span placed its cut on the window of its last decoded row (or its first window), and the next span read the same row again (for example 7 reads returning 6 rows where window reads returned 4). Answers were and stay the same as window-by-window reads.
 
 ## [2.411.0] - 2026-12-01
 
