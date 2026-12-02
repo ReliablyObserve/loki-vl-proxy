@@ -353,7 +353,7 @@ func (lb *leafBuilder) leafFilter(e *logql.LabelFilterExpr, labelFn func(string)
 // parsedLabelLeaf is labelFilterLeaf for a leaf after a json or logfmt parser: the label named like the selector
 // names it, and the numeric comparison for a numeric equality.
 func (lb *leafBuilder) parsedLabelLeaf(e *logql.LabelFilterExpr, labelFn func(string) string) logsql.FilterExpr {
-	if !isNumericEquality(e) && !(lb.numericErrorMode && isNumericComparison(e)) {
+	if !isNumericEquality(e) && (!lb.numericErrorMode || !isNumericComparison(e)) {
 		return labelFilterLeaf(e, labelFn, lb.caps)
 	}
 	label := translate.SanitizeFieldIdentifier(e.Name)

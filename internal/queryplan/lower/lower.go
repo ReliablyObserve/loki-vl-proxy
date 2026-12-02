@@ -228,22 +228,7 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 			continue
 		}
 		if _, ok := st.(*queryplan.LabelFilter); ok {
-			f := lf.filter(i)
-			if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
-				q.pipe(lf.pre[i]...)
-			}
-			if len(lf.numeric) > 0 && lf.numeric[i].guard != nil {
-				q.pipe(lf.numeric[i].guard, lf.numeric[i].classify)
-			}
-			if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
-				q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
-			}
-			if (q.lastPipe || afterParser) && translate.IsFieldFilterExpr(f) {
-				q.own(f)
-			} else {
-				q.add(f)
-				q.lastPipe = false
-			}
+			lf.write(i, &q, afterParser)
 			continue
 		}
 		lf, ok := st.(*queryplan.LineFilter)
@@ -434,6 +419,27 @@ func filterRoom(sel *queryplan.LogSelect, lf filterStages) int {
 // answers NotLoweredError for a query whose label filters the lowering does not write: a filter on
 // detected_level or service_name (the string translator derives them), a value that is not a valid literal, and a
 // label that translates to several parsed keys or to no field.
+// write adds the label filter of stage i to q: its pre-pipes, the guarded numeric form's guard and error mark, and the
+// filter, as a pipe of its own after a pipe or a json or logfmt parser (afterParser) when it is a field filter.
+func (lf filterStages) write(i int, q *queryParts, afterParser bool) {
+	f := lf.filter(i)
+	if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
+		q.pipe(lf.pre[i]...)
+	}
+	if len(lf.numeric) > 0 && lf.numeric[i].guard != nil {
+		q.pipe(lf.numeric[i].guard, lf.numeric[i].classify)
+	}
+	if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
+		q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
+	}
+	if (q.lastPipe || afterParser) && translate.IsFieldFilterExpr(f) {
+		q.own(f)
+	} else {
+		q.add(f)
+		q.lastPipe = false
+	}
+}
+
 func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stageDefs, levels bool) (filterStages, error) {
 	var res filterStages
 	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && NumericEqualityErrorPipeline(sel.Stages), aliasField: prof.AliasField}

@@ -24,7 +24,8 @@ func numericSweepNumbers() []string {
 	bodies := []string{
 		"5", "05", "5.", "5.0", ".5", "5.5", "50", "4.99", "5.01", "5_0", "5__0", "_5", "5_", "1_000.5", "0x5", "0X5",
 		"0x5p0", "0x5P+0", "0x1.4p2", "0x.ap3", "0x_5p0", "0b101", "0o5", "5e0", "5E0", "5e+0", "5e-0", "5e", "e5",
-		"5e400", "1e-400", "inf", "Inf", "INF", "infinity", "Infinity", "INFINITY", "infinit", "nan", "NaN", "nAn",
+		// "infini"+"t", a word ParseFloat refuses, is split so the spell checker does not read it as a typo.
+		"5e400", "1e-400", "inf", "Inf", "INF", "infinity", "Infinity", "INFINITY", "infini" + "t", "nan", "NaN", "nAn",
 		"5i", "5,0", "5 0", "٥", "５", "0", "",
 	}
 	suffixes := []string{"", " ", "\t", "x", ".", "e", "_", "s", "KB"}
