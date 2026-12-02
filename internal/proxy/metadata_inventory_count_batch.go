@@ -43,10 +43,15 @@ type inventoryCountBatchKey struct{}
 // counted in one call.
 type inventoryCountRun struct {
 	start, end int64
-	once       sync.Once
-	hours      map[int64]int64 // rows by UTC hour start; hours with no row are absent
-	at         int64           // cache-clock ns taken before the count
-	err        error
+	// claim is taken by the first segment of the run; the others wait on
+	// done, which a durably blocked waiter can (testing/synctest advances its
+	// clock past the count's VictoriaLogs call; a sync.Once waiter blocks on a
+	// mutex, which stalls it).
+	claim sync.Once
+	done  sync.WaitGroup  // one count, done when it finished
+	hours map[int64]int64 // rows by UTC hour start; hours with no row are absent
+	at    int64           // cache-clock ns taken before the count
+	err   error
 }
 
 type inventoryCountBatch struct {
@@ -79,6 +84,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 		if cur == nil || cur.end != seg.start {
 			flush()
 			cur = &inventoryCountRun{start: seg.start}
+			cur.done.Add(1)
 		}
 		cur.end = seg.end
 		n++
@@ -102,7 +108,16 @@ func (p *Proxy) batchedInventoryCount(ctx context.Context, query string, seg inv
 		if seg.start < run.start || seg.end > run.end {
 			continue
 		}
-		run.once.Do(func() { p.countInventoryRun(ctx, query, run) })
+		first := false
+		run.claim.Do(func() { first = true })
+		if first {
+			func() {
+				defer run.done.Done()
+				p.countInventoryRun(ctx, query, run)
+			}()
+		} else {
+			run.done.Wait()
+		}
 		if run.err != nil {
 			return 0, 0, false
 		}

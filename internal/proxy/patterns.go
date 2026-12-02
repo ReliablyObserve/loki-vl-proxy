@@ -272,7 +272,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := url.Values{}
-	readQuery := p.patternRowsQuery(query, logsqlQuery)
+	readQuery := p.patternRowsQuery(p.labelsFor(r.Context()), query, logsqlQuery)
 	params.Set("query", readQuery)
 	if s := startParam; s != "" {
 		params.Set("start", formatVLTimestamp(s))
@@ -1632,6 +1632,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_labels", orgID)
+	lastAnswer.atOnce = true
 	var edge metadataEdgeAnswer
 	if lastAnswer.ok {
 		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {

@@ -424,6 +424,9 @@ func (p *Proxy) ValidateBackendVersionCompatibility(ctx context.Context) error {
 // Callers must either hold a breaker.Allow() token or use DoWithGuard (which
 // enforces the guard before fn is called).
 func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) (*http.Response, error) {
+	if err := refuseDrilldownCacheOnly(ctx); err != nil {
+		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {
@@ -603,6 +606,9 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 // and goes to /select/logsql/query with the bounds that endpoint would read (SeriesFoldQueryParams).
 func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams url.Values, stripUnwrapCounter func([]byte) ([]byte, error),
 	stripJSONMarks func([]byte) ([]byte, []jsonErrorHit, error), folded bool) (*http.Response, error) {
+	if err := refuseDrilldownCacheOnly(ctx); err != nil {
+		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {

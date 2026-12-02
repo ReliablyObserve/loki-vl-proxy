@@ -152,7 +152,7 @@ func (p *Proxy) withPlaceholderExclusion(r *http.Request, query string) *http.Re
 	if plan == nil {
 		return r
 	}
-	f, ok := p.placeholderExclusion(plan)
+	f, ok := p.placeholderExclusion(p.labelsFor(r.Context()), plan)
 	if !ok {
 		return r
 	}
@@ -194,7 +194,7 @@ func readsQueryRows(path string) bool {
 // the placeholder are left out unless their stream carries a label the
 // selectors' guard names. ok is false unless every log selector of the plan
 // drops every such line with the same guard (placeholderDropGuard).
-func (p *Proxy) placeholderExclusion(plan *queryplan.Plan) (string, bool) {
+func (p *Proxy) placeholderExclusion(lt *LabelTranslator, plan *queryplan.Plan) (string, bool) {
 	var guard string
 	seen, ok := false, true
 	var walk func(queryplan.Node)
@@ -227,7 +227,7 @@ func (p *Proxy) placeholderExclusion(plan *queryplan.Plan) (string, bool) {
 		return "", false
 	}
 	notPlaceholder := logsql.Not(p.placeholderMsg())
-	vlGuard := p.labelTranslator.ToVL(guard)
+	vlGuard := lt.ToVL(guard)
 	f := logsql.Or(notPlaceholder, logsql.StreamFilter{Matchers: []logsql.LabelMatcher{{Name: vlGuard, Op: "!=", Value: ""}}})
 	return string(logsql.AppendFilter(nil, f)), true
 }

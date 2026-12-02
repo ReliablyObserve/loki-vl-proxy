@@ -126,6 +126,64 @@ A second replica that never answered the 15m range, asked for `/labels` over 3h:
 
 [//]: # (scenario:drilldown-new-range:end)
 
+### Logs Drilldown charts while VictoriaLogs is slow
+
+Each service's level chart on the landing page, and the charts of the service page, are metric `query_range` requests
+over a window that moves with every visit and refresh. The settled part of the window is in the proxy's caches; only
+the newest minutes are read from VictoriaLogs, one call, which took 4 seconds here. With `-drilldown-max-staleness`
+(default `5m`) a chart seen before waits at most `-drilldown-answer-budget` (default `1s`) for that read; when it is
+slower, the chart gets the exact answer of its window up to the newest settled step, followed by its previous answer's
+own points up to that answer's end, with Loki's warning `still loading, refresh to see more`
+([configuration](configuration.md)). Nothing after the previous answer's end is shown and nothing is zero-filled; the
+read completes in the background for the next refresh. Grafana receives the warning as a notice on the chart's data;
+Logs Drilldown 3.2.0 does not display it, so in Drilldown the warning is data only: the `X-Proxy-Stale-Response`
+header and the warning are there for API clients and Explore, and a Drilldown user sees the chart complete up to its
+newest point. A chart whose background read finds no room in the tenant's share of
+`-drilldown-max-background-refreshes` is answered the same way at once, and its read waits for the next free slot, so
+the following refresh has the new values.
+
+[//]: # (scenario:drilldown-chart-partial:start)
+
+Measured 2026-12-02 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `b7901e191`, change `14114c5e0`. Stack: local stack in a Colima VM and on the host: VictoriaLogs v1.54.0 behind a shim delaying every call by 4 s (one shim per proxy build), Loki 3.7.10, Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: about 780,000 generated JSON rows over 26 hours, 20 services, pushed with the same timestamps to VictoriaLogs and Loki, plus a live feed of 40 rows every 2 s; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit 2 minutes after it started, two rounds with the order of the builds swapped, each proxy started with empty caches; every request Grafana sent to a proxy was sent again unchanged to main (b7901e191) behind an undelayed VictoriaLogs, the reference, and its answer compared with the one Grafana got (query statistics left out); Loki's answers are not compared (other payloads), only its timings.
+
+| Logs Drilldown page in Grafana (first chart / complete) | main, first visit | change, first visit | Loki, first visit | main, second visit | change, second visit | Loki, second visit |
+| --- | --- | --- | --- | --- | --- | --- |
+| landing | 17.55 / 61.71 s | 17.48 / 61.63 s | 1.79 / 2.35 s | 6.54 / 34.77 s | 3.67 / 24.65 s | 1.89 / 2.50 s |
+| service-logs | 5.44 / 13.43 s | 5.57 / 13.57 s | 1.62 / 1.64 s | 5.54 / 9.51 s | 2.60 / 9.60 s | 1.78 / 1.70 s |
+| service-labels | 5.42 / 9.34 s | 5.54 / 9.50 s | 1.66 / 1.69 s | 5.52 / 9.47 s | 2.54 / 9.45 s | 1.63 / 1.65 s |
+| service-fields | 5.41 / 9.38 s | 5.65 / 9.64 s | 1.72 / 1.68 s | 5.51 / 9.49 s | 2.54 / 9.44 s | 1.72 / 1.70 s |
+| service-patterns | - / 9.36 s | - / 9.56 s | - / 1.53 s | - / 9.49 s | - / 9.39 s | - / 1.54 s |
+
+| Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the reference answer's (median / max) |
+| --- | --- | --- | --- | --- |
+| main, first visit | 40 | 0 | 10.45 / 16.60 s | 0.000 / 0.000 s |
+| change, first visit | 40 | 0 | 12.10 / 18.80 s | 0.000 / 0.000 s |
+| main, second visit | 40 | 0 | 8.30 / 12.70 s | 0.000 / 0.000 s |
+| change, second visit | 40 | 40 | 273.35 / 283.00 s | 270.00 / 280.00 s |
+
+Apart from the partial charts, answers differ from the reference's answer for that request in 18 places (requests of 584 checked):
+
+- main, cold, service-logs: 1 of 6 (detected_fields)
+- main, cold, service-labels: 1 of 9 (detected_fields)
+- main, cold, service-fields: 1 of 10 (detected_fields)
+- main, cold, service-patterns: 1 of 5 (detected_fields)
+- main, second visit, landing: 1 of 43 (index/volume)
+- main, second visit, service-logs: 1 of 6 (detected_fields)
+- main, second visit, service-labels: 1 of 9 (detected_fields)
+- main, second visit, service-fields: 1 of 10 (detected_fields)
+- main, second visit, service-patterns: 1 of 5 (detected_fields)
+- main, second visit, landing: 1 of 43 (index/volume)
+- main, second visit, service-logs: 1 of 6 (detected_fields)
+- main, second visit, service-labels: 1 of 9 (detected_fields)
+- main, second visit, service-fields: 1 of 10 (detected_fields)
+- main, second visit, service-patterns: 1 of 5 (detected_fields)
+- change, second visit, landing: 1 of 43 (index/volume)
+- change, second visit, service-logs: 1 of 6 (detected_fields)
+- change, second visit, landing: 1 of 43 (index/volume)
+- change, second visit, service-logs: 1 of 6 (detected_fields)
+
+[//]: # (scenario:drilldown-chart-partial:end)
+
 ### Pod values warmed before anyone asks
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
@@ -539,6 +597,63 @@ Measured 2026-12-01 on main `ce448423f`; earlier builds: the releases v2.366.0 (
 | service-patterns | - / 13.7 s | - / 11.1 s | - / 10.2 s | - / 10.8 s | - / 9.4 s | - / 9.3 s |
 
 [//]: # (scenario:issues-1821:end)
+
+## Explore: logs volume of a logfmt query with an exact filter
+
+A user opens Grafana Explore on `{app="pay-demo",env="production"} | logfmt | table="orders"`. Grafana adds the logs
+volume, `sum by (level, detected_level) (count_over_time(<query> | drop __error__, __error_details__ [step]))` (query J
+below, at a 10 s step), and a level count without the drop is the same read (query K, `sum by (detected_level)`, at a
+60 s step). The selector holds a line with an escaped quote, which Loki's logfmt parser and VictoriaLogs' unpack read
+differently, so these metrics go to the proxy's raw-row evaluator. On main that read held every row of the selector;
+the change reads only the rows the filter `table="orders"` can let through (registry case
+`semantics/parsed-value-restriction`), with the same answer.
+
+- Ask: the first request of a window (cold), the same request again (repeat), another value over the same selector and
+  window (other value), and the window moved by a minute (refresh). VictoriaLogs calls are the request's own, read from
+  `X-Loki-VL-Backend-Calls`.
+- The change adds one `field_names` call on a window it has not listed; another value or aggregation over a listed
+  window reuses the listing.
+- With a lower raw-row byte limit, main answers Loki's `ResourceExhausted` error where the change answers Loki's
+  series. A value whose own rows pass the limit (the other value here) answers that error on both builds.
+- The cold request of both queries stays above twice Loki's time on the change; it is faster than main.
+- Loki answers a repeat and a refresh from its results cache; the proxies keep no answer for query J at this step.
+
+[//]: # (scenario:parsed-value-restriction:start)
+
+Measured 2026-12-02 for [#1964](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1964). Main `2a0b07680`, change `0f83d7854`. Stack: local stacks on one VM, one at a time: VictoriaLogs v1.54.0, Loki 3.7.10, both builds as host processes with the e2e stack proxy's flags and -debug-vl-calls-header (VictoriaLogs calls read from X-Loki-VL-Backend-Calls); the 2 MiB rows ran on the visual-proof stack with that flag added to both builds. Data: 120,000 logfmt lines over one hour in three streams, pushed alike to Loki and VictoriaLogs (counts checked equal): 1 line in 500 holds an escaped quote, which sends a metric with a filter after `| logfmt` to the raw-row evaluator, 1 in 40 has `table=orders`, 1 in 25 a stack trace with \n and \t; one sample per cell, on a host running other test suites; the load rows are 30 requests over distinct windows per round, with VictoriaLogs CPU seconds read from its /metrics.
+
+| query | ask | main | change | Loki | VL calls main / change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| J | cold | 0.48 s | 0.17 s | 0.047 s | 20 / 21 | yes / yes |
+| J | repeat | 0.43 s | 0.16 s | 0.002 s | 4 / 4 | yes / yes |
+| J | other value | 0.44 s | 0.24 s | 0.051 s | 4 / 4 | yes / yes |
+| J | refresh +60s | 0.43 s | 0.17 s | 0.005 s | 4 / 5 | yes / yes |
+| K | cold | 0.39 s | 0.11 s | 0.047 s | 5 / 6 | yes / yes |
+| K | repeat | 0.000 s | 0.000 s | 0.002 s | 0 / 0 | yes / yes |
+| K | other value | 0.42 s | 0.18 s | 0.051 s | 5 / 5 | yes / yes |
+| K | refresh +60s | 0.38 s | 0.12 s | 0.005 s | 5 / 6 | yes / yes |
+
+With `-ordered-json-metric-max-bytes=2097152` on both builds:
+
+| query | ask | main status | change status | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- |
+| J | cold | 500 | 200 | no (500) / yes |
+| J | repeat | 500 | 200 | no (500) / yes |
+| J | other value | 500 | 500 | no (500) / no (500) |
+| J | refresh +60s | 500 | 200 | no (500) / yes |
+| K | cold | 500 | 200 | no (500) / yes |
+| K | repeat | 500 | 200 | no (500) / yes |
+| K | other value | 500 | 500 | no (500) / no (500) |
+| K | refresh +60s | 500 | 200 | no (500) / yes |
+
+Load, query J over distinct windows (no cache reuse), one round per line:
+
+| round | requests main / change | p50 main / change | VictoriaLogs CPU main / change | VL calls main / change | not 200 main / change |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 30 / 30 | 0.33 / 0.14 s | 3.88 / 2.81 s | 79 / 100 | 0 / 0 |
+| 2 | 30 / 30 | 0.26 / 0.12 s | 4.21 / 2.80 s | 73 / 94 | 0 / 0 |
+
+[//]: # (scenario:parsed-value-restriction:end)
 
 ## Not shown here
 

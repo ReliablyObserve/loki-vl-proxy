@@ -81,8 +81,8 @@ type records map[string]record
 var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
-	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
-	"patterns-owner-forward", "drilldown-new-range-1821",
+	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "drilldown-chart-partial-1922", "issues-1795-1821",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964",
 }
 
 func load(root string) (records, error) {
@@ -988,6 +988,141 @@ func issuesCloseDrilldown(r records) string {
 	return b.String()
 }
 
+// drilldownChart renders #1922's record: real Grafana Logs Drilldown pages on main, the change and Loki (first
+// visit, second visit), how far each chart's newest point lies before its request's end and before the exact
+// answer's newest point, and which answers differ from the exact one.
+func drilldownChart(r records) string {
+	rec := r["drilldown-chart-partial-1922"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	builds := []string{"main", "pr", "loki"}
+	names := map[string]string{"main": "main", "pr": "change", "loki": "Loki"}
+	phases := []string{"cold", "second visit"}
+	var pages [][]string
+	for _, page := range []string{"landing", "service-logs", "service-labels", "service-fields", "service-patterns"} {
+		c := []string{page}
+		for _, phase := range phases {
+			for _, build := range builds {
+				get := func(cell string) string {
+					if x := rec.pick(func(x row) bool { return x.Page == page && x.Phase == phase && x.Build == build && x.Cell == cell }); len(x) > 0 {
+						return seconds(x[0].MS / 1000)
+					}
+					return "-"
+				}
+				c = append(c, get("first chart")+" / "+get("complete")+" s")
+			}
+		}
+		pages = append(pages, c)
+	}
+	header := []string{"Logs Drilldown page in Grafana (first chart / complete)"}
+	for _, phase := range []string{"first visit", "second visit"} {
+		for _, build := range builds {
+			header = append(header, names[build]+", "+phase)
+		}
+	}
+	table(&b, header, pages)
+	b.WriteString("\n")
+	var lags [][]string
+	for _, phase := range phases {
+		for _, build := range builds {
+			x := rec.pick(func(x row) bool {
+				return x.Page == "landing" && x.Phase == phase && x.Build == build && x.Cell == "chart lag"
+			})
+			if len(x) == 0 {
+				continue
+			}
+			behind := values(x, func(x row) float64 { return x.MS / 1000 })
+			partial := 0
+			for _, y := range x {
+				partial += y.Items
+			}
+			lags = append(lags, []string{names[build] + ", " + map[string]string{"cold": "first visit", "second visit": "second visit"}[phase],
+				strconv.Itoa(len(x)), strconv.Itoa(partial),
+				seconds(median(values(x, secs))) + " / " + seconds(percentile(values(x, secs), 1)) + " s",
+				seconds(median(behind)) + " / " + seconds(percentile(behind, 1)) + " s"})
+		}
+	}
+	table(&b, []string{"Landing page charts", "charts", "answered partial", "newest point before the request's end (median / max)", "newest point before the reference answer's (median / max)"}, lags)
+	var differ []string
+	total := 0
+	for _, x := range rec.pick(func(x row) bool { return x.Cell == "answers" }) {
+		total += x.Requests
+		if x.Items > 0 {
+			differ = append(differ, fmt.Sprintf("%s, %s, %s: %d of %d (%s)", names[x.Build], x.Phase, x.Page, x.Items, x.Requests, x.Path))
+		}
+	}
+	if len(differ) == 0 {
+		fmt.Fprintf(&b, "\nApart from the partial charts, every one of the %d requests Grafana sent got the reference's answer for that request.\n", total)
+	} else {
+		fmt.Fprintf(&b, "\nApart from the partial charts, answers differ from the reference's answer for that request in %d places (requests of %d checked):\n\n", len(differ), total)
+		for _, d := range differ {
+			b.WriteString("- " + d + "\n")
+		}
+	}
+	return b.String()
+}
+
+// parsedValueRestriction is the logs volume of a logfmt selector with an exact filter after the parser, on rows that
+// send it to the raw-row evaluator: each ask at the default limits, then with a lower raw-row byte limit, then a load
+// of distinct windows with VictoriaLogs' CPU.
+func parsedValueRestriction(r records) string {
+	rec := r["parsed-value-restriction-1964"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	one := func(phase, cell, ask, build string) row {
+		rows := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Ask == ask && x.Build == build })
+		if len(rows) == 0 {
+			return row{}
+		}
+		return rows[len(rows)-1]
+	}
+	same := func(x row) string {
+		switch {
+		case x.EqualRef == nil:
+			return "-"
+		case *x.EqualRef:
+			return "yes"
+		}
+		return "no (" + strconv.Itoa(x.Status) + ")"
+	}
+	var order [][2]string
+	for _, x := range rec.Rows {
+		k := [2]string{x.Cell, x.Ask}
+		if x.Phase != "load" && !slices.Contains(order, k) {
+			order = append(order, k)
+		}
+	}
+	var rows [][]string
+	for _, k := range order {
+		main, change, loki := one("default limits", k[0], k[1], "main"), one("default limits", k[0], k[1], "change"), one("default limits", k[0], k[1], "loki")
+		rows = append(rows, []string{k[0], k[1], seconds(main.Secs) + " s", seconds(change.Secs) + " s", seconds(loki.Secs) + " s",
+			whole(main.VLCalls) + " / " + whole(change.VLCalls), same(main) + " / " + same(change)})
+	}
+	table(&b, []string{"query", "ask", "main", "change", "Loki", "VL calls main / change", "same answer as Loki, main / change"}, rows)
+	const capped = "-ordered-json-metric-max-bytes=2097152"
+	b.WriteString("\nWith `" + capped + "` on both builds:\n\n")
+	rows = nil
+	for _, k := range order {
+		main, change := one(capped, k[0], k[1], "main"), one(capped, k[0], k[1], "change")
+		rows = append(rows, []string{k[0], k[1], strconv.Itoa(main.Status), strconv.Itoa(change.Status), same(main) + " / " + same(change)})
+	}
+	table(&b, []string{"query", "ask", "main status", "change status", "same answer as Loki, main / change"}, rows)
+	b.WriteString("\nLoad, query J over distinct windows (no cache reuse), one round per line:\n\n")
+	rows = nil
+	for _, main := range rec.pick(func(x row) bool { return x.Phase == "load" && x.Build == "main" }) {
+		change := rec.pick(func(x row) bool { return x.Phase == "load" && x.Build == "change" && x.Round == main.Round })
+		if len(change) == 0 {
+			continue
+		}
+		c := change[0]
+		rows = append(rows, []string{strconv.Itoa(main.Round), strconv.Itoa(main.Requests) + " / " + strconv.Itoa(c.Requests),
+			seconds(main.Secs) + " / " + seconds(c.Secs) + " s", seconds(main.VLSeconds) + " / " + seconds(c.VLSeconds) + " s",
+			whole(main.VLCalls) + " / " + whole(c.VLCalls), strconv.Itoa(main.Not200) + " / " + strconv.Itoa(c.Not200)})
+	}
+	table(&b, []string{"round", "requests main / change", "p50 main / change", "VictoriaLogs CPU main / change", "VL calls main / change", "not 200 main / change"}, rows)
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -998,8 +1133,8 @@ var blocks = map[string][]struct {
 		{"values-index", valuesIndex}, {"values-warm", valuesWarm}, {"values-asks", asks}, {"pages", pages},
 		{"patterns-restart", patternsRestart}, {"patterns-load", patternsLoad}, {"patterns-stack", patternsStack},
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
-		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
-		{"patterns-owner-forward", patternsOwnerForward},
+		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-chart-partial", drilldownChart}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
+		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction},
 	},
 }
 

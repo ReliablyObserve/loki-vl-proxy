@@ -95,6 +95,11 @@ type drilldownLastAnswerRef struct {
 	bound          time.Duration
 	// span is the window's length in seconds, the dd_span parameter of key.
 	span int64
+	// atOnce answers a usable last answer at once, without waiting
+	// -drilldown-answer-budget for the read, which then runs behind
+	// (detected_labels: its whole-window answer is never shared by a moved
+	// window, so every refresh would otherwise wait the budget).
+	atOnce bool
 }
 
 // drilldownContainedSpans are the lengths of Grafana's quick time ranges, in
@@ -596,11 +601,21 @@ func (p *Proxy) drilldownRefreshFor(view, cacheKey, orgID string) drilldownRefre
 		}
 		return drilldownRefreshStale
 	}
-	limit := p.drilldownMaxBackgroundRefreshes
-	if limit <= 0 || (len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2)) {
+	if p.drilldownRoomLocked(orgID) {
+		// The view reads now: a queued read of it is not needed any more.
+		delete(s.ddQueue, view)
 		return drilldownRefreshStart
 	}
 	return drilldownRefreshBusy
+}
+
+// drilldownRoomLocked reports room for one more detached read of orgID in the
+// replica's and the tenant's share of -drilldown-max-background-refreshes.
+// The caller holds metadataEdges.mu.
+func (p *Proxy) drilldownRoomLocked(orgID string) bool {
+	s := &p.metadataEdges
+	limit := p.drilldownMaxBackgroundRefreshes
+	return limit <= 0 || (len(s.ddInflight) < limit && s.ddTenantInflight[orgID] < max(1, (limit+1)/2))
 }
 
 // drilldownInflight is the detached read running for a view.
@@ -625,14 +640,20 @@ func (p *Proxy) trackDrilldownRefresh(view, cacheKey, orgID string) func() {
 	s.ddInflight[view] = drilldownInflight{cacheKey: cacheKey, orgID: orgID}
 	s.ddTenantInflight[orgID]++
 	s.mu.Unlock()
-	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		delete(s.ddInflight, view)
-		if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
-			delete(s.ddTenantInflight, orgID)
-		}
+	return func() { p.releaseDrilldownRefresh(view, orgID) }
+}
+
+// releaseDrilldownRefresh ends the count of view's detached read and gives the
+// room to the newest queued Drilldown chart read (drilldown_chart_queue.go).
+func (p *Proxy) releaseDrilldownRefresh(view, orgID string) {
+	s := &p.metadataEdges
+	s.mu.Lock()
+	delete(s.ddInflight, view)
+	if s.ddTenantInflight[orgID]--; s.ddTenantInflight[orgID] <= 0 {
+		delete(s.ddTenantInflight, orgID)
 	}
+	s.mu.Unlock()
+	p.dispatchDrilldownQueue()
 }
 
 // serveDrilldownLastAnswer answers a Drilldown request that missed (or
@@ -667,6 +688,11 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		})
 		if results == nil {
 			return metadataEdgeAnswer{}
+		}
+		if ref.atOnce && !partial {
+			// Only a moved window of the same length is answered at once; a
+			// longer range answered from a shorter one still waits the budget.
+			break
 		}
 		budget := time.NewTimer(max(p.drilldownAnswerBudget, 0))
 		defer budget.Stop()

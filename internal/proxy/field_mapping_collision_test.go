@@ -83,7 +83,8 @@ func collisionFields(t *testing.T, mode FieldMappingLabelMode) map[string]collis
 // is listed as Loki lists it beside a stream that holds the alias:
 // name_extracted with its parser where the row's stream holds the alias's
 // field, the plain name where it does not; the stream field itself is no
-// detected field. The default mode lists what it listed before.
+// detected field. The default mode lists name_extracted where the row's own
+// stream holds the label.
 //
 // conformance: field-mapping-label-names, semantics/field-mapping-label-modes
 func TestFieldMappingLabelMode_ParsedAliasCollisionDetectedFields(t *testing.T) {
@@ -110,8 +111,14 @@ func TestFieldMappingLabelMode_ParsedAliasCollisionDetectedFields(t *testing.T) 
 			}
 		}
 	}
-	for _, label := range []string{"pod_extracted", "namespace_extracted", "namespace"} {
-		if _, ok := collisionFields(t, FieldMappingLabelModeUnset)[label]; ok {
+	// The default mode lists a parsed key named like a label of the row's own stream as Loki does, under
+	// name_extracted (semantics/detected-fields-extracted-suffix): row 1's stream holds pod (k8s.pod.name).
+	unset := collisionFields(t, FieldMappingLabelModeUnset)
+	if f, ok := unset["pod_extracted"]; !ok || !slices.Equal(f.Parsers, []string{"logfmt"}) {
+		t.Errorf("default mode: pod_extracted = %+v (listed %v), want parsers [logfmt]", f, ok)
+	}
+	for _, label := range []string{"namespace_extracted", "namespace"} {
+		if _, ok := unset[label]; ok {
 			t.Errorf("default mode lists %s", label)
 		}
 	}
@@ -204,7 +211,7 @@ func TestFieldMappingLabelMode_NoUnderscoreFallbackForAlias(t *testing.T) {
 	} {
 		p := newMappingProxy(t, "http://127.0.0.1:1", nil, Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
 			FieldMappingLabelMode: mode, FieldMappings: collisionMappings()})
-		got := p.addUnderscorefallbackByLabels(query, []string{"pod", "namespace", "k8s_namespace_name"})
+		got := p.addUnderscorefallbackByLabels(p.labelTranslator, query, []string{"pod", "namespace", "k8s_namespace_name"})
 		if !strings.HasSuffix(got, want) {
 			t.Errorf("%s: %s, want suffix %s", mode, got, want)
 		}

@@ -1,5 +1,5 @@
 id: semantics/detected-fields-extracted-suffix
-title: detected_fields omits Loki's level_extracted and version_extracted (open; service fields are owner-kept)
+title: detected_fields lists a parsed key named like a label of the row's own stream as name_extracted, as Loki does (fixed)
 proves:
   - loki_api_v1_detected_fields
   - parser-error-and-label-collision
@@ -13,6 +13,27 @@ why: |
   so these two fields are an ordinary difference. Evidence: differential run
   clusters 37eca1b4 (13 queries) and f8fa9aa2 (2 queries), e.g.
   `{service_name="api-gateway"}` loki-only ['level_extracted', 'version_extracted'].
+
+  Fixed: the detected_fields scan (detectFieldSummariesStream) lists a
+  json or logfmt key whose label collides with a label of the row's own
+  stream under name_extracted, with its parser, type, values and jsonPath
+  (addExtractedCollision), the service names included: owner decision
+  2026-12-01 (question 42, option a), a key from the log line is listed as
+  Loki lists it, so with Loki's label names the line's service.name key is
+  service_name_extracted. Stored metadata named like a stream label keeps
+  its stored name (profiles/detected-fields-no-extracted-suffix, unchanged).
+  A key named like a label that only other rows' streams carry stays out as
+  before. Recorded on the bench stack (Loki
+  3.7.10, 2026-12-01): `{service_name="api-gateway"}` lists level_extracted
+  (cardinality 3, jsonPath [level]) and version_extracted (2, [version]),
+  payment-service and cache-redis level_extracted (logfmt); the fixed proxy
+  lists the same level_extracted and version_extracted objects; Loki also
+  lists service_name_extracted from the line's service.name, which the
+  proxy now lists in the Loki-compatible profile (unit tables
+  TestDetectedFields_NoLogfmtTokenFields_EdgeTable and
+  TestDetectedFields_EmptyAnswerLikeLoki_EdgeTable, loki-profile rows).
+  Still open: a key named like a label that only other rows' streams
+  carry is left out, where Loki lists it under its plain name.
 request:
   method: GET
   path: /loki/api/v1/detected_fields
@@ -26,15 +47,16 @@ compare:
   mode: observed
   fields: [fields.label]
   expect: |
-    Loki's fields including level_extracted and version_extracted (service fields as the owner decided).
+    Loki's fields including level_extracted, version_extracted and service_name_extracted (from the line).
 gap:
-  status: open
+  status: fixed
+  fixed_by: '#1928'
   impact: drilldown-visible
   effort: M
-  area: 'internal/proxy/label_handlers.go handleDetectedFields (parsed fields named like a stream label)'
+  area: 'internal/proxy/drilldown.go detectFieldSummariesStream (addExtractedCollision)'
   loki: 'a parsed key named like a stream label is listed as name_extracted (differential run clusters 37eca1b4 and f8fa9aa2, in this case; https://grafana.com/docs/loki/latest/query/log_queries/)'
-  proxy: 'detected_fields lists the unrenamed parsed keys it can see in VictoriaLogs rows'
-  planned_test: 'TestCompat_DetectedFieldsExtractedSuffix (test/e2e-compat, group drilldown)'
+  proxy: 'name_extracted for a parsed key colliding with a label of the row''s own stream, service names included (line keys; stored metadata keeps its name)'
+  planned_test: 'TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted, TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields, TestDetectedFields_NoLogfmtTokenFields_EdgeTable, TestDetectedFields_DifferentialAgainstLokiReference, TestFieldMappingLabelMode_ParsedAliasCollisionDetectedFields (internal/proxy)'
   note: 'The query-result side is fixed (semantics/extracted-suffix-collision); the detected_fields list reads its fields through a different path.'
   clusters:
     - 37eca1b4

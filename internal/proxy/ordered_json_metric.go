@@ -230,10 +230,10 @@ func (p *Proxy) serveOrderedJSONMetric(w http.ResponseWriter, r *http.Request, r
 		// Drilldown keeps its per-field coalescing and residual-chunk routes.
 		return isRange && !isGrafanaDrilldownRequest(r) && p.serveLevelVolumeStatsBuckets(w, r, requestStart, query, plan)
 	}
-	if isRange && !outerSeriesFolded(r.Context()) && plan.isNativeDrilldownHistogram(r) && p.orderedJSONNativeGroupingIsExact(plan) {
+	if isRange && !outerSeriesFolded(r.Context()) && plan.isNativeDrilldownHistogram(r) && p.orderedJSONNativeGroupingIsExact(p.labelsFor(r.Context()), plan) {
 		return false
 	}
-	if plan.withoutJSON != "" && p.orderedJSONNativeGroupingIsExact(plan) {
+	if plan.withoutJSON != "" && p.orderedJSONNativeGroupingIsExact(p.labelsFor(r.Context()), plan) {
 		// The compiled plan proves that JSON and label-only stages cannot
 		// affect this aggregation. Retain line filters and reuse the
 		// native metric path, avoiding a raw-log scan for broad summed rates.
@@ -335,14 +335,14 @@ func armOrderedJSONSteps(r *http.Request, query, route string, readAt int64) {
 	}
 }
 
-func (p *Proxy) orderedJSONNativeGroupingIsExact(plan *orderedJSONMetricPlan) bool {
-	if plan.grouping == nil || p.labelTranslator == nil {
+func (p *Proxy) orderedJSONNativeGroupingIsExact(lt *LabelTranslator, plan *orderedJSONMetricPlan) bool {
+	if plan.grouping == nil || lt == nil {
 		return true
 	}
 	// An alias selector may match either stored spelling, while VL group-by
 	// reads only one column. Keep local grouping unless the spelling is exact.
 	for _, label := range plan.grouping.Labels {
-		if p.labelTranslator.ToVL(label) != label {
+		if lt.ToVL(label) != label {
 			return false
 		}
 	}
@@ -1642,7 +1642,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	// and the parse-risk probes read both keys, the probes with the stored
 	// value of name ignored because the scratch unpack reads the body anyway.
 	plain, allKeys, extracted, extractedKeys := splitPushdownKeys(unpack)
-	stored := p.storedPushdownFields(allKeys)
+	stored := p.storedPushdownFields(p.labelsFor(ctx), allKeys)
 	if instant {
 		// One evaluation time: the single bucket (start-window, start].
 		step = plan.window
@@ -1812,10 +1812,10 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 // storedPushdownFields maps a Loki label to its stored VictoriaLogs field when
 // they differ (service_version to service.version). The stored value takes
 // precedence over a parsed key of the same name.
-func (p *Proxy) storedPushdownFields(fields []string) map[string]string {
+func (p *Proxy) storedPushdownFields(lt *LabelTranslator, fields []string) map[string]string {
 	stored := make(map[string]string)
 	for _, field := range fields {
-		if vl := p.labelTranslator.ToVL(field); vl != field {
+		if vl := lt.ToVL(field); vl != field {
 			stored[field] = vl
 		}
 	}
@@ -3499,7 +3499,7 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	if err := json.Unmarshal(line, &row); err != nil {
 		return nil, fmt.Errorf("invalid backend metric row: %w", err)
 	}
-	desc := p.logQueryStreamDescriptor(row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
+	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(row, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
 		return nil, err
@@ -3937,22 +3937,29 @@ func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[str
 }
 
 func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, error) {
-	query, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
 	if err != nil {
 		return nil, err
 	}
-	query += plan.levelRestriction()
-	reader, err := p.newOrderedJSONRowReader()
-	if err != nil {
-		return nil, err
-	}
+	query := base + plan.levelRestriction()
 	if pipelineErr, err := p.unparsedLinePipelineError(ctx, plan, query, start, end, step); err != nil || pipelineErr != nil {
 		if err != nil {
 			return nil, err
 		}
 		return nil, pipelineErr
 	}
-	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(plan), start.Add(-plan.window), end, start, end, step); err != nil {
+	reader, err := p.newOrderedJSONRowReader()
+	if err != nil {
+		return nil, err
+	}
+	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
+		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
+		// a fallback reads the full rows into the same reader, its budget already charged.
+		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
+			return series, err
+		}
+	}
+	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(p.labelsFor(ctx), plan), start.Add(-plan.window), end, start, end, step); err != nil {
 		return nil, err
 	}
 	return capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))
@@ -4098,6 +4105,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	// bounds raw collection without that sort; local window evaluation sorts
 	// the complete accepted rows and rejects overflow instead of truncating.
 	query += " | limit " + strconv.Itoa(reader.limit-reader.rows+1)
+	lt := p.labelsFor(ctx)
 	// VL's end is exclusive; Loki evaluation includes a line exactly at end.
 	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
@@ -4159,7 +4167,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if !orderedJSONSampleVisible(ts, start.UnixNano(), end.UnixNano(), int64(step), int64(plan.window)) {
 			continue
 		}
-		desc := p.logQueryStreamDescriptor(row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
+		desc := p.logQueryStreamDescriptor(lt, row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
 		base, err := p.orderedJSONBaseLabels(row, desc, reader.exposures)
 		if err != nil {
 			return err
@@ -4180,7 +4188,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if err := p.orderedJSONSpanRowError(ctx, plan, row, labels); err != nil {
 			return err
 		}
-		labels = p.orderedJSONSpanSeriesLabels(plan, reader.levels, row, labels, desc)
+		labels = p.orderedJSONSpanSeriesLabels(lt, plan, reader.levels, row, labels, desc)
 		accepted := true
 		for _, value := range labels {
 			// Recorded Loki 3.7.10 drops a sample only when a replacement
@@ -4239,13 +4247,13 @@ func (p *Proxy) orderedJSONSpanRowError(ctx context.Context, plan *orderedJSONMe
 // orderedJSONSpanSeriesLabels is the series a row counts in. For an ungrouped unpack split it is the series of the
 // stats read: one per stream and the level of its stored fields, which is all the stats read groups a stream without
 // a level label by. levels is a copy, so the body scan it turns off stays off only here.
-func (p *Proxy) orderedJSONSpanSeriesLabels(plan *orderedJSONMetricPlan, levels logRowLevels, row, labels map[string]string, desc cachedLogQueryStreamDescriptor) map[string]string {
+func (p *Proxy) orderedJSONSpanSeriesLabels(lt *LabelTranslator, plan *orderedJSONMetricPlan, levels logRowLevels, row, labels map[string]string, desc cachedLogQueryStreamDescriptor) map[string]string {
 	if plan.split != jsonSplitUnpack || plan.aggregated {
 		return plan.groupLabels(labels)
 	}
 	levels.bodyScan = false
 	level := levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)).String()
-	return p.buildMetricSeriesEntry(row["_stream"], "", &level, []string{"_stream"}, false, []string{"_stream"}).translated
+	return p.buildMetricSeriesEntry(lt, row["_stream"], "", &level, []string{"_stream"}, false, []string{"_stream"}).translated
 }
 
 // Raw VL rows have not executed unpack_json. Fields outside _stream may be
