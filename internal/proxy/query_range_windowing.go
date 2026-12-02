@@ -145,6 +145,7 @@ func newLogQueryShape(query string) logQueryShape {
 // -json-line-fields-as-line-keys (json_line_keys.go) on the exposure.
 func (p *Proxy) newLogQueryShape(query string) logQueryShape {
 	shape := newLogQueryShape(query)
+	p.planHeldLevel(&shape.exposure)
 	if !shape.parsed || !p.jsonLineKeysActive() {
 		return shape
 	}

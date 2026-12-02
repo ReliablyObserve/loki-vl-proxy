@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 127 items are locked; 5 carry an effort exception.
+30 of 128 items are locked; 5 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -268,6 +268,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/label-replace-new-label` | 7 × 4 ranges | 14 same | worst 0.54s / 0.01s (24h) | 0.81s / 0.02s | same | not locked |
 | `semantics/label-replace-range-binary-marker` | 1 × 3 ranges | 3 same | worst 0.07s / 0.02s (24h) | 0.33s † / 0.01s | same | not locked |
 | `semantics/labels-end-inclusive-like-loki` | 12 × 4 ranges | 48 same | worst 0.23s / 0.00s (24h) | 0.06s † / 0.06s | differs | locked 2026-10-27 |
+| `semantics/level-filter-after-stage` | — | not measured | | | | not locked |
 | `semantics/line-filter-or-alternatives` | 6 × 5 ranges | 21 same | worst 0.76s / 0.01s (24h) | 3.58s / 0.06s | same | not locked |
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.03s / 0.01s (24h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.43s / 0.01s (6h) | 1.08s / 0.08s | same | not locked |
