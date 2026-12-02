@@ -9,6 +9,7 @@ proves:
   - loki_api_v1_detected_fields
   - loki_api_v1_index_volume
   - loki_api_v1_index_stats
+  - loki_api_v1_query_range
 consumer: drilldown
 why: |
   Logs Drilldown asks for windows relative to now (last 3h), so every visit
@@ -34,9 +35,9 @@ why: |
   the request's (both ends moved forward by no more than the bound), read
   from VictoriaLogs at most the bound ago, not empty, and not read before a
   delete request of the tenant. Historic windows, other window lengths,
-  other clients, range volume and query_range charts are never answered
-  this way (a list request of a new window length may take a shorter
-  range's answer, marked partial: drilldown/new-range-partial-answer). The answer carries X-Proxy-Stale-Response: true (body
+  other clients and range volume are never answered this way (a list
+  request of a new window length may take a shorter range's answer, marked
+  partial: drilldown/new-range-partial-answer). The answer carries X-Proxy-Stale-Response: true (body
   unchanged), is never kept by the compatibility-edge or multi-tenant
   caches nor under the new window's key. The read completes in the
   background (one per response cache key, at most
@@ -54,6 +55,43 @@ why: |
   once again. The owner approved the deviation on
   2026-11-30 (Drilldown answers within 1s from cache, stale up to 5m, marked
   by header) and accepted the guard and its alternation the same day.
+
+  Drilldown charts (metric query_range, GET: each service's level chart on
+  the landing page, the service page's charts) follow the owner's decision
+  for a view that is not ready (2026-11-30: answer within 1s with what is
+  exact and cached, a visible "still loading, refresh to see more", never
+  zero-filled, never cached as complete). A chart whose previous exact answer
+  of the same view (also the same step) is known within the bound reads
+  VictoriaLogs detached and waits -drilldown-answer-budget; in time, the exact
+  answer. Otherwise it is answered with the exact answer of its window cut at
+  the newest step that previous answer left settled in the caches (its read
+  start or end, whichever is earlier, minus -query-range-freshness),
+  evaluated without any VictoriaLogs call (a call abandons it), followed by
+  that previous answer's own points from the cut to its end (owner decision,
+  2026-11-30: its body kept up to -drilldown-chart-max-bytes; never a
+  point after its end, never zero-filled); Loki's warnings field carries
+  "still loading, refresh to see more" and X-Proxy-Stale-Response: true is
+  set. Its newest point is the previous answer's (about one refresh interval
+  plus the VictoriaLogs read behind it); those points can lack rows that
+  arrived late, within the bound. A larger answer keeps no body and is
+  answered up to the cut, without the newest 10 to 15 minutes at the default
+  -query-range-freshness (10m). A first visit and a cut window that would
+  need VictoriaLogs wait for VictoriaLogs. A chart whose background read
+  finds no room in the share is answered the same way at once (owner
+  decision 2026-12-01, question 46 option c) and its read waits in a queue
+  (internal/proxy/drilldown_chart_queue.go): one entry per view replaced by
+  the newest window, at most -drilldown-max-background-refreshes entries
+  (the oldest dropped), newest first, dropped once older than the tenant's
+  bound, emptied at shutdown; a queued read runs only in a slot reserved
+  under the lock that freed it, so no more reads run than the share allows,
+  and the next refresh has the new values
+  (TestDrilldownChartQueue_BusyViewAnsweredAtOnceAndReadWhenASlotFrees,
+  TestDrilldownChartQueue_OneEntryPerViewBoundedNewestFirst). Logs Drilldown
+  3.2.0 does not display the warnings field: in Drilldown the warning is
+  data only (owner decision 2026-12-01, question 45 option a); the
+  X-Proxy-Stale-Response header and the warning remain for API clients and
+  Explore. The chart record (ddchart:v1:, read start,
+  window and body) travels through the memory, disk and peer tiers.
 request:
   method: GET
   path: /loki/api/v1/index/volume
@@ -70,13 +108,16 @@ compare:
   expect: |
     Loki's answer for the window, or the answer of the same view at most
     -drilldown-max-staleness behind VictoriaLogs (X-Proxy-Stale-Response: true)
-    when VictoriaLogs takes longer than -drilldown-answer-budget.
+    when VictoriaLogs takes longer than -drilldown-answer-budget; for a
+    Drilldown chart, the exact answer of the window cut at the newest settled
+    step plus the previous answer's points after it, with the warning "still
+    loading, refresh to see more".
 gap:
   status: owner-kept
   impact: drilldown-visible
   effort: M
-  area: 'internal/proxy/drilldown_answer_budget.go serveDrilldownLastAnswer; -drilldown-max-staleness, -drilldown-answer-budget, -drilldown-max-background-refreshes'
+  area: 'internal/proxy/drilldown_answer_budget.go serveDrilldownLastAnswer; drilldown_chart_partial.go serveDrilldownChart; -drilldown-max-staleness, -drilldown-answer-budget, -drilldown-max-background-refreshes'
   loki: 'metadata answers read from the index, never behind'
-  proxy: 'last answer of the same view within the bound when the read misses the budget'
-  planned_test: 'TestDrilldownAnswer_* (internal/proxy)'
+  proxy: 'last answer of the same view within the bound when the read misses the budget; charts: the window cut at the newest settled step plus the previous answer after it, with a warning'
+  planned_test: 'TestDrilldownAnswer_*, TestDrilldownChart_* (internal/proxy)'
   clusters: []

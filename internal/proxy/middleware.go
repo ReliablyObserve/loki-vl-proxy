@@ -947,9 +947,14 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 			})
 			return
 		}
-		served, sharedKey := p.serveCompatHit(endpoint, route, w, r, cacheKey, ttl, start)
-		if served {
-			return
+		// The Drilldown chart layer may have looked this request up already
+		// and missed (drilldown_chart_partial.go): not again.
+		sharedKey, looked := drilldownCompatMissed(r.Context(), cacheKey)
+		if !looked {
+			var served bool
+			if served, sharedKey = p.serveCompatHit(endpoint, route, w, r, cacheKey, ttl, start); served {
+				return
+			}
 		}
 		setCacheResult(r.Context(), "miss")
 		prefix := p.flightPrefix()
