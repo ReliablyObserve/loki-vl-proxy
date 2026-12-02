@@ -19,7 +19,9 @@ import (
 // label filter and label_format stage recomputed the exposure of its prefix
 // by calling this function again, which repeated the recomputation for each
 // filter stage inside the prefix. The cost doubled with every filter stage.
-// Kept here as the reference the incremental version must match.
+// Kept here as the reference the incremental version must match. The
+// detected_level rule of a label filter (levelFilterRules) is shared with the
+// incremental version, so this reference does not check that rule.
 func pipelineAddsLabelsRecursive(pipeline []logqlpkg.Stage) lineFieldExposure {
 	before := func(prefix []logqlpkg.Stage) lineFieldExposure {
 		b := pipelineAddsLabelsRecursive(prefix)
@@ -54,7 +56,8 @@ func pipelineAddsLabelsRecursive(pipeline []logqlpkg.Stage) lineFieldExposure {
 				exposure.unpack = true
 			}
 		case *logqlpkg.LabelFilterStage:
-			exposure.filters = append(exposure.filters, labelFilterConditions(s.Expr, before(pipeline[:i]))...)
+			conditions := labelFilterConditions(s.Expr, before(pipeline[:i]))
+			exposure.filters = append(exposure.filters, levelFilterRules(conditions, pipeline[:i])...)
 		case *logqlpkg.LabelFormatStage:
 			b := before(pipeline[:i])
 			for _, f := range s.Formats {
