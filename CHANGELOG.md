@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Logs Drilldown 3.2.0 does not display Loki's `warnings` field, so in Drilldown the warning is data only: a Drilldown user sees the chart up to its newest point; the warning and `X-Proxy-Stale-Response` are there for API clients and Explore.
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
+- A Logs Drilldown `/detected_labels` request whose window moved gets the last answer of the same view at once, marked `X-Proxy-Stale-Response: true`, instead of waiting up to `-drilldown-answer-budget` (default `1s`) for its read. Since 2.402.0 it lists the labels of the whole window, so a moved window never shares a response cache entry with the previous one and every refresh waited for that budget. The read runs behind and stores the exact answer for the next request, as for the other Drilldown requests; the answer stays within `-drilldown-max-staleness`. Other clients and first visits wait for VictoriaLogs as before.
 
 ## [2.414.0] - 2026-12-02
 

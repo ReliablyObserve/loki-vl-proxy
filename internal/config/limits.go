@@ -536,7 +536,7 @@ var Limits = []Limit{
 	{
 		Flag:       "drilldown-answer-budget",
 		Unit:       "duration",
-		Bounds:     "how long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its VictoriaLogs read before that answer is served (a Drilldown chart: its window cut at the newest settled step); a read that finishes in time is the answer",
+		Bounds:     "how long a Logs Drilldown request with a last answer within -drilldown-max-staleness waits for its VictoriaLogs read before that answer is served (a Drilldown chart: its window cut at the newest settled step); a read that finishes in time is the answer; /detected_labels does not wait: its whole-window answer is never shared by a moved window, so it gets that answer at once and the read runs behind",
 		Error:      "none",
 		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"drilldown_answer\"} (exact: read within the budget; stale: answered from the last answer)",
 		Alert:      "none",
