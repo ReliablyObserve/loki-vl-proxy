@@ -1002,6 +1002,9 @@
     "semantics/pattern-line-filter-invalid-captures | query",
     "semantics/patterns-history-window-reads | compare:observed",
     "semantics/patterns-history-window-reads | query",
+    "semantics/patterns-history-window-row-bound | compare:observed",
+    "semantics/patterns-history-window-row-bound | gap:fixed",
+    "semantics/patterns-history-window-row-bound | query",
     "semantics/pipeline-error-text-parity | compare:exact",
     "semantics/pipeline-error-text-parity | perf",
     "semantics/pipeline-error-text-parity | query",
@@ -2570,6 +2573,9 @@
     "internal/proxy/patterns_history_parallel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_history_parallel_test.go | patterns-loki-mining",
     "internal/proxy/patterns_history_parallel_test.go | semantics/patterns-history-window-reads",
+    "internal/proxy/patterns_history_rows_test.go | drilldown/patterns-full-range-counts",
+    "internal/proxy/patterns_history_rows_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_history_rows_test.go | semantics/patterns-history-window-row-bound",
     "internal/proxy/patterns_mine_parallel_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_mine_parallel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_mine_parallel_test.go | patterns-loki-mining",
@@ -4112,17 +4118,17 @@
     "case_consumers": {
       "any": 50,
       "api": 125,
-      "drilldown": 74,
+      "drilldown": 75,
       "explore": 293,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 989,
+      "go": 990,
       "playwright": 3
     },
     "page_kinds": {
-      "drilldown": 24,
+      "drilldown": 25,
       "explore": 162,
       "label-browser": 1,
       "log-context": 1,
@@ -4140,7 +4146,7 @@
     "shape_covers_distinct": 129,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 541
+    "wired_items": 542
   },
   "gates": [
     "A/B shape selection",
@@ -4176,6 +4182,7 @@
     "dd-labels-namespace",
     "dd-landing",
     "dd-patterns",
+    "dd-patterns-env",
     "dd-service-logs",
     "explore-748-reject-group",
     "explore-748-reject-label-join",

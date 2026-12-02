@@ -2174,6 +2174,24 @@
    ]
   },
   {
+   "id": "dd-patterns-env",
+   "kind": "drilldown",
+   "path": "env/production/patterns",
+   "filters": "env|=|production",
+   "primaryLabel": "env|=~|.+",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "loki_api_v1_patterns"
+   ],
+   "fixes": [
+    "semantics/patterns-history-window-row-bound"
+   ]
+  },
+  {
    "id": "tail-env",
    "kind": "tail",
    "query": "{env=\"production\"}",

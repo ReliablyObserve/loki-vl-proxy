@@ -24,8 +24,9 @@ why: |
     patternHistoryParallel at a time: half the processors, at most
     patternCountsParallel (8). Each read writes only its own window; the
     missing windows are collected in window order after all reads, so the
-    VictoriaLogs reads (one groups and one timeline query per run of
-    adjacent missing windows) are the same as before.
+    VictoriaLogs reads (a groups and a timeline query per missing window
+    since semantics/patterns-history-window-row-bound) are the same as
+    reading them one after another.
   - A request cancelled while reading stops starting reads and reads no
     missing window from VictoriaLogs.
   - The background prewarm (prewarmPatternHistory) keeps reading one window

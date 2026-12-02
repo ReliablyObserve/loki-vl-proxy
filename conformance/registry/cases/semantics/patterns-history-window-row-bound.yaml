@@ -1,0 +1,82 @@
+id: semantics/patterns-history-window-row-bound
+title: A 24h patterns range counts its history window by window, within the counts row bound (fixed)
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+pending: true
+why: |
+  Decision (2026-12-02). With -patterns-full-range (the default) a Logs
+  Drilldown patterns request longer than Loki's pattern retention (3h) counts
+  the part of the range before the pattern state's samples from VictoriaLogs
+  (patternHistoryInputs, internal/proxy/patterns_history.go). The windows
+  missing from the cache were counted together, one groups and one timeline
+  query over their whole span. The timeline holds a row per group and step,
+  so its rows grow with the span: for {env="production"} over 24h (A/B seed,
+  7.45M lines over 26h, 2,147 groups, 345 s step) the 21h timeline held more
+  than -patterns-max-counts-rows (250,000; a 2h window holds about 35,000).
+  The read failed, the history was dropped (the answer held the retention's
+  samples alone: 186,015 lines against 1,416,203 counted), nothing was cached,
+  and every request, the background prewarm too, read the 21h again: two
+  VictoriaLogs queries of about 2 s each per request. Measured 2026-12-02 on
+  a local A/B stack (Loki 3.7.10, VictoriaLogs v1.54.0, 8 CPU), main
+  5a94f990f: DP2 at 24h 1.86-3.68 s on every run against Loki's 0.36-0.53 s;
+  the pull request smoke of #1844 (2026-11-28) measured 6.4 s warm (13x).
+
+  Chosen:
+  - Each missing history window is counted on its own (countPatternWindow, a
+    groups and a timeline query over the window's own lines, as the counts
+    flow counts a window), up to patternHistoryParallel windows at a time on
+    a request and one at a time in the prewarm, and cached. A window's rows
+    are its groups and its groups' steps in the window, so a read stays
+    within the bound whatever the range's length; the bound is not raised.
+  - The history and the counts flow (patternsFromCounts) count a window
+    alike, so each reuses the other's cached windows: a step that crosses a
+    window's edge is counted in each window over the lines inside it, and the
+    windows' counts add up to the step's. Before, the history counted such a
+    step whole in the window it started in and the counts flow over the
+    window's lines, under the same key: a history reading a window the counts
+    flow cached lost or doubled the lines of those steps. The window key's
+    query part is now "counts2", so records of the earlier form are not read.
+  - A window another reader of the proxy cached after the lookup (a request
+    while the prewarm reads, or the prewarm after a request) is read from the
+    cache, not counted again.
+  Over: raising -patterns-max-counts-rows (a hard cap is not the fix, and the
+  answer would still grow with the range); splitting a run only after it
+  overflows (a whole wasted pass first); counting the run in one groups query
+  bucketed by window (VictoriaLogs counts the same lines either way: one 24h
+  pair measured 2.3 s, 24 window queries 2.4-2.6 s at 2 or 16 at once).
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{env="production"}'
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  verify:
+    blocked_by: proxy_only
+    reason: "the proxy's own history counts (Loki answers the retention's samples alone); pinned by unit tests against the lines and by the drilldown-patterns A/B shapes"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The state's patterns with every line of the range counted (each step's
+    count equals the lines of the range in that step, whichever windows were
+    cached and by which flow), each history read within
+    -patterns-max-counts-rows, and a refresh answered with no VictoriaLogs
+    call (TestPatternHistoryCountsEachWindowWithinTheRowBound,
+    TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached,
+    TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain,
+    internal/proxy).
+gap:
+  status: fixed
+  fixed_by: 'this change'
+  impact: drilldown-visible
+  effort: S
+  area: 'internal/proxy/patterns_history.go (patternHistoryInputsWith, countPatternHistoryWindows), patterns_counts.go (countPatternWindow, patternWindowInputsKey)'
+  loki: 'the retention''s samples (3h) of the patterns its pattern ingester holds'
+  proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, each history window counted within the row bound and cached'
+  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
+  clusters: []
