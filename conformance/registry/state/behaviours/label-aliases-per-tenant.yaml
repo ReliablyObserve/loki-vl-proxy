@@ -11,22 +11,24 @@ reason: |
   tenant-label mode keeps them per filter; forwarded credentials keep them per
   credential with no credential text in a scope key; no header, fake, 0 and
   default share the default tenant's aliases and a trusted identity does not
-  separate them; read-only churn past the scope bound (forwarded credentials,
-  trusted identities, numeric tenants) creates no scope and keeps a learned
-  tenant's aliases; a listing restored under one tenant's key teaches only that
+  separate them; churn past the scope bound (forwarded credentials, trusted
+  identities, numeric tenants) whose answers teach nothing creates no scope,
+  and churn whose answers do teach keeps the aliases of a tenant that keeps
+  querying; a listing restored under one tenant's key teaches only that
   tenant; a request reads one view; a field-mapping reload gives no memo key
   twice, keeps no grouping, translation or field-value memo across tenants and
-  does not cache a translation finished after it. The store bounds are tested
-  with small bounds. A differential holds every tenant to the process-wide map
+  does not cache a translation finished after it (tenant b's queries equal a
+  fresh proxy's). The store bounds are tested with small bounds, including a
+  tenant with many fields that cannot push out another tenant. A differential holds every tenant to the process-wide map
   of the previous release, copied into the test, fed only that tenant's names,
   over 300 random sequences; FuzzLearnedAliasScopes runs it on fuzzed sequences
   and drives a store with small bounds (no tenant ever reads a field it did not
   list; the store keeps its bounds and its count); a concurrent test runs under
   -race. internal/proxy/label_alias_guards_test.go scans the package's syntax
-  for a request path reading aliases outside its view, and holds the two
-  lowering verdicts that read the configured translator to the same answer with
-  an alias learned for every underscore name, over the plan corpus and
-  reserved-name shapes. internal/proxy/learned_alias_tenant_test.go keeps the
+  for a request path reading aliases outside its view, and holds the lowering
+  verdicts keepUnwrapIdentity and dynamicUnwrapIdentity to the lowering run with
+  the request's own view, over the plan corpus and reserved-name shapes (a
+  filter on _stream_id after a stage lowers only when _stream.id is learned). internal/proxy/learned_alias_tenant_test.go keeps the
   first report's reproduction.
 owner_decision: |
   Approved 2026-12-01: learned aliases are kept per tenant.

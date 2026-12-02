@@ -21,17 +21,22 @@ proxy: |
   same data share them (no header, fake, 0 and default all read the default
   tenant); a trusted identity that only labels metrics and logs does not
   separate them. A request resolves its view once (labelsFor) and reads the
-  same aliases in every step; what its own listing teaches reaches the next
-  request. A scope is created by its first learned name, so requests that only
-  read keep no state and evict nothing. The configured translator neither
+  same aliases in every step, and so do the lowering verdicts that decide how
+  its handlers read a series (keepUnwrapIdentity, dynamicUnwrapIdentity); what
+  its own listing or answer teaches reaches the next request. A scope is
+  created by the first name a request learns, from a listing or from the
+  stream labels of an answer, so a request that learns nothing keeps no state
+  and evicts nothing. The configured translator neither
   learns nor reads an alias. The in-memory memos of text computed through the
   aliases (the translation cache, the field-value translation memo, the
   grouping-name memo) carry a memo key no scope or later translator gives
   again, and a translation that finishes after a field-mapping reload is not
   cached. The aliases live in memory only, never on disk or on a peer, with a
-  bound on scopes and on names in all: the least recently used of a sample of
-  the other scopes goes first, and a scope alone holding the whole budget reads
-  a name it has not learned as written. A field-mapping reload starts every
+  bound on scopes, on names in one scope (so no tenant takes the budget from
+  the others) and on names in all: the least recently used of a sample of the
+  other scopes goes first, and a name a scope has no room for is read as
+  written. Each dropped scope and each learning that skipped names counts in
+  loki_vl_proxy_internal_operation_total{operation="learned_aliases"}. A field-mapping reload starts every
   scope over, and a tenant-map reload routes a remapped org to its new tenant's
   aliases. Unchanged: a tenant that stores both x.y.z and x_y_z reads x_y_z
   from x.y.z once it has learned the alias, and a translation cached before a

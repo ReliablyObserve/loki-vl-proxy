@@ -1961,6 +1961,7 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
+	p.observeLearnedAliases(p.labelTranslator)
 	if p.debugVLCallsHeader {
 		p.countVLCalls()
 	}
@@ -2488,6 +2489,7 @@ func (p *Proxy) ReloadFieldMappings(mappings []FieldMapping) {
 	p.labelTranslator = NewLabelTranslator(p.labelTranslator.style, mappings)
 	p.labelTranslator.SetTranslateOTel(prevTranslateOTel)
 	p.labelTranslator.SetFieldMappingLabelMode(prevLabelMode)
+	p.observeLearnedAliases(p.labelTranslator)
 	p.routingNamespace = p.buildRoutingNamespace(requestRouting{tenants: p.tenantMap, label: p.tenantLabel, translator: p.labelTranslator})
 	if p.translationCache != nil {
 		p.translationCache.InvalidatePrefix("")
@@ -3322,7 +3324,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	logqlQuery = p.preferWorkingParser(r.Context(), logqlQuery, r.FormValue("start"), r.FormValue("end"))
 	unwrapLookup.setQuery(logqlQuery)
 
-	if spec, ok := p.bareParserMetricSpec(logqlQuery); ok {
+	if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok {
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
@@ -3752,7 +3754,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	logqlQuery = probed
 	unwrapLookup.setQuery(logqlQuery)
 
-	if spec, ok := p.bareParserMetricSpec(logqlQuery); ok {
+	if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok {
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))

@@ -42,10 +42,15 @@ func (p *Proxy) routingForContext(ctx context.Context) requestRouting {
 
 func (p *Proxy) withRequestScope(r *http.Request) *http.Request {
 	routing := p.routingForContext(r.Context())
-	if getOrgID(r.Context()) != r.Header.Get("X-Scope-OrgID") {
+	orgChanged := getOrgID(r.Context()) != r.Header.Get("X-Scope-OrgID")
+	if orgChanged {
 		r = r.WithContext(context.WithValue(r.Context(), authFingerprintKey, nil))
 	}
-	routing.aliases = &aliasViewMemo{}
+	if routing.aliases == nil || orgChanged {
+		// A request scoped again (a handler after the middleware) keeps its view; a part of a multi-tenant request
+		// gets its own.
+		routing.aliases = &aliasViewMemo{}
+	}
 	r = r.WithContext(context.WithValue(r.Context(), requestRoutingKey{}, routing))
 	r = withOrgID(r)
 	if _, ok := r.Context().Value(authFingerprintKey).(string); !ok {

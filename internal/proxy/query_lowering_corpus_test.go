@@ -70,7 +70,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 				// one with a tab, a line feed or a carriage return between tokens to its text with a space
 				// (semantics/translator-reads-only-space-between-tokens).
 				want, wantErr := off.translateQueryOpts(ctx, spelledAsTranslatorReads(q), false)
-				if _, kept := on.keepUnwrapIdentity(q); kept {
+				if _, kept := on.keepUnwrapIdentity(on.labelTranslator, q); kept {
 					keep++
 					continue
 				}
@@ -141,7 +141,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 				// A parser's series identity is the plan's, held to Loki by the differentials (lower.DynamicUnwrapIdentity);
 				// a request the handlers keep on the stream's series (streamIdentityKey) is served from the plan with the
 				// translator's text, as the flip of its construct requires.
-				if on.dynamicUnwrapIdentity(q) {
+				if on.dynamicUnwrapIdentity(on.labelTranslator, q) {
 					dynamic++
 					marked, markedErr := on.translateQueryOpts(context.WithValue(ctx, streamIdentityKey{}, true), q, false)
 					if marked != want || (markedErr == nil) != (wantErr == nil) {
@@ -324,7 +324,7 @@ func FuzzMetricFlipGate(f *testing.F) {
 		// parser keyword as part of the text (semantics/translator-reads-only-space-between-tokens): it is held to the
 		// spelling it reads as Loki does.
 		want, wantErr := off.translateQueryOpts(context.Background(), spelledAsTranslatorReads(q), false)
-		if _, kept := on.keepUnwrapIdentity(q); kept {
+		if _, kept := on.keepUnwrapIdentity(on.labelTranslator, q); kept {
 			return
 		}
 		// A query with an unspaced parser the screen leaves to the translator gets the translator's own text, as with

@@ -35,28 +35,29 @@ func dynamicQuery(query string) string {
 // (lower.DynamicUnwrapIdentity) and which the typed lowering serves (dynamicIdentityConstruct): its stats group by the
 // stream and the hash of each line's parsed labels, and the handlers read those groups as the series. With
 // -query-plan-lowering=false, or for a query the lowering turns away, the string translator serves it and no handler
-// reads the identity, so the handlers and the translation decide alike. The verdict is remembered per proxy and query
-// (dynamicIdentityVerdicts): one request asks several times.
-func (p *Proxy) dynamicUnwrapIdentity(query string) bool {
+// reads the identity, so the handlers and the translation decide alike. The verdict reads the aliases of the request's
+// view lt (a reserved name can lower or not depending on the field it is read from), and is remembered per proxy,
+// query and view (dynamicIdentityVerdicts): one request asks several times.
+func (p *Proxy) dynamicUnwrapIdentity(lt *LabelTranslator, query string) bool {
 	query = dynamicQuery(query)
 	if !p.queryPlanLowering || !dynamicIdentityScreen(query) {
 		return false
 	}
 	if len(query) > validationCacheMaxQueryBytes {
 		// A long query is not remembered: the memory of the verdicts stays bounded.
-		return p.lowersDynamicIdentity(query)
+		return p.lowersDynamicIdentity(lt, query)
 	}
-	key := dynamicIdentityVerdictKey(p, query)
+	key := dynamicIdentityVerdictKey(p, query) + lt.aliasMemoKey()
 	if v, ok := dynamicIdentityVerdicts.get(key); ok {
 		return v
 	}
-	v := p.lowersDynamicIdentity(query)
+	v := p.lowersDynamicIdentity(lt, query)
 	dynamicIdentityVerdicts.put(key, v)
 	return v
 }
 
 // lowersDynamicIdentity is dynamicUnwrapIdentity's verdict: the plan has the identity and the lowering writes it.
-func (p *Proxy) lowersDynamicIdentity(query string) bool {
+func (p *Proxy) lowersDynamicIdentity(lt *LabelTranslator, query string) bool {
 	plan := resolvedPlan(query)
 	if plan == nil || !lower.DynamicUnwrapIdentity(plan) {
 		return false
@@ -64,10 +65,8 @@ func (p *Proxy) lowersDynamicIdentity(query string) bool {
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
-	// The verdict reads no learned alias (label_alias_scopes.go): whether the lowering writes the query does not depend
-	// on the names a label is read under, and the verdict is remembered for every tenant (dynamicIdentityVerdicts).
-	prof := loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
-	prof = p.labelTranslator.withAliases(prof)
+	prof := loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof = lt.withAliases(prof)
 	_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof)
 	return err == nil
 }
@@ -131,7 +130,7 @@ func identityAhead(ctx context.Context) bool {
 
 // dynamicIdentityFor is dynamicUnwrapIdentity for a request: false for one marked streamIdentityKey.
 func (p *Proxy) dynamicIdentityFor(ctx context.Context, query string) bool {
-	return !streamIdentityOnly(ctx) && p.dynamicUnwrapIdentity(query)
+	return !streamIdentityOnly(ctx) && p.dynamicUnwrapIdentity(p.labelsFor(ctx), query)
 }
 
 // dynamicIdentityWindows marks a range query of the dynamic identity of a parser whose range is longer than the step,
@@ -152,7 +151,7 @@ func (p *Proxy) dynamicIdentityWindows(r *http.Request, query string) (out *http
 		// A range up to the step is served as it is whatever the verdict: the lowering is not asked twice.
 		return r
 	}
-	if p.dynamicUnwrapIdentity(query) {
+	if p.dynamicUnwrapIdentity(p.labelsFor(r.Context()), query) {
 		if !windowed || listedIdentity(query) {
 			// An extraction list's series are fields of the row: the window evaluator merges their step buckets
 			// (listedIdentityWindows), so the lowering's identity is kept on a range longer than the step too.

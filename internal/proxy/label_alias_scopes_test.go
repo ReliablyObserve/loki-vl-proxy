@@ -21,6 +21,8 @@ type aliasBackend struct {
 	mu      sync.Mutex
 	fields  map[string][]string // AccountID, or AccountID + " " + Authorization
 	queries map[string][]string // AccountID -> query texts
+	// rows, when set, is the NDJSON body of every log query read (/select/logsql/query).
+	rows string
 }
 
 func newAliasBackend(t testing.TB, fields map[string][]string) (*aliasBackend, *httptest.Server) {
@@ -65,7 +67,13 @@ func newAliasBackend(t testing.TB, fields map[string][]string) (*aliasBackend, *
 		}
 		b.mu.Lock()
 		b.queries[account] = append(b.queries[account], query)
+		rows := b.rows
 		b.mu.Unlock()
+		if rows != "" && strings.HasSuffix(r.URL.Path, "/select/logsql/query") {
+			w.Header().Set("Content-Type", "application/stream+json")
+			_, _ = io.WriteString(w, rows)
+			return
+		}
 		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -312,12 +320,15 @@ func TestLearnedAliasesShareTheVictoriaLogsTenant(t *testing.T) {
 	})
 }
 
-// Requests that only read create no scope, so however many credentials, numeric tenants or identities send queries,
-// a tenant that learned keeps its aliases (a query-only client, such as a ruler, never lists again).
+// A request that learns no name creates no scope, so however many credentials, numeric tenants or identities send
+// queries whose answers teach nothing, a tenant that learned keeps its aliases (a query-only client, such as a ruler,
+// never lists again). Answers whose stream labels do teach names create scopes up to the bound; a tenant that keeps
+// querying stays among the most recently used and keeps its aliases.
 //
 // conformance: label-aliases-per-tenant
-func TestLearnedAliasesSurviveReadOnlyChurn(t *testing.T) {
+func TestLearnedAliasesSurviveChurn(t *testing.T) {
 	const churn = maxLearnedAliasScopes + 100
+	teaching := `{"_time":"` + time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano) + `","_msg":"m","_stream":"{k.l.m=\"v\"}","k.l.m":"v"}` + "\n"
 	cases := []struct {
 		name string
 		edit func(*Config)
@@ -334,22 +345,40 @@ func TestLearnedAliasesSurviveReadOnlyChurn(t *testing.T) {
 		}},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			b, srv := newAliasBackend(t, map[string][]string{"1": {"x.y.z"}, "2": {"x_y_z"}})
-			p, mux := newAliasProxy(t, srv.URL, tc.edit)
-			aliasList(t, mux, "a", "")
-			for i := 0; i < churn; i++ {
-				tc.read(t, mux, i)
-			}
-			b.mu.Lock()
-			b.queries = map[string][]string{}
-			b.mu.Unlock()
-			aliasQuery(t, mux, "a", "")
-			wantField(t, b, "1", "x.y.z")
-			if n := len(p.labelTranslator.learnedScopes.scopes); n != 1 {
-				t.Fatalf("read-only requests created scopes: %d, want 1", n)
-			}
-		})
+		for _, answers := range []string{"teach nothing", "teach a name"} {
+			t.Run(tc.name+", answers "+answers, func(t *testing.T) {
+				b, srv := newAliasBackend(t, map[string][]string{"1": {"x.y.z"}, "2": {"x_y_z"}})
+				p, mux := newAliasProxy(t, srv.URL, tc.edit)
+				aliasList(t, mux, "a", "")
+				if answers == "teach a name" {
+					b.mu.Lock()
+					b.rows = teaching
+					b.mu.Unlock()
+				}
+				for i := 0; i < churn; i++ {
+					tc.read(t, mux, i)
+					if answers == "teach a name" && i%10 == 0 {
+						aliasQuery(t, mux, "a", "") // a ruler of tenant a keeps querying
+					}
+				}
+				b.mu.Lock()
+				b.queries = map[string][]string{}
+				b.mu.Unlock()
+				aliasQuery(t, mux, "a", "")
+				wantField(t, b, "1", "x.y.z")
+				store := p.labelTranslator.learnedScopes
+				store.mu.RLock()
+				n := len(store.scopes)
+				store.mu.RUnlock()
+				switch {
+				case answers == "teach nothing" && n != 1:
+					t.Fatalf("requests that learned nothing created scopes: %d, want 1", n)
+				case n > maxLearnedAliasScopes:
+					t.Fatalf("scopes = %d past the bound", n)
+				}
+				checkAliasStoreInvariants(t, store)
+			})
+		}
 	}
 }
 
@@ -415,9 +444,9 @@ func TestLearnedAliasesOneViewPerRequest(t *testing.T) {
 	}
 }
 
-func newBoundedAliasTranslator(scopes int, entries int64) *LabelTranslator {
+func newBoundedAliasTranslator(scopes, perScope int, entries int64) *LabelTranslator {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
-	lt.learnedScopes.maxScopes, lt.learnedScopes.maxEntries = scopes, entries
+	lt.learnedScopes.maxScopes, lt.learnedScopes.maxPerScope, lt.learnedScopes.maxEntries = scopes, perScope, entries
 	return lt
 }
 
@@ -437,7 +466,7 @@ func aliasNames(prefix string, n int) []string {
 func TestLearnedAliasStoreBounds(t *testing.T) {
 	key := func(org string) aliasScopeKey { return aliasScopeKey{account: org, project: "0"} }
 	t.Run("reads create no scope", func(t *testing.T) {
-		lt := newBoundedAliasTranslator(2, 100)
+		lt := newBoundedAliasTranslator(2, 100, 100)
 		lt.forAliasScope(key("a")).LearnFieldAliases([]string{"x.y.z"})
 		for i := 0; i < 50; i++ {
 			if got := lt.forAliasScope(key(strconv.Itoa(i))).ToVL("x_y_z"); got != "x_y_z" {
@@ -449,7 +478,7 @@ func TestLearnedAliasStoreBounds(t *testing.T) {
 		}
 	})
 	t.Run("scopes", func(t *testing.T) {
-		lt := newBoundedAliasTranslator(4, 100)
+		lt := newBoundedAliasTranslator(4, 100, 100)
 		first := lt.forAliasScope(key("first"))
 		first.LearnFieldAliases([]string{"x.y.z"})
 		firstKey := lt.forAliasScope(key("first")).aliasMemoKey()
@@ -470,8 +499,24 @@ func TestLearnedAliasStoreBounds(t *testing.T) {
 			t.Fatal("a dropped scope came back with its memo key or its aliases")
 		}
 	})
+	t.Run("one scope cannot take the budget", func(t *testing.T) {
+		lt := newBoundedAliasTranslator(8, 6, 20)
+		notes := map[string]int{}
+		lt.learnedScopes.observe = func(outcome string) { notes[outcome]++ }
+		lt.forAliasScope(key("small")).LearnFieldAliases([]string{"x.y.z"})
+		lt.forAliasScope(key("big")).LearnFieldAliases(aliasNames("big", 30))
+		if got := lt.forAliasScope(key("small")).ToVL("x_y_z"); got != "x.y.z" {
+			t.Fatalf("a tenant with many fields pushed out another tenant's aliases: %q", got)
+		}
+		if n := lt.learnedScopes.entries.Load(); n != 7 {
+			t.Fatalf("entries = %d, want 1 + the per-scope bound 6", n)
+		}
+		if notes["saturated"] != 1 || notes["evicted"] != 0 {
+			t.Fatalf("notes = %v, want one saturated learning and no eviction", notes)
+		}
+	})
 	t.Run("budget", func(t *testing.T) {
-		lt := newBoundedAliasTranslator(8, 10)
+		lt := newBoundedAliasTranslator(8, 100, 10)
 		lt.forAliasScope(key("a")).LearnFieldAliases(aliasNames("a", 6))
 		lt.forAliasScope(key("b")).LearnFieldAliases(aliasNames("b", 6))
 		if _, ok := lt.learnedScopes.scopes[key("a")]; ok {
@@ -480,7 +525,7 @@ func TestLearnedAliasStoreBounds(t *testing.T) {
 		if got := lt.forAliasScope(key("b")).ToVL("b_n5"); got != "b.n5" {
 			t.Fatalf("the scope that learned last reads %q", got)
 		}
-		alone := newBoundedAliasTranslator(8, 10)
+		alone := newBoundedAliasTranslator(8, 100, 10)
 		alone.forAliasScope(key("a")).LearnFieldAliases(aliasNames("a", 15))
 		if n := alone.learnedScopes.entries.Load(); n != 10 {
 			t.Fatalf("entries = %d, want the budget 10", n)
@@ -531,32 +576,37 @@ func TestLearnedAliasMemoKeysAreNeverReused(t *testing.T) {
 	}
 }
 
-// After a field-mapping reload no memo of text computed through one tenant's aliases serves another tenant: the
-// grouping a parser-free metric query restores from _stream, the translation and the field-value memo are keyed by
-// memo keys the new translator never gives, and a translation that finishes after the reload is not cached.
+// After a field-mapping reload no memo of text computed through one tenant's aliases serves another tenant: tenant
+// b's queries after tenant a learned, asked the same query and the translator was rebuilt are exactly the queries a
+// fresh proxy sends for tenant b. The grouping a parser-free metric query restores from _stream is memoised per query
+// text under the Loki-compatible profile, so the case runs with it. A translation that finishes after the reload is
+// not cached.
 //
 // conformance: label-aliases-per-tenant, semantics/learned-aliases-per-tenant, loki_api_v1_query_range
 func TestLearnedAliasesAcrossAFieldMappingReload(t *testing.T) {
-	b, srv := newAliasBackend(t, map[string][]string{"1": {"x.y.z"}, "2": {"x_y_z"}})
-	p, mux := newAliasProxy(t, srv.URL, nil)
+	fields := map[string][]string{"1": {"x.y.z"}, "2": {"x_y_z"}}
+	loki := func(c *Config) { c.MetadataFieldMode = MetadataFieldModeTranslated }
 	grouped := url.Values{"query": {`sum by (x_y_z) (count_over_time({app="a"}[5m]))`}, "step": {"60"}}
+
+	refBackend, refSrv := newAliasBackend(t, fields)
+	_, refMux := newAliasProxy(t, refSrv.URL, loki)
+	aliasCall(t, refMux, "b", "", "/loki/api/v1/query_range", grouped)
+	want := refBackend.take("2")
+	if len(want) == 0 {
+		t.Fatal("tenant b's query reached no VictoriaLogs call")
+	}
+
+	b, srv := newAliasBackend(t, fields)
+	p, mux := newAliasProxy(t, srv.URL, loki)
 	aliasList(t, mux, "a", "")
 	aliasCall(t, mux, "a", "", "/loki/api/v1/query_range", grouped)
-	for _, q := range b.take("1") {
-		if !strings.Contains(q, "x.y.z") {
-			t.Fatalf("tenant a's grouping reads %q, want its field x.y.z", q)
-		}
+	if got := b.take("1"); strings.Join(got, "\n") == strings.Join(want, "\n") {
+		t.Fatalf("tenant a's grouping reads as tenant b's: the case does not tell the tenants apart: %q", got)
 	}
 	p.ReloadFieldMappings(nil)
 	aliasCall(t, mux, "b", "", "/loki/api/v1/query_range", grouped)
-	queries := b.take("2")
-	if len(queries) == 0 {
-		t.Fatal("tenant b's query reached no VictoriaLogs call")
-	}
-	for _, q := range queries {
-		if strings.Contains(q, "x.y.z") {
-			t.Fatalf("after the reload tenant b's grouping reads tenant a's field: %q", q)
-		}
+	if got := b.take("2"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("after the reload tenant b's queries differ from a fresh proxy's:\n got %q\nwant %q", got, want)
 	}
 
 	// A translation made with the replaced translator finishes after the reload: it is not cached.
@@ -757,7 +807,7 @@ func FuzzLearnedAliasScopes(f *testing.F) {
 			}
 			ops = append(ops, op)
 		}
-		bounded := newBoundedAliasTranslator(3, 12)
+		bounded := newBoundedAliasTranslator(3, 8, 12)
 		listed := make([]map[string]bool, 6)
 		for n, op := range ops {
 			if listed[op.tenant] == nil {
@@ -790,7 +840,7 @@ func FuzzLearnedAliasScopes(f *testing.F) {
 //
 // conformance: label-aliases-per-tenant
 func TestLearnedAliasScopesConcurrent(t *testing.T) {
-	base := newBoundedAliasTranslator(16, 64)
+	base := newBoundedAliasTranslator(16, 8, 64)
 	var wg sync.WaitGroup
 	for g := 0; g < 8; g++ {
 		wg.Add(1)

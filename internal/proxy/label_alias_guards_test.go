@@ -11,6 +11,7 @@ import (
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
@@ -32,18 +33,15 @@ var aliasFreeMembers = map[string]bool{
 var aliasFreeCallees = map[string]bool{
 	"shouldExposeStructuredField": true, "filterNativeDetectedFields": true, "nativeFieldFilterNeedsStreamLabels": true,
 	"scanDetectedLabelSummariesStream": true, "buildDeclaredLabelFields": true, "buildRoutingNamespace": true,
+	"cacheTranslation": true, "observeLearnedAliases": true,
 }
 
 // aliasUnscopedAllowed are the functions that may read the configured translator as a whole, and why.
 var aliasUnscopedAllowed = map[string]string{
 	"labelsFor":             "resolves the request's view from it",
 	"routingForContext":     "carries it in the request's routing",
-	"keepUnwrapIdentity":    "the lowering's verdict, the same for every tenant (TestLoweringVerdictsReadNoLearnedAlias)",
-	"lowersDynamicIdentity": "the lowering's verdict, remembered per query (TestLoweringVerdictsReadNoLearnedAlias)",
 	"ReloadFieldMappings":   "builds the next translator",
 	"New":                   "builds the first translator",
-	"translateQueryOpts":    "compares it at cache time (cacheTranslation)",
-	"cacheTranslation":      "compares it at cache time",
 	"translateVolumeMetric": "translates names only for a request without a view (volumeRequest.labels nil); the configured translator learns nothing",
 }
 
@@ -152,19 +150,21 @@ func unscopedAliasUses(fset *token.FileSet, fn *ast.FuncDecl) []string {
 	return out
 }
 
-// The verdicts keepUnwrapIdentity and lowersDynamicIdentity give read no learned alias, and are shared by every
-// tenant: whether the typed lowering writes a query must not depend on the names its labels are read under. Every
-// plan-corpus query and a set of reserved-name shapes that reach either verdict is lowered with the configured
-// profile and with a profile that reads every underscore name as a dotted field (an alias learned for each): no
-// verdict may differ.
+// The verdicts keepUnwrapIdentity and dynamicUnwrapIdentity give read the request's view: a reserved name lowers
+// or not depending on the field it is read from (a filter on _stream_id after a stage is not lowered; on a learned
+// stored field _stream.id it is), so the handlers decide as the translation of the same request does. Every
+// plan-corpus query and a set of reserved-name shapes that reach either verdict is decided with the configured
+// translator and with a view that learned a dotted field for every underscore name, each held to the lowering run
+// with that view's own profile, in an order that interleaves the two views (the remembered verdicts are kept apart).
 //
 // conformance: label-aliases-per-tenant
-func TestLoweringVerdictsReadNoLearnedAlias(t *testing.T) {
+func TestLoweringVerdictsReadTheRequestsView(t *testing.T) {
 	queries, err := plancorpus.Queries(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"x_y_z", "_time", "_stream", "_msg", "a__b", "_x", "x_", "level", "detected_level", "service_name"} {
+	labels := []string{"x_y_z", "_time", "_stream", "_stream_id", "_time_x", "_msg_body", "_msg", "a__b", "_x", "x_", "level", "detected_level", "service_name"}
+	for _, label := range labels {
 		queries = append(queries,
 			`sum by (`+label+`) (max_over_time({app="a"} | logfmt | keep `+label+`, latency | unwrap latency [5m]))`,
 			`max_over_time({app="a"} | json | keep `+label+`, latency | unwrap latency [5m])`,
@@ -174,17 +174,27 @@ func TestLoweringVerdictsReadNoLearnedAlias(t *testing.T) {
 	}
 	p := newTestProxy(t, "http://unused")
 	p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
-	configured := p.labelTranslator.ToVL
-	aliased := func(name string) string {
-		if strings.Contains(name, "_") && !strings.HasPrefix(name, "_") {
-			return strings.ReplaceAll(name, "_", ".")
+	// A learned alias names a stored field whose -label-style name is the label: every underscore after a leading run
+	// of them stands for a dot (x_y_z -> x.y.z, _stream_id -> _stream.id).
+	var dotted []string
+	for _, label := range append(labels, "latency_ms", "request_id", "client_ip") {
+		lead := len(label) - len(strings.TrimLeft(label, "_"))
+		if rest := label[lead:]; strings.Contains(rest, "_") {
+			dotted = append(dotted, label[:lead]+strings.ReplaceAll(rest, "_", "."))
 		}
-		return configured(name)
 	}
-	profile := func(label translate.LabelTranslateFunc) lower.Profile {
-		return p.labelTranslator.withAliases(loweringProfile(translate.WithStreamLabels(label, nil), p.streamFieldsMap, p.logsqlCapabilities(), false))
+	key := aliasScopeKey{account: "7", project: "0"}
+	p.labelTranslator.forAliasScope(key).LearnFieldAliases(dotted)
+	views := map[string]*LabelTranslator{"configured": p.labelTranslator, "aliased": p.labelTranslator.forAliasScope(key)}
+	if views["aliased"].ToVL("_stream_id") != "_stream.id" {
+		t.Fatal("the view did not learn its aliases")
 	}
-	checked := 0
+	want := func(lt *LabelTranslator, q string, plan *queryplan.Plan) bool {
+		prof := lt.withAliases(loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), p.streamFieldsMap, p.logsqlCapabilities(), false))
+		_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(q), plan, prof)
+		return err == nil
+	}
+	checked, differ := 0, 0
 	for _, q := range queries {
 		q = dynamicQuery(q)
 		plan := resolvedPlan(q)
@@ -192,21 +202,36 @@ func TestLoweringVerdictsReadNoLearnedAlias(t *testing.T) {
 			continue
 		}
 		_, keep := lower.KeepUnwrapIdentity(plan)
-		if !keep && !lower.DynamicUnwrapIdentity(plan) {
+		dynamic := lower.DynamicUnwrapIdentity(plan) && dynamicIdentityScreen(q) && len(q) <= validationCacheMaxQueryBytes
+		keep = keep && strings.Contains(q, "keep") && strings.Contains(q, "unwrap")
+		if !keep && !dynamic {
 			continue
 		}
 		checked++
-		canon := logqlpkg.CanonicalizeLogRanges(q)
-		_, errConfigured := lower.PlanQuery(canon, plan, profile(configured))
-		_, errAliased := lower.PlanQuery(canon, plan, profile(aliased))
-		if (errConfigured == nil) != (errAliased == nil) {
-			t.Errorf("%s: the lowering's verdict depends on learned aliases (configured: %v, aliased: %v)", q, errConfigured, errAliased)
+		verdicts := map[string]bool{}
+		for _, name := range []string{"configured", "aliased", "configured", "aliased"} {
+			lt := views[name]
+			w := want(lt, q, plan)
+			verdicts[name] = w
+			if keep {
+				if _, got := p.keepUnwrapIdentity(lt, q); got != w {
+					t.Errorf("%s with the %s view: keepUnwrapIdentity %v, the lowering %v", q, name, got, w)
+				}
+			}
+			if dynamic {
+				if got := p.dynamicUnwrapIdentity(lt, q); got != w {
+					t.Errorf("%s with the %s view: dynamicUnwrapIdentity %v, the lowering %v", q, name, got, w)
+				}
+			}
+		}
+		if verdicts["configured"] != verdicts["aliased"] {
+			differ++
 		}
 	}
-	if checked < 10 {
-		t.Fatalf("only %d queries reached a verdict: the corpus or the shapes no longer exercise them", checked)
+	if checked < 10 || differ == 0 {
+		t.Fatalf("%d queries reach a verdict and %d differ between the views: the case no longer exercises the verdicts", checked, differ)
 	}
-	t.Logf("%d queries reach a verdict, none depends on learned aliases", checked)
+	t.Logf("%d queries reach a verdict, %d depend on the view, every one decided with the request's view", checked, differ)
 }
 
 // The scan finds the shapes it guards against.

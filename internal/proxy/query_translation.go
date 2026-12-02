@@ -1187,8 +1187,8 @@ func parseBareParserMetricCompatSpec(query string) (bareParserMetricCompatSpec, 
 // bareParserMetricSpec is parseBareParserMetricCompatSpec for the query and query_range handlers: a query whose
 // series a keep before the unwrap decides (keepUnwrapIdentity) is translated by the typed lowering, whose stats
 // group by the labels the keep leaves, and answered from VictoriaLogs' stats, not from raw rows.
-func (p *Proxy) bareParserMetricSpec(query string) (bareParserMetricCompatSpec, bool) {
-	if _, kept := p.keepUnwrapIdentity(query); kept {
+func (p *Proxy) bareParserMetricSpec(lt *LabelTranslator, query string) (bareParserMetricCompatSpec, bool) {
+	if _, kept := p.keepUnwrapIdentity(lt, query); kept {
 		return bareParserMetricCompatSpec{}, false
 	}
 	return parseBareParserMetricCompatSpec(query)
@@ -1200,7 +1200,7 @@ func (p *Proxy) bareParserMetricSpec(query string) (bareParserMetricCompatSpec, 
 // with -query-plan-lowering=false, or for a query the lowering turns away (a spelling the text screen leaves to the
 // string translator, a label it does not write), the string translator serves it and no handler reads the identity,
 // so the handlers and the translation decide alike. A query without both words is not planned.
-func (p *Proxy) keepUnwrapIdentity(query string) (labels []string, ok bool) {
+func (p *Proxy) keepUnwrapIdentity(lt *LabelTranslator, query string) (labels []string, ok bool) {
 	if !p.queryPlanLowering || !strings.Contains(query, "keep") || !strings.Contains(query, "unwrap") {
 		return nil, false
 	}
@@ -1215,10 +1215,8 @@ func (p *Proxy) keepUnwrapIdentity(query string) (labels []string, ok bool) {
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
-	// The verdict reads no learned alias (label_alias_scopes.go): whether the lowering writes the query does not depend
-	// on the names a label is read under, and the verdict is shared by every tenant.
-	prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
-	prof = p.labelTranslator.withAliases(prof)
+	prof := loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof = lt.withAliases(prof)
 	if _, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof); err != nil {
 		return nil, false
 	}
