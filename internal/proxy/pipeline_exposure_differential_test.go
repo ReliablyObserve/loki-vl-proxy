@@ -20,10 +20,15 @@ import (
 
 // mainPipelineAddsLabels and mainExposureBefore are pipelineAddsLabels and
 // exposureBefore as they were before the prefix exposure was taken from the
-// running walk: copied unchanged from internal/proxy/loki_profile.go at
-// 51a8c7625, with the two function names changed and the names set written in
-// the canonical form of the current type (namesOf). They are the reference the
-// running walk must equal, field by field, on every pipeline.
+// running walk: copied from internal/proxy/loki_profile.go at 51a8c7625 with
+// the two function names changed and the names set written in the canonical
+// form of the current type (namesOf), and with one addition that is not in
+// that copy: the detected_level rule of a label filter stage
+// (levelFilterRules) is applied as pipelineAddsLabels applies it, by the same
+// helper, so this comparison does not check that rule.
+// TestDetectedLevelFilterIsNoLineFieldFilter pins it with a table of expected
+// filters. They are the reference the running walk must equal, field by field,
+// on every pipeline.
 func mainPipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
 	for i, stage := range pipeline {
@@ -53,7 +58,8 @@ func mainPipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 				exposure.unpack = true
 			}
 		case *logqlpkg.LabelFilterStage:
-			exposure.filters = append(exposure.filters, labelFilterConditions(s.Expr, mainExposureBefore(pipeline[:i]))...)
+			conditions := labelFilterConditions(s.Expr, mainExposureBefore(pipeline[:i]))
+			exposure.filters = append(exposure.filters, levelFilterRules(conditions, pipeline[:i])...)
 		case *logqlpkg.LabelFormatStage:
 			before := mainExposureBefore(pipeline[:i])
 			for _, f := range s.Formats {
@@ -228,7 +234,7 @@ func exposureSnapshots(pipeline []logqlpkg.Stage, e *lineFieldExposure) (snapsho
 	for i, stage := range pipeline {
 		switch s := stage.(type) {
 		case *logqlpkg.LabelFilterStage:
-			n := len(labelFilterConditions(s.Expr, lineFieldExposure{}))
+			n := len(levelFilterRules(labelFilterConditions(s.Expr, lineFieldExposure{}), pipeline[:i]))
 			for k := 0; k < n; k++ {
 				snapshots, stageOf = append(snapshots, &e.filters[nf+k].before), append(stageOf, i)
 			}
