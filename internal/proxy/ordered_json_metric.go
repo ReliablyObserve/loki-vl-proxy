@@ -3243,6 +3243,9 @@ func (plan *orderedJSONMetricPlan) parseLogfmt(line string, collisions, labels m
 			if name == "" || plan.required != nil && !plan.required[name] || extracted[name] {
 				return
 			}
+			if plan.skipsParsedErrorKey(name) {
+				return
+			}
 			if plan.required == nil && (len(extracted) >= 1024 || len(name) > 1024 || len(value) > 64<<10) {
 				err = errOrderedJSONComplexity
 				return
@@ -3804,7 +3807,7 @@ func (plan *orderedJSONMetricPlan) parseJSON(line string, base, streamLabels map
 					name += extractedSuffix
 				}
 			}
-			if (plan.required != nil && !plan.required[name]) || extracted[name] {
+			if (plan.required != nil && !plan.required[name]) || extracted[name] || plan.skipsParsedErrorKey(name) {
 				return nil
 			}
 			labels[name], extracted[name] = decoded, true
@@ -3818,6 +3821,16 @@ func (plan *orderedJSONMetricPlan) parseJSON(line string, base, streamLabels map
 		})
 	}
 	return plan.recordJSONError(labels, walk([]byte(line), "", 0))
+}
+
+// skipsParsedErrorKey reports a key of a line that sanitizes to __error__ or __error_details__ under both parsers,
+// which the evaluator does not write. Loki keeps a parser's error apart from such a key: a filter on __error__ reads
+// the error (a JSON line holding "__error__":"x" passes __error__="" and fails __error__!=""), the JSON parser's error
+// stays when a logfmt key is named __error__, and a sum that does not group by the name never reads the key (recorded:
+// mixed_parser_forward_order, mixed_parser_forward_order_sum). A grouping by the name keeps the key.
+func (plan *orderedJSONMetricPlan) skipsParsedErrorKey(name string) bool {
+	return plan.mixedParsers && (name == errorLabel || name == errorDetailsLabel) &&
+		(plan.grouping == nil || !slices.Contains(plan.grouping.Labels, name))
 }
 
 // wantsJSONField applies required-label hints before decoded-value budgets.

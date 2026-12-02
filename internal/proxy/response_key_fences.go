@@ -212,7 +212,11 @@ func labelFilterHoldsIP(e *logqlpkg.LabelFilterExpr) bool {
 	return labelFilterHoldsIP(e.Left) || labelFilterHoldsIP(e.Right)
 }
 
-const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v1:"
+// mixedParserMetricResponseVersion fences the answers of a metric the mixed json and logfmt evaluator owns
+// (mixedMetricStages). v2: an ungrouped sum with a label filter after both parsers is one of them (it dropped one
+// parser before), and a line's key that sanitizes to __error__ no longer stands in for the parsers' error
+// (semantics/two-parsers-keep-one).
+const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v2:"
 
 const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v2:"
 

@@ -44,8 +44,13 @@ func TestUngroupedParserSumSendsNoProbe(t *testing.T) {
 		`label_replace(sum(count_over_time(` + pipe + ` [3h])), "a", "b", "", "")`,
 		`sort(sum(count_over_time(` + pipe + ` [3h])))`,
 	}
-	probed := []string{
+	// A filter after the parsers runs both on every line, as Loki does, with no probe (semantics/two-parsers-keep-one).
+	bothParsers := []string{
 		`sum(count_over_time(` + pipe + ` | a!="" [3h]))`,
+		`sum by () (rate(` + pipe + ` | a="b" [3h]))`,
+	}
+	probed := []string{
+		`sum without (app) (count_over_time(` + pipe + ` | a!="" [3h]))`,
 		`sum(rate(` + pipe + ` | keep a [3h]))`,
 		`count_over_time(` + pipe + ` [3h])`,
 	}
@@ -63,6 +68,14 @@ func TestUngroupedParserSumSendsNoProbe(t *testing.T) {
 			}
 			if strings.Contains(b.reads[0], "unpack_") || !strings.HasPrefix(b.reads[0], "/select/logsql/stats_query") {
 				t.Errorf("instant %v %s: read %q, want stats with no parser pipe", instant, q, b.reads[0])
+			}
+		}
+		for _, q := range bothParsers {
+			b := &parserProbeBackend{lines: func(string, string) []string { return []string{"level=info msg=hi"} }}
+			p := newParserProbeProxy(t, b)
+			res := doCompatProxyRequest(p, parserSumRequest(q, instant), map[string]string{"X-Scope-OrgID": "0"})
+			if res.Code != http.StatusOK || len(b.probes) != 0 {
+				t.Errorf("instant %v %s: %d %s, %d probes; want 200 and no probe", instant, q, res.Code, res.Body, len(b.probes))
 			}
 		}
 		for _, q := range probed {
