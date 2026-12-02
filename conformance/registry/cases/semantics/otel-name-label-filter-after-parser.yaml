@@ -53,24 +53,26 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: '{service_name="otel-collector"} | json | service_version!=""'
-    start: 'now-1h'
-    end: 'now'
-    limit: '100'
+    query: 'sum by (host_id) (count_over_time({app="otel-parsed-label"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
   headers:
     X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
 corpus:
   dimensions:
     shapes:
-      - query: 'sum by (host_id) (count_over_time({app="otel-parsed-label"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))'
+      - query: '{service_name="otel-collector"} | json | service_version!=""'
       - query: '{app="otel-parsed-label"} | logfmt | host_id="h-1"'
       - query: 'sum by (k8s_pod_name) (count_over_time({app="otel-parsed-label"} | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))'
 compare:
-  mode: observed
-  fields: [status, streams.values]
+  mode: exact
+  fields: [status, series_labels, values]
   expect: |
-    Loki's lines: a label filter after a parser reads the stored attribute
-    where the entry holds it and the key as the line spells it otherwise. Unit proof: TestStoredDottedLabelAfterParser (internal/queryplan/lower:
+    HTTP 200 with Loki's series and values: one series per host_id the lines
+    hold. A label filter after a parser reads the stored attribute where the
+    entry holds it and the key as the line spells it otherwise. Unit proof: TestStoredDottedLabelAfterParser (internal/queryplan/lower:
     the filter's text and the cases left as they were). Against Loki:
     TestOTelParsedLabelFilterMatchesLoki (internal/proxy, LVP_RUN_ORACLES=1:
     22 metric queries and 10 log queries over logfmt and json lines with the

@@ -952,7 +952,7 @@
     "semantics/otel-label-grouping-after-parser | compare:observed",
     "semantics/otel-label-grouping-after-parser | gap:open",
     "semantics/otel-label-grouping-after-parser | query",
-    "semantics/otel-name-label-filter-after-parser | compare:observed",
+    "semantics/otel-name-label-filter-after-parser | compare:exact",
     "semantics/otel-name-label-filter-after-parser | gap:fixed",
     "semantics/otel-name-label-filter-after-parser | query",
     "semantics/outer-by-over-without-reads-level-as-label | compare:observed",
