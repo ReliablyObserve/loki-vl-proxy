@@ -834,6 +834,10 @@ type Config struct {
 	// bounds the detached reads such requests leave running, per replica
 	// (half of it per tenant). 0 means no bound.
 	DrilldownMaxBackgroundRefreshes int
+	// DrilldownChartMaxBytes (-drilldown-chart-max-bytes) is the largest
+	// Drilldown chart answer kept in the chart's record for splicing its
+	// newest points into a later cut answer. 0 keeps no body.
+	DrilldownChartMaxBytes int
 
 	// MetadataDefaultLookback is the default time window applied to /labels,
 	// /label/{name}/values, and /series when the client omits both start and
@@ -1028,6 +1032,7 @@ type Proxy struct {
 	drilldownMaxStaleness                 time.Duration         // -drilldown-max-staleness
 	drilldownAnswerBudget                 time.Duration         // -drilldown-answer-budget
 	drilldownMaxBackgroundRefreshes       int                   // -drilldown-max-background-refreshes
+	drilldownChartMaxBytes                int                   // -drilldown-chart-max-bytes
 	declaredLabelFields                   []string              // configured VL-native label fields (stream_fields + extras)
 	declaredLabelNames                    []string              // the same declarations as the operator spelled them
 	peerCache                             *cache.PeerCache      // L3 fleet peer cache
@@ -1959,6 +1964,7 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownMaxStaleness:                 max(cfg.DrilldownMaxStaleness, 0),
 		drilldownAnswerBudget:                 max(cfg.DrilldownAnswerBudget, 0),
 		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
+		drilldownChartMaxBytes:                max(cfg.DrilldownChartMaxBytes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	p.observeLearnedAliases(p.labelTranslator)
@@ -2535,9 +2541,9 @@ func (p *Proxy) routeHandler(endpoint, route string, h http.HandlerFunc) http.Ha
 				p.requestLogger(endpoint, route,
 					p.queryStatsLayer(endpoint, p.lowercaseQueryKeywords(p.lokiQueryParamValidation(endpoint,
 						p.tenantLimitsMiddleware(endpoint,
-							p.alignToStepMiddleware(endpoint,
+							p.alignToStepMiddleware(endpoint, p.drilldownChartLayer(endpoint, route,
 								p.bothNamesLayer(endpoint, p.compatCacheMiddleware(endpoint, route,
-									inner)))))))), p.rejectAdmission)))))
+									inner))))))))), p.rejectAdmission)))))
 }
 
 // RegisterRoutes wires every proxy, admin, debug, and metrics route onto the

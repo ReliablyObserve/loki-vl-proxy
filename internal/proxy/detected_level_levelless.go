@@ -222,7 +222,7 @@ func (p *Proxy) levelLessErr(path string, err error) error {
 // more than once; without the limit it returns at once.
 func (p *Proxy) takeStatsQueryRangeSlot(ctx context.Context) (func(), error) {
 	sem := p.statsQueryRangeSem
-	if sem == nil {
+	if sem == nil || drilldownCacheOnlyCtx(ctx) {
 		return func() {}, nil
 	}
 	select {
