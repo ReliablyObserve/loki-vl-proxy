@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,5 +193,65 @@ func TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain(t *testing.T) {
 	}
 	if !reflect.DeepEqual(inputs, first) {
 		t.Fatal("windows read from the cache differ from the counted ones")
+	}
+}
+
+// A history window VictoriaLogs fails to count fails the history: the windows after it are not read, the failed one
+// is not cached, and the request answers the state's patterns without the history (addPatternHistory), as before.
+//
+// conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts
+func TestPatternHistoryWindowFailureStopsTheRest(t *testing.T) {
+	vl := patternHistoryLines()
+	backend := vl.server(t).URL
+	p, _, scope := patternHistoryProxy(t, vl)
+	windows := patternHistoryWindows(scope)
+	failStart := windows[2].startNs
+	var mu sync.Mutex
+	var starts []int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		start, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		mu.Lock()
+		starts = append(starts, start)
+		mu.Unlock()
+		if start == failStart {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		resp, err := http.PostForm(backend+r.URL.Path, r.Form)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	p.backend = u
+	r := patternHistoryRequest(context.Background())
+	if _, ok := p.patternHistoryInputsWith(r, scope, 1); ok {
+		t.Fatal("a history with a failed window answered")
+	}
+	mu.Lock()
+	read := append([]int64(nil), starts...)
+	mu.Unlock()
+	// One at a time, the windows are read in their order (newest first): none after the failed one.
+	later := map[int64]bool{}
+	for _, w := range windows[3:] {
+		later[w.startNs] = true
+	}
+	for _, start := range read {
+		if later[start] {
+			t.Fatalf("a window after the failed one was read (start %d)", start)
+		}
+	}
+	if _, ok := p.cache.Get(p.patternWindowInputsKey(r, scope.filter, scope.step, windows[2])); ok {
+		t.Fatal("the failed window was cached")
+	}
+	entries := []patternResultEntry{{Pattern: "order <_> shipped to berlin", Level: "info", Samples: [][]interface{}{{int64(1), 3}}}}
+	if got := p.addPatternHistory(r, scope, entries); !reflect.DeepEqual(got, entries) {
+		t.Fatalf("a failed history changed the state's patterns: %+v", got)
 	}
 }
