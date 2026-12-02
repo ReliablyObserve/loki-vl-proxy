@@ -18,7 +18,9 @@ why: |
       JSONParserErr) and whatever wraps the count (`stddev(count_over_time(| json))`, the census V6, topk, sort,
       a division);
     - a sum without grouping needs no label under a line_format, so Loki does not parse and answers; under a
-      label_format it needs every label and parses, so `sum(bytes_over_time(| json | label_format ...))` is 400;
+      label_format it asks the parser for the labels its templates read and parses, so
+      `sum(bytes_over_time(| json | label_format x="{{.path}}"))` is 400 on a line that fails before `path`, and
+      200 on a line cut after it (a template that reads no label adds no hint);
     - a label filter, an `__error__=""` filter or a drop before the format stage keeps the answer, and a format
       stage before a filter is not read as a rewrite (the filter may read what it wrote);
     - an unwrap over the same lines answers 200 (the census U1, U10, I1, G1: the rejected line has no unwrapped
@@ -90,3 +92,10 @@ gap:
   visual: none
   visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm]
+  locked: false
+  locked_since: null
+  effort_exception: null

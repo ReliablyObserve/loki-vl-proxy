@@ -675,6 +675,7 @@
     "semantics/json-metric-step-wider-than-range | query",
     "semantics/json-parser-error-fail-fast | compare:exact",
     "semantics/json-parser-error-fail-fast | gap:fixed",
+    "semantics/json-parser-error-fail-fast | perf",
     "semantics/json-parser-error-fail-fast | query",
     "semantics/json-parser-error-hazard-lines-not-marked | compare:exact",
     "semantics/json-parser-error-hazard-lines-not-marked | gap:open",
@@ -4181,7 +4182,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 129,
+    "shape_covers_distinct": 130,
     "shapes_path_only": 10,
     "unwired_items": 154,
     "wired_items": 545
@@ -4899,6 +4900,10 @@
     "json-filter-pushdown/J explore volume, logfmt exact filter",
     "json-filter-pushdown/K level count, logfmt exact filter, no drop",
     "json-filter-pushdown/L explore volume, json exact filter",
+    "json-parser-error-fail-fast/F1 json line_format count by app",
+    "json-parser-error-fail-fast/F2 json label_format bytes by x",
+    "json-parser-error-fail-fast/F3 stddev of json count",
+    "json-parser-error-fail-fast/F4 json line_format count by app, clean stream",
     "keep-matchers/KM1 logs, keep level matcher and app",
     "keep-matchers/KM2 logs, filter after a matcher keep",
     "keep-matchers/KM3 count by level over a matcher keep",

@@ -13,7 +13,7 @@ without counters are older and their Loki cold time is unverified. A query two s
 the first set's computed Loki cold (`loki_cold_reused_from`). Warm and refresh timings are
 compared with the same noise rules; a row Loki's cache answered is excluded from all three.
 
-Runs: pr624-final-drilldown-breakdown-exact (2026-09-30), backfilled-empty-buckets-metadata-freshness (2026-10-01), backfilled-empty-buckets-metadata-inventory (2026-10-01), plain-name-control (2026-10-06), plain-name-drilldown-breakdown-exact (2026-10-06), unwrap-validity-24h (2026-10-06), unwraperr-conversion (2026-10-08), unwrapsum-long (2026-10-11), unwrapgate-long (2026-10-12), unwrapwithout-control-long (2026-10-17), unwrapwithout-long (2026-10-17), daily-aggregation-over-binary-loki-defaults (2026-11-30), daily-control-loki-defaults (2026-11-30), daily-drilldown-breakdown-exact-loki-defaults (2026-11-30), daily-drilldown-json-path-breakdown-loki-defaults (2026-11-30), daily-drilldown-patterns-loki-defaults (2026-11-30), daily-extracted-pushdown-loki-defaults (2026-11-30), daily-extracted-suffix-loki-defaults (2026-11-30), daily-field-mapping-alias-collision-loki-defaults (2026-11-30), daily-ip-label-filter-loki-defaults (2026-11-30), daily-json-detected-level-loki-defaults (2026-11-30), daily-json-error-split-loki-defaults (2026-11-30), daily-json-filter-pushdown-loki-defaults (2026-11-30), daily-keep-matchers-loki-defaults (2026-11-30), daily-keep-series-grouping-loki-defaults (2026-11-30), daily-label-filter-expression-loki-defaults (2026-11-30), daily-label-matcher-anchoring-loki-defaults (2026-11-30), daily-label-replace-loki-defaults (2026-11-30), daily-level-filter-loki-defaults (2026-11-30), daily-level-filter-stored-loki-defaults (2026-11-30), daily-loki-profile-otel-metadata-loki-defaults (2026-11-30), daily-metadata-freshness-loki-defaults (2026-11-30), daily-metadata-inventory-loki-defaults (2026-11-30), daily-metric-latency-gap-loki-defaults (2026-11-30), daily-mixed-parser-metrics-loki-defaults (2026-11-30), daily-nested-aggregation-loki-defaults (2026-11-30), daily-parenthesized-range-or-filters-loki-defaults (2026-11-30), daily-parser-probe-drop-loki-defaults (2026-11-30), daily-parser-stream-grouped-loki-defaults (2026-11-30), daily-parser-sum-loki-defaults (2026-11-30), daily-pattern-line-filter-anchoring-loki-defaults (2026-11-30), daily-pattern-line-filter-loki-defaults (2026-11-30), daily-plain-name-after-parser-loki-defaults (2026-11-30), daily-ranked-parser-fine-step-loki-defaults (2026-11-30), daily-series-level-fine-step-loki-defaults (2026-11-30), daily-sliding-sum-without-loki-defaults (2026-11-30), daily-stage-field-exposure-loki-defaults (2026-11-30), daily-stream-label-shadowed-loki-defaults (2026-11-30), daily-sub-second-step-loki-defaults (2026-11-30), daily-unpack-sum-loki-defaults (2026-11-30), daily-unwrap-conversion-error-loki-defaults (2026-11-30), daily-unwrap-duration-seconds-loki-defaults (2026-11-30), daily-unwrap-first-last-loki-defaults (2026-11-30), daily-unwrap-gate-loki-defaults (2026-11-30), daily-unwrap-sum-without-loki-defaults (2026-11-30), daily-unwrap-ungrouped-sum-loki-defaults (2026-11-30), daily-unwrap-validity-loki-defaults (2026-11-30), daily-vector-aggregation-log-selector-loki-defaults (2026-11-30), pr1964-jkl (2026-12-02).
+Runs: pr624-final-drilldown-breakdown-exact (2026-09-30), backfilled-empty-buckets-metadata-freshness (2026-10-01), backfilled-empty-buckets-metadata-inventory (2026-10-01), plain-name-control (2026-10-06), plain-name-drilldown-breakdown-exact (2026-10-06), unwrap-validity-24h (2026-10-06), unwraperr-conversion (2026-10-08), unwrapsum-long (2026-10-11), unwrapgate-long (2026-10-12), unwrapwithout-control-long (2026-10-17), unwrapwithout-long (2026-10-17), daily-aggregation-over-binary-loki-defaults (2026-11-30), daily-control-loki-defaults (2026-11-30), daily-drilldown-breakdown-exact-loki-defaults (2026-11-30), daily-drilldown-json-path-breakdown-loki-defaults (2026-11-30), daily-drilldown-patterns-loki-defaults (2026-11-30), daily-extracted-pushdown-loki-defaults (2026-11-30), daily-extracted-suffix-loki-defaults (2026-11-30), daily-field-mapping-alias-collision-loki-defaults (2026-11-30), daily-ip-label-filter-loki-defaults (2026-11-30), daily-json-detected-level-loki-defaults (2026-11-30), daily-json-error-split-loki-defaults (2026-11-30), daily-json-filter-pushdown-loki-defaults (2026-11-30), daily-keep-matchers-loki-defaults (2026-11-30), daily-keep-series-grouping-loki-defaults (2026-11-30), daily-label-filter-expression-loki-defaults (2026-11-30), daily-label-matcher-anchoring-loki-defaults (2026-11-30), daily-label-replace-loki-defaults (2026-11-30), daily-level-filter-loki-defaults (2026-11-30), daily-level-filter-stored-loki-defaults (2026-11-30), daily-loki-profile-otel-metadata-loki-defaults (2026-11-30), daily-metadata-freshness-loki-defaults (2026-11-30), daily-metadata-inventory-loki-defaults (2026-11-30), daily-metric-latency-gap-loki-defaults (2026-11-30), daily-mixed-parser-metrics-loki-defaults (2026-11-30), daily-nested-aggregation-loki-defaults (2026-11-30), daily-parenthesized-range-or-filters-loki-defaults (2026-11-30), daily-parser-probe-drop-loki-defaults (2026-11-30), daily-parser-stream-grouped-loki-defaults (2026-11-30), daily-parser-sum-loki-defaults (2026-11-30), daily-pattern-line-filter-anchoring-loki-defaults (2026-11-30), daily-pattern-line-filter-loki-defaults (2026-11-30), daily-plain-name-after-parser-loki-defaults (2026-11-30), daily-ranked-parser-fine-step-loki-defaults (2026-11-30), daily-series-level-fine-step-loki-defaults (2026-11-30), daily-sliding-sum-without-loki-defaults (2026-11-30), daily-stage-field-exposure-loki-defaults (2026-11-30), daily-stream-label-shadowed-loki-defaults (2026-11-30), daily-sub-second-step-loki-defaults (2026-11-30), daily-unpack-sum-loki-defaults (2026-11-30), daily-unwrap-conversion-error-loki-defaults (2026-11-30), daily-unwrap-duration-seconds-loki-defaults (2026-11-30), daily-unwrap-first-last-loki-defaults (2026-11-30), daily-unwrap-gate-loki-defaults (2026-11-30), daily-unwrap-sum-without-loki-defaults (2026-11-30), daily-unwrap-ungrouped-sum-loki-defaults (2026-11-30), daily-unwrap-validity-loki-defaults (2026-11-30), daily-vector-aggregation-log-selector-loki-defaults (2026-11-30), pr1964-jkl (2026-12-02), e1-failfast (2026-12-03).
 
 ## Summary versus Loki
 
@@ -22,19 +22,19 @@ is comparable when the proxy and Loki both answered 200 and Loki's results cache
 cold run. Faster, on par and slower use the noise rule of the tables below: slower or faster means
 beyond 25% and 50 ms, and everything else is on par.
 
-984 shape×range pairs are measured and 686 are comparable.
+1000 shape×range pairs are measured and 690 are comparable.
 
 | Timing | Faster | On par | Slower | Pairs compared |
 |---|---|---|---|---|
-| Cold first request | 412 | 253 | 21 | 686 |
+| Cold first request | 416 | 253 | 21 | 690 |
 | Warm repeat | 0 | 0 | 0 | 0 |
 | Refresh (window moved forward) | 0 | 0 | 0 | 0 |
 
-Warm and refresh are compared only for runs that give each set its own windows: 0 of 686 comparable pairs have that data. The warm columns under By workload are the recorded p50s, whose Loki side may come from a cache an earlier set primed.
+Warm and refresh are compared only for runs that give each set its own windows: 0 of 690 comparable pairs have that data. The warm columns under By workload are the recorded p50s, whose Loki side may come from a cache an earlier set primed.
 
 | Results versus Loki | Pairs |
 |---|---|
-| same | 865 |
+| same | 881 |
 | differs | 53 |
 | not compared | 66 |
 
@@ -48,7 +48,7 @@ recorded warm p50.
 | Metadata and label browser | 75 | 9 | 2 / 4 / 3 | 0.12s | 0.08s | 0.01s | 0.08s |
 | Drilldown and Explore pages | 171 | 133 | 92 / 39 / 2 | 0.05s | 0.22s | 0.01s | 0.05s |
 | Log queries | 153 | 85 | 32 / 53 / 0 | 0.01s | 0.06s | 0.01s | 0.06s |
-| Metric queries | 585 | 459 | 286 / 157 / 16 | 0.04s | 0.17s | 0.01s | 0.02s |
+| Metric queries | 601 | 463 | 290 / 157 / 16 | 0.04s | 0.17s | 0.01s | 0.02s |
 
 ### Metadata calls
 
@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 129 items are locked; 5 carry an effort exception.
+30 of 130 items are locked; 5 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -86,8 +86,8 @@ A row is green below Loki or within the noise of it (below + close); the target 
 
 | Profile | Mode | Rows compared | Below Loki | Close to Loki | 1–2× | Above 2× | Locked rows | Green (below + close) | 95% green | Worst case ≤ 2× |
 |---|---|---|---|---|---|---|---|---|---|---|
-| aligned | cold | 29 | 18 (62.1%) | 4 | 0 | 7 | 149 | 22 (75.9%) | **no** | **no** |
-| aligned | warm | 43 | 1 (2.3%) | 32 | 0 | 10 | 279 | 33 (76.7%) | **no** | **no** |
+| aligned | cold | 33 | 22 (66.7%) | 4 | 0 | 7 | 149 | 26 (78.8%) | **no** | **no** |
+| aligned | warm | 47 | 5 (10.6%) | 32 | 0 | 10 | 279 | 37 (78.7%) | **no** | **no** |
 | loki-defaults | cold | 655 | 394 (60.2%) | 249 | 6 | 6 | 149 | 643 (98.2%) | yes | **no** |
 | loki-defaults | warm | 862 | 199 (23.1%) | 662 | 1 | 0 | 279 | 861 (99.9%) | yes | yes |
 
@@ -169,6 +169,18 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | DB1 label breakdown pod | 7d | 7.85s (**502**) | 180.00s | no (no cache counters) | pr624-final-drilldown-breakdown-exact (2026-09-30, branch) | `limits/drilldown-breakdown-exact`, `quality/query-range-extent-cache-large-answer`, `quality/stats-answer-transform-cost`, `quality/stats-tumbling-relabel-one-pass`, `series-limits-and-partial-results` |
 | DB4 json field breakdown batch_id | 7d | 4.35s (**502**) | 155.58s | no (no cache counters) | pr624-final-drilldown-breakdown-exact (2026-09-30, branch) | `limits/drilldown-breakdown-exact`, `parser-json`, `quality/query-range-extent-cache-large-answer`, `quality/stats-answer-transform-cost`, `quality/stats-tumbling-relabel-one-pass`, `series-limits-and-partial-results` |
 | J explore volume, logfmt exact filter | 1h | 0.10s | 0.05s | yes | pr1964-jkl (2026-12-02, pr) | `parser-error-and-label-collision`, `semantics/parsed-value-restriction` |
+| F1 json line_format count by app | 1h | 0.02s (**400**) | 0.17s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F1 json line_format count by app | 24h | 0.02s (**400**) | 1.30s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F1 json line_format count by app | 3h | 0.02s (**400**) | 0.17s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F1 json line_format count by app | 6h | 0.03s (**400**) | 0.51s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F2 json label_format bytes by x | 1h | 0.02s (**400**) | 0.27s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F2 json label_format bytes by x | 24h | 0.02s (**400**) | 1.31s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F2 json label_format bytes by x | 3h | 0.03s (**400**) | 0.42s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F2 json label_format bytes by x | 6h | 0.04s (**400**) | 0.31s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F3 stddev of json count | 1h | 0.01s (**400**) | 0.27s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F3 stddev of json count | 24h | 0.02s (**400**) | 7.49s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F3 stddev of json count | 3h | 0.01s (**400**) | 0.45s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
+| F3 stddev of json count | 6h | 0.02s (**400**) | 0.71s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
 | drilldown landing volume | 7d | 0.12s | 0.03s | no (no cache counters) | backfilled-empty-buckets-metadata-inventory (2026-10-01, branch) | `backend-admission-and-heavy-query-queueing`, `quality/index-volume-settled-segments` |
 | E1 json duration_ms sum by service | 7d | 5.93s | 0.10s | no (no cache counters) | unwraperr-conversion (2026-10-08, branch) | `parser-error-and-label-collision`, `quality/query-range-settled-steps`, `semantics/unwrap-conversion-error` |
 | E2 json duration_ms p95 by service | 7d | 0.28s (**502**) | 0.01s | no (no cache counters) | unwraperr-conversion (2026-10-08, branch) | `parser-error-and-label-collision`, `quality/query-range-settled-steps`, `semantics/unwrap-conversion-error` |
@@ -204,14 +216,14 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `loki_api_v1_labels` | 6 × 4 ranges | 24 same | worst 0.23s / 0.00s (24h) | 0.06s † / 0.06s | differs | locked 2026-10-27 |
 | `loki_api_v1_patterns` | 2 × 3 ranges | 6 same | worst 0.85s / 0.04s (1h) | 0.17s / 0.18s | differs; 2 slower than Loki cold | not locked |
 | `loki_api_v1_query` | 37 × 1 ranges | 37 same | worst 0.04s / 0.04s (instant) | 0.34s / 0.34s | same | locked 2026-10-27 |
-| `loki_api_v1_query_range` | 291 × 9 ranges | 8 faster, 4 fixed, 854 same | worst 3.79s / 0.01s (24h) | 3.28s / 0.10s | differs; 10 slower than Loki cold | not locked |
+| `loki_api_v1_query_range` | 295 × 9 ranges | 12 faster, 12 fixed, 858 same | worst 3.79s / 0.01s (24h) | 3.28s / 0.10s | differs; 10 slower than Loki cold | not locked |
 | `metric-series-identity` | 53 × 6 ranges | 6 faster, 2 fixed, 137 same | worst 1.30s / 0.01s (24h) | 4.62s / 0.07s | same | not locked |
 | `operator-drop` | 4 × 3 ranges | 12 same | worst 0.09s / 0.01s (24h) | 0.38s / 0.01s | same | not locked |
 | `operator-keep` | 13 × 4 ranges | 37 same | worst 0.70s / 0.01s (24h) | 0.71s / 0.01s | differs; 1 slower than Loki cold | locked 2026-10-27 |
 | `operator-sum` | 3 × 4 ranges | 12 same | worst 0.50s / 0.01s (24h) | 3.19s / 0.09s | same | locked 2026-10-27 |
 | `operator-topk` | 2 × 4 ranges | 7 same | worst 0.29s / 0.02s (24h) | 3.32s / 0.10s | differs | not locked |
 | `parsed-label-series-identity` | 6 × 4 ranges | 24 same | worst 3.37s / 0.01s (24h) | 3.06s / 0.09s | same | not locked |
-| `parser-error-and-label-collision` | 45 × 6 ranges | 2 faster, 2 fixed, 132 same | worst 3.79s / 0.01s (24h) | 3.28s / 0.10s | differs; 3 slower than Loki cold | not locked |
+| `parser-error-and-label-collision` | 49 × 6 ranges | 6 faster, 10 fixed, 136 same | worst 3.79s / 0.01s (24h) | 3.28s / 0.10s | differs; 3 slower than Loki cold | not locked |
 | `parser-json` | 23 × 6 ranges | 68 same | worst 2.21s / 0.01s (24h) | 0.40s / 0.01s | differs; 3 slower than Loki cold | not locked |
 | `parser-logfmt` | 20 × 5 ranges | 54 same | worst 2.40s / 0.45s (24h) | 4.33s / 0.42s | same; 3 slower than Loki cold | not locked |
 | `parser-unpack` | 9 × 4 ranges | 23 same | worst 0.02s / 0.00s (24h) | 0.63s / 0.01s | same | not locked |
@@ -254,6 +266,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/json-label-spelling-probe` | 2 × 4 ranges | 8 same | worst 3.37s / 0.01s (24h) | 3.06s / 0.09s | same | not locked |
 | `semantics/json-metric-detected-level-derivation` | 12 × 3 ranges | 36 same | worst 1.49s / 0.01s (24h) | 3.83s / 0.05s | same | not locked |
 | `semantics/json-metric-step-wider-than-range` | 2 × 3 ranges | 6 same | worst 0.50s / 0.01s (24h) | 0.66s / 0.01s | same | not locked |
+| `semantics/json-parser-error-fail-fast` | 4 × 4 ranges | 4 faster, 8 fixed, 4 same | worst 0.32s / 0.01s (24h, 2026-12-03 ‡) | 1.19s / 0.67s | same | not locked |
 | `semantics/keep-derived-label-matcher-metric-series` | 1 × 3 ranges | 3 same | worst 0.14s / 0.01s (24h) | 0.52s / 0.01s | same | not locked |
 | `semantics/keep-leaves-labels-loki-drops` | 6 × 4 ranges | 16 same | worst 0.70s / 0.01s (24h) | 0.71s / 0.01s | differs; 1 slower than Loki cold | not locked |
 | `semantics/keep-names-and-matchers` | 4 × 3 ranges | 12 same | worst 0.08s / 0.01s (24h) | 0.44s / 0.01s | same | not locked |
