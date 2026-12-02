@@ -368,7 +368,9 @@ three hours, with the lines before them counted by VictoriaLogs in windows that 
 Before the change the part before the state was counted in one VictoriaLogs read, which on a busy environment returned
 more rows than `-patterns-max-counts-rows`: the chart showed only the last three hours and every request read the day
 again. "after a cache flush" asks a proxy whose cached windows were flushed and whose pattern state was kept; "first ask"
-is a proxy that has no pattern state for the selector yet. Loki's lines are those of its three hours.
+is a proxy that has no pattern state for the selector yet, a path the change does not touch: its passes asked windows a
+minute apart, so its main and change cells are not the same request and their times differ by the run, not the build.
+Loki's lines are those of its three hours.
 
 [//]: # (scenario:patterns-history-24h:start)
 

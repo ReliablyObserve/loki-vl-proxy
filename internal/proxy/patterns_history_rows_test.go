@@ -266,6 +266,20 @@ func TestPatternHistoryWindowFailureStopsTheRest(t *testing.T) {
 // conformance: semantics/patterns-history-window-row-bound, peer-cache-patterns, drilldown/patterns-full-range-counts
 func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 	vl := patternHistoryLines()
+	// A busy selector's windows: 2,000 groups (texts without digits, so each is its own group) with a line in every
+	// hour, so a window record holds thousands of groups and timeline rows, as on a busy environment.
+	letters := func(n int) string {
+		var b strings.Builder
+		for ; n > 0; n /= 26 {
+			b.WriteByte(byte('a' + n%26))
+		}
+		return b.String()
+	}
+	for g := 1; g <= 2000; g++ {
+		for h := 1; h <= 22; h++ {
+			vl.add(stateRow{stream: "api/a", level: "info", msg: "job " + letters(g) + " finished on worker " + letters(g*7), at: stateNow.Add(-time.Duration(h)*time.Hour - time.Duration(g%3000)*time.Second)})
+		}
+	}
 	now := stateNow
 	// Write-through on, as deployed (-peer-write-through, -peer-write-through-min-ttl 30s).
 	sp := newStatePeersWith(t, vl, &now, 3, func(cfg *cache.PeerConfig) {
@@ -333,6 +347,16 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 					t.Fatalf("%d of %d windows reached another replica", pushed, len(keys))
 				}
 				time.Sleep(20 * time.Millisecond)
+			}
+			largest := 0
+			for _, key := range keys {
+				if v, ok := writer.cache.GetLocal(key); ok {
+					largest = max(largest, len(v))
+				}
+			}
+			t.Logf("largest window record: %d bytes", largest)
+			if largest < 256<<10 {
+				t.Fatalf("largest window record %d bytes: want a busy selector's", largest)
 			}
 			reader.cache.PurgeAll() // the reader holds no window: every one comes from a peer
 			hits := reader.peerCache.PeerHits.Load()
