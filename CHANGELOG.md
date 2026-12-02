@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.
+
 ## [2.411.1] - 2026-12-01
 
 ### Fixed
@@ -18,10 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - `/loki/api/v1/label/{name}/values` reads no `field_names` listing to resolve a label whose field is declared (`-stream-fields`, `-extra-label-fields`, including a `-field-mapping` alias or `-label-style` name of such a field), and under a selector it resolves the label's fields from the selector's own field names only when they can name a field the unscoped resolution did not read. A cold 6h listing under a selector with no value for the label made three bucketed VictoriaLogs listings (about 66 calls in a stand-in) and now makes one (21) for a declared field, two (43) otherwise; answers are unchanged (a randomized comparison with the previous lookup over stored fields, selectors, mappings and every `-field-mapping-label-mode`), except that under a selector a field first written within the field names' near-now freshness bound (their 30 s cache, the inventory's edge refresh) is listed from the next request instead of at once.
-
-### Fixed
-
-- `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.
 
 ## [2.410.1] - 2026-12-01
 
