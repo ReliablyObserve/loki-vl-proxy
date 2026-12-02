@@ -61,6 +61,8 @@ type valueRestriction struct {
 	// style), so the window's field names are checked after the read.
 	verify bool
 	pipe   string
+	// lt is the request's label translator view (labelsFor): the learned aliases of its tenant.
+	lt *LabelTranslator
 }
 
 // parsedValueFilters returns the exact filters after a parser the restriction covers, nil when the plan has none or
@@ -144,9 +146,8 @@ func escapeHazardFilters(value string) []logsql.FilterExpr {
 // parsedValueStoredNames returns the stored field names that expose label on the read path: the label itself, its
 // VictoriaLogs spelling (a custom mapping, a known OTel name or a learned alias) and every field a custom mapping or
 // an alias names it for.
-func (p *Proxy) parsedValueStoredNames(label string) []string {
+func (p *Proxy) parsedValueStoredNames(lt *LabelTranslator, label string) []string {
 	names := []string{label}
-	lt := p.labelTranslator
 	if lt == nil {
 		return names
 	}
@@ -171,7 +172,7 @@ func (p *Proxy) parsedValueStoredNames(label string) []string {
 }
 
 // parsedValueRestriction returns the restriction of the plan's raw read, nil when none applies.
-func (p *Proxy) parsedValueRestriction(plan *orderedJSONMetricPlan) *valueRestriction {
+func (p *Proxy) parsedValueRestriction(lt *LabelTranslator, plan *orderedJSONMetricPlan) *valueRestriction {
 	if p.jsonLineKeysActive() {
 		return nil
 	}
@@ -179,8 +180,8 @@ func (p *Proxy) parsedValueRestriction(plan *orderedJSONMetricPlan) *valueRestri
 	if len(filters) == 0 {
 		return nil
 	}
-	r := &valueRestriction{filters: filters, stored: map[string][]string{}}
-	r.verify = p.labelTranslator != nil && !p.labelTranslator.IsPassthrough()
+	r := &valueRestriction{filters: filters, stored: map[string][]string{}, lt: lt}
+	r.verify = lt != nil && !lt.IsPassthrough()
 	var all logsql.FilterExpr
 	for _, f := range filters {
 		line, ok := translate.LineFilter(&logqlpkg.LineFilterStage{Op: logqlpkg.LineFilterContains, Value: f.value})
@@ -192,7 +193,7 @@ func (p *Proxy) parsedValueRestriction(plan *orderedJSONMetricPlan) *valueRestri
 			clause = logsql.OrExpr{Left: clause, Right: hazard}
 		}
 		if _, seen := r.stored[f.label]; !seen {
-			r.stored[f.label] = p.parsedValueStoredNames(f.label)
+			r.stored[f.label] = p.parsedValueStoredNames(lt, f.label)
 		}
 		for _, name := range r.stored[f.label] {
 			clause = logsql.OrExpr{Left: clause, Right: logsql.FieldAny(quoteLogsQLIdent(name))}
@@ -209,7 +210,7 @@ func (p *Proxy) parsedValueRestriction(plan *orderedJSONMetricPlan) *valueRestri
 
 // exposesLabel reports whether a stored field named name can give a row the label on the read path: as structured
 // metadata (orderedJSONBaseLabels) or as a stream label (logQueryStreamDescriptorMiss).
-func (p *Proxy) exposesLabel(name, label string) bool {
+func (p *Proxy) exposesLabel(lt *LabelTranslator, name, label string) bool {
 	if name == label {
 		return true
 	}
@@ -218,11 +219,11 @@ func (p *Proxy) exposesLabel(name, label string) bool {
 			return true
 		}
 	}
-	if p.labelTranslator == nil || p.labelTranslator.IsPassthrough() {
+	if lt == nil || lt.IsPassthrough() {
 		return false
 	}
 	raw := map[string]string{name: "x"}
-	translated := p.labelTranslator.TranslateLabelsMap(raw)
+	translated := lt.TranslateLabelsMap(raw)
 	if _, ok := translated[label]; ok {
 		return true
 	}
@@ -235,7 +236,7 @@ func (p *Proxy) exposesLabel(name, label string) bool {
 func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 	for label, stored := range r.stored {
 		for _, name := range names {
-			if !slices.Contains(stored, name) && !isVLInternalField(name) && p.exposesLabel(name, label) {
+			if !slices.Contains(stored, name) && !isVLInternalField(name) && p.exposesLabel(r.lt, name, label) {
 				return false
 			}
 		}
@@ -252,7 +253,7 @@ func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 // reads the full rows at once (restrictionUnprovenKey). The listing follows the read, so the part of the window the
 // cached listing does not hold (its unsealed edge, metadataInventorySealLag) is listed after the rows were read.
 func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *orderedJSONMetricPlan, r *valueRestriction, reader *orderedJSONRowReader, base, query string, from, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, bool, error) {
-	restricted := query + r.pipe + p.orderedJSONRowProjection(plan)
+	restricted := query + r.pipe + p.orderedJSONRowProjection(r.lt, plan)
 	if len(restricted) > p.vlQueryLenLimit() {
 		p.noteRestriction(ctx, "too_long") // VictoriaLogs would refuse the longer text: read as without a restriction
 		return nil, false, nil
@@ -345,7 +346,7 @@ func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, fr
 				return nil, false
 			}
 			cached = listingValues(items)
-			p.labelTranslator.LearnFieldAliases(cached)
+			p.labelsFor(ctx).LearnFieldAliases(cached)
 			p.storeFieldNames(key, cached)
 		}
 		names = cached
@@ -355,7 +356,7 @@ func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, fr
 			return nil, false
 		}
 		names = listed
-		p.labelTranslator.LearnFieldAliases(names)
+		p.labelsFor(ctx).LearnFieldAliases(names)
 	}
 	return names, slices.Contains(names, "_time")
 }

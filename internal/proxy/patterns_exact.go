@@ -66,7 +66,7 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 	if maxLines <= 0 {
 		return nil, false, false, noState
 	}
-	scope, ok := p.patternScope(query, startParam, endParam, stepParam)
+	scope, ok := p.patternScope(p.labelsFor(r.Context()), query, startParam, endParam, stepParam)
 	if !ok {
 		return nil, false, false, noState
 	}
@@ -217,8 +217,8 @@ var patternRowFields = func() []string {
 // patternRowsQuery is the LogsQL query of a sampled pattern read (the plain and the windowed reads of /patterns):
 // the stream selector's filter, as the translator writes it (patternSelectorFilter), and a fields pipe of
 // patternRowFields. A query that is not a bare stream selector is read as translated, with every field.
-func (p *Proxy) patternRowsQuery(query, logsqlQuery string) string {
-	filter, ok := p.patternSelectorFilter(query)
+func (p *Proxy) patternRowsQuery(lt *LabelTranslator, query, logsqlQuery string) string {
+	filter, ok := p.patternSelectorFilter(lt, query)
 	if !ok {
 		return logsqlQuery
 	}

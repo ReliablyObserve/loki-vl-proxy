@@ -350,7 +350,7 @@ func (p *Proxy) fetchVLFieldNames(ctx context.Context, path string, params url.V
 		return nil, err
 	}
 	fields := listingValues(items)
-	p.labelTranslator.LearnFieldAliases(fields)
+	p.labelsFor(ctx).LearnFieldAliases(fields)
 	return fields, nil
 }
 
@@ -627,7 +627,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 			return nil, err
 		}
 		values, err := p.readLabelValueFields(ctx, resolution.candidates, params)
-		if err != nil || len(values) > 0 || !p.scopeCanChange(labelName, resolution) {
+		if err != nil || len(values) > 0 || !p.scopeCanChange(p.labelsFor(ctx), labelName, resolution) {
 			return values, err
 		}
 	}
@@ -651,7 +651,7 @@ func (p *Proxy) learnFromCachedFieldNames(ctx context.Context, params url.Values
 		namesParams = unscoped
 	}
 	if fields, ok := p.cachedFieldNames(ctx, p.metadataFieldNamesCacheKey(ctx, "afn:", namesParams)); ok {
-		p.labelTranslator.LearnFieldAliases(fields)
+		p.labelsFor(ctx).LearnFieldAliases(fields)
 	}
 }
 
@@ -679,7 +679,7 @@ type labelResolution struct {
 //   - otherwise it names a field outside r only if r.available holds one some
 //     step keeps (resolving the rest of r.available finds it), or through the
 //     fallback, which reads ToVL(label).
-func (p *Proxy) scopeCanChange(labelName string, r labelResolution) bool {
+func (p *Proxy) scopeCanChange(lt *LabelTranslator, labelName string, r labelResolution) bool {
 	if r.fallback {
 		return false
 	}
@@ -694,10 +694,10 @@ func (p *Proxy) scopeCanChange(labelName string, r labelResolution) bool {
 			rest = append(rest, field)
 		}
 	}
-	if len(rest) > 0 && len(p.labelTranslator.ResolveLabelCandidates(labelName, rest).candidates) > 0 {
+	if len(rest) > 0 && len(lt.ResolveLabelCandidates(labelName, rest).candidates) > 0 {
 		return true
 	}
-	return !slices.Contains(r.candidates, p.labelTranslator.ToVL(labelName))
+	return !slices.Contains(r.candidates, lt.ToVL(labelName))
 }
 
 // resolveLabelValueFields resolves the VictoriaLogs fields of labelName from
@@ -720,13 +720,14 @@ func (p *Proxy) resolveLabelValueFields(ctx context.Context, labelName string, n
 	streamFields = appendUniqueStrings(streamFields, p.snapshotDeclaredLabelFields()...)
 
 	out := labelResolution{available: streamFields}
-	resolution := p.labelTranslator.ResolveLabelCandidates(labelName, streamFields)
+	lt := p.labelsFor(ctx)
+	resolution := lt.ResolveLabelCandidates(labelName, streamFields)
 	if len(resolution.candidates) == 0 {
 		out.fallback = true
-		resolution = p.labelTranslator.ResolveLabelCandidates(labelName, p.snapshotDeclaredLabelFields())
+		resolution = lt.ResolveLabelCandidates(labelName, p.snapshotDeclaredLabelFields())
 	}
 	if len(resolution.candidates) == 0 {
-		resolution = fieldResolution{candidates: []string{p.labelTranslator.ToVL(labelName)}}
+		resolution = fieldResolution{candidates: []string{lt.ToVL(labelName)}}
 	}
 	out.candidates = resolution.candidates
 	return out, nil
@@ -1026,7 +1027,7 @@ func (p *Proxy) refreshLabelsCacheAsync(orgID, cacheKey, rawQuery, start, end, s
 				return nil, fetchErr
 			}
 
-			labels = p.lokiLabelListing(labels)
+			labels = p.lokiLabelListing(ctx, labels)
 			// Write back with the same window-scaled TTL the handler compares the
 			// remaining TTL against; the base TTL would make every later hit look
 			// stale and schedule another full-range refresh.
@@ -1428,7 +1429,7 @@ func (p *Proxy) warmLabelWindows(ctx context.Context, minRemaining, ttl time.Dur
 			continue
 		}
 		p.labelWarmBackoff.succeeded(w.window)
-		labels = p.lokiLabelListing(labels)
+		labels = p.lokiLabelListing(fetchCtx, labels)
 		entryTTL := ttl
 		if scaleTTLByWindow {
 			entryTTL = metadataWindowTTL(w.startStr, w.endStr, ttl)

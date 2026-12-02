@@ -383,7 +383,7 @@ func (p *Proxy) unpackSplitBuckets(ctx context.Context, plan *orderedJSONMetricP
 	if plan.aggregated {
 		groupBy, lokiGroupBy = nil, nil
 		for _, label := range plan.grouping.Labels {
-			if p.labelTranslator != nil && p.labelTranslator.ToVL(label) != label {
+			if p.labelTranslator != nil && p.labelsFor(ctx).ToVL(label) != label {
 				return nil, false, nil // an alias may match either stored spelling (orderedJSONNativeGroupingIsExact)
 			}
 			groupBy, lokiGroupBy = append(groupBy, label), append(lokiGroupBy, label)

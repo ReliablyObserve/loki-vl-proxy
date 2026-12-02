@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -48,7 +49,7 @@ func BenchmarkLogDropKeepResponse(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), query, "", false, false, false); err != nil {
+				if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), query, "", false, false, false); err != nil {
 					b.Fatal(err)
 				}
 			}

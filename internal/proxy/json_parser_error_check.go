@@ -797,7 +797,7 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 // plan evaluates, or nil when Loki makes no failing sample of it.
 func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) *orderedJSONPipelineError {
 	dropIngestUnpackedFields(row)
-	desc := p.logQueryStreamDescriptor(row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
+	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(row, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
 		return nil

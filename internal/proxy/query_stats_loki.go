@@ -410,6 +410,7 @@ func (p *Proxy) startExactMetricBytes(r *http.Request, sw *queryStatsWriter) {
 		endNs:   q.end,
 		targets: []string{"service_name"},
 		limit:   exactMetricBytesSeriesLimit,
+		labels:  p.labelsFor(r.Context()),
 	}
 	ch := make(chan int64, 1)
 	sw.exactBytes = ch
@@ -485,12 +486,12 @@ func (p *Proxy) countSelectorLines(ctx context.Context, sel *logqlpkg.StreamSele
 	if sel == nil || to <= from {
 		return 0, false
 	}
+	var labelFn translate.LabelTranslateFunc
+	if lt := p.labelsFor(ctx); lt != nil { // outside configMu: it may read the routing under it
+		labelFn = lt.ToVL
+	}
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
-	var labelFn translate.LabelTranslateFunc
-	if p.labelTranslator != nil {
-		labelFn = p.labelTranslator.ToVL
-	}
 	p.configMu.RUnlock()
 	filter, err := translate.StreamSelectorFilterNamed(sel.Matchers, labelFn, streamFields, logsql.QuoteKeywordField)
 	if err != nil {
