@@ -486,7 +486,7 @@ func TestStreamResponse_LineCapMatchesBufferedDecoder(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	for _, n := range []int{100, 900 << 10, 1100 << 10, 2 << 20, 7 << 20, 9 << 20} {
 		row := `{"_time":"2024-01-15T10:30:00Z","_stream":"{app=\"api\"}","app":"api","_msg":"` + strings.Repeat("y", n) + `"}` + "\n"
-		_, _, bufferedErr := p.vlReaderToLokiStreams(strings.NewReader(row), `{app="api"}`, "", false, false, false)
+		_, _, bufferedErr := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(row), `{app="api"}`, "", false, false, false)
 		if streamed := streamedLogBodyFails(p, []byte(row)); streamed != (bufferedErr != nil) {
 			t.Errorf("row of %d bytes: streamed fails=%v, buffered error=%v", n, streamed, bufferedErr)
 		}

@@ -1,0 +1,32 @@
+id: semantics/learned-aliases-per-tenant
+title: A field one tenant stores does not change the field another tenant's query reads
+proves:
+  - label-aliases-per-tenant
+  - loki_api_v1_query_range
+  - loki_api_v1_labels
+consumer: api
+why: |
+  Loki reads a label of a query from the requesting tenant's own data. Under
+  -label-style=underscores the proxy learns which stored field a label stands
+  for (x_y_z for a field x.y.z) from field listings; kept for the whole process,
+  an alias learned from tenant a's listing would make tenant b's {x_y_z="v"}
+  read a field x.y.z that b does not store instead of its own x_y_z.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{x_y_z="v"}'
+  headers:
+    X-Scope-OrgID: b
+compare:
+  mode: observed
+  fields: [status]
+  expect: |
+    After tenant a (storing x.y.z) lists its labels, tenant b's query reaches
+    VictoriaLogs as x_y_z:="v" and tenant a's as "x.y.z":="v"; the order of the
+    tenants, a cached translation, the multi-tenant header form, forwarded
+    credentials and a field-mapping reload do not change it; org IDs that read
+    the same VictoriaLogs tenant (no header, fake, 0, default) share aliases.
+applies_to:
+  loki: ">=3.0.0"
+  victorialogs: ">=v1.49.0"

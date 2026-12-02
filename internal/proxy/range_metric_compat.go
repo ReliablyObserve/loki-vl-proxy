@@ -759,7 +759,7 @@ func (p *Proxy) proxyManualRangeMetricRange(w http.ResponseWriter, r *http.Reque
 	if step <= 0 {
 		step = time.Minute
 	}
-	field, quantile, fieldErr := p.resolveManualMetricField(spec, origSpec, manualFunc)
+	field, quantile, fieldErr := p.resolveManualMetricField(p.labelsFor(r.Context()), spec, origSpec, manualFunc)
 	if fieldErr != nil {
 		p.fail(w, r, fieldErr)
 		return true
@@ -1295,7 +1295,7 @@ func (p *Proxy) proxyManualRangeMetricInstant(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		evalTS = time.Now()
 	}
-	field, quantile, fieldErr := p.resolveManualMetricField(spec, origSpec, manualFunc)
+	field, quantile, fieldErr := p.resolveManualMetricField(p.labelsFor(r.Context()), spec, origSpec, manualFunc)
 	if fieldErr != nil {
 		p.fail(w, r, fieldErr)
 		return true
@@ -1543,7 +1543,7 @@ func (p *Proxy) collectParserStageStatsFastPathHits(ctx context.Context, spec st
 	return series, true, nil
 }
 
-func (p *Proxy) resolveManualMetricField(spec statsCompatSpec, origSpec originalRangeMetricSpec, manualFunc string) (string, float64, error) {
+func (p *Proxy) resolveManualMetricField(lt *LabelTranslator, spec statsCompatSpec, origSpec originalRangeMetricSpec, manualFunc string) (string, float64, error) {
 	switch manualFunc {
 	case "rate", "count_over_time":
 		return "__count__", 0, nil
@@ -1564,7 +1564,7 @@ func (p *Proxy) resolveManualMetricField(spec statsCompatSpec, origSpec original
 			// The gated translation aggregates the converted value.
 			field = origSpec.UnwrapField
 		}
-		field = p.labelTranslator.ToVL(field)
+		field = lt.ToVL(field)
 		if strings.TrimSpace(field) == "" {
 			return "", 0, withoutUnwrapError(unwrapErrorFuncName(origSpec.Func))
 		}
@@ -1572,13 +1572,13 @@ func (p *Proxy) resolveManualMetricField(spec statsCompatSpec, origSpec original
 	}
 
 	if origSpec.UnwrapField != "" {
-		return p.labelTranslator.ToVL(origSpec.UnwrapField), 0, nil
+		return lt.ToVL(origSpec.UnwrapField), 0, nil
 	}
 	field := strings.TrimSpace(spec.Field)
 	if field == "" {
 		return "", 0, nil
 	}
-	return p.labelTranslator.ToVL(field), 0, nil
+	return lt.ToVL(field), 0, nil
 }
 
 // slidingStatsBucket returns gcd(step, window): the widest bucket for which every
@@ -1800,6 +1800,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 		hitStep = time.Minute
 	}
 	ctx = guardAuxStatsGroups(ctx, aux)
+	lt := p.labelsFor(ctx)
 
 	// Build LogsQL stats query so VL returns pre-aggregated bucket values.
 	// stats_query_range understands stream labels (stored in _stream), unlike /hits.
@@ -1924,7 +1925,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 		var seriesKey string
 		if streamGrouped {
 			derived := statsGroupDerivedLevel(metricObj, streamGroupedByDetectedLevel)
-			entry := p.buildMetricSeriesEntry(string(metricObj.Get("_stream").GetStringBytes()), strings.TrimSpace(string(metricObj.Get("level").GetStringBytes())), derived, groupBy, byExplicit, origGroupBy)
+			entry := p.buildMetricSeriesEntry(lt, string(metricObj.Get("_stream").GetStringBytes()), strings.TrimSpace(string(metricObj.Get("level").GetStringBytes())), derived, groupBy, byExplicit, origGroupBy)
 			metric, seriesKey = entry.translated, entry.key
 			if keepsParsedGroupLabels(ctx) {
 				metric = p.withParsedGroupLabels(metric, metricObj, groupBy, vlToLoki)
@@ -2158,6 +2159,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// count precheck runs on the query without them.
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
 	precheckQuery := baseQuery
+	lt := p.labelsFor(ctx)
 	if streamIdentity {
 		precheckQuery = withoutDerivedLevelChain(baseQuery)
 	}
@@ -2250,7 +2252,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 		}
 		unwrapCheckFrom(ctx).takeNumericErrorRow(baseQuery, ts, v)
 
-		sampleValue, ok := p.extractManualSampleValueFJ(v, field, unwrapConv)
+		sampleValue, ok := p.extractManualSampleValueFJ(lt, v, field, unwrapConv)
 		if !ok {
 			p.reportUnwrapRejectedRow(ctx, v, baseQuery, field, unwrapConv, ts)
 			continue
@@ -2270,7 +2272,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 			_, streamLevel := parseStreamLabels(streamStr)["level"]
 			hideLevel = !streamLevel
 		}
-		seriesEntry := p.manualSeriesEntry(seriesCache, v, streamStr, levelStr, derived, derivedKey, groupBy, origGroupBy, byExplicit, includeParsedLabels, hideLevel)
+		seriesEntry := p.manualSeriesEntry(lt, seriesCache, v, streamStr, levelStr, derived, derivedKey, groupBy, origGroupBy, byExplicit, includeParsedLabels, hideLevel)
 
 		current := seriesMap[seriesEntry.key]
 		if current.Metric == nil {
@@ -2307,7 +2309,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 // read the same way): the stream and level labels, plus, when
 // includeParsedLabels is set and the query groups, the by(...) fields the row
 // holds beyond them. seriesCache holds the entries built in this request.
-func (p *Proxy) manualSeriesEntry(seriesCache map[string]*metricSeriesCacheEntry, v *fj.Value, streamStr, levelStr string, derived *string, derivedKey string, groupBy, origGroupBy []string, byExplicit, includeParsedLabels, hideLevel bool) *metricSeriesCacheEntry {
+func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*metricSeriesCacheEntry, v *fj.Value, streamStr, levelStr string, derived *string, derivedKey string, groupBy, origGroupBy []string, byExplicit, includeParsedLabels, hideLevel bool) *metricSeriesCacheEntry {
 	if hideLevel {
 		derivedKey += "|hidden-level"
 	}
@@ -2317,10 +2319,10 @@ func (p *Proxy) manualSeriesEntry(seriesCache map[string]*metricSeriesCacheEntry
 		cacheKey := streamStr + "|" + levelStr + derivedKey
 		seriesEntry := seriesCache[cacheKey]
 		if seriesEntry == nil {
-			seriesEntry = p.buildMetricSeriesEntry(streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
+			seriesEntry = p.buildMetricSeriesEntry(lt, streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
 			if hideLevel {
 				delete(seriesEntry.metricLabels, "level")
-				seriesEntry.translated = p.labelTranslator.TranslateLabelsMap(seriesEntry.metricLabels)
+				seriesEntry.translated = lt.TranslateLabelsMap(seriesEntry.metricLabels)
 				seriesEntry.key = canonicalLabelsKey(seriesEntry.translated)
 			}
 			seriesCache[cacheKey] = seriesEntry
@@ -2333,7 +2335,7 @@ func (p *Proxy) manualSeriesEntry(seriesCache map[string]*metricSeriesCacheEntry
 	cacheKey := p.buildParsedGroupByCacheKey(streamStr, levelStr, v, groupBy) + derivedKey
 	seriesEntry := seriesCache[cacheKey]
 	if seriesEntry == nil {
-		base := p.buildMetricSeriesEntry(streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
+		base := p.buildMetricSeriesEntry(lt, streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
 		// Copy base metric labels and inject per-entry parsed fields.
 		metricLabels := make(map[string]string, len(base.metricLabels))
 		for k, val := range base.metricLabels {
@@ -2348,7 +2350,7 @@ func (p *Proxy) manualSeriesEntry(seriesCache map[string]*metricSeriesCacheEntry
 		if hideLevel {
 			delete(metricLabels, "level")
 		}
-		translatedParsed := p.labelTranslator.TranslateLabelsMap(metricLabels)
+		translatedParsed := lt.TranslateLabelsMap(metricLabels)
 		seriesEntry = &metricSeriesCacheEntry{
 			metricLabels: metricLabels,
 			translated:   translatedParsed,
@@ -2453,7 +2455,7 @@ func statsGroupDerivedLevel(metric *fj.Object, grouped bool) *string {
 // A per-stream read holds a series per stream, so this runs once per series of the answer: the stream's labels are
 // parsed into a map of its own (ownedStreamLabels), the stream level is read before the level labels change it, and
 // a grouping by the stream keeps that map as the series' labels (buildManualMetricLabels would copy every label).
-func (p *Proxy) buildMetricSeriesEntry(streamStr, levelStr string, derived *string, groupBy []string, byExplicit bool, origGroupBy []string) *metricSeriesCacheEntry {
+func (p *Proxy) buildMetricSeriesEntry(lt *LabelTranslator, streamStr, levelStr string, derived *string, groupBy []string, byExplicit bool, origGroupBy []string) *metricSeriesCacheEntry {
 	streamLabels := ownedStreamLabels(streamStr)
 	var ownLevel string
 	ownLevelOK := false
@@ -2514,7 +2516,7 @@ func (p *Proxy) buildMetricSeriesEntry(streamStr, levelStr string, derived *stri
 		}
 	}
 
-	translated := p.labelTranslator.TranslateLabelsMap(metricLabels)
+	translated := lt.TranslateLabelsMap(metricLabels)
 	return &metricSeriesCacheEntry{
 		metricLabels: metricLabels,
 		translated:   translated,
@@ -2624,7 +2626,7 @@ func (p *Proxy) reportUnwrapRejectedRow(ctx context.Context, v *fj.Value, baseQu
 
 // extractManualSampleValueFJ is the fastjson variant of extractManualSampleValue.
 // Zero heap allocation for the __count__ and __bytes__ hot paths.
-func (p *Proxy) extractManualSampleValueFJ(v *fj.Value, field, unwrapConv string) (float64, bool) {
+func (p *Proxy) extractManualSampleValueFJ(lt *LabelTranslator, v *fj.Value, field, unwrapConv string) (float64, bool) {
 	switch field {
 	case "__count__":
 		return 1, true
@@ -2632,7 +2634,7 @@ func (p *Proxy) extractManualSampleValueFJ(v *fj.Value, field, unwrapConv string
 		return float64(len(v.GetStringBytes("_msg"))), true
 	}
 
-	raw := p.lookupFJField(v, p.manualValueCandidateFields(field))
+	raw := p.lookupFJField(v, manualValueCandidateFields(lt, field))
 	if raw == nil {
 		return 0, false
 	}
@@ -2877,7 +2879,7 @@ func buildManualMetricLabels(streamLabels map[string]string, groupBy []string, b
 	return labels
 }
 
-func (p *Proxy) manualValueCandidateFields(field string) []string {
+func manualValueCandidateFields(lt *LabelTranslator, field string) []string {
 	seen := map[string]struct{}{}
 	var out []string
 	add := func(v string) {
@@ -2893,7 +2895,7 @@ func (p *Proxy) manualValueCandidateFields(field string) []string {
 	}
 
 	add(field)
-	add(p.labelTranslator.ToVL(field))
+	add(lt.ToVL(field))
 	add(strings.ReplaceAll(field, "_", "."))
 	return out
 }

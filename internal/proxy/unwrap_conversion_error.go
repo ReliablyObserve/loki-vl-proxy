@@ -1584,7 +1584,7 @@ func (p *Proxy) unwrapRowError(ctx context.Context, probe unwrapErrorProbe, row 
 	stored := cloneStringMap(row)
 	delete(stored, unwrapFormattedField)
 	dropIngestUnpackedFields(stored)
-	desc := p.logQueryStreamDescriptor(row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
+	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(stored, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
 		return nil
@@ -2003,7 +2003,7 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 		return r, nil
 	}
 	if p.labelTranslator != nil {
-		check.vlName = p.labelTranslator.ToVL
+		check.vlName = p.labelsFor(r.Context()).ToVL
 	}
 	if isRange {
 		if ns, ok := parseLokiTimeToUnixNano(r.FormValue("start")); ok {

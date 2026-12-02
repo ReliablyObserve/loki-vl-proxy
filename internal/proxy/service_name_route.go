@@ -100,8 +100,9 @@ func (p *Proxy) withServiceNameRoute(r *http.Request, parsed logqlpkg.Expr) *htt
 	if !ok || q.Selector == nil {
 		return r
 	}
+	lt := p.labelsFor(r.Context()) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	labelFn := translate.LabelTranslateFunc(p.labelTranslator.ToVL)
+	labelFn := translate.LabelTranslateFunc(lt.ToVL)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
 	value, ok := serviceNameRouteValue(q.Selector.Matchers, labelFn, streamFields)
