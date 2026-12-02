@@ -16769,6 +16769,168 @@
       "warm_p50": 0.007
     },
     {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.103,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.05,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.012,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "J explore volume, logfmt exact filter",
+      "slower_than_loki_cold": true,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.113
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.075,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.049,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.011,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "K level count, logfmt exact filter, no drop",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.061
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.032,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.171,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.021,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "L explore volume, json exact filter",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.005
+    },
+    {
       "baseline": "release",
       "baseline_status": "200",
       "cold": 0.028,
@@ -68645,6 +68807,60 @@
       "valid": true,
       "verdict_vs_baseline": "same",
       "warm_p50": 0.008
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.103,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.05,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.012,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "J explore volume, logfmt exact filter",
+      "slower_than_loki_cold": true,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.113
     },
     {
       "baseline": "release",
@@ -122303,6 +122519,170 @@
       "valid": true,
       "verdict_vs_baseline": "same",
       "warm_p50": 0.013
+    }
+  ],
+  "semantics/parsed-value-restriction": [
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.103,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.05,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.012,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "J explore volume, logfmt exact filter",
+      "slower_than_loki_cold": true,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.113
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.075,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.049,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.011,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "K level count, logfmt exact filter, no drop",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.061
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.032,
+      "date": "2026-12-02",
+      "label": "pr1964-jkl",
+      "loki_cache_served": false,
+      "loki_cold": 0.171,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.021,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "1h",
+      "set": "json-filter-pushdown",
+      "shape": "L explore volume, json exact filter",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.005
     }
   ],
   "semantics/parser-probe-drop-keeps-range": [
