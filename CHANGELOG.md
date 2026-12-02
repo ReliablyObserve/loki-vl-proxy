@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The `query_range` window prefilter cut the LogsQL at the first `|` byte to build its `/select/logsql/hits` query, quotes not considered, so a regexp or phrase filter containing a pipe (`|~ "a|b"`) reached VictoriaLogs as an unterminated token (`~"a`), was refused ("compound token cannot start with"), and the request read every split window instead of skipping the empty ones. The prefilter query now ends at the first pipe outside a quoted token. (#TBD)
 
 - `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.
 
