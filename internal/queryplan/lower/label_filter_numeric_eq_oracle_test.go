@@ -86,6 +86,20 @@ func numericEqualityKeyLines(parser string) (values, lines []string) {
 			}
 		}
 	}
+	// Two spellings of the key on one line with values that disagree: Loki reads the first on the line. The guarded form
+	// marks the line when any spelling fails to convert (a remaining difference, pinned by knownDiffSet).
+	for _, pair := range [][2][2]string{
+		{{"http_status", "200"}, {"http.status", "abc"}}, {{"http.status", "abc"}, {"http_status", "200"}},
+		{{"http_status", "abc"}, {"http-status", "200"}}, {{"http-status", "200"}, {"http_status", "abc"}},
+	} {
+		a, b := pair[0], pair[1]
+		values = append(values, a[0]+"="+a[1]+" "+b[0]+"="+b[1])
+		if parser == "json" {
+			lines = append(lines, `{"`+a[0]+`":"`+a[1]+`","`+b[0]+`":"`+b[1]+`"}`)
+		} else {
+			lines = append(lines, a[0]+"="+a[1]+" "+b[0]+"="+b[1])
+		}
+	}
 	return values, lines
 }
 
@@ -386,7 +400,7 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
 	}
-	const knownDiffSet = "52b60723ad0f957afbccd24f138caf194d64514421f592be2856c1b9518934e3"
+	const knownDiffSet = "c52900de2e84860f55d490649fb032933c959646a0d98f056bd786223dd38fde"
 	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
 		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}

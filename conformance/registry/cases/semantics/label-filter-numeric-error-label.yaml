@@ -98,7 +98,7 @@ why: |
   (5,658 a duration or size spelling VictoriaLogs does not read under an
   ordering, 1,104 exa sizes, 50 at or past the end of the range, 46
   several-unit durations under an equality, 40 empty json values). The sweep
-  includes an inner-underscore name (m_x) and Explore's trailing
+  includes an inner-underscore name (m_x) and a trailing
   `| drop __error__, __error_details__` under >= and ==: each differs from
   Loki on the same lines as its plain query (the drop on fewer, a range end
   Loki marks no longer showing).
@@ -119,20 +119,33 @@ why: |
   unfiltered form, which places those differences outside this case.
 
   A drop of __error__ and __error_details__ by name after the comparison
-  (Explore's `| drop __error__, __error_details__`) is written in the guarded
+  (`| drop __error__, __error_details__`) is written in the guarded
   form too: the line Loki keeps without its error is kept and the drop takes
   the mark off (count_over_time of it answers as Loki on every request kind).
   A drop of __error__ alone keeps the earlier path: Loki leaves
   __error_details__ on the series (recorded, held in the differential).
   The equality grid (TestNumericEqualityAfterParserMatchesLoki) went from 802
   to 778 line decisions that differ from Loki with the underscore names (218
-  to 194 conversion-error losses, 16 to 4 wrong marks) and no new one.
+  to 194 conversion-error losses, 16 to 4 wrong marks) and no new one on
+  lines holding one spelling of the key. Four added lines hold two
+  spellings with disagreeing values (http_status=200 and http.status=abc,
+  in both orders): Loki reads the first on the line, the guarded form marks
+  the line when any spelling fails, so the lines whose failing spelling
+  comes second differ: 8 lines kept under != that Loki drops (the grid's
+  differing decisions go from 778 to 786) and 16 lines both keep that only
+  the proxy marks (wrong marks 4 to 20), over json and logfmt, v1.49.0 and
+  v1.54.0. The string translator differed on the lines whose failing
+  spelling comes first instead.
 
   Remaining differences: the same filters on a stored field or a stream
   label (held to their recorded difference by the metric differential);
   Grafana's log volume, a grouping by detected_level over such a drop, which
-  the evaluated-level route answers from the string translator's filter; a
-  label name with . or -, a leading underscore, and an extracted name
+  the ordered-JSON level evaluator (internal/proxy/ordered_json_metric.go, a
+  stats pushdown grouped by the stored level copies) answers outside the
+  plan; a
+  line holding two spellings of an underscore name with disagreeing values
+  (Loki reads the first); a label name with . or -, a leading underscore,
+  and an extracted name
   (name_extracted: guarding it marks rows of a parsed key Loki names
   otherwise when no stream label collides, 6 grid rows); several
   parsers; label_format; and/or trees; the topk string path; under an

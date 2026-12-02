@@ -127,7 +127,7 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 			out = append(out, numericEqualityQuery{Q: `{app="` + c.app + `"} | json | ` + c.field + ` ` + op + ` ` + c.lit, Set: c.app, Op: op})
 		}
 	}
-	// A name with an inner underscore, and Explore's trailing drop of the error labels (Loki keeps a line it fails to
+	// A name with an inner underscore, and a trailing drop of both error labels (Loki keeps a line it fails to
 	// convert, without the mark).
 	for _, op := range []string{">=", "=="} {
 		out = append(out, numericEqualityQuery{Q: `{app="su"} | json | m_x ` + op + ` 5`, Set: "su", Op: op})

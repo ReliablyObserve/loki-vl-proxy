@@ -352,7 +352,7 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 			}
 		case *logql.LineFilterStage:
 		case *logql.DropStage:
-			// A drop of the error labels after the comparison (Grafana's Explore appends one): Loki keeps a line
+			// A drop of both error labels after the comparison: Loki keeps a line
 			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off. A drop of
 			// __error__ alone leaves Loki's __error_details__ on the series (recorded), so it keeps the earlier path.
 			if !numeric || !dropsBothErrorLabels(s) {
