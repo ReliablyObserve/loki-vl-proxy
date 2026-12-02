@@ -192,7 +192,7 @@ func numericGuardedKeep(field, bound, spellings string, kind logql.LabelFilterVa
 // keeps), for a comparison bound accepted. The conversion check is written once, in the second pipe: the filter and
 // the error marks read the flag. Each is a Template of a tree built once for the kind and operator
 // (numericTemplates), printed with the field, the flag, the bound and the exact spellings of the literal.
-func numericGuardedFilters(field, flag string, e *logql.LabelFilterExpr) (guard, classify logsql.Pipe, filter, failure logsql.FilterExpr) {
+func numericGuardedFilters(field, flag string, e *logql.LabelFilterExpr) (guard logsql.Pipe, classify logsql.PipeFormat, filter, failure logsql.FilterExpr) {
 	bound, _ := numericEqualityBound(e)
 	spellings := ""
 	if e.Cmp == "=" || e.Cmp == "==" || e.Cmp == "!=" {

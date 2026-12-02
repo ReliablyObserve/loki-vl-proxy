@@ -141,8 +141,8 @@ var loweringParityQueries = []struct {
 	{"rate", `rate({app="a"} |= "x" [5m])`, false, "", "RangeAgg"},
 	{"sum by", `sum by (level) (count_over_time({app="a"} | status="200" [1m]))`, false, "", "VectorAgg"},
 	// A numeric comparison on a plain name after a parser is the guarded exact form, not the translator's text
-	// (TestNumericEqualityServedFromPlan): the parity row compares on a name outside it.
-	{"sum by rate", `sum by (app) (rate({app="a"} | json | status_code >= 500 [5m]))`, false, "", "VectorAgg"},
+	// (TestNumericEqualityServedFromPlan): the parity row compares on a name outside it (an _extracted name).
+	{"sum by rate", `sum by (app) (rate({app="a"} | json | status_extracted >= 500 [5m]))`, false, "", "VectorAgg"},
 	{"avg without", `avg without (pod) (bytes_over_time({app="a"} |= "x" [5m]))`, false, "", "VectorAgg"},
 	{"max over a sum", `max(sum by (app, pod) (count_over_time({app="a"} | logfmt [5m])))`, false, "", "VectorAgg"},
 	{"sum unwrap quantile", `sum by (app) (quantile_over_time(0.95, {app="a"} | json | unwrap latency [5m]))`, false, "", "VectorAgg"},

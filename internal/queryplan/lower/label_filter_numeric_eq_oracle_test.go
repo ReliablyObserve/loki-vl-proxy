@@ -359,7 +359,7 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 					key := numericEqualityKind(s.field) + " " + strings.TrimPrefix(value, "#")
 					seen[key] = true
 					if _, listed := numericEqualityDifferences[key]; !listed {
-						// Outside the pipelines whose errors the plan marks (a name with _ . -, an extracted name),
+						// Outside the pipelines whose errors the plan marks (a name with . or -, an extracted name),
 						// pinned by knownDiffSet.
 						fmt.Fprintf(diffSet, "%s\x00%s\x00%d\x00mark\n", q.Q, v, idx)
 					}
@@ -382,11 +382,11 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	// regression in another. Any change needs reviewed oracle evidence.
 	// Remaining rows: present-empty values, numeric overflow and labels whose
 	// sanitized/extracted identity is outside the served error-replay scope.
-	const knownLossSet = "043185d6509d5ad1d913e30b7a3c3be552b7204ce248a21df1819a02c7019ccb"
+	const knownLossSet = "4ca8e1bd36eb979722deaf5a803bff3e0ca99b01379a2d301763169ffbd6df2a"
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
 	}
-	const knownDiffSet = "cbecce5cf789c5353285c75b141152bec61c17ed0fa7cefa7fee0d5e447bea65"
+	const knownDiffSet = "52b60723ad0f957afbccd24f138caf194d64514421f592be2856c1b9518934e3"
 	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
 		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}

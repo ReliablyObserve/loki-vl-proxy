@@ -516,7 +516,7 @@ var parserFormatFamilies = []struct {
 	turnedAway []string
 }{
 	{"JSON", []string{
-		`{app="a"} | json`, `{app="a"} |= "x" | json | status="500"`, `{app="a"} | json | latency_ms >= 500 | path=~"/api.*"`,
+		`{app="a"} | json`, `{app="a"} |= "x" | json | status="500"`, `{app="a"} | json | latency_ms=~"5.." | path=~"/api.*"`,
 		`{app="a"} | json m="a.b", n="c" | m="x"`, `{app="a"} | json | (status="500" or level!="info")`,
 		`{app="a"} | json | k8s.pod.name="p"`,
 	}, []string{
@@ -524,7 +524,7 @@ var parserFormatFamilies = []struct {
 		`{app="a"} | json | unpack`,
 	}},
 	{"Logfmt", []string{
-		`{app="a"} | logfmt`, `{app="a"} | logfmt | latency_ms >= 500 | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
+		`{app="a"} | logfmt`, `{app="a"} | logfmt | latency_ms=~"5.." | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
 		`{app="a"} | logfmt a="b" | a!="x"`,
 	}, []string{`{app="a"} | drop detected_level | logfmt | json | detected_level="x"`}},
 	{"DropKeep", []string{

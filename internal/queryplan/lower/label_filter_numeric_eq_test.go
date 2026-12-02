@@ -131,10 +131,8 @@ func TestPlanLowersNumericEqualityAmongKeys(t *testing.T) {
 		return numericEqualityText(field, op, logql.LabelFilterValueNumber, lit)
 	}
 	for _, c := range []struct{ q, prof, want string }{
-		{`{app="a"} | json | http_status == 200`, "none",
-			`app:="a" | unpack_json | filter (` + num("http_status", "==", "200") + ` OR ` + num(`"http.status"`, "==", "200") + ` OR ` + num(`"http-status"`, "==", "200") + `)`},
-		{`{app="a"} | json | http_status != 200`, "none",
-			`app:="a" | unpack_json | filter (` + num("http_status", "!=", "200") + ` OR ` + num(`"http.status"`, "!=", "200") + ` OR ` + num(`"http-status"`, "!=", "200") + `)`},
+		{`{app="a"} | json | http_status == 200`, "none", `app:="a" | unpack_json ` + numericGuardedKeysText("==")},
+		{`{app="a"} | json | http_status != 200`, "none", `app:="a" | unpack_json ` + numericGuardedKeysText("!=")},
 		{`{app="a"} | logfmt | k8s.pod == 5`, "none", `app:="a" | unpack_logfmt | filter ` + num(`"k8s.pod"`, "==", "5")},
 		{`{app="a"} | json | a == 1 and b != 2 or c = 3`, "none",
 			`app:="a" | unpack_json | filter ((` + num("a", "==", "1") + ` and ` + num("b", "!=", "2") + `) or ` + num("c", "=", "3") + `)`},
@@ -205,7 +203,9 @@ func TestWritesNumericEquality(t *testing.T) {
 		`{app="a"} | json | m >= 5`:                                  true,
 		`{app="a"} | logfmt | m < 5s`:                                true,
 		`sum(count_over_time({app="a"} | json | m > 1KB [5m]))`:      true,
-		`{app="a"} | json | m_x >= 5`:                                false,
+		`{app="a"} | json | m_x >= 5`:                                true,
+		`{app="a"} | json | m_extracted >= 5`:                        false,
+		`{app="a"} | json | _m >= 5`:                                 false,
 		`{app="a"} | json | m > 0x10`:                                false,
 		`{app="a"} | json | m >= 5 or m < 2`:                         false,
 		`{app="a"} | m >= 5 | json`:                                  false,
@@ -323,6 +323,24 @@ func numericGuardedText(field, flag string, e *logql.LabelFilterExpr) string {
 	return guard.String() + " " + classify.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
 }
 
+// numericGuardedKeysText is the guarded form of `http_status <cmp> 200` after a parser, read from the name's three
+// keys: each key's guard into the one flag, then each key's mark of a flagged row that holds the key, then the
+// comparison on each key.
+func numericGuardedKeysText(cmp string) string {
+	e := &logql.LabelFilterExpr{Cmp: cmp, Kind: logql.LabelFilterValueNumber, Value: "200"}
+	flag := numericFlagField(1)
+	var guards, marks, filters []string
+	var failure logsql.FilterExpr
+	for _, field := range []string{"http_status", `"http.status"`, `"http-status"`} {
+		guard, classify, filter, fail := numericGuardedFilters(field, flag, e)
+		classify.If = logsql.AllOf{logsql.Exclude{Expr: fieldFilter(field, logsql.FieldOpExact, "")}, classify.If}
+		guards, marks, filters, failure = append(guards, guard.String()), append(marks, classify.String()), append(filters, filter.String()), fail
+	}
+	return strings.Join(guards, " ") + " " + strings.Join(marks, " ") + " " +
+		(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() +
+		" | filter (" + strings.Join(filters, " OR ") + ") | delete " + flag
+}
+
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericEqualityErrorScope(t *testing.T) {
 	for _, tc := range []struct {
@@ -332,7 +350,7 @@ func TestNumericEqualityErrorScope(t *testing.T) {
 		{`json | n=200`, true}, {`logfmt | n!=200 | __error__=""`, true},
 		{`json | row="a" | d=5s`, true}, {`json | b=1KB`, true},
 		{`json | n=200 or x="yes"`, false}, {`json n="v" | n=200`, false},
-		{`json | http_status=200`, false}, {`json | n=200 | drop __error__`, false},
+		{`json | http_status=200`, true}, {`json | a.b=200`, false}, {`json | pod_extracted=2`, false}, {`json | _n=2`, false}, {`json | n=200 | drop __error__`, true}, {`json | n=200 | drop __error__="x"`, false}, {`json | drop __error__ | n=200`, false},
 		{`json | __error__="" | n=200`, false}, {`json | n=200 | __error_details__!=""`, false},
 		{`json | n=200 | json`, false}, {`json | n=200 | line_format "{{.n}}"`, false},
 	} {

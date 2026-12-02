@@ -41,6 +41,7 @@ var numericFilterErrorQueries = []string{
 	// before the unwrap (the label the filter fails on is the unwrapped one, so Loki names SampleExtractionErr).
 	`avg_over_time({app="x"} | json | status > 300 | unwrap status [5m])`,
 	`quantile_over_time(0.95, {app="x"} | json | d > 1s | unwrap duration(d) [5m])`,
+	`count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m])`,
 }
 
 // numericFilterErrorOpenQueries are numeric label filters the plan does not yet hold to Loki's error: on a stream
@@ -75,13 +76,14 @@ var numericFilterErrorOpenQueries = map[string]string{
 	// A bytes unwrap at a step shorter than the range (the stats route) answers where Loki fails the value bytes()
 	// does not convert, with no numeric filter too: an unwrap conversion difference, not a numeric filter's.
 	`sum by (cluster) (max_over_time({app="x"} | json | status > 300 | unwrap bytes(b) [5m]))`: "a bytes unwrap on the stats route",
-	`sum by (cluster) (max_over_time({app="x"} | json | unwrap bytes(b) [5m]))`:                "a bytes unwrap on the stats route",
+	// Grafana's log volume: a grouping by detected_level is answered by the evaluated-level route, which reads the
+	// string translator's filter, not the guarded form, so the line Loki keeps without its error is dropped (the same
+	// count without the grouping answers as Loki does).
+	`sum by (level, detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__ [5m]))`:                    "a level grouping on the evaluated-level route",
+	`sum by (level, detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m]))`: "a level grouping on the evaluated-level route",
+	`sum by (cluster) (max_over_time({app="x"} | json | unwrap bytes(b) [5m]))`:                                                  "a bytes unwrap on the stats route",
 	// topk over a parsed label filter takes the string path, which answers other series than Loki.
 	`topk(1, count_over_time({app="x"} | json | status > 300 [5m]))`: "the topk string path",
-	// A drop of the error labels after the filter (Grafana's log volume appends one) stays outside the guarded
-	// exact form: the plan drops the lines Loki keeps without their error.
-	`count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m])`:               "a drop of the error labels",
-	`sum by (level, detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__ [5m]))`: "a drop of the error labels",
 }
 
 // numericFilterErrorFixture holds two streams of each app over the window: clean lines with a status, a duration and

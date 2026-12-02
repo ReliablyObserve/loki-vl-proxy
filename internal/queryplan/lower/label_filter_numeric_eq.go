@@ -258,8 +258,11 @@ func numericPipelineFiltersError(stages []logql.Stage) bool {
 func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
 	if lb.numericErrorMode && isNumericComparison(e) {
 		// The guarded exact form (label_filter_numeric_guard.go): the guard's pipe goes in front of the stage.
-		var filter logsql.FilterExpr
-		lb.numericGuard, lb.numericClassify, filter, lb.numericError = numericGuardedFilters(field, lb.numericFlag, e)
+		guard, classify, filter, failure := numericGuardedFilters(field, lb.numericFlag, e)
+		lb.numericGuards = append(lb.numericGuards, guard)
+		lb.numericClassifies = append(lb.numericClassifies, classify)
+		lb.numericFields = append(lb.numericFields, field)
+		lb.numericError = failure
 		return filter
 	}
 	if isNumericEquality(e) {
@@ -267,6 +270,22 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 	}
 	f, _ := translate.LabelFilterLeaf(field, e.Cmp, e.Value, e.Kind == logql.LabelFilterValueIP, lb.caps) // the operator is known
 	return f
+}
+
+// numericStagePipes are the pipes of the stage's guarded comparison: every guard, then every mark. A label read from
+// one field has one of each. A label read from several fields (the key alternatives of a name with an underscore,
+// which Loki's parsers sanitize a dot or a hyphen to) flags a row by any field's guard into the one flag, and marks a
+// flagged row only by a field the row holds, so a field the row lacks is never read as a value Loki fails to convert.
+func (lb *leafBuilder) numericStagePipes() []logsql.Pipe {
+	out := make([]logsql.Pipe, 0, 2*len(lb.numericGuards))
+	out = append(out, lb.numericGuards...)
+	for k, classify := range lb.numericClassifies {
+		if len(lb.numericClassifies) > 1 {
+			classify.If = logsql.AllOf{logsql.Exclude{Expr: fieldFilter(lb.numericFields[k], logsql.FieldOpExact, "")}, classify.If}
+		}
+		out = append(out, classify)
+	}
+	return out
 }
 
 // NumericEqualityErrorPipeline is the shared boundary for native error-row
@@ -318,7 +337,7 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 				return out
 			}
 			if isNumericComparison(e) {
-				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+				if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
 					return out
 				}
 				if _, ok := numericEqualityBound(e); !ok {
@@ -332,6 +351,12 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 				return out
 			}
 		case *logql.LineFilterStage:
+		case *logql.DropStage:
+			// A drop of the error labels after the comparison (Grafana's Explore appends one): Loki keeps a line
+			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off.
+			if !numeric || len(s.Labels) == 0 || !dropsOnlyErrorLabels(s) {
+				return out
+			}
 		default:
 			return out
 		}

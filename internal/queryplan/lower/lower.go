@@ -364,9 +364,7 @@ func pipeRoom(sel *queryplan.LogSelect, staged [][]logsql.Pipe, lf filterStages,
 		if stage.conversionError != nil {
 			room++
 		}
-		if stage.guard != nil {
-			room += 2
-		}
+		room += len(stage.pipes)
 	}
 	for _, st := range sel.Stages[first+1:] {
 		switch st.(type) {
@@ -426,8 +424,8 @@ func (lf filterStages) write(i int, q *queryParts, afterParser bool) {
 	if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
 		q.pipe(lf.pre[i]...)
 	}
-	if len(lf.numeric) > 0 && lf.numeric[i].guard != nil {
-		q.pipe(lf.numeric[i].guard, lf.numeric[i].classify)
+	if len(lf.numeric) > 0 && len(lf.numeric[i].pipes) > 0 {
+		q.pipe(lf.numeric[i].pipes...)
 	}
 	if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
 		q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
@@ -499,10 +497,11 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 			return filterStages{}, &NotLoweredError{Construct: lb.bad}
 		}
 		if lb.numericErrorMode {
-			res.numeric[i] = numericFilterStage{filter: filter, conversionError: lb.numericError, guard: lb.numericGuard, classify: lb.numericClassify}
-			if lb.numericGuard != nil {
+			res.numeric[i] = numericFilterStage{filter: filter, conversionError: lb.numericError}
+			if len(lb.numericGuards) > 0 {
+				res.numeric[i].pipes = lb.numericStagePipes()
 				res.numericFlags = append(res.numericFlags, lb.numericFlag)
-				lb.numericGuard, lb.numericClassify = nil, nil
+				lb.numericGuards, lb.numericClassifies, lb.numericFields = nil, nil, nil
 			}
 		} else {
 			res.filters[i] = filter
@@ -559,9 +558,9 @@ type filterStages struct {
 
 type numericFilterStage struct {
 	filter, conversionError logsql.FilterExpr
-	// guard is the pipe that flags the rows the stage's comparison reads the long way, classify the pipe that marks
-	// among them the rows Loki fails to convert (numericGuardedFilters).
-	guard, classify logsql.Pipe
+	// pipes flag the rows the stage's comparison reads the long way and then mark among them the rows Loki fails to
+	// convert (numericGuardedFilters): every guard first, then every mark (leafBuilder.numericStagePipes).
+	pipes []logsql.Pipe
 }
 
 func (f *filterStages) initFilters(n int, numeric bool) {
@@ -649,11 +648,14 @@ type leafBuilder struct {
 	reserved, stageReserved []string
 	numericError            logsql.FilterExpr
 	numericErrorMode        bool
-	// numericFlag is the guard field of the stage being built, numericGuard the guard pipe its comparison wrote.
-	numericFlag  string
-	numericGuard logsql.Pipe
-	// numericClassify is the pipe that marks the flagged rows Loki fails to convert (numericGuardedFilters).
-	numericClassify logsql.Pipe
+	// numericFlag is the guard field of the stage being built, numericGuards the guard pipes its comparison wrote, one
+	// per field the label is read from (a sanitized name's key alternatives).
+	numericFlag   string
+	numericGuards []logsql.Pipe
+	// numericClassifies are the pipes that mark the flagged rows Loki fails to convert (numericGuardedFilters), one per
+	// field, and numericFields those fields.
+	numericClassifies []logsql.PipeFormat
+	numericFields     []string
 	// aliasField is the profile's AliasField.
 	aliasField func(string) string
 }

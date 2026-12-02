@@ -17,7 +17,10 @@ why: |
   (semantics/label-filter-numeric-equality).
 
   Decision (owner, 2026-11-28, option A): parsed fields first. After a
-  single json or logfmt parser, on a label name of letters and digits, every
+  single json or logfmt parser, on a label name of letters, digits and inner
+  underscores (status_code, duration_ms: since 2026-12-02 each key the name
+  is read from, http_status, http.status and http-status, has its own guard
+  into the one flag, and a flagged row is marked only by a key it holds), every
   numeric, duration and size comparison (=, ==, !=, >, >=, <, <=) is written
   in the guarded exact form (internal/queryplan/lower/
   label_filter_numeric_guard.go), chosen over a two-step classifier read and
@@ -108,11 +111,21 @@ why: |
   without the numeric filter; the differential holds each beside its
   unfiltered form, which places those differences outside this case.
 
+  A drop of __error__ and __error_details__ by name after the comparison
+  (Explore's `| drop __error__, __error_details__`) is written in the guarded
+  form too: the line Loki keeps without its error is kept and the drop takes
+  the mark off (count_over_time of it answers as Loki on every request kind).
+  The equality grid (TestNumericEqualityAfterParserMatchesLoki) went from 802
+  to 778 line decisions that differ from Loki with the underscore names (218
+  to 194 conversion-error losses, 16 to 4 wrong marks) and no new one.
+
   Remaining differences: the same filters on a stored field or a stream
-  label (held to their recorded difference by the metric differential); a
-  drop of the error labels after the filter (Grafana's log volume appends
-  `| drop __error__`), which keeps the plain filter; a label name with _ . -
-  and an extracted name (name_extracted); several
+  label (held to their recorded difference by the metric differential);
+  Grafana's log volume, a grouping by detected_level over such a drop, which
+  the evaluated-level route answers from the string translator's filter; a
+  label name with . or -, a leading underscore, and an extracted name
+  (name_extracted: guarding it marks rows of a parsed key Loki names
+  otherwise when no stream label collides, 6 grid rows); several
   parsers; label_format; and/or trees; the topk string path; under an
   ordering, a duration or size spelling VictoriaLogs does not read (a sign,
   a leading zero, us or μs, a several-unit fraction, a lower case or spaced
@@ -215,7 +228,7 @@ gap:
   effort: M
   area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go, internal/queryplan/lower/label_filter_numeric_syntax.go, printed through internal/logsql/template.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
-  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with _ . -, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
+  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, the detected_level-grouped log volume, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
   planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"

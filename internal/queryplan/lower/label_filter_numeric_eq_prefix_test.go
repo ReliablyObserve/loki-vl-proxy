@@ -27,7 +27,7 @@ func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 				return false
 			}
 			if isNumericComparison(e) {
-				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+				if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
 					return false
 				}
 				if _, ok := numericEqualityBound(e); !ok {
@@ -38,6 +38,10 @@ func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 				return false
 			}
 		case *logql.LineFilterStage:
+		case *logql.DropStage:
+			if !numeric || len(s.Labels) == 0 || !dropsOnlyErrorLabels(s) {
+				return false
+			}
 		default:
 			return false
 		}
