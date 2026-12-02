@@ -95,10 +95,28 @@ func (p *Proxy) scopeFingerprint(ctx context.Context, orgID string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// learnedAliasesPerTenantVersion ends the routing namespace of a proxy that learns field aliases
+// (-label-style=underscores): earlier builds kept the learned aliases in one map shared by every tenant, so an
+// answer they cached may have been translated with another tenant's aliases (label_alias_scopes.go). Every cache
+// identity that carries the namespace changes with it, in memory, on disk and on peers, so such answers are never
+// read again; a proxy that learns no alias keeps its identities.
+const learnedAliasesPerTenantVersion = "learned-aliases-per-tenant-v1"
+
 // Called at startup/reload. Only a namespace digest is retained; credentials
 // never become cache-key text, nor an unkeyed digest input. Including all mappings also invalidates sibling
 // tenant caches on reload, without any unbounded per-tenant memo table.
 func (p *Proxy) buildRoutingNamespace(routing requestRouting) string {
+	parts := p.routingNamespaceParts(routing)
+	if routing.translator != nil && routing.translator.style == LabelStyleUnderscores {
+		parts = append(parts, learnedAliasesPerTenantVersion)
+	}
+	data, _ := json.Marshal(parts)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// routingNamespaceParts is what the routing namespace digests, as earlier builds digested it.
+func (p *Proxy) routingNamespaceParts(routing requestRouting) []any {
 	backend, cold := p.backendInKeys(), ""
 	if p.coldRouter != nil {
 		cold = p.urlInKeys(p.coldRouter.coldBackend)
@@ -140,9 +158,7 @@ func (p *Proxy) buildRoutingNamespace(routing requestRouting) string {
 		}
 		parts = append(parts, "field-mapping-label-mode", lt.labelMode, lt.listing, names, p.metadataFieldMode)
 	}
-	data, _ := json.Marshal(parts)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return parts
 }
 
 // tenantFilterNeverMatches is a tenant-label value no request can carry (org IDs

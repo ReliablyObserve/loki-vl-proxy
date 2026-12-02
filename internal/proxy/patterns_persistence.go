@@ -165,7 +165,7 @@ func (p *Proxy) buildPatternsSnapshot(now time.Time) patternsSnapshot {
 	}
 
 	return patternsSnapshot{
-		Version:         1,
+		Version:         patternsSnapshotVersion,
 		SavedAtUnixNano: now.UnixNano(),
 		EntriesByKey:    entries,
 	}
@@ -632,7 +632,12 @@ func (p *Proxy) restorePatternsFromDisk() (bool, int64, error) {
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return false, 0, fmt.Errorf("decode patterns snapshot: %w", err)
 	}
-	if snapshot.Version != 1 {
+	if snapshot.Version > 0 && snapshot.Version < patternsSnapshotVersion {
+		// An earlier build's snapshot is not restored; the next persist replaces it.
+		p.log.Info("patterns snapshot of an earlier version not restored", "path", p.patternsPersistPath, "version", snapshot.Version)
+		return false, 0, nil
+	}
+	if snapshot.Version != patternsSnapshotVersion {
 		return false, 0, fmt.Errorf("unsupported patterns snapshot version: %d", snapshot.Version)
 	}
 	if snapshot.SavedAtUnixNano <= 0 {
@@ -710,7 +715,7 @@ func (p *Proxy) fetchPatternsSnapshotFromPeer(peerAddr string, timeout time.Dura
 	if err := json.Unmarshal(body, &snapshot); err != nil {
 		return nil, 0, err
 	}
-	if snapshot.Version != 1 || snapshot.SavedAtUnixNano <= 0 {
+	if snapshot.Version != patternsSnapshotVersion || snapshot.SavedAtUnixNano <= 0 {
 		return nil, 0, fmt.Errorf("invalid patterns snapshot metadata from peer %s", peerAddr)
 	}
 	return &snapshot, len(body), nil
@@ -750,7 +755,7 @@ func (p *Proxy) restorePatternsFromPeers(minSavedAt int64) (bool, int64, error) 
 	}
 
 	merged := patternsSnapshot{
-		Version:         1,
+		Version:         patternsSnapshotVersion,
 		SavedAtUnixNano: time.Now().UTC().UnixNano(),
 		EntriesByKey:    make(map[string]patternSnapshotEntry),
 	}

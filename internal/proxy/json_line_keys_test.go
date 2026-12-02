@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
@@ -167,7 +166,9 @@ func TestJSONLineKeysOffChangesNothing(t *testing.T) {
 	}
 	data, _ := json.Marshal([]any{"scope-v3", off.backend.String(), "", off.backendHeaders, routing.tenants, routing.label, style, fields, otel, off.forwardTenantHeader})
 	sum := sha256.Sum256(data)
-	if got := off.buildRoutingNamespace(routing); got != hex.EncodeToString(sum[:]) {
+	// Before the learned-alias marker, which this profile's namespace ends with.
+	parts, _ := json.Marshal(off.routingNamespaceParts(routing))
+	if sha256.Sum256(parts) != sum {
 		t.Fatal("the flag off changed the routing namespace of every cache key")
 	}
 	if on.buildRoutingNamespace(on.routingForContext(context.Background())) == off.buildRoutingNamespace(routing) {

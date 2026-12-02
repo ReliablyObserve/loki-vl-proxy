@@ -403,7 +403,7 @@ func TestLoweringShadow_ProxyEvaluatedReadsStreamLabelsWithoutRefresh(t *testing
 	ctx := context.WithValue(req.Context(), origRequestKey, req)
 	st := &p.streamLabelNames
 	st.mu.Lock()
-	st.byKey = map[string]*streamLabelNamesEntry{"slnames:" + getOrgID(ctx): {names: []string{"route"}}} // never fresh: due
+	st.byKey = map[streamLabelNamesKey]*streamLabelNamesEntry{p.streamLabelNamesKey(ctx): {names: []string{"route"}}} // never fresh: due
 	st.mu.Unlock()
 	q := `stddev by (route) (count_over_time({app="a"} | logfmt [5m]))`
 	postAgg, ok := parseInstantMetricPostAggQuery(q)
