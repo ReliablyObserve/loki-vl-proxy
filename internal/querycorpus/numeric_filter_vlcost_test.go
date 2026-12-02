@@ -110,6 +110,10 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"json the lowering's guarded form", nfLowered(t, `{app="nf"} | json | status >= 500`) + counted},
 		{"json the lowering's guarded form, ==", nfLowered(t, `{app="nf"} | json | status == 500`) + counted},
 		{"json the lowering's guarded form, duration", nfLowered(t, `{app="nf"} | json | latency > 5s`) + counted},
+		{"json main's text (the translator's), underscore name", nfTranslated(t, `{app="nf"} | json | status_code >= 500`) + stats},
+		{"json the lowering's guarded form, underscore name", nfLowered(t, `{app="nf"} | json | status_code >= 500`) + counted},
+		{"json main's text (the translator's), underscore duration", nfTranslated(t, `{app="nf"} | json | resp_latency > 5s`) + stats},
+		{"json the lowering's guarded form, underscore duration", nfLowered(t, `{app="nf"} | json | resp_latency > 5s`) + counted},
 		{"empty: json the lowering's guarded form (parse cost)", nfLowered(t, `{app="none"} | json | status >= 500`) + counted},
 	}
 	runs := 9
@@ -225,7 +229,8 @@ func nfSum(body string) string {
 }
 
 // nfCostRows are n clean rows over 24h of six streams: a JSON line with an integer status, a latency (a duration
-// string in milliseconds) and a size (a size string in KB), and the same status stored as the field code.
+// string in milliseconds) and a size (a size string in KB), the status and latency again under inner-underscore names
+// (status_code, resp_latency), and the same status stored as the field code.
 func nfCostRows(n int) []oraclerun.ServeRow {
 	first := metricEnd.Add(-24 * time.Hour)
 	every := 24 * time.Hour / time.Duration(n)
@@ -237,7 +242,7 @@ func nfCostRows(n int) []oraclerun.ServeRow {
 		out = append(out, oraclerun.ServeRow{
 			TS:     first.Add(time.Duration(i) * every).UnixNano(),
 			Stream: [][2]string{{"app", "nf"}, {"pod", string(rune('a' + s))}, {"shard", strconv.Itoa(100 + s)}},
-			Fields: [][2]string{{"code", status}, {"_msg", `{"status":` + status + `,"latency":"` + latency + `ms","size":"` + strconv.Itoa(i%4096) + `KB","msg":"request done"}`}},
+			Fields: [][2]string{{"code", status}, {"_msg", `{"status":` + status + `,"status_code":` + status + `,"latency":"` + latency + `ms","resp_latency":"` + latency + `ms","size":"` + strconv.Itoa(i%4096) + `KB","msg":"request done"}`}},
 		})
 	}
 	return out

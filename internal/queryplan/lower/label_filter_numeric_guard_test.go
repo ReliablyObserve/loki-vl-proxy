@@ -98,7 +98,7 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 	const vlMaxQueryLen = 16384
 	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s < %dms", "%s == %dKB"} {
-		for _, name := range []string{"n", "averyveryverylonglabelnamethatgoesonandon"} {
+		for _, name := range []string{"n", "averyveryverylonglabelnamethatgoesonandon", "status_code"} {
 			guardedSeen, fellBack, first := false, false, 0
 			for n := 1; n <= 40; n++ {
 				var b strings.Builder

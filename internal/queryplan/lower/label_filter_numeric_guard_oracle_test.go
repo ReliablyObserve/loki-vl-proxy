@@ -3,10 +3,12 @@ package lower
 import (
 	"crypto/sha256"
 	"fmt"
+	"math/big"
 	"os"
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +116,7 @@ func numericGuardSweepSets() []numericEqualitySet {
 		{app: "sn", parser: "json", field: "m", values: numericSweepNumbers()},
 		{app: "sd", parser: "json", field: "d", values: numericSweepDurations()},
 		{app: "sb", parser: "json", field: "b", values: numericSweepSizes()},
+		{app: "su", parser: "json", field: "m_x", values: numericSweepNumbers()},
 	}
 }
 
@@ -124,15 +127,31 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 			out = append(out, numericEqualityQuery{Q: `{app="` + c.app + `"} | json | ` + c.field + ` ` + op + ` ` + c.lit, Set: c.app, Op: op})
 		}
 	}
+	// A name with an inner underscore, and Explore's trailing drop of the error labels (Loki keeps a line it fails to
+	// convert, without the mark).
+	for _, op := range []string{">=", "=="} {
+		out = append(out, numericEqualityQuery{Q: `{app="su"} | json | m_x ` + op + ` 5`, Set: "su", Op: op})
+	}
+	for _, c := range []struct{ app, field, lit string }{{"sn", "m", "5"}, {"sd", "d", "5s"}, {"sb", "b", "5KB"}} {
+		for _, op := range []string{">=", "=="} {
+			out = append(out, numericEqualityQuery{Q: `{app="` + c.app + `"} | json | ` + c.field + ` ` + op + ` ` + c.lit + ` | drop __error__, __error_details__`, Set: c.app, Op: op})
+		}
+	}
 	return out
 }
 
 // numericGuardSweepDiffSet pins the exact lines whose fate under the lowering's text differs from Loki's (query,
 // version, value, both fates): fixing one class must not hide a regression in another, and any change needs
 // reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
-const numericGuardSweepDiffSet = "b68e9722e5b8f8f9113ffb80c8f3f0fd732cce61b4ac8aa8ff822a32a9774d69"
+const numericGuardSweepDiffSet = "95dabc5594c070173a562b1aa91b5ee63e70ed45ae2bd76764d5af4d110e02af"
 
 var exaSize = regexp.MustCompile(`(?i)[0-9.]\s*e(i?b)?\s*$`)
+
+// pastInt63 reports whether value is a plain integer of at least 2^63.
+func pastInt63(value string) bool {
+	n, ok := new(big.Int).SetString(strings.TrimSpace(value), 10)
+	return ok && n.Cmp(new(big.Int).Lsh(big.NewInt(1), 63)) >= 0
+}
 
 // numericGuardSweepClass is the class of a line whose fate differs from Loki's, "" for one in no known class.
 func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep, planErr bool) string {
@@ -147,6 +166,9 @@ func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep,
 	case kind == "duration" && !ordering && !lokiErr && !planErr:
 		return "a several-unit duration spelling under an equality"
 	case kind != "number" && lokiErr && !planErr:
+		return "a duration or size at or past the end of its range (2^63 ns, 2^64 bytes), unmarked"
+	case kind != "number" && !ordering && lokiKeep && !lokiErr && !planKeep && pastInt63(value):
+		// The same, after a drop of the error labels: Loki keeps the line it failed to convert, without the mark.
 		return "a duration or size at or past the end of its range (2^63 ns, 2^64 bytes), unmarked"
 	}
 	return ""

@@ -160,7 +160,8 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 // query longer than its -search.maxQueryLen (16384 bytes by default) before it reads data, and a request may embed the
 // log query in a longer stats query or send it twice. Past it the query is written without the guard
 // (numericUnguarded), as a query whose pipeline does not mark conversion errors: it answers instead of failing, with the
-// remaining difference of semantics/label-filter-numeric-error-label. About ten comparisons fit.
+// remaining difference of semantics/label-filter-numeric-error-label. About ten comparisons fit, three on a name with an
+// underscore (one guard and mark per key it is read from).
 const numericGuardTextBudget = 8192
 
 func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool, error) {

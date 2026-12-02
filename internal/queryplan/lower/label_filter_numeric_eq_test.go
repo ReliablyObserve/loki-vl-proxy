@@ -350,7 +350,7 @@ func TestNumericEqualityErrorScope(t *testing.T) {
 		{`json | n=200`, true}, {`logfmt | n!=200 | __error__=""`, true},
 		{`json | row="a" | d=5s`, true}, {`json | b=1KB`, true},
 		{`json | n=200 or x="yes"`, false}, {`json n="v" | n=200`, false},
-		{`json | http_status=200`, true}, {`json | a.b=200`, false}, {`json | pod_extracted=2`, false}, {`json | _n=2`, false}, {`json | n=200 | drop __error__`, true}, {`json | n=200 | drop __error__="x"`, false}, {`json | drop __error__ | n=200`, false},
+		{`json | http_status=200`, true}, {`json | a.b=200`, false}, {`json | pod_extracted=2`, false}, {`json | _n=2`, false}, {`json | n=200 | drop __error__`, false}, {`json | n=200 | drop __error__, __error_details__`, true}, {`json | n=200 | drop __error_details__, __error__`, true}, {`json | n=200 | drop __error_details__`, false}, {`json | n=200 | drop __error__="x"`, false}, {`json | drop __error__ | n=200`, false},
 		{`json | __error__="" | n=200`, false}, {`json | n=200 | __error_details__!=""`, false},
 		{`json | n=200 | json`, false}, {`json | n=200 | line_format "{{.n}}"`, false},
 	} {

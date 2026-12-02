@@ -353,8 +353,9 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 		case *logql.LineFilterStage:
 		case *logql.DropStage:
 			// A drop of the error labels after the comparison (Grafana's Explore appends one): Loki keeps a line
-			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off.
-			if !numeric || len(s.Labels) == 0 || !dropsOnlyErrorLabels(s) {
+			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off. A drop of
+			// __error__ alone leaves Loki's __error_details__ on the series (recorded), so it keeps the earlier path.
+			if !numeric || !dropsBothErrorLabels(s) {
 				return out
 			}
 		default:
@@ -457,4 +458,17 @@ func exprWritesNumericEquality(e *logql.LabelFilterExpr) bool {
 	}
 	_, ok := numericEqualityBound(e)
 	return ok
+}
+
+// dropsBothErrorLabels reports whether a drop stage removes __error__ and __error_details__ by name and nothing else.
+func dropsBothErrorLabels(d *logql.DropStage) bool {
+	if !dropsOnlyErrorLabels(d) {
+		return false
+	}
+	var errLabel, details bool
+	for _, l := range d.Labels {
+		errLabel = errLabel || l == "__error__"
+		details = details || l == "__error_details__"
+	}
+	return errLabel && details
 }

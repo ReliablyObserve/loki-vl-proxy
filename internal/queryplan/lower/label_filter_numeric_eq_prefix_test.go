@@ -39,7 +39,7 @@ func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 			}
 		case *logql.LineFilterStage:
 		case *logql.DropStage:
-			if !numeric || len(s.Labels) == 0 || !dropsOnlyErrorLabels(s) {
+			if !numeric || !dropsBothErrorLabels(s) {
 				return false
 			}
 		default:
@@ -59,7 +59,7 @@ func TestNumericEqualityErrorPrefixMatchesEveryPrefix(t *testing.T) {
 		`| status = 500`, `| status == 500`, `| status != 500`, `| d = 10s`, `| sz = 1KB`, `| status = 1e400`,
 		`| status_code = 500`, `| status >= 500`, `| a="1"`, `| a=~"x"`, `| a="1" or b="2"`, `| a="1", b="2"`,
 		`| __error__=""`, `| __error__!=""`, `| __error_details__=""`, `|= "x"`, `!= "y"`,
-		`| label_format a=b`, `| keep a`, `| drop __error__`, `| line_format "{{.a}}"`,
+		`| label_format a=b`, `| keep a`, `| drop __error__`, `| drop __error__, __error_details__`, `| line_format "{{.a}}"`,
 	}
 	rng := rand.New(rand.NewSource(1938))
 	checked := 0
