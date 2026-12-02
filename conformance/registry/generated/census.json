@@ -2401,6 +2401,10 @@
     "internal/proxy/metadata_inventory_fine_fanout_test.go | semantics/error-coalescing-request-flights",
     "internal/proxy/metadata_inventory_fine_fanout_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/metadata_inventory_fine_fanout_test.go | semantics/label-inventory-exact-and-incremental",
+    "internal/proxy/metadata_inventory_run_hours_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/metadata_inventory_run_hours_test.go | loki_api_v1_labels",
+    "internal/proxy/metadata_inventory_run_hours_test.go | quality/labels-backfill-into-cached-bucket",
+    "internal/proxy/metadata_inventory_run_hours_test.go | semantics/metadata-answers-include-last-24h-like-loki",
     "internal/proxy/metadata_inventory_test.go | backend-admission-and-heavy-query-queueing",
     "internal/proxy/metadata_inventory_test.go | limits/concurrent-full-retention-scans-exhaust-backend",
     "internal/proxy/metadata_inventory_test.go | limits/metadata-scan-adaptive-limit",
@@ -4159,7 +4163,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1001,
+      "go": 1002,
       "playwright": 3
     },
     "page_kinds": {
