@@ -432,8 +432,8 @@ func TestPipelineAddsLabels_PerStage(t *testing.T) {
 	} {
 		lq := mustParseLogQuery(t, query)
 		e := pipelineAddsLabels(lq.Pipeline)
-		names := make([]string, 0, len(e.names))
-		for n := range e.names {
+		names := make([]string, 0, e.names.n)
+		for n := range namesIn(e.names) {
 			names = append(names, n)
 		}
 		sort.Strings(names)
@@ -447,7 +447,7 @@ func TestPipelineAddsLabels_PerStage(t *testing.T) {
 	e := pipelineAddsLabels(mustParseLogQuery(t, `{app="a"} | user="u1" | json user | status>=500 | json | level!="x" | a="1" or b="2"`).Pipeline)
 	var got []string
 	for _, f := range e.filters {
-		got = append(got, f.name+":"+boolString(f.matchesEmpty)+":"+boolString(f.before.jsonAll)+":"+boolString(f.before.names["user"]))
+		got = append(got, f.name+":"+boolString(f.matchesEmpty)+":"+boolString(f.before.jsonAll)+":"+boolString(f.before.names.has("user")))
 	}
 	if want := "user:false:false:false status:false:false:true level:true:true:true"; strings.Join(got, " ") != want {
 		t.Errorf("filters %v, want %s", got, want)
