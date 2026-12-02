@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -155,10 +156,12 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 }
 
 // patternHistoryInputs is the counted inputs of the history's windows: the settled ones from the cache (memory,
-// disk, the peers), and those missing counted together in one VictoriaLogs read (a groups and a timeline query)
-// over their span, split into windows and cached, so a range's first request reads VictoriaLogs twice whatever
-// its length and later ones reuse the windows. The window the range's moving start cuts is not cached. A request
-// reads its cached windows patternHistoryParallel at a time (readPatternHistoryCached).
+// disk, the peers), and each one missing counted from VictoriaLogs on its own (a groups and a timeline query, as the
+// counts flow counts a window: countPatternWindow) and cached, so later requests, and the counts flow, reuse it. A
+// window's counts hold its groups and its groups' steps, so each read stays within -patterns-max-counts-rows whatever
+// the range's length; read over the whole history at once, a busy selector's timeline passed the bound and the
+// history was dropped. A request reads its cached windows, then its missing ones, patternHistoryParallel at a time
+// (readPatternHistoryCached, countPatternHistoryWindows).
 func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) ([]patternWindowInputs, bool) {
 	return p.patternHistoryInputsWith(r, scope, patternHistoryParallel())
 }
@@ -202,23 +205,53 @@ func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScop
 		// Cancelled: the windows not read are not read from VictoriaLogs either.
 		return nil, false
 	}
-	// Each run of adjacent missing windows is read once over its span: a step that starts before the run counts,
-	// in this read, only the lines inside it, which belong to the run's first window; a run never covers a cached
-	// window, whose lines its own read counted.
-	sort.Slice(missing, func(a, b int) bool { return windows[missing[a]].startNs < windows[missing[b]].startNs })
-	for len(missing) > 0 {
-		run := 1
-		// Windows are inclusive of their end (the next starts a nanosecond later) or end where the next starts.
-		for run < len(missing) && windows[missing[run]].startNs-windows[missing[run-1]].endNs <= 1 {
-			run++
-		}
-		if !p.readPatternHistoryRun(r, scope, windows, missing[:run], inputs, keys) {
-			return nil, false
-		}
-		missing = missing[run:]
+	if !p.countPatternHistoryWindows(r.Context(), scope, windows, missing, inputs, keys, parallel) {
+		return nil, false
 	}
 	p.observeInternalOperation(r.Context(), "patterns_history", "read", 0)
 	return inputs, true
+}
+
+// countPatternHistoryWindows counts the missing windows (indexes into windows) from VictoriaLogs, up to parallel at a
+// time, each into its own inputs and cached under its key: the counts of a step that crosses a window's edge are the
+// windows' counts of their own lines, which add up to the step's. A window another reader of this proxy cached since
+// the lookup is read from the cache. The first failure stops the windows not started yet, and the history is not
+// answered.
+func (p *Proxy) countPatternHistoryWindows(ctx context.Context, scope patternQueryScope, windows []queryRangeWindow, missing []int, inputs []patternWindowInputs, keys []string, parallel int) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var failed atomic.Bool
+	sem := make(chan struct{}, max(1, parallel))
+	var wg sync.WaitGroup
+reads:
+	for _, i := range missing {
+		select {
+		case <-ctx.Done():
+			break reads
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if keys[i] != "" {
+				// Counted meanwhile by another reader of this proxy (a request, or the prewarm, which reads one
+				// window at a time): not counted again.
+				if cached, ok := p.cache.Get(keys[i]); ok && json.Unmarshal(cached, &inputs[i]) == nil {
+					return
+				}
+			}
+			counted, ok := p.countPatternWindow(ctx, scope.filter, scope.step, windows[i], keys[i])
+			if !ok {
+				failed.Store(true)
+				cancel()
+				return
+			}
+			inputs[i] = counted
+		}()
+	}
+	wg.Wait()
+	return !failed.Load() && ctx.Err() == nil
 }
 
 // patternHistoryWindows is the windows of the history's range. The window the range's start cuts is counted whole,
@@ -293,75 +326,6 @@ func (w patternWindowInputs) from(startNs int64) patternWindowInputs {
 	}
 	w.Timeline = keep
 	return w
-}
-
-// readPatternHistoryRun reads the run of adjacent windows (indexes into windows, oldest first) in one groups and
-// one timeline query, splits the counts into the windows (a step into the window it starts in, or the run's first
-// window when it starts before the run) and caches the windows that have a key.
-func (p *Proxy) readPatternHistoryRun(r *http.Request, scope patternQueryScope, windows []queryRangeWindow, run []int, inputs []patternWindowInputs, keys []string) bool {
-	// A step belongs to the window it starts in, whole: the read starts at the run's first step and ends where its
-	// last step does (the history's end at most), so a step that crosses into the next window is counted here in
-	// full and the next window's read, starting at its own first step, does not count it again.
-	step := int64(scope.step)
-	from := ceilToStep(windows[run[0]].startNs, step)
-	to := ceilToStep(windows[run[len(run)-1]].endNs+1, step)
-	if to > scope.endNs {
-		to = scope.endNs
-	}
-	if from >= to {
-		return true
-	}
-	all, ok := p.readPatternWindowInputs(r.Context(), scope.filter, scope.step, from, to)
-	if !ok {
-		return false
-	}
-	groupOf := make(map[string]patternGroupInput, len(all.Groups))
-	for _, g := range all.Groups {
-		groupOf[g.Key] = g
-	}
-	parts := make([]patternWindowInputs, len(run))
-	index := make([]map[int]int, len(run))
-	for k := range index {
-		index[k] = map[int]int{}
-	}
-	for _, row := range all.Timeline {
-		if row.Group < 0 || row.Group >= len(all.Keys) {
-			continue
-		}
-		at := row.Bucket * int64(time.Second)
-		k := 0
-		for k+1 < len(run) && at >= windows[run[k+1]].startNs {
-			k++
-		}
-		local, seen := index[k][row.Group]
-		if !seen {
-			local = len(parts[k].Keys)
-			index[k][row.Group] = local
-			key := all.Keys[row.Group]
-			parts[k].Keys = append(parts[k].Keys, key)
-			if g, ok := groupOf[key]; ok {
-				parts[k].Groups = append(parts[k].Groups, g)
-			}
-		}
-		parts[k].Timeline = append(parts[k].Timeline, patternTimelineInput{Group: local, Bucket: row.Bucket, Count: row.Count})
-	}
-	for k, i := range run {
-		inputs[i] = parts[k]
-		if keys[i] != "" {
-			if encoded, err := json.Marshal(parts[k]); err == nil {
-				p.cache.SetWithTTL(keys[i], encoded, p.queryRangeWindowTTL(windows[i].endNs))
-			}
-		}
-	}
-	return true
-}
-
-// ceilToStep is ns rounded up to a multiple of step from the epoch.
-func ceilToStep(ns, step int64) int64 {
-	if step <= 0 {
-		return ns
-	}
-	return (ns + step - 1) / step * step
 }
 
 // patternMatchesLine reports whether a pattern matches a line as Loki's pattern line filter (|>) does, the filter

@@ -37,6 +37,9 @@ type fakeStateVL struct {
 
 var stateDigits = regexp.MustCompile(`[0-9]+`)
 
+// stateLimitPipe reads a counts query's trailing limit pipe.
+var stateLimitPipe = regexp.MustCompile(`\| limit (\d+)$`)
+
 // writeStateCounts answers the counts flow's groups query (each group of lines equal once numbers are collapsed,
 // with its smallest and largest line and earliest time) or its timeline query (each group's lines per step), as
 // VictoriaLogs answers them.
@@ -77,7 +80,15 @@ func writeStateCounts(w http.ResponseWriter, q string, rows []stateRow) {
 			g.first = row.at
 		}
 	}
-	for _, k := range order {
+	// The query's trailing limit pipe caps the rows, as VictoriaLogs caps them.
+	limit := len(order)
+	if m := stateLimitPipe.FindStringSubmatch(q); m != nil {
+		limit, _ = strconv.Atoi(m[1])
+	}
+	for n, k := range order {
+		if n >= limit {
+			break
+		}
 		g := groups[k]
 		out := map[string]string{"level": g.level, patternCountsGroupHash: g.key, "c": strconv.Itoa(g.n)}
 		if step > 0 {
@@ -587,8 +598,9 @@ func TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns(t *testing.T) {
 	if want := "info order <_> shipped to berlin=3100"; got != want {
 		t.Fatalf("12h answer %q, want %q: the state's pattern with every line of the range", got, want)
 	}
-	if vl.countsCalls != 2 {
-		t.Fatalf("the history of a first request was counted in %d queries, want one groups and one timeline query", vl.countsCalls)
+	// The history, [now-12h, now-3h], is nine 1h windows, each counted by a groups and a timeline query.
+	if vl.countsCalls != 2*9 {
+		t.Fatalf("the history of a first request was counted in %d queries, want a groups and a timeline query for each of its 9 windows", vl.countsCalls)
 	}
 	calls := vl.countsCalls
 	now = now.Add(30 * time.Second)

@@ -1,0 +1,192 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	fj "github.com/valyala/fastjson"
+)
+
+// historyRowsProxy is a state proxy whose counts queries may return at most maxRows rows each.
+func historyRowsProxy(t *testing.T, vl *fakeStateVL, now *time.Time, maxRows int) *Proxy {
+	t.Helper()
+	p := newPatternCountsProxy(t, vl.server(t).URL, maxRows)
+	p.patternsExactMaxLines = 100_000
+	p.patternState = newPatternStateStore(1<<30, DefaultPatternsStateStreamIdle)
+	p.patternState.now = func() time.Time { return *now }
+	p.patternsFullRange = true
+	p.queryRangeHistoryCacheTTL = time.Hour // settled windows are cached, as with the deployed default
+	return p
+}
+
+// A 24h range's history (the 21h before the state's samples) is counted window by window: each window's counts stay
+// within -patterns-max-counts-rows whatever the range's length. Counted over the whole history at once, a busy
+// selector's timeline (its groups times the range's steps) passed the bound, the history was dropped and read again
+// on every request (a 24h Drilldown patterns page answered the retention's samples alone, in seconds, each time).
+//
+// conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts, loki_api_v1_patterns
+func TestPatternHistoryCountsEachWindowWithinTheRowBound(t *testing.T) {
+	vl := &fakeStateVL{}
+	now := stateNow
+	start := now.Add(-24 * time.Hour)
+	retainFrom := now.Add(-lokiPatternRetention)
+	var history []time.Time
+	// A line a minute over the history: about 21 steps of 345 s per 2h window, 220 over the 21h.
+	for at := start.Add(30 * time.Second); at.Before(retainFrom); at = at.Add(time.Minute) {
+		vl.add(stateRow{stream: "api/a", level: "info", msg: fmt.Sprintf("order %d shipped to berlin", len(history)), at: at})
+		history = append(history, at)
+	}
+	// Loki answers the steps inside the range: a line counts when its step starts at or after the range's start.
+	inRange := func(from time.Time) int {
+		n := 0
+		for _, at := range history {
+			if at.Unix()/345*345 >= from.Unix() {
+				n++
+			}
+		}
+		return n
+	}
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-90*time.Minute), 100)...)
+	ranges := patternHistoryRanges
+	patternHistoryRanges = nil // no history counted ahead: this test counts the request's own reads
+	t.Cleanup(func() { patternHistoryRanges = ranges })
+
+	p := historyRowsProxy(t, vl, &now, 40)
+	got, _ := statePatterns(t, p, "", `{app="api"}`, start, now)
+	if want := fmt.Sprintf("info order <_> shipped to berlin=%d", inRange(start)+100); got != want {
+		t.Fatalf("24h answer %q, want %q: the state's pattern with every line of the range", got, want)
+	}
+	scope := patternQueryScope{startNs: start.UnixNano(), endNs: retainFrom.UnixNano(), step: 345 * time.Second}
+	windows := len(patternHistoryWindows(scope))
+	if windows < 10 {
+		t.Fatalf("%d history windows, want a 21h history's", windows)
+	}
+	if vl.countsCalls != 2*windows {
+		t.Fatalf("the history was counted in %d queries, want a groups and a timeline query for each of its %d windows", vl.countsCalls, windows)
+	}
+	calls := vl.countsCalls
+	now = now.Add(30 * time.Second)
+	again, _ := statePatterns(t, p, "", `{app="api"}`, now.Add(-24*time.Hour), now)
+	if want := fmt.Sprintf("info order <_> shipped to berlin=%d", inRange(now.Add(-24*time.Hour))+100); again != want {
+		t.Fatalf("refresh answers %q, want %q", again, want)
+	}
+	if n := vl.countsCalls - calls; n != 0 {
+		t.Fatalf("refresh counted %d queries again, want none: every history window is cached", n)
+	}
+}
+
+// The history's counts are the lines' own, step by step, whichever windows were counted by this request, by an
+// earlier one, or by the counts flow (patternsFromCounts caches the windows it counts under the same keys): over
+// random lines, ranges and steps, the counts of every group and step the history answers equal the lines of the range
+// in that step, a step that crosses a window's edge included. A differential against the lines themselves.
+//
+// conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts, loki_api_v1_patterns
+func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T) {
+	rng := rand.New(rand.NewSource(20261202))
+	vl := &fakeStateVL{}
+	origin := stateNow.Add(-26 * time.Hour)
+	var rows []stateRow
+	texts := []string{"order %d shipped to berlin", "disk %d nearly full", "user %d logged in from 10.0.0.%d"}
+	levels := []string{"info", "warn", "error"}
+	for i := 0; i < 6000; i++ {
+		at := origin.Add(time.Duration(rng.Int63n(int64(26 * time.Hour))))
+		if i%50 == 0 {
+			// Lines on a window's edge and on a step's edge.
+			at = origin.Add(time.Duration(rng.Intn(26)) * time.Hour)
+		}
+		at = at.Truncate(time.Second)
+		msg := strings.ReplaceAll(texts[rng.Intn(len(texts))], "%d", strconv.Itoa(rng.Intn(1000)))
+		rows = append(rows, stateRow{stream: "api/a", level: levels[rng.Intn(len(levels))], msg: msg, at: at})
+	}
+	vl.add(rows...)
+	groupKey := func(level, msg string) string {
+		var p fj.Parser
+		encoded, _ := json.Marshal(map[string]string{"level": level, patternCountsGroupHash: stateDigits.ReplaceAllString(msg, "<N>")})
+		v, _ := p.ParseBytes(encoded)
+		return patternGroupKey(v)
+	}
+	for round := 0; round < 12; round++ {
+		now := stateNow
+		p := historyRowsProxy(t, vl, &now, 0)
+		r := patternHistoryRequest(context.Background())
+		filter, _ := p.patternSelectorFilter(`{app="api"}`)
+		span := time.Duration(4+rng.Intn(20)) * time.Hour
+		end := stateNow.Add(-time.Duration(rng.Intn(3600)) * time.Second)
+		start := end.Add(-span).Add(-time.Duration(rng.Intn(3600)) * time.Second)
+		step, _ := patternCountsStep(start.UnixNano(), end.UnixNano(), []string{"", "", "60s", "10s", "137s"}[rng.Intn(5)])
+		scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: end.UnixNano(), step: step}
+		windows := patternHistoryWindows(scope)
+		// Some windows are counted ahead by the counts flow, as a first ask over the range caches them.
+		for _, w := range windows {
+			if rng.Intn(3) == 0 && p.queryRangeWindowTTL(w.endNs) > 0 {
+				if _, ok := p.patternWindowInputsCached(r, filter, step, w, true); !ok {
+					t.Fatal("counts flow window not counted")
+				}
+			}
+		}
+		inputs, ok := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(4))
+		if !ok {
+			t.Fatalf("round %d: history not counted", round)
+		}
+		got := map[string]int{}
+		for _, w := range inputs {
+			for _, row := range w.Timeline {
+				got[fmt.Sprintf("%s@%d", w.Keys[row.Group], row.Bucket)] += row.Count
+			}
+		}
+		want := map[string]int{}
+		stepS := int64(step / time.Second)
+		for _, row := range rows {
+			bucket := row.at.Unix() / stepS * stepS
+			if bucket*int64(time.Second) < scope.startNs || row.at.UnixNano() >= scope.endNs {
+				continue
+			}
+			want[fmt.Sprintf("%s@%d", groupKey(row.level, row.msg), bucket)]++
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("round %d (%s, step %s, %d windows): %d counted steps, want %d from the lines", round, span, step, len(windows), len(got), len(want))
+		}
+	}
+}
+
+// A missing window that another reader counted after the lookup (a request while the prewarm reads one window at a
+// time, or the prewarm after a request) is read from the cache, not counted from VictoriaLogs again.
+//
+// conformance: semantics/patterns-history-window-row-bound, drilldown/patterns-full-range-counts
+func TestPatternHistoryWindowCountedMeanwhileIsNotCountedAgain(t *testing.T) {
+	vl := patternHistoryLines()
+	p, rec, scope := patternHistoryProxy(t, vl)
+	r := patternHistoryRequest(context.Background())
+	first, ok := p.patternHistoryInputsWith(r, scope, 1)
+	if !ok {
+		t.Fatal("first read failed")
+	}
+	rec.take()
+	windows := patternHistoryWindows(scope)
+	keys := make([]string, len(windows))
+	missing := make([]int, len(windows))
+	for i, w := range windows {
+		keys[i] = p.patternWindowInputsKey(r, scope.filter, scope.step, w)
+		missing[i] = i
+	}
+	inputs := make([]patternWindowInputs, len(windows))
+	if !p.countPatternHistoryWindows(r.Context(), scope, windows, missing, inputs, keys, 2) {
+		t.Fatal("windows not counted")
+	}
+	if forms := rec.take(); len(forms) != 0 {
+		t.Fatalf("%d VictoriaLogs requests for windows counted meanwhile, want none", len(forms))
+	}
+	for i := range inputs {
+		inputs[i] = inputs[i].from(scope.startNs)
+	}
+	if !reflect.DeepEqual(inputs, first) {
+		t.Fatal("windows read from the cache differ from the counted ones")
+	}
+}

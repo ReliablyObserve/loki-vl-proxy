@@ -318,19 +318,29 @@ func (p *Proxy) patternWindowInputsCached(r *http.Request, filter logsql.FilterE
 		}
 		p.observeInternalOperation(ctx, "patterns_window_cache", "miss", time.Since(lookup))
 	}
+	return p.countPatternWindow(ctx, filter, step, w, cacheKey)
+}
+
+// countPatternWindow counts the lines of one window, [w.startNs, w.endNs], and caches its inputs under cacheKey (none
+// when empty). The counts flow and the history count a window alike, so either reads the other's window from the
+// cache: a step that crosses a window's edge is counted in each window over the lines inside it, and the windows'
+// counts of that step add up to the step's.
+func (p *Proxy) countPatternWindow(ctx context.Context, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow, cacheKey string) (patternWindowInputs, bool) {
 	inputs, ok := p.readPatternWindowInputs(ctx, filter, step, w.startNs, w.endNs)
 	if ok && cacheKey != "" && ctx.Err() == nil {
 		if encoded, err := json.Marshal(inputs); err == nil {
-			p.cache.SetWithTTL(cacheKey, encoded, ttl)
+			p.cache.SetWithTTL(cacheKey, encoded, p.queryRangeWindowTTL(w.endNs))
 		}
 	}
 	return inputs, ok
 }
 
-// patternWindowInputsKey names a window's counted inputs in the cache.
+// patternWindowInputsKey names a window's counted inputs in the cache. "counts2": the history once cached a window
+// with each step counted whole in the window it starts in, the counts flow over the window's own lines; since both
+// count a window over its own lines (countPatternWindow), records of the earlier form are not read.
 func (p *Proxy) patternWindowInputsKey(r *http.Request, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow) string {
 	stepParam := strconv.FormatInt(int64(step/time.Second), 10) + "s"
-	return p.patternWindowCacheKey(r, "counts "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
+	return p.patternWindowCacheKey(r, "counts2 "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
 }
 
 // readPatternWindowInputs counts every line of [startNs, endNs]: two typed stats queries run at once, the groups,

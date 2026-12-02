@@ -87,8 +87,8 @@ func patternHistoryRequest(ctx context.Context) *http.Request {
 }
 
 // A request reads its cached history windows in parallel and answers exactly what reading them one after another
-// answers, with the same VictoriaLogs reads in the same order, whichever windows are cached: none, all, or some
-// with gaps between them (each run of missing windows is still read once over its span).
+// answers, with the same VictoriaLogs reads, whichever windows are cached: none, all, or some with gaps between them
+// (each missing window is counted on its own).
 //
 // conformance: semantics/patterns-history-window-reads, drilldown/patterns-full-range-counts, loki_api_v1_patterns, patterns-loki-mining
 func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
@@ -140,8 +140,8 @@ func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 			if name == "all cached" && len(a) != 0 {
 				t.Fatalf("all windows cached, yet %d VictoriaLogs requests", len(a))
 			}
-			if name == "gaps" && len(a) != 2*3 { // windows 2-3, 6 and 9: three runs, a groups and a timeline query each
-				t.Fatalf("%d VictoriaLogs requests, want 6 (three runs of missing windows): %v", len(a), a)
+			if name == "gaps" && len(a) != 2*4 { // windows 2, 3, 6 and 9: a groups and a timeline query each
+				t.Fatalf("%d VictoriaLogs requests, want 8 (two for each missing window): %v", len(a), a)
 			}
 		})
 	}
