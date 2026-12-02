@@ -54,13 +54,26 @@ why: |
   expose, taken from the running walk over the pipeline (pipelineAddsLabels):
   its time no longer doubles with each such stage. The walk equals the
   previous prefix-by-prefix computation field by field on generated
-  pipelines of every stage kind and in fuzzing, no stage's prefix snapshot
-  shares state with a later one, 64 such stages finish inside a hard test
-  deadline, and repeating a label filter answers like one copy in every
+  pipelines of every stage kind and in fuzzing, 64 such stages finish
+  inside a hard test deadline, and repeating a label filter answers like one copy in every
   label style and metadata field mode
   (TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines,
   FuzzPipelineAddsLabelsMatchesMain, TestPipelineAddsLabels_DeepPipelinesFinish,
   TestQueryRange_DeepPipelinesAnswer, TestLabelFilterRepeatedAnswersLikeOnce).
+  The stages' snapshots share the walk's state instead of copying it: the walk
+  equals both earlier computations, a name or regexp added to one snapshot
+  shows in no other, no code writes into the shared maps and slices in place,
+  and the memory the walk allocates is proportional to the number of stages
+  (TestPipelineAddsLabels_IncrementalEqualsRecursive,
+  TestPipelineAddsLabels_GeneratedEqualsRecursive,
+  TestPipelineAddsLabels_LongGeneratedEqualsPerPrefix, FuzzPipelineAddsLabels,
+  TestPipelineAddsLabels_DrilldownWithManyFiltersIsCheap,
+  TestPipelineAddsLabels_AllocationIsProportionalToStages,
+  TestExposedNamesAddsNeverShowInAnotherSet,
+  TestKeepStageNamesLeavesPriorUnchanged,
+  TestExposureSharedStateIsNeverWrittenInPlace,
+  TestExposureSharedStateScanSeesEveryKindOfWrite,
+  TestExposureGuardSeesWritesThroughAliases).
   Another profile keeps its classification. Not covered: a JSON line pushed
   without _msg (profiles/json-line-stored-without-line), Loki's __error__
   labels for a parser that fails on the line, the empty label Loki gives an

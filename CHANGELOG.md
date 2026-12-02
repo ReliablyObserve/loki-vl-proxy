@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
 ### Fixed
 
 - `/detected_fields` lists `level_extracted`, `version_extracted` and any other `name_extracted` field as Loki does. When a line's JSON or logfmt key is named like a label of its own stream, the Drilldown Fields tab now shows it with its parser, values and `jsonPath`; before, such keys were left out. Example: `level` inside an api-gateway line whose stream has a `level` label. The service names follow Loki too: in the Loki-compatible profile (the default: `-label-style=underscores -metadata-field-mode=translated` with `-logql-dotted-names=auto`) a line's `service.name` key is listed as `service_name_extracted`; where dotted names are accepted (`-logql-dotted-names=accept` or another profile) it keeps its dotted name as before; stored metadata named like a stream label keeps its stored name (`service.name`), as before. Cached `/detected_fields` answers from before the change are not reused.

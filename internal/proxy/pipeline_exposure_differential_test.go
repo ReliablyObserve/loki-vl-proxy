@@ -21,8 +21,9 @@ import (
 // mainPipelineAddsLabels and mainExposureBefore are pipelineAddsLabels and
 // exposureBefore as they were before the prefix exposure was taken from the
 // running walk: copied unchanged from internal/proxy/loki_profile.go at
-// 51a8c7625, with only the two function names changed. They are the reference
-// the running walk must equal, field by field, on every pipeline.
+// 51a8c7625, with the two function names changed and the names set written in
+// the canonical form of the current type (namesOf). They are the reference the
+// running walk must equal, field by field, on every pipeline.
 func mainPipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 	var exposure lineFieldExposure
 	for i, stage := range pipeline {
@@ -65,7 +66,7 @@ func mainPipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			exposure.kept = nil
 		}
 	}
-	exposure.names = pipelineLineFields(pipeline)
+	exposure.names = namesOf(pipelineLineFields(pipeline))
 	if numericEqualityPipeline(pipeline) {
 		exposure.numericPipeline = pipeline
 	}
@@ -298,32 +299,39 @@ func (c *exposureCoverage) add(pipeline []logqlpkg.Stage) {
 func checkExposureMatchesMain(t testing.TB, query string, pipeline []logqlpkg.Stage) {
 	t.Helper()
 	got, want := pipelineAddsLabels(pipeline), mainPipelineAddsLabels(pipeline)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s:\n got  %#v\n want %#v", query, got, want)
+	if canonical := canonicalExposure(got); !reflect.DeepEqual(canonical, want) {
+		t.Fatalf("%s:\n got  %#v\n want %#v", query, canonical, want)
 	}
 	checkExposureSnapshotsIsolated(t, query, pipeline)
 }
 
-// checkExposureSnapshotsIsolated writes into the kept map, the names map and
-// the regexps slice of one stage's snapshot (or of the whole exposure) at a
-// time, and requires every other stage's snapshot and the whole exposure to
-// keep the value a fresh walk gives: no stage shares a map or a slice with a
-// later stage or with the result, as when each prefix was walked anew.
+// checkExposureSnapshotsIsolated writes into one stage's snapshot (or into the
+// whole exposure) at a time, in every way the shared state allows: a name added
+// to its names set and a regexp appended to its regexps. Every other stage's
+// snapshot and the whole exposure must keep the value a fresh walk gives.
+//
+// The snapshots share the running state of the walk, so a write that replaces
+// an element of a kept map or of a regexps slice in place is not isolated; no
+// code does that (TestExposureSharedStateIsNeverWrittenInPlace), and a write
+// the walk made after a snapshot was taken would differ from the reference in
+// checkExposureMatchesMain.
 func checkExposureSnapshotsIsolated(t testing.TB, query string, pipeline []logqlpkg.Stage) {
 	t.Helper()
 	control := pipelineAddsLabels(pipeline)
 	controlSnapshots, stageOf := exposureSnapshots(pipeline, &control)
+	for k, s := range controlSnapshots {
+		if cap(s.regexps) != len(s.regexps) {
+			t.Fatalf("%s: snapshot %d (stage %d) can append into shared regexps: len %d cap %d", query, k, stageOf[k], len(s.regexps), cap(s.regexps))
+		}
+	}
+	// The whole exposure's slice is the walk's own and may have room to append;
+	// no snapshot reads past its own length.
 	sentinel := regexp.MustCompile(`sentinel`)
 	write := func(e *lineFieldExposure) {
-		if e.kept != nil {
-			e.kept["\x00written"] = true
-		}
-		if e.names != nil {
-			e.names["\x00written"] = true
-		}
-		if len(e.regexps) > 0 {
-			e.regexps[0] = sentinel
-			e.regexps = append(e.regexps, sentinel)
+		e.names.add("\x00written")
+		e.regexps = append(e.regexps, sentinel)
+		if !e.names.has("\x00written") {
+			t.Fatalf("%s: the written name is not in the set it was added to", query)
 		}
 	}
 	for target := -1; target < len(controlSnapshots); target++ {
@@ -332,20 +340,22 @@ func checkExposureSnapshotsIsolated(t testing.TB, query string, pipeline []logql
 		if target < 0 {
 			write(&e)
 		} else {
+			// The conditions of one stage share nothing but what the walk
+			// shares, and each holds its own copy of the struct.
 			write(snapshots[target])
 		}
 		for k, s := range snapshots {
 			if target >= 0 && stageOf[k] == stageOf[target] {
 				continue
 			}
-			if !reflect.DeepEqual(*s, *controlSnapshots[k]) {
+			if !reflect.DeepEqual(canonicalExposure(*s), canonicalExposure(*controlSnapshots[k])) {
 				t.Fatalf("%s: writing into snapshot %d (stage %d) changed snapshot %d (stage %d)", query, target, stageOf[max(target, 0)], k, stageOf[k])
 			}
 		}
 		if target >= 0 {
 			whole, ctl := e, control
 			whole.filters, whole.labelFormats, ctl.filters, ctl.labelFormats = nil, nil, nil, nil
-			if !reflect.DeepEqual(whole, ctl) {
+			if !reflect.DeepEqual(canonicalExposure(whole), canonicalExposure(ctl)) {
 				t.Fatalf("%s: writing into snapshot %d (stage %d) changed the whole exposure", query, target, stageOf[target])
 			}
 		}
@@ -357,7 +367,8 @@ func checkExposureSnapshotsIsolated(t testing.TB, query string, pipeline []logql
 // again, on the empty pipeline, every stage kind alone, every ordered pair of
 // stage kinds and seeded random pipelines of up to ten stages (repeated
 // parsers, keep before and after a parser, numeric filters after a parser,
-// invalid regexps), and no stage's snapshot shares state with another.
+// invalid regexps), and a name or regexp added to one stage's snapshot shows
+// in no other.
 //
 // conformance: profiles/stage-field-exposure
 func TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines(t *testing.T) {
@@ -421,7 +432,7 @@ func TestPipelineAddsLabels_MatchesMainOnGeneratedPipelines(t *testing.T) {
 
 // FuzzPipelineAddsLabelsMatchesMain: on any log query the parser accepts, the
 // running walk's exposure equals main's prefix walk and keeps its snapshots
-// apart. Queries with more than maxFiltersForReference label filter and
+// apart (checkExposureSnapshotsIsolated). Queries with more than maxFiltersForReference label filter and
 // label_format stages are left out (the reference's time doubles with each).
 //
 // conformance: profiles/stage-field-exposure
