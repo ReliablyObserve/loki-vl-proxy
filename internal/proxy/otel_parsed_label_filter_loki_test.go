@@ -100,8 +100,9 @@ var otelParsedLabelQueries = func() []string {
 }()
 
 // TestOTelParsedLabelFilterMatchesLoki: the filters on an OpenTelemetry-named label after a parser answer what Loki
-// answers (recorded with the engine oracle) over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve,
-// LVP_RUN_ORACLES=1).
+// answers (recorded with the engine oracle for the metrics and the pipeline oracle for the lines a log query keeps),
+// through the full HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0
+// themselves (test/oracle/vl serve) with LVP_RUN_ORACLES=1.
 //
 // conformance: semantics/otel-name-label-filter-after-parser
 func TestOTelParsedLabelFilterMatchesLoki(t *testing.T) {
@@ -132,8 +133,58 @@ func TestOTelParsedLabelFilterMatchesLoki(t *testing.T) {
 			wantLines[at] = append(wantLines[at], c.Line)
 		}
 	}
+	check := func(t *testing.T, p *Proxy) {
+		t.Helper()
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil) // the default -label-style
+		for i, q := range otelParsedLabelLogQueries {
+			form := url.Values{"query": {q}, "start": {strconv.FormatInt(s0.UnixNano(), 10)}, "end": {strconv.FormatInt(s0.Add(5*time.Minute).UnixNano(), 10)},
+				"limit": {"1000"}, "direction": {"forward"}}
+			got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form.Encode(), nil)
+			if got.Code != 200 {
+				t.Errorf("%s: status %d %s", q, got.Code, got.Body.String())
+				continue
+			}
+			want := slices.Sorted(slices.Values(wantLines[i]))
+			if g := otelAnswerLines(t, got.Body.Bytes()); !slices.Equal(g, want) {
+				t.Errorf("%s: %d lines, Loki %d\n proxy %q\n Loki  %q", q, len(g), len(want), g, want)
+			}
+		}
+		for i, request := range set.Requests {
+			got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
+			want := answers[request.ID]
+			if err := recordedParserDifference(recordedParserCase{Status: want.Status, Response: want.Body}, got.Code, got.Body.Bytes()); err != nil {
+				t.Errorf("%s %s: %v", request.ID, otelParsedLabelQueries[i], err)
+			}
+		}
+	}
+	// The fake VictoriaLogs every run (its filters, unpack and stats over the same rows).
+	t.Run("fake", func(t *testing.T) {
+		var rows []pushdownRow
+		for _, row := range store.Rows {
+			pr := pushdownRow{ts: time.Unix(0, row.TS).UTC(), stream: map[string]string{}, vl: map[string]string{}}
+			for _, kv := range row.Stream {
+				pr.stream[kv[0]] = kv[1]
+			}
+			for _, kv := range row.Fields {
+				if kv[0] == "_msg" {
+					pr.msg = kv[1]
+				} else {
+					pr.vl[kv[0]] = kv[1]
+				}
+			}
+			rows = append(rows, pr)
+		}
+		srv, _ := newPushdownFakeVL(t, rows, nil)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", MetadataInventoryParallelism: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		check(t, p)
+	})
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
-		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
+		return
 	}
 	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
@@ -147,28 +198,8 @@ func TestOTelParsedLabelFilterMatchesLoki(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.storeBackendVersion(version.name, version.name)
-			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil) // the default -label-style
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			for i, q := range otelParsedLabelLogQueries {
-				form := url.Values{"query": {q}, "start": {strconv.FormatInt(s0.UnixNano(), 10)}, "end": {strconv.FormatInt(s0.Add(5*time.Minute).UnixNano(), 10)},
-					"limit": {"1000"}, "direction": {"forward"}}
-				got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form.Encode(), nil)
-				if got.Code != 200 {
-					t.Errorf("%s: status %d %s", q, got.Code, got.Body.String())
-					continue
-				}
-				want := slices.Sorted(slices.Values(wantLines[i]))
-				if g := otelAnswerLines(t, got.Body.Bytes()); !slices.Equal(g, want) {
-					t.Errorf("%s: %d lines, Loki %d\n proxy %q\n Loki  %q", q, len(g), len(want), g, want)
-				}
-			}
-			for i, request := range set.Requests {
-				got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
-				want := answers[request.ID]
-				if err := recordedParserDifference(recordedParserCase{Status: want.Status, Response: want.Body}, got.Code, got.Body.Bytes()); err != nil {
-					t.Errorf("%s %s: %v", request.ID, otelParsedLabelQueries[i], err)
-				}
-			}
+			check(t, p)
 		})
 	}
 }
