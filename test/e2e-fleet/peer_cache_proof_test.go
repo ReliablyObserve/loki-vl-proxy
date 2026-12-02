@@ -754,7 +754,7 @@ func patternsCount(t *testing.T, label, answer string) int {
 }
 
 const (
-	patternsSnapshotKey    = "__patterns_snapshot:v1"
+	patternsSnapshotKey    = "__patterns_snapshot:v2"
 	labelValuesSnapshotKey = "__label_values_index_snapshot:v1"
 )
 

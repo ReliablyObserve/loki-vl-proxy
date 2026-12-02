@@ -412,3 +412,65 @@ func TestPlainStreamLabel_NamesSharedAcrossAuthScopes(t *testing.T) {
 		t.Fatalf("a second auth scope must see the tenant's names at once: %v", got)
 	}
 }
+
+// A tenant-map reload drops the tenants' stream label names, which were listed
+// under the earlier routing: a request routed after it starts cold, a refresh
+// still listing when the reload came stores nothing such a request reads, and
+// a request routed before the reload keeps an entry of its own.
+//
+// conformance: semantics/plain-name-after-parser-reads-stream-label
+func TestPlainStreamLabel_TenantMapReloadForgetsNames(t *testing.T) {
+	b := &plainLabelsBackend{names: []string{"app", "level"}}
+	srv := httptest.NewServer(b)
+	defer srv.Close()
+	p := streamLabelsProxy(t, srv.URL, "buffered")
+	routed := func() context.Context {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("X-Scope-OrgID", "team-a")
+		return p.withRequestScope(r).Context()
+	}
+	p.ReloadTenantMap(map[string]TenantMapping{"team-a": {AccountID: "7", ProjectID: "0"}})
+	before := routed()
+	warmStreamLabels(t, p, before)
+	if got := p.knownTenantStreamLabelNames(before); len(got) == 0 {
+		t.Fatal("names not listed")
+	}
+
+	p.ReloadTenantMap(map[string]TenantMapping{"team-a": {AccountID: "8", ProjectID: "0"}})
+	after := routed()
+	if got := p.knownTenantStreamLabelNames(after); got != nil {
+		t.Fatalf("names listed under the earlier routing served after the reload: %v", got)
+	}
+
+	// A refresh listing across a reload.
+	b.mu.Lock()
+	b.delay = 300 * time.Millisecond
+	b.mu.Unlock()
+	if got := p.tenantStreamLabelNames(after); got != nil {
+		t.Fatalf("a cold tenant has names: %v", got)
+	}
+	p.ReloadTenantMap(map[string]TenantMapping{"team-a": {AccountID: "9", ProjectID: "0"}})
+	p.streamLabelNames.wg.Wait()
+	latest := routed()
+	if got := p.knownTenantStreamLabelNames(latest); got != nil {
+		t.Fatalf("a refresh started before the reload stored names read after it: %v", got)
+	}
+	p.streamLabelNames.mu.Lock()
+	for key, e := range p.streamLabelNames.byKey {
+		t.Errorf("entry %+v (fresh=%v) outlived the reload", key, !e.fresh.IsZero())
+	}
+	p.streamLabelNames.mu.Unlock()
+
+	// A request routed before the reload refreshes its own entry.
+	b.mu.Lock()
+	b.delay = 0
+	b.mu.Unlock()
+	p.tenantStreamLabelNames(before)
+	p.streamLabelNames.wg.Wait()
+	if got := p.knownTenantStreamLabelNames(before); len(got) == 0 {
+		t.Fatal("the earlier routing's own refresh stored nothing")
+	}
+	if got := p.knownTenantStreamLabelNames(latest); got != nil {
+		t.Fatalf("names listed under an earlier routing served to the current one: %v", got)
+	}
+}

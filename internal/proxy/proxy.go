@@ -875,7 +875,7 @@ const (
 	maxLabelValuesPeerSnapshotBytes  = 8 << 20
 	maxUpstreamErrorBodyBytes        = 4 << 10
 	labelValuesIndexSnapshotCacheKey = "__label_values_index_snapshot:v1"
-	patternsSnapshotCacheKey         = "__patterns_snapshot:v1"
+	patternsSnapshotCacheKey         = "__patterns_snapshot:v2" // patternsSnapshotVersion
 	// Keep pattern cache entries effectively permanent; updates replace by cache key.
 	patternsCacheRetention = 100 * 365 * 24 * time.Hour
 )
@@ -1293,6 +1293,13 @@ type patternSnapshotEntry struct {
 	// the snapshot answers those requests from it.
 	RequestKeys []string `json:"request_keys,omitempty"`
 }
+
+// patternsSnapshotVersion is the version of the pattern snapshot (the
+// -patterns-persist-path file and its peer copy, patternsSnapshotCacheKey).
+// Version 2: a snapshot entry is found by its tenant and query alone, so an
+// answer a build before it saved, which may have been translated with another
+// tenant's learned field aliases, is not restored (label_alias_scopes.go).
+const patternsSnapshotVersion = 2
 
 type patternsSnapshot struct {
 	Version         int                             `json:"version"`
@@ -2488,6 +2495,7 @@ func (p *Proxy) ReloadTenantMap(m map[string]TenantMapping) {
 	}
 	p.clearHeldErrors()
 	p.configMu.Unlock()
+	p.streamLabelNames.forgetTenants() // listed under the earlier routing of each tenant
 	p.labelValuesIndexMu.Lock()
 	p.labelValuesIndex = make(map[string]*labelValuesIndexState)
 	p.labelValuesIndexMu.Unlock()

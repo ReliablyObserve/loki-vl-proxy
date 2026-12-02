@@ -354,6 +354,7 @@
     "label-aliases-per-tenant": [
       "internal/proxy/label_alias_guards_test.go",
       "internal/proxy/label_alias_scopes_test.go",
+      "internal/proxy/learned_alias_cache_namespace_test.go",
       "internal/proxy/learned_alias_tenant_test.go"
     ],
     "limits-group-d-resolver": [
@@ -5062,6 +5063,9 @@
       "loki_api_v1_label",
       "loki_api_v1_labels"
     ],
+    "internal/proxy/learned_alias_cache_namespace_test.go": [
+      "label-aliases-per-tenant"
+    ],
     "internal/proxy/learned_alias_tenant_test.go": [
       "label-aliases-per-tenant",
       "loki_api_v1_labels",
@@ -8284,7 +8288,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1006,
+  "tests_with_markers": 1007,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
