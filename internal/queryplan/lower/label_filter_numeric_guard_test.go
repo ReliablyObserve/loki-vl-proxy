@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -138,4 +139,77 @@ func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 			t.Logf("%q, name of %d bytes: unguarded from %d comparisons", leaf, len(name)+1, first)
 		}
 	}
+}
+
+// Every numeric, duration or size comparison after one json or logfmt parser, alone or before a level filter, in a
+// log query or under count_over_time, either is left to the string translator or lowers to a text VictoriaLogs'
+// grammar reads back unchanged; a comparison the guarded form covers (a bound the plain filter reads, a plain name)
+// writes the guard and the error mark, so Loki's conversion errors are marked in the query's own read. With a
+// detected_level filter the derivation of the level makes the text pass numericGuardTextBudget, so it is written
+// without the mark (a recorded remaining difference of semantics/label-filter-numeric-error-label).
+//
+// conformance: semantics/label-filter-numeric-error-label
+func FuzzNumericGuardedLowering(f *testing.F) {
+	for _, s := range []string{"500", "200.5", "-3", "2e2", "0", ".5", "1e400", "0x10", "010", "1_000", "5s", "1m30s",
+		"100us", "100µs", "1h5m", "1d", "1KB", "1.5MiB", "10B", "1kb", "1EB", "99999999999999999999"} {
+		f.Add(s, uint8(4), uint8(0), uint8(0))
+	}
+	f.Add("5s", uint8(1), uint8(1), uint8(1))
+	f.Add("1KB", uint8(6), uint8(0), uint8(2))
+	f.Fuzz(func(t *testing.T, lit string, opSel, parserSel, shapeSel uint8) {
+		if len(lit) > 64 {
+			return
+		}
+		op := []string{"=", "==", "!=", ">", ">=", "<", "<="}[int(opSel)%7]
+		parser := []string{"json", "logfmt"}[int(parserSel)%2]
+		pipeline := `{app="a"} | ` + parser + ` | m ` + op + ` ` + lit
+		q := pipeline
+		switch shapeSel % 3 {
+		case 1:
+			q = pipeline + ` | detected_level="error"`
+		case 2:
+			q = `count_over_time(` + pipeline + ` [1m])`
+		}
+		if _, err := logql.Parse(q); err != nil {
+			return
+		}
+		lexpr, err := logql.Parse(pipeline)
+		if err != nil {
+			return
+		}
+		lq, ok := lexpr.(*logql.LogQuery)
+		if !ok || len(lq.Pipeline) != 2 {
+			return
+		}
+		lf, ok := lq.Pipeline[1].(*logql.LabelFilterStage)
+		if !ok || lf.Expr == nil || !lf.Expr.IsLeaf() || !isNumericComparison(lf.Expr) {
+			return
+		}
+		_, bounded := numericEqualityBound(lf.Expr)
+		guarded := bounded && NumericEqualityErrorPipeline(lq.Pipeline)
+		for _, prof := range []Profile{{}, {KeepLine: true}, {StreamFields: map[string]bool{"app": true}}} {
+			op2, err := PlanQuery(q, planOf(t, q), prof)
+			var nl *NotLoweredError
+			switch {
+			case errors.As(err, &nl):
+				continue
+			case err != nil:
+				t.Fatalf("%s: %v", q, err)
+			}
+			vq, ok := op2.(physical.VLQuery)
+			if !ok {
+				continue
+			}
+			parsed, err := logsql.Parse(vq.Text)
+			if err != nil {
+				t.Fatalf("%s: lowered %s does not parse: %v", q, vq.Text, err)
+			}
+			if again, err := logsql.Parse(parsed.String()); err != nil || again.String() != parsed.String() {
+				t.Fatalf("%s: lowered %s reads back as %s, which does not read again (%v)", q, vq.Text, parsed.String(), err)
+			}
+			if guarded && shapeSel%3 != 1 && !strings.Contains(vq.Text, `"LabelFilterErr" as __error__`) {
+				t.Fatalf("%s: a covered comparison lowered without the error mark: %s", q, vq.Text)
+			}
+		}
+	})
 }

@@ -47,6 +47,11 @@ why: |
   pipeline that does not mark conversion errors: it answers, with the
   differences listed below for such pipelines (about ten comparisons: 13 of
   `n >= 1` on short names, 6 size equalities; TestNumericGuardFallsBackPastTheTextBudget).
+  A detected_level filter in the pipeline writes the level's derivation,
+  over 8 KiB on its own, so a single comparison with a level filter
+  (`| json | status >= 500 | detected_level="error"`) is read without the
+  marks too (FuzzNumericGuardedLowering); the proxy counts such reads as
+  read_unmarked (operation numeric_filter_conversion_check).
 
   VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean rows
   over 24h, median of 9 interleaved runs, main's text against the
