@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func BenchmarkLogLineRows(b *testing.B) {
 		b.Run("Reader/"+rows.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), query, "", false, false, false); err != nil {
+				if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), query, "", false, false, false); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -50,7 +51,7 @@ func BenchmarkLogLineRows(b *testing.B) {
 			shape := newLogQueryShape(query)
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				_, _ = p.vlLogsToLokiWindowEntriesStream(bytes.NewReader(body), shape, false, false)
+				_, _ = p.vlLogsToLokiWindowEntriesStream(context.Background(), bytes.NewReader(body), shape, false, false)
 			}
 		})
 	}

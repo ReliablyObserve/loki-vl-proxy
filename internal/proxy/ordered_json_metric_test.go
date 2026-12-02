@@ -582,7 +582,7 @@ func TestOrderedJSONMetricNativeRewriteRequiresGuaranteedGroupAndClearedErrors(t
 func TestOrderedJSONMetricStructuredMetadataAndParserCollisions(t *testing.T) {
 	p := newTestProxy(t, "http://127.0.0.1:1")
 	row := map[string]string{"_stream": `{app="test"}`, "_msg": `{"trace_id":"json-value","same":"shared"}`, "trace_id": "metadata", "span_id": "span-value", "same": "shared"}
-	desc := p.logQueryStreamDescriptor(row["_stream"], "", make(map[string]map[string]string), make(map[string]cachedLogQueryStreamDescriptor))
+	desc := p.logQueryStreamDescriptor(p.labelTranslator, row["_stream"], "", make(map[string]map[string]string), make(map[string]cachedLogQueryStreamDescriptor))
 	base, err := p.orderedJSONBaseLabels(row, desc, make(map[string][]metadataFieldExposure))
 	if err != nil {
 		t.Fatal(err)

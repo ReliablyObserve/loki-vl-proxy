@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func BenchmarkJSONLineErrorLabelsRows(b *testing.B) {
 			b.Run(fmt.Sprintf("%s/categorized=%v", mix.name, categorized), func(b *testing.B) {
 				b.ReportAllocs()
 				for i := 0; i < b.N; i++ {
-					if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body.Bytes()), `{app="api"} | json`, "", categorized, categorized, false); err != nil {
+					if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body.Bytes()), `{app="api"} | json`, "", categorized, categorized, false); err != nil {
 						b.Fatal(err)
 					}
 				}

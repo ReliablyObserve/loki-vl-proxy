@@ -161,7 +161,7 @@ func TestFieldMappingLabelMode_BothStreamLabels(t *testing.T) {
 			t.Errorf("%s: the repeat queried VictoriaLogs %d times", mode, n)
 		}
 		// The tail labels.
-		entry, ok := p.indexLabelTailEntry(map[string]any{"_time": "2026-01-01T00:00:00Z", "_msg": "x",
+		entry, ok := p.indexLabelTailEntry(p.labelTranslator, map[string]any{"_time": "2026-01-01T00:00:00Z", "_msg": "x",
 			"_stream": `{k8s.node.name="node-a",k8s.pod.name="api-1",service.name="api"}`}, nil)
 		if !ok || !slices.Equal(slices.Sorted(maps.Keys(entry.stream)), want) {
 			t.Errorf("%s: tail labels %v, want %v", mode, entry.stream, want)

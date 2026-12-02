@@ -19,7 +19,7 @@ func BenchmarkParsedValueRestrictionBuild(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if p.parsedValueRestriction(plan) == nil {
+		if p.parsedValueRestriction(p.labelTranslator, plan) == nil {
 			b.Fatal("no restriction")
 		}
 	}

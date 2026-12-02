@@ -90,7 +90,7 @@ func TestPlaceholderExclusionDecision(t *testing.T) {
 		if plan == nil {
 			t.Fatalf("%s: no plan", c.query)
 		}
-		f, ok := p.placeholderExclusion(plan)
+		f, ok := p.placeholderExclusion(p.labelTranslator, plan)
 		if c.guard == "" {
 			if ok {
 				t.Errorf("%s: excludes placeholder rows (%s), want none", c.query, f)
@@ -110,7 +110,7 @@ func TestPlaceholderExclusionDecision(t *testing.T) {
 // The exclusion names the configured placeholder as well, and the stream label in its VictoriaLogs spelling.
 func TestPlaceholderExclusionCustomPlaceholder(t *testing.T) {
 	p := newJSONLineKeysProxy(t, true, "no message")
-	f, ok := p.placeholderExclusion(resolvedPlan(`max_over_time({a="b"} | unwrap amount [5m])`))
+	f, ok := p.placeholderExclusion(p.labelTranslator, resolvedPlan(`max_over_time({a="b"} | unwrap amount [5m])`))
 	want := `NOT (_msg:="missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field" OR _msg:="no message") OR {amount!=""}`
 	if !ok || f != want {
 		t.Fatalf("exclusion %q, want %q", f, want)
@@ -307,7 +307,7 @@ func FuzzPlaceholderExclusion(f *testing.F) {
 		if plan == nil {
 			return
 		}
-		filter, ok := p.placeholderExclusion(plan)
+		filter, ok := p.placeholderExclusion(p.labelTranslator, plan)
 		if !ok {
 			return
 		}

@@ -290,8 +290,9 @@ func (p *Proxy) deleteFilter(ctx context.Context, req deleteRequest) (string, er
 	}
 	normalized := req.query.String()
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
+	lt := p.labelsFor(ctx) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	labelFn := translator.WithStreamLabels(p.labelTranslator.ToVL, streamLabels)
+	labelFn := translator.WithStreamLabels(lt.ToVL, streamLabels)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
 	caps := p.logsqlCapabilities()
@@ -301,7 +302,7 @@ func (p *Proxy) deleteFilter(ctx context.Context, req deleteRequest) (string, er
 		return "", notServed("delete-query", err)
 	}
 	prof := loweringProfile(labelFn, streamFields, caps, false)
-	prof = p.labelTranslator.withAliases(prof)
+	prof = lt.withAliases(prof)
 	f, err := lower.PlanLogFilter(plan, prof)
 	if err != nil {
 		return "", notServed("delete-query", err)
