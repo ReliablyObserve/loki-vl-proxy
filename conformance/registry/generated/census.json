@@ -1335,6 +1335,9 @@
     "semantics/unwrap-bare-range-exposes-parsed-labels | compare:observed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | gap:fixed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | query",
+    "semantics/unwrap-bare-root-series-bucket-merge | compare:observed",
+    "semantics/unwrap-bare-root-series-bucket-merge | gap:fixed",
+    "semantics/unwrap-bare-root-series-bucket-merge | query",
     "semantics/unwrap-bytes-pushdown-near-2-64 | applies_to",
     "semantics/unwrap-bytes-pushdown-near-2-64 | compare:observed",
     "semantics/unwrap-bytes-pushdown-near-2-64 | gap:open",
@@ -1841,6 +1844,7 @@
     "internal/proxy/backend_version_source_test.go | backend-version-source",
     "internal/proxy/backend_version_source_test.go | vl-backend-version-source",
     "internal/proxy/bare_instant_detected_level_gap_test.go | semantics/instant-bare-range-detected-level-unknown",
+    "internal/proxy/bare_root_bucket_merge_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/binary_aggregation_differential_test.go | loki_api_v1_query",
     "internal/proxy/binary_aggregation_differential_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_aggregation_differential_test.go | semantics/aggregation-over-binary-dropped",
@@ -3153,6 +3157,7 @@
     "internal/proxy/without_pushdown_differential_test.go | semantics/without-sliding-sum-folded-buckets",
     "internal/proxy/zero_range_test.go | semantics/range-duration-grammar-wider-than-loki",
     "internal/proxy/zero_range_test.go | semantics/zero-range-metric",
+    "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go | semantics/json-count-mixed-window-binary-failures",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-and",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-eq",
@@ -3426,6 +3431,7 @@
     "internal/queryplan/lower/unwrap_dynamic_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_dynamic_window_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_keep_test.go | semantics/keep-before-unwrap-series-identity",
+    "internal/queryplan/lower/unwrap_root_identity_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/queryplan/lower/unwrap_stats_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/unwrap_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/unwrap_test.go | semantics/translator-writes-keyword-field-names-bare",
@@ -4016,6 +4022,9 @@
     "test/e2e-compat/unpack_metrics_test.go | semantics/unpack-instant-sum-rate-per-stream",
     "test/e2e-compat/unpack_metrics_test.go | semantics/unpack-parser-error-not-raised",
     "test/e2e-compat/unpack_metrics_test.go | semantics/unwrap-conversion-check-reads-unpack-unlike-loki",
+    "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go | loki_api_v1_query",
+    "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "test/e2e-compat/unwrap_conversion_error_test.go | loki_api_v1_query",
     "test/e2e-compat/unwrap_conversion_error_test.go | loki_api_v1_query_range",
     "test/e2e-compat/unwrap_conversion_error_test.go | parser-error-and-label-collision",
@@ -4148,12 +4157,12 @@
       "any": 50,
       "api": 126,
       "drilldown": 75,
-      "explore": 293,
+      "explore": 294,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1000,
+      "go": 1004,
       "playwright": 3
     },
     "page_kinds": {
@@ -4175,7 +4184,7 @@
     "shape_covers_distinct": 129,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 544
+    "wired_items": 545
   },
   "gates": [
     "A/B shape selection",

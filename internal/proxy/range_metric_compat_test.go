@@ -656,6 +656,7 @@ func TestQueryRange_FirstOverTimeUsesRawEvaluator(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newSlidingTestProxy(t, vlBackend.URL) // offset support anchors the unaligned bucket grid
+	p.queryPlanLowering = false                // the raw evaluator, which the root bucket merge (bare_root_bucket_merge.go) leaves what it cannot hold to
 	params := url.Values{}
 	params.Set("query", `first_over_time({app="nginx"} | json | unwrap latency [2m])`)
 	params.Set("start", strconv.FormatInt(base.Add(60*time.Second).Unix(), 10))

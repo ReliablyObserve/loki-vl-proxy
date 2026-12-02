@@ -541,6 +541,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// the series hash before the unwrap gate, kept apart from the text of the instant and step-bucket requests.
 		cacheKey = "\x00identity-ahead\x00" + cacheKey
 	}
+	cacheKey, rootIdentity := rootIdentityCacheKey(ctx, baseIdentity || ahead, cacheKey)
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
@@ -587,6 +588,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
+			prof.RootIdentity = rootIdentity
 			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
 			prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
 			// The planning budget (query_budget.go) stops the lowering at a node; a stopped lowering must not fall back
@@ -2278,6 +2280,11 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
+	if p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		return
+	}
+
 	// Loki's first evaluation includes the complete preceding range window.
 	fetchStart := time.Unix(0, startNanos).Add(-spec.rangeWindow).UTC().Format(time.RFC3339Nano)
 	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, fetchStart, r.FormValue("end"))
@@ -2377,9 +2384,8 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "min_over_time":
 		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
 	}
-	// first_over_time and last_over_time have no VictoriaLogs stats function
-	// (lib/logstorage/stats_*.go has no first/last); VictoriaLogs rejects them as
-	// a query parse error, so they go straight to the exact raw evaluator.
+	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
+	// bare one over a parser is read by tryBareRootBucketMerge.
 	if statsAggFunc == "" {
 		return false
 	}
@@ -2425,6 +2431,9 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	evalNanos, ok := parseFlexibleUnixNanos(r.FormValue("time"))
 	if !ok {
 		evalNanos = time.Now().UnixNano()
+	}
+	if p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos) {
+		return
 	}
 	startWindow := strconv.FormatInt(evalNanos-int64(spec.rangeWindow), 10)
 	endWindow := strconv.FormatInt(evalNanos, 10)

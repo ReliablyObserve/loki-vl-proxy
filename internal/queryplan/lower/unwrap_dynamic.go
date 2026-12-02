@@ -109,7 +109,17 @@ func dynamicIdentity(va *queryplan.VectorAgg, ra *queryplan.RangeAgg) (parser *q
 	default:
 		return nil, false
 	}
-	if va.By != nil && va.By.Without || ra.By != nil || ra.In == nil {
+	if va.By != nil && va.By.Without {
+		return nil, false
+	}
+	return dynamicRangeIdentity(ra)
+}
+
+// dynamicRangeIdentity is the parser of a range function whose series are a dynamic identity (the stream and every key
+// a json or logfmt parser extracts, or an extraction list's plain keys, less the unwrapped label): the part of
+// dynamicIdentity that reads the range aggregation alone.
+func dynamicRangeIdentity(ra *queryplan.RangeAgg) (parser *queryplan.Parse, ok bool) {
+	if ra.By != nil || ra.In == nil {
 		return nil, false
 	}
 	switch ra.Op {
@@ -157,6 +167,34 @@ func dynamicIdentity(va *queryplan.VectorAgg, ra *queryplan.RangeAgg) (parser *q
 	return parser, true
 }
 
+// RootDynamicUnwrapIdentity reports a range function at the root of the plan (no vector aggregation, no range
+// grouping) whose series are the dynamic identity of a parser of every key (dynamicRangeIdentity) and whose function
+// keeps a partial aggregate per bucket the proxy merges into Loki's windows: avg, stddev, stdvar, first and last over
+// time. An extraction list's identity and the additive and extreme functions are not named: they keep the series the
+// proxy reads for them today. The lowering writes the identity as Profile RootIdentity asks.
+func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
+	ra, ok := p.Root.(*queryplan.RangeAgg)
+	if !ok {
+		return false
+	}
+	_, ok = rootIdentityParser(ra)
+	return ok
+}
+
+// rootIdentityParser is the parser of a range aggregation whose series are a root dynamic identity.
+func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
+	switch ra.Op {
+	case logql.RangeAvgOverTime, logql.RangeStddevOverTime, logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime:
+	default:
+		return nil, false
+	}
+	parser, ok := dynamicRangeIdentity(ra)
+	if !ok || parser.Fields != nil {
+		return nil, false
+	}
+	return parser, true
+}
+
 // dynamicIdentityPipes are the pipes that write the series hash of each row (the top of this file): the line
 // unpacked under dynamicPrefix, every spelling of the unwrapped label deleted, the rest packed and hashed. They are
 // written as one text from the typed pipes.
@@ -167,6 +205,18 @@ func dynamicIdentityPipes(parser *queryplan.Parse, label string) string {
 // dynamicHashPipes are dynamicIdentityPipes up to the hash: the second unpack, the deletion of every spelling of the
 // unwrapped label, the canonical value of the series and the hash.
 func dynamicHashPipes(parser *queryplan.Parse, label string) string {
+	return dynamicUnpackPipes(parser, label) + dynamicPackHash
+}
+
+// dynamicKeyPipes are dynamicHashPipes without the hash: the series field holds the canonical value itself, which
+// the proxy reads the labels of a root series back from (Profile RootIdentity).
+func dynamicKeyPipes(parser *queryplan.Parse, label string) string {
+	return dynamicUnpackPipes(parser, label) + dynamicPackKey
+}
+
+// dynamicUnpackPipes are the pipes the identity starts with: the line unpacked a second time under the identity's
+// prefix and every spelling of the unwrapped label deleted.
+func dynamicUnpackPipes(parser *queryplan.Parse, label string) string {
 	unpack := dynamicUnpackJSON
 	if parser.Type == logql.ParserLogfmt {
 		unpack = dynamicUnpackLogfmt
@@ -176,7 +226,7 @@ func dynamicHashPipes(parser *queryplan.Parse, label string) string {
 	for i, sp := range spellings {
 		deleted[i] = logsql.QuoteFieldName(dynamicPrefix + sp)
 	}
-	return unpack + " " + logsql.PipeDelete{Labels: deleted}.String() + dynamicPackHash
+	return unpack + " " + logsql.PipeDelete{Labels: deleted}.String()
 }
 
 // The fixed pipes of dynamicIdentityPipes: the second unpack of each parser, the canonical value and its hash, and
@@ -190,11 +240,14 @@ func dynamicHashPipes(parser *queryplan.Parse, label string) string {
 // such text with a parser that refuses an infinity and any number longer than 27 characters (1e25, 1e-30, 1e308):
 // avg, sum and stddev then answer NaN. The math pipe gives the stats a number again.
 var (
+	rootSaveStreamID    = logsql.PipeCopy{Pairs: [][2]string{{"_stream_id", "__lvp_stream_id"}}}.String()
+	rootRestoreStreamID = logsql.PipeCopy{Pairs: [][2]string{{"__lvp_stream_id", "_stream_id"}}}.String() + " " +
+		logsql.PipeDelete{Labels: []string{"__lvp_stream_id"}}.String()
 	dynamicUnpackJSON   = logsql.PipeUnpackJSON{From: "_msg", ResultPrefix: dynamicPrefix}.String()
 	dynamicUnpackLogfmt = logsql.PipeUnpackLogfmt{From: "_msg", ResultPrefix: dynamicPrefix}.String()
-	dynamicPackHash     = " " + logsql.PipeSetStreamFields{Fields: dynamicPacked}.String() + " " +
-		logsql.PipeRename{Pairs: [][2]string{{"_stream", dynamicSeriesField}}}.String() + " " +
-		logsql.PipeHash{Fields: []string{dynamicSeriesField}, Result: dynamicSeriesField}.String()
+	dynamicPackKey      = " " + logsql.PipeSetStreamFields{Fields: dynamicPacked}.String() + " " +
+		logsql.PipeRename{Pairs: [][2]string{{"_stream", dynamicSeriesField}}}.String()
+	dynamicPackHash = dynamicPackKey + " " + logsql.PipeHash{Fields: []string{dynamicSeriesField}, Result: dynamicSeriesField}.String()
 	dynamicRenumber = " " + logsql.PipeMath{Expr: translate.UnwrapValueAlias, Alias: translate.UnwrapValueAlias}.String()
 )
 
@@ -244,6 +297,23 @@ func (q *unwrapQuery) withDynamicIdentity(va *queryplan.VectorAgg, ra *queryplan
 		q.pipes = append(q.pipes, dynamicIdentityPipes(parser, label))
 	}
 	q.kept, q.keptSet, q.dynamic = dynamicSeries, true, true
+}
+
+// withRootIdentity sets the series identity of q to the root dynamic identity (Profile RootIdentity): the canonical
+// value of the stream, the level fields and every parsed label less the unwrapped one, written before the unwrap gate,
+// and the chain that gives each row its detected_level as Loki's ingest does (the series carry it as a label).
+func (q *unwrapQuery) withRootIdentity(ra *queryplan.RangeAgg, label string) {
+	if q.keptSet {
+		return
+	}
+	parser, ok := rootIdentityParser(ra)
+	if !ok {
+		return
+	}
+	// set_stream_fields drops the row's _stream_id, which the unwrap error check reads a flagged row back by: it is
+	// kept in a field of its own across the pipe and written back after it.
+	q.ahead = " " + rootSaveStreamID + " " + dynamicKeyPipes(parser, label) + " " + rootRestoreStreamID
+	q.kept, q.keptSet, q.dynamic, q.chain = dynamicSeries, true, true, true
 }
 
 // listedStored are the fields of a row the series identity of an extraction list groups by before the labels the list
