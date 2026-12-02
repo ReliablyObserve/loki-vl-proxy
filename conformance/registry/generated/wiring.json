@@ -175,6 +175,7 @@
       "internal/proxy/fail_fast_unicode_test.go",
       "internal/proxy/keyword_fold_runes_test.go",
       "internal/proxy/level_after_stage_test.go",
+      "internal/proxy/ordered_json_logfmt_loki_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
       "internal/proxy/parser_probe_window_test.go",
@@ -5310,6 +5311,7 @@
       "semantics/ip-filter-json-stats-pushdown"
     ],
     "internal/proxy/ordered_json_logfmt_loki_test.go": [
+      "cache-response-key-versions",
       "semantics/ordered-logfmt-escaped-quote"
     ],
     "internal/proxy/ordered_json_metric_test.go": [

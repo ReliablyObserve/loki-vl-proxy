@@ -32,6 +32,10 @@ why: |
   recorded engine answers over VictoriaLogs v1.49.0 and v1.54.0 run in process
   (test/oracle/vl serve); it was not run on that stack.
 
+  Answers cached before the fix are not served: the response keys of a sum
+  grouped by detected_level over `| logfmt` carry the fence
+  `@ordered-logfmt-evaluator-v1:` (TestOrderedLogfmtEvaluatorFence).
+
   Layer: proxy raw-row evaluator (internal/proxy/ordered_json_metric.go
   parseLogfmt). The other readers of the tokenizer (detected_fields, the parser
   probe) are not changed here.

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -262,4 +265,30 @@ func mustAtoiSuffix(t *testing.T, id string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// An answer cached before the evaluator read logfmt as Loki does is not served after it: the response keys of the
+// ordered logfmt shapes carry the fence (an older key, without it, is another key), and other shapes keep their keys.
+//
+// conformance: semantics/ordered-logfmt-escaped-quote, cache-response-key-versions
+func TestOrderedLogfmtEvaluatorFence(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="ab\"cd" [1m]))`, true},
+		{`sum by (level, detected_level) (count_over_time({app="a"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))`, true},
+		{`topk(2, sum by (detected_level) (rate({app="a"} | logfmt | caller="c" [1m])))`, true},
+		{`sum by (detected_level) (count_over_time({app="a"} | json | logfmt | ID="v" [1m]))`, false},
+		{`sum by (level) (count_over_time({app="a"} | logfmt | ID="v" [1m]))`, false},
+		{`sum without (detected_level) (count_over_time({app="a"} | logfmt [1m]))`, false},
+		{`sum by (detected_level) (count_over_time({app="a"} |= "x" [1m]))`, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{"query": {tc.query}, "start": {"1"}, "end": {"2"}, "step": {"1"}}.Encode(), nil)
+		for _, site := range []responseKeySite{responseKeyCompatQuery, responseKeyCompatQueryRange, responseKeyInnerQueryRange} {
+			if got := strings.Contains(responseKeyFences(r, tc.query, site), orderedLogfmtEvaluatorResponseVersion); got != tc.want {
+				t.Errorf("%s (site %d): fenced %v, want %v", tc.query, site, got, tc.want)
+			}
+		}
+	}
 }
