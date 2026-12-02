@@ -52,6 +52,10 @@ const logLineCacheKeyVersion = "line-v5"
 // entries written under URL-only POST identities.
 const detectedMetadataCacheKeyVersion = "@detected-level-form-v2"
 
+// detectedFieldsExtractedSuffixVersion fences /detected_fields answers cached before a parsed key named like a
+// label of the row's own stream was listed as name_extracted (semantics/detected-fields-extracted-suffix).
+const detectedFieldsExtractedSuffixVersion = "@extracted-suffix-v1"
+
 // The Loki profile's sampled answer must never share a cache entry with an
 // index-enriched answer from older binaries or other metadata profiles.
 const sampledFieldCacheKeyVersion = "@detected-fields-sample-v3"
@@ -84,7 +88,9 @@ func readCacheKeyVersion(endpoint string) string {
 		return volumeCacheKeyVersion
 	case "index_stats":
 		return indexStatsCacheKeyVersion
-	case "detected_fields", "detected_field_values", "detected_labels":
+	case "detected_fields":
+		return detectedMetadataCacheKeyVersion + detectedFieldsExtractedSuffixVersion
+	case "detected_field_values", "detected_labels":
 		return detectedMetadataCacheKeyVersion
 	default:
 		return ""

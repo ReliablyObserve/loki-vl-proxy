@@ -993,6 +993,16 @@
       "loki-compatible-profile",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "SF11 logs, json then numeric label equality",
+     "query": "{service_name=\"api-gateway\"} | json | duration_ms=100",
+     "logs": true,
+     "covers": [
+      "semantics/label-filter-numeric-equality",
+      "profiles/stage-field-exposure",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
@@ -2675,6 +2685,45 @@
       "loki_api_v1_query"
      ],
      "instant": true
+    },
+    {
+     "name": "LF34 logs, logfmt then detected_level over a stored stream level",
+     "query": "{service_name=\"worker-service\"} | logfmt | detected_level=\"error\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF35 logs, json then detected_level not info",
+     "query": "{service_name=\"api-gateway\"} | json | detected_level!=\"info\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF36 logs, drop and decolorize then detected_level",
+     "query": "{service_name=\"api-gateway\"} | drop level | decolorize | detected_level=\"error\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF37 count by detected_level, level filter behind logfmt",
+     "query": "sum by (detected_level) (count_over_time({service_name=\"worker-service\"} | logfmt | detected_level!=\"info\" [1m]))",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
@@ -4022,7 +4071,7 @@
    ]
   },
   "parser-stream-grouped": {
-   "description": "A sum grouped by stream labels over `| json` and `| logfmt` with the errors dropped (the PS5 control of the parser-sum set). Loki writes a parsed key named like a stream label as name_extracted, so the answer is the query's with no parser; the proxy counts it with VictoriaLogs stats and serves it after an answer check and a one-row stream value check (semantics/stream-grouped-sum-skips-parsers). Before, the ordered JSON evaluator read every row and ran both parsers in the proxy: 400 past -manual-range-metric-row-limit at 24h. SG5 keeps the parser errors: Loki answers 400 on a line its JSON parser rejects, so it is served only after one more one-row read finds no such line (the bench seed's api-gateway lines are all JSON). SG6 (a parsed key) keeps the evaluator: a control.",
+   "description": "A sum grouped by stream labels over `| json` and `| logfmt` with the errors dropped (the PS5 control of the parser-sum set). Loki writes a parsed key named like a stream label as name_extracted, so the answer is the query's with no parser; the proxy counts it with VictoriaLogs stats and serves it after an answer check and a one-row stream value check (semantics/stream-grouped-sum-skips-parsers). Before, the ordered JSON evaluator read every row and ran both parsers in the proxy: 400 past -manual-range-metric-row-limit at 24h. SG5 keeps the parser errors: Loki answers 400 on a line its JSON parser rejects, so it is served only after one more one-row read finds no such line (the bench seed's api-gateway lines are all JSON). SG6 and SG7 group by a parsed key: where no line holds it as a logfmt key (one count per step through the extent cache), the sum is the json query's, counted with VictoriaLogs stats (semantics/parsed-key-sum-skips-logfmt).",
    "ranges": [
     "1h",
     "6h",
@@ -4085,10 +4134,21 @@
      "name": "SG6 count by a parsed key, json, logfmt, drop (control)",
      "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | json | logfmt | drop __error__, __error_details__ [5m]))",
      "covers": [
+      "semantics/parsed-key-sum-skips-logfmt",
       "semantics/stream-grouped-sum-skips-parsers",
       "parser-json",
       "parser-logfmt",
       "semantics/two-parsers-keep-one",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SG7 count by a parsed key, logfmt, json, drop",
+     "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | logfmt | json | drop __error__, __error_details__ [5m]))",
+     "covers": [
+      "semantics/parsed-key-sum-skips-logfmt",
+      "parser-json",
+      "parser-logfmt",
       "loki_api_v1_query_range"
      ]
     }
