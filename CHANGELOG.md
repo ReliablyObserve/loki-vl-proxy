@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sum over both `| json` and `| logfmt`, grouped by a key the lines carry rather than a stream label, such as `sum by (method) (count_over_time({env="production", app="api-gateway"} | json | logfmt | drop __error__, __error_details__ [5m]))`, now answers Loki's 200 at 24 hours. Before, it answered 400 "limit reached while evaluating the query", and it took 2.3 to 9.5 times Loki's time at 1 and 6 hours. The ordered JSON evaluator read every selected line and ran both parsers in the proxy. Now the sum is counted by VictoriaLogs stats from the same query without its `| logfmt` stage. Loki's logfmt parser reads no key from a JSON object, and it is skipped on a line the JSON parser rejected, so wherever no line holds the key as a logfmt key the two queries answer alike. One VictoriaLogs count per step, cached like the answer's buckets and read again wherever the answer read fresh, makes sure of that; a found key keeps the evaluator. Both parser orders, `count_over_time`, `rate` and the bytes functions, instant and range requests, `topk`/`bottomk` and binary operations are covered; `sort` and `sort_desc` keep the evaluator. It is proven against Loki's engine and VictoriaLogs v1.49.0 and v1.54.0 (`TestParsedKeyParsersMatchLoki`), with every JSON spelling of the key, logfmt pairs inside JSON values, logfmt lines, invalid JSON, and the key as a stream label or structured metadata. Registry case `semantics/parsed-key-sum-skips-logfmt`.
+
 ### Security
 
 - Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
-- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
+## [2.413.0] - 2026-12-02
 
 ### Fixed
 

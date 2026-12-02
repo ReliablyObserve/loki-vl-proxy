@@ -15,10 +15,10 @@ import (
 // proxy counts the query with no parser through VictoriaLogs stats and serves it after its checks. Over streams with
 // a level label whose JSON and logfmt lines carry other levels, plain text and broken JSON, each such sum, at an
 // instant and over a range, both parser orders, a rate, bytes and two labels, answers Loki's series and values; so
-// does a grouping by a parsed key, which keeps the evaluator. (A stream without the label in the window keeps the
+// does a grouping by a parsed key, both orders. (A stream without the label in the window keeps the
 // evaluator too; its answers are held by the Loki differential, internal/querycorpus.)
 //
-// conformance: semantics/stream-grouped-sum-skips-parsers, semantics/two-parsers-keep-one, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/stream-grouped-sum-skips-parsers, semantics/parsed-key-sum-skips-logfmt, semantics/two-parsers-keep-one, loki_api_v1_query_range, loki_api_v1_query
 func TestCompat_StreamGroupedParserSumsLikeLoki(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	app := fmt.Sprintf("streamgrouped%d", time.Now().UnixNano())
@@ -29,6 +29,13 @@ func TestCompat_StreamGroupedParserSumsLikeLoki(t *testing.T) {
 		{"app": app + "-nolevel", "pod": "c"},
 	}
 	total := 0
+	// JSON objects only: a grouping by their route key is the json query's stats.
+	var jsonLines []string
+	for i := 0; i < 120; i++ {
+		jsonLines = append(jsonLines, fmt.Sprintf(`{"route":"/r%d","n":%d}`, i%3, i))
+	}
+	pushStream(t, now.Add(-20*time.Minute), streamDef{Labels: map[string]string{"app": app + "-json"}, Lines: jsonLines, Interval: 10 * time.Second})
+	total += len(jsonLines)
 	for s, labels := range streams {
 		var lines []string
 		for i := 0; i < 120; i++ {
@@ -48,8 +55,12 @@ func TestCompat_StreamGroupedParserSumsLikeLoki(t *testing.T) {
 		`sum by (level) (bytes_over_time(` + s + ` | json | logfmt` + drop + ` [5m]))`,
 		`sum by (level, pod) (count_over_time(` + s + ` |= "n" | json | logfmt` + drop + ` [5m]))`,
 		`sum by (level) (count_over_time(` + s + ` | json | logfmt` + drop + ` [5m])) * 2`,
-		// A parsed key: the evaluator answers, as before.
+		// A parsed key: the json query's stats where no line holds it as a logfmt key, the evaluator here (the logfmt
+		// lines hold route=) (semantics/parsed-key-sum-skips-logfmt).
 		`sum by (route) (count_over_time(` + s + ` | json | logfmt` + drop + ` [5m]))`,
+		`sum by (route) (count_over_time(` + s + ` | logfmt | json` + drop + ` [5m]))`,
+		fmt.Sprintf(`sum by (route) (count_over_time({app=%q} | json | logfmt`+drop+` [5m]))`, app+"-json"),
+		fmt.Sprintf(`sum by (route) (count_over_time({app=%q} | logfmt | json`+drop+` [5m]))`, app+"-json"),
 	} {
 		for _, endpoint := range []string{"query", "query_range"} {
 			t.Run(endpoint+"/"+strconv.Itoa(i), func(t *testing.T) {

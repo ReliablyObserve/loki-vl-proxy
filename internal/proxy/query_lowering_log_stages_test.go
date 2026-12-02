@@ -333,15 +333,22 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	}
 	// The string translator reads a label filter before a parser whose name holds detected_level (`Adetected_level`)
 	// as Loki's detected_level and unpacks the line as logfmt first; the plan filters the label the query names, as
-	// Loki does (semantics/translator-reads-detected-level-in-a-longer-name).
+	// Loki does (semantics/translator-reads-detected-level-in-a-longer-name). The translator's text differs from the
+	// plan's by that unpack and by the filter pipes the plan folds into the stream filter or writes as a pipe of its
+	// own, so the two are compared without the unpack and with every filter pipe folded.
 	if name := translatorUnpackedLevelName(want); name != "" && name != "detected_level" &&
-		got == strings.Replace(want, " | unpack_logfmt | filter ", " ", 1) {
+		foldLevelFilterPipes(got) == foldLevelFilterPipes(want) {
 		want = got
 	}
 	if (got != want && got != lower.QuoteKeywordFieldText(want) && !respelled) || (gotErr == nil) != (wantErr == nil) {
 		return fmt.Sprintf("%q:\n flip on  %q %v\n flip off %q %v", q, got, gotErr, want, wantErr)
 	}
 	return ""
+}
+
+// foldLevelFilterPipes is a LogsQL text without its unpack_logfmt pipes and with each filter pipe written as a space.
+func foldLevelFilterPipes(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, " | unpack_logfmt", ""), " | filter ", " ")
 }
 
 // translatorUnpackedLevelName is the label the string translator's text filters right after the unpack_logfmt it adds
