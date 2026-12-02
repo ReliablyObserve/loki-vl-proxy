@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-
-- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
-
 ### Performance
 
 - Logs Drilldown charts answer within a second when VictoriaLogs is slow (#1821). A Drilldown chart (a metric `query_range` of the Logs Drilldown app: the level chart of each service on the landing page, the service page's charts) asks for a window relative to now, so every visit and refresh read its newest buckets from VictoriaLogs and waited for that read.
@@ -27,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every Logs Drilldown page request now has a budget that a pull request cannot exceed: VictoriaLogs calls, serial rounds, answer time and failed answers, per request and per page (landing, a landing tab, a service's Logs, Labels and Fields), at 1h and 24h, opened cold, repeated and refreshed, mid-hour and just after a UTC midnight. `TestDrilldownRequestBudgets` runs a whole proxy with the shipped flag defaults inside a virtual clock (testing/synctest) behind an in-memory VictoriaLogs that answers every select in 4 s, so a 60 s label wait like issue 1821's shows as calls and rounds on every pull request, without timing noise. The budgets start at today's numbers in `conformance/registry/drilldown-request-budgets.json` and only fall: a change that removes calls must lower them (`LVP_DRILLDOWN_BUDGETS_UPDATE=1`). The batched hour count of a label listing now makes its other segments wait on a `sync.WaitGroup` instead of inside a `sync.Once`; behaviour is unchanged, and the wait no longer stalls such a virtual clock.
   - The whole-page loads open at a fixed instant of each scenario, so a change that answers earlier requests sooner does not move the page's window and its calls.
   - A request's calls are every VictoriaLogs select the replica sent while it was loaded and settled: its own reads, before or after its answer, and the background work it set off (an asynchronous cache refresh, a prefetch). A load settles for at least 30 s and then until VictoriaLogs has been idle for 5 s, so a chain of background reads is counted whole by the load that set it off; the page phase opens 20 minutes into each scenario. Before, only the reads started before the answer counted, so a change that left a read running behind the answer, or moved it into a background refresh, looked cheaper than it was. The budgets under this measure were recorded on the code they were first recorded on (main before 2.401.0): none is above the earlier measure's.
+
+## [2.417.0] - 2026-12-02
+
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
 
 ## [2.416.0] - 2026-12-02
 
