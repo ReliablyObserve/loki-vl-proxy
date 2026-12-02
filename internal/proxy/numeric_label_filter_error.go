@@ -257,6 +257,12 @@ func numericEqualityPipeline(stages []logqlpkg.Stage) bool {
 	return lower.NumericEqualityErrorPipeline(stages)
 }
 
+// numericEqualityPrefixes answers numericEqualityPipeline for every prefix of
+// stages from one walk.
+func numericEqualityPrefixes(stages []logqlpkg.Stage) lower.NumericEqualityPrefixes {
+	return lower.NumericEqualityErrorPrefix(stages)
+}
+
 // numericFilterCountingQuery counts retained conversion-error rows separately
 // in the metric's existing stats read. Clean reads add no backend request;
 // flagged buckets use the same bounded stored-row lookup as unwrap errors.
