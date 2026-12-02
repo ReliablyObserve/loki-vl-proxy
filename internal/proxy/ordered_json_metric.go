@@ -623,7 +623,16 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 		if kept, ok := trailingKeepLabels(stages); !ok || len(kept) == 0 {
 			return false
 		}
-	} else if group == nil || group.Without || len(group.Labels) == 0 {
+	} else if group == nil || len(group.Labels) == 0 {
+		// An ungrouped sum (`sum(...)`, `sum by ()`) needs both parsers only where a stage reads a label they write;
+		// without one, Loki runs no parser for it (semantics/ungrouped-sum-skips-parsers).
+		if group != nil && group.Without || !slices.ContainsFunc(stages, func(s logqlpkg.Stage) bool {
+			_, filter := s.(*logqlpkg.LabelFilterStage)
+			return filter
+		}) {
+			return false
+		}
+	} else if group.Without {
 		return false
 	}
 	jsonSeen, logfmtSeen := false, false
