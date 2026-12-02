@@ -70,6 +70,7 @@
     "DrilldownAnswerBudget": 1000000000,
     "DrilldownBurstMaxFields": 30,
     "DrilldownBurstWindowMs": 50,
+    "DrilldownChartMaxBytes": 262144,
     "DrilldownFieldBatchMaxFields": 6,
     "DrilldownFieldBatchWindowMs": 100,
     "DrilldownMaxBackgroundRefreshes": 16,
