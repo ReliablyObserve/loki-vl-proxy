@@ -655,6 +655,58 @@ Load, query J over distinct windows (no cache reuse), one round per line:
 
 [//]: # (scenario:parsed-value-restriction:end)
 
+## Label listing after rows are written late
+
+A shipper delivers a backlog: rows arrive with timestamps hours back, into hours whose labels the proxy already cached.
+A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/labels`, over the last 24
+hours and must see the new labels, as on Loki. The proxy confirms its cached hours with one row count over the run of
+hours; when that count changed it now finds the changed hours with one more count by UTC hour, where it used to halve
+the run one count after another (registry decision `metadata-inventory-run-counts-by-hour`). The same happens on a
+replica that loads buckets stored with older row counts.
+
+- Ask: the first listing of the window (cold), the same listing again (repeat), the listing after rows were written
+  into k of the 22 settled hours (refresh), and the listing once more (repeat after refresh). VictoriaLogs calls are the
+  request's own, read from `X-Loki-VL-Backend-Calls`; "VL select calls while it ran and settled" is the change in the
+  VictoriaLogs `/select/` request counters from just before the request until three seconds after it, so it includes
+  background reads.
+- With the shipped defaults the proxy waits 17 s after the late rows, past its freshness bounds, so the refresh reads
+  VictoriaLogs; with the exact flags (`-metadata-max-staleness=0`) it waits 3 s.
+- Answers are compared with Loki's `/labels` for the same selector and window.
+
+[//]: # (scenario:labels-late-rows:start)
+
+Measured 2026-12-02 for [#1988](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1988). Main `0263caa34`, change `2026f7883`. Stack: colima-lvp VM, one stack: VictoriaLogs v1.54.0, Loki 3.7.10, main and change as images; exact flags -metadata-max-staleness=0 -recent-tail-refresh-max-staleness=2s, shipped defaults otherwise. Data: 22 settled hours of one stream per run, one row per hour, then one new stream written late into k of those hours; a 24h window ending now.
+
+Proxy flags: exact (-metadata-max-staleness=0).
+
+| changed hours | main: refresh, request's own VL calls | change: refresh, request's own VL calls | Loki | VL select calls while it ran and settled, main / change | counts by hour (change) | same labels as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `1 of 22 hours` | 0.011 s; 14 calls | 0.005 s; 5 calls | 0.002 / 0.002 s | 14 / 5 | 1 | yes / yes |
+| `6 of 22 hours` | 0.022 s; 47 calls | 0.006 s; 10 calls | 0.002 / 0.004 s | 47 / 10 | 1 | yes / yes |
+| `16 of 22 hours` | 0.064 s; 71 calls | 0.013 s; 20 calls | 0.003 / 0.002 s | 71 / 20 | 1 | yes / yes |
+
+Proxy flags: shipped defaults.
+
+| changed hours | main: refresh, request's own VL calls | change: refresh, request's own VL calls | Loki | VL select calls while it ran and settled, main / change | counts by hour (change) | same labels as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `1 of 22 hours` | 0.011 s; 12 calls | 0.005 s; 4 calls | 0.003 / 0.003 s | 15 / 7 | 1 | yes / yes |
+| `6 of 22 hours` | 0.023 s; 41 calls | 0.007 s; 10 calls | 0.003 / 0.003 s | 44 / 13 | 1 | yes / yes |
+| `16 of 22 hours` | 0.064 s; 63 calls | 0.011 s; 20 calls | 0.002 / 0.002 s | 66 / 23 | 1 | yes / yes |
+
+| changed hours | ask | request's own VL calls, main / change (both flag sets) |
+| --- | --- | --- |
+| `1 of 22 hours` | cold | 40 / 40 |
+| `1 of 22 hours` | repeat | 0 / 0 |
+| `1 of 22 hours` | repeat after refresh | 3 / 2-3 |
+| `6 of 22 hours` | cold | 40 / 40 |
+| `6 of 22 hours` | repeat | 0 / 0 |
+| `6 of 22 hours` | repeat after refresh | 2-3 / 2-3 |
+| `16 of 22 hours` | cold | 40 / 40 |
+| `16 of 22 hours` | repeat | 0 / 0 |
+| `16 of 22 hours` | repeat after refresh | 2-3 / 2-3 |
+
+[//]: # (scenario:labels-late-rows:end)
+
 ## Not shown here
 
 Figures quoted in the pull requests of these changes that this page does not repeat.
