@@ -114,3 +114,33 @@ func FuzzSpliceDrilldownChart(f *testing.F) {
 		}
 	})
 }
+
+// A request whose window start is not on the previous answer's step grid
+// (the window moved by a part of a step) takes none of its points: its
+// timestamps would not be the request's own. A start a whole number of steps
+// later splices.
+//
+// conformance: quality/drilldown-answer-budget, loki_api_v1_query_range
+func TestDrilldownChartSplice_RequiresTheSameStepGrid(t *testing.T) {
+	const s = int64(1e9)
+	cut := `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"a":"b"},"values":[[100,"1"]]}]}}`
+	prev := `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"a":"b"},"values":[[100,"7"],[120,"3"]]}]}}`
+	p := &Proxy{}
+	last := drilldownLastAnswer{startNs: 0, endNs: 130 * s, body: []byte(prev)}
+	for _, tc := range []struct {
+		name    string
+		startNs int64
+		want    bool
+	}{
+		{"moved by 7 s", 7 * s, false},
+		{"moved by half a step", 10 * s, false},
+		{"moved by one step", 20 * s, true},
+		{"moved by two steps", 40 * s, true},
+	} {
+		ref := drilldownLastAnswerRef{startNs: tc.startNs, endNs: 130*s + tc.startNs}
+		_, _, ok := p.drilldownChartSplice([]byte(cut), ref, last, 100*s, 20*s)
+		if ok != tc.want {
+			t.Errorf("%s: spliced=%v, want %v", tc.name, ok, tc.want)
+		}
+	}
+}
