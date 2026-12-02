@@ -37,6 +37,8 @@ type restrictionBackend struct {
 	callPaths []string
 	// fieldNames, when set, answers field_names in place of the rows' names.
 	fieldNames func(w http.ResponseWriter)
+	// refuse, when set, answers a restricted read with VictoriaLogs' query length refusal.
+	refuse bool
 }
 
 type countingGzipWriter struct {
@@ -72,6 +74,13 @@ func newRestrictionBackend(t testing.TB, rows []pushdownRow) *restrictionBackend
 		}
 		query := r.Form.Get("query")
 		raw := r.URL.Path == "/select/logsql/query" && !strings.HasSuffix(query, " | limit 1") && !isLevelPresenceQuery(query)
+		if raw && b.refuse && strings.Contains(query, ` | filter ~"`) {
+			b.mu.Lock()
+			b.rawReads++
+			b.mu.Unlock()
+			http.Error(w, "the `query` arg length cannot exceed -search.maxQueryLen=64 bytes; the current query length is "+strconv.Itoa(len(query))+" bytes", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Encoding", "gzip")
 		cw := &countingGzipWriter{ResponseWriter: w, gz: gzip.NewWriter(w)}
 		inner.Config.Handler.ServeHTTP(cw, r)
@@ -282,9 +291,9 @@ func TestParsedValueRestrictionAnswersLargeSelector(t *testing.T) {
 }
 
 // restrictionTargets are the filter values of the differential grid: a plain word, values holding the characters an
-// escape decodes to (a quote, a slash, a backslash, the letters of \n \t \b \f \r), digits a JSON number spells, and
-// non-ASCII text.
-var restrictionTargets = []string{"vvv", `a"b`, "a/b", `a\b`, "tenant-9", "0xbf", "1000", "zé€", "x=y", "\tz", "a b"}
+// escape decodes to (a quote, a slash, a backslash, the letters of \n \t \b \f \r, with and without a backslash),
+// digits a JSON number spells, and non-ASCII text.
+var restrictionTargets = []string{"vvv", `a"b`, "a/b", `a\b`, "tenant-9", "0xbf", "1000", "zé€", "x=y", "\tz", "a b", "nrtbf", `n\t`}
 
 // restrictionGridLines returns lines of one format that spell, in many ways, a value of the key ID, and lines that
 // hold the value elsewhere or not at all.
@@ -529,7 +538,8 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 	r.verify = false
 	ctx := context.Background()
 	base, _ := p.translateQueryWithContext(ctx, plan.statsQuery())
-	got, _, err := p.readRestrictedOrderedJSONRows(ctx, plan, r, base, base, start.Add(-plan.window), start, end, time.Minute)
+	reader, _ := p.newOrderedJSONRowReader()
+	got, _, err := p.readRestrictedOrderedJSONRows(ctx, plan, r, reader, base, base, start.Add(-plan.window), start, end, time.Minute)
 	want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
 	if seriesBody(t, plan, got, err, start, end, time.Minute) == seriesBody(t, plan, want, wantErr, start, end, time.Minute) {
 		t.Fatal("the fixture does not need the listing: a row held only by the field ID. must change the answer")
@@ -568,9 +578,11 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 			t.Fatalf("%s: filters %v, want %v", tc.query, got, tc.want)
 		}
 	}
-	long := strings.Repeat("x", parsedValueRestrictionMaxValue+1)
-	if _, ok := parsedValueFilterOf(mustLabelFilterCondition(t, "ID", "=", long)); ok {
-		t.Fatal("a value longer than the bound restricts the read")
+	// A long value has no bound of its own: the restricted query's length is held to VictoriaLogs' limit
+	// (TestParsedValueRestrictionTooLongReadsFullRows).
+	long := strings.Repeat("x", 4096)
+	if f, ok := parsedValueFilterOf(mustLabelFilterCondition(t, "ID", "=", long)); !ok || f.value != long {
+		t.Fatal("a long value does not restrict the read")
 	}
 	if _, ok := parsedValueFilterOf(mustLabelFilterCondition(t, "ID", "=", "\xff")); ok {
 		t.Fatal("an invalid UTF-8 value restricts the read")
@@ -598,10 +610,15 @@ func TestParsedValueRestrictionPipeText(t *testing.T) {
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	for _, tc := range []struct{ value, want string }{
 		{"vvv", ` | filter ~"vvv" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]" OR ID:*`},
-		{`a"b`, ` | filter ~"a\"b" OR ~"\\\\[^\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdeghijklmopqsuvwxyz]" OR ID:*`},
-		{"tenant", ` | filter ~"tenant" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmnopqstuvwxyz]" OR ID:*`},
+		{`a"b`, ` | filter ~"a\"b" OR ~"\\\\[^\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]" OR ID:*`},
+		// A letter of an escape in the value without a backslash: the escape decodes to a character the value does
+		// not hold, or keeps its backslash (escapeHazardFilters), so the stack trace escapes \n and \t are no hazard.
+		{"payment-service", ` | filter ~"payment-service" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]" OR ID:*`},
+		// With a backslash in the value, the escape of a letter the value holds stays a hazard.
+		{`a\nb`, ` | filter ~"a\\\\nb" OR ~"\\\\[^\"/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdeghijklmnopqsuvwxyz]" OR ID:*`},
+		{"tenant", ` | filter ~"tenant" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]" OR ID:*`},
 		{"x | delete _msg", ""}, // a space: no restriction
-		{"x|delete`_msg`)OR(*", ` | filter ~"x\\|delete` + "`" + `_msg` + "`" + `\\)OR\\(\\*" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqstuvwxyz]" OR ID:*`},
+		{"x|delete`_msg`)OR(*", ` | filter ~"x\\|delete` + "`" + `_msg` + "`" + `\\)OR\\(\\*" OR ~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]" OR ID:*`},
 	} {
 		plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=` + strconv.Quote(tc.value) + ` [1m]))`)
 		if !ok {
@@ -643,6 +660,9 @@ func FuzzParsedValueRestriction(f *testing.F) {
 		{"vvv", `ID=vvv`, "logfmt"}, {"vvv", `ID="\u0076vv"`, "logfmt"}, {`a"b`, `ID="a\"b"`, "logfmt"},
 		{"vvv", `{"ID":"\u0076vv"}`, "json"}, {"1000", `{"ID":1000}`, "json"}, {"a b", "{\"ID\":\"a\xffb\"}", "json"},
 		{"x`y", "ID=x`y", "logfmt"}, {`a\b`, `{"ID":"a\\b"}`, "json"},
+		// A value holding the letter of an escape: decoded (quoted logfmt, JSON) or kept as written (unquoted logfmt).
+		{"anb", `ID="a\nb"`, "logfmt"}, {"anb", `ID=a\nb`, "logfmt"}, {`a\nb`, `ID=a\nb`, "logfmt"}, {`a\nb`, `ID="a\\nb"`, "logfmt"},
+		{"payment", `{"ID":"pay\nment","stack":"x\n\tat y"}`, "json"}, {`a\tb`, `{"ID":"a\\tb"}`, "json"},
 	} {
 		f.Add(seed[0], seed[1], seed[2] == "json")
 	}
@@ -676,16 +696,17 @@ func FuzzParsedValueRestriction(f *testing.F) {
 	})
 }
 
-// A field names listing that fails, is too long or cannot be read sends the request to the full read: the restricted
-// answer is only kept when the listing proves it.
+// A field names listing that fails, cannot be read or holds no time field (an answer that is not a listing of the
+// window's rows) sends the request to the full read: the restricted answer is only kept when the listing proves it.
 func TestParsedValueRestrictionListingFailureReadsFullRows(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
 	for name, answer := range map[string]func(w http.ResponseWriter){
-		"status": func(w http.ResponseWriter) { http.Error(w, "unavailable", http.StatusServiceUnavailable) },
-		"too long": func(w http.ResponseWriter) {
-			_, _ = w.Write([]byte(`{"values":[` + strings.Repeat(`{"value":"x","hits":1},`, mixedClassFieldNamesMaxBody/20) + `{"value":"y","hits":1}]}`))
+		"status":        func(w http.ResponseWriter) { http.Error(w, "unavailable", http.StatusServiceUnavailable) },
+		"not a listing": func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{}`)) },
+		"no time field": func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":1},{"value":"app","hits":1}]}`))
 		},
 		"invalid": func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"values":`)) },
 	} {
@@ -823,10 +844,253 @@ func TestParsedValueRestrictionTooLongReadsFullRows(t *testing.T) {
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
 	r := p.parsedValueRestriction(plan)
 	long := strings.Repeat("x", vlDefaultMaxQueryLen)
-	if _, done, err := p.readRestrictedOrderedJSONRows(context.Background(), plan, r, long, long, start.Add(-plan.window), start, end, time.Minute); done || err != nil {
+	reader, _ := p.newOrderedJSONRowReader()
+	if _, done, err := p.readRestrictedOrderedJSONRows(context.Background(), plan, r, reader, long, long, start.Add(-plan.window), start, end, time.Minute); done || err != nil {
 		t.Fatalf("done %v err %v, want the full read", done, err)
 	}
 	if b.rawReads != 0 {
 		t.Fatalf("a query over the length limit was sent")
+	}
+}
+
+// One evaluation has one row limit and one byte limit: when the restricted read is not proven (the window holds a
+// stored spelling of the label that it does not cover) and the request reads the full rows after it, the rows and
+// bytes the restricted read took stay charged to the request, so a request never reads up to twice its budget.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionFallbackSharesReadBudget(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
+	rows := restrictionRows(s0, 200, "logfmt")
+	for i := 5; i < len(rows); i += 50 {
+		rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID": "vvv"}
+	}
+	for _, budget := range []string{"rows", "bytes"} {
+		t.Run(budget, func(t *testing.T) {
+			b := newRestrictionBackend(t, rows)
+			p := newRestrictionProxy(t, b.url, 0)
+			if _, err := fullReadSeries(t, p, plan, start, end, time.Minute); err != nil || b.rawReads != 1 {
+				t.Fatalf("full read: %v, reads %d", err, b.rawReads)
+			}
+			// The budget the full read alone takes: it answers within it.
+			switch budget {
+			case "rows":
+				p.rangeMetricRowLimit = len(rows)
+			case "bytes":
+				p.orderedJSONMaxBytes = b.rawBytes
+			}
+			if _, err := fullReadSeries(t, p, plan, start, end, time.Minute); err != nil {
+				t.Fatalf("the full read alone must fit its budget: %v", err)
+			}
+			b.reset()
+			_, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+			if b.rawReads != 2 {
+				t.Fatalf("raw reads %d, want the restricted read and then the full read", b.rawReads)
+			}
+			if err == nil {
+				t.Fatal("the restricted read and the full read after it were charged to two budgets")
+			}
+			if status, _, _ := lokiClientError(context.Background(), err); status == http.StatusOK {
+				t.Fatalf("err %v", err)
+			}
+		})
+	}
+}
+
+// A restriction that was not proven for a selector and its labels is remembered (the field names cache's TTL, per
+// tenant and auth scope): the next request over the same selector reads the full rows at once, with no restricted
+// read and no listing, whatever its window or value. A stored spelling the listing teaches as an alias of the label
+// (LearnFieldAliases) joins the restriction's stored names, so the request after it is restricted again, and proven.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionRemembersUnproven(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	type request struct {
+		value           string
+		start           time.Time
+		reads, listings int
+		outcome         string
+	}
+	for _, tc := range []struct {
+		name       string
+		fieldNames func(w http.ResponseWriter)
+		requests   []request
+	}{
+		{"listing fails", func(w http.ResponseWriter) { http.Error(w, "unavailable", http.StatusServiceUnavailable) }, []request{
+			{"vvv", start, 2, 1, "uncovered"}, // the restricted read, the failed listing, the full read
+			{"vvv", start, 1, 0, "unproven_cached"},
+			{"other1", start.Add(time.Minute), 1, 0, "unproven_cached"},
+		}},
+		{"sanitized spelling learned", nil, []request{
+			{"vvv", start, 2, 1, "uncovered"},  // the listing finds ID., not covered: the full read
+			{"vvv", start, 1, 0, "restricted"}, // ID. is now an alias of ID: restricted, proven by the cached listing
+			{"other1", start.Add(time.Minute), 1, 1, "restricted"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := restrictionRows(s0, 2000, "logfmt")
+			for i := 5; i < len(rows); i += 50 {
+				rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID": "vvv"}
+			}
+			b := newRestrictionBackend(t, rows)
+			b.fieldNames = tc.fieldNames
+			p := newRestrictionProxy(t, b.url, 0)
+			for i, rq := range tc.requests {
+				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + rq.value + `" [1m]))`)
+				want, wantErr := fullReadSeries(t, p, plan, rq.start, end, time.Minute)
+				b.reset()
+				got, err, outcome := collectRestricted(t, p, plan, rq.start, end)
+				if g, w := seriesBody(t, plan, got, err, rq.start, end, time.Minute), seriesBody(t, plan, want, wantErr, rq.start, end, time.Minute); g != w {
+					t.Fatalf("request %d: answer differs from the full read\n got: %s\nwant: %s", i, g, w)
+				}
+				if b.rawReads != rq.reads || len(b.listings) != rq.listings || outcome != rq.outcome {
+					t.Fatalf("request %d: raw reads %d, listings %d, outcome %q; want %d, %d, %q", i, b.rawReads, len(b.listings), outcome, rq.reads, rq.listings, rq.outcome)
+				}
+			}
+		})
+	}
+}
+
+// The listing that proves a restriction is the label routes' cached field names listing: a second request over the
+// same selector and settled window (another value, another aggregation) lists nothing, while a window that reaches
+// the inventory's unsealed edge is listed again after its read.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionReusesCachedListing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		s0       time.Time
+		listings int // listings of the second request
+	}{
+		{"settled window", time.Unix(1700000400, 0).UTC(), 0},
+		{"window at the unsealed edge", time.Now().Add(-5 * time.Minute).Truncate(time.Second).UTC(), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start, end := tc.s0.Add(time.Minute), tc.s0.Add(5*time.Minute)
+			b := newRestrictionBackend(t, restrictionRows(tc.s0, 200, "logfmt"))
+			p := newRestrictionProxy(t, b.url, 0)
+			for i, query := range []string{
+				`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`,
+				`sum by (level, detected_level) (count_over_time({app="a"} | logfmt | ID="other3" | drop __error__, __error_details__ [1m]))`,
+			} {
+				plan, _ := compileOrderedJSONMetric(query)
+				want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
+				b.reset()
+				got, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+				if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, wantErr, start, end, time.Minute); g != w {
+					t.Fatalf("request %d: answer differs from the full read\n got: %s\nwant: %s", i, g, w)
+				}
+				listings := 1
+				if i == 1 {
+					listings = tc.listings
+				}
+				if b.rawReads != 1 || len(b.listings) != listings {
+					t.Fatalf("request %d: raw reads %d, listings %d; want 1, %d", i, b.rawReads, len(b.listings), listings)
+				}
+			}
+		})
+	}
+}
+
+// A restricted text VictoriaLogs refuses (its query length limit, lower than the default) is read as without the
+// restriction, with the same answer; the limit the refusal names is learned, so the next request does not send a
+// restricted text over it.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionRefusalReadsFullRows(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	b := newRestrictionBackend(t, restrictionRows(s0, 200, "logfmt"))
+	b.refuse = true
+	p := newRestrictionProxy(t, b.url, 0)
+	p.vlRefusalPrediction = true
+	for i, value := range []string{"vvv", "other2"} {
+		plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + value + `" [1m]))`)
+		b.refuse = false
+		want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
+		b.refuse = true
+		b.reset()
+		got, err, outcome := collectRestricted(t, p, plan, start, end)
+		if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, wantErr, start, end, time.Minute); g != w {
+			t.Fatalf("request %d: answer differs from the full read\n got: %s\nwant: %s", i, g, w)
+		}
+		if reads, o := []int{2, 1}[i], []string{"refused", "too_long"}[i]; b.rawReads != reads || len(b.listings) != 0 || outcome != o {
+			t.Fatalf("request %d: raw reads %d, listings %d, outcome %q; want %d, 0, %q", i, b.rawReads, len(b.listings), outcome, reads, o)
+		}
+	}
+	if p.vlQueryLenLimit() != 64 {
+		t.Fatalf("learned query length limit %d, want 64", p.vlQueryLenLimit())
+	}
+}
+
+// collectRestricted runs collectOrderedJSONMetric with a request telemetry and returns the outcome its parsed value
+// restriction recorded (noteRestriction), "" when none.
+func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, start, end time.Time) (map[string]manualSeriesSamples, error, string) {
+	t.Helper()
+	rt := newRequestTelemetry()
+	ctx := context.WithValue(context.Background(), requestTelemetryKey, rt)
+	series, err := p.collectOrderedJSONMetric(ctx, plan, start, end, time.Minute)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	outcome := ""
+	for _, o := range []string{"restricted", "uncovered", "refused", "too_long", "unproven_cached"} {
+		if n := rt.internalOpsByType[internalOperationBreakdownKey("parsed_value_restriction", o)]; n > 0 {
+			if outcome != "" || n != 1 {
+				t.Fatalf("more than one restriction outcome: %s, %s x%d", outcome, o, n)
+			}
+			outcome = o
+		}
+	}
+	return series, err, outcome
+}
+
+// The VictoriaLogs calls of the listing that proves a restriction, with the metadata inventory on (the default): one
+// field_names call per window, never one per inventory bucket. A settled window's listing is cached (another value or
+// aggregation over the same selector and window lists nothing); a window that reaches the unsealed edge is listed
+// after every read.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionListingCalls(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, window := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour} {
+		t.Run(window.String(), func(t *testing.T) {
+			s0 := now.Add(-window - 10*time.Minute)
+			var rows []pushdownRow
+			for i, at := 0, s0; at.Before(now); i, at = i+1, at.Add(window/400) {
+				rows = append(rows, pushdownRow{ts: at, stream: map[string]string{"app": "a"}, msg: fmt.Sprintf(`level=info ID=%s msg="q \"x\" %d"`, []string{"vvv", "other"}[i%2], i)})
+			}
+			b := newRestrictionBackend(t, rows)
+			p, err := New(Config{BackendURL: b.url, Cache: cache.New(time.Hour, 100000), LogLevel: "error", BackendCompression: "gzip"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !p.metadataInventoryEnabled() {
+				t.Fatal("the metadata inventory is off")
+			}
+			p.storeBackendVersion("v1.50.0", "v1.50.0")
+			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+			listings := func(value string, start, end time.Time) int {
+				t.Helper()
+				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + value + `" [1m]))`)
+				b.reset()
+				if _, err, outcome := collectRestricted(t, p, plan, start, end); err != nil || outcome != "restricted" {
+					t.Fatalf("%v %q", err, outcome)
+				}
+				return len(b.listings)
+			}
+			settledEnd := now.Add(-5 * time.Minute)
+			for _, step := range []struct {
+				name       string
+				value      string
+				start, end time.Time
+				want       int
+			}{
+				{"settled, cold", "vvv", settledEnd.Add(-window), settledEnd, 1},
+				{"settled, another value", "other", settledEnd.Add(-window), settledEnd, 0},
+				{"unsealed edge", "vvv", now.Add(-window), now, 1},
+				{"unsealed edge, repeat", "other", now.Add(-window), now, 1},
+			} {
+				if got := listings(step.value, step.start, step.end); got != step.want {
+					t.Fatalf("%s: field_names calls %d, want %d", step.name, got, step.want)
+				}
+			}
+		})
 	}
 }

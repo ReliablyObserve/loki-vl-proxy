@@ -3948,15 +3948,16 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 		}
 		return nil, pipelineErr
 	}
-	if restriction := p.parsedValueRestriction(plan); restriction != nil {
-		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go).
-		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
-			return series, err
-		}
-	}
 	reader, err := p.newOrderedJSONRowReader()
 	if err != nil {
 		return nil, err
+	}
+	if restriction := p.parsedValueRestriction(plan); restriction != nil {
+		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
+		// a fallback reads the full rows into the same reader, its budget already charged.
+		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
+			return series, err
+		}
 	}
 	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(plan), start.Add(-plan.window), end, start, end, step); err != nil {
 		return nil, err

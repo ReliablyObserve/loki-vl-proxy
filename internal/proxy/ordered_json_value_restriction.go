@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -40,9 +42,6 @@ import (
 // with AND. Plans the proof does not cover keep the full read: mixed parsers (#1877's route), an unpack or a
 // projected JSON key, a placeholder line built from fields (-json-line-fields-as-line-keys), and the labels the read
 // path derives (detected_level, level, service_name) or Loki reserves (a leading underscore).
-
-// parsedValueRestrictionMaxValue bounds the value a restriction quotes into the fetch query.
-const parsedValueRestrictionMaxValue = 1024
 
 // parsedValueEscapes are the escapes JSON strings and Loki's logfmt values decode (\uXXXX aside, which may decode to
 // any character): the character after the backslash and the one it decodes to.
@@ -93,7 +92,7 @@ func parsedValueFilterOf(condition translate.DropCondition) (parsedValueFilter, 
 		return parsedValueFilter{}, false
 	}
 	label, value := condition.Field, condition.Value
-	if value == "" || len(value) > parsedValueRestrictionMaxValue || !utf8.ValidString(value) ||
+	if value == "" || !utf8.ValidString(value) ||
 		strings.ContainsRune(value, utf8.RuneError) || strings.ContainsRune(value, ' ') {
 		return parsedValueFilter{}, false
 	}
@@ -105,15 +104,21 @@ func parsedValueFilterOf(condition translate.DropCondition) (parsedValueFilter, 
 }
 
 // escapeHazardFilters returns the filters of the lines holding an escape that may decode to a character of value: a
-// backslash followed by any character but the escapes of parsedValueEscapes whose character and decoded character
-// are both outside value. Requiring both keeps the bound whether a decoder reads such an escape or keeps its
-// character. The letters stay out of the wide class (two regexps, which VictoriaLogs cannot merge back into one wide
-// class holding the letters; see vlNotInRun).
+// backslash followed by any character but the escapes of parsedValueEscapes that are safe for value. An escape \c
+// with decoded character d is safe when d is not in value and value does not hold both c and a backslash. The
+// evaluator's decoders either decode such an escape to d (a quoted logfmt value, lokiLogfmtUnquote; a JSON string,
+// orderedJSONScalar), so the label holds d and is not value, or keep its text as written (an unquoted logfmt value,
+// parseLogfmtFields), so the label is text of the line and the line holds value if the label is value (and the label
+// holds both the backslash and c); none drops the backslash and keeps c alone. A JSON log line with a stack trace
+// holds \n and \t: a value with an n or a t but no backslash (a service name) no longer keeps every such line. The
+// letters stay out of the wide class (two regexps, which VictoriaLogs cannot merge back into one wide class holding
+// the letters; see vlNotInRun).
 func escapeHazardFilters(value string) []logsql.FilterExpr {
 	var others, letters strings.Builder
 	safe := map[byte]bool{}
+	backslash := strings.IndexByte(value, '\\') >= 0
 	for _, e := range parsedValueEscapes {
-		if strings.IndexByte(value, e[0]) < 0 && strings.IndexByte(value, e[1]) < 0 {
+		if strings.IndexByte(value, e[1]) < 0 && (strings.IndexByte(value, e[0]) < 0 || !backslash) {
 			safe[e[0]] = true
 		}
 	}
@@ -238,41 +243,127 @@ func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 	return true
 }
 
-// readRestrictedOrderedJSONRows reads the rows of the restricted fetch query and returns their series. done is false
-// when the window holds a stored field name the restriction does not cover (or its field names cannot be listed):
-// the caller then reads the full rows, as without a restriction. The listing follows the read, so it sees every row
-// the read saw.
-func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *orderedJSONMetricPlan, r *valueRestriction, base, query string, from, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, bool, error) {
+// readRestrictedOrderedJSONRows reads the rows of the restricted fetch query into reader and returns their series.
+// done is false when the restriction is not proven for the window: the window holds a stored field name the
+// restriction does not cover, its field names cannot be listed, or VictoriaLogs refuses the restricted text (or it is
+// longer than VictoriaLogs' query length limit). The caller then reads the full rows into the same reader, with its
+// series cleared and the rows and bytes read so far still charged: one row limit and one byte limit per evaluation.
+// A request whose restriction was not proven for the same selector and labels within the field names cache's TTL
+// reads the full rows at once (restrictionUnprovenKey). The listing follows the read, so the part of the window the
+// cached listing does not hold (its unsealed edge, metadataInventorySealLag) is listed after the rows were read.
+func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *orderedJSONMetricPlan, r *valueRestriction, reader *orderedJSONRowReader, base, query string, from, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, bool, error) {
 	restricted := query + r.pipe + p.orderedJSONRowProjection(plan)
-	if len(restricted) > vlDefaultMaxQueryLen {
-		return nil, false, nil // VictoriaLogs would refuse the longer text: read as without a restriction
+	if len(restricted) > p.vlQueryLenLimit() {
+		p.noteRestriction(ctx, "too_long") // VictoriaLogs would refuse the longer text: read as without a restriction
+		return nil, false, nil
 	}
-	reader, err := p.newOrderedJSONRowReader()
-	if err != nil {
-		return nil, true, err
+	unproven := p.restrictionUnprovenKey(ctx, base, r)
+	if _, ok := p.cachedFieldNames(ctx, unproven); ok {
+		p.noteRestriction(ctx, "unproven_cached")
+		return nil, false, nil
 	}
 	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, restricted, from, end, start, end, step); err != nil {
+		if vlRefusalFailure(err, nil) && ctx.Err() == nil {
+			p.noteRestriction(ctx, "refused")
+			p.storeFieldNames(unproven, []string{"refused"})
+			clear(reader.series)
+			return nil, false, nil
+		}
 		return nil, true, err
 	}
 	if r.verify {
-		names, ok := p.orderedJSONWindowFieldNames(ctx, base, from, end)
+		names, ok := p.restrictionWindowFieldNames(ctx, base, from, end)
 		if !ok || !r.coversFieldNames(p, names) {
-			traceStep(ctx, slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/restriction_uncovered"})
+			p.noteRestriction(ctx, "uncovered")
+			if ctx.Err() == nil {
+				p.storeFieldNames(unproven, []string{"uncovered"})
+			}
+			clear(reader.series)
 			return nil, false, nil
 		}
 	}
-	traceStep(ctx, slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/restricted"})
+	p.noteRestriction(ctx, "restricted")
 	series, err := capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))
 	return series, true, err
 }
 
-// orderedJSONWindowFieldNames lists the stored field names of the rows base selects in [from, to] (both inclusive,
-// as the raw read). The call is not cached or coalesced: it must see every row the read before it saw.
-func (p *Proxy) orderedJSONWindowFieldNames(ctx context.Context, base string, from, to time.Time) ([]string, bool) {
+// noteRestriction records how a request's parsed value restriction ended, in its trace and in
+// loki_vl_proxy_internal_operation_total{operation="parsed_value_restriction"}: restricted (the answer came from the
+// restricted read), uncovered (the window's field names did not prove it, or could not be listed), refused
+// (VictoriaLogs refused the restricted text), too_long (longer than VictoriaLogs' query length limit) or
+// unproven_cached (a restriction remembered as not proven): every outcome but restricted reads the full rows.
+func (p *Proxy) noteRestriction(ctx context.Context, outcome string) {
+	traceStep(ctx, slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/restriction_" + outcome})
+	p.observeInternalOperation(ctx, "parsed_value_restriction", outcome, 0)
+}
+
+// vlQueryLenLimit is VictoriaLogs' -search.maxQueryLen: the value its last refusal named (learnedMaxQueryLen), or its
+// default.
+func (p *Proxy) vlQueryLenLimit() int {
+	if p.caps != nil {
+		if learned := p.learnedMaxQueryLen(p.caps.Backend()); learned > 0 {
+			return learned
+		}
+	}
+	return vlDefaultMaxQueryLen
+}
+
+// restrictionUnprovenKey keys the memo of a restriction that was not proven: by tenant and auth scope
+// (metadataFieldNamesCacheKey), the selector's backend query and the stored names of every restricted label. It holds
+// no window: a window's stored field names only grow when the window widens, and a memo that outlives the field it
+// found only costs the full read, which is the answer without a restriction.
+func (p *Proxy) restrictionUnprovenKey(ctx context.Context, base string, r *valueRestriction) string {
 	params := url.Values{}
 	params.Set("query", base)
-	params.Set("start", from.UTC().Format(time.RFC3339Nano))
-	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	for label, stored := range r.stored {
+		params[label] = stored
+	}
+	return p.metadataFieldNamesCacheKey(ctx, "pvr:", params)
+}
+
+// restrictionWindowFieldNames lists the stored field names of the rows base selects in [from, to] (both inclusive,
+// as the raw read): one field_names call over the window, never split into the metadata inventory's buckets (a cold
+// window would cost a call per bucket). A window that ends before the inventory's seal lag (metadataInventorySealLag)
+// is listed through the label routes' field names cache (fetchAllFieldNamesCached's key: tenant, auth scope, query
+// and window; its TTL and peer tier) with the metadata calls' coalescing, so a request over the same selector and
+// window (another value, another aggregation, a Drilldown listing of the same text) reuses it. A window that reaches
+// the unsealed edge is listed by its own call after the read, neither cached nor coalesced: rows written after
+// another listing was taken may have been read. A listing without the time field (no row, or an answer that is not
+// a listing) proves nothing.
+func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, from, to time.Time) ([]string, bool) {
+	params := url.Values{}
+	params.Set("query", base)
+	params.Set("start", strconv.FormatInt(from.UnixNano(), 10))
+	params.Set("end", strconv.FormatInt(to.UnixNano()+1, 10))
+	var names []string
+	if to.Before(cache.Now().Add(-metadataInventorySealLag)) {
+		key := p.metadataFieldNamesCacheKey(ctx, "afn:", params)
+		cached, ok := p.cachedFieldNames(ctx, key)
+		if !ok {
+			items, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_names", params)
+			if err != nil {
+				return nil, false
+			}
+			cached = listingValues(items)
+			p.labelTranslator.LearnFieldAliases(cached)
+			p.storeFieldNames(key, cached)
+		}
+		names = cached
+	} else {
+		listed, ok := p.orderedJSONWindowFieldNames(ctx, params)
+		if !ok {
+			return nil, false
+		}
+		names = listed
+		p.labelTranslator.LearnFieldAliases(names)
+	}
+	return names, slices.Contains(names, "_time")
+}
+
+// orderedJSONWindowFieldNames sends one field_names call, not cached or coalesced, and reads at most
+// mixedClassFieldNamesMaxBody of its answer (the certificate listings' bound, ordered_json_mixed_stats.go): a window
+// with more field names than fit is not proven, and the restriction is remembered as such (restrictionUnprovenKey).
+func (p *Proxy) orderedJSONWindowFieldNames(ctx context.Context, params url.Values) ([]string, bool) {
 	resp, err := p.vlGet(ctx, "/select/logsql/field_names", params)
 	if err != nil {
 		return nil, false

@@ -29,12 +29,12 @@
     {
       "name": "parser_json",
       "category": "parser",
-      "cases": ["json_pipeline_field_filter", "json_extraction_list_projected_level", "json_extraction_list_metric_projected_level", "json_full_parser_projected_level", "json_pipeline_numeric_filter", "json_numeric_equality_range", "json_numeric_equality_outer_sum", "json_pipeline_regex_filter", "json_rate_line_filter", "json_rate_line_filter_outer_sum", "perf_json_parser", "perf_json_field_ne", "perf_json_field_regex", "perf_json_field_gt", "perf_json_two_field_filters", "perf_line_filter_then_json"]
+      "cases": ["json_pipeline_field_filter", "json_extraction_list_projected_level", "json_extraction_list_metric_projected_level", "json_full_parser_projected_level", "json_pipeline_numeric_filter", "json_numeric_equality_range", "json_numeric_equality_outer_sum", "json_pipeline_regex_filter", "json_rate_line_filter", "json_rate_line_filter_outer_sum", "perf_json_parser", "perf_json_field_ne", "perf_json_field_regex", "perf_json_field_gt", "perf_json_two_field_filters", "perf_line_filter_then_json", "json_detected_level_volume_exact_filter"]
     },
     {
       "name": "parser_logfmt",
       "category": "parser",
-      "cases": ["logfmt_pipeline_field_filter", "logfmt_extraction_list_projected_level", "logfmt_extraction_list_metric_projected_level", "logfmt_full_parser_projected_level", "logfmt_numeric_filter", "logfmt_numeric_equality_range", "logfmt_rate_numeric_filter", "logfmt_rate_numeric_outer_sum", "perf_logfmt_parser"]
+      "cases": ["logfmt_pipeline_field_filter", "logfmt_extraction_list_projected_level", "logfmt_extraction_list_metric_projected_level", "logfmt_full_parser_projected_level", "logfmt_numeric_filter", "logfmt_numeric_equality_range", "logfmt_rate_numeric_filter", "logfmt_rate_numeric_outer_sum", "perf_logfmt_parser", "logfmt_detected_level_volume_exact_filter", "logfmt_detected_level_exact_filter"]
     },
     {
       "name": "parser_regexp",
