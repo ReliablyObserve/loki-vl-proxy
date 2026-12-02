@@ -1052,6 +1052,24 @@ These are the primary signals for long-range query performance and backend prote
 | `loki_vl_proxy_window_adaptive_latency_ewma_seconds` | gauge | none | `Low` | adaptive EWMA latency |
 | `loki_vl_proxy_window_adaptive_error_ewma` | gauge | none | `Low` | adaptive EWMA backend error ratio |
 
+### Numeric label filter conversion check
+
+A numeric, duration or size label filter after one `| json` or `| logfmt` parser (`| json | status >= 500`) answers as
+Loki does for a value Loki fails to convert: VictoriaLogs marks those rows in the query's own read, and a metric query
+looks up the marked rows to answer Loki's 400. Its work is in `loki_vl_proxy_internal_operation_total` and
+`loki_vl_proxy_internal_operation_duration_seconds` with `operation="numeric_filter_conversion_check"`:
+
+| `outcome` | Counted when | Duration |
+|---|---|---|
+| `read_marked` | a VictoriaLogs read of such a query marks the rows Loki fails to convert | none |
+| `read_unmarked` | a read of such a query does not mark them: its query text would pass the lowering's 8 KiB budget (VictoriaLogs refuses queries longer than `-search.maxQueryLen`), or the read is not written by the query plan; Loki's error is not answered for it | none |
+| `lookup_error` | the lookup found a marked row holding a value Loki fails to convert: the request answers Loki's 400 | the lookup |
+| `lookup_converted` | every marked row the lookup read holds a value Loki converts: the answer stands | the lookup |
+| `lookup_unconfirmed` | the lookup could not decide (VictoriaLogs failed, or the rows were gone): the request answers Loki's failed-backend 500 | the lookup |
+
+A rising `read_unmarked` share shows queries answered without Loki's conversion errors; `lookup_unconfirmed` should
+stay near zero.
+
 ### Patterns Snapshot Metrics
 
 These metrics track the proxy-side pattern cache and snapshot lifecycle.

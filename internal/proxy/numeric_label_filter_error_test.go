@@ -267,6 +267,78 @@ func TestNumericFilterAcceptedValueLeavesTheAnswer(t *testing.T) {
 	}
 }
 
+// The conversion check reports each read of an eligible pipeline as marked or unmarked, and each lookup of the
+// marked rows by what it found (a value Loki fails to convert, values Loki converts, or no decision), in
+// loki_vl_proxy_internal_operation_total{operation="numeric_filter_conversion_check"}; a query the check does not
+// cover adds nothing.
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestNumericFilterCheckOutcomesAreCounted(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	const op = numericCheckOperation
+	for _, tc := range []struct {
+		value, outcome string
+		fail           bool
+	}{
+		{"abc", numericCheckError, false},
+		{"1e3", numericCheckConverted, false},
+		{"abc", numericCheckUnconfirmed, true},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			line := `{"status":"` + tc.value + `"}`
+			stored := `{"_time":"` + at.UTC().Format(time.RFC3339Nano) + `","_stream_id":"s1","_stream":"{app=\"a\"}","_msg":` + strconv.Quote(line)
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.fail {
+					http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				_ = r.ParseForm()
+				if strings.Contains(r.Form.Get("query"), "__error__") {
+					_, _ = w.Write([]byte(stored + `,"__error__":"LabelFilterErr"}` + "\n"))
+					return
+				}
+				_, _ = w.Write([]byte(stored + "}\n"))
+			}))
+			defer backend.Close()
+			p := newTestProxy(t, backend.URL)
+			expr, err := logqlpkg.ParseLogQuery(`{app="a"} | json | status >= 500`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe := unwrapErrorProbe{numeric: true, label: errorLabel, conv: numericFilterConversion, window: time.Minute, pipeline: expr.Pipeline}
+			check := &unwrapCheck{probes: []unwrapErrorProbe{probe}, start: at, end: at, instant: true}
+			check.lookupHit(t.Context(), p, probe, unwrapHit{base: `*`, conv: numericFilterConversion}, at.Add(-time.Minute), at)
+			for _, outcome := range []string{numericCheckError, numericCheckConverted, numericCheckUnconfirmed} {
+				want := 0.0
+				if outcome == tc.outcome {
+					want = 1
+				}
+				if got := internalOperationCount(p, op, outcome); got != want {
+					t.Fatalf("%s: %s counted %v, want %v", tc.value, outcome, got, want)
+				}
+			}
+		})
+	}
+
+	p := newTestProxy(t, "http://unused")
+	numeric, ok := sharedLogQLExpr(`count_over_time({app="a"} | json | status >= 500 [1m])`)
+	if !ok {
+		t.Fatal("query must parse")
+	}
+	check := &unwrapCheck{probes: unwrapErrorProbes(numeric)}
+	p.observeNumericRead(t.Context(), check, `app:="a" | unpack_json | format if (__lvp_nc0:="2") "LabelFilterErr" as __error__ | stats count()`)
+	p.observeNumericRead(t.Context(), check, `app:="a" | unpack_json | filter status:>=500 | stats count()`)
+	plain, _ := sharedLogQLExpr(`count_over_time({app="a"} | json | status="500" [1m])`)
+	p.observeNumericRead(t.Context(), &unwrapCheck{probes: unwrapErrorProbes(plain)}, `app:="a" | stats count()`)
+	p.observeNumericRead(t.Context(), nil, `app:="a" | stats count()`)
+	if got := internalOperationCount(p, op, numericCheckMarked); got != 1 {
+		t.Fatalf("marked reads %v, want 1", got)
+	}
+	if got := internalOperationCount(p, op, numericCheckUnmarked); got != 1 {
+		t.Fatalf("unmarked reads %v, want 1 (a query the check does not cover adds nothing)", got)
+	}
+}
+
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericFilterStatsCounterAndRawSharing(t *testing.T) {
 	query := `app:="a" | unpack_json | format if (n:="abc") "LabelFilterErr" as __error__ | stats count()`

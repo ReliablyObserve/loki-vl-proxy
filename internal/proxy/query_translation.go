@@ -498,6 +498,7 @@ func (p *Proxy) translateLogResponseQuery(ctx context.Context, logql string) (st
 	translated, err := p.translateQueryOpts(ctx, query, keepLine)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
 		translated = check.numericQuery(logql, translated)
+		p.observeNumericRead(ctx, check, translated)
 	}
 	return translated, err
 }
@@ -506,6 +507,7 @@ func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (st
 	query, err := p.translateQueryOpts(ctx, logql, false)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
 		query = check.numericQuery(logql, query)
+		p.observeNumericRead(ctx, check, query)
 	}
 	return query, err
 }

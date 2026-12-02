@@ -1408,6 +1408,12 @@ func (c *unwrapCheck) confirmHits(ctx context.Context, p *Proxy, hits []unwrapHi
 // for the first row Loki fails on.
 func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapErrorProbe, h unwrapHit, from, to time.Time) *orderedJSONPipelineError {
 	query := unwrapLookupQuery(h.base, h.field, h.conv)
+	started := time.Now()
+	observe := func(outcome string) {
+		if probe.numeric {
+			p.observeInternalOperation(ctx, numericCheckOperation, outcome, time.Since(started))
+		}
+	}
 	if probe.numeric {
 		query = h.base + " " + numericErrorLookupPipe
 		if !c.instant && c.step > probe.window {
@@ -1418,6 +1424,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if err != nil {
 		if probe.numeric {
 			c.failNumericProof(err)
+			observe(numericCheckUnconfirmed)
 		}
 		return nil
 	}
@@ -1433,6 +1440,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if len(visible) == 0 {
 		if probe.numeric {
 			c.failNumericProof(io.ErrUnexpectedEOF)
+			observe(numericCheckUnconfirmed)
 		}
 		return nil
 	}
@@ -1454,6 +1462,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 		err, replayed := p.unwrapRowReplay(ctx, probe, row)
 		if err != nil {
+			observe(numericCheckError)
 			return err
 		}
 		if replayed {
@@ -1464,15 +1473,18 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		for _, err := range storeErrors {
 			if err != nil {
 				c.failNumericProof(err)
+				observe(numericCheckUnconfirmed)
 				return nil
 			}
 		}
 		if clean == len(visible) {
 			// Every row VictoriaLogs marked is one Loki's pipeline, replayed on the stored row, reads without an
 			// error (a value Go's conversion accepts): Loki fails on none of them, so the answer stands.
+			observe(numericCheckConverted)
 			return nil
 		}
 		c.failNumericProof(io.ErrUnexpectedEOF)
+		observe(numericCheckUnconfirmed)
 	}
 	return nil
 }
