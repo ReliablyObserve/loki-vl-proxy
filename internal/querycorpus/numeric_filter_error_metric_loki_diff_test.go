@@ -37,6 +37,10 @@ var numericFilterErrorQueries = []string{
 	`count_over_time({app="y"} | logfmt | status > 300 [5m])`,
 	`sum by (cluster) (count_over_time({app="y"} | logfmt | b < 1KB [5m]))`,
 	`count_over_time({app="z"} | json | status > 300 [5m])`,
+	// An unwrapped range aggregation after the filter: the rows are read through the guarded form of the select
+	// before the unwrap (the label the filter fails on is the unwrapped one, so Loki names SampleExtractionErr).
+	`avg_over_time({app="x"} | json | status > 300 | unwrap status [5m])`,
+	`quantile_over_time(0.95, {app="x"} | json | d > 1s | unwrap duration(d) [5m])`,
 }
 
 // numericFilterErrorOpenQueries are numeric label filters the plan does not yet hold to Loki's error: on a stream
@@ -57,6 +61,21 @@ var numericFilterErrorOpenQueries = map[string]string{
 	`count_over_time({app="x"} | app > 5 | drop __error__, __error_details__ [5m])`: "a stream label",
 	`count_over_time({app="x"} | keep app | app > 5 [5m])`:                          "a keep before the filter",
 	`count_over_time({app="x"} | drop level="error" | app > 5 [5m])`:                "a drop before the filter",
+	// A fold or a rank over the range aggregation of a parsed series, and a vector aggregation over a quantile: the
+	// instant and step-longer-than-range values differ from Loki's with no numeric filter too (each is held beside
+	// its filtered form), which is no conversion error: the filtered form answers Loki's error where Loki does.
+	`stddev(rate({app="x"} | json | status >= 300 [5m]))`:                                               "a fold over parsed series",
+	`stddev(rate({app="x"} | json [5m]))`:                                                               "a fold over parsed series",
+	`stdvar(count_over_time({app="x"} | json | status > 300 [5m]))`:                                     "a fold over parsed series",
+	`stdvar(count_over_time({app="x"} | json [5m]))`:                                                    "a fold over parsed series",
+	`topk(1, rate({app="x"} | json | status > 300 [5m]))`:                                               "the topk string path",
+	`topk(1, rate({app="x"} | json [5m]))`:                                                              "the topk string path",
+	`max by (cluster) (quantile_over_time(0.5, {app="x"} | json | status >= 300 | unwrap status [5m]))`: "a vector aggregation over a quantile",
+	`max by (cluster) (quantile_over_time(0.5, {app="x"} | json | unwrap status [5m]))`:                 "a vector aggregation over a quantile",
+	// A bytes unwrap at a step shorter than the range (the stats route) answers where Loki fails the value bytes()
+	// does not convert, with no numeric filter too: an unwrap conversion difference, not a numeric filter's.
+	`sum by (cluster) (max_over_time({app="x"} | json | status > 300 | unwrap bytes(b) [5m]))`: "a bytes unwrap on the stats route",
+	`sum by (cluster) (max_over_time({app="x"} | json | unwrap bytes(b) [5m]))`:                "a bytes unwrap on the stats route",
 	// topk over a parsed label filter takes the string path, which answers other series than Loki.
 	`topk(1, count_over_time({app="x"} | json | status > 300 [5m]))`: "the topk string path",
 	// A drop of the error labels after the filter (Grafana's log volume appends one) stays outside the guarded

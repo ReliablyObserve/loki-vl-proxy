@@ -378,3 +378,34 @@ func TestNumericFilterRawHitsIgnoreWindowGaps(t *testing.T) {
 		t.Fatal("a visible retained error was lost")
 	}
 }
+
+// An unwrapped range aggregation the bare-parser evaluator answers reads the select before its final unwrap when the
+// plan writes the select's numeric, duration or size label filter after a parser in the guarded form, so a value Loki
+// fails to convert is marked, not dropped by the plain filter of the string translator; any other pipeline is read as
+// before.
+// conformance: semantics/label-filter-numeric-error-label
+func TestBareParserUnwrapReadsGuardedSelect(t *testing.T) {
+	for _, tc := range []struct{ query, read string }{
+		{`avg_over_time({app="x"} | json | status > 300 | unwrap status [5m])`, `{app="x"} | json | status>300`},
+		{`quantile_over_time(0.9, {app="x"} | logfmt | d > 1s | unwrap duration(d) [5m])`, `{app="x"} | logfmt | d>1s`},
+		{`avg_over_time({app="x"} | json | unwrap status [5m])`, ""},
+		{`avg_over_time({app="x"} | json | status = "500" | unwrap status [5m])`, ""},
+		{`avg_over_time({app="x"} | json | status > 300 | unwrap status | __error__="" [5m])`, ""},
+		{`count_over_time({app="x"} | json | status > 300 [5m])`, ""},
+	} {
+		spec, ok := parseBareParserMetricCompatSpec(tc.query)
+		if !ok {
+			t.Fatalf("%s: no bare-parser spec", tc.query)
+		}
+		if spec.guardedSelect != tc.read {
+			t.Errorf("%s: guarded select %q, want %q", tc.query, spec.guardedSelect, tc.read)
+		}
+		want := tc.read
+		if want == "" {
+			want = spec.baseQuery
+		}
+		if got := spec.readQuery(); got != want {
+			t.Errorf("%s: reads %q, want %q", tc.query, got, want)
+		}
+	}
+}

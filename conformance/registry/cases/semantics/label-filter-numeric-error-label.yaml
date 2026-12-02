@@ -94,10 +94,19 @@ why: |
   ordering, 752 exa sizes, 48 at or past the end of the range, 24
   several-unit durations under an equality, 24 empty json values).
   TestNumericFilterErrorMetricMatchLoki holds the metric status, error and
-  data of 16 parsed-field queries (wrappers, __error__ filters, logfmt, a
-  JSONParserErr line before a LabelFilterErr line) to the Loki engine over a
+  data of 18 parsed-field queries (wrappers, __error__ filters, logfmt, a
+  JSONParserErr line before a LabelFilterErr line, an avg_over_time and a
+  quantile_over_time unwrapping the filtered label) to the Loki engine over a
   fixture with one failing line per window, on every request kind and both
-  versions, recorded twice with identical Loki answers.
+  versions, recorded twice with identical Loki answers. The bare-parser
+  evaluator of an unwrapped range aggregation reads the select before a final
+  unwrap through the guarded form (it converts the unwrapped value itself;
+  TestBareParserUnwrapReadsGuardedSelect): before, it read the translator's
+  plain filter and answered where Loki fails with SampleExtractionErr. A fold
+  (stddev, stdvar) or a topk over a parsed series, a vector aggregation over a
+  quantile and a bytes unwrap on the stats route differ from Loki with and
+  without the numeric filter; the differential holds each beside its
+  unfiltered form, which places those differences outside this case.
 
   Remaining differences: the same filters on a stored field or a stream
   label (held to their recorded difference by the metric differential); a

@@ -2489,6 +2489,19 @@ type bareParserMetricCompatSpec struct {
 	unwrapField     string
 	unwrapConv      string // "duration" or "bytes" when the unwrap uses a unit-conversion func
 	quantile        float64
+	// guardedSelect is the log query before a final unwrap when the plan writes its numeric, duration or size label
+	// filter after a parser in the guarded form (guardedSelectBeforeUnwrap); empty otherwise.
+	guardedSelect string
+}
+
+// readQuery is the log query the evaluator reads: the select before the final unwrap when its label filter is written
+// in the guarded form, which marks the rows Loki fails to convert (the evaluator converts the unwrapped value itself),
+// and the base query otherwise.
+func (s bareParserMetricCompatSpec) readQuery() string {
+	if s.guardedSelect != "" {
+		return s.guardedSelect
+	}
+	return s.baseQuery
 }
 
 type bareParserMetricSample struct {

@@ -1334,6 +1334,7 @@ func parseBareParserMetricCompatSpecAST(query string) (bareParserMetricCompatSpe
 			unwrapField:     unwrapField,
 			unwrapConv:      unwrapConv,
 			quantile:        ra.Param,
+			guardedSelect:   guardedSelectBeforeUnwrap(lq),
 		}, true
 	}
 
@@ -1344,7 +1345,30 @@ func parseBareParserMetricCompatSpecAST(query string) (bareParserMetricCompatSpe
 		rangeWindowExpr: windowRaw,
 		unwrapField:     unwrapField,
 		unwrapConv:      unwrapConv,
+		guardedSelect:   guardedSelectBeforeUnwrap(lq),
 	}, true
+}
+
+// guardedSelectBeforeUnwrap is the log query of lq without its unwrap when the unwrap is the pipeline's last stage
+// and the plan writes a numeric, duration or size label filter of the rest after a parser in the guarded form
+// (numericEqualityResponseKeyVersion): a log query with an unwrap is no query the plan serves, so the string
+// translator would write the filter unguarded and a value Loki fails to convert would be dropped, not answered with
+// Loki's error (semantics/label-filter-numeric-error-label). Empty otherwise.
+func guardedSelectBeforeUnwrap(lq *logqlpkg.LogQuery) string {
+	n := len(lq.Pipeline)
+	if n < 2 {
+		return ""
+	}
+	if _, ok := lq.Pipeline[n-1].(*logqlpkg.UnwrapStage); !ok {
+		return ""
+	}
+	sel := *lq
+	sel.Pipeline = lq.Pipeline[: n-1 : n-1]
+	text := sel.String()
+	if numericEqualityResponseKeyVersion(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // parseBareParserMetricCompatSpecRegex is the original regex-based fallback,
@@ -1512,7 +1536,7 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
 	lt := p.labelsFor(ctx)
-	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.baseQuery)
+	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.readQuery())
 	if err != nil {
 		return nil, err
 	}
