@@ -266,6 +266,17 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				delegated["known divergence semantics/label-filter-numeric-equality"]++
 				continue
 			}
+			if lower.WritesLevelAfterStage(plan) && !sameAsTranslator(got, legacy) {
+				// A filter on detected_level after a stage is written as Loki reads it: held to the translator's text of
+				// the query with the filter written ahead of the stages, where there is such a spelling, and to Loki
+				// (TestLevelFilterAfterStageMatchesLoki).
+				if msg := hoistedSpellingHeld(q, prof, got); msg != "" {
+					problems = append(problems, msg)
+					continue
+				}
+				delegated["known divergence "+knownLevelAfterStage]++
+				continue
+			}
 			if lower.WritesKeepStreamValue(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
 				// A keep behind a parser over a stream label the query reads: the plan keeps its stored value
 				// (semantics/keep-names-and-matchers).

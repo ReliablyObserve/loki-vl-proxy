@@ -135,9 +135,11 @@ buckets relabelled onto Loki's evaluation timestamps (the sample at `t` covers `
   A breakdown that cannot be ranked this way (the underscore label style's
   dotted fields, which group by both spellings) is read whole and capped the
   same way.
-- Drilldown breakdowns share `-stats-query-range-concurrency` slots; a slot is
-  free again after `-stats-query-range-inter-query-delay-ms`, which does not
-  delay the answer.
+- Drilldown breakdowns share `-stats-query-range-concurrency` slots (6 by
+  default, so a Fields tab of up to six fields answers every chart at once, as
+  Loki does); a slot is free again after
+  `-stats-query-range-inter-query-delay-ms` (200), which does not delay the
+  answer of the chart that used it. A seventh chart waits for a slot.
 - A response larger than `-backend-max-buffered-response-bytes` returns `500`
   naming that flag; nothing is truncated or sampled silently.
 
