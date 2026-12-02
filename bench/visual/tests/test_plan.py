@@ -423,6 +423,28 @@ class ChangedCasesTest(unittest.TestCase):
         self.commit("ownership metadata")
         self.assertEqual(self.changed(), [])
 
+    def test_inherited_fix_claim_ignores_the_perf_bound(self):
+        self.inherit_scene()
+        self.write("a/open-one", "open")
+        with open(self.path("a/open-one"), "a") as handle:
+            handle.write("perf:\n  max_ratio: 2.0\n  target_ratio: 1.0\n  modes: [cold, warm, refresh]\n"
+                         "  locked: false\n  locked_since: null\n  effort_exception: null\n")
+        self.commit("perf bound")
+        self.assertEqual(self.changed(), [])
+
+    def test_perf_bound_does_not_hide_other_contract_edits(self):
+        self.inherit_scene()
+        perf = ("perf:\n  max_ratio: 2.0\n  target_ratio: 1.0\n  modes: [cold, warm, refresh]\n"
+                "  locked: false\n  locked_since: null\n  effort_exception: null\n")
+        # Another field edited in the same change, and an indented perf key (not the top-level block) edited.
+        for name, extra in (("request", "request: changed\n"), ("nested", "compare:\n  perf: changed\n")):
+            with self.subTest(edit=name):
+                self.write("a/open-one", "open")
+                with open(self.path("a/open-one"), "a") as handle:
+                    handle.write(extra + perf)
+                self.commit(name)
+                self.assertEqual(self.changed(), ["a/open-one"])
+
     def test_existing_fix_claim_still_requires_changed_contract_proof(self):
         self.inherit_scene()
         for field in ("request", "compare", "pending", "corpus"):
