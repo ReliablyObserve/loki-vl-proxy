@@ -24,10 +24,13 @@ why: |
   that collides with a stream label or structured metadata name_extracted. The
   evaluator now reads a line with the decoder the mixed-parser evaluator and
   the unwrap conversion check already used (lokiLogfmtPairs), held to Loki's
-  pipeline answers. Measured on Loki 3.7.10 and VictoriaLogs v1.54.0 and
-  v1.49.0 (40,000 logfmt lines, one in 2,000 with `ID="ab\"cd"`): the base
-  build answered 0 series for the issue's shapes and 1 of 2 lines for a filter
-  on `caller` after the escaped quote; the fix answers Loki's series and values.
+  pipeline answers. On main, measured on Loki 3.7.10 and VictoriaLogs v1.54.0
+  and v1.49.0 (40,000 logfmt lines, one in 2,000 with `ID="ab\"cd"`), the
+  issue's shapes answered 0 series where Loki answered 4, and a filter on
+  `caller` after the escaped quote kept 1 of Loki's 2 lines. The fix is held
+  to Loki's recorded pipeline answers (182 cases over 166 lines) and to Loki's
+  recorded engine answers over VictoriaLogs v1.49.0 and v1.54.0 run in process
+  (test/oracle/vl serve); it was not run on that stack.
 
   Layer: proxy raw-row evaluator (internal/proxy/ordered_json_metric.go
   parseLogfmt). The other readers of the tokenizer (detected_fields, the parser
