@@ -435,11 +435,28 @@ func gridSameTimes(a, b []int64) bool {
 // conformance: semantics/query-range-window-grid-pieces
 func TestQueryRangeWindow_GridPiecesReachPeers(t *testing.T) {
 	for _, rf := range []int{2, 1} {
-		t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) { gridPeersCheck(t, rf) })
+		t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) {
+			// With one copy of every key the ring puts each key on one of the two
+			// replicas by their addresses, which are loopback ports chosen at
+			// random: in about one run in a thousand it puts every key the first
+			// replica wrote on the second one, which then holds all of them and
+			// has nothing to fetch from the first. Such a ring cannot show a
+			// fetch, so the check runs again on new ports; the claim (the second
+			// replica reads a window from the first one's memory) is asserted on
+			// every ring that can show it.
+			for attempt := 0; attempt < 20; attempt++ {
+				if !gridPeersCheck(t, rf) {
+					return
+				}
+			}
+			t.Fatal("twenty rings in a row put every key on the second replica")
+		})
 	}
 }
 
-func gridPeersCheck(t *testing.T, rf int) {
+// gridPeersCheck reports true when the ring it ran on gave the first replica no
+// key (nothing to fetch from it), after the checks that hold on any ring.
+func gridPeersCheck(t *testing.T, rf int) bool {
 	at := cache.Now()
 	advanceCacheClock(t, (30*time.Minute-at.Sub(at.Truncate(time.Hour))+time.Hour)%time.Hour)
 	now := cache.Now().UTC()
@@ -459,11 +476,25 @@ func gridPeersCheck(t *testing.T, rf int) {
 	}
 	proxies := make([]*Proxy, 2)
 	peers := make([]*cache.PeerCache, 2)
+	var written struct {
+		sync.Mutex
+		keys []string
+	}
 	for i := range listeners {
 		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: addrs[i], DiscoveryType: "static", StaticPeers: strings.Join(addrs, ","),
 			Timeout: 2 * time.Second, AuthToken: "fleet-token", WriteThrough: true, WriteThroughMinTTL: time.Second, ReplicationFactor: rf})
 		t.Cleanup(pc.Close)
 		peers[i] = pc
+		if i == 0 {
+			// The keys the first replica writes: which of them it owns decides
+			// whether the second one has anything to fetch from it.
+			pc.SetPushFilter(func(key string) bool {
+				written.Lock()
+				written.keys = append(written.keys, key)
+				written.Unlock()
+				return true
+			})
+		}
 		c := cache.New(60*time.Second, 50000)
 		c.SetL3(pc)
 		t.Cleanup(c.Close)
@@ -486,12 +517,21 @@ func gridPeersCheck(t *testing.T, rf int) {
 	}
 	ask(proxies[0], now)
 	cold := vl.take()
-	// Every entry A kept reached B through the peer tier (both replicas
-	// of every key).
+	// Every entry A kept that B is a replica of reached B through the peer
+	// tier (both replicas of every key at factor 2, the keys B owns at
+	// factor 1).
+	written.Lock()
+	toB := int64(0)
+	for _, key := range written.keys {
+		if peers[1].IsReplica(key) {
+			toB++
+		}
+	}
+	written.Unlock()
 	waitFor(t, func() bool {
 		pushed := peers[0].WTPushes.Load()
 		got, _ := proxies[1].cache.Size()
-		return pushed >= 1 && int64(got) >= pushed
+		return pushed >= toB && int64(got) >= pushed
 	})
 	advanceCacheClock(t, 30*time.Second)
 	end := now.Add(30 * time.Second)
@@ -505,9 +545,22 @@ func gridPeersCheck(t *testing.T, rf int) {
 		t.Fatal("replica B's answer differs from a cold proxy's")
 	}
 	if rf == 1 && peers[1].PeerHits.Load() == 0 {
-		t.Fatal("replica B read no window from replica A")
+		written.Lock()
+		owned := 0
+		for _, key := range written.keys {
+			if peers[0].IsOwner(key) {
+				owned++
+			}
+		}
+		written.Unlock()
+		if owned == 0 {
+			t.Logf("rf=%d: the ring owns none of the first replica's keys on it; checking again on new ports", rf)
+			return true
+		}
+		t.Fatalf("replica B read no window from replica A, which owns %d of its keys", owned)
 	}
 	t.Logf("rf=%d cold on A: %d calls %d rows %d bytes; refresh on B: %d calls %d rows %d bytes, %d peer hits", rf, cold.calls, cold.rows, cold.bytes, refresh.calls, refresh.rows, refresh.bytes, peers[1].PeerHits.Load())
+	return false
 }
 
 // queryRangeHeadCell, queryRangeTailPieces and queryRangeWindowKeepable on

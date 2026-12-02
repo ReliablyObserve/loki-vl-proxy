@@ -138,6 +138,7 @@ func translatorLineFieldExposure(p *Proxy, query string) *lineFieldExposure {
 	}
 	exposure := pipelineAddsLabels(lq.Pipeline)
 	p.withPlaceholderLine(&exposure, lq.Pipeline)
+	p.planHeldLevel(&exposure)
 	return &exposure
 }
 
