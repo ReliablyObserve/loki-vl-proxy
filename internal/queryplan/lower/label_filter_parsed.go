@@ -170,11 +170,26 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 		translated = lb.label(label)
 	}
 	var keys []string
-	if !lb.aliased(label) && !lb.names.exact(label) {
+	plainName := !lb.aliased(label) && !lb.names.exact(label)
+	if plainName {
 		keys = translate.ParsedKeysOf(label, translated)
 	}
 	if keys == nil {
 		f := lb.leafFilter(e, lb.label)
+		if plainName && lb.keyParsers > 0 && len(lb.streamAliasFields(label)) == 0 && translate.StoredDottedSpelling(label, translated) {
+			// A label the translation reads from a stored field that spells it with dots (an OTel attribute: host_id
+			// is host.id): Loki's label of that name is the stored value where the entry holds it (a parsed key of
+			// the name is then name_extracted), else the parser's key, so the filter reads both.
+			parsed, c := lb.parsedKeysFilter(e, slices.DeleteFunc(translate.ParsedKeyVariants(label), func(k string) bool { return k == translated }))
+			if c != "" {
+				return logsql.FieldFilter{}, c
+			}
+			has := logsql.FieldFilter{Field: translate.LogsQLFieldName(translated), Op: logsql.FieldOpAny}
+			return logsql.Group{Expr: logsql.AnyOf{
+				logsql.Group{Expr: logsql.AllOf{has, f}},
+				logsql.Group{Expr: logsql.AllOf{logsql.NotExpr{Expr: has}, parsed}},
+			}}, ""
+		}
 		if fields := lb.streamAliasFields(label); len(fields) > 0 && lb.keyParsers > 0 {
 			// An alias's stream label (-field-mapping-label-mode alias and both) where the entry's stream holds its
 			// field, the parsed key of the alias's name where it does not, as Loki's label of that name reads.
@@ -192,6 +207,27 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 		}
 		return f, ""
 	}
+	if f, c = lb.parsedKeysFilter(e, keys); c != "" {
+		return logsql.FieldFilter{}, c
+	}
+	var ok bool
+	if base, collision := translate.ExtractedBase(label); collision && lb.keyParsers > 0 {
+		// A parsed label Loki renamed name_extracted where the stream has the label: its value is in a scratch
+		// field the parsers unpack the key into.
+		parsed := lb.parsedFieldLeaf(translate.ExtractedScratch+"_"+base, e)
+		aliasFields := aliasFieldList(lb.aliasField, base)
+		if f, ok = translate.ExtractedFilterAliased(base, aliasFields, parsed, f); !ok {
+			return logsql.FieldFilter{}, "LogSelect label filter _extracted"
+		}
+		lb.noteBase(base)
+	}
+	return f, ""
+}
+
+// parsedKeysFilter is the filter of a leaf on the keys a parser can have stored its label under: an existence check
+// reads the first key alone, the others combine the filter on each key (translate.ParsedKeyFilter). c names the
+// construct the lowering does not write, "" when it writes it.
+func (lb *leafBuilder) parsedKeysFilter(e *logql.LabelFilterExpr, keys []string) (f logsql.FilterExpr, c string) {
 	op, _ := translate.LookupLabelFilterOp(e.Cmp) // the operator is known
 	isIP := e.Kind == logql.LabelFilterValueIP
 	if translate.ParsedKeysKeepsFirst(e.Value, op, isIP) {
@@ -208,16 +244,6 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 	f, ok := translate.ParsedKeyFilter(filters, matchesEmpty)
 	if !ok {
 		return logsql.FieldFilter{}, "LogSelect label filter parsed keys"
-	}
-	if base, collision := translate.ExtractedBase(label); collision && lb.keyParsers > 0 {
-		// A parsed label Loki renamed name_extracted where the stream has the label: its value is in a scratch
-		// field the parsers unpack the key into.
-		parsed := lb.parsedFieldLeaf(translate.ExtractedScratch+"_"+base, e)
-		aliasFields := aliasFieldList(lb.aliasField, base)
-		if f, ok = translate.ExtractedFilterAliased(base, aliasFields, parsed, f); !ok {
-			return logsql.FieldFilter{}, "LogSelect label filter _extracted"
-		}
-		lb.noteBase(base)
 	}
 	return f, ""
 }

@@ -94,6 +94,17 @@ func ParsedKeysOf(label, translated string) []string {
 	return ParsedKeyVariants(label)
 }
 
+// StoredDottedSpelling reports whether the label translation maps label to a stored field that spells the label
+// with dots where it has underscores (an OpenTelemetry attribute: host_id is host.id, k8s_pod_name k8s.pod.name).
+// After a json or logfmt parser such a label is the stored value where the entry holds the field and the parser's
+// key otherwise. service_name is not one: the proxy derives it for every entry, as Loki attaches it to every stream.
+func StoredDottedSpelling(label, translated string) bool {
+	if translated == label || label == "service_name" || !hasByte(translated, '.') || ParsedKeysOf(label, label) == nil {
+		return false
+	}
+	return slices.Contains(ParsedKeyVariants(label), translated)
+}
+
 // ParsedKeyMatchesEmpty reports whether a label filter accepts an absent (empty) label, where value is the
 // filter's value as Loki reads it (the unquoted text; the pattern of an ip filter).
 func ParsedKeyMatchesEmpty(value string, op LabelFilterOp, isIP bool) bool {
