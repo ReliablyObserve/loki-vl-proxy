@@ -85,7 +85,8 @@ why: |
   extraction list, no flag) and drops of whole labels naming no grouping
   label. Kept on today's route, and tested: one parser, a label filter, line
   filter after a parser, keep, format stage, conditional drop or a drop of the
-  grouping label, a grouping by a parsed key (the answer check sends it on),
+  grouping label, a grouping by a parsed key (the answer check sends it on, to
+  semantics/parsed-key-sum-skips-logfmt),
   without, `_extracted` names, detected_level and service_name, and data with
   a stream that lacks the label in the window or whose stored field differs.
 
