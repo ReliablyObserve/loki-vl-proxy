@@ -216,8 +216,7 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 // rows its buckets held, until the changed buckets are found, costs one count
 // per half, one after another: about 2k*log2(n/k) calls for k changed buckets
 // of n, and 2n-1 when most changed (a replica that finds the buckets on a
-// peer or on disk with older row counts; one 24h /labels on a production
-// deployment sent about 40 such counts in a row). A run that spans two UTC
+// peer or on disk with older row counts). A run that spans two UTC
 // hours or more is therefore counted once more by hour, `| stats by
 // (_time:1h) count() as rows`, the call the cold listing's batch makes
 // (metadata_inventory_count_batch.go above): each hour or day bucket takes its
