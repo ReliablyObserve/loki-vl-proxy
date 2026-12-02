@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Answers cached by earlier builds are not read after the upgrade when the proxy learns field aliases (`-label-style=underscores`, the default). Builds before 2.417.0 kept the learned aliases in one map for all tenants, so an answer they cached (in memory, on disk or on a peer) may have been translated with another tenant's aliases. The routing namespace that every cache key carries now ends with a version in this style, so each cached answer is rebuilt once, from VictoriaLogs, after the upgrade. During a rolling upgrade, replicas of earlier builds and of this build do not serve each other's cached answers: entries a peer pushes or a peer bulk restore copies from the other build are never read and expire with their TTL. `-label-style=passthrough`, which learns no alias, keeps every cache key. The pattern snapshot (`-patterns-persist-path` and its peer copy), which is found by tenant and query alone, moves to version 2 in every style: a snapshot an earlier build saved is not restored from disk or from a peer, and the next write replaces it.
+
+### Fixed
+
+- A tenant-map reload (SIGHUP or `-tenant-map-file`) drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream). Before, an org remapped to another VictoriaLogs tenant was translated with the names listed under its earlier tenant until the next listing (up to a minute). The names are now also kept per routing configuration, so a request routed before a reload never stores names a request routed after it reads; after a field-mapping reload they are listed again.
+
 ## [2.419.0] - 2026-12-02
 
 ### Tests
