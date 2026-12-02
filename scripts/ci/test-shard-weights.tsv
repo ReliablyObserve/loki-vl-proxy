@@ -7,6 +7,7 @@
 TestMetricRouteCatchesAWrongDecision	474.4
 TestQueryRangeStepsMatchUncached	369.4
 TestQueryPlanLowering_RouteParity	288.3
+TestDrilldownRequestBudgets	240.0
 TestOrderedJSONStepWiderThanRangeDifferential	198.1
 TestQueryRangeStepsBehindMiddleware	134.9
 TestUnwrapOverTimeWindowsDifferential	133.7

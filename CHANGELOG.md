@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
+### Fixed
 
-- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+- A logs volume or metric grouped by `detected_level` over `| logfmt`, such as Grafana Explore's `sum by (level, detected_level) (count_over_time({cluster="cx"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))`, answered no series where Loki answered one per level when a line of the window held an escaped quote inside a quoted value. Such a line sends the query to the proxy's raw-row evaluator, whose `| logfmt` stage ended a quoted value at the escaped quote, kept the backslash in the value and lost every key after it, so an exact filter on the escaped value matched nothing and a filter or grouping on a later key (`caller="handler6.go:486"`) dropped the line. The evaluator now reads the line as Loki's logfmt parser does (the decoder the mixed-parser evaluator already used): escapes decoded, every key read, keys sanitized into label names, empty values set no label, the first of duplicate keys wins and a key named like a stored label becomes `name_extracted`. Held to Loki's recorded pipeline answers (182 cases over 166 lines) and to Loki's recorded engine answers over VictoriaLogs v1.49.0 and v1.54.0 (semantics/ordered-logfmt-escaped-quote).
+
+## [2.419.0] - 2026-12-02
+
+### Tests
+
+- Every Logs Drilldown page request now has a budget that a pull request cannot exceed: VictoriaLogs calls, serial rounds, answer time and failed answers, per request and per page (landing, a landing tab, a service's Logs, Labels and Fields), at 1h and 24h, opened cold, repeated and refreshed, mid-hour and just after a UTC midnight. `TestDrilldownRequestBudgets` runs a whole proxy with the shipped flag defaults inside a virtual clock (testing/synctest) behind an in-memory VictoriaLogs that answers every select in 4 s, so a 60 s label wait like issue 1821's shows as calls and rounds on every pull request, without timing noise. The budgets start at today's numbers in `conformance/registry/drilldown-request-budgets.json` and only fall: a change that removes calls must lower them (`LVP_DRILLDOWN_BUDGETS_UPDATE=1`). The batched hour count of a label listing now makes its other segments wait on a `sync.WaitGroup` instead of inside a `sync.Once`; behaviour is unchanged, and the wait no longer stalls such a virtual clock.
+  - The whole-page loads open at a fixed instant of each scenario, so a change that answers earlier requests sooner does not move the page's window and its calls.
+  - A request's calls are every VictoriaLogs select the replica sent while it was loaded and settled: its own reads, before or after its answer, and the background work it set off (an asynchronous cache refresh, a prefetch). A load settles for at least 30 s and then until VictoriaLogs has been idle for 5 s, so a chain of background reads is counted whole by the load that set it off; the page phase opens 20 minutes into each scenario. Before, only the reads started before the answer counted, so a change that left a read running behind the answer, or moved it into a background refresh, looked cheaper than it was. The budgets under this measure were recorded on the code they were first recorded on (main before 2.401.0): none is above the earlier measure's.
+
+## [2.418.0] - 2026-12-02
 
 ### Performance
 
@@ -22,9 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
 
-### Fixed
+## [2.417.0] - 2026-12-02
 
-- A logs volume or metric grouped by `detected_level` over `| logfmt`, such as Grafana Explore's `sum by (level, detected_level) (count_over_time({cluster="cx"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))`, answered no series where Loki answered one per level when a line of the window held an escaped quote inside a quoted value. Such a line sends the query to the proxy's raw-row evaluator, whose `| logfmt` stage ended a quoted value at the escaped quote, kept the backslash in the value and lost every key after it, so an exact filter on the escaped value matched nothing and a filter or grouping on a later key (`caller="handler6.go:486"`) dropped the line. The evaluator now reads the line as Loki's logfmt parser does (the decoder the mixed-parser evaluator already used): escapes decoded, every key read, keys sanitized into label names, empty values set no label, the first of duplicate keys wins and a key named like a stored label becomes `name_extracted`. Held to Loki's recorded pipeline answers (182 cases over 166 lines) and to Loki's recorded engine answers over VictoriaLogs v1.49.0 and v1.54.0 (semantics/ordered-logfmt-escaped-quote).
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
 
 ## [2.416.0] - 2026-12-02
 

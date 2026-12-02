@@ -41,6 +41,7 @@
     "drilldown/long-range-pieces-answer-like-loki | query",
     "drilldown/new-range-partial-answer | compare:observed",
     "drilldown/new-range-partial-answer | gap:owner-kept",
+    "drilldown/page-request-budgets | compare:observed",
     "drilldown/pattern-response-set-residual | compare:observed",
     "drilldown/pattern-response-set-residual | gap:open",
     "drilldown/pattern-response-set-residual | query",
@@ -1576,6 +1577,7 @@
     "cmd/proxy/cache_handover_scope_test.go | cache-restart-handover",
     "cmd/proxy/client_auth_test.go | client-authentication",
     "cmd/proxy/delete_api_validation_test.go | delete-api-requires-token",
+    "cmd/proxy/drilldown_gate_defaults_test.go | drilldown/page-request-budgets",
     "cmd/proxy/field_mapping_label_mode_test.go | field-mapping-label-names",
     "cmd/proxy/field_mapping_label_mode_test.go | semantics/field-mapping-label-modes",
     "cmd/proxy/main_test.go | cache-reuse-retention",
@@ -2001,6 +2003,14 @@
     "internal/proxy/drilldown_breakdown_matrix_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_breakdown_matrix_test.go | limits/series-limit-error",
     "internal/proxy/drilldown_breakdown_matrix_test.go | loki_api_v1_query_range",
+    "internal/proxy/drilldown_budget_gates_test.go | drilldown/page-request-budgets",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_detected_fields",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_detected_labels",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_drilldown_limits",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_index_volume",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_labels",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_patterns",
+    "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_query_range",
     "internal/proxy/drilldown_burst_cancel_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/per-tenant-override",
@@ -4141,13 +4151,13 @@
     "case_consumers": {
       "any": 50,
       "api": 126,
-      "drilldown": 74,
+      "drilldown": 75,
       "explore": 294,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 998,
+      "go": 1000,
       "playwright": 3
     },
     "page_kinds": {
@@ -4169,7 +4179,7 @@
     "shape_covers_distinct": 130,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 544
+    "wired_items": 545
   },
   "gates": [
     "A/B shape selection",
