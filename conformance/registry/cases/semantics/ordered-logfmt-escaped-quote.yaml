@@ -66,7 +66,9 @@ compare:
     TestOrderedLogfmtFilterAfterEscapedQuote (the edge table),
     TestOrderedLogfmtEscapedQuoteMatchesLoki (nine shapes through the HTTP route
     equal Loki's recorded engine answers, over the fake VictoriaLogs every run
-    and over VictoriaLogs v1.49.0 and v1.54.0 with LVP_RUN_ORACLES=1).
+    and over VictoriaLogs v1.49.0 and v1.54.0 with LVP_RUN_ORACLES=1). Live:
+    TestCompat_OrderedLogfmtEscapedQuoteLikeLoki (test/e2e-compat, group core:
+    the nine shapes at an instant and over a range against real Loki).
 gap:
   status: fixed
   impact: explore-visible
@@ -74,8 +76,15 @@ gap:
   area: 'internal/proxy/ordered_json_metric.go parseLogfmt'
   loki: 'a quoted logfmt value is decoded with JSON escapes and the keys after it are read (recorded pipeline answers, ordered_logfmt_labels and unwrap_parsers)'
   proxy: 'the raw-row evaluator kept the escaped text and lost every key after the escaped quote'
-  planned_test: 'TestOrderedLogfmtEscapedQuoteMatchesLoki'
+  planned_test: 'TestOrderedLogfmtEscapedQuoteMatchesLoki, TestCompat_OrderedLogfmtEscapedQuoteLikeLoki (test/e2e-compat, group core)'
   fixed_by: "this change"
   clusters: []
   visual: none
   visual_reason: 'the visual stack''s log generator writes no logfmt line with an escaped quote inside a quoted value, so no Grafana page over its data reaches the raw-row evaluator with such a line; the difference is shown by the recorded and live differentials (TestOrderedLogfmtEscapedQuoteMatchesLoki) and the case stream of test/casefixtures'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

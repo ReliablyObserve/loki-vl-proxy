@@ -951,6 +951,7 @@
     "semantics/ordered-capture-target-reuse-residual | query",
     "semantics/ordered-logfmt-escaped-quote | compare:exact",
     "semantics/ordered-logfmt-escaped-quote | gap:fixed",
+    "semantics/ordered-logfmt-escaped-quote | perf",
     "semantics/ordered-logfmt-escaped-quote | query",
     "semantics/otel-name-label-filter-after-parser | compare:observed",
     "semantics/otel-name-label-filter-after-parser | gap:open",
@@ -3837,6 +3838,9 @@
     "test/e2e-compat/ordered_json_steps_cache_test.go | loki_api_v1_query_range",
     "test/e2e-compat/ordered_json_steps_cache_test.go | quality/query-range-settled-steps",
     "test/e2e-compat/ordered_json_steps_cache_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/ordered_logfmt_escape_test.go | loki_api_v1_query",
+    "test/e2e-compat/ordered_logfmt_escape_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/ordered_logfmt_escape_test.go | semantics/ordered-logfmt-escaped-quote",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | loki_api_v1_query",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | loki_api_v1_query_range",
     "test/e2e-compat/parenthesized_range_or_filters_test.go | semantics/line-filter-or-alternatives",
@@ -4143,7 +4147,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 997,
+      "go": 998,
       "playwright": 3
     },
     "page_kinds": {
@@ -4162,7 +4166,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 129,
+    "shape_covers_distinct": 130,
     "shapes_path_only": 10,
     "unwired_items": 154,
     "wired_items": 544
