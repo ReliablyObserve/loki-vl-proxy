@@ -993,6 +993,16 @@
       "loki-compatible-profile",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "SF11 logs, json then numeric label equality",
+     "query": "{service_name=\"api-gateway\"} | json | duration_ms=100",
+     "logs": true,
+     "covers": [
+      "semantics/label-filter-numeric-equality",
+      "profiles/stage-field-exposure",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
