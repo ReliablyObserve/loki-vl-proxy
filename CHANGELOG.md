@@ -7,9 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-
-- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+## [2.418.0] - 2026-12-02
 
 ### Performance
 
@@ -21,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Logs Drilldown 3.2.0 does not display Loki's `warnings` field, so in Drilldown the warning is data only: a Drilldown user sees the chart up to its newest point; the warning and `X-Proxy-Stale-Response` are there for API clients and Explore.
   - A first visit and a chart whose cut window would need VictoriaLogs (nothing cached yet) wait for VictoriaLogs as before. Log queries, Explore, dashboards and API clients are unchanged.
   - The chart's previous-answer record (`ddchart:v1:`: read start, window and body) goes through the memory, disk and peer tiers, so another replica cuts from it too. New internal operations: `drilldown_chart` (outcome `exact`, `partial`, `waited`, `busy`) and `drilldown_chart_lag` (how far the newest point of a partial answer lies before the request's end).
+
+## [2.417.0] - 2026-12-02
+
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
 
 ## [2.416.0] - 2026-12-02
 
