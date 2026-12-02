@@ -110,17 +110,70 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 	if !hasJSONParser(ra) {
 		return unpackErrorProbeFor(ra, parent)
 	}
-	leaf := *ra
+	stripped, formatsLabels, ok := withoutTrailingFormatStages(ra)
+	if !ok {
+		return jsonErrorProbe{}, false
+	}
+	leaf := *stripped
 	leaf.Offset, leaf.OffsetDuration = "", 0
 	var expr logqlpkg.Expr = &leaf
 	if parent != nil && parent.Op == logqlpkg.VectorSum {
 		expr = &logqlpkg.VectorAggregation{Op: logqlpkg.VectorSum, Grouping: parent.Grouping, Inner: &leaf}
 	}
 	plan, ok := compileOrderedJSONMetricExpr(expr)
+	if ok && formatsLabels && plan.noLabels {
+		// A sum without grouping over a label_format reads every label: Loki parses every line in full.
+		plan.noLabels, plan.required = false, nil
+	}
 	if !ok || plan.parser != "json" || plan.noLabels || plan.preserveError || plan.dropsParserErrors() {
 		return jsonErrorProbe{}, false
 	}
 	return jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}, true
+}
+
+// withoutTrailingFormatStages is the range aggregation without the line_format and label_format stages that end
+// its pipeline. Such a stage rewrites the line or adds labels after every parser has run: it neither clears nor
+// sets __error__ on a line the parser rejected (recorded Loki answers: parser_error_failfast_loki_diff_test.go,
+// templates with functions, printf and conditions included), so the rows Loki fails on are the rows of the
+// pipeline without it. labels is true when a label_format was removed: Loki then needs every label, and parses
+// under a sum without grouping, where it skips the parser under a line_format alone. ok is false for a trailing
+// stage the check cannot take for a plain rewrite: a template Loki does not accept (untyped), and a label_format
+// that writes an internal label (`__error__`).
+func withoutTrailingFormatStages(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, labels, ok bool) {
+	lq, isLog := ra.Inner.(*logqlpkg.LogQuery)
+	if !isLog {
+		return ra, false, true
+	}
+	end := len(lq.Pipeline)
+	for end > 0 {
+		switch st := lq.Pipeline[end-1].(type) {
+		case *logqlpkg.LineFormatStage:
+			if logqlpkg.ParseLineTemplate(st.Template) == nil {
+				return nil, false, false
+			}
+		case *logqlpkg.LabelFormatStage:
+			labels = true
+			for _, f := range st.Formats {
+				if strings.HasPrefix(f.Name, "__") {
+					return nil, false, false
+				}
+				if !f.Rename && logqlpkg.ParseLineTemplate(f.Value) == nil {
+					return nil, false, false
+				}
+			}
+		default:
+			if end == len(lq.Pipeline) {
+				return ra, false, true
+			}
+			cut := *lq
+			cut.Pipeline = lq.Pipeline[:end:end]
+			out := *ra
+			out.Inner = &cut
+			return &out, labels, true
+		}
+		end--
+	}
+	return nil, false, false // a pipeline of format stages alone has no parser
 }
 
 // hasJSONParser reports whether the range aggregation's pipeline holds a JSON
@@ -556,16 +609,60 @@ func (j *jsonErrorCheck) takeRawRowMark(v *fj.Value, ts int64) {
 }
 
 // takeRawRowEntry is takeRawRowMark for a decoded row.
-func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) {
+func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) bool {
 	if j == nil {
-		return
+		return false
 	}
 	if _, ok := entry[jsonErrorField]; !ok {
-		return
+		return false
 	}
 	delete(entry, jsonErrorField)
 	t := time.Unix(0, ts)
 	j.addRawHit(jsonErrorHit{from: t, to: t.Add(time.Nanosecond)})
+	return true
+}
+
+// errJSONParserErrorFound ends a raw-row read whose check already answered Loki's error: the rest of the read
+// cannot change the answer.
+var errJSONParserErrorFound = errors.New("json parser error answered")
+
+// takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it.
+func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) error {
+	if !marked {
+		return nil
+	}
+	j.takeRawRowMark(v, ts)
+	return p.decideOnMark(ctx)
+}
+
+// takeMarkedEntry is takeMarkedRow for a decoded row.
+func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry map[string]interface{}, ts int64) error {
+	if !j.takeRawRowEntry(entry, ts) {
+		return nil
+	}
+	return p.decideOnMark(ctx)
+}
+
+// decideOnMark runs the request's check on the marks a raw-row read has met, as soon as it meets one, so that a
+// request Loki fails ends at the first failing line instead of after the whole read (the read can reach the
+// buffered-body limit first, which answered a 500 where Loki answers its 400). It sends no request the end of the
+// read would not: the same marks are confirmed, in the same order, against the same lookup budget; a mark Loki does
+// not fail on costs the lookup it always cost. The error is written through the check's writer, which also stops
+// the request's other reads. It returns errJSONParserErrorFound once the answer went out, nil otherwise.
+func (p *Proxy) decideOnMark(ctx context.Context) error {
+	c := unwrapCheckFrom(ctx)
+	if c == nil || c.json == nil || c.writer == nil {
+		return nil
+	}
+	l := c.writer
+	l.mu.Lock()
+	l.decide()
+	failed := l.err != nil || l.backendErr != nil
+	l.mu.Unlock()
+	if failed {
+		return errJSONParserErrorFound
+	}
+	return nil
 }
 
 // confirmAnswer confirms the marks of one stats answer: whether a row Loki

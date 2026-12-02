@@ -66,7 +66,6 @@ func TestJSONErrorProbes(t *testing.T) {
 		{`count_over_time({job="sp"} | regexp "(?P<a>x)" [1m])`, 0, 0},
 		// A shape the evaluator does not compile is not checked (it answers as before).
 		{`sum_over_time({job="sp"} | json | unwrap n [1m])`, 0, 0},
-		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, 0, 0},
 	} {
 		expr, err := logqlpkg.Parse(tc.query)
 		if err != nil {
@@ -80,6 +79,65 @@ func TestJSONErrorProbes(t *testing.T) {
 		for _, p := range probes {
 			if p.offset != tc.offset || p.window <= 0 {
 				t.Errorf("%s: offset %s window %s, want offset %s", tc.query, p.offset, p.window, tc.offset)
+			}
+		}
+	}
+}
+
+// A line_format or label_format that ends the pipeline neither clears nor sets __error__ on a line the parser
+// rejected, so the failure is the one of the pipeline without it (recorded Loki answers:
+// internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz). A sum without grouping spares Loki the
+// parse under a line_format, and not under a label_format, which needs every label. A stage between the parser and
+// a label filter or a drop is not stripped: its labels or its line may change what they read.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorProbesFormatStages(t *testing.T) {
+	for _, tc := range []struct {
+		query    string
+		probes   int
+		noLabels bool
+	}{
+		{`sum by (app) (count_over_time({job="sp"} | json | line_format "{{.method}}" [1m]))`, 1, false},
+		{`sum by (x) (bytes_over_time({job="sp"} | json | label_format x="{{.app}}" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=app [1m]))`, 1, false},
+		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | label_format x="{{.b}}" [1m]))`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a | upper}}" [1m]))`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{ printf \"%s\" .a }}" [1m]))`, 1, false},
+		{`stddev(count_over_time({job="sp"} | json [1m]))`, 1, false},
+		{`topk(2, sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" [1m])))`, 1, false},
+		{`rate({job="sp"} | json | label_format x="{{.a}}" [1m] offset 40m)`, 1, false},
+		// A sum without grouping: no label is required under a line_format, every label under a label_format.
+		{`sum(count_over_time({job="sp"} | json | line_format "{{.a}}" [1m]))`, 0, true},
+		{`sum(bytes_over_time({job="sp"} | json | label_format x="{{.a}}" [1m]))`, 1, false},
+		{`sum(bytes_over_time({job="sp"} | json | line_format "{{.a}}" | label_format x="{{.a}}" [1m]))`, 1, false},
+		// A filter, a drop or a later stage reads what the format stage wrote: not stripped, not checked.
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | a="x" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" | json [1m]))`, 0, false},
+		// The error is filtered or dropped before the format stage: Loki answers.
+		{`sum by (app) (rate({job="sp"} | json | __error__="" | line_format "{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | drop __error__, __error_details__ | label_format x="{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | a="x" | line_format "{{.a}}" [1m]))`, 1, false},
+		// No parser, or one that never fails the metric.
+		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | logfmt | line_format "{{.a}}" [1m]))`, 0, false},
+		// A label_format that writes an internal label replaces the error: not read as a plain rewrite.
+		{`sum by (app) (rate({job="sp"} | json | label_format __error__="x" [1m]))`, 0, false},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != tc.probes {
+			t.Errorf("%s: %d probes, want %d", tc.query, len(probes), tc.probes)
+			continue
+		}
+		for _, p := range probes {
+			if p.plan.noLabels != tc.noLabels {
+				t.Errorf("%s: noLabels %v, want %v", tc.query, p.plan.noLabels, tc.noLabels)
 			}
 		}
 	}
@@ -363,12 +421,18 @@ func FuzzJSONErrorProbesWrapperNesting(f *testing.F) {
 	leaves := []struct {
 		text  string
 		fails bool
+		// sumFails is a leaf whose parse a sum without grouping directly over it does not spare Loki.
+		sumFails bool
 	}{
-		{`rate({job="sp"} | json [1m])`, true},
-		{`count_over_time({job="sp"} | json [5m] offset 10m)`, true},
-		{`rate({job="sp"} | json | __error__="" [1m])`, false},
-		{`absent_over_time({job="sp"} | json [1m])`, false},
-		{`rate({job="sp"} | logfmt [1m])`, false},
+		{`rate({job="sp"} | json [1m])`, true, false},
+		{`count_over_time({job="sp"} | json [5m] offset 10m)`, true, false},
+		{`rate({job="sp"} | json | __error__="" [1m])`, false, false},
+		{`absent_over_time({job="sp"} | json [1m])`, false, false},
+		{`rate({job="sp"} | logfmt [1m])`, false, false},
+		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, true, false},
+		{`count_over_time({job="sp"} | json | label_format x="{{.a}}" [5m] offset 10m)`, true, true},
+		{`rate({job="sp"} | json | line_format "{{.a}}" | drop __error__ [1m])`, false, false},
+		{`rate({job="sp"} | json | __error__="" | label_format x="{{.a}}" [1m])`, false, false},
 	}
 	wrappers := []string{
 		`sort(%s)`, `sort_desc(%s)`, `topk(2, %s)`, `bottomk(1, %s)`, `max by (app) (%s)`, `avg(%s)`,
@@ -403,7 +467,7 @@ func FuzzJSONErrorProbesWrapperNesting(f *testing.F) {
 			t.Fatalf("%s: %s", query, elapsed)
 		}
 		want := 0
-		if leaf.fails && !sumOverLeaf {
+		if leaf.fails && (!sumOverLeaf || leaf.sumFails) {
 			want = binary
 		}
 		if want > maxJSONErrorProbes {

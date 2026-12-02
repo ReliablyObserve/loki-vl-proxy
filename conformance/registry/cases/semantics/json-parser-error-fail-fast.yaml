@@ -1,0 +1,87 @@
+id: semantics/json-parser-error-fail-fast
+title: "A JSON parser error fails a metric whose pipeline ends in line_format or label_format, and a read that meets one ends there (fixed; Loki-cluster sharding of avg_over_time by (...) open)"
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: any
+why: |
+  Loki fails a metric with HTTP 400 and its pipeline error text when a line its JSON parser rejects reaches a
+  range vector, and a line_format or label_format at the end of the pipeline neither clears nor sets the error:
+  `sum by (app) (count_over_time({...} | json | line_format "{{.method}}" [5m]))` and
+  `sum by (x) (bytes_over_time({...} | json | label_format x="{{.app}}" [5m]))` answer 400 on a window that holds
+  a line `| json` rejects (the raw-row census C8 and C11; recorded with Loki's engine, test/oracle/loki, Loki 3.7.x,
+  over the lines of the repository's log generator: JSON objects next to logfmt, access-log and database lines).
+  Pinned on the same data (internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz):
+    - the failure is the line's own, whatever the template (functions, printf, conditions: the error text stays
+      JSONParserErr) and whatever wraps the count (`stddev(count_over_time(| json))`, the census V6, topk, sort,
+      a division);
+    - a sum without grouping needs no label under a line_format, so Loki does not parse and answers; under a
+      label_format it needs every label and parses, so `sum(bytes_over_time(| json | label_format ...))` is 400;
+    - a label filter, an `__error__=""` filter or a drop before the format stage keeps the answer, and a format
+      stage before a filter is not read as a rewrite (the filter may read what it wrote);
+    - an unwrap over the same lines answers 200 (the census U1, U10, I1, G1: the rejected line has no unwrapped
+      label, so Loki drops its sample); the failure under an unwrap is a line that keeps the label next to its
+      error, which the unwrap conversion check holds (semantics/unwrap-conversion-error).
+
+  The proxy raised the error only on the shapes its ordered JSON evaluator compiles, and that evaluator declines a
+  line_format or label_format: the metric went to the native VictoriaLogs route, whose unpack_json drops the line it
+  cannot parse, and answered 200 with every series. A raw-row read that did meet a marked line took the whole body
+  before it decided: a large window reached the buffered-body limit first and answered the proxy's own 500 where
+  Loki answers 400 (census I7), after reading the 67 MB of rows (census V6: 400 at the end of the read).
+
+  Fixed: the probe of the JSON parser error check (jsonErrorProbeFor) is built from the pipeline without the
+  line_format and label_format stages that end it (withoutTrailingFormatStages), since they do not change which
+  rows Loki fails on; a label_format makes every label required (the plan's noLabels is cleared). The raw-row reads
+  decide the check at the first marked row (decideOnMark): the same marks are confirmed in the same order against
+  the same lookup budget, so a request Loki answers sends no other request, and a request Loki fails ends its read
+  at the first failing line and answers Loki's 400 (never the proxy's limit error, never after the whole body).
+
+  Open, owner decision: Loki as deployed with query sharding answers 400 for an instant
+  `avg_over_time(... | json | unwrap duration_ms [1h]) by (app)` over the census data (I7: the error series named is
+  a logfmt app), where the single engine (the oracle) answers 200 like the proxy, and it answers 200 for the same
+  query without the grouping. The recorded oracle cannot hold a sharded answer, so this difference is not claimed
+  closed. Not marked either: the template-render errors of a trailing format stage (a template that fails on every
+  line is its own failure class, not this one).
+corpus:
+  size: 3
+  dimensions:
+    shapes:
+      - query: 'sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [5m]))'
+      - query: 'sum by (x) (bytes_over_time({env="production"} | json | label_format x="{{.app}}" [5m]))'
+      - query: 'stddev(count_over_time({env="production"} | json [5m]))'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [5m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The window holds at least one line that is not a JSON object in a stream the selector reads.
+  verify:
+    met_by: stack
+    evidence: "payment-service writes only logfmt lines (gen_payment_service, test/e2e-compat/log-generator.py), in every window of the stack's standing data."
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: |
+    HTTP 400 on both with Loki's errorType and text (the series named of Loki's form); 200 with Loki's series and
+    values where Loki answers (a sum without grouping under a line_format, a label or error filter, a drop, an
+    unwrap that drops the rejected lines).
+gap:
+  status: fixed
+  fixed_by: TBD-PR
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy json_parser_error_check.go (probe, early decision), range_metric_compat.go and query_translation.go (raw-row reads)'
+  loki: '400 with the pipeline error'
+  proxy: '400 with Loki''s text (was 200 with every series for a trailing line_format or label_format; the read of the whole body, or the proxy''s 500 at the buffered-body limit, before the 400)'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 recorded), TestJSONErrorProbesFormatStages, TestJSONParserErrorEndsRawRowReadAtFirstFailingLine, FuzzJSONErrorProbesWrapperNesting (internal/proxy), TestCompat_JSONParserErrorFailsFastLikeLoki (test/e2e-compat, core group)'
+  visual: none
+  visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
+  clusters: []

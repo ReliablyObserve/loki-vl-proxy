@@ -2091,6 +2091,12 @@
       "internal/proxy/ordered_json_step_wider_test.go",
       "test/e2e-compat/json_metric_step_wider_test.go"
     ],
+    "semantics/json-parser-error-fail-fast": [
+      "internal/proxy/json_parser_error_check_handler_test.go",
+      "internal/proxy/json_parser_error_check_test.go",
+      "internal/querycorpus/parser_error_failfast_loki_diff_test.go",
+      "test/e2e-compat/parser_error_failfast_test.go"
+    ],
     "semantics/json-parser-error-hazard-lines-not-marked": [
       "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
       "internal/querycorpus/unpack_sum_loki_diff_test.go"
@@ -2102,6 +2108,7 @@
       "internal/proxy/json_parser_error_corpus_test.go",
       "internal/proxy/unwrap_conversion_error_test.go",
       "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
+      "test/e2e-compat/parser_error_failfast_test.go",
       "test/e2e-compat/unwrap_conversion_error_test.go"
     ],
     "semantics/keep-before-parser-unwrap-identity": [
@@ -2558,6 +2565,7 @@
       "internal/proxy/unpack_parser_error_test.go",
       "internal/querycorpus/binop_without_empty_loki_diff_test.go",
       "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
+      "test/e2e-compat/parser_error_failfast_test.go",
       "test/e2e-compat/parser_error_matrix_test.go"
     ],
     "semantics/plain-name-after-parser-reads-stream-label": [
@@ -3664,7 +3672,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 813,
+  "registry_items": 814,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4853,11 +4861,13 @@
     "internal/proxy/json_parser_error_check_handler_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
+      "semantics/json-parser-error-fail-fast",
       "semantics/json-parser-error-under-wrappers",
       "semantics/pipeline-error-text-parity",
       "status-400"
     ],
     "internal/proxy/json_parser_error_check_test.go": [
+      "semantics/json-parser-error-fail-fast",
       "semantics/json-parser-error-under-wrappers"
     ],
     "internal/proxy/json_parser_error_corpus_test.go": [
@@ -6654,6 +6664,9 @@
       "semantics/topk-per-step-membership-differs",
       "semantics/two-parsers-keep-one"
     ],
+    "internal/querycorpus/parser_error_failfast_loki_diff_test.go": [
+      "semantics/json-parser-error-fail-fast"
+    ],
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go": [
       "semantics/json-parser-error-hazard-lines-not-marked",
       "semantics/json-parser-error-under-wrappers",
@@ -7781,6 +7794,11 @@
       "loki_api_v1_query",
       "parsed-label-series-identity"
     ],
+    "test/e2e-compat/parser_error_failfast_test.go": [
+      "semantics/json-parser-error-fail-fast",
+      "semantics/json-parser-error-under-wrappers",
+      "semantics/pipeline-error-text-parity"
+    ],
     "test/e2e-compat/parser_error_matrix_test.go": [
       "semantics/json-error-filter-metric-split-pushdown",
       "semantics/nested-aggregation-outer-by-native-routes",
@@ -8248,7 +8266,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1003,
+  "tests_with_markers": 1005,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8406,5 +8424,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 544
+  "wired_items": 545
 }
