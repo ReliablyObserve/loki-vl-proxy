@@ -17,6 +17,20 @@ why: |
   trace_id, span_id and the other structured metadata), for every spelling of
   stddev and stdvar; it is the same series-identity deviation, not a
   difference of the statistic.
+
+  The perf smoke's series-level-fine-step shapes F1-F4 (a sum by over a
+  rate/count ratio, a count, an avg and a sum of max by service of per-stream
+  metrics over `{env="production"}`) name this deviation like B2
+  (documented_values). Proven 2026-12-01 on the bench stack (Loki 3.7.10,
+  26h seed): the lines of a 5-minute window (about 23,000 lines in 1,121
+  streams) read from Loki with their structured metadata (categorize-labels:
+  trace_id, span_id, k8s_*, service_version, deployment_environment,
+  detected_level, service_name_extracted) were run through the Loki engine
+  oracle with and without that metadata; at three instants (2h, 8.3h and 22h
+  before the seed's end) and for all four shapes Loki's answer equals the
+  engine's with the metadata and the proxy's equals the engine's without it
+  (same series, values within 1e-6). The split is the whole difference; any
+  other value difference of these shapes still fails.
 request:
   method: GET
   path: /loki/api/v1/query

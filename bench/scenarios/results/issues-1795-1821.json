@@ -1,0 +1,1917 @@
+{
+ "meta": {
+  "pr": 0,
+  "date": "2026-12-01",
+  "merged": "",
+  "main": "ce448423f",
+  "build": "the releases v2.366.0 (the version the issues were opened on) and v2.396.0 (the version of #1821's update)",
+  "stack": "local stack in one VM: Loki 3.7.10, VictoriaLogs v1.54.0 (a storage node and a select node in front of it), Grafana 13.3.1 with Logs Drilldown 3.2.0; three proxy replicas per build as host processes with disk caches and the peer cache, behind one load balancer; for the #1821 rows a shim in front of VictoriaLogs delays every call by 4 s or 1.6 s; -backend-max-concurrent-heavy-queries=4, -backend-max-buffered-response-bytes=128 MiB unless the row names a 1 MiB bound (a scaled reproduction of the issue's 128 MiB failure on less data)",
+  "data": "the same lines written to Loki and VictoriaLogs and arriving every second: 40 services over 6 hours; one busy selector `{cluster=\"c1\", namespace=\"ns1\", container=\"ingress\"}` with 40 stored attributes per line (structured metadata in Loki) over 3.5 hours, 30 lines a second; combined-format access lines of `app=\"edge-gateway-z\"` over 70 minutes, 150 lines a second, client addresses drawn from 5,000 with a Zipf skew. #1795 rows: an 80 s range ending 40 s before the run; a fine-step answer is checked against Loki's range answer at the same step where Loki answers it, else against Loki's instant answer at 27 sampled steps (Loki refuses the 5,000-address query at 50 ms and 53 ms itself: its answer passes its 100 MiB response size); with the 1 MiB bound the adjusted answers are checked against Loki at the effective step. #1821 rows: requests through Grafana's datasource resources with the Drilldown header, sent together as a page sends them: a 15m round, a 3h round right after it (the range change), and the 3h round again 40 s later; pages: real Chromium, a 15m visit, then 3h, then 3h again about 2 minutes later, one run each on a shared host; the page rows were measured the same day on main b817597fd (before #1917 and #1925, which change the label request line and label cache keys only) on an earlier load of the same data set"
+ },
+ "rows": [
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "50ms",
+   "build": "v2.366.0, 1 MiB bound",
+   "status": 500,
+   "secs": 0.2,
+   "vl_calls": 17.0,
+   "path": "",
+   "ask": "rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (1048577 vs. 1048576)",
+   "sample": 0,
+   "items": 0,
+   "requests": 0
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "53ms",
+   "build": "v2.366.0, 1 MiB bound",
+   "status": 500,
+   "secs": 0.09,
+   "vl_calls": 2.0,
+   "path": "",
+   "ask": "rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (1048577 vs. 1048576)",
+   "sample": 0,
+   "items": 0,
+   "requests": 0
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "1s",
+   "build": "v2.366.0, 1 MiB bound",
+   "status": 200,
+   "secs": 0.11,
+   "vl_calls": 2.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 81,
+   "requests": 81
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "50ms",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 0.13,
+   "vl_calls": 19.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 1601,
+   "requests": 1601
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "53ms",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 0.12,
+   "vl_calls": 4.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 1510,
+   "requests": 1510
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "1s",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 0.09,
+   "vl_calls": 2.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 81,
+   "requests": 81
+  },
+  {
+   "phase": "1795",
+   "cell": "adaptive",
+   "range": "50ms",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 1.0,
+   "vl_calls": 2.0,
+   "path": "50ms;400ms",
+   "ask": "step raised from 50ms to 400ms to fit the query limits",
+   "sample": 20,
+   "items": 4020,
+   "requests": 4020
+  },
+  {
+   "phase": "1795",
+   "cell": "adaptive",
+   "range": "53ms",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 0.72,
+   "vl_calls": 2.0,
+   "path": "53ms;360ms",
+   "ask": "step raised from 53ms to 360ms to fit the query limits",
+   "sample": 20,
+   "items": 4440,
+   "requests": 4440
+  },
+  {
+   "phase": "1795",
+   "cell": "adaptive",
+   "range": "1s",
+   "build": "main, 1 MiB bound",
+   "status": 200,
+   "secs": 0.38,
+   "vl_calls": 1.0,
+   "path": "",
+   "ask": "",
+   "sample": 20,
+   "items": 1620,
+   "requests": 1620
+  },
+  {
+   "phase": "1795",
+   "cell": "full",
+   "range": "50ms",
+   "build": "main",
+   "status": 200,
+   "secs": 0.42,
+   "vl_calls": 19.0,
+   "path": "",
+   "ask": "",
+   "sample": 20,
+   "items": 27,
+   "requests": 27
+  },
+  {
+   "phase": "1795",
+   "cell": "full",
+   "range": "53ms",
+   "build": "main",
+   "status": 200,
+   "secs": 0.28,
+   "vl_calls": 4.0,
+   "path": "",
+   "ask": "",
+   "sample": 20,
+   "items": 27,
+   "requests": 27
+  },
+  {
+   "phase": "1795",
+   "cell": "full",
+   "range": "1s",
+   "build": "main",
+   "status": 200,
+   "secs": 0.97,
+   "vl_calls": 6.0,
+   "path": "",
+   "ask": "",
+   "sample": 20,
+   "items": 27,
+   "requests": 27
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "50ms",
+   "build": "main",
+   "status": 200,
+   "secs": 0.09,
+   "vl_calls": 4.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 1601,
+   "requests": 1601
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "53ms",
+   "build": "main",
+   "status": 200,
+   "secs": 0.07,
+   "vl_calls": 3.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 1511,
+   "requests": 1511
+  },
+  {
+   "phase": "1795",
+   "cell": "narrow",
+   "range": "1s",
+   "build": "main",
+   "status": 200,
+   "secs": 0.05,
+   "vl_calls": 1.0,
+   "path": "",
+   "ask": "",
+   "sample": 21,
+   "items": 81,
+   "requests": 81
+  },
+  {
+   "phase": "1795",
+   "cell": "floor",
+   "range": "53ms",
+   "build": "main, floor 1s",
+   "status": 200,
+   "secs": 0.21,
+   "vl_calls": 19.0,
+   "path": "53ms;1s7ms",
+   "ask": "step raised from 53ms to 1s7ms, the minimum step of range metric queries",
+   "sample": 20,
+   "items": 80,
+   "requests": 80
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.13
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "15m",
+   "status": 200,
+   "secs": 16.08
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 12.1
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.1
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.12
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.01
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.55
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 20.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "3h",
+   "status": 200,
+   "secs": 20.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "3h",
+   "status": 200,
+   "secs": 36.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 12.08
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h",
+   "status": 200,
+   "secs": 8.08
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.02
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 8.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 8.12
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 16.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.01
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.0
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 8.06
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "15m",
+   "status": 200,
+   "secs": 1.65
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.32
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.26
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.26
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "15m",
+   "status": 200,
+   "secs": 6.47
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.89
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "15m",
+   "status": 200,
+   "secs": 1.71
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.33
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "3h",
+   "status": 200,
+   "secs": 1.62
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "3h",
+   "status": 200,
+   "secs": 7.16
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 6.45
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "3h",
+   "status": 200,
+   "secs": 6.45
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "3h",
+   "status": 200,
+   "secs": 12.88
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.9
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "3h",
+   "status": 200,
+   "secs": 1.68
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h",
+   "status": 200,
+   "secs": 3.29
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "index/stats",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.62
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "patterns",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.63
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.82
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "labels {sel}",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 3.32
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "label/pod/values",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 9.65
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.86
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "detected_fields",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.66
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "v2.366.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 3.27
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 17632,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 69802,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 9292,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 13204,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 5454,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 9608,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 5301,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 37659,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 13711,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 13762,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 57960,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 10110,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 10521,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 6121,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 11056,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 6412,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 38952,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.366.0",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 11072,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "index/stats",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "patterns",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.1
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels {sel}",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "label/pod/values",
+   "ask": "15m",
+   "status": 200,
+   "secs": 16.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 12.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_fields",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "instant json|logfmt count",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "index/stats",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "patterns",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.59
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels {sel}",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "label/pod/values",
+   "ask": "3h",
+   "status": 200,
+   "secs": 36.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 12.09
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_fields",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "index/stats",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.01
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "patterns",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 8.13
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "labels {sel}",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 8.13
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "label/pod/values",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 24.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 12.08
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "detected_fields",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "v2.396.0",
+   "path": "instant json|logfmt count",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.02
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 23463,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 67618,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 10101,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 13887,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 6029,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 10817,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 6180,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 38625,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 10172,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 14016,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 58628,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 11120,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 11986,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 18108,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 22107,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 6291,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 38821,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "v2.396.0",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 10774,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.13
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "15m",
+   "status": 200,
+   "secs": 12.06
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 8.09
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.08
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.02
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.52
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 8.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "3h",
+   "status": 200,
+   "secs": 8.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "3h",
+   "status": 200,
+   "secs": 16.05
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 8.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.07
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "3h",
+   "status": 200,
+   "secs": 4.01
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.02
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.04
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.03
+  },
+  {
+   "phase": "1821",
+   "range": "4s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 4.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "15m",
+   "status": 200,
+   "secs": 1.64
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.33
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.25
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.25
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "15m",
+   "status": 200,
+   "secs": 4.86
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "15m",
+   "status": 200,
+   "secs": 3.29
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "15m",
+   "status": 200,
+   "secs": 1.66
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "15m",
+   "status": 200,
+   "secs": 1.64
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "3h",
+   "status": 200,
+   "secs": 1.61
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "3h",
+   "status": 200,
+   "secs": 6.89
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 3.23
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "3h",
+   "status": 200,
+   "secs": 3.23
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "3h",
+   "status": 200,
+   "secs": 6.46
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "3h",
+   "status": 200,
+   "secs": 3.28
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "3h",
+   "status": 200,
+   "secs": 1.66
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "3h",
+   "status": 200,
+   "secs": 1.61
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "index/stats",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "patterns",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.64
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "labels {sel}",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "label/pod/values",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_labels",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.01
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "detected_fields",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 0.03
+  },
+  {
+   "phase": "1821",
+   "range": "1.6s",
+   "build": "main",
+   "path": "instant json|logfmt count",
+   "ask": "3h +40s",
+   "status": 200,
+   "secs": 1.64
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 17645,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "landing",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 65436,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 5225,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-logs",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 9334,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 5211,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-labels",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 9318,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 5268,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-fields",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 37472,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-patterns",
+   "ask": "3h",
+   "cell": "complete",
+   "ms": 9353,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 6267,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "landing",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 46269,
+   "requests": 43,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 5237,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-logs",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 9348,
+   "requests": 6,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 5226,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-labels",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 9311,
+   "requests": 10,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 5248,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-fields",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 37349,
+   "requests": 45,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "first chart",
+   "ms": 0,
+   "requests": 5,
+   "not_200": 0
+  },
+  {
+   "phase": "page",
+   "build": "main",
+   "page": "service-patterns",
+   "ask": "3h repeat",
+   "cell": "complete",
+   "ms": 9334,
+   "requests": 5,
+   "not_200": 0
+  }
+ ]
+}

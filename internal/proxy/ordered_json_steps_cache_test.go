@@ -102,6 +102,9 @@ func TestOrderedMixedSettledStepsSeriesOrder(t *testing.T) {
 	backend, fake := newPushdownFakeVL(t, rows, func(key string) string { return key })
 	on, off := newDLVBaselineProxy(t, backend.URL, false), newDLVBaselineProxy(t, backend.URL, false)
 	on.queryRangeExtentCache, on.queryRangeExtentCacheTTL = true, time.Hour
+	// The evaluator's settled steps are under test: the plan routes that count this sum with VictoriaLogs stats
+	// (stream_grouped_parsers.go, parsed_key_parsers.go) stay off.
+	on.queryPlanLowering, off.queryPlanLowering = false, false
 	get := func(p *Proxy, end time.Time) *httptest.ResponseRecorder {
 		params := url.Values{"query": {`sum by (x,y) (count_over_time({app="api"} | logfmt | json | drop __error__ [1m]))`},
 			"start": {at.Format(time.RFC3339Nano)}, "end": {end.Format(time.RFC3339Nano)}, "step": {"60"}}

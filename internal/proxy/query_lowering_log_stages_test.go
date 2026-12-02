@@ -25,7 +25,7 @@ import (
 
 // logStageFlipCandidates are the stage families of log queries the tests serve from the lowering on a proxy of their
 // own (withFlippedLogStages), to prove a flip of them ready.
-var logStageFlipCandidates = []string{"LevelFilter", "UnspacedParser", "JSON", "Logfmt", "DropKeep", "LabelFormat", "LineFormat", "RegexpPattern"}
+var logStageFlipCandidates = []string{"LevelFilter", "UnspacedParser", "JSON", "Logfmt", "DropKeep", "LabelFormat", "LineFormat", "RegexpPattern", "Decolorize"}
 
 // unspacedParserRE finds a regexp or pattern parser written with no blank before its quoted expression.
 var unspacedParserRE = regexp.MustCompile("(\\|\\s*(?:regexp|pattern))([\"`])")
@@ -112,7 +112,11 @@ func TestQueryPlanLowering_LogCorpusTextParity(t *testing.T) {
 				}
 				got, gotErr := on.translateLogResponseQuery(ctx, q)
 				want, wantErr := off.translateLogResponseQuery(ctx, respaced(q))
-				if got != want || (gotErr == nil) != (wantErr == nil) {
+				// A filter on detected_level after a stage is written ahead of it
+				// (semantics/level-filter-after-stage, held to Loki by TestLevelFilterAfterStageMatchesLoki).
+				plan0 := resolvedPlan(q)
+				ahead := plan0 != nil && lower.WritesLevelAfterStage(plan0)
+				if !ahead && (got != want || (gotErr == nil) != (wantErr == nil)) {
 					if differs++; differs <= 10 {
 						t.Errorf("%q:\n flip on  %q %v\n flip off %q %v", q, got, gotErr, want, wantErr)
 					}
@@ -275,6 +279,9 @@ func FuzzLogFlipGate(f *testing.F) {
 		"{A=\"0\"}|regexp\t`(?<0>0)`", "{A=\"0\"} |regexp\n`(?P<0a>x)`", "{A=\"0\"}|pattern\r\n\"<a> x\"",
 		"{A=\"0\"} | regexp \t\"(?P<9>x)(?P<b>y)\"", "{A=\"0\"} |= \"x\" |regexp\r`(?<a>0)`", "{A=\"0\"}|regexp\v`(?<a>0)`",
 		"{A=\"0\"}|regexp\f`(?<a>0)`", "{A=\"0\"}|pattern\u0085\"<a> x\"", "{A=\"0\"}|regexp\u00a0`(?<a>0)`",
+		// A level filter behind a drop or keep matcher on the label, or a parser after a removal: the plan holds the value.
+		`{app="a"} | drop detected_level="x" | json | detected_level="y"`, `{app="a"} | keep a | logfmt | detected_level!="z"`,
+		`{app="a"} | keep detected_level!="info" | detected_level=~"error|warn"`,
 	} {
 		f.Add(q)
 	}
@@ -309,7 +316,7 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	// A numeric equality after a parser is served from the plan, which compares the value as a number where the
 	// translator writes the literal's text (semantics/label-filter-numeric-equality): held to Loki by its differential.
 	// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).
-	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan)) {
+	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan)) {
 		return ""
 	}
 	reads := spelledAsTranslatorReads(q)
@@ -326,15 +333,22 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	}
 	// The string translator reads a label filter before a parser whose name holds detected_level (`Adetected_level`)
 	// as Loki's detected_level and unpacks the line as logfmt first; the plan filters the label the query names, as
-	// Loki does (semantics/translator-reads-detected-level-in-a-longer-name).
+	// Loki does (semantics/translator-reads-detected-level-in-a-longer-name). The translator's text differs from the
+	// plan's by that unpack and by the filter pipes the plan folds into the stream filter or writes as a pipe of its
+	// own, so the two are compared without the unpack and with every filter pipe folded.
 	if name := translatorUnpackedLevelName(want); name != "" && name != "detected_level" &&
-		got == strings.Replace(want, " | unpack_logfmt | filter ", " ", 1) {
+		foldLevelFilterPipes(got) == foldLevelFilterPipes(want) {
 		want = got
 	}
 	if (got != want && got != lower.QuoteKeywordFieldText(want) && !respelled) || (gotErr == nil) != (wantErr == nil) {
 		return fmt.Sprintf("%q:\n flip on  %q %v\n flip off %q %v", q, got, gotErr, want, wantErr)
 	}
 	return ""
+}
+
+// foldLevelFilterPipes is a LogsQL text without its unpack_logfmt pipes and with each filter pipe written as a space.
+func foldLevelFilterPipes(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, " | unpack_logfmt", ""), " | filter ", " ")
 }
 
 // translatorUnpackedLevelName is the label the string translator's text filters right after the unpack_logfmt it adds
@@ -453,7 +467,7 @@ func TestQueryPlanLowering_ServesUnspacedParsers(t *testing.T) {
 		}
 	}
 	// Left to the string translator: a stage the plan does not serve.
-	if q := `{app="a"} |pattern"<_> <m>" | decolorize`; true {
+	if q := `{app="a"} |pattern"<_> <m>" | unpack`; true {
 		got, _ := p.translateLogResponseQuery(ctx, q)
 		want, _ := off.translateLogResponseQuery(ctx, q)
 		if got != want {
@@ -506,13 +520,13 @@ var parserFormatFamilies = []struct {
 		`{app="a"} | json m="a.b", n="c" | m="x"`, `{app="a"} | json | (status="500" or level!="info")`,
 		`{app="a"} | json | k8s.pod.name="p"`,
 	}, []string{
-		`{app="a"} | json | detected_level="error"`, `{app="a"} | json | service_name="x"`,
+		`{app="a"} | drop detected_level | json | logfmt | detected_level="error"`, `{app="a"} | json | service_name="x"`,
 		`{app="a"} | json | unpack`,
 	}},
 	{"Logfmt", []string{
 		`{app="a"} | logfmt`, `{app="a"} | logfmt | status >= 500 | path = "/api"`, `{app="a"} | logfmt --strict | level="error"`,
 		`{app="a"} | logfmt a="b" | a!="x"`,
-	}, []string{`{app="a"} | logfmt | detected_level="x"`}},
+	}, []string{`{app="a"} | drop detected_level | logfmt | json | detected_level="x"`}},
 	{"DropKeep", []string{
 		`{app="a"} | drop a, b`, `{app="a"} | keep c, d`, `{app="a"} | drop a="x", b`, `{app="a"} | keep a="x", b="y"`,
 		`{app="a"} |= "x" | drop detected_level`, `{app="a"} | keep a="x", b`,

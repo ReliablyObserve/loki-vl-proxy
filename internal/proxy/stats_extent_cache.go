@@ -101,6 +101,12 @@ type statsExtentRequest struct {
 
 func (r *statsExtentRequest) edge(k int64) int64 { return k*r.step - r.offset }
 
+// spanSalt names the call's bucket span in the build cost ledger under its key
+// (never 0, which names the key itself).
+func (r *statsExtentRequest) spanSalt() uint64 {
+	return uint64(r.first)*0x9e3779b97f4a7c15 ^ uint64(r.last) | 1<<63
+}
+
 func (r *statsExtentRequest) chunkKey(j int64) string {
 	return r.key + ":" + strconv.FormatInt(j, 10)
 }
@@ -224,9 +230,23 @@ func (p *Proxy) statsExtentAnswer(ctx context.Context, req *statsExtentRequest, 
 	if !ok {
 		return p.statsExtentPassThrough(fetchCtx, req)
 	}
-	for _, j := range used {
-		// Stored buckets the answer used instead of reading them: their share
-		// of the reads that stored them is not recorded (vl_reuse.go).
+	// An answer read whole from stored buckets avoided its call: when this
+	// replica measured that very call (same arguments and buckets) when it
+	// last went to VictoriaLogs, its work is the saving, counted once, on the
+	// first chunk. Other stored buckets an answer used have no recorded share
+	// of the reads that stored them (vl_reuse.go).
+	var (
+		callWork     metrics.VLWork
+		callRecorded bool
+	)
+	if len(fragments) == 0 {
+		callWork, callRecorded = p.buildCosts.getSalted(req.key, req.spanSalt())
+	}
+	for n, j := range used {
+		if n == 0 && callRecorded {
+			p.noteReuse(ctx, metrics.ReuseStatsExtent, metrics.ReuseTierOf(chunkTiers[j]), callWork, true)
+			continue
+		}
 		p.noteReuse(ctx, metrics.ReuseStatsExtent, metrics.ReuseTierOf(chunkTiers[j]), metrics.VLWork{}, false)
 	}
 	// Kept off the request path: re-encoding a split is the costliest part
@@ -266,7 +286,11 @@ func (p *Proxy) statsExtentReadLimit(req *statsExtentRequest, first, last int64)
 // streams, keeping a copy of what the caller reads: once the caller has read
 // it whole, the buckets are taken apart and stored off the request path.
 func (p *Proxy) statsExtentMiss(ctx context.Context, req *statsExtentRequest, lastStored int64, chunks map[int64]*statsExtentChunk, limit int64) (*http.Response, string, error) {
-	resp, err := p.statsExtentPostShared(ctx, req.params)
+	// The call's own VictoriaLogs work: what a later identical call answered
+	// from the buckets it stores avoids (vl_reuse.go). The answer comes back
+	// read whole, so the work is complete when the call returns.
+	scoped, built := withWorkScope(ctx)
+	resp, err := p.statsExtentPostShared(scoped, req.params)
 	if err != nil {
 		return nil, "error", err
 	}
@@ -278,12 +302,14 @@ func (p *Proxy) statsExtentMiss(ctx context.Context, req *statsExtentRequest, la
 	// answer, or once it has freed its slot, waits for the store instead of
 	// reading them again. An answer the caller does not read whole is not
 	// stored, and its close ends the registration.
+	work := built.work()
 	stored := p.statsExtentPending.begin(req.key)
 	resp.Body = &statsExtentTee{ReadCloser: resp.Body, limit: limit, abandoned: stored, done: func(body []byte) {
 		p.storeStatsExtentAsync(stored, func() {
 			outcome := "unreadable"
 			if f, ok := parseStatsExtentFragment(body, req, req.first, req.last); ok {
 				p.storeStatsExtentChunks(req, lastStored, chunks, []*statsExtentFragment{f})
+				p.buildCosts.putSalted(req.key, req.spanSalt(), work)
 				outcome = "stored"
 			}
 			p.observeInternalOperation(context.Background(), "stats_extent_cache", outcome, 0)

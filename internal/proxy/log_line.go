@@ -239,3 +239,86 @@ func pipelineLineFields(pipeline []logqlpkg.Stage) map[string]bool {
 	}
 	return names
 }
+
+// exposedNames is the set pipelineLineFields returns for a pipeline and for
+// each of its prefixes, built by pipelineAddsLabels in one walk: add,
+// addCaptures and addParserStage add what pipelineLineFields adds for a stage.
+// Each name maps to its position in the order the stages added the names, and
+// the set of a prefix is a copy of the struct taken there: the same map read
+// up to the size the set had then. The walk only adds names past that size,
+// so the copy keeps the prefix's set exactly while every label filter and
+// label_format stage of the query shares one map. A set that adds a name after
+// the map grew past its size copies its own names first, so a name added to
+// one set never shows in another.
+type exposedNames struct {
+	namePos map[string]int
+	n       int
+}
+
+// has reports whether name is in the set.
+func (s exposedNames) has(name string) bool {
+	i, ok := s.namePos[name]
+	return ok && i < s.n
+}
+
+// empty reports whether the set has no name.
+func (s exposedNames) empty() bool {
+	return s.n == 0
+}
+
+// add adds a name a stage writes, as pipelineLineFields' add does: an empty
+// name and "_" are none.
+func (s *exposedNames) add(name string) {
+	if name == "" || name == "_" {
+		return
+	}
+	s.addName(name)
+}
+
+func (s *exposedNames) addName(name string) {
+	if s.has(name) {
+		return
+	}
+	if len(s.namePos) != s.n {
+		s.namePos = s.ownNames()
+	}
+	if s.namePos == nil {
+		s.namePos = make(map[string]int)
+	}
+	s.namePos[name] = s.n
+	s.n++
+}
+
+// ownNames is a copy of the map holding only the names of this set.
+func (s exposedNames) ownNames() map[string]int {
+	own := make(map[string]int, s.n+1)
+	for name, i := range s.namePos {
+		if i < s.n {
+			own[name] = i
+		}
+	}
+	return own
+}
+
+// addCaptures adds the named groups of a | regexp stage's expression, as
+// pipelineRegexpCaptureFields does (only an unnamed group is left out).
+func (s *exposedNames) addCaptures(re *regexp.Regexp) {
+	for _, name := range re.SubexpNames() {
+		if name != "" {
+			s.addName(name)
+		}
+	}
+}
+
+// addParserStage adds the captures of a | pattern stage and the names of a
+// parser's extraction list.
+func (s *exposedNames) addParserStage(p *logqlpkg.ParserStage) {
+	if p.Type == logqlpkg.ParserPattern {
+		for _, match := range patternCaptureRE.FindAllStringSubmatch(p.Param, -1) {
+			s.add(match[1])
+		}
+	}
+	for _, field := range p.Fields {
+		s.add(field.Name)
+	}
+}

@@ -170,6 +170,7 @@
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_valid_split.go",
+        "internal/proxy/parsed_key_parsers.go",
         "internal/proxy/patterns_exact.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/stream_grouped_parsers.go",
@@ -222,6 +223,7 @@
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_conversion_error.go",
         "internal/translate/extracted_label.go",
         "internal/translate/line_format.go",
@@ -308,6 +310,7 @@
         "internal/proxy/ordered_json_mixed_keys.go",
         "internal/proxy/ordered_json_unparsed_row.go",
         "internal/proxy/ordered_json_valid_split.go",
+        "internal/proxy/parsed_key_parsers.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
@@ -399,7 +402,8 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/ordered_json_mixed_class.go"
+        "internal/proxy/ordered_json_mixed_class.go",
+        "internal/proxy/unpack_split.go"
       ]
     },
     {
@@ -583,6 +587,7 @@
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/stream_grouped_parsers.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
@@ -677,6 +682,7 @@
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
+        "internal/proxy/parsed_key_parsers.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/patterns_exact.go",
         "internal/proxy/quantile_histogram.go",
@@ -685,6 +691,7 @@
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/series_fold_read.go",
         "internal/proxy/sliding_window_stats.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
         "internal/translate/range.go",
         "internal/translator/parsed_key_variants.go",
@@ -907,6 +914,7 @@
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/sliding_window_stats.go",
+        "internal/proxy/unpack_split.go",
         "internal/proxy/volume.go",
         "internal/translate/range.go",
         "internal/translator/translator.go",

@@ -73,6 +73,24 @@
    ]
   },
   {
+   "id": "explore-json-error-labels-logs",
+   "kind": "explore",
+   "query": "{service_name=\"cache-redis\"} | json",
+   "ranges": [
+    "15m"
+   ],
+   "ci_ranges": [
+    "15m"
+   ],
+   "covers": [
+    "semantics/json-error-labels-on-log-rows",
+    "parser-json"
+   ],
+   "fixes": [
+    "semantics/json-error-labels-on-log-rows"
+   ]
+  },
+  {
    "id": "explore-numeric-equality-count",
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | status=2e2 [$__auto]))",
@@ -497,6 +515,23 @@
    ]
   },
   {
+   "id": "lvl-explore-logs-logfmt-worker-dl",
+   "kind": "explore",
+   "query": "{service_name=\"worker-service\"} | logfmt | detected_level=\"error\"",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/level-filter-after-stage",
+    "severity-detected-level-derivation",
+    "parser-logfmt",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/level-filter-after-stage"
+   ]
+  },
+  {
    "id": "lvl-explore-logs-json-dl",
    "kind": "explore",
    "query": "{service_name=\"api-gateway\"} | json | detected_level=\"error\"",
@@ -504,6 +539,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "semantics/json-metric-detected-level-derivation",
@@ -518,6 +554,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "semantics/json-metric-detected-level-derivation",
@@ -575,6 +612,7 @@
     "1h"
    ],
    "covers": [
+    "semantics/level-filter-after-stage",
     "severity-detected-level-derivation",
     "severity/detected-level-filter-json-level",
     "parser-logfmt",

@@ -74,6 +74,7 @@ gap:
   loki: 'answers 200 at the requested step: its engine evaluates each step from the lines, so a short range at a fine step with a long window is no read limit'
   proxy: 'answered its own read bound (400 limit reached while evaluating the query, or 500 rpc error: code = ResourceExhausted) before the fix; now answers Loki''s answer at the closest step that fits, with Loki''s warnings field'
   planned_test: 'TestEffectiveStep, FuzzEffectiveStep, TestStepLayer_* (internal/proxy); TestRangeStepAdaptMatchesLoki (internal/querycorpus); visual scenes explore-step-adapt and explore-step-adapt-quantile, judged against Loki at the effective step (bench/visual compare.py)'
+  note: 'Verified 2026-12-01 on main ce448423f against Loki 3.7.10 and VictoriaLogs v1.54.0 (issue #1795 closing run): with a 1 MiB read bound a sum_over_time of an unwrapped regexp field over 80 s answers 200 at 400 ms for 50 ms and at 360 ms for 53 ms with Loki''s warnings field, every point equal to Loki''s answer at the effective step; floor mode with -range-metric-min-step=1s answers 53 ms at 1.007 s (bench/scenarios/results/issues-1795-1821.json).'
   clusters: []
 loki_parity: |
   Loki answers at the requested step (its engine evaluates each step from

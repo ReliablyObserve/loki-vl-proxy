@@ -290,7 +290,8 @@ func TestLogQuery_StageFieldExposureLikeLoki(t *testing.T) {
 		{`{app="gen"} | user!="u1"`, "", sm, none, []string{"app", "service_name"}},
 		{`{app="lf"} | logfmt`, "", []string{"trace_id"}, []string{"msg", "status", "user"}, []string{"app", "msg", "service_name", "status", "user"}},
 		{`{app="lf"} | logfmt user`, "", []string{"trace_id"}, []string{"user"}, []string{"app", "service_name", "user"}},
-		{`{app="lf"} | json`, "", []string{"trace_id"}, none, []string{"app", "service_name"}},
+		// A logfmt line Loki's json parser rejects (semantics/json-error-labels-on-log-rows).
+		{`{app="lf"} | json`, "", []string{"trace_id"}, []string{"__error__", "__error_details__"}, []string{"__error__", "__error_details__", "app", "service_name"}},
 		// A row stored without its line keeps the earlier classification.
 		{`{app="pl"}`, "", []string{"msg", "status", "svc_name", "trace_id", "user"}, none, []string{"app", "service_name"}},
 		{`{app="pl"} | json`, "", none, []string{"msg", "status", "svc_name", "trace_id", "user"}, []string{"app", "msg", "service_name", "status", "svc_name", "trace_id", "user"}},
@@ -431,8 +432,8 @@ func TestPipelineAddsLabels_PerStage(t *testing.T) {
 	} {
 		lq := mustParseLogQuery(t, query)
 		e := pipelineAddsLabels(lq.Pipeline)
-		names := make([]string, 0, len(e.names))
-		for n := range e.names {
+		names := make([]string, 0, e.names.n)
+		for n := range namesIn(e.names) {
 			names = append(names, n)
 		}
 		sort.Strings(names)
@@ -446,7 +447,7 @@ func TestPipelineAddsLabels_PerStage(t *testing.T) {
 	e := pipelineAddsLabels(mustParseLogQuery(t, `{app="a"} | user="u1" | json user | status>=500 | json | level!="x" | a="1" or b="2"`).Pipeline)
 	var got []string
 	for _, f := range e.filters {
-		got = append(got, f.name+":"+boolString(f.matchesEmpty)+":"+boolString(f.before.jsonAll)+":"+boolString(f.before.names["user"]))
+		got = append(got, f.name+":"+boolString(f.matchesEmpty)+":"+boolString(f.before.jsonAll)+":"+boolString(f.before.names.has("user")))
 	}
 	if want := "user:false:false:false status:false:false:true level:true:true:true"; strings.Join(got, " ") != want {
 		t.Errorf("filters %v, want %s", got, want)
@@ -616,7 +617,7 @@ func TestLogQuery_ExtractionListValuesLikeLoki(t *testing.T) {
 		for query, want := range map[string]string{
 			`{app="gen"} | json s="svc", nosuch, first="svc.name"`: `{"first":"api","nosuch":"","s":"{\"name\":\"api\"}"}`,
 			`{app="lf"} | logfmt code="status", nosuch`:            `{"code":"200","nosuch":""}`,
-			`{app="lf"} | json nosuch`:                             `null`,
+			`{app="lf"} | json nosuch`:                             `{"__error__":"JSONParserErr"}`, // Loki: no details for a line that does not open like JSON
 			`{app="gen"} | label_format x="{{.user}}-{{.app}}"`:    `{"x":"-gen"}`,
 			`{app="gen"} | json | label_format x="{{.user}}"`:      `{"msg":"login ok","status":"200","svc_name":"api","user":"u1","x":"gen"}`,
 		} {

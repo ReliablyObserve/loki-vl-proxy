@@ -693,6 +693,16 @@ the default shell, because pipefail turns their writer's SIGPIPE into a failure.
 `TestWorkflowStepsDoNotMaskPipeFailures` (`test/ciworkflows`) holds the rule. Its allowlist names the steps that
 still hide failures on main. Each entry is removed in the same pull request that fixes that step's failures.
 
+## CHANGELOG entries stay under [Unreleased] in the merge
+
+A release cut while a pull request is open moves the branch's `[Unreleased]` entries into the new version section
+as soon as the branch meets main again (squash merge, "Update branch" merge, rebase), without a conflict. Judge the
+merge, not the head: `check_changelog_pr.py` reads the `git merge-tree` result with the base, and the
+`changelog-merge` status (`changelog-merge.yaml`, `scripts/ci/check_changelog_merge.py`), re-evaluated on every push
+to main, is red while a pull request that changes `CHANGELOG.md` is stale across a release or its merge files an
+entry under a version whose tag lacks it. Do not merge a pull request whose `changelog-merge` status is pending or
+red: update the branch and check the entries are still under `[Unreleased]`.
+
 ## Production investigations
 
 Cache investigations and operational checks must be reproducible in a deployed

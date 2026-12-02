@@ -1,5 +1,5 @@
 id: semantics/parse-error-labels-on-log-lines
-title: A line a parser rejects carries __error__ and __error_details__ in Loki's log answer (open)
+title: A filter on __error__ selects the log lines a parser rejects, and logfmt --strict marks them, as in Loki (open)
 proves:
   - parser-error-and-label-collision
   - loki_api_v1_query_range
@@ -19,6 +19,17 @@ why: |
   still reproduce the open parsed-error label gap for malformed lines in
   the log oracle on VL v1.49 and v1.54. The recorded cases are
   q-7605e50b9269 and q-210bb14bbc1b in loki-differential-known.json.
+
+  The labels on the rows a plain `| json` stage answers are fixed by
+  semantics/json-error-labels-on-log-rows. Open here: the rows a filter on
+  the error labels selects (`| __error__=""`, `!=""`, a label_format or a
+  drop condition reading them), the labels of `| logfmt --strict` and
+  `| unpack` on log rows, the labels Loki reads from a line before the
+  json parser fails on it (`{"level":"info"` gives level_extracted with the
+  error), and the members after text VictoriaLogs' unpack_json rejects but
+  Loki reads (`{"a":"1"} x`). Each keeps its earlier answer
+  (logParseErrorLabels). Live tail (/loki/api/v1/tail) does not set the
+  labels yet either.
 request:
   method: GET
   path: /loki/api/v1/query_range

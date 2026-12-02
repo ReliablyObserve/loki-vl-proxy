@@ -1,6 +1,6 @@
 {
- "commit": "b357fcf35570",
- "date": "2026-11-30",
+ "commit": "ee6e40dfa29b",
+ "date": "2026-12-02",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
@@ -18,68 +18,68 @@
  },
  "loki": "3.7.10",
  "perf_weekly": {
-  "date": "2026-11-23",
+  "date": "2026-11-30",
   "loki_version": "3.7.10",
-  "pairs": 525,
-  "faster": 329,
-  "par": 171,
-  "slower": 25,
+  "pairs": 598,
+  "faster": 381,
+  "par": 205,
+  "slower": 12,
   "distribution": [
    {
-    "above": 4,
-    "below": 336,
-    "between": 22,
-    "close": 206,
+    "above": 6,
+    "below": 394,
+    "between": 6,
+    "close": 249,
     "profile": "loki-defaults",
     "request": "first",
-    "rows": 568
+    "rows": 655
    },
    {
     "above": 0,
-    "below": 92,
-    "between": 2,
-    "close": 671,
+    "below": 199,
+    "between": 1,
+    "close": 662,
     "profile": "loki-defaults",
     "request": "repeat",
-    "rows": 765
+    "rows": 862
    },
    {
-    "above": 2,
-    "below": 305,
-    "between": 17,
-    "close": 123,
+    "above": 6,
+    "below": 350,
+    "between": 6,
+    "close": 161,
     "profile": "aligned",
     "request": "first",
-    "rows": 447
+    "rows": 523
    },
    {
     "above": 0,
-    "below": 27,
-    "between": 3,
-    "close": 499,
+    "below": 18,
+    "between": 1,
+    "close": 589,
     "profile": "aligned",
     "request": "repeat",
-    "rows": 529
+    "rows": 608
    }
   ],
-  "over_2x_rows": 5
+  "over_2x_rows": 3
  },
  "red": true,
  "registry": {
-  "cases": 540,
+  "cases": 548,
   "by_status": {
    "documented": 16,
-   "fixed": 195,
-   "no gap": 114,
-   "open": 203,
-   "owner-kept": 7,
-   "upstream": 5
+   "fixed": 200,
+   "no gap": 116,
+   "open": 201,
+   "owner-kept": 9,
+   "upstream": 6
   },
   "open_by_impact": {
    "api-only": 21,
    "drilldown-visible": 18,
-   "edge": 48,
-   "explore-visible": 114,
+   "edge": 47,
+   "explore-visible": 113,
    "grafana-datasource": 2
   }
  },
@@ -102,9 +102,9 @@
    "tree fact differs: outermost operation": 4
   },
   "live_check": {
-   "conclusion": "failure",
-   "date": "2026-11-30",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46341286231",
+   "conclusion": "success",
+   "date": "2026-12-02",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46826084276",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"

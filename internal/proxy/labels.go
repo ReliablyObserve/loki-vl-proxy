@@ -263,6 +263,26 @@ func containsString(values []string, value string) bool {
 	return false
 }
 
+// firstLabelCandidate returns the field the first step of
+// ResolveLabelCandidates checks for lokiLabel: when available holds it, the
+// resolution is that field alone, whatever else available holds. "" for an
+// empty label.
+func (lt *LabelTranslator) firstLabelCandidate(lokiLabel string) string {
+	label := strings.TrimSpace(lokiLabel)
+	if label == "" {
+		return ""
+	}
+	if lt != nil {
+		if mapped, ok := lt.lokiToVL[label]; ok {
+			return mapped
+		}
+	}
+	if label == "detected_level" {
+		return "level"
+	}
+	return label
+}
+
 // ResolveLabelCandidates resolves a Loki label name to one or more VL native field names
 // using runtime field inventory when available. Exact native matches win for backward
 // compatibility; translated aliases are only used automatically when they are unique.

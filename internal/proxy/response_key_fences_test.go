@@ -23,6 +23,7 @@ func oldCompatQueryFences(r *http.Request, query string) string {
 	return orderedJSONVectorResponseKeyVersion(r, query) +
 		bareJSONMetricResponseKeyVersion(r, query) +
 		detectedLevelMutationResponseKeyVersion(query) +
+		levelAfterStageResponseKeyVersion(query) +
 		keepMetadataProjectionResponseKeyVersion(query) +
 		dropReadResponseKeyVersion(query, spelledOtherwise(query)) +
 		ipLabelFilterResponseKeyVersion(query) +
@@ -83,6 +84,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	key.WriteString(bareJSONMetricResponseKeyVersion(r, query))
 	key.WriteString(logfmtPresenceResponseKeyVersion(r, query))
 	key.WriteString(detectedLevelMutationResponseKeyVersion(query))
+	key.WriteString(levelAfterStageResponseKeyVersion(query))
 	key.WriteString(keepMetadataProjectionResponseKeyVersion(query))
 	key.WriteString(dropReadResponseKeyVersion(query, spelledOtherwise(query)))
 	key.WriteString(ipLabelFilterResponseKeyVersion(query))
@@ -249,6 +251,9 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// This evaluator fence is an intentional semantic-key change;
 			// every preceding fence retains its historical byte order.
 			added := orderedJSONEvaluatorResponseKeyVersion(query)
+			// The json line error label fence (semantics/json-error-labels-on-log-rows) ends every chain.
+			jsonLines := jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)))
+			added += jsonLines
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -261,7 +266,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			if got := responseKeyFences(r, query, responseKeyInnerQueryRange); got != oldInner {
 				t.Errorf("inner query_range fences differ for %q (%s): got %q want %q", query, shape.name, got, oldInner)
 			}
-			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query); got != want {
+			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines; got != want {
 				t.Errorf("window shape fences differ for %q: got %q want %q", query, got, want)
 			}
 			for _, f := range []string{
@@ -269,6 +274,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
+				levelAfterStageResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -301,7 +307,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 		detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion,
+		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, levelAfterStageResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)

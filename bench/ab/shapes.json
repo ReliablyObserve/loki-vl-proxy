@@ -293,6 +293,11 @@
     },
     {
      "name": "json rate by level (no filter, no drop)",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))",
      "covers": [
       "parser-json",
@@ -988,6 +993,16 @@
       "loki-compatible-profile",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "SF11 logs, json then numeric label equality",
+     "query": "{service_name=\"api-gateway\"} | json | duration_ms=100",
+     "logs": true,
+     "covers": [
+      "semantics/label-filter-numeric-equality",
+      "profiles/stage-field-exposure",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
@@ -1577,6 +1592,11 @@
     },
     {
      "name": "E6 logfmt ttl unit string (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"cache-redis\"} | logfmt",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
@@ -1587,6 +1607,11 @@
     },
     {
      "name": "E7 json hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))",
      "covers": [
       "semantics/unwrap-conversion-error",
@@ -2660,6 +2685,45 @@
       "loki_api_v1_query"
      ],
      "instant": true
+    },
+    {
+     "name": "LF34 logs, logfmt then detected_level over a stored stream level",
+     "query": "{service_name=\"worker-service\"} | logfmt | detected_level=\"error\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF35 logs, json then detected_level not info",
+     "query": "{service_name=\"api-gateway\"} | json | detected_level!=\"info\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF36 logs, drop and decolorize then detected_level",
+     "query": "{service_name=\"api-gateway\"} | drop level | decolorize | detected_level=\"error\"",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "LF37 count by detected_level, level filter behind logfmt",
+     "query": "sum by (detected_level) (count_over_time({service_name=\"worker-service\"} | logfmt | detected_level!=\"info\" [1m]))",
+     "covers": [
+      "semantics/level-filter-after-stage",
+      "severity-detected-level-derivation",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
@@ -2867,6 +2931,7 @@
     {
      "name": "B2 sum by over a ratio of two per-stream metrics",
      "query": "sum by (service_name) (rate({env=\"production\"}[5m]) / count_over_time({env=\"production\"}[5m]))",
+     "cost_factor": 14,
      "documented_values": "metric-identity/structured-metadata-splits-series",
      "covers": [
       "semantics/aggregation-over-binary-dropped",
@@ -3372,13 +3437,14 @@
 ,
   "series-level-fine-step": {
    "cost_factor": 10,
-   "description": "count, min, max and avg of a range function, and a sum by over a rate/count ratio, at a 20 s step over 24h: a sliding 5m window gives every stream a sample at each of the 15 steps its window covers (2.5 at a 120 s step), so the bucket matrix the proxy built before folding was (stream, active step) pairs x about 35 bytes (B2 of aggregation-over-binary answered 500 at 48h with a 120 s step, where Loki answers 200). The answers are groups x steps. Like B2, these compare differs from Loki where structured metadata splits Loki's series (metric-identity/structured-metadata-splits-series). Run with the control set.",
+   "description": "count, min, max and avg of a range function, and a sum by over a rate/count ratio, at a 20 s step over 24h: a sliding 5m window gives every stream a sample at each of the 15 steps its window covers (2.5 at a 120 s step), so the bucket matrix the proxy built before folding was (stream, active step) pairs x about 35 bytes (B2 of aggregation-over-binary answered 500 at 48h with a 120 s step, where Loki answers 200). The answers are groups x steps. Like B2, their values differ from Loki's where structured metadata splits Loki's series, and they name that deviation (documented_values, metric-identity/structured-metadata-splits-series): the Loki engine oracle over a real window's lines gives Loki's answer with the lines' structured metadata and the proxy's without it, for all four, at three instants (2026-12-01). Any other difference still differs. Run with the control set.",
    "ranges": [
     "24h-20s"
    ],
    "shapes": [
     {
      "name": "F1 sum by over a ratio of two per-stream metrics, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "sum by (service_name) (rate({env=\"production\"}[5m]) / count_over_time({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3388,6 +3454,7 @@
     },
     {
      "name": "F2 count by service of count_over_time, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "count by (service_name) (count_over_time({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3396,6 +3463,7 @@
     },
     {
      "name": "F3 avg by service of rate, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "avg by (service_name) (rate({env=\"production\"}[5m]))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -3404,6 +3472,7 @@
     },
     {
      "name": "F4 sum of max by service,app, 20s step",
+     "documented_values": "metric-identity/structured-metadata-splits-series",
      "query": "sum by (service_name) (max by (service_name, app) (count_over_time({env=\"production\"}[5m])))",
      "covers": [
       "semantics/series-level-aggregation-bounded-memory",
@@ -4002,7 +4071,7 @@
    ]
   },
   "parser-stream-grouped": {
-   "description": "A sum grouped by stream labels over `| json` and `| logfmt` with the errors dropped (the PS5 control of the parser-sum set). Loki writes a parsed key named like a stream label as name_extracted, so the answer is the query's with no parser; the proxy counts it with VictoriaLogs stats and serves it after an answer check and a one-row stream value check (semantics/stream-grouped-sum-skips-parsers). Before, the ordered JSON evaluator read every row and ran both parsers in the proxy: 400 past -manual-range-metric-row-limit at 24h. SG5 keeps the parser errors: Loki answers 400 on a line its JSON parser rejects, so it is served only after one more one-row read finds no such line (the bench seed's api-gateway lines are all JSON). SG6 (a parsed key) keeps the evaluator: a control.",
+   "description": "A sum grouped by stream labels over `| json` and `| logfmt` with the errors dropped (the PS5 control of the parser-sum set). Loki writes a parsed key named like a stream label as name_extracted, so the answer is the query's with no parser; the proxy counts it with VictoriaLogs stats and serves it after an answer check and a one-row stream value check (semantics/stream-grouped-sum-skips-parsers). Before, the ordered JSON evaluator read every row and ran both parsers in the proxy: 400 past -manual-range-metric-row-limit at 24h. SG5 keeps the parser errors: Loki answers 400 on a line its JSON parser rejects, so it is served only after one more one-row read finds no such line (the bench seed's api-gateway lines are all JSON). SG6 and SG7 group by a parsed key: where no line holds it as a logfmt key (one count per step through the extent cache), the sum is the json query's, counted with VictoriaLogs stats (semantics/parsed-key-sum-skips-logfmt).",
    "ranges": [
     "1h",
     "6h",
@@ -4065,10 +4134,21 @@
      "name": "SG6 count by a parsed key, json, logfmt, drop (control)",
      "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | json | logfmt | drop __error__, __error_details__ [5m]))",
      "covers": [
+      "semantics/parsed-key-sum-skips-logfmt",
       "semantics/stream-grouped-sum-skips-parsers",
       "parser-json",
       "parser-logfmt",
       "semantics/two-parsers-keep-one",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SG7 count by a parsed key, logfmt, json, drop",
+     "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | logfmt | json | drop __error__, __error_details__ [5m]))",
+     "covers": [
+      "semantics/parsed-key-sum-skips-logfmt",
+      "parser-json",
+      "parser-logfmt",
       "loki_api_v1_query_range"
      ]
     }

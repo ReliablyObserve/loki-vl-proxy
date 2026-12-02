@@ -580,7 +580,7 @@ func (p *Proxy) extractionListNeedsRawLevelRows(baseQuery string, groupBy []stri
 		return false
 	}
 	exposure := p.lineFieldExposure(baseQuery)
-	return exposure != nil && len(exposure.extractions) > 0 && !exposure.names["level"]
+	return exposure != nil && len(exposure.extractions) > 0 && !exposure.names.has("level")
 }
 
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
@@ -1208,9 +1208,10 @@ func unpackSumGroupingOf(expr logqlpkg.Expr) (*logqlpkg.Grouping, bool) {
 
 // unpackMetricResponseVersion fences the answers to a metric query over an unpack cached before its semantics
 // changed: an instant sum of a rate answered one series per stream (semantics/unpack-instant-sum-rate-per-stream,
-// v1), and a topk over a sum with no label behind a keep, or with an empty by clause, answered other values than
-// Loki's (semantics/ungrouped-sum-skips-unpack, v2).
-const unpackMetricResponseVersion = "@unpack-metric-v2:"
+// v1), a topk over a sum with no label behind a keep, or with an empty by clause, answered other values than
+// Loki's (semantics/ungrouped-sum-skips-unpack, v2), and a count over a line the unpack rejects answered where Loki
+// fails (semantics/unpack-parser-error-not-raised, v3).
+const unpackMetricResponseVersion = "@unpack-metric-v3:"
 
 // unpackMetricResponseKeyVersion is that fence: a text screen, so a query that names unpack and a rate or an
 // _over_time function is fenced whatever its shape (one more cache miss), and no query without an unpack changes
