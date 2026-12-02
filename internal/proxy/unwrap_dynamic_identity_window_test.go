@@ -743,7 +743,7 @@ func FuzzDynamicIdentityWindowsMark(f *testing.F) {
 		}
 		if ahead {
 			window, ok := dynamicWindowRange(q)
-			if !p.dynamicUnwrapIdentity(q) || !ok || window <= time.Duration(step)*time.Second {
+			if !p.dynamicUnwrapIdentity(p.labelTranslator, q) || !ok || window <= time.Duration(step)*time.Second {
 				t.Fatalf("%q step %d: the hash ahead without a root identity over a range longer than the step (%v %s)", q, step, ok, window)
 			}
 			if !identityAheadWritten(q) || listedIdentity(q) {

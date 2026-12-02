@@ -427,7 +427,12 @@ cluster, so check at least:
 - Resource bounds on crafted input: memory, CPU, regexp compilation, nesting
   and recursion depth, fan-out, cache growth. Fuzz new parsers and decoders.
 - Tenant isolation: cache and plan keys carry the tenant scope; no answer is
-  reused across tenants or served to a peer for another tenant.
+  reused across tenants or served to a peer for another tenant. State learned
+  from a tenant's data is kept per VictoriaLogs tenant scope: a request reads the
+  learned field aliases only through `p.labelsFor(ctx)`, the view of its scope
+  (`internal/proxy/label_alias_scopes.go`; `TestNoRequestPathReadsAliasesUnscoped`
+  fails on an unscoped read), and an in-memory memo of text computed through
+  them keys in `aliasMemoKey()`.
 - Credentials in keys: a credential (forwarded header or cookie, backend
   basic auth) reaches a cache key, snapshot or log line only through the keyed
   digest in `internal/proxy/credential_digest.go`, never as a plain hash. A
@@ -577,6 +582,26 @@ structure it built at ingest (the Drilldown patterns of a selector, from Loki's 
 its shape carries `first_ask_max_s` in `bench/ab/shapes.json` and is held to that absolute bound instead of Loki's
 time; its repeats keep the 2× bound (`bench/ab/README.md`, "First ask, state not built"). The bound comes from
 measured stack runs, and only such a request gets one.
+
+Every Logs Drilldown page request has a budget of VictoriaLogs calls, serial
+rounds, answer time and failed answers, and every page one of calls, first
+and last answer, in `conformance/registry/drilldown-request-budgets.json`
+(registry `drilldown/page-request-budgets`). `TestDrilldownRequestBudgets`
+measures them with the shipped flag defaults behind a VictoriaLogs that
+answers every select in 4 s of virtual time (testing/synctest), so they are
+counts, not timings. They are recorded and checked with `-race` and four
+scheduler threads, as CI runs the package (without `-race` the test skips).
+The proxy runs inside a synctest bubble there: a `sync.Mutex` or `sync.Once`
+held across a VictoriaLogs call, or a lazily built package-level value first
+used inside the bubble (the shared zstd encoder), stalls or breaks it. Wait on
+a channel or a `sync.WaitGroup` across calls, and warm such globals in
+`ddWarmGlobals`. A change that makes a request cost more fails; one that
+makes it cheaper fails until it lowers the budget with
+`LVP_DRILLDOWN_BUDGETS_UPDATE=1`, which never raises one. Raising a budget is
+the maintainers' decision. A changed flag default fails
+`TestDrilldownGateDefaultsMatchFlags` (cmd/proxy) until
+`internal/proxy/testdata/drilldown_gate_defaults.json` is rewritten with
+`LVP_DRILLDOWN_GATE_DEFAULTS_UPDATE=1` and the budgets are run again.
 
 Regexps sent to VictoriaLogs avoid character classes that are wide, hold the
 ASCII letters and are closed under case folding (`[^"]`, `[^"\\]`,

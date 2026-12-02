@@ -163,7 +163,7 @@ func TestDetectedLevelLogResponseEncoding(t *testing.T) {
 				p := newDetectedLevelTestProxy(t, style, false)
 				want := dlExpectedEntries(style, categorized)
 
-				streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(detectedLevelRows), `{app="api"}`, "", categorized, categorized, false)
+				streams, _, err := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(detectedLevelRows), `{app="api"}`, "", categorized, categorized, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -178,7 +178,7 @@ func TestDetectedLevelLogResponseEncoding(t *testing.T) {
 					t.Errorf("streams = %d, want %d", dlStreamCount(streams), wantStreams)
 				}
 
-				entries := p.vlLogsToLokiWindowEntries([]byte(detectedLevelRows), `{app="api"}`, categorized, categorized)
+				entries := p.vlLogsToLokiWindowEntries(context.Background(), []byte(detectedLevelRows), `{app="api"}`, categorized, categorized)
 				windowed := groupQueryRangeWindowEntries(entries, "forward", categorized, categorized)
 				dlAssertEntries(t, dlTestEntriesFromStreams(t, windowed), want)
 				if len(windowed) != wantStreams {
@@ -213,7 +213,7 @@ func TestDetectedLevelDropAndKeepStages(t *testing.T) {
 	p := newDetectedLevelTestProxy(t, LabelStyleUnderscores, false)
 	for _, categorized := range []bool{false, true} {
 		for _, query := range []string{`{app="api"} | drop detected_level`, `{app="api"} | keep app`} {
-			streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(detectedLevelRows), query, "", categorized, categorized, false)
+			streams, _, err := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(detectedLevelRows), query, "", categorized, categorized, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -313,7 +313,7 @@ func TestDetectedLevelMutationResponseCacheVersion(t *testing.T) {
 
 func TestDetectedLevelBodyScanDisabled(t *testing.T) {
 	p := newDetectedLevelTestProxy(t, LabelStyleUnderscores, true)
-	streams, _, err := p.vlReaderToLokiStreams(strings.NewReader(detectedLevelRows), `{app="api"}`, "", false, false, false)
+	streams, _, err := p.vlReaderToLokiStreams(context.Background(), strings.NewReader(detectedLevelRows), `{app="api"}`, "", false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

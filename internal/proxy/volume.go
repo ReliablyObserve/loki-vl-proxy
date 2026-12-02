@@ -68,15 +68,20 @@ type volumeRequest struct {
 	targets  []string
 	byLabels bool
 	limit    int
+	// labels is the request's label translator (labelsFor); nil reads no learned alias.
+	labels *LabelTranslator
 }
 
-func (p *Proxy) translateVolumeMetric(fields map[string]string) map[string]string {
+func (p *Proxy) translateVolumeMetric(lt *LabelTranslator, fields map[string]string) map[string]string {
 	if fields == nil {
 		return nil
 	}
+	if lt == nil && p != nil {
+		lt = p.labelTranslator
+	}
 	translated := fields
-	if p != nil && p.labelTranslator != nil && !p.labelTranslator.IsPassthrough() {
-		translated = p.labelTranslator.TranslateLabelsMap(fields)
+	if lt != nil && !lt.IsPassthrough() {
+		translated = lt.TranslateLabelsMap(fields)
 	}
 	if translated == nil {
 		return nil
@@ -216,6 +221,7 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, time.Since(start))
 		return
 	}
+	req.labels = p.labelsFor(r.Context())
 	cacheKey := p.canonicalReadCacheKey(endpoint, orgID, r)
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), endpoint, cacheKey); ok {
 		if !p.shouldBypassRecentTailCache(endpoint, p.endpointTTL(endpoint), remaining, r) {
@@ -383,7 +389,7 @@ func (p *Proxy) planVolume(ctx context.Context, req volumeRequest, logsqlQuery s
 			if key == "service_name" {
 				plan.serviceNameDerivation = translator.ServiceNameDerivationPipes(p.logsqlCapabilities())
 			}
-			plan.groupFields = appendUniqueStrings(plan.groupFields, p.derivedVolumeSourceFields([]string{key})...)
+			plan.groupFields = appendUniqueStrings(plan.groupFields, p.derivedVolumeSourceFields(p.labelsFor(ctx), []string{key})...)
 		default:
 			fields := p.resolveTargetLabelFields(ctx, key, lookup)
 			if len(fields) != 1 {
@@ -601,7 +607,7 @@ func (p *Proxy) volumeNamesForRow(req volumeRequest, plan volumePlan, row map[st
 	} else {
 		labels = row
 	}
-	translated := p.translateVolumeMetric(labels)
+	translated := p.translateVolumeMetric(req.labels, labels)
 	// Loki's ingester names streams without a service label
 	// service_name="unknown_service"; translateVolumeMetric drops that
 	// synthetic value for other label surfaces.

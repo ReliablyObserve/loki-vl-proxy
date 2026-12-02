@@ -43,7 +43,7 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 	ctx := r.Context()
 	opStart := time.Now()
 	outcome := "served"
-	hazard := p.parsedKeyHazard(cut)
+	hazard := p.parsedKeyHazard(p.labelsFor(r.Context()), cut)
 	var buffered *bufferedResponseWriter
 	var counted *streamGroupedFreshReads
 	switch {
@@ -134,8 +134,8 @@ var parsedKeyNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // parsedKeyHazard matches, among the lines of the cut's selector, a line holding a grouping key followed by a byte up
 // to 0x20, an `=` or the line's end: a superset of the lines from which Loki's logfmt parser can read the key. Nil when a key is not a plain name or the selector does not
 // lower to one filter.
-func (p *Proxy) parsedKeyHazard(cut streamGroupedCut) logsql.FilterExpr {
-	base, err := p.streamGroupedSelectorFilter(cut)
+func (p *Proxy) parsedKeyHazard(lt *LabelTranslator, cut streamGroupedCut) logsql.FilterExpr {
+	base, err := p.streamGroupedSelectorFilter(lt, cut)
 	if err != nil || base == nil {
 		return nil
 	}

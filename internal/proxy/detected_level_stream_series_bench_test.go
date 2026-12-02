@@ -22,7 +22,7 @@ func BenchmarkBuildMetricSeriesEntryStreamLevel(b *testing.B) {
 	groupBy := []string{"_stream"}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = p.buildMetricSeriesEntry(stream, "", nil, groupBy, false, nil)
+		_ = p.buildMetricSeriesEntry(p.labelTranslator, stream, "", nil, groupBy, false, nil)
 	}
 }
 

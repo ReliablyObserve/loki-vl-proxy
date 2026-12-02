@@ -289,7 +289,7 @@ func (p *Proxy) fusedFieldHits(
 
 		// Acquire the same concurrency slot used by individual stats_query_range calls
 		// so burst-fused calls don't bypass the back-pressure contract.
-		if sem := p.statsQueryRangeSem; sem != nil {
+		if sem := p.statsQueryRangeSem; sem != nil && !drilldownCacheOnlyCtx(ctx) {
 			select {
 			case <-sem:
 				defer func() { sem <- struct{}{} }()
