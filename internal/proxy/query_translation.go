@@ -546,9 +546,9 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		cacheKey += streamLabelsCacheKey(streamLabels)
 	}
 	lt := p.labelsFor(ctx) // outside configMu: it may read the routing under it
-	p.configMu.RLock()
-	configured := p.labelTranslator
-	p.configMu.RUnlock()
+	// The translator the request's view was made from (the routing's snapshot at the request's start): a text made
+	// with it is not cached once a field-mapping reload has replaced it (cacheTranslation).
+	configured := p.routingForContext(ctx).translator
 	// The text reads the aliases learned in the request's VictoriaLogs tenant scope (label_alias_scopes.go): the key
 	// names the scope, and no later translator gives the same key.
 	cacheKey += lt.aliasMemoKey()

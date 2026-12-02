@@ -26,7 +26,17 @@ var aliasFreeMembers = map[string]bool{
 	"bothBaseName": true, "answerName": true, "baseName": true, "isMappingName": true, "fieldAlias": true,
 	"keepsMappedValue": true, "setMetadata": true, "namesMappedField": true, "listedNames": true,
 	"mappedMetadataExposures": true, "addRequestedNames": true, "otherListedNames": true, "aliasAnswer": true,
-	"mappings": true, "aliases": true,
+	"mappings": true, "aliases": true, "withAliases": true,
+}
+
+// aliasReadingMembers are the members of LabelTranslator that read or teach learned aliases, or change the settings:
+// a request path calls them on its view (labelsFor) only. Every member of LabelTranslator is in exactly one of the two
+// lists (TestLabelTranslatorMembersAreClassified).
+var aliasReadingMembers = map[string]bool{
+	"ToVL": true, "LearnFieldAliases": true, "learnFieldAliasesFromMap": true, "ResolveLabelCandidates": true,
+	"TranslateLabelsList": true, "TranslateLabelsMap": true, "TranslateLabelsMapInto": true, "resolveLearnedAlias": true,
+	"forAliasScope": true, "aliasMemoKey": true, "SetTranslateOTel": true, "SetFieldMappingLabelMode": true,
+	"learnedScopes": true, "learned": true, "scopeKey": true,
 }
 
 // aliasFreeCallees take a label translator and read only its settings.
@@ -89,7 +99,8 @@ func unscopedAliasUses(fset *token.FileSet, fn *ast.FuncDecl) []string {
 	isConfigured := func(e ast.Expr, locals map[string]bool) bool {
 		switch v := e.(type) {
 		case *ast.SelectorExpr:
-			return v.Sel.Name == "labelTranslator"
+			// the configured translator, or the request routing's copy of it (routing.translator)
+			return v.Sel.Name == "labelTranslator" || v.Sel.Name == "translator"
 		case *ast.Ident:
 			return locals[v.Name]
 		}
@@ -100,7 +111,7 @@ func unscopedAliasUses(fset *token.FileSet, fn *ast.FuncDecl) []string {
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
 			for i, rhs := range as.Rhs {
-				if sel, ok := rhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "labelTranslator" {
+				if sel, ok := rhs.(*ast.SelectorExpr); ok && (sel.Sel.Name == "labelTranslator" || sel.Sel.Name == "translator") {
 					if id, ok := as.Lhs[i].(*ast.Ident); ok {
 						locals[id.Name] = true
 					}
@@ -242,6 +253,8 @@ func (p *Proxy) local() { lt := p.labelTranslator; _ = lt.ToVL("a") }
 func (p *Proxy) handed() { f(p.labelTranslator) }
 func (p *Proxy) learns() { p.labelTranslator.LearnFieldAliases(nil) }
 func (p *Proxy) settings() { _ = p.labelTranslator.ToLoki("a"); if p.labelTranslator == nil { return } }
+func (p *Proxy) routed(ctx context.Context) { _ = p.routingForContext(ctx).translator.ToVL("a") }
+func (p *Proxy) routedLocal(ctx context.Context) { lt := p.routingForContext(ctx).translator; _ = lt.ToVL("a") }
 func (p *Proxy) scoped(lt *LabelTranslator) { _ = lt.ToVL("a") }
 `
 	fset := token.NewFileSet()
@@ -254,9 +267,176 @@ func (p *Proxy) scoped(lt *LabelTranslator) { _ = lt.ToVL("a") }
 		fn := decl.(*ast.FuncDecl)
 		found[fn.Name.Name] = len(unscopedAliasUses(fset, fn))
 	}
-	for name, want := range map[string]int{"direct": 1, "local": 1, "handed": 1, "learns": 1, "settings": 0, "scoped": 0} {
+	for name, want := range map[string]int{"direct": 1, "local": 1, "handed": 1, "learns": 1, "settings": 0, "scoped": 0, "routed": 1, "routedLocal": 1} {
 		if found[name] != want {
 			t.Errorf("%s: %d findings, want %d", name, found[name], want)
+		}
+	}
+}
+
+// labelsFor may read the routing under configMu (routingForContext), so no function calls it while it holds that lock:
+// a read lock taken twice by one goroutine deadlocks once a reload waits for the write lock.
+//
+// conformance: label-aliases-per-tenant
+func TestLabelsForIsNotCalledUnderConfigMu(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range labelsForUnderConfigMu(fset, f) {
+			t.Errorf("%s: call labelsFor before taking configMu", p)
+		}
+	}
+}
+
+// labelsForUnderConfigMu lists the calls of labelsFor between a configMu lock and its unlock in one block.
+func labelsForUnderConfigMu(fset *token.FileSet, f *ast.File) []string {
+	lockCall := func(st ast.Stmt) string {
+		es, ok := st.(*ast.ExprStmt)
+		if !ok {
+			return ""
+		}
+		call, ok := es.X.(*ast.CallExpr)
+		if !ok {
+			return ""
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return ""
+		}
+		if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "configMu" {
+			return sel.Sel.Name
+		}
+		return ""
+	}
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		block, ok := n.(*ast.BlockStmt)
+		if !ok {
+			return true
+		}
+		locked := false
+		for _, st := range block.List {
+			switch lockCall(st) {
+			case "RLock", "Lock":
+				locked = true
+				continue
+			case "RUnlock", "Unlock":
+				locked = false
+				continue
+			}
+			if !locked {
+				continue
+			}
+			ast.Inspect(st, func(m ast.Node) bool {
+				if call, ok := m.(*ast.CallExpr); ok {
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "labelsFor" {
+						out = append(out, fset.Position(call.Pos()).String())
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
+	return out
+}
+
+func TestLabelsForUnderConfigMuScanFindsIt(t *testing.T) {
+	src := `package proxy
+func (p *Proxy) bad(ctx context.Context) { p.configMu.RLock(); lt := p.labelsFor(ctx); p.configMu.RUnlock(); _ = lt }
+func (p *Proxy) good(ctx context.Context) { lt := p.labelsFor(ctx); p.configMu.RLock(); p.configMu.RUnlock(); _ = lt }
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := labelsForUnderConfigMu(fset, f); len(got) != 1 || !strings.HasPrefix(got[0], "x.go:2:") {
+		t.Fatalf("findings %v, want the one in bad", got)
+	}
+}
+
+// Every member of LabelTranslator (method or field) is classified as reading settings only (aliasFreeMembers) or as
+// reading or teaching learned aliases (aliasReadingMembers), so a new member cannot slip past the scan; and a member
+// classified as settings-only reads no alias-reading member of its receiver.
+//
+// conformance: label-aliases-per-tenant
+func TestLabelTranslatorMembersAreClassified(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	members := map[string]bool{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					ts, ok := spec.(*ast.TypeSpec)
+					if !ok || ts.Name.Name != "LabelTranslator" {
+						continue
+					}
+					for _, field := range ts.Type.(*ast.StructType).Fields.List {
+						for _, n := range field.Names {
+							members[n.Name] = true
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if d.Recv == nil || len(d.Recv.List) != 1 {
+					continue
+				}
+				star, ok := d.Recv.List[0].Type.(*ast.StarExpr)
+				if !ok || star.X.(*ast.Ident).Name != "LabelTranslator" {
+					continue
+				}
+				members[d.Name.Name] = true
+				if !aliasFreeMembers[d.Name.Name] || len(d.Recv.List[0].Names) == 0 {
+					continue
+				}
+				recv := d.Recv.List[0].Names[0].Name
+				ast.Inspect(d.Body, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok {
+						if id, ok := sel.X.(*ast.Ident); ok && id.Name == recv && aliasReadingMembers[sel.Sel.Name] {
+							t.Errorf("%s is listed as settings-only but reads %s", d.Name.Name, sel.Sel.Name)
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+	for m := range members {
+		if aliasFreeMembers[m] == aliasReadingMembers[m] {
+			t.Errorf("LabelTranslator.%s is in neither or both of aliasFreeMembers and aliasReadingMembers", m)
+		}
+	}
+	for m := range aliasFreeMembers {
+		if !members[m] {
+			t.Errorf("aliasFreeMembers lists %s, which LabelTranslator no longer has", m)
+		}
+	}
+	for m := range aliasReadingMembers {
+		if !members[m] {
+			t.Errorf("aliasReadingMembers lists %s, which LabelTranslator no longer has", m)
 		}
 	}
 }

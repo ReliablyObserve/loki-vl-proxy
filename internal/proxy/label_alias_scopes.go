@@ -22,21 +22,27 @@ import (
 // answer: a request of a scope that learned nothing reads no alias, through a view of its own that creates no state,
 // so a request that learns no name (an answer without a dotted label, a label already known) evicts nothing.
 //
-// The store is bounded by construction: at most maxLearnedAliasScopes scopes, maxLearnedAliasesPerScope names in one
-// scope (so no one tenant can take the whole budget from the others) and maxLearnedAliases names in all. A scope that
-// needs room past the scope bound or the budget drops the least recently used of a sample of the other scopes; a name
-// a scope has no room for is not learned and is read as written, as before it was learned. Every dropped scope and
-// every learning that skipped names for lack of room counts in loki_vl_proxy_internal_operation_total
-// {operation="learned_aliases", outcome="evicted"|"saturated"}. Nothing expires by time and the admin cache flush keeps them, as the tenant's stream label names
-// (plain_stream_labels.go): the aliases describe the fields a tenant stores, and dropping them would send its queries
-// to the name as written until a listing teaches them again. A field-mapping reload builds a new translator, so every
-// scope starts over; a tenant-map reload changes the routed tenant of a remapped org, so it reads the aliases of its new
-// tenant. The store lives in memory only: it is never written to disk or sent to a peer.
+// The store is bounded by construction, and one tenant's learning never takes room from another tenant while the
+// store has room. A routed tenant (account, project and tenant-label filter: aliasTenantKey) has one budget of names,
+// maxLearnedAliasesPerTenant, shared by its credential scopes, of which it keeps at most maxLearnedAliasScopesPerTenant;
+// a scope that needs room past either drops the least recently used of its own tenant's other scopes, never another
+// tenant's. Only the store's bounds take room from other tenants: past maxLearnedAliases names in all, the tenant
+// holding the most names gives up its least recently used scope; past maxLearnedAliasTenants tenants, the least
+// recently used of a sample of tenants goes (the number of tenants is the number of VictoriaLogs tenants requests are
+// routed to). A name a scope has no room for is not learned and is read as written, as before it was learned. Every
+// dropped scope and every learning that skipped names counts in loki_vl_proxy_internal_operation_total
+// {operation="learned_aliases", outcome="evicted"|"saturated"}. Nothing expires by time and the admin cache flush
+// keeps them, as the tenant's stream label names (plain_stream_labels.go): the aliases describe the fields a tenant
+// stores, and dropping them would send its queries to the name as written until a listing teaches them again. A
+// field-mapping reload builds a new translator, so every scope starts over; a tenant-map reload changes the routed
+// tenant of a remapped org, so it reads the aliases of its new tenant. The store lives in memory only: it is never
+// written to disk or sent to a peer.
 const (
-	maxLearnedAliasScopes     = 1024
-	maxLearnedAliasesPerScope = 1 << 14
-	maxLearnedAliases         = 1 << 17
-	// aliasEvictionSample is how many scopes an eviction compares: the least recently used of them goes.
+	maxLearnedAliasTenants         = 1024
+	maxLearnedAliasScopesPerTenant = 64
+	maxLearnedAliasesPerTenant     = 1 << 14
+	maxLearnedAliases              = 1 << 17
+	// aliasEvictionSample is how many tenants a tenant-slot eviction compares: the least recently used of them goes.
 	aliasEvictionSample = 16
 )
 
@@ -48,17 +54,24 @@ var aliasMemoIDs atomic.Uint64
 // confines it, and the keyed digest of the credentials it forwards to VictoriaLogs ("" for none).
 type aliasScopeKey struct{ account, project, filter, auth string }
 
+// aliasTenantKey is the routed tenant of a scope: its key without the credentials.
+type aliasTenantKey struct{ account, project, filter string }
+
+func (k aliasScopeKey) tenant() aliasTenantKey { return aliasTenantKey{k.account, k.project, k.filter} }
+
 // learnedAliasStore holds the learned aliases of every scope of one translator.
 type learnedAliasStore struct {
 	mu      sync.RWMutex
 	scopes  map[aliasScopeKey]*learnedAliasScope
-	clock   atomic.Uint64 // last use of a scope, for eviction
-	entries atomic.Int64  // names held by all scopes
-	// maxScopes, maxPerScope and maxEntries are the bounds (maxLearnedAliasScopes, maxLearnedAliasesPerScope,
+	tenants map[aliasTenantKey]*aliasTenant // guarded by mu
+	clock   atomic.Uint64                   // last use of a scope, for eviction
+	entries int64                           // names held by all scopes, guarded by mu
+	// The bounds (maxLearnedAliasTenants, maxLearnedAliasScopesPerTenant, maxLearnedAliasesPerTenant,
 	// maxLearnedAliases; tests set smaller ones).
-	maxScopes   int
-	maxPerScope int
-	maxEntries  int64
+	maxTenants         int
+	maxScopesPerTenant int
+	maxPerTenant       int64
+	maxEntries         int64
 	// observe counts an outcome (note); the proxy sets it to its internal operation metric.
 	observe func(outcome string)
 	// memoKey is the memo key of text that read no learned alias: the configured translator and the views of scopes
@@ -66,9 +79,16 @@ type learnedAliasStore struct {
 	memoKey string
 }
 
+// aliasTenant is a routed tenant's credential scopes and the names they hold, guarded by the store's mu.
+type aliasTenant struct {
+	scopes  map[string]*learnedAliasScope // by credential digest
+	entries int64
+}
+
 // learnedAliasScope is one scope's learned aliases and the translator view that reads and teaches them.
 type learnedAliasScope struct {
 	key     aliasScopeKey
+	tenant  *aliasTenant
 	memoKey string // "\x00aliases:<id>\x00", unique in the process
 	used    atomic.Uint64
 	evicted atomic.Bool
@@ -76,17 +96,20 @@ type learnedAliasScope struct {
 	mu        sync.RWMutex
 	lokiToVL  map[string]string
 	ambiguous map[string]struct{}
+	held      int64 // names reserved by and installed in this scope, guarded by the store's mu
 
 	view *LabelTranslator // guarded by the store's mu
 }
 
 func newLearnedAliasStore() *learnedAliasStore {
 	return &learnedAliasStore{
-		scopes:      make(map[aliasScopeKey]*learnedAliasScope),
-		maxScopes:   maxLearnedAliasScopes,
-		maxPerScope: maxLearnedAliasesPerScope,
-		maxEntries:  maxLearnedAliases,
-		memoKey:     "\x00aliases:" + strconv.FormatUint(aliasMemoIDs.Add(1), 36) + "\x00",
+		scopes:             make(map[aliasScopeKey]*learnedAliasScope),
+		tenants:            make(map[aliasTenantKey]*aliasTenant),
+		maxTenants:         maxLearnedAliasTenants,
+		maxScopesPerTenant: maxLearnedAliasScopesPerTenant,
+		maxPerTenant:       maxLearnedAliasesPerTenant,
+		maxEntries:         maxLearnedAliases,
+		memoKey:            "\x00aliases:" + strconv.FormatUint(aliasMemoIDs.Add(1), 36) + "\x00",
 	}
 }
 
@@ -241,21 +264,18 @@ func (lt *LabelTranslator) aliasMemoKey() string {
 
 // learn installs into the scope of view the aliases of buckets (alias -> the VL fields it names; no explicit or known
 // name): an alias naming exactly one field maps to it unless it is ambiguous or already maps to another field, which
-// makes it ambiguous. The scope is created on the first name it learns.
+// makes it ambiguous. The scope is created on the first name it learns. New names are reserved from the tenant's and
+// the store's budgets before they are installed, so concurrent learners never pass a bound.
 func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[string]struct{}) {
 	sc := view.learned
 	if sc == nil || sc.evicted.Load() {
 		// The view's scope learned nothing yet, or was dropped: learn into the live scope of its key.
 		if sc = s.lookup(*view.scopeKey); sc == nil {
-			need := len(buckets)
-			if need > s.maxPerScope {
-				need = s.maxPerScope
-			}
-			sc = s.register(view, need)
+			sc = s.register(view)
 		}
 	}
 	sc.mu.RLock()
-	fresh, held := 0, len(sc.lokiToVL)+len(sc.ambiguous)
+	fresh := int64(0)
 	for alias := range buckets {
 		_, learned := sc.lokiToVL[alias]
 		_, ambiguous := sc.ambiguous[alias]
@@ -264,81 +284,101 @@ func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[
 		}
 	}
 	sc.mu.RUnlock()
-	want := s.maxPerScope - held // the room the scope has left
-	if fresh < want {
-		want = fresh
-	}
-	if want < 0 {
-		want = 0
-	}
-	if want > 0 && s.entries.Load()+int64(want) > s.maxEntries {
-		s.makeRoom(sc, want)
-	}
-	granted := s.reserve(int64(want)) // names this call may add; what it does not use is given back
+	granted := s.reserve(sc, fresh) // names this call may add; what it does not use is given back
 	added := int64(0)
-	skipped := false
+	skipped := granted < fresh
 	sc.mu.Lock()
-	if sc.evicted.Load() {
-		sc.mu.Unlock()
-		s.entries.Add(-granted)
-		return
-	}
-	for alias, bucket := range buckets {
-		existing, learned := sc.lokiToVL[alias]
-		if _, ambiguous := sc.ambiguous[alias]; ambiguous {
-			continue
-		}
-		if !learned && added >= granted {
-			// No room: the alias stays unresolved (read as written), as an ambiguous one is.
-			skipped = true
-			continue
-		}
-		if len(bucket) != 1 {
-			if !learned {
-				added++
+	if !sc.evicted.Load() {
+		for alias, bucket := range buckets {
+			existing, learned := sc.lokiToVL[alias]
+			if _, ambiguous := sc.ambiguous[alias]; ambiguous {
+				continue
 			}
-			sc.markAmbiguous(alias)
-			continue
-		}
-		var candidate string
-		for field := range bucket {
-			candidate = field
-		}
-		if learned {
-			if existing != candidate {
+			if !learned && added >= granted {
+				// No room: the alias stays unresolved (read as written), as an ambiguous one is.
+				skipped = true
+				continue
+			}
+			if len(bucket) != 1 {
+				if !learned {
+					added++
+				}
 				sc.markAmbiguous(alias)
+				continue
 			}
-			continue
+			var candidate string
+			for field := range bucket {
+				candidate = field
+			}
+			if learned {
+				if existing != candidate {
+					sc.markAmbiguous(alias)
+				}
+				continue
+			}
+			if sc.lokiToVL == nil {
+				sc.lokiToVL = make(map[string]string)
+			}
+			sc.lokiToVL[alias] = candidate
+			added++
 		}
-		if sc.lokiToVL == nil {
-			sc.lokiToVL = make(map[string]string)
-		}
-		sc.lokiToVL[alias] = candidate
-		added++
 	}
 	sc.mu.Unlock()
-	s.entries.Add(added - granted)
+	if added < granted {
+		s.release(sc, granted-added)
+	}
 	if skipped {
 		s.note("saturated")
 	}
 }
 
-// reserve takes up to n names of the budget and returns how many it took.
-func (s *learnedAliasStore) reserve(n int64) int64 {
-	for n > 0 {
-		cur := s.entries.Load()
-		take := s.maxEntries - cur
-		if n < take {
-			take = n
-		}
-		if take <= 0 {
-			return 0
-		}
-		if s.entries.CompareAndSwap(cur, cur+take) {
-			return take
+// reserve takes up to n names for sc from its tenant's budget and the store's, making room first: within sc's own
+// tenant for the tenant's budget, and from the tenant holding the most names for the store's. It returns how many it
+// took.
+func (s *learnedAliasStore) reserve(sc *learnedAliasScope, n int64) int64 {
+	if n <= 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sc.evicted.Load() {
+		return 0
+	}
+	t := sc.tenant
+	for t.entries+n > s.maxPerTenant && s.evictInTenantLocked(t, sc) {
+	}
+	for s.entries+n > s.maxEntries && s.evictLargestLocked(sc) {
+	}
+	take := aliasRoom(n, s.maxPerTenant-t.entries, s.maxEntries-s.entries)
+	if take <= 0 {
+		return 0
+	}
+	t.entries += take
+	s.entries += take
+	sc.held += take
+	return take
+}
+
+// release gives back n names sc reserved and did not use.
+func (s *learnedAliasStore) release(sc *learnedAliasScope, n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sc.evicted.Load() {
+		return // its names were given back when it was dropped
+	}
+	sc.tenant.entries -= n
+	s.entries -= n
+	sc.held -= n
+}
+
+func aliasRoom(values ...int64) int64 {
+	m := values[0]
+	for _, v := range values[1:] {
+		if v < m {
+			m = v
 		}
 	}
-	return 0
+	return m
 }
 
 // note counts an outcome of the store (a dropped scope, names not learned for lack of room) as an internal
@@ -355,49 +395,82 @@ func (s *learnedAliasStore) lookup(key aliasScopeKey) *learnedAliasScope {
 	return s.scopes[key]
 }
 
-// register creates the scope of view (or returns the one another request created), making room among the scopes
-// first.
-func (s *learnedAliasStore) register(view *LabelTranslator, need int) *learnedAliasScope {
+// register creates the scope of view (or returns the one another request created): a tenant at its bound of credential
+// scopes gives up its least recently used one, and the store at its bound of tenants gives up the least recently used
+// of a sample of the other tenants.
+func (s *learnedAliasStore) register(view *LabelTranslator) *learnedAliasScope {
 	key := *view.scopeKey
-	if need > 0 && s.entries.Load()+int64(need) > s.maxEntries {
-		s.makeRoom(nil, need)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sc := s.scopes[key]; sc != nil && !sc.evicted.Load() {
 		return sc
 	}
-	for len(s.scopes) >= s.maxScopes && s.evictLocked(nil) {
+	tk := key.tenant()
+	t := s.tenants[tk]
+	if t == nil {
+		for len(s.tenants) >= s.maxTenants && s.evictTenantLocked() {
+		}
+		t = &aliasTenant{scopes: make(map[string]*learnedAliasScope, 1)}
+		s.tenants[tk] = t
 	}
-	sc := &learnedAliasScope{key: key, memoKey: "\x00aliases:" + strconv.FormatUint(aliasMemoIDs.Add(1), 36) + "\x00"}
+	for len(t.scopes) >= s.maxScopesPerTenant && s.evictInTenantLocked(t, nil) {
+	}
+	sc := &learnedAliasScope{key: key, tenant: t, memoKey: "\x00aliases:" + strconv.FormatUint(aliasMemoIDs.Add(1), 36) + "\x00"}
 	cp := *view
 	cp.learned, cp.scopeKey = sc, &sc.key
 	sc.view = &cp
 	sc.used.Store(s.clock.Add(1))
 	s.scopes[key] = sc
+	t.scopes[key.auth] = sc
 	return sc
 }
 
-// makeRoom drops scopes other than keep, least recently used of a sample first, until need more names fit.
-func (s *learnedAliasStore) makeRoom(keep *learnedAliasScope, need int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for s.entries.Load()+int64(need) > s.maxEntries && s.evictLocked(keep) {
+// evictInTenantLocked drops the least recently used scope of t other than keep. s.mu is held.
+func (s *learnedAliasStore) evictInTenantLocked(t *aliasTenant, keep *learnedAliasScope) bool {
+	var oldest *learnedAliasScope
+	for _, sc := range t.scopes {
+		if sc != keep && (oldest == nil || sc.used.Load() < oldest.used.Load()) {
+			oldest = sc
+		}
 	}
+	if oldest == nil {
+		return false
+	}
+	s.dropLocked(oldest)
+	return true
 }
 
-// evictLocked drops the least recently used of up to aliasEvictionSample scopes other than keep (map order is
-// random, so the sample differs each time). s.mu is held.
-func (s *learnedAliasStore) evictLocked(keep *learnedAliasScope) bool {
-	var oldestKey aliasScopeKey
-	var oldest *learnedAliasScope
-	seen := 0
-	for k, sc := range s.scopes {
-		if sc == keep {
+// evictLargestLocked drops the least recently used scope (other than keep) of the tenant holding the most names: the
+// store's budget is taken from the tenant that uses most of it. s.mu is held.
+func (s *learnedAliasStore) evictLargestLocked(keep *learnedAliasScope) bool {
+	var largest *aliasTenant
+	for _, t := range s.tenants {
+		if len(t.scopes) == 1 && t.scopes[keep.key.auth] == keep {
 			continue
 		}
-		if oldest == nil || sc.used.Load() < oldest.used.Load() {
-			oldestKey, oldest = k, sc
+		if largest == nil || t.entries > largest.entries {
+			largest = t
+		}
+	}
+	if largest == nil {
+		return false
+	}
+	return s.evictInTenantLocked(largest, keep)
+}
+
+// evictTenantLocked drops every scope of the least recently used of up to aliasEvictionSample tenants (map order is
+// random, so the sample differs each time). s.mu is held.
+func (s *learnedAliasStore) evictTenantLocked() bool {
+	var oldest *aliasTenant
+	var oldestUsed uint64
+	seen := 0
+	for _, t := range s.tenants {
+		used := uint64(0)
+		for _, sc := range t.scopes {
+			used = max(used, sc.used.Load())
+		}
+		if oldest == nil || used < oldestUsed {
+			oldest, oldestUsed = t, used
 		}
 		if seen++; seen >= aliasEvictionSample {
 			break
@@ -406,15 +479,26 @@ func (s *learnedAliasStore) evictLocked(keep *learnedAliasScope) bool {
 	if oldest == nil {
 		return false
 	}
-	delete(s.scopes, oldestKey)
-	oldest.evicted.Store(true)
-	// A request that resolved the scope's view keeps reading its aliases; the scope learns nothing more.
-	oldest.mu.RLock()
-	n := len(oldest.lokiToVL) + len(oldest.ambiguous)
-	oldest.mu.RUnlock()
-	s.entries.Add(-int64(n))
-	s.note("evicted")
+	for _, sc := range oldest.scopes {
+		s.dropLocked(sc)
+	}
 	return true
+}
+
+// dropLocked drops sc: a request that resolved its view keeps reading its aliases; it learns nothing more. s.mu is
+// held.
+func (s *learnedAliasStore) dropLocked(sc *learnedAliasScope) {
+	sc.evicted.Store(true)
+	delete(s.scopes, sc.key)
+	t := sc.tenant
+	delete(t.scopes, sc.key.auth)
+	t.entries -= sc.held
+	s.entries -= sc.held
+	sc.held = 0
+	if len(t.scopes) == 0 {
+		delete(s.tenants, sc.key.tenant())
+	}
+	s.note("evicted")
 }
 
 // dropViews forgets the views, which copy the translator's settings: a setting changed after a view was made

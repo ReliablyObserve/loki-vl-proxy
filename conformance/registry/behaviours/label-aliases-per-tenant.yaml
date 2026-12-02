@@ -31,11 +31,14 @@ proxy: |
   aliases (the translation cache, the field-value translation memo, the
   grouping-name memo) carry a memo key no scope or later translator gives
   again, and a translation that finishes after a field-mapping reload is not
-  cached. The aliases live in memory only, never on disk or on a peer, with a
-  bound on scopes, on names in one scope (so no tenant takes the budget from
-  the others) and on names in all: the least recently used of a sample of the
-  other scopes goes first, and a name a scope has no room for is read as
-  written. Each dropped scope and each learning that skipped names counts in
+  cached. The aliases live in memory only, never on disk or on a peer. A routed
+  tenant has one budget of names shared by its credential scopes and a bound on
+  how many credential scopes it keeps; a scope that needs room gives up its own
+  tenant's least recently used scope, never another tenant's. Only the store's
+  bounds take room from another tenant: past the bound on names in all the
+  tenant holding the most names gives up a scope, and past the bound on tenants
+  the least recently used of a sample of tenants goes. A name a scope has no
+  room for is read as written. Each dropped scope and each learning that skipped names counts in
   loki_vl_proxy_internal_operation_total{operation="learned_aliases"}. A field-mapping reload starts every
   scope over, and a tenant-map reload routes a remapped org to its new tenant's
   aliases. Unchanged: a tenant that stores both x.y.z and x_y_z reads x_y_z
