@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A log query with many label filter or `label_format` stages uses less memory: the stages of its pipeline share the record of what the earlier stages expose instead of each holding a copy. Answers do not change.
+
 ### Changed
 
 - The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.

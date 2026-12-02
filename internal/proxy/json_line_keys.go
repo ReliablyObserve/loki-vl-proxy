@@ -389,7 +389,7 @@ func placeholderLogfmtOnly(pipeline []logqlpkg.Stage) map[string]bool {
 // hides a stored level field: the field is a key of the line, a label only once
 // | json or an extraction list naming it reads it (hidesStoredLevel).
 func (e *lineFieldExposure) hidesPlaceholderLevel() bool {
-	return e != nil && !e.jsonAll && (!e.names["level"] || e.logfmtOnly["level"])
+	return e != nil && !e.jsonAll && (!e.names.has("level") || e.logfmtOnly["level"])
 }
 
 // hidesStoredLevelOf is hidesStoredLevel of a row whose stored _msg is msg, a
