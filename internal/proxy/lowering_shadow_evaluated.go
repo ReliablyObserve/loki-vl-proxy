@@ -58,8 +58,9 @@ func (p *Proxy) startProxyEvaluatedShadow(s *loweringShadow, in evaluatedShadowI
 func (p *Proxy) evaluatedShadowProfile(in evaluatedShadowInput) lower.Profile {
 	text, _ := postAggTranslatedText(in.postAgg)
 	streamLabels := p.plainStreamLabelNamesFrom(in.ctx, strings.TrimSpace(text), p.knownTenantStreamLabelNames)
+	lt := p.labelsFor(in.ctx) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	labelFn := translate.WithStreamLabels(p.labelsFor(in.ctx).ToVL, streamLabels)
+	labelFn := translate.WithStreamLabels(lt.ToVL, streamLabels)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
 	caps := p.logsqlCapabilities()

@@ -60,11 +60,13 @@ type LabelTranslator struct {
 
 	// learnedScopes keeps the runtime-learned underscore -> dotted aliases of
 	// custom attributes discovered from backend field inventory, one set per
-	// tenant and auth scope (label_alias_scopes.go). learned is the set a view
-	// returned by forAliasScope reads and teaches; it is nil on the translator
-	// the proxy is configured with, which neither learns nor reads an alias.
+	// VictoriaLogs tenant scope (label_alias_scopes.go). A view returned by
+	// forAliasScope reads the aliases of learned (nil: none) and teaches the
+	// scope of scopeKey; the translator the proxy is configured with has neither,
+	// so it neither learns nor reads an alias.
 	learnedScopes *learnedAliasStore
 	learned       *learnedAliasScope
+	scopeKey      *aliasScopeKey
 
 	translateOTel bool
 
@@ -177,7 +179,7 @@ func (lt *LabelTranslator) SetTranslateOTel(v bool) {
 // installed only when an alias resolves to exactly one VL field; collisions are
 // marked ambiguous.
 func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
-	if lt == nil || lt.style != LabelStyleUnderscores || lt.learned == nil || len(fields) == 0 {
+	if lt == nil || lt.style != LabelStyleUnderscores || lt.scopeKey == nil || len(fields) == 0 {
 		return
 	}
 
@@ -191,6 +193,13 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		if alias == "" || alias == field {
 			continue
 		}
+		// Explicit and known mappings always win.
+		if _, ok := lt.lokiToVL[alias]; ok {
+			continue
+		}
+		if _, ok := knownUnderscoreToDot[alias]; ok {
+			continue
+		}
 		bucket := buckets[alias]
 		if bucket == nil {
 			bucket = make(map[string]struct{}, 1)
@@ -202,7 +211,7 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		return
 	}
 
-	lt.learned.learn(buckets, lt.lokiToVL)
+	lt.learnedScopes.learn(lt, buckets)
 }
 
 func appendUniqueString(values []string, value string) []string {

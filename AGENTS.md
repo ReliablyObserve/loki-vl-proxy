@@ -428,7 +428,7 @@ cluster, so check at least:
   and recursion depth, fan-out, cache growth. Fuzz new parsers and decoders.
 - Tenant isolation: cache and plan keys carry the tenant scope; no answer is
   reused across tenants or served to a peer for another tenant. State learned
-  from a tenant's data is kept per tenant and auth scope: a request reads the
+  from a tenant's data is kept per VictoriaLogs tenant scope: a request reads the
   learned field aliases only through `p.labelsFor(ctx)`, the view of its scope
   (`internal/proxy/label_alias_scopes.go`; `TestNoRequestPathReadsAliasesUnscoped`
   fails on an unscoped read), and an in-memory memo of text computed through

@@ -2499,6 +2499,7 @@ func (p *Proxy) ReloadFieldMappings(mappings []FieldMapping) {
 	p.fieldValueMemo.Clear() // a translation depends on the names the label translator resolves
 	p.fieldValueMemoSize.Store(0)
 	p.configMu.Unlock()
+	p.streamLabelNames.forgetGroupings() // the names a grouping keeps depend on the names the translator resolves
 	p.labelValuesIndexMu.Lock()
 	p.labelValuesIndex = make(map[string]*labelValuesIndexState)
 	p.labelValuesIndexMu.Unlock()

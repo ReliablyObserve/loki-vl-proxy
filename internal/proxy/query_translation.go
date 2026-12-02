@@ -545,10 +545,12 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
 	}
+	lt := p.labelsFor(ctx) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	lt := p.labelsFor(ctx)
+	configured := p.labelTranslator
 	p.configMu.RUnlock()
-	// The text reads the aliases learned in the request's tenant and auth scope (label_alias_scopes.go).
+	// The text reads the aliases learned in the request's VictoriaLogs tenant scope (label_alias_scopes.go): the key
+	// names the scope, and no later translator gives the same key.
 	cacheKey += lt.aliasMemoKey()
 	if p.translationCache != nil {
 		if cached, ok := p.translationCache.Get(cacheKey); ok {
@@ -600,7 +602,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			}
 			seg.end(false)
 			if ok {
-				return translationResult{query: p.cacheTranslation(cacheKey, lowered)}, nil
+				return translationResult{query: p.cacheTranslation(configured, cacheKey, lowered)}, nil
 			}
 		}
 
@@ -628,7 +630,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			return translationResult{err: err}, nil
 		}
 		legacy := translated
-		translated = p.cacheTranslation(cacheKey, translated)
+		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy})
 		}
@@ -661,14 +663,18 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 
 // cacheTranslation finishes a translation: a query that starts with a pipe gets the "* " the VictoriaLogs query
 // needs in front of it, and the result is cached for the translation cache's TTL. It returns the query the proxy
-// sends.
-func (p *Proxy) cacheTranslation(cacheKey, translated string) string {
+// sends. A translation made with a label translator a field-mapping reload has since replaced is not cached.
+func (p *Proxy) cacheTranslation(configured *LabelTranslator, cacheKey, translated string) string {
 	if trimmed := strings.TrimSpace(translated); strings.HasPrefix(trimmed, "|") {
 		translated = "* " + trimmed
 	}
-	if p.translationCache != nil {
+	// Written under the read lock a reload's write lock waits for: the reload's invalidation runs after the write, or
+	// the write sees the new translator and is skipped.
+	p.configMu.RLock()
+	if p.translationCache != nil && p.labelTranslator == configured {
 		p.translationCache.SetWithTTL(cacheKey, []byte(translated), 5*time.Minute)
 	}
+	p.configMu.RUnlock()
 	return translated
 }
 

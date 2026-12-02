@@ -24,8 +24,9 @@ compare:
   expect: |
     After tenant a (storing x.y.z) lists its labels, tenant b's query reaches
     VictoriaLogs as x_y_z:="v" and tenant a's as "x.y.z":="v"; the order of the
-    tenants, a cached translation, the multi-tenant header form and forwarded
-    credentials (one scope per user) do not change it.
+    tenants, a cached translation, the multi-tenant header form, forwarded
+    credentials and a field-mapping reload do not change it; org IDs that read
+    the same VictoriaLogs tenant (no header, fake, 0, default) share aliases.
 applies_to:
   loki: ">=3.0.0"
   victorialogs: ">=v1.49.0"

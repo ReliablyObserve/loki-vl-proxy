@@ -183,6 +183,13 @@ func (st *streamLabelNamesState) groupingNames(lt *LabelTranslator, query string
 	return names
 }
 
+// forgetGroupings drops the memo of groupingNames (a field-mapping reload).
+func (st *streamLabelNamesState) forgetGroupings() {
+	st.mu.Lock()
+	st.grouping = nil
+	st.mu.Unlock()
+}
+
 // mentionedNamesMax bounds the per-query memo of mentionedNames.
 const mentionedNamesMax = 1024
 

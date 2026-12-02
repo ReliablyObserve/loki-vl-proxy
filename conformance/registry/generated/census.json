@@ -2189,6 +2189,7 @@
     "internal/proxy/keyword_fold_runes_test.go | semantics/translator-reads-blank-before-range-call-as-text",
     "internal/proxy/keyword_fold_runes_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/keyword_fold_runes_test.go | semantics/vector-call-blank-before-parenthesis-as-query",
+    "internal/proxy/label_alias_guards_test.go | label-aliases-per-tenant",
     "internal/proxy/label_alias_scopes_test.go | label-aliases-per-tenant",
     "internal/proxy/label_alias_scopes_test.go | loki_api_v1_labels",
     "internal/proxy/label_alias_scopes_test.go | loki_api_v1_query_range",
@@ -4089,7 +4090,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 979,
+      "go": 980,
       "playwright": 3
     },
     "page_kinds": {

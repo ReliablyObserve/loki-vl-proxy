@@ -290,8 +290,8 @@ func (p *Proxy) deleteFilter(ctx context.Context, req deleteRequest) (string, er
 	}
 	normalized := req.query.String()
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
+	lt := p.labelsFor(ctx) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	lt := p.labelsFor(ctx)
 	labelFn := translator.WithStreamLabels(lt.ToVL, streamLabels)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
