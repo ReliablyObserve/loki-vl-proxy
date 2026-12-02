@@ -359,6 +359,32 @@ Requests answered 200: 44 of 44. Scenarios where main and the change answered th
 
 [//]: # (scenario:patterns-owner-forward:end)
 
+## Logs Drilldown: patterns of an environment over 24 hours
+
+A user opens Logs Drilldown on `env=production`, looks at the Patterns tab over the last hour and the last six hours,
+then over the last 24 hours, and the page refreshes. Loki answers patterns from its pattern ingesters, which hold the
+last three hours; the proxy charts the whole range (`-patterns-full-range`): the patterns its state mined from the last
+three hours, with the lines before them counted by VictoriaLogs in windows that are cached and shared with the peers.
+Before the change the part before the state was counted in one VictoriaLogs read, which on a busy environment returned
+more rows than `-patterns-max-counts-rows`: the chart showed only the last three hours and every request read the day
+again. "after a cache flush" asks a proxy whose cached windows were flushed and whose pattern state was kept; "first ask"
+is a proxy that has no pattern state for the selector yet. Loki's lines are those of its three hours.
+
+[//]: # (scenario:patterns-history-24h:start)
+
+Measured 2026-12-02. Main `9e51b9139`, change `afdd02c2b`. Stack: local A/B stack (bench/ab/stack.py, loki-defaults profile): Loki 3.7.10 and VictoriaLogs v1.54.0 in a colima VM with 8 CPUs; each build a host process with the e2e stack's loki-vl-proxy-underscore flags, fresh for each pass, passes alternating main, change, main, change on the same windows. Data: 26h of the A/B seed ending 1796220960, 7.47M lines; DP2 {env="production"} at 1h, 6h, then 24h, 4 runs each, the window moving back 60 s a run (the A/B order); VL calls from X-Loki-VL-Backend-Calls.
+
+| 24h patterns request | main | change | Loki |
+| --- | --- | --- | --- |
+| after the 1h and 6h pages (cold) | 2288-2803 ms; 2 VL calls; 99 patterns, 167,212 lines | 1843-2560 ms; 22 VL calls; 99 patterns, 1,427,871 lines | 453-633 ms; 96 patterns, 130,973-132,545 lines |
+| window moved by 60 s | 1688-3143 ms; 2 VL calls; 99 patterns, 164,368-166,155 lines | 110-149 ms; 0 VL calls; 99 patterns, 1,425,027-1,426,814 lines | 326-487 ms; 96 patterns, 128,129-131,488 lines |
+| after a cache flush (pattern state kept) | 1867-2050 ms; 2 VL calls; 98 patterns, 154,399 lines | 1545-2155 ms; 22 VL calls; 98 patterns, 1,426,724 lines | - |
+| first ask on a fresh proxy | 2966-3062 ms; 28 VL calls; 393-395 patterns, 2,337,056-2,337,512 lines | 1838-2560 ms; 28 VL calls; 396-400 patterns, 2,337,208-2,337,219 lines | - |
+
+Requests answered 200: 40 of 40.
+
+[//]: # (scenario:patterns-history-24h:end)
+
 ## Why Loki lists more pods
 
 Earlier text described the extra Loki pods as unexplained (also the release note of the index store, 2.395.0). The cause

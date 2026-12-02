@@ -47,6 +47,8 @@ type row struct {
 	Build, Cell, Ask, Page, Path, Query, Phase, Range, SHA string
 
 	Sample, Round, Status, Items, Bytes int
+	// Lines is the lines a patterns answer counts (the sum of its samples).
+	Lines int `json:"lines"`
 
 	Secs, MS          float64
 	VLCalls           float64  `json:"vl_calls"`
@@ -82,7 +84,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "issues-1795-1821",
-	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "patterns-history-24h",
 }
 
 func load(root string) (records, error) {
@@ -876,6 +878,49 @@ func patternsOwnerForward(r records) string {
 	return b.String()
 }
 
+// patternsHistory24h is the 24h Logs Drilldown patterns request of an environment, per phase (Phase, its title in
+// Query) for main, the change and Loki: the time (every sample), the VictoriaLogs calls, and the patterns and lines
+// the answers counted.
+func patternsHistory24h(r records) string {
+	rec := r["patterns-history-24h"]
+	var phases []string
+	titles := map[string]string{}
+	for _, x := range rec.Rows {
+		if _, ok := titles[x.Phase]; !ok {
+			phases = append(phases, x.Phase)
+			titles[x.Phase] = x.Query
+		}
+	}
+	var rows [][]string
+	for _, phase := range phases {
+		cells := []string{titles[phase]}
+		for _, build := range []string{"main", "pr", "loki"} {
+			s := rec.pick(func(x row) bool { return x.Phase == phase && x.Build == build })
+			if len(s) == 0 {
+				cells = append(cells, "-")
+				continue
+			}
+			c := span(values(s, ms), whole) + " ms"
+			if build != "loki" {
+				c += "; " + span(values(s, calls), whole) + " VL calls"
+			}
+			patterns, lines := make([]float64, len(s)), make([]float64, len(s))
+			for i, x := range s {
+				patterns[i], lines[i] = float64(x.Items), float64(x.Lines)
+			}
+			c += "; " + span(patterns, whole) + " patterns, " + span(lines, count) + " lines"
+			cells = append(cells, c)
+		}
+		rows = append(rows, cells)
+	}
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	table(&b, []string{"24h patterns request", "main", "change", "Loki"}, rows)
+	ok := rec.pick(func(x row) bool { return x.Status == 200 })
+	fmt.Fprintf(&b, "\nRequests answered 200: %d of %d.\n", len(ok), len(rec.Rows))
+	return b.String()
+}
+
 // issuesProvenance is the provenance line of a record measured for issues rather than for one pull request:
 // every build is a released or merged one, named in Meta.Build.
 func issuesProvenance(m meta) string {
@@ -1061,6 +1106,7 @@ var blocks = map[string][]struct {
 		{"loki-pods", lokiPods}, {"values-startup-warm", startupWarm}, {"unpack-metrics", unpackMetrics},
 		{"drilldown-answer-budget", drilldownBudget}, {"drilldown-new-range", drilldownNewRange}, {"issues-1795-1821", issuesCloseRanked}, {"issues-1821", issuesCloseDrilldown},
 		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction},
+		{"patterns-history-24h", patternsHistory24h},
 	},
 }
 
