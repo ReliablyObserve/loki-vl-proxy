@@ -126,6 +126,64 @@ A second replica that never answered the 15m range, asked for `/labels` over 3h:
 
 [//]: # (scenario:drilldown-new-range:end)
 
+### Logs Drilldown charts while VictoriaLogs is slow
+
+Each service's level chart on the landing page, and the charts of the service page, are metric `query_range` requests
+over a window that moves with every visit and refresh. The settled part of the window is in the proxy's caches; only
+the newest minutes are read from VictoriaLogs, one call, which took 4 seconds here. With `-drilldown-max-staleness`
+(default `5m`) a chart seen before waits at most `-drilldown-answer-budget` (default `1s`) for that read; when it is
+slower, the chart gets the exact answer of its window up to the newest settled step, followed by its previous answer's
+own points up to that answer's end, with Loki's warning `still loading, refresh to see more`
+([configuration](configuration.md)). Nothing after the previous answer's end is shown and nothing is zero-filled; the
+read completes in the background for the next refresh. Grafana receives the warning as a notice on the chart's data;
+Logs Drilldown 3.2.0 does not display it, so in Drilldown the warning is data only: the `X-Proxy-Stale-Response`
+header and the warning are there for API clients and Explore, and a Drilldown user sees the chart complete up to its
+newest point. A chart whose background read finds no room in the tenant's share of
+`-drilldown-max-background-refreshes` is answered the same way at once, and its read waits for the next free slot, so
+the following refresh has the new values.
+
+[//]: # (scenario:drilldown-chart-partial:start)
+
+Measured 2026-12-02 for [#1922](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1922). Main `b7901e191`, change `14114c5e0`. Stack: local stack in a Colima VM and on the host: VictoriaLogs v1.54.0 behind a shim delaying every call by 4 s (one shim per proxy build), Loki 3.7.10, Grafana 13.3.1 with Logs Drilldown 3.2.0, one datasource per build; Playwright Chromium. Data: about 780,000 generated JSON rows over 26 hours, 20 services, pushed with the same timestamps to VictoriaLogs and Loki, plus a live feed of 40 rows every 2 s; Drilldown pages over the last 3h for service svc-01: a first visit and a second visit 2 minutes after it started, two rounds with the order of the builds swapped, each proxy started with empty caches; every request Grafana sent to a proxy was sent again unchanged to main (b7901e191) behind an undelayed VictoriaLogs, the reference, and its answer compared with the one Grafana got (query statistics left out); Loki's answers are not compared (other payloads), only its timings.
+
+| Logs Drilldown page in Grafana (first chart / complete) | main, first visit | change, first visit | Loki, first visit | main, second visit | change, second visit | Loki, second visit |
+| --- | --- | --- | --- | --- | --- | --- |
+| landing | 17.55 / 61.71 s | 17.48 / 61.63 s | 1.79 / 2.35 s | 6.54 / 34.77 s | 3.67 / 24.65 s | 1.89 / 2.50 s |
+| service-logs | 5.44 / 13.43 s | 5.57 / 13.57 s | 1.62 / 1.64 s | 5.54 / 9.51 s | 2.60 / 9.60 s | 1.78 / 1.70 s |
+| service-labels | 5.42 / 9.34 s | 5.54 / 9.50 s | 1.66 / 1.69 s | 5.52 / 9.47 s | 2.54 / 9.45 s | 1.63 / 1.65 s |
+| service-fields | 5.41 / 9.38 s | 5.65 / 9.64 s | 1.72 / 1.68 s | 5.51 / 9.49 s | 2.54 / 9.44 s | 1.72 / 1.70 s |
+| service-patterns | - / 9.36 s | - / 9.56 s | - / 1.53 s | - / 9.49 s | - / 9.39 s | - / 1.54 s |
+
+| Landing page charts | charts | answered partial | newest point before the request's end (median / max) | newest point before the reference answer's (median / max) |
+| --- | --- | --- | --- | --- |
+| main, first visit | 40 | 0 | 10.45 / 16.60 s | 0.000 / 0.000 s |
+| change, first visit | 40 | 0 | 12.10 / 18.80 s | 0.000 / 0.000 s |
+| main, second visit | 40 | 0 | 8.30 / 12.70 s | 0.000 / 0.000 s |
+| change, second visit | 40 | 40 | 273.35 / 283.00 s | 270.00 / 280.00 s |
+
+Apart from the partial charts, answers differ from the reference's answer for that request in 18 places (requests of 584 checked):
+
+- main, cold, service-logs: 1 of 6 (detected_fields)
+- main, cold, service-labels: 1 of 9 (detected_fields)
+- main, cold, service-fields: 1 of 10 (detected_fields)
+- main, cold, service-patterns: 1 of 5 (detected_fields)
+- main, second visit, landing: 1 of 43 (index/volume)
+- main, second visit, service-logs: 1 of 6 (detected_fields)
+- main, second visit, service-labels: 1 of 9 (detected_fields)
+- main, second visit, service-fields: 1 of 10 (detected_fields)
+- main, second visit, service-patterns: 1 of 5 (detected_fields)
+- main, second visit, landing: 1 of 43 (index/volume)
+- main, second visit, service-logs: 1 of 6 (detected_fields)
+- main, second visit, service-labels: 1 of 9 (detected_fields)
+- main, second visit, service-fields: 1 of 10 (detected_fields)
+- main, second visit, service-patterns: 1 of 5 (detected_fields)
+- change, second visit, landing: 1 of 43 (index/volume)
+- change, second visit, service-logs: 1 of 6 (detected_fields)
+- change, second visit, landing: 1 of 43 (index/volume)
+- change, second visit, service-logs: 1 of 6 (detected_fields)
+
+[//]: # (scenario:drilldown-chart-partial:end)
+
 ### Pod values warmed before anyone asks
 
 The first time anyone asks for a high-cardinality label such as `pod` on a tenant, VictoriaLogs reads every stream of
