@@ -614,7 +614,7 @@ func TestBuildMetricSeriesEntryLevelRule(t *testing.T) {
 		{"VictoriaLogs removed it", `{app="a",level="ERROR"}`, "ERROR", str(""), "-", "ERROR"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := p.buildMetricSeriesEntry(c.stream, c.level, c.derived, nil, false, nil)
+			e := p.buildMetricSeriesEntry(p.labelTranslator, c.stream, c.level, c.derived, nil, false, nil)
 			got, ok := e.metricLabels["detected_level"]
 			if !ok {
 				got = "-"

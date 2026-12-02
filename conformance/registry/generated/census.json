@@ -814,6 +814,9 @@
     "semantics/last-over-time-vl149-row-max-wrong-row | compare:observed",
     "semantics/last-over-time-vl149-row-max-wrong-row | gap:open",
     "semantics/last-over-time-vl149-row-max-wrong-row | query",
+    "semantics/learned-aliases-per-tenant | applies_to",
+    "semantics/learned-aliases-per-tenant | compare:observed",
+    "semantics/learned-aliases-per-tenant | query",
     "semantics/level-filter-after-stage | compare:observed",
     "semantics/level-filter-after-stage | gap:fixed",
     "semantics/level-filter-after-stage | perf",
@@ -2208,6 +2211,11 @@
     "internal/proxy/keyword_fold_runes_test.go | semantics/translator-reads-blank-before-range-call-as-text",
     "internal/proxy/keyword_fold_runes_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/keyword_fold_runes_test.go | semantics/vector-call-blank-before-parenthesis-as-query",
+    "internal/proxy/label_alias_guards_test.go | label-aliases-per-tenant",
+    "internal/proxy/label_alias_scopes_test.go | label-aliases-per-tenant",
+    "internal/proxy/label_alias_scopes_test.go | loki_api_v1_labels",
+    "internal/proxy/label_alias_scopes_test.go | loki_api_v1_query_range",
+    "internal/proxy/label_alias_scopes_test.go | semantics/learned-aliases-per-tenant",
     "internal/proxy/label_backfill_cached_bucket_test.go | quality/labels-backfill-into-cached-bucket",
     "internal/proxy/label_backfill_cached_bucket_test.go | semantics/metadata-answers-include-last-24h-like-loki",
     "internal/proxy/label_browse_cache_key_test.go | loki_api_v1_label_name_values",
@@ -2289,6 +2297,10 @@
     "internal/proxy/labels_inclusive_end_test.go | semantics/labels-end-inclusive-like-loki",
     "internal/proxy/labels_post_form_cache_test.go | loki_api_v1_label",
     "internal/proxy/labels_post_form_cache_test.go | loki_api_v1_labels",
+    "internal/proxy/learned_alias_tenant_test.go | label-aliases-per-tenant",
+    "internal/proxy/learned_alias_tenant_test.go | loki_api_v1_labels",
+    "internal/proxy/learned_alias_tenant_test.go | loki_api_v1_query_range",
+    "internal/proxy/learned_alias_tenant_test.go | semantics/learned-aliases-per-tenant",
     "internal/proxy/level_after_stage_test.go | cache-response-key-versions",
     "internal/proxy/level_after_stage_test.go | semantics/level-filter-after-stage",
     "internal/proxy/level_filter_answers_test.go | loki_api_v1_query_range",
@@ -4115,14 +4127,14 @@
   "counts": {
     "case_consumers": {
       "any": 50,
-      "api": 125,
+      "api": 126,
       "drilldown": 74,
       "explore": 294,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 990,
+      "go": 993,
       "playwright": 3
     },
     "page_kinds": {
@@ -4144,7 +4156,7 @@
     "shape_covers_distinct": 129,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 542
+    "wired_items": 544
   },
   "gates": [
     "A/B shape selection",

@@ -181,7 +181,7 @@ func (p *Proxy) pushDownWithoutFold(r *http.Request, logql, series string) (stri
 	if spec, ok := parseOriginalRangeMetricSpec(logql); !ok || !statsRangeIsTumbling(spec.Window, step) {
 		return "", false
 	}
-	return translator.PushDownWithout(logql, series, p.labelTranslator.ToVL, p.labelTranslator.ToLoki)
+	return translator.PushDownWithout(logql, series, p.labelsFor(r.Context()).ToVL, p.labelTranslator.ToLoki)
 }
 
 // withSlidingWithoutCut returns the bucket stats of a sliding window (range
@@ -215,7 +215,7 @@ func (p *Proxy) withSlidingWithoutCut(r *http.Request, spec statsCompatSpec, ori
 	if spec.ByExplicit || !streamGroup || queryUsesParserStages(spec.BaseQuery) || !lineFiltersOnly(origSpec.BaseQuery) {
 		return statsAggFunc
 	}
-	cut, ok := translator.WithoutStreamCut(r.FormValue("query"), p.labelTranslator.ToVL, p.labelTranslator.ToLoki)
+	cut, ok := translator.WithoutStreamCut(r.FormValue("query"), p.labelsFor(r.Context()).ToVL, p.labelTranslator.ToLoki)
 	if !ok {
 		return statsAggFunc
 	}

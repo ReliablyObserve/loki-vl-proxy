@@ -21,6 +21,9 @@ type requestRouting struct {
 	label      string
 	translator *LabelTranslator
 	namespace  string
+	// aliases memoises the request's label translator view (labelsFor), so every
+	// step of one request reads the same learned aliases.
+	aliases *aliasViewMemo
 }
 
 func (p *Proxy) routingForContext(ctx context.Context) requestRouting {
@@ -34,13 +37,19 @@ func (p *Proxy) routingForContext(ctx context.Context) requestRouting {
 	}
 	p.configMu.RLock()
 	defer p.configMu.RUnlock()
-	return requestRouting{p.tenantMap, p.tenantLabel, p.labelTranslator, p.routingNamespace}
+	return requestRouting{tenants: p.tenantMap, label: p.tenantLabel, translator: p.labelTranslator, namespace: p.routingNamespace}
 }
 
 func (p *Proxy) withRequestScope(r *http.Request) *http.Request {
 	routing := p.routingForContext(r.Context())
-	if getOrgID(r.Context()) != r.Header.Get("X-Scope-OrgID") {
+	orgChanged := getOrgID(r.Context()) != r.Header.Get("X-Scope-OrgID")
+	if orgChanged {
 		r = r.WithContext(context.WithValue(r.Context(), authFingerprintKey, nil))
+	}
+	if routing.aliases == nil || orgChanged {
+		// A request scoped again (a handler after the middleware) keeps its view; a part of a multi-tenant request
+		// gets its own.
+		routing.aliases = &aliasViewMemo{}
 	}
 	r = r.WithContext(context.WithValue(r.Context(), requestRoutingKey{}, routing))
 	r = withOrgID(r)
@@ -142,22 +151,30 @@ const tenantFilterNeverMatches = "\n"
 
 func (p *Proxy) scopedTenantParams(ctx context.Context, params url.Values) url.Values {
 	routing := p.routingForContext(ctx)
-	orgID := getOrgID(ctx)
-	if _, mapped := routing.tenants[orgID]; (mapped && orgID != "") || routing.label == "" {
+	value, filtered := p.tenantLabelFilter(getOrgID(ctx), routing)
+	if !filtered {
 		return params
+	}
+	return injectTenantLabelFilter(params, routing.label, value)
+}
+
+// tenantLabelFilter is the tenant-label value a request of orgID is confined to, and whether it is confined.
+func (p *Proxy) tenantLabelFilter(orgID string, routing requestRouting) (string, bool) {
+	if _, mapped := routing.tenants[orgID]; (mapped && orgID != "") || routing.label == "" {
+		return "", false
 	}
 	// Defensive twin of the admission rule: only the explicit global bypass may
 	// leave a label-mode request unfiltered; anything else is confined to its org.
 	if orgID == "" || isDefaultTenantAlias(orgID) || orgID == "*" {
 		if p.globalTenantAllowed() {
-			return params
+			return "", false
 		}
 		// Not admitted, so it must read nothing: an empty value would match streams
 		// that lack the label. A newline is rejected in every org ID, so no tenant
 		// owns it.
 		orgID = tenantFilterNeverMatches
 	}
-	return injectTenantLabelFilter(params, routing.label, orgID)
+	return orgID, true
 }
 
 // tenantRouteKind is how an org ID reaches VictoriaLogs.

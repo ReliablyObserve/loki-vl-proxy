@@ -252,7 +252,7 @@ func TestPatternStateCountsOnlyARangeInsideTheRetentionAlongside(t *testing.T) {
 		vl.counts = 0
 		vl.mu.Unlock()
 		p := newStateProxy(t, vl, &now, 1<<30)
-		scope, _ := p.patternScope(`{app="api"}`, strconv.FormatInt(c.start.UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
+		scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(c.start.UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 		_, _, lines, answered := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
 		vl.mu.Lock()
 		counts := vl.counts
@@ -273,7 +273,7 @@ func TestPatternStateAnswersARangeEndingAfterNow(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	ask := func(start, end time.Time) ([]patternResultEntry, bool) {
-		scope, _ := p.patternScope(`{app="api"}`, strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(end.UnixNano(), 10), "300")
+		scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(end.UnixNano(), 10), "300")
 		entries, _, _, ok := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
 		return entries, ok
 	}
@@ -394,7 +394,7 @@ func TestPatternStateAnswersOnlyInsideItsBounds(t *testing.T) {
 		t.Fatalf("a range before the retention answers %q, want none, as Loki", got)
 	}
 	p = newStateProxy(t, vl, &now, 1<<30)
-	scope, ok := p.patternScope(`{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
+	scope, ok := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	if !ok {
 		t.Fatal("scope")
 	}
@@ -484,7 +484,7 @@ func TestPatternQueriesLeaveOutJSONLinesWithoutAMessage(t *testing.T) {
 		t.Fatalf("filter\n got %s\nwant %s", got, want)
 	}
 	p := newPatternCountsProxy(t, "http://127.0.0.1:1", 0)
-	scope, ok := p.patternScope(`{app="api"}`, "1793988900", "1793990100", "")
+	scope, ok := p.patternScope(p.labelTranslator, `{app="api"}`, "1793988900", "1793990100", "")
 	if !ok || !strings.HasSuffix(scope.filter.String(), " "+want) {
 		t.Fatalf("scope filter %s does not leave the lines out", scope.filter.String())
 	}
@@ -506,7 +506,7 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternState.maxBuildLines = 10_000
-	scope, _ := p.patternScope(`{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
+	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	ctx, answer := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
 	_, _, lines, answered := p.patternsFromState(req, scope, 1000, 100)
@@ -551,7 +551,7 @@ func TestPatternStateCloseStopsBuilds(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternState.maxBuildLines = 10_000
-	scope, _ := p.patternScope(`{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
+	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 100, 100)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

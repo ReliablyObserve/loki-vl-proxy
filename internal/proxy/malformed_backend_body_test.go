@@ -292,11 +292,11 @@ func TestMalformedBackendBody_RowDecoders(t *testing.T) {
 	}
 	for _, tc := range bodies {
 		t.Run("streams/"+tc.name, func(t *testing.T) {
-			streams, _, err := p.vlReaderToLokiStreams(tc.reader(), `{app="api"}`, "", false, false, false)
+			streams, _, err := p.vlReaderToLokiStreams(context.Background(), tc.reader(), `{app="api"}`, "", false, false, false)
 			checkDecoderError(t, err, tc.wantErr, len(streams))
 		})
 		t.Run("window/"+tc.name, func(t *testing.T) {
-			entries, err := p.vlLogsToLokiWindowEntriesStream(tc.reader(), shape, false, false)
+			entries, err := p.vlLogsToLokiWindowEntriesStream(context.Background(), tc.reader(), shape, false, false)
 			checkDecoderError(t, err, tc.wantErr, len(entries))
 		})
 	}
@@ -397,8 +397,8 @@ func FuzzVLRowDecodersFailTheSameBodies(f *testing.F) {
 			}
 		}
 		streamedFails := streamedLogBodyFails(p, body)
-		_, _, streamsErr := p.vlReaderToLokiStreams(bytes.NewReader(body), `{app="api"}`, "", false, false, false)
-		_, windowErr := p.vlLogsToLokiWindowEntriesStream(bytes.NewReader(body), shape, false, false)
+		_, _, streamsErr := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), `{app="api"}`, "", false, false, false)
+		_, windowErr := p.vlLogsToLokiWindowEntriesStream(context.Background(), bytes.NewReader(body), shape, false, false)
 		if got := errors.Is(streamsErr, errVLBodyNotJSON); got != want {
 			t.Fatalf("%q: log decoder failed=%v (%v), want %v", body, got, streamsErr, want)
 		}

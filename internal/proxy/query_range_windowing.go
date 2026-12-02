@@ -1416,7 +1416,7 @@ func (p *Proxy) readQueryRangeRows(
 				}
 				body = bytes.NewReader(filled)
 			}
-			entries, convErr := p.vlLogsToLokiWindowEntriesStreamTail(body, shape, categorizedLabels, emitStructuredMetadata, &lastKept)
+			entries, convErr := p.vlLogsToLokiWindowEntriesStreamTail(ctx, body, shape, categorizedLabels, emitStructuredMetadata, &lastKept)
 			_ = resp.Body.Close()
 			if convErr != nil {
 				return nil, 0, false, convErr
@@ -1819,8 +1819,8 @@ func (k queryRangeWindowKeyer) key(window queryRangeWindow) string {
 // entries. Kept for callers that already hold a []byte (tests, cache replay).
 // Hot-path callers should use vlLogsToLokiWindowEntriesStream to avoid the
 // io.ReadAll allocation entirely.
-func (p *Proxy) vlLogsToLokiWindowEntries(body []byte, originalQuery string, categorizedLabels bool, emitStructuredMetadata bool) []queryRangeWindowEntry {
-	entries, _ := p.vlLogsToLokiWindowEntriesStream(bytes.NewReader(body), p.newLogQueryShape(originalQuery), categorizedLabels, emitStructuredMetadata)
+func (p *Proxy) vlLogsToLokiWindowEntries(ctx context.Context, body []byte, originalQuery string, categorizedLabels bool, emitStructuredMetadata bool) []queryRangeWindowEntry {
+	entries, _ := p.vlLogsToLokiWindowEntriesStream(ctx, bytes.NewReader(body), p.newLogQueryShape(originalQuery), categorizedLabels, emitStructuredMetadata)
 	return entries
 }
 
@@ -1829,8 +1829,8 @@ func (p *Proxy) vlLogsToLokiWindowEntries(body []byte, originalQuery string, cat
 // Uses fastjson (no map[string]interface{} allocation per line) and the same
 // stream descriptor cache as vlReaderToLokiStreams to amortize label parsing
 // and translation across entries from the same stream.
-func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool) ([]queryRangeWindowEntry, error) {
-	return p.vlLogsToLokiWindowEntriesStreamTail(r, shape, categorizedLabels, emitStructuredMetadata, nil)
+func (p *Proxy) vlLogsToLokiWindowEntriesStream(ctx context.Context, r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool) ([]queryRangeWindowEntry, error) {
+	return p.vlLogsToLokiWindowEntriesStreamTail(ctx, r, shape, categorizedLabels, emitStructuredMetadata, nil)
 }
 
 // vlLogsToLokiWindowEntriesStreamTail is vlLogsToLokiWindowEntriesStream that
@@ -1839,11 +1839,12 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStream(r io.Reader, shape logQueryShape
 // row filter drops, does not).
 //
 //nolint:gocyclo // line-by-line VL→Loki window entry conversion with categorized labels, structured metadata, the Loki-profile row filter and stream merging; branching is inherent to the conversion contract, as in vlReaderToLokiStreams.
-func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool, lastKept *bool) ([]queryRangeWindowEntry, error) {
+func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(ctx context.Context, r io.Reader, shape logQueryShape, categorizedLabels bool, emitStructuredMetadata bool, lastKept *bool) ([]queryRangeWindowEntry, error) {
 	entries := make([]queryRangeWindowEntry, 0, 64)
 	exposureCache := make(map[string][]metadataFieldExposure, 16)
 	streamDescriptorCache := make(map[string]cachedLogQueryStreamDescriptor, 16)
 	rowLevels := p.newLogRowLevels()
+	lt := p.labelsFor(ctx)
 	smBuf := metadataMapPool.Get().(map[string]string)
 	pfBuf := metadataMapPool.Get().(map[string]string)
 	defer func() {
@@ -1933,7 +1934,7 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(r io.Reader, shape logQueryS
 		}
 		msg := storedLogLineFromFJ(fjVal, rowStream.labels, lineFields, p.defaultMsgValue())
 		levelBytes := visibleStoredLevelFJ(fjVal, rowStream.labels, exposure, keeps)
-		desc := p.logRowStreamDescriptor(rawStream, rowStream, levelBytes, detected, emitTupleMetadata, levelStages, streamDescriptorCache)
+		desc := p.logRowStreamDescriptor(lt, rawStream, rowStream, levelBytes, detected, emitTupleMetadata, levelStages, streamDescriptorCache)
 
 		var structuredMetadata, parsedFields map[string]string
 		if needsClassification {
@@ -1954,7 +1955,7 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(r io.Reader, shape logQueryS
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
 			}
 			dropEntryFields(bareDropFields, structuredMetadata, parsedFields)
-			keeps.entry(structuredMetadata, parsedFields, p.labelTranslator)
+			keeps.entry(structuredMetadata, parsedFields, lt)
 			if mergeMetadata {
 				parsedFields = mergeMetadataIntoParsed(structuredMetadata, parsedFields, pfBuf)
 			}
@@ -1962,7 +1963,7 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(r io.Reader, shape logQueryS
 
 		streamKey, streamLabels := resolveLogQueryStream(
 			desc, dropConditions, bareDropFields, keeps,
-			parsedFields, mergeParsed, captureFields, p.labelTranslator,
+			parsedFields, mergeParsed, captureFields, lt,
 		)
 
 		entry := queryRangeWindowEntry{

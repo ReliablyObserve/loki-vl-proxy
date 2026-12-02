@@ -2529,7 +2529,7 @@ func TestResolveManualMetricField(t *testing.T) {
 
 	// rate / count_over_time → __count__
 	for _, fn := range []string{"rate", "count_over_time"} {
-		field, phi, err := p.resolveManualMetricField(
+		field, phi, err := p.resolveManualMetricField(p.labelTranslator,
 			statsCompatSpec{}, originalRangeMetricSpec{}, fn)
 		if err != nil || field != "__count__" || phi != 0 {
 			t.Errorf("%s: expected __count__/0/nil, got %q/%f/%v", fn, field, phi, err)
@@ -2538,7 +2538,7 @@ func TestResolveManualMetricField(t *testing.T) {
 
 	// bytes_over_time / bytes_rate → __bytes__
 	for _, fn := range []string{"bytes_over_time", "bytes_rate"} {
-		field, _, err := p.resolveManualMetricField(
+		field, _, err := p.resolveManualMetricField(p.labelTranslator,
 			statsCompatSpec{}, originalRangeMetricSpec{}, fn)
 		if err != nil || field != "__bytes__" {
 			t.Errorf("%s: expected __bytes__, got %q/%v", fn, field, err)
@@ -2546,7 +2546,7 @@ func TestResolveManualMetricField(t *testing.T) {
 	}
 
 	// avg with UnwrapField → uses unwrap field
-	field, _, err := p.resolveManualMetricField(
+	field, _, err := p.resolveManualMetricField(p.labelTranslator,
 		statsCompatSpec{Field: "ignored"},
 		originalRangeMetricSpec{Func: "avg", UnwrapField: "response_time"},
 		"avg",
@@ -2556,7 +2556,7 @@ func TestResolveManualMetricField(t *testing.T) {
 	}
 
 	// sum with spec.Field (no unwrap) → uses spec.Field
-	field, _, err = p.resolveManualMetricField(
+	field, _, err = p.resolveManualMetricField(p.labelTranslator,
 		statsCompatSpec{Field: "latency"},
 		originalRangeMetricSpec{Func: "sum"},
 		"sum",
@@ -2566,7 +2566,7 @@ func TestResolveManualMetricField(t *testing.T) {
 	}
 
 	// avg with empty field (no unwrap, no spec.Field) → empty string, no error
-	field, _, err = p.resolveManualMetricField(
+	field, _, err = p.resolveManualMetricField(p.labelTranslator,
 		statsCompatSpec{Field: ""},
 		originalRangeMetricSpec{Func: "avg"},
 		"avg",
@@ -2576,7 +2576,7 @@ func TestResolveManualMetricField(t *testing.T) {
 	}
 
 	// quantile with valid spec.Field (comma-separated: "phi,field") → returns field and phi
-	field, phi, err := p.resolveManualMetricField(
+	field, phi, err := p.resolveManualMetricField(p.labelTranslator,
 		statsCompatSpec{Field: "0.95,latency_ms"},
 		originalRangeMetricSpec{Func: "quantile_over_time"},
 		"quantile",
@@ -2586,7 +2586,7 @@ func TestResolveManualMetricField(t *testing.T) {
 	}
 
 	// quantile with invalid spec.Field → error
-	_, _, err = p.resolveManualMetricField(
+	_, _, err = p.resolveManualMetricField(p.labelTranslator,
 		statsCompatSpec{Field: "invalid_no_comma"},
 		originalRangeMetricSpec{Func: "quantile_over_time"},
 		"quantile",

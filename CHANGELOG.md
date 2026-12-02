@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Field aliases that the proxy learns under `-label-style=underscores` (the default) (a label `x_y_z` read from a stored field `x.y.z`) are kept per VictoriaLogs tenant (and per forwarded credential), in memory only and bounded, instead of in one map shared by all tenants.
+
 ### Fixed
 
 - A logs volume or metric grouped by `detected_level` over `| logfmt`, such as Grafana Explore's `sum by (level, detected_level) (count_over_time({cluster="cx"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))`, answered no series where Loki answered one per level when a line of the window held an escaped quote inside a quoted value. Such a line sends the query to the proxy's raw-row evaluator, whose `| logfmt` stage ended a quoted value at the escaped quote, kept the backslash in the value and lost every key after it, so an exact filter on the escaped value matched nothing and a filter or grouping on a later key (`caller="handler6.go:486"`) dropped the line. The evaluator now reads the line as Loki's logfmt parser does (the decoder the mixed-parser evaluator already used): escapes decoded, every key read, keys sanitized into label names, empty values set no label, the first of duplicate keys wins and a key named like a stored label becomes `name_extracted`. Held to Loki's recorded pipeline answers over 182 lines and to Loki's engine answers over VictoriaLogs v1.49.0 and v1.54.0 (semantics/ordered-logfmt-escaped-quote).

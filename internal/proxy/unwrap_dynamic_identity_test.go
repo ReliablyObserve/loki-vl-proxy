@@ -69,7 +69,7 @@ func TestDynamicIdentityServedFromPlan(t *testing.T) {
 		if text, ok := on.lowerDynamicIdentity(context.Background(), q, prof); ok {
 			t.Errorf("%q: served from the lowering: %s", q, text)
 		}
-		if on.dynamicUnwrapIdentity(q) {
+		if on.dynamicUnwrapIdentity(on.labelTranslator, q) {
 			t.Errorf("%q: the handlers read a dynamic identity", q)
 		}
 	}
@@ -88,7 +88,7 @@ func TestDynamicIdentityHandlersReadThePlan(t *testing.T) {
 	prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), nil, p.logsqlCapabilities(), false)
 	for _, s := range []string{q, `sum(avg_over_time({app="a"} | logfmt | unwrap n [5m]))`, `sum(avg_over_time({app="a"} |unwrap n | json [5m]))`} {
 		_, served := p.lowerDynamicIdentity(context.Background(), s, prof)
-		if served != p.dynamicUnwrapIdentity(s) {
+		if served != p.dynamicUnwrapIdentity(p.labelTranslator, s) {
 			t.Errorf("%s: served from the lowering %v, the handlers read the identity %v", s, served, !served)
 		}
 	}
@@ -151,7 +151,7 @@ func TestDynamicIdentityHandlersReadThePlan(t *testing.T) {
 	}
 	// A long query is decided without the memo, and the lowering turns away a query that does not parse.
 	long := `sum(avg_over_time({app="` + strings.Repeat("a", validationCacheMaxQueryBytes) + `"} | json | unwrap n [5m]))`
-	if !p.dynamicUnwrapIdentity(long) {
+	if !p.dynamicUnwrapIdentity(p.labelTranslator, long) {
 		t.Error("a long dynamic query is not decided")
 	}
 	if _, ok := p.lowerDynamicIdentity(context.Background(), `sum(avg_over_time({app="a"} | json | unwrap n [5m]`, prof); ok {
@@ -173,7 +173,7 @@ func TestDynamicIdentityHandlersReadThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = off.Shutdown(context.Background()) })
-	if off.dynamicUnwrapIdentity(q) {
+	if off.dynamicUnwrapIdentity(off.labelTranslator, q) {
 		t.Error("the handlers read the dynamic identity with the lowering off")
 	}
 }
@@ -244,7 +244,7 @@ func TestDynamicIdentityDecidedAlikeInEverySpelling(t *testing.T) {
 			t.Fatalf("%s: %v", tc.q, err)
 		}
 		served := strings.Contains(translated, "__lvp_sid")
-		handler := p.dynamicUnwrapIdentity(tc.q)
+		handler := p.dynamicUnwrapIdentity(p.labelTranslator, tc.q)
 		fence := dynamicUnwrapIdentityResponseKeyVersion(tc.q) != ""
 		if handler != tc.want || served != tc.want || fence != tc.fenced {
 			t.Errorf("%q: handlers %v, translation hashes %v, want %v; fence %v, want %v", tc.q, handler, served, tc.want, fence, tc.fenced)

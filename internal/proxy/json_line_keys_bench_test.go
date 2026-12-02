@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func BenchmarkJSONLineKeysRows(b *testing.B) {
 				b.Run(mode.name+"/"+rows.name+"/"+query, func(b *testing.B) {
 					b.ReportAllocs()
 					for i := 0; i < b.N; i++ {
-						if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), query, "", true, true, false); err != nil {
+						if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), query, "", true, true, false); err != nil {
 							b.Fatal(err)
 						}
 					}

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strconv"
 	"testing"
@@ -62,7 +63,7 @@ func BenchmarkLogQueryStreams_LokiProfileStages(b *testing.B) {
 		b.Run(bc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), bc.query, "", true, true, false); err != nil {
+				if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), bc.query, "", true, true, false); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -117,7 +118,7 @@ func BenchmarkLogQueryStreams_ExtractedCollision(b *testing.B) {
 		b.Run(bc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if _, _, err := p.vlReaderToLokiStreams(bytes.NewReader(body), bc.query, "", true, true, false); err != nil {
+				if _, _, err := p.vlReaderToLokiStreams(context.Background(), bytes.NewReader(body), bc.query, "", true, true, false); err != nil {
 					b.Fatal(err)
 				}
 			}

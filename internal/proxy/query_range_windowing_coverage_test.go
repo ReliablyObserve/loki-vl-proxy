@@ -110,7 +110,7 @@ func TestVLLogsToLokiWindowEntries_SkipsInvalidAndDerivesFields(t *testing.T) {
 			`{"_time":"2026-04-01T00:00:00Z","_msg":"ok","_stream":"{app=\"api\",level=\"warn\"}","trace_id":"abc"}` + "\n",
 	)
 
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"}`, true, true)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"}`, true, true)
 	if len(entries) != 1 {
 		t.Fatalf("expected one valid translated window entry, got %#v", entries)
 	}
@@ -141,7 +141,7 @@ func makeVLLine(app, level, extra string) string {
 func TestWindowEntries_DropMatcherFormRemovesStreamLabel(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "info", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"} | drop level="info"`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"} | drop level="info"`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -153,7 +153,7 @@ func TestWindowEntries_DropMatcherFormRemovesStreamLabel(t *testing.T) {
 func TestWindowEntries_KeepMatcherFormRetainsMatchingLabel(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "warn", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"} | keep app="api"`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"} | keep app="api"`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -165,7 +165,7 @@ func TestWindowEntries_KeepMatcherFormRetainsMatchingLabel(t *testing.T) {
 func TestWindowEntries_KeepMatcherFormRemovesNonMatchingLabel(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "error", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"} | keep level="warn"`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"} | keep level="warn"`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -177,7 +177,7 @@ func TestWindowEntries_KeepMatcherFormRemovesNonMatchingLabel(t *testing.T) {
 func TestWindowEntries_BareDropRemovesStreamLabel(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "info", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"} | drop detected_level`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"} | drop detected_level`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -189,7 +189,7 @@ func TestWindowEntries_BareDropRemovesStreamLabel(t *testing.T) {
 func TestWindowEntries_BareKeepFiltersStreamLabels(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "info", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"} | keep app`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"} | keep app`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -204,7 +204,7 @@ func TestWindowEntries_BareKeepFiltersStreamLabels(t *testing.T) {
 func TestWindowEntries_NoDropKeepPreservesAllLabels(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	body := []byte(makeVLLine("api", "warn", ""))
-	entries := p.vlLogsToLokiWindowEntries(body, `{app="api"}`, false, false)
+	entries := p.vlLogsToLokiWindowEntries(context.Background(), body, `{app="api"}`, false, false)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
