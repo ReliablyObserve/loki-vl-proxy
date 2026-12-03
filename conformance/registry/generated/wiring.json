@@ -3019,6 +3019,8 @@
     "semantics/two-parsers-keep-one": [
       "internal/proxy/binary_aggregation_test.go",
       "internal/proxy/drilldown_compat_test.go",
+      "internal/proxy/mixed_parser_forward_order_loki_test.go",
+      "internal/proxy/mixed_parser_ungrouped_loki_test.go",
       "internal/proxy/ordered_json_metric_test.go",
       "internal/proxy/ordered_json_mixed_cert_memo_test.go",
       "internal/proxy/ordered_json_mixed_certificate_oracle_test.go",
@@ -3046,6 +3048,13 @@
     ],
     "semantics/unary-plus-literal-rejected": [
       "internal/querycorpus/grammar_sweep_test.go"
+    ],
+    "semantics/ungrouped-mixed-parser-sum-filter": [
+      "internal/proxy/mixed_parser_forward_order_loki_test.go",
+      "internal/proxy/mixed_parser_ungrouped_loki_test.go",
+      "internal/proxy/ordered_json_presence_class_test.go",
+      "internal/proxy/presence_scan_split_test.go",
+      "internal/querycorpus/parser_sum_loki_diff_test.go"
     ],
     "semantics/ungrouped-sum-skips-parsers": [
       "internal/proxy/parser_probe_window_test.go",
@@ -3723,7 +3732,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 820,
+  "registry_items": 821,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5342,6 +5351,14 @@
     "internal/proxy/metric_series_entry_test.go": [
       "semantics/series-level-aggregation-bounded-memory"
     ],
+    "internal/proxy/mixed_parser_forward_order_loki_test.go": [
+      "semantics/two-parsers-keep-one",
+      "semantics/ungrouped-mixed-parser-sum-filter"
+    ],
+    "internal/proxy/mixed_parser_ungrouped_loki_test.go": [
+      "semantics/two-parsers-keep-one",
+      "semantics/ungrouped-mixed-parser-sum-filter"
+    ],
     "internal/proxy/multitenant_subrequest_scope_test.go": [
       "tenant-numeric-routing"
     ],
@@ -5476,6 +5493,9 @@
     ],
     "internal/proxy/ordered_json_parsed_value_restriction_test.go": [
       "semantics/parsed-value-restriction"
+    ],
+    "internal/proxy/ordered_json_presence_class_test.go": [
+      "semantics/ungrouped-mixed-parser-sum-filter"
     ],
     "internal/proxy/ordered_json_raw_chunks_test.go": [
       "loki_api_v1_query_range",
@@ -5760,6 +5780,9 @@
     ],
     "internal/proxy/post_aggregation_physical_test.go": [
       "architecture-syntax-package-layering"
+    ],
+    "internal/proxy/presence_scan_split_test.go": [
+      "semantics/ungrouped-mixed-parser-sum-filter"
     ],
     "internal/proxy/proxy_helpers_test.go": [
       "semantics/absent-over-time-semantics"
@@ -6798,6 +6821,7 @@
     "internal/querycorpus/parser_sum_loki_diff_test.go": [
       "semantics/loki-pipeline-error-rules",
       "semantics/two-parsers-keep-one",
+      "semantics/ungrouped-mixed-parser-sum-filter",
       "semantics/ungrouped-sum-skips-parsers"
     ],
     "internal/querycorpus/physical_codec_test.go": [
@@ -8394,7 +8418,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1023,
+  "tests_with_markers": 1027,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8553,5 +8577,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 550
+  "wired_items": 551
 }

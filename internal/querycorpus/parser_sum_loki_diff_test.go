@@ -40,7 +40,8 @@ const parserSumAnswersPath = "testdata/parser-sum-loki-diff.jsonl.gz"
 // plan does not skip, answered as on main (recorded on main 640431dfc with this harness: these runs differ there too):
 // the parser probe keeps one of the two parsers and the unpack pipe it writes lets a key named like a VictoriaLogs
 // field replace the line's own (semantics/two-parsers-keep-one), so a filter, a grouping, the bytes or a rate behind a
-// keep after them reads what one parser made.
+// keep after them reads what one parser made. An ungrouped sum with a label filter after both parsers runs both on
+// every line (semantics/ungrouped-mixed-parser-sum-filter) and is no longer listed.
 var parserSumKnown = func() map[string]unpackSumOpen {
 	const twoParsers = "semantics/two-parsers-keep-one"
 	return map[string]unpackSumOpen{
@@ -49,16 +50,12 @@ var parserSumKnown = func() map[string]unpackSumOpen {
 		`count(count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m]))`:           {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`max(count_over_time({job="mix"} | logfmt [1m]))`:                                                        {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(rate({job="mix"} | json | logfmt | keep a [1m]))`:                                                   {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(count_over_time({job="mix"} | json | logfmt | a!="" [1m]))`:                                         {twoParsers, []string{"v1.54.0 instant", "v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 instant", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(count_over_time({job="mix"} | json | logfmt | __error__="" [1m]))`:                                  {twoParsers, []string{"v1.54.0 instant", "v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 instant", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(bytes_over_time({job="mix"} | json | logfmt [1m]))`:                                                 {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum without () (count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:  {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m])`:                   {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`count(count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:            {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`max(count_over_time({job="lf"} | logfmt [1m]))`:                                                         {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(rate({job="lf"} | json | logfmt | keep a [1m]))`:                                                    {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(count_over_time({job="lf"} | json | logfmt | a!="" [1m]))`:                                          {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(count_over_time({job="lf"} | json | logfmt | __error__="" [1m]))`:                                   {twoParsers, []string{"v1.54.0 instant", "v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 instant", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(bytes_over_time({job="lf"} | json | logfmt [1m]))`:                                                  {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 	}
 }()
@@ -193,7 +190,7 @@ func parserSumFixture() metricFixture {
 
 // TestParserSumMatchesLoki replays the recorded answers through the handlers.
 //
-// conformance: semantics/ungrouped-sum-skips-parsers, semantics/two-parsers-keep-one, semantics/loki-pipeline-error-rules
+// conformance: semantics/ungrouped-sum-skips-parsers, semantics/two-parsers-keep-one, semantics/ungrouped-mixed-parser-sum-filter, semantics/loki-pipeline-error-rules
 func TestParserSumMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	fix := parserSumFixture()

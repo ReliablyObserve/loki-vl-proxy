@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 133 items are locked; 5 carry an effort exception.
+30 of 134 items are locked; 6 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -306,6 +306,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/sub-second-step-grid` | 3 × 1 ranges | 3 same | worst 0.01s / 0.00s (5m-200ms) | 0.02s / 0.02s | same | not locked |
 | `semantics/translator-writes-unpack-as-unpack-json` | 9 × 4 ranges | 23 same | worst 0.02s / 0.00s (24h) | 0.63s / 0.01s | same | not locked |
 | `semantics/two-parsers-keep-one` | 4 × 3 ranges | 12 same | worst 2.21s / 0.01s (24h) | 0.40s / 0.01s | same; 5 slower than Loki cold | not locked |
+| `semantics/ungrouped-mixed-parser-sum-filter` | — | not measured | | | | not locked; exception |
 | `semantics/ungrouped-sum-skips-parsers` | 4 × 4 ranges | 10 same | worst 0.00s / 0.00s (1h) | 0.03s / 0.01s | same | not locked |
 | `semantics/ungrouped-sum-skips-unpack` | 8 × 4 ranges | 20 same | worst 0.02s / 0.00s (24h) | 0.63s / 0.01s | same | not locked |
 | `semantics/unwrap-conversion-error` | 21 × 5 ranges | 1 faster, 2 fixed, 72 same | worst 0.98s / 0.01s (24h) | 4.39s / 0.07s | differs; 1 slower than Loki cold | not locked; exception |
