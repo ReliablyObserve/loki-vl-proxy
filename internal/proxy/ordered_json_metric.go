@@ -206,6 +206,15 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if inner := stripLabelTransforms(query); inner != query {
 		return p.handleOrderedJSONMetricUnderTransform(w, r, requestStart, query, inner, isRange)
 	}
+	if isRange {
+		// The presence class counts the ungrouped json-and-logfmt sum natively (ordered_json_presence_class.go), ahead of
+		// the stream-grouped cut, whose per-stream sums the class does not take.
+		if plan, ok := compileOrderedMetric(query, true); ok && plan.split == jsonSplitNone {
+			if _, class := plan.presenceStatsClass(); class {
+				return p.serveOrderedJSONMetric(w, r, requestStart, query, isRange, plan, true)
+			}
+		}
+	}
 	if p.serveStreamGroupedParsers(w, r, query, isRange) {
 		return true
 	}
@@ -623,7 +632,15 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 		if kept, ok := trailingKeepLabels(stages); !ok || len(kept) == 0 {
 			return false
 		}
-	} else if group == nil || group.Without || len(group.Labels) == 0 {
+	} else if group == nil || len(group.Labels) == 0 {
+		// An ungrouped sum (`sum(...)`, `sum by ()`) needs both parsers only where a stage after them reads a label
+		// they write; without one, Loki runs no parser for it (semantics/ungrouped-sum-skips-parsers). A label filter
+		// before the first parser reads no parsed label: such a sum keeps its route of before this class (DL4,
+		// `{…} | detected_level="info" | json | logfmt | drop …`).
+		if group != nil && group.Without || !labelFilterAfterParser(stages) {
+			return false
+		}
+	} else if group.Without {
 		return false
 	}
 	jsonSeen, logfmtSeen := false, false
@@ -666,6 +683,22 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 		}
 	}
 	return jsonSeen && logfmtSeen
+}
+
+// labelFilterAfterParser reports a label filter stage after the first parser stage.
+func labelFilterAfterParser(stages []logqlpkg.Stage) bool {
+	parsed := false
+	for _, stage := range stages {
+		switch stage.(type) {
+		case *logqlpkg.ParserStage:
+			parsed = true
+		case *logqlpkg.LabelFilterStage:
+			if parsed {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // The single projected key, followed by logfmt, error-label removal and
@@ -3230,7 +3263,7 @@ func (plan *orderedJSONMetricPlan) parseLogfmt(line string, collisions, labels m
 		if _, exists := collisions[name]; exists {
 			name += extractedSuffix
 		}
-		if name == "" || plan.required != nil && !plan.required[name] || extracted[name] {
+		if name == "" || plan.required != nil && !plan.required[name] || extracted[name] || plan.skipsParsedErrorKey(name) {
 			return
 		}
 		if plan.mixedParsers && plan.required == nil && (len(extracted) >= 1024 || len(name) > 1024 || len(value) > 64<<10) {
@@ -3782,7 +3815,7 @@ func (plan *orderedJSONMetricPlan) parseJSON(line string, base, streamLabels map
 					name += extractedSuffix
 				}
 			}
-			if (plan.required != nil && !plan.required[name]) || extracted[name] {
+			if (plan.required != nil && !plan.required[name]) || extracted[name] || plan.skipsParsedErrorKey(name) {
 				return nil
 			}
 			labels[name], extracted[name] = decoded, true
@@ -3796,6 +3829,16 @@ func (plan *orderedJSONMetricPlan) parseJSON(line string, base, streamLabels map
 		})
 	}
 	return plan.recordJSONError(labels, walk([]byte(line), "", 0))
+}
+
+// skipsParsedErrorKey reports a key of a line that sanitizes to __error__ or __error_details__ under both parsers,
+// which the evaluator does not write. Loki keeps a parser's error apart from such a key: a filter on __error__ reads
+// the error (a JSON line holding "__error__":"x" passes __error__="" and fails __error__!=""), the JSON parser's error
+// stays when a logfmt key is named __error__, and a sum that does not group by the name never reads the key (recorded:
+// mixed_parser_forward_order, mixed_parser_forward_order_sum). A grouping by the name keeps the key.
+func (plan *orderedJSONMetricPlan) skipsParsedErrorKey(name string) bool {
+	return plan.mixedParsers && (name == errorLabel || name == errorDetailsLabel) &&
+		(plan.grouping == nil || !slices.Contains(plan.grouping.Labels, name))
 }
 
 // wantsJSONField applies required-label hints before decoded-value budgets.
