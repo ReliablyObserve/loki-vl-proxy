@@ -267,12 +267,20 @@ func TestLimitSites(t *testing.T) {
 // limitspecIDName is the Go name of a limitspec ID, as a check site spells it.
 func limitspecIDName(id limitspec.ID) string {
 	names := map[limitspec.ID]string{
-		limitspec.BinaryEvaluations:    "BinaryEvaluations",
-		limitspec.BinaryDepth:          "BinaryDepth",
-		limitspec.BinaryOperandSamples: "BinaryOperandSamples",
-		limitspec.BinaryOutputSamples:  "BinaryOutputSamples",
-		limitspec.MetricEvalPoints:     "MetricEvalPoints",
-		limitspec.LokiPointsPerSeries:  "LokiPointsPerSeries",
+		limitspec.BinaryEvaluations:      "BinaryEvaluations",
+		limitspec.BinaryDepth:            "BinaryDepth",
+		limitspec.BinaryOperandSamples:   "BinaryOperandSamples",
+		limitspec.BinaryOutputSamples:    "BinaryOutputSamples",
+		limitspec.MetricEvalPoints:       "MetricEvalPoints",
+		limitspec.LokiPointsPerSeries:    "LokiPointsPerSeries",
+		limitspec.JSONErrorProbes:        "JSONErrorProbes",
+		limitspec.JSONErrorProbeDepth:    "JSONErrorProbeDepth",
+		limitspec.JSONErrorHits:          "JSONErrorHits",
+		limitspec.JSONErrorLookups:       "JSONErrorLookups",
+		limitspec.JSONErrorLookupRows:    "JSONErrorLookupRows",
+		limitspec.JSONErrorMemoEntries:   "JSONErrorMemoEntries",
+		limitspec.JSONErrorMemoBytes:     "JSONErrorMemoBytes",
+		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
 	}
 	name, ok := names[id]
 	if !ok {

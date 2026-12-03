@@ -16,6 +16,7 @@ import (
 
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
@@ -65,10 +66,19 @@ type jsonErrorProbe struct {
 // jsonErrorProbes returns the range aggregations in expr whose JSON parser
 // errors reach the result, in evaluation order.
 func jsonErrorProbes(expr logqlpkg.Expr) []jsonErrorProbe {
-	var out []jsonErrorProbe
+	out, _ := jsonErrorProbesWithin(expr, boundsOf(defaultExecutionLimits()))
+	return out
+}
+
+// jsonErrorProbesWithin is jsonErrorProbes held to the request's bounds (-json-error-check-max-probes and
+// -json-error-check-max-probe-depth): a query nested deeper, or with more range aggregations, is not checked past
+// them, which truncated reports.
+func jsonErrorProbesWithin(expr logqlpkg.Expr, bounds requestBounds) (out []jsonErrorProbe, truncated bool) {
+	maxDepth, maxProbes := bounds.Value(limitspec.JSONErrorProbeDepth), bounds.Value(limitspec.JSONErrorProbes)
 	var walk func(e logqlpkg.Expr, parent *logqlpkg.VectorAggregation, depth int)
 	walk = func(e logqlpkg.Expr, parent *logqlpkg.VectorAggregation, depth int) {
-		if depth > maxJSONErrorProbeDepth || len(out) >= maxJSONErrorProbes {
+		if int64(depth) > maxDepth || int64(len(out)) >= maxProbes {
+			truncated = true
 			return
 		}
 		switch n := e.(type) {
@@ -88,15 +98,8 @@ func jsonErrorProbes(expr logqlpkg.Expr) []jsonErrorProbe {
 		}
 	}
 	walk(expr, nil, 0)
-	return out
+	return out, truncated
 }
-
-// maxJSONErrorProbes and maxJSONErrorProbeDepth bound the walk over a crafted
-// query: the parser bounds the query size, these the work per request.
-const (
-	maxJSONErrorProbes     = 16
-	maxJSONErrorProbeDepth = 64
-)
 
 // jsonErrorProbeFor describes one range aggregation; ok is false when its
 // samples never carry a JSON parser error: no JSON parser, a pipeline the
@@ -267,7 +270,12 @@ type jsonErrorCheck struct {
 	err    *orderedJSONPipelineError
 	errTS  int64
 
-	// lookups counts the request's lookups against jsonMaxLookups, every stats
+	// bounds are the request's -json-error-check-* values; onBound counts a request one of them held back.
+	bounds  requestBounds
+	onBound func(limitspec.ID)
+	noted   atomic.Uint32
+
+	// lookups counts the request's lookups against -json-error-check-max-lookups, every stats
 	// answer and the raw rows together. failure is the first lookup
 	// VictoriaLogs did not answer: the request answers it as a failed backend,
 	// since Loki's answer is unknown. unsure reports marks the budget left
@@ -275,6 +283,22 @@ type jsonErrorCheck struct {
 	lookups atomic.Int32
 	failure error
 	unsure  bool
+}
+
+// noteBound counts, once per request, that bound id held work back.
+func (j *jsonErrorCheck) noteBound(id limitspec.ID) {
+	bit := uint32(1) << id
+	if j.onBound != nil && j.noted.Or(bit)&bit == 0 {
+		j.onBound(id)
+	}
+}
+
+// Value is the request's bound id (the limit resolver's Value), or the default one for a check built without bounds.
+func (j *jsonErrorCheck) Value(id limitspec.ID) int64 {
+	if v := j.bounds.Value(id); v > 0 {
+		return v
+	}
+	return boundsOf(defaultExecutionLimits()).Value(id)
 }
 
 // jsonLookedSpan is the answer of one lookup: the failing row it found, if any.
@@ -292,14 +316,13 @@ type jsonFoundError struct {
 // jsonErrorHit is a span of data time holding a marked line.
 type jsonErrorHit struct{ from, to time.Time }
 
-// jsonMaxHits bounds the spans a request records for confirmation.
-const jsonMaxHits = 256
-
 func (j *jsonErrorCheck) addRawHit(h jsonErrorHit) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if len(j.rawHits) < jsonMaxHits {
+	if int64(len(j.rawHits)) < j.Value(limitspec.JSONErrorHits) { // -json-error-check-max-hits
 		j.rawHits = append(j.rawHits, h)
+	} else {
+		j.noteBound(limitspec.JSONErrorHits)
 	}
 }
 
@@ -332,13 +355,17 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return r, nil
 	}
-	probes := jsonErrorProbes(expr)
+	bounds := boundsOf(p.execLimits)
+	probes, truncated := jsonErrorProbesWithin(expr, bounds)
+	if truncated {
+		p.recordBoundFallback(limitspec.JSONErrorProbes)
+	}
 	if len(probes) == 0 {
 		return r, nil
 	}
 	ctx := r.Context()
 	if c := unwrapCheckFrom(ctx); c != nil {
-		c.json = p.newJSONErrorCheck(probes)
+		c.json = p.newJSONErrorCheck(probes, bounds)
 		if c.writer != nil {
 			return r, nil
 		}
@@ -355,7 +382,7 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 		// Binary operands are evaluated on the step-aligned axis (alignBinaryRangeRequest).
 		start, end = start.Add(-time.Duration(start.UnixNano()%int64(step))), end.Add(-time.Duration(end.UnixNano()%int64(step)))
 	}
-	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, query: logql, json: p.newJSONErrorCheck(probes)}
+	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, query: logql, json: p.newJSONErrorCheck(probes, bounds)}
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, c)
 	l := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: c, out: w, header: http.Header{}, query: logql}
 	c.writer = l
@@ -365,8 +392,8 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 // newJSONErrorCheck is the check of probes. When every probe is an unpack, the lines VictoriaLogs keeps none of
 // (an empty one, the -defaultMsgValue of a JSON object it unpacked at ingest, as a Loki push does) are counted as
 // parsed by the mark: Loki's unpack fails on neither, so they take no lookup and no second read.
-func (p *Proxy) newJSONErrorCheck(probes []jsonErrorProbe) *jsonErrorCheck {
-	j := &jsonErrorCheck{probes: probes}
+func (p *Proxy) newJSONErrorCheck(probes []jsonErrorProbe, bounds requestBounds) *jsonErrorCheck {
+	j := &jsonErrorCheck{probes: probes, bounds: bounds, onBound: p.recordBoundFallback}
 	for i := range probes {
 		if !probes[i].plan.unpacksLine() {
 			return j
@@ -407,11 +434,19 @@ var jsonErrorMarkSpec = logsql.JSONMark{Sentinel: jsonValidField, Flag: jsonErro
 // all. A full memo starts over: at max entries, or when its texts would hold
 // more than maxBytes. A level derivation's read (a long `format if` chain)
 // is several KiB, so the bound is on bytes, not only on entries.
-var jsonMarkedTexts = &jsonMarkMemo{entries: map[string]jsonMarkedText{}, max: 4096, maxBytes: 16 << 20}
+var jsonMarkedTexts = &jsonMarkMemo{entries: map[string]jsonMarkedText{}, max: DefaultJSONErrorCheckMemoMaxEntries,
+	maxBytes: DefaultJSONErrorCheckMemoMaxBytes, maxText: DefaultJSONErrorCheckMemoMaxTextBytes}
 
-// jsonMarkMemoMaxText is the longest query text the memo keeps; a longer one
-// is marked on every read.
-const jsonMarkMemoMaxText = 64 << 10
+// setBounds sets the memo's bounds from the proxy's limits (-json-error-check-memo-max-entries, -memo-max-bytes and
+// -memo-max-text-bytes). The memo is one per process, so the last proxy built sets them; the flags are instance-wide. It holds
+// no reference to the proxy that set them.
+func (m *jsonMarkMemo) setBounds(b requestBounds) {
+	m.mu.Lock()
+	m.max = int(b.Value(limitspec.JSONErrorMemoEntries))
+	m.maxBytes = int(b.Value(limitspec.JSONErrorMemoBytes))
+	m.maxText = int(b.Value(limitspec.JSONErrorMemoTextBytes))
+	m.mu.Unlock()
+}
 
 type jsonMarkedText struct {
 	text string
@@ -423,12 +458,20 @@ type jsonMarkMemo struct {
 	entries  map[string]jsonMarkedText
 	max      int
 	maxBytes int
-	bytes    int
+	// maxText is the longest query text the memo keeps; a longer one is marked on every read (0: the default).
+	maxText int
+	bytes   int
 }
 
 // mark is mark(query) through the memo; rows tells the raw-row form, spec the mark's own prefix (markSpec).
 func (m *jsonMarkMemo) mark(query string, rows bool, spec string, mark func(string) (string, bool)) (string, bool) {
-	if len(query) > jsonMarkMemoMaxText {
+	m.mu.Lock()
+	maxText := m.maxText
+	m.mu.Unlock()
+	if maxText <= 0 {
+		maxText = DefaultJSONErrorCheckMemoMaxTextBytes
+	}
+	if len(query) > maxText {
 		return mark(query) // a very long text is marked each time: the memo stays bounded in bytes
 	}
 	key := spec + "s" + query
@@ -490,8 +533,10 @@ func (j *jsonErrorCheck) jsonCountingStatsQuery(ctx context.Context, path string
 				// argument, (T, T+step]: read a step on either side.
 				h.from, h.to = t.Add(-step), t.Add(2*step)
 			}
-			if len(hits) < jsonMaxHits {
+			if int64(len(hits)) < j.Value(limitspec.JSONErrorHits) { // -json-error-check-max-hits
 				hits = append(hits, h)
+			} else {
+				j.noteBound(limitspec.JSONErrorHits)
 			}
 		}
 		return out, hits, nil
@@ -773,7 +818,8 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 				}
 				continue
 			}
-			if j.lookups.Add(1) > jsonMaxLookups {
+			if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
+				j.noteBound(limitspec.JSONErrorLookups)
 				j.setUnsure()
 				return jsonFoundError{}, false
 			}
@@ -802,9 +848,6 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 
 // errJSONLookupUnbuilt is a lookup the proxy could not write for a probe.
 var errJSONLookupUnbuilt = errors.New("json parser error lookup not built")
-
-// jsonMaxLookups bounds the lookups one request spends confirming marks.
-const jsonMaxLookups = 8
 
 func (j *jsonErrorCheck) setUnsure() {
 	j.mu.Lock()
@@ -865,9 +908,6 @@ func (c *unwrapCheck) jsonVisible(ts int64, probe *jsonErrorProbe, last time.Tim
 	return orderedJSONSampleVisible(ts, c.start.UnixNano(), last.UnixNano(), int64(c.step), int64(probe.window))
 }
 
-// jsonLookupRows is how many marked rows one lookup reads.
-const jsonLookupRows = 8
-
 // jsonLookup reads the stored rows of probe's selection in [from, to) that
 // VictoriaLogs cannot vouch for, and returns Loki's error for the earliest one
 // Loki fails on.
@@ -885,7 +925,7 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 	}
 	// The phase is no label: the lookup drops it with its own fields.
 	spec, _ := c.json.markSpec()
-	query, ok := spec.Lookup(base, jsonLookupRows, "__lvp_window_phase")
+	query, ok := spec.Lookup(base, int(c.json.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase")
 	if !ok {
 		return jsonFoundError{}, false, errJSONLookupUnbuilt
 	}
