@@ -7,13 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.422.0] - 2026-12-03
+
 ### Fixed
 
 - A logs volume or metric grouped by `detected_level` over `| logfmt`, such as Grafana Explore's `sum by (level, detected_level) (count_over_time({cluster="cx"} | logfmt | ID="ab\"cd" | drop __error__, __error_details__ [1m]))`, answered no series where Loki answered one per level when a line of the window held an escaped quote inside a quoted value. Such a line sends the query to the proxy's raw-row evaluator, whose `| logfmt` stage ended a quoted value at the escaped quote, kept the backslash in the value and lost every key after it, so an exact filter on the escaped value matched nothing and a filter or grouping on a later key (`caller="handler6.go:486"`) dropped the line. The evaluator now reads the line as Loki's logfmt parser does (the decoder the mixed-parser evaluator already used): escapes decoded, every key read, keys sanitized into label names, empty values set no label, the first of duplicate keys wins and a key named like a stored label becomes `name_extracted`. Held to Loki's recorded pipeline answers (182 cases over 166 lines) and to Loki's recorded engine answers over VictoriaLogs v1.49.0 and v1.54.0 (semantics/ordered-logfmt-escaped-quote).
 
-### Performance
-
-- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
+## [2.421.0] - 2026-12-02
 
 ### Security
 
@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A new flag `-series-max-response-bytes` (default 1 GiB, Helm `extraArgs.series-max-response-bytes`, per tenant as `series_max_response_bytes`) bounds the answer; above it the request answers HTTP 500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)`, Loki's text for it. Before, the only bound was the 256 MiB coalescer ceiling, which answered with a text Loki never uses. Measured on Loki 3.7.10, a `/series` answer fails only when the message its ingester path sends, about 4.8 bytes per series, passes `grpc_server_max_send_msg_size` (with a 1 MiB limit 210,000 series, 16 MB of JSON, answer 200 and 220,000 fail), so the default is where Loki with the e2e stack's 64 MiB limit stops, about 1 GiB of JSON. Lower it to protect replica memory.
   - Two streams that read as one label set (a stream that already holds the `service_name` the proxy derives for another) are listed once.
 - A tenant-map reload (SIGHUP or `-tenant-map-file`) drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream). Before, an org remapped to another VictoriaLogs tenant was translated with the names listed under its earlier tenant until the next listing (up to a minute). The names are now also kept per routing configuration, so a request routed before a reload never stores names a request routed after it reads; after a field-mapping reload they are listed again.
+
+## [2.420.0] - 2026-12-02
+
+### Performance
+
+- A `/labels` or `/label/{name}/values` request whose cached label buckets of the last 24 hours received rows written late (a shipper backlog, or a replica that loads the buckets with older row counts) finds the changed buckets with one VictoriaLogs count by UTC hour (`| stats by (_time:1h) count() as rows`) instead of halving the run of buckets one count after another. For a 24h window the counts before the rescans drop from up to 45 sequential calls to 2 (in-process fake VictoriaLogs: 9, 35, 45 and 45 counts for 1, 6, 16 and 23 changed hours, 2 in every case). The answers and the rescanned buckets are unchanged, an unchanged run still costs one count, and a refused count by hour falls back to the halving after that one extra call. `loki_vl_proxy_internal_operation_total{operation="metadata_inventory_run_hours"}` counts these calls by outcome (`ok`, `refused`, `unexpected`, `cancelled`, `error`), and `loki_vl_proxy_internal_operation_duration_seconds` times them.
 
 ## [2.419.0] - 2026-12-02
 

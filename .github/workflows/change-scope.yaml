@@ -172,12 +172,16 @@ jobs:
           if [ "$MODE" = "full" ]; then mode_arg="--force-product"; fi
           if [ "$MODE" = "narrow" ]; then mode_arg="--narrow"; fi
           : > "$RUNNER_TEMP/numstat.txt"
+          : > "$RUNNER_TEMP/metadata.diff"
           if [ -n "$base" ]; then
             git -c core.quotepath=false diff --numstat --no-renames "$base" HEAD > "$RUNNER_TEMP/numstat.txt"
+            # The two files of a release metadata update that hold code-adjacent lines; the classifier
+            # accepts the change as infra only when every changed line is a Tests badge or a chart version.
+            git -c core.quotepath=false diff -U0 --no-renames --no-ext-diff "$base" HEAD -- README.md charts/loki-vl-proxy/Chart.yaml > "$RUNNER_TEMP/metadata.diff"
           fi
           cut -f3- "$RUNNER_TEMP/numstat.txt" \
             | python3 scripts/ci/change_scope.py --files-from - $mode_arg --git-base "$base" \
-                --numstat "$RUNNER_TEMP/numstat.txt" --base-ref "$BASE_REF" --labels "$LABELS" \
+                --numstat "$RUNNER_TEMP/numstat.txt" --release-metadata-diff "$RUNNER_TEMP/metadata.diff" --base-ref "$BASE_REF" --labels "$LABELS" \
                 --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Report the result
