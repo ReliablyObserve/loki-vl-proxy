@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
+	"unicode/utf8"
 )
 
 // seriesStreamsBody renders the VictoriaLogs JSON-lines body of the listing (`| uniq by (_stream)`) for streams.
@@ -322,19 +323,27 @@ func FuzzEachVLStreamLine(f *testing.F) {
 	f.Add("x\n")
 	f.Fuzz(func(t *testing.T, body string) {
 		var want []string
-		valid := true
+		// VictoriaLogs writes valid UTF-8; encoding/json would rewrite a bad byte to U+FFFD, the reader keeps it.
+		valid := utf8.ValidString(body)
 		for _, line := range strings.Split(body, "\n") {
+			if !valid {
+				break
+			}
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
-			var l struct {
-				Stream string `json:"_stream"`
-			}
+			// The key is matched exactly: encoding/json's struct decoding also matches "_streAm".
+			var l map[string]json.RawMessage
 			if json.Unmarshal([]byte(strings.TrimSpace(line)), &l) != nil {
 				valid = false
 				break
 			}
-			want = append(want, l.Stream)
+			var stream string
+			if raw, ok := l["_stream"]; ok && json.Unmarshal(raw, &stream) != nil {
+				valid = false
+				break
+			}
+			want = append(want, stream)
 		}
 		var got []string
 		err := eachVLStreamLine(iotest.OneByteReader(strings.NewReader(body)), func(e []byte) error { got = append(got, string(e)); return nil })
