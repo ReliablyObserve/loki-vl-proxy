@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/loki/api/v1/series` answers the union of every `match[]` and `match` selector, each label set once, as Loki does. The proxy read the first selector only, so `match[]={app="a"}&match[]={app="b"}` listed the streams of app a alone. The selectors now go to VictoriaLogs as one streams query (each translated selector in parentheses, joined with `or`), so each stream is listed once.
+  - The proxy reads the VictoriaLogs listing as it arrives and holds the Loki answer and one entry, not the whole VictoriaLogs body (on a 200,000-series listing the replica's peak memory fell from 2.7 GB to 0.7 GB at the same answer time; a 24h answer of 63.7 MB came from a 70.7 MB body that was held whole). Identical requests in flight share one answer.
+  - A new flag `-series-max-response-bytes` (default 1 GiB, Helm `extraArgs.series-max-response-bytes`, per tenant as `series_max_response_bytes`) bounds the answer; above it the request answers HTTP 500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)`, Loki's text for it. Before, the only bound was the 256 MiB coalescer ceiling, which answered with a text Loki never uses. Measured on Loki 3.7.10, a `/series` answer fails only when the message its ingester path sends, about 4.8 bytes per series, passes `grpc_server_max_send_msg_size` (with a 1 MiB limit 210,000 series, 16 MB of JSON, answer 200 and 220,000 fail), so the default is where Loki with the e2e stack's 64 MiB limit stops, about 1 GiB of JSON. Lower it to protect replica memory.
+  - Two streams that read as one label set (a stream that already holds the `service_name` the proxy derives for another) are listed once.
+  - The listing is read with `| uniq by (_stream)` on the log query instead of `/select/logsql/streams`: the same stream set (held equal by an oracle on VictoriaLogs v1.49.0 and v1.54.0), without a hit count per stream, and parsed a line at a time.
+
 ## [2.422.0] - 2026-12-03
 
 ### Fixed
@@ -21,10 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `/loki/api/v1/series` answers the union of every `match[]` and `match` selector, each label set once, as Loki does. The proxy read the first selector only, so `match[]={app="a"}&match[]={app="b"}` listed the streams of app a alone. The selectors now go to VictoriaLogs as one streams query (each translated selector in parentheses, joined with `or`), so each stream is listed once.
-  - The proxy reads the VictoriaLogs listing as it arrives and holds the Loki answer and one entry, not the whole VictoriaLogs body (on a 200,000-series listing the replica's peak memory fell from 2.7 GB to 0.7 GB at the same answer time; a 24h answer of 63.7 MB came from a 70.7 MB body that was held whole). Identical requests in flight share one answer.
-  - A new flag `-series-max-response-bytes` (default 1 GiB, Helm `extraArgs.series-max-response-bytes`, per tenant as `series_max_response_bytes`) bounds the answer; above it the request answers HTTP 500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)`, Loki's text for it. Before, the only bound was the 256 MiB coalescer ceiling, which answered with a text Loki never uses. Measured on Loki 3.7.10, a `/series` answer fails only when the message its ingester path sends, about 4.8 bytes per series, passes `grpc_server_max_send_msg_size` (with a 1 MiB limit 210,000 series, 16 MB of JSON, answer 200 and 220,000 fail), so the default is where Loki with the e2e stack's 64 MiB limit stops, about 1 GiB of JSON. Lower it to protect replica memory.
-  - Two streams that read as one label set (a stream that already holds the `service_name` the proxy derives for another) are listed once.
 - A tenant-map reload (SIGHUP or `-tenant-map-file`) drops the stream label names the proxy lists per tenant (the names a query after a parser reads from the stream). Before, an org remapped to another VictoriaLogs tenant was translated with the names listed under its earlier tenant until the next listing (up to a minute). The names are now also kept per routing configuration, so a request routed before a reload never stores names a request routed after it reads; after a field-mapping reload they are listed again.
 
 ## [2.420.0] - 2026-12-02
