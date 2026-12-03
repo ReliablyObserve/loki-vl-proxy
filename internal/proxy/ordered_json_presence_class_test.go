@@ -1,11 +1,14 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -484,6 +488,109 @@ func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 					}
 				}
 				t.Logf("%s: %d lines (seed %d), %d dirty, %d clean kept, %d clean equal readings, %d mismatches", key, len(rows), seed, dirty, kept, equal, mismatches)
+			}
+		})
+	}
+}
+
+// TestCollectPresenceStatsRoutes drives the presence class against a fake backend: the clean group alone, a dirty
+// bucket read raw and merged, a window whose field names hold the key or are unavailable, an unknown group, a failing
+// scan and a release without the capability.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+func TestCollectPresenceStatsRoutes(t *testing.T) {
+	at := time.Unix(1700002800, 0).UTC()
+	bucket := at.Add(-time.Minute).Unix()
+	for _, tc := range []struct {
+		name, groups, names string
+		statsStatus         int
+		release             string
+		served, fail        bool
+		want                float64
+	}{
+		{name: "clean", groups: `"":"5"`, names: `"app"`, served: true, want: 5},
+		{name: "dirty bucket", groups: `"":"5","d":"2"`, names: `"app"`, served: true, want: 6},
+		{name: "key field", groups: `"":"5"`, names: `"app","caller"`},
+		{name: "no listing", groups: `"":"5"`},
+		{name: "unknown group", groups: `"x":"1"`, names: `"app"`, served: true, fail: true},
+		{name: "scan fails", groups: `"":"5"`, names: `"app"`, statsStatus: http.StatusBadRequest, served: true, fail: true},
+		{name: "unknown release", groups: `"":"5"`, names: `"app"`, release: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				switch r.URL.Path {
+				case statsQueryRangePath:
+					if tc.statsStatus != 0 {
+						http.Error(w, "bad query", tc.statsStatus)
+						return
+					}
+					var series []string
+					for _, part := range strings.Split(tc.groups, ",") {
+						g, v, _ := strings.Cut(part, ":")
+						series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","%s":%s},"values":[[%d,%s]]}`, mixedStatsGroupField, g, bucket, v))
+					}
+					fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+				case "/select/logsql/field_names":
+					if tc.names == "" {
+						http.Error(w, "no listing", http.StatusServiceUnavailable)
+						return
+					}
+					var values []string
+					for _, name := range strings.Split(tc.names, ",") {
+						values = append(values, `{"value":`+name+`,"hits":1}`)
+					}
+					fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
+				case "/select/logsql/query":
+					raw.Add(1)
+					if !strings.Contains(r.FormValue("query"), `| delete __vlpc_v_caller`) {
+						t.Errorf("raw read is not the dirty rows' query: %s", r.FormValue("query"))
+					}
+					// Two dirty rows in the bucket: one Loki keeps (logfmt), one it does not (the key in a JSON string).
+					ts := time.Unix(bucket, 0).Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
+					fmt.Fprintf(w, "{\"_time\":%q,\"_msg\":\"caller=x caller=y\",\"_stream\":\"{app=\\\"api\\\"}\",\"app\":\"api\"}\n", ts)
+					fmt.Fprintf(w, "{\"_time\":%q,\"_msg\":\"{\\\"m\\\":\\\"caller=b\\\"}\",\"_stream\":\"{app=\\\"api\\\"}\",\"app\":\"api\"}\n", ts)
+				default:
+					t.Errorf("unexpected backend call %s", r.URL.Path)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", MetadataInventoryParallelism: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			release := "v1.54.0"
+			if tc.release != "" {
+				release = ""
+			}
+			p.setReleaseForTest(release)
+			plan, ok := compileOrderedJSONMetric(`sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`)
+			if !ok {
+				t.Fatal("not compiled")
+			}
+			series, served, err := p.collectPresenceStats(context.Background(), plan, at, at, time.Minute)
+			if served != tc.served || (err != nil) != tc.fail {
+				t.Fatalf("served=%v error=%v, want served=%v fail=%v", served, err, tc.served, tc.fail)
+			}
+			if !tc.served || tc.fail {
+				return
+			}
+			entry, ok := series[canonicalLabelsKey(map[string]string{})]
+			if !ok || len(series) != 1 {
+				t.Fatalf("series %v", series)
+			}
+			sum := 0.0
+			for _, s := range entry.Samples {
+				sum += s.value
+			}
+			if sum != tc.want {
+				t.Errorf("count %v, want %v (raw reads %d)", sum, tc.want, raw.Load())
+			}
+			if wantRaw := strings.Contains(tc.groups, `"d"`); (raw.Load() != 0) != wantRaw {
+				t.Errorf("raw reads %d, dirty bucket %v", raw.Load(), wantRaw)
 			}
 		})
 	}
