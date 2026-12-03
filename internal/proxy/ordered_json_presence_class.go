@@ -23,8 +23,10 @@ import (
 //   - the key is underscored and the line holds a word its sanitized spelling starts with (`k8s` for k8s_pod_name:
 //     `k8s.pod.name=`, `k8s-pod-name=` and `{"k8s":{"pod_name":...}}` write the label in Loki, not in the unpack);
 //   - the line holds the key as a word and one of:
-//   - the unpacked value is empty, holds a quote, an apostrophe, `=`, a backslash or a control character, or opens
-//     an object or an array;
+//   - the unpacked value is empty on a JSON line, or on a logfmt line that holds a control character or a quoted
+//     value followed by another character than a space;
+//   - the unpacked value holds a quote, an apostrophe, `=`, a backslash or a control character, or opens an object
+//     or an array;
 //   - the line holds an apostrophe (VictoriaLogs' logfmt unquotes 'x', Loki's does not);
 //   - the key's word appears twice (a duplicate key: Loki's logfmt keeps the first non-empty value, VictoriaLogs the
 //     last);
@@ -182,7 +184,16 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 	}
 	hazards = append(hazards, presenceMsg(logsql.FieldOpRegexp, `:\s*[+.]`))
 	word = []presenceGuard{
-		{name: "empty value", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}},
+		// An empty unpack differs from Loki on a JSON line (Loki's lenient JSON, then its logfmt over the text) and on
+		// a logfmt line that Loki reads on where VictoriaLogs' logfmt stops or splits otherwise: a control character
+		// (Loki separates keys at a tab or a line break, VictoriaLogs at a space only), or a quoted value followed by
+		// another character than a space (VictoriaLogs stops there). The checks after the empty value read only the
+		// rows VictoriaLogs reads no value on.
+		{name: "empty value", filter: logsql.AllOf{logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}, logsql.AnyOf{
+			presenceJSONLine(),
+			presenceMsg(logsql.FieldOpRegexp, `[\x00-\x1f]`),
+			presenceMsg(logsql.FieldOpRegexp, `="(?:[^"\\]|\\.)*"[^ ]`),
+		}}},
 		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `["'=\\\x00-\x1f]|^[\[{]`}},
 		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
 		{name: "duplicate word", filter: logsql.Sequence{Parts: []string{key, key}}},

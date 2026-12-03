@@ -87,6 +87,8 @@ var mixedForwardOrderLines = []string{
 	`x="x caller=v`, `x="x  caller=żółw x=handler3.go:15`, "caller2=\"x\t caller=xGETGET", `a="b\" caller=x`, `x="q\q" caller=v`,
 	"x=\"x\tcaller=v\"", `k8s_pod_name2="x k8s_pod_name=y`, `x="a" y="b caller=v`, `x="a"b caller=v`, `x="\u00" caller=v`,
 	`x=a"b caller=v`, `"x caller=v`, `x=a" caller=v`, `x= "a caller=v`, `x="a\"" caller=v`, `x"=a caller=v`, `x=" caller=v`, `x="" "y caller=v`,
+	`"caller"=x`, `=caller=x`, "a=1\u00a0caller=x", `a="b"c=d caller=x`, `a="b""c" caller=x`, `level=info msg="fwd" {"caller":"a","x":1}`,
+	`msg="fwd" {"host_id":"h","caller":"a"} caller=b`, `a="b"	caller=x`, "a=\"b\"\vcaller=x", `a=""caller=x`, `caller =x`, `caller= x`,
 	`x="a" caller=v "`, `x="a b" caller=v`, `x="a=b" caller=v`, `x="a" caller=v y="b`, `x="a\\" caller=v`, `"x"=1 caller=v`, `x="multi
 line" caller=v`, `x="a` + "\n" + `b caller=v`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,

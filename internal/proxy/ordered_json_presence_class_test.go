@@ -39,7 +39,7 @@ func presenceGuardParts(key string) (names []string, parts []logsql.FilterExpr) 
 var presenceGuardTargets = map[string][]string{
 	"whitespace":     {` {"caller":"a"}`, "\t{\"caller\":\"a\"}", "\r\ncaller=x", `  caller=x`},
 	"alias word":     {`k8s.pod.name=x`, `{"k8s":{"pod_name":"x"}}`, `{"k8s.pod":{"name":"y"},"k8s_pod_name":"x"}`},
-	"empty value":    {`caller=`, `{"caller":"","x":"y"}`, `{"x":"caller=b"}`},
+	"empty value":    {"a=1\tcaller=x", `x="a"b caller=v`, `{"caller":"","x":"y"}`, `{"x":"caller=b"}`},
 	"value text":     {`caller=x=y`, `caller=x"y`, `{"caller":[1]}`, "caller=x\ty"},
 	"single quote":   {`caller='x'`},
 	"duplicate word": {`caller=x caller=y`, `{"caller":"a","caller":"b"}`},
@@ -353,6 +353,14 @@ func presenceGeneratedLines(seed uint64, n int, key string) []string {
 					continue
 				}
 				b.WriteString(pick(keys...) + "=" + logfmtValue())
+			}
+			if r.IntN(8) == 0 {
+				// A logfmt prefix before a JSON body (a forwarded payload).
+				b.WriteString(pick(" ", " msg=\"fwd\" ", "\t") + "{")
+				for i := r.IntN(3); i >= 0; i-- {
+					b.WriteString(`"` + pick(keys...) + `":` + jsonValue() + pick(",", ""))
+				}
+				b.WriteString(pick("}", "", "} "+key+"=t"))
 			}
 		}
 		line := b.String()
