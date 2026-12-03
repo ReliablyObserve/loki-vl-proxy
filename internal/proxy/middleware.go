@@ -922,11 +922,36 @@ func (p *Proxy) storeCompatOversizedReply(sharedKey, cacheKey string, value []by
 	p.cache.SetLocalOnlyRestorableWithTTL(sharedKey, value, ttl)
 }
 
+// compatAnswerKey returns the response cache key and TTL of r. A shortened
+// TTL, and a settled answer kept for the class's settled TTL, fence the key:
+// the keys derived from it (the shared reply on disk and peers, encoded
+// variants, flight, stats sidecar) carry the fence too. Every layer that
+// reads this cache (the Drilldown chart layer too) takes its key from here.
+func (p *Proxy) compatAnswerKey(endpoint string, r *http.Request) (cacheKey string, ttl time.Duration, cacheable, isSettled, countSettled bool) {
+	cacheKey, cacheable = p.compatCacheKey(endpoint, r)
+	ttl = p.compatAnswerTTL(endpoint)
+	if !cacheable {
+		return cacheKey, ttl, false, false, false
+	}
+	cacheKey += p.compatAnswerTTLKeyFence(endpoint)
+	if settled, ok := p.settledAnswerFor(endpoint, r); ok {
+		cacheKey += settled.fence
+		ttl = max(ttl, settled.ttl)
+		return cacheKey, ttl, true, true, true
+	}
+	if len(p.answerSettledTTLs) != 0 {
+		_, countSettled = p.answerSettledTTLs[endpoint]
+	}
+	return cacheKey, ttl, true, false, countSettled
+}
+
 func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		cacheKey, cacheable := p.compatCacheKey(endpoint, r)
-		ttl := p.compatAnswerTTL(endpoint)
+		// isSettled and countSettled feed loki_vl_proxy_cache_settled_answers_total:
+		// only a class with a settled TTL is counted, so a proxy without the
+		// setting does no extra work.
+		cacheKey, ttl, cacheable, isSettled, countSettled := p.compatAnswerKey(endpoint, r)
 		// A /patterns request a peer forwarded to the state's owner may be
 		// answered with the no-state reply (patterns_owner.go): it shares no
 		// cache entry or flight with clients' requests.
@@ -950,11 +975,15 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 		// The Drilldown chart layer may have looked this request up already
 		// and missed (drilldown_chart_partial.go): not again.
 		sharedKey, looked := drilldownCompatMissed(r.Context(), cacheKey)
+		served := false
 		if !looked {
-			var served bool
-			if served, sharedKey = p.serveCompatHit(endpoint, route, w, r, cacheKey, ttl, start); served {
-				return
-			}
+			served, sharedKey = p.serveCompatHit(endpoint, route, w, r, cacheKey, ttl, start)
+		}
+		if countSettled {
+			p.recordSettledAnswer(endpoint, isSettled, served)
+		}
+		if served {
+			return
 		}
 		setCacheResult(r.Context(), "miss")
 		prefix := p.flightPrefix()

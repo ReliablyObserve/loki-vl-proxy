@@ -40,8 +40,10 @@ proxy: |
   (@ttl=<ttl>): replicas with the same setting share entries, replicas with
   different settings never serve each other's entries, and after a restart
   with a new setting the disk records of the old one are not read. The Loki
-  answer cache is memory only; the memory-only answers a graceful shutdown
-  keeps are restored only by a process with the same flag values. The
+  answer cache key carries the fence too: the query, query_range and series
+  replies are also kept under a derived key in the shared tiers. The
+  memory-only answers a graceful shutdown keeps are restored only by a
+  process with the same flag values. The
   existing eviction and rejection metric families are unchanged.
 
 implementation:
@@ -62,7 +64,7 @@ decisions:
     chosen: 'One duration flag per Loki answer class (-cache-answer-ttl-<class>, env CACHE_ANSWER_TTL_<CLASS>), 0 keeping the built-in TTL, any value above the built-in TTL refused at start'
     over:
       - 'keeping the TTLs fixed (#1801 declined settable TTLs because a longer TTL serves staler answers; a setting that can only shorten cannot)'
-      - 'allowing longer TTLs (answers staler than the built-in TTLs, which keep them fresh)'
+      - 'allowing longer TTLs (answers staler than the built-in TTLs, which keep them fresh). Answers of settled windows may be kept longer with a separate setting, behaviour cache-answer-settled-ttl'
       - 'clamping a longer value to the built-in TTL with a warning (a configuration the operator believes in silently does something else)'
       - 'one map-valued flag (class=ttl,...) (new parsing for a list the flag package already gives as typed durations)'
       - 'a setting for patterns (its TTL keeps mined patterns until they are replaced; it is no freshness bound, and shortening it drops state Loki keeps)'
@@ -77,11 +79,11 @@ decisions:
     tests: [TestAnswerCacheTTLSettingsOnlyShorten, TestAnswerCacheTTLFlagsAndEnv, TestAnswerCacheTTLUnsetKeepsTTLsAndKeys, TestAnswerCacheTTLUnsetKeysMatchMain, TestAnswerCacheTTLShortensEveryCacheOfTheClass, TestAnswerCacheTTLExpiresAtTheShortenedTTL]
     quality: 'Unset, or set to the built-in value, every TTL and every shared-tier key equals that of a proxy without the setting (TestAnswerCacheTTLUnsetKeepsTTLsAndKeys).'
   - id: ttl-in-the-shared-tier-key
-    chosen: 'A shortened class appends @ttl=<ttl> to its keys in the shared tiers (canonical read cache keys of the detected, index stats and volume classes, every multi-tenant merge key of the class, the field detection key); unset, keys are unchanged'
+    chosen: 'A shortened class appends @ttl=<ttl> to its keys in the shared tiers (canonical read cache keys of the detected, index stats and volume classes, every multi-tenant merge key of the class, the field detection key, and the Loki answer cache key, from which the shared reply key of query, query_range and series is derived). Unset, keys are unchanged'
     over:
       - 'capping the remaining TTL of an entry read from disk or a peer (an entry has no age: a copy received with less TTL left than the cap can still be older than the shorter TTL)'
       - 'storing the write time with every entry and checking the age on read (changes the disk record and peer formats and the restart hand-over)'
-      - 'fencing the Loki answer cache keys too (that cache is memory only and empty after a restart; its oversized replies stay local and are restored only under the same flag values)'
+      - 'leaving the Loki answer cache keys unfenced (first chosen as memory only, but the query, query_range and series replies are also stored under a derived key in the shared tiers by storeCompatSharedReply: TestAnswerCacheTTLKeysFenceTheCompatSharedReply showed a replica with a 20s query_range TTL serving a 25s old reply a built-in replica wrote to disk, fixed 2026-12-02)'
     why: |
       With mixed settings in a fleet (a rolling restart that changes the
       setting, or replicas configured apart), a replica with a shorter TTL
@@ -91,7 +93,7 @@ decisions:
       replicas with different settings while they differ.
     evidence: 'internal/proxy (2026-11-28): TestAnswerCacheTTLKeysFenceTheSharedTiers (five processes on one disk tier: the built-in TTL writes; a shorter TTL does not read that record and asks VictoriaLogs; the same shorter TTL reads its record from disk; the built-in TTL still reads its own; another shorter TTL reads neither); TestAnswerCacheTTLKeysFenceThePeerTier (four replicas through the real peer protocol, write-through to one owner: the same steps across replicas); with the fence removed the second step of both makes no VictoriaLogs call and both fail; TestAnswerCacheTTLChangesTheHandoverScope (a setting by flag or by variable changes the restart hand-over scope)'
     code: [internal/proxy/answer_cache_ttl.go, internal/proxy/cache_keys.go, internal/proxy/multitenant.go, internal/proxy/drilldown.go]
-    tests: [TestAnswerCacheTTLKeysFenceTheSharedTiers, TestAnswerCacheTTLKeysFenceThePeerTier, TestAnswerCacheTTLShortensEveryCacheOfTheClass, TestAnswerCacheTTLChangesTheHandoverScope]
+    tests: [TestAnswerCacheTTLKeysFenceTheSharedTiers, TestAnswerCacheTTLKeysFenceThePeerTier, TestAnswerCacheTTLKeysFenceTheCompatSharedReply, TestAnswerCacheTTLShortensEveryCacheOfTheClass, TestAnswerCacheTTLChangesTheHandoverScope]
     quality: 'No entry of the caches a setting governs is served past the replica''s own TTL from memory, disk or a peer (the query_range windows and extents keep their own TTLs), and keys are unchanged while the class keeps its built-in TTL.'
     performance:
       tracked: ['canonical read cache key on a memo miss and a memo hit, unset and shortened (benchstat)']

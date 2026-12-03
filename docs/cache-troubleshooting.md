@@ -192,7 +192,7 @@ loki_vl_proxy_cache_ttl_seconds
 | What you see | What it means | What to change |
 |---|---|---|
 | `evictions{reason="capacity"}` is a large share and `entry_hits_at_eviction{reason="capacity"}` is above 0 | Entries that were being reused are pushed out for room | Raise `-cache-max-bytes` (or `-cache-max` when the entry count is the limit) for L1, `-disk-cache-max-bytes` or `-disk-cache-max-entries` for L2 |
-| `evictions{reason="expired"}` dominates, the age at eviction sits at the class TTL and hits at eviction are above 0 | Reused answers expire before their next use | Compare with `cache_ttl_seconds{class}`; raise that class's flag where it has one (`-query-range-history-cache-ttl`, `-query-range-recent-cache-ttl`, `-query-range-extent-cache-ttl`, `-labels-cache-ttl`, `-parse-risk-probe-cache-ttl`). The Loki answer classes (`query_range`, `query`, `series`, `volume`, detected fields and labels) cannot be raised above their built-in TTLs, which keep answers fresh; `-cache-answer-ttl-<class>` can only shorten them |
+| `evictions{reason="expired"}` dominates, the age at eviction sits at the class TTL and hits at eviction are above 0 | Reused answers expire before their next use | Compare with `cache_ttl_seconds{class}`; raise that class's flag where it has one (`-query-range-history-cache-ttl`, `-query-range-recent-cache-ttl`, `-query-range-extent-cache-ttl`, `-labels-cache-ttl`, `-parse-risk-probe-cache-ttl`). The near-now TTLs of the Loki answer classes (`query_range`, `query`, `series`, `volume`, detected fields and labels) cannot be raised above their built-in TTLs, which keep answers fresh; `-cache-answer-ttl-<class>` can only shorten them. Answers of settled windows (ended before the class's freshness boundary) can be kept longer with `-cache-answer-settled-ttl-<class>` ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer)) |
 | `evictions{reason="expired"}` dominates with 0 hits at eviction | One-time answers: a bigger cache or a longer TTL would not be reused | Nothing |
 | `admission_rejections{tier="l2_disk",reason="ttl_below_minimum"}` is high | Short-lived answers (TTL under `-disk-cache-min-ttl`, 30s by default; `volume` and `index_stats` answers live 10s) stay in memory only | Usually nothing: lowering `-disk-cache-min-ttl` writes answers to disk that expire before most rereads |
 | `admission_rejections{reason="single_entry_budget"}` (L1) or `{reason="too_large"}` (L2) is high | Answers above a tenth of `-cache-max-bytes` (the L2 entry limit is the same tenth) are never cached | Raise `-cache-max-bytes` |
@@ -226,7 +226,7 @@ sum by (class) (rate(loki_vl_proxy_cache_hit_bytes_total[1h]))
 |---|---|
 | `ghost_hits{tier="l1_memory",scenario="2x_bytes"}` is a large share of the L1 misses | Raise `-cache-max-bytes` (and `-cache-max` when `working_set_keys` is above it); up to `working_set_bytes{window="1h"}` is where more memory still helps |
 | `ghost_hits{tier="l2_disk",scenario="2x_bytes"}` is a large share of the L2 misses | Raise `-disk-cache-max-bytes` or `-disk-cache-max-entries`, toward `working_set_bytes{window="24h"}` |
-| `ghost_hits{scenario="2x_ttl"}` is high and `2x_bytes` low, with the reuse interval just above the class TTL | The cache is TTL-bound: raise the TTL of that class where it has a flag (see the table above); the Loki answer classes cannot be raised above their built-in TTLs (`-cache-answer-ttl-<class>` only shortens them), as a longer TTL serves staler answers |
+| `ghost_hits{scenario="2x_ttl"}` is high and `2x_bytes` low, with the reuse interval just above the class TTL | The cache is TTL-bound: raise the TTL of that class where it has a flag (see the table above); the near-now TTLs of the Loki answer classes cannot be raised above their built-in TTLs (`-cache-answer-ttl-<class>` only shortens them), as a longer TTL serves staler answers. When the misses are requests over settled windows (`loki_vl_proxy_request_time_shape_total{end="settled"}`), `-cache-answer-settled-ttl-<class>` keeps those answers longer |
 | Both ghosts are low | Neither more room nor longer TTLs would help: the misses are first asks or answers that are never reused |
 | `working_set_bytes{window="5m"}` is above `-cache-max-bytes` | Even the last five minutes do not fit in memory: raise it, or rely on L2 and the peers |
 | The byte hit ratio of a class is far below the request hit ratio (`cache_tier_hits_total / cache_tier_requests_total`) | Large answers of that class miss while small ones hit: check `admission_rejections{reason="single_entry_budget"}` and raise `-cache-max-bytes` |
@@ -249,6 +249,45 @@ these families. Eviction histograms observe only expiry and capacity evictions;
 an L2 record found by the start-up scan has no known admission time and is not
 observed.
 
+
+## Settled answers
+
+`-cache-answer-settled-ttl-<class>` keeps the answers of settled windows longer than near-now answers ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer)).
+
+**Is a setting on?** `loki_vl_proxy_cache_ttl_seconds{class="<class>_settled"}` has a row for each class with a settled TTL longer than its near-now TTL. No row means the class keeps its near-now TTL for every request.
+
+**How many requests can use it?** `loki_vl_proxy_request_time_shape_total{end="settled"}` counts the requests that end more than `-query-range-freshness` before now. For labels, label values and series it counts too many, because they settle only after `-max-metadata-cache-freshness` (24h).
+
+```promql
+sum by (endpoint) (rate(loki_vl_proxy_request_time_shape_total{end="settled"}[1h]))
+  / sum by (endpoint) (rate(loki_vl_proxy_request_time_shape_total[1h]))
+```
+
+**Did a settled hit happen?** `loki_vl_proxy_cache_settled_answers_total{endpoint,result}` counts the requests of each class with a settled TTL: `hit`, `miss_settled` and `not_settled` ([observability](observability.md#settled-answers)).
+
+```promql
+# Share of the requests of each class with a settled TTL that were settled.
+sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result=~"hit|miss_settled"}[1h]))
+  / sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total[1h]))
+# Hit ratio of the settled requests (the Loki answer cache).
+sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result="hit"}[1h]))
+  / sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result=~"hit|miss_settled"}[1h]))
+```
+
+- A low share of settled requests means the setting can help little: most requests end near now (Logs Drilldown, live dashboards).
+- A low settled hit ratio means the settled requests are rarely repeated within the TTL, or the budgets evict them (`loki_vl_proxy_cache_evictions_total{reason="capacity"}`).
+- One request: the `request` log line has `cache.result` (`hit` or `miss`), but not the request's window. Take the window from the client (the Grafana query inspector, or the URL). A hit whose end is older than the class's boundary is a settled hit. In a test, `-debug-vl-calls-header` adds `X-Loki-VL-Cache-Result` and `X-Loki-VL-Backend-Calls` (0 on a hit).
+- The effect: with `-cache-sizing-signals`, compare the byte hit ratio of the class before and after the change (query 5 of the sizing procedure above). `ghost_hits{scenario="2x_ttl"}` falls when a longer TTL was what the misses needed.
+
+**Size the TTL.**
+
+- Never above the VictoriaLogs retention. The proxy cannot read the retention, and accepts up to `168h`.
+- At least the reuse interval of the requests you want to keep: `loki_vl_proxy_cache_reuse_interval_seconds` (with `-cache-sizing-signals`). A TTL much longer than the reuse interval only holds memory and disk.
+- Watch `loki_vl_proxy_cache_evictions_total{reason="capacity"}`. If it grows, the budgets are now the limit: raise `-cache-max-bytes` or `-disk-cache-max-bytes`, or shorten the settled TTLs.
+
+**What a delete does.** A delete request through the proxy starts a new delete epoch for the tenant, so its settled entries are not read again. For `-cache-answer-settled-delete-quiet-period` (1h by default) the tenant's answers are then cached as near-now answers. Other replicas see the epoch through the key's owner with peer write-through, within a minute plus the 30s peer shadow TTL. Without write-through, or for a delete made directly in VictoriaLogs, run `POST /admin/cache/flush?peers=1`.
+
+**Roll back.** Set the settled flags to `0`, or remove them, and restart. The settled entries are no longer read and expire on their own. Near-now keys do not change, so near-now answers stay warm.
 
 ## Reuse-aware retention
 

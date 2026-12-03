@@ -517,7 +517,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
-	cacheKey := p.canonicalReadCacheKey("index_stats", orgID, r)
+	cacheKey, indexStatsTTL, _ := p.settledReadCache("index_stats", r, p.canonicalReadCacheKey("index_stats", orgID, r), p.endpointTTL("index_stats"))
 	if cached, _, _, ok := p.endpointReadCacheEntry(r.Context(), "index_stats", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
@@ -552,7 +552,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, indexStatsTTL)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, result)
 			return result, nil
 		})
@@ -573,7 +573,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 		p.metrics.RecordRequest("index_stats", status, time.Since(start))
 		return
 	}
-	p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+	p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, indexStatsTTL)
 	p.storeDrilldownLastAnswer(lastAnswer, start, result)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
 	w.Header().Set("Content-Type", "application/json")
@@ -749,14 +749,16 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
 	lineLimit := p.detectedFieldsLineLimit(r)
-	cacheKey := p.canonicalReadCacheKey("detected_fields", orgID, r)
-	detectedFieldsTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_fields"))
+	// A settled answer is kept longer under a fenced key and never refreshed
+	// in the background: its window no longer changes.
+	cacheKey, detectedFieldsTTL, settled := p.settledReadCache("detected_fields", r, p.canonicalReadCacheKey("detected_fields", orgID, r),
+		metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_fields")))
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_fields", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if p.shouldRefreshLabelsInBackground(remaining, detectedFieldsTTL) {
+		if !settled && p.shouldRefreshLabelsInBackground(remaining, detectedFieldsTTL) {
 			p.refreshDetectedFieldsCacheAsync(orgID, cacheKey, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit, p.snapshotForwardedAuth(r))
 		}
 		return
@@ -866,14 +868,14 @@ func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request
 	}
 
 	lineLimit := parseDetectedLineLimit(r)
-	cacheKey := p.canonicalReadCacheKey("detected_field_values", orgID, r, fieldName)
-	detectedFieldValuesTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_field_values"))
+	cacheKey, detectedFieldValuesTTL, settled := p.settledReadCache("detected_field_values", r, p.canonicalReadCacheKey("detected_field_values", orgID, r, fieldName),
+		metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_field_values")))
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_field_values", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_field_values", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if p.shouldRefreshLabelsInBackground(remaining, detectedFieldValuesTTL) {
+		if !settled && p.shouldRefreshLabelsInBackground(remaining, detectedFieldValuesTTL) {
 			p.refreshDetectedFieldValuesCacheAsync(orgID, cacheKey, fieldName, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit, p.snapshotForwardedAuth(r))
 		}
 		return

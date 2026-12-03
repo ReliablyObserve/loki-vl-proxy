@@ -159,7 +159,14 @@ What remains:
   VictoriaLogs runs the task at once, so a cancel stops only what is still running;
 - answers cached before a delete (response cache, extent cache, peer tier) keep
   serving the deleted rows until they expire (a per-tenant cache fence on a
-  delete is planned follow-up work);
+  delete is planned follow-up work). Settled answers kept with
+  `-cache-answer-settled-ttl-<class>` are the exception. Their keys carry the
+  tenant's delete epoch, so a delete through the proxy makes them unreachable,
+  and the tenant's answers are cached as near-now answers for
+  `-cache-answer-settled-delete-quiet-period` (1h by default) after it.
+  Run `POST /admin/cache/flush?peers=1` after a delete that must take effect at
+  once on every replica and tier
+  ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer));
 - a start of ten digits past 2262, which Loki reads as 1702 and so deletes a
   tenant's history back to then, answers Loki's `500` and starts no task: the
   proxy does not mirror that wrap.

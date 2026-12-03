@@ -294,6 +294,8 @@
     "profiles/volume-detected-level-extension | compare:observed",
     "profiles/volume-detected-level-extension | gap:documented",
     "profiles/volume-detected-level-extension | query",
+    "quality/answer-cache-settled-ttl | compare:observed",
+    "quality/answer-cache-settled-ttl | query",
     "quality/bare-parser-fold-projection-unverified | compare:observed",
     "quality/bare-parser-fold-projection-unverified | gap:open",
     "quality/bare-parser-fold-projection-unverified | query",
@@ -1587,6 +1589,7 @@
     "versions/stats-bucket-label-v1.45 | query"
   ],
   "claim_cells": [
+    "cmd/proxy/answer_cache_ttl_test.go | cache-answer-settled-ttl",
     "cmd/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "cmd/proxy/answer_cache_ttl_test.go | cache-restart-handover",
     "cmd/proxy/cache_handover_scope_test.go | cache-restart-handover",
@@ -1795,6 +1798,7 @@
     "internal/metrics/request_flow_test.go | observability-query-flow",
     "internal/metrics/request_signals_test.go | observability-cache-reuse-signals",
     "internal/metrics/scrape_assets_test.go | observability-metrics-histograms-and-labels",
+    "internal/metrics/settled_answers_test.go | cache-answer-settled-ttl",
     "internal/metrics/vl_savings_test.go | observability-vl-savings",
     "internal/middleware/coalescer_body_limit_test.go | limits/label-values-response-cap",
     "internal/middleware/coalescer_cancel_test.go | backend-deadlines-and-cancellation",
@@ -1824,6 +1828,8 @@
     "internal/proxy/alerting_tenant_label_test.go | prometheus_api_v1_rules",
     "internal/proxy/alerting_tenant_label_test.go | semantics/tenant-label-default-aliases",
     "internal/proxy/alerting_tenant_label_test.go | tenant-label-isolation",
+    "internal/proxy/answer_cache_settled_test.go | cache-answer-settled-ttl",
+    "internal/proxy/answer_cache_settled_test.go | quality/answer-cache-settled-ttl",
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
@@ -4214,12 +4220,12 @@
       "any": 52,
       "api": 128,
       "drilldown": 76,
-      "explore": 294,
+      "explore": 295,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1022,
+      "go": 1024,
       "playwright": 3
     },
     "page_kinds": {
@@ -4241,7 +4247,7 @@
     "shape_covers_distinct": 133,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 550
+    "wired_items": 552
   },
   "gates": [
     "A/B shape selection",

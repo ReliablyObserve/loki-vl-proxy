@@ -124,6 +124,27 @@ func (p *Proxy) answerTTLKeyFence(endpoint string) string {
 	return ""
 }
 
+// compatAnswerTTLKeyFence is appended to the Loki answer cache key of a class
+// whose compatAnswerTTL a setting shortened: "@ttl=<ttl>", "" otherwise. The
+// query, query_range and series replies are also stored in the shared tiers
+// (storeCompatSharedReply: memory, disk, peers) under a key derived from it,
+// so without it a replica with the shorter TTL would serve a copy that a
+// replica with the built-in TTL, or this replica's disk before a restart,
+// wrote and that is older than the shorter TTL.
+func (p *Proxy) compatAnswerTTLKeyFence(endpoint string) string {
+	if p == nil || len(p.answerCacheTTLs) == 0 {
+		return ""
+	}
+	builtin, ok := AnswerCacheTTLMax(endpoint)
+	if !ok {
+		return ""
+	}
+	if ttl := p.compatAnswerTTL(endpoint); ttl < builtin {
+		return "@ttl=" + ttl.String()
+	}
+	return ""
+}
+
 // detectedLabelsDetectionTTL is the TTL of the label detection cache under
 // /detected_labels: 30 s, or the class's shorter setting.
 const detectedLabelsDetectionTTL = 30 * time.Second
