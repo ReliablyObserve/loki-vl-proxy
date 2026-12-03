@@ -473,7 +473,7 @@ func TestRequestFlightFollowersCountTheLeadersWork(t *testing.T) {
 	repeatUntilShared(t, func(t *testing.T) float64 {
 		release := make(chan struct{})
 		var calls atomic.Int64
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/select/logsql/streams" {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -481,7 +481,7 @@ func TestRequestFlightFollowersCountTheLeadersWork(t *testing.T) {
 			calls.Add(1)
 			<-release
 			_, _ = w.Write([]byte(`{"values":[{"value":"{app=\"api\"}","hits":1}]}`))
-		}))
+		})))
 		t.Cleanup(srv.Close)
 		// No response cache: identical requests still share one run (error_flights.go).
 		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error"})
@@ -648,7 +648,7 @@ func TestStoredAnswerFollowersAreServedAsShared(t *testing.T) {
 	repeatUntilShared(t, func(t *testing.T) float64 {
 		release := make(chan struct{})
 		var calls atomic.Int64
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/select/logsql/streams" {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -656,7 +656,7 @@ func TestStoredAnswerFollowersAreServedAsShared(t *testing.T) {
 			calls.Add(1)
 			<-release
 			_, _ = w.Write([]byte(`{"values":[{"value":"{app=\"api\"}","hits":1}]}`))
-		}))
+		})))
 		t.Cleanup(srv.Close)
 		p := newCompatTestProxy(t, srv.URL)
 		const n = 3
