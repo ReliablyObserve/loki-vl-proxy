@@ -120,7 +120,7 @@ func (plan *orderedJSONMetricPlan) presenceStages() (orderedJSONStage, bool) {
 // presenceKeyOK admits a plain label name the class's guards cover: not a name the proxy or Loki derives
 // (level, detected_level, service_name), not an internal or _extracted name.
 func presenceKeyOK(key string) bool {
-	if key == "" || len(key) > 128 || !isValidLabelName(key) || !orderedJSONPushdownLabelOK(key) ||
+	if key == "" || !classKeyLengthOK(key) || !isValidLabelName(key) || !orderedJSONPushdownLabelOK(key) ||
 		strings.HasPrefix(key, "_") || strings.HasSuffix(key, "_") || strings.Contains(key, "__") ||
 		strings.HasSuffix(key, "_extracted") {
 		return false
@@ -335,7 +335,7 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 	}
 	query, agg := presenceNativeQuery(base, class, plan.function == "bytes_over_time" || plan.function == "bytes_rate")
 	raw := presenceRawQuery(base, class)
-	if len(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()})) > vlDefaultMaxQueryLen || len(raw) > vlDefaultMaxQueryLen {
+	if !classQueriesFit(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()}), raw) {
 		return nil, false, nil
 	}
 	fetchStart := start.Add(-plan.window)

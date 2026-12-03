@@ -210,8 +210,17 @@ func (p *Proxy) mixedCertMemoKey(ctx context.Context, base, label, mode string, 
 // fit the backend's query length limit.
 func mixedClassQueriesFit(base string, class *mixedJSONRowClass, key string) bool {
 	query, _ := mixedJSONStatsQuery(base, class, key)
-	return len(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()})) <= vlDefaultMaxQueryLen &&
-		len(mixedJSONRawQuery(base, class)) <= vlDefaultMaxQueryLen
+	return classQueriesFit(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()}), mixedJSONRawQuery(base, class))
+}
+
+// classQueriesFit reports whether every backend form of a native class fits the backend's query length limit.
+func classQueriesFit(queries ...string) bool {
+	for _, q := range queries {
+		if len(q) > vlDefaultMaxQueryLen {
+			return false
+		}
+	}
+	return true
 }
 
 // scanOrderedMixedJSONStats counts the rows of the class natively and merges the exact complement for the
@@ -249,7 +258,13 @@ func (p *Proxy) mixedClassWindowFieldNames(ctx context.Context, base string, fro
 	params.Set("query", base)
 	params.Set("start", from.Add(-bucket).UTC().Format(time.RFC3339Nano))
 	params.Set("end", to.Add(bucket).UTC().Format(time.RFC3339Nano))
-	resp, err := p.vlGet(ctx, "/select/logsql/field_names", params)
+	return p.mixedClassListing(ctx, "/select/logsql/field_names", params)
+}
+
+// mixedClassListing reads a metadata listing of a native class's checks, at most mixedClassFieldNamesMaxBody of it:
+// false when the call fails or the listing does not fit.
+func (p *Proxy) mixedClassListing(ctx context.Context, path string, params url.Values) ([]string, bool) {
+	resp, err := p.vlGet(ctx, path, params)
 	if err != nil {
 		return nil, false
 	}

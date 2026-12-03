@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -202,23 +201,11 @@ func (p *Proxy) presenceSplitFewStreams(ctx context.Context, base string, scan u
 	params.Set("start", scan.Get("start"))
 	params.Set("end", scan.Get("end"))
 	params.Set("limit", strconv.Itoa(presenceSplitFewStreams))
-	resp, err := p.vlGet(withBackgroundInventory(ctx), "/select/logsql/streams", params)
-	if err != nil {
+	streams, listed := p.mixedClassListing(withBackgroundInventory(ctx), "/select/logsql/streams", params)
+	if !listed {
 		return false
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, mixedClassFieldNamesMaxBody+1))
-	if err != nil || len(body) > mixedClassFieldNamesMaxBody {
-		return false
-	}
-	items, err := decodeVLValueHits(body)
-	if err != nil {
-		return false
-	}
-	few := len(items) < presenceSplitFewStreams
+	few := len(streams) < presenceSplitFewStreams
 	p.statsSplitStreams.put(key, few)
 	return few
 }
