@@ -29,23 +29,48 @@ const (
 	flagBinaryMetricMaxOperandSamples = "-binary-metric-max-operand-samples"
 	flagBinaryMetricMaxOutputSamples  = "-binary-metric-max-output-samples"
 	flagMetricEvalMaxPoints           = "-metric-eval-max-points"
+
+	flagJSONErrorCheckMaxProbes        = "-json-error-check-max-probes"
+	flagJSONErrorCheckMaxProbeDepth    = "-json-error-check-max-probe-depth"
+	flagJSONErrorCheckMaxHits          = "-json-error-check-max-hits"
+	flagJSONErrorCheckMaxLookups       = "-json-error-check-max-lookups"
+	flagJSONErrorCheckLookupRows       = "-json-error-check-lookup-rows"
+	flagJSONErrorCheckMemoMaxEntries   = "-json-error-check-memo-max-entries"
+	flagJSONErrorCheckMemoMaxBytes     = "-json-error-check-memo-max-bytes"
+	flagJSONErrorCheckMemoMaxTextBytes = "-json-error-check-memo-max-text-bytes"
 )
 
 var boundFlags = [limitspec.Count]string{
-	limitspec.BinaryEvaluations:    flagBinaryMetricMaxEvaluations,
-	limitspec.BinaryDepth:          flagBinaryMetricMaxDepth,
-	limitspec.BinaryOperandSamples: flagBinaryMetricMaxOperandSamples,
-	limitspec.BinaryOutputSamples:  flagBinaryMetricMaxOutputSamples,
-	limitspec.MetricEvalPoints:     flagMetricEvalMaxPoints,
+	limitspec.BinaryEvaluations:      flagBinaryMetricMaxEvaluations,
+	limitspec.BinaryDepth:            flagBinaryMetricMaxDepth,
+	limitspec.BinaryOperandSamples:   flagBinaryMetricMaxOperandSamples,
+	limitspec.BinaryOutputSamples:    flagBinaryMetricMaxOutputSamples,
+	limitspec.MetricEvalPoints:       flagMetricEvalMaxPoints,
+	limitspec.JSONErrorProbes:        flagJSONErrorCheckMaxProbes,
+	limitspec.JSONErrorProbeDepth:    flagJSONErrorCheckMaxProbeDepth,
+	limitspec.JSONErrorHits:          flagJSONErrorCheckMaxHits,
+	limitspec.JSONErrorLookups:       flagJSONErrorCheckMaxLookups,
+	limitspec.JSONErrorLookupRows:    flagJSONErrorCheckLookupRows,
+	limitspec.JSONErrorMemoEntries:   flagJSONErrorCheckMemoMaxEntries,
+	limitspec.JSONErrorMemoBytes:     flagJSONErrorCheckMemoMaxBytes,
+	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
 }
 
 // boundWhat names what each bound counts, for the request error log line.
 var boundWhat = [limitspec.Count]string{
-	limitspec.BinaryEvaluations:    "binary expression operand evaluations",
-	limitspec.BinaryDepth:          "binary expression nesting depth",
-	limitspec.BinaryOperandSamples: "binary operand samples",
-	limitspec.BinaryOutputSamples:  "metric answer samples",
-	limitspec.MetricEvalPoints:     "metric evaluation points",
+	limitspec.BinaryEvaluations:      "binary expression operand evaluations",
+	limitspec.BinaryDepth:            "binary expression nesting depth",
+	limitspec.BinaryOperandSamples:   "binary operand samples",
+	limitspec.BinaryOutputSamples:    "metric answer samples",
+	limitspec.MetricEvalPoints:       "metric evaluation points",
+	limitspec.JSONErrorProbes:        "range aggregations checked for JSON parser errors",
+	limitspec.JSONErrorProbeDepth:    "query depth walked for JSON parser error checks",
+	limitspec.JSONErrorHits:          "spans recorded for JSON parser error confirmation",
+	limitspec.JSONErrorLookups:       "JSON parser error confirmation lookups",
+	limitspec.JSONErrorLookupRows:    "marked rows read by one JSON parser error lookup",
+	limitspec.JSONErrorMemoEntries:   "marked query texts remembered",
+	limitspec.JSONErrorMemoBytes:     "bytes of marked query texts remembered",
+	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
 }
 
 // requestBounds are the values of the resolver's bounds for one request.
@@ -60,6 +85,14 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.BinaryOutputSamples] = int64(l.BinaryOutputSamples)
 	b.values[limitspec.MetricEvalPoints] = int64(l.MetricEvalPoints)
 	b.values[limitspec.LokiPointsPerSeries] = lokiMaxPointsPerSeries
+	b.values[limitspec.JSONErrorProbes] = int64(l.JSONErrorCheckMaxProbes)
+	b.values[limitspec.JSONErrorProbeDepth] = int64(l.JSONErrorCheckMaxProbeDepth)
+	b.values[limitspec.JSONErrorHits] = int64(l.JSONErrorCheckMaxHits)
+	b.values[limitspec.JSONErrorLookups] = int64(l.JSONErrorCheckMaxLookups)
+	b.values[limitspec.JSONErrorLookupRows] = int64(l.JSONErrorCheckLookupRows)
+	b.values[limitspec.JSONErrorMemoEntries] = int64(l.JSONErrorCheckMemoMaxEntries)
+	b.values[limitspec.JSONErrorMemoBytes] = int64(l.JSONErrorCheckMemoMaxBytes)
+	b.values[limitspec.JSONErrorMemoTextBytes] = int64(l.JSONErrorCheckMemoMaxTextBytes)
 	return b
 }
 
@@ -181,4 +214,10 @@ func boundField(l *executionLimits, id limitspec.ID) *int {
 	default:
 		return &l.MetricEvalPoints
 	}
+}
+
+// recordBoundFallback counts a request that one of the JSON parser error check's internal bounds held back: the
+// request is served, with the work the bound cut left undone (loki_vl_proxy_limit_hits_total{outcome="fallback"}).
+func (p *Proxy) recordBoundFallback(id limitspec.ID) {
+	p.metrics.RecordLimitHit(strings.TrimPrefix(boundFlags[id], "-"), limitspec.Fallback.String())
 }
