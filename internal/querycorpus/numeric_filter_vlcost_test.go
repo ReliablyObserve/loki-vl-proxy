@@ -249,3 +249,81 @@ func nfCostRows(n int) []oraclerun.ServeRow {
 	}
 	return out
 }
+
+// TestNumericFirstSliceVictoriaLogsCost measures, on clean numeric data, what the proxy's first-slice probe adds to
+// a number filter's metric (v1.54.0 and v1.49.0 through the serve oracle): main's read, the guarded counting read
+// alone, and the counting read with the probe (at most 3 marked rows of the newest slice: a sixteenth of the range,
+// one to five minutes) sent beside it, whose wall time is the later of the two, as the proxy waits for both. It
+// records nothing; LVP_NUMERIC_VLCOST=1 runs it.
+func TestNumericFirstSliceVictoriaLogsCost(t *testing.T) {
+	if os.Getenv("LVP_NUMERIC_VLCOST") != "1" {
+		t.Skip("a measurement: LVP_NUMERIC_VLCOST=1 runs it")
+	}
+	n := 600_000
+	if v, err := strconv.Atoi(os.Getenv("LVP_NUMERIC_VLCOST_ROWS")); err == nil && v > 0 {
+		n = v
+	}
+	const tenant = 9
+	rows := nfCostRows(n)
+	const q = `{app="nf"} | json | status >= 500`
+	counted := ` | format "0" as __lvp_bad | format if (__error__:* -__preserve_error__:="true") "1" as __lvp_bad | stats by (_stream, __lvp_bad) count() as c`
+	mainRead := nfTranslated(t, q) + ` | stats by (_stream) count() as c`
+	guarded := nfLowered(t, q)
+	probe := guarded + ` | filter __error__:* -__preserve_error__:="true" | limit 3`
+	runs := 15
+	for _, prof := range diffProfiles() {
+		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), prof.modfile, []oraclerun.ServeDataSet{{Tenant: tenant, Rows: rows}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		do := func(path, query string, from, to time.Time) time.Duration {
+			form := url.Values{"query": {query}, "start": {from.Format(time.RFC3339Nano)}, "end": {to.Format(time.RFC3339Nano)}, "step": {"60s"}}
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("AccountID", strconv.Itoa(tenant))
+			req.Header.Set("ProjectID", "0")
+			t0 := time.Now()
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Error(err)
+				return 0
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("%s %s: %d %s", prof.version, path, resp.StatusCode, body)
+			}
+			return time.Since(t0)
+		}
+		median := func(d []time.Duration) time.Duration {
+			sort.Slice(d, func(a, b int) bool { return d[a] < d[b] })
+			return d[len(d)/2]
+		}
+		var b strings.Builder
+		for _, span := range []time.Duration{time.Hour, 3 * time.Hour, 6 * time.Hour, 24 * time.Hour} {
+			from, to := metricEnd.Add(-span), metricEnd
+			slice := min(max(span/16, time.Minute), 5*time.Minute)
+			var mains, alone, both, probes []time.Duration
+			for run := -1; run < runs; run++ { // run -1 warms the blocks
+				m := do("/select/logsql/stats_query_range", mainRead, from, to)
+				a := do("/select/logsql/stats_query_range", guarded+counted, from, to)
+				var p time.Duration
+				done := make(chan struct{})
+				t0 := time.Now()
+				go func() { p = do("/select/logsql/query", probe, to.Add(-slice), to); close(done) }()
+				do("/select/logsql/stats_query_range", guarded+counted, from, to)
+				<-done
+				w := time.Since(t0)
+				if run >= 0 {
+					mains, alone, both, probes = append(mains, m), append(alone, a), append(both, w), append(probes, p)
+				}
+			}
+			mm, aa, bb, pp := median(mains), median(alone), median(both), median(probes)
+			fmt.Fprintf(&b, "\n  %4s slice %4s  main %8s  counting %8s  counting+probe %8s  probe %8s  probe/counting %.2f  with-probe/main %.2f  counting/main %.2f",
+				span, slice, mm.Round(time.Microsecond), aa.Round(time.Microsecond), bb.Round(time.Microsecond), pp.Round(time.Microsecond),
+				float64(bb)/float64(aa), float64(bb)/float64(mm), float64(aa)/float64(mm))
+		}
+		t.Logf("VictoriaLogs %s, %d clean rows over 24h, median of %d interleaved runs:%s", prof.version, len(rows), runs, b.String())
+		srv.Stop()
+	}
+}
