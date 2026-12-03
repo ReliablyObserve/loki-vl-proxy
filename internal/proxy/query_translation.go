@@ -585,7 +585,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		canon := logqlpkg.CanonicalizeLogRanges(normalized)
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
 		if p.queryPlanLowering {
-			prof := loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
+			prof := p.loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
 			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
@@ -627,14 +627,14 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// the answer is final; it runs in the background and changes nothing here.
 		if err != nil {
 			if p.loweringShadow != nil {
-				p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacyErr: err})
+				p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacyErr: err, guardBytes: p.numericGuardMaxQueryBytes})
 			}
 			return translationResult{err: err}, nil
 		}
 		legacy := translated
 		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
-			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy})
+			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
 		}
 		return translationResult{query: translated}, nil
 	})
@@ -1217,7 +1217,7 @@ func (p *Proxy) keepUnwrapIdentity(lt *LabelTranslator, query string) (labels []
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
-	prof := loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof := p.loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
 	prof = lt.withAliases(prof)
 	if _, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof); err != nil {
 		return nil, false

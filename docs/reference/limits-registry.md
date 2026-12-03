@@ -84,6 +84,13 @@ Fleet arithmetic: per-replica limits multiply by the replica count, and every by
 | binary metric max output samples | `-binary-metric-max-output-samples` | `extraArgs.binary-metric-max-output-samples` | `1000000` | samples | samples of the answers the proxy evaluates for one request: binary metric expressions (every nested join and scalar comparison draws from one budget) and the range metrics the proxy evaluates itself (quantiles and other window functions over raw rows), and the samples one encoded binary answer holds | 400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-binary-metric-max-output-samples` with its value as `limit_value` | loki_vl_proxy_limit_hits_total&#123;limit="binary-metric-max-output-samples"&#125; | none | yes (`-tenant-limits`) | proxy-specific |
 | metric eval max points | `-metric-eval-max-points` | `extraArgs.metric-eval-max-points` | `1000000` | points | evaluation points of one metric window the proxy evaluates itself: a scalar operand's evaluations over the request window, and the steps of a range metric it evaluates over raw rows. The request validation rejects a client request above Loki's 11,000 points per series first, so the bound is reached only when it is set below 11001 | 400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-metric-eval-max-points` with its value as `limit_value` | loki_vl_proxy_limit_hits_total&#123;limit="metric-eval-max-points"&#125; | none | yes (`-tenant-limits`) | proxy-specific |
 | detected fields max scan lines | `-detected-fields-max-scan-lines` | `extraArgs.detected-fields-max-scan-lines` | `2000` | rows | log lines the detected_fields and detected_field values scan reads per request | none: the scan stops at the limit and returns what it found | none | none | no | proxy-specific |
+| numeric filter guard max query bytes | `-numeric-filter-guard-max-query-bytes` | `extraArgs.numeric-filter-guard-max-query-bytes` | `lower.DefaultNumericGuardMaxQueryBytes` | bytes | the text of a log query written with the exact form of a number or size label filter after one json or logfmt parser (the guard that marks the values Loki fails to convert); a longer query is written without the marks | none: the query answers, as before the exact form: a value Loki fails to convert is dropped and a metric over it answers 200 where Loki answers 400 (registry case semantics/label-filter-numeric-error-label) | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; outcome read_unmarked | none | no | proxy-specific |
+| numeric filter probe slices | `-numeric-filter-probe-slices` | `extraArgs.numeric-filter-probe-slices` | `64` | slices | the share of the window the first-slice probe of a numeric label filter reads: a metric query with one number or size filter after a parser reads at most 3 marked rows of the newest 1/N of its window beside its counting read, and answers Loki's 400 at once when one fails as Loki fails | none: the counting read decides every answer; the probe only answers a failing query sooner | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; outcomes slice_error, slice_clean, slice_skipped | none | no | proxy-specific |
+| numeric filter probe min slice | `-numeric-filter-probe-min-slice` | `extraArgs.numeric-filter-probe-min-slice` | `15s` | duration | the shortest slice the numeric filter probe reads (-numeric-filter-probe-slices) | none: the counting read decides every answer | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; | none | no | proxy-specific |
+| numeric filter probe max slice | `-numeric-filter-probe-max-slice` | `extraArgs.numeric-filter-probe-max-slice` | `1m0s` | duration | the longest slice the numeric filter probe reads (-numeric-filter-probe-slices) | none: the counting read decides every answer | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; | none | no | proxy-specific |
+| numeric filter probe min window | `-numeric-filter-probe-min-window` | `extraArgs.numeric-filter-probe-min-window` | `4m0s` | duration | the shortest window the numeric filter probe runs for; a shorter window is decided by its counting read alone | none: the counting read decides every answer | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; | none | no | proxy-specific |
+| numeric filter probe clean ttl | `-numeric-filter-probe-clean-ttl` | `extraArgs.numeric-filter-probe-clean-ttl` | `1m0s` | duration | how long a numeric filter probe that found no value Loki fails to convert is not sent again for the same tenant scope and query text (a dashboard refresh); a probe running for another request is not sent twice either | none: the counting read decides every answer | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; outcome slice_skipped | none | no | proxy-specific |
+| numeric filter probe memo entries | `-numeric-filter-probe-memo-entries` | `extraArgs.numeric-filter-probe-memo-entries` | `4096` | entries | the clean numeric filter probes one replica remembers (-numeric-filter-probe-clean-ttl) | none: the counting read decides every answer | loki_vl_proxy_internal_operation_total&#123;operation="numeric_filter_conversion_check"&#125; outcome slice_skipped | none | no | proxy-specific |
 | patterns max backend rows | `-patterns-max-backend-rows` | `extraArgs.patterns-max-backend-rows` | `20000` | rows | log lines /patterns reads from VictoriaLogs for one request | none: pattern mining works on the rows it read | loki_vl_proxy_patterns_lines_scanned_total | none | no | proxy-specific |
 | patterns second pass max rows | `-patterns-second-pass-max-rows` | `extraArgs.patterns-second-pass-max-rows` | `8000` | rows | log lines the /patterns second pass reads when the first pass mined too few patterns | none | loki_vl_proxy_patterns_lines_scanned_total | none | no | proxy-specific |
 | patterns max counts rows | `-patterns-max-counts-rows` | `extraArgs.patterns-max-counts-rows` | `250000` | rows | rows the /patterns counts query reads from VictoriaLogs: distinct (step, level fields, collapsed message) groups over the requested range | none: past it the request samples lines as without -patterns-counts | none | none | no | proxy-specific |
@@ -412,6 +419,34 @@ The default never refuses a client request (the request validation stops at 11,0
 ### `-detected-fields-max-scan-lines`
 
 Raise it when Drilldown misses fields that appear late in a window, at the cost of a longer VictoriaLogs scan; -drilldown-scan-timeout still bounds the time.
+
+### `-numeric-filter-guard-max-query-bytes`
+
+About ten comparisons fit in 8192 bytes, three on a name with an underscore. VictoriaLogs refuses a query longer than its -search.maxQueryLen (16384 by default) and a request may embed the log query in a longer stats query, so keep it at most half of that; raise both together for long pipelines.
+
+### `-numeric-filter-probe-slices`
+
+On clean data the probe's VictoriaLogs work is about 1/N of the counting read's: 16 cost clean reads 5-10% more on the stack, 64 about half that. Lower it to answer a query that fails at once sooner over sparse bad lines; raise it to make clean reads cheaper.
+
+### `-numeric-filter-probe-min-slice`
+
+15s holds a few hundred lines on a busy stream. Raise it when bad lines are rare and a failing query should still answer at the probe's cost.
+
+### `-numeric-filter-probe-max-slice`
+
+1m keeps the probe of a 24h or 7d window small. Raise it only with sparse bad lines over long windows; the probe's cost on clean data grows with it.
+
+### `-numeric-filter-probe-min-window`
+
+4m: below it the slice is a large share of the window and the counting read answers about as soon.
+
+### `-numeric-filter-probe-clean-ttl`
+
+1m covers a Grafana refresh. A longer value saves more probes; a bad line that arrives meanwhile is still found by the counting read, only later.
+
+### `-numeric-filter-probe-memo-entries`
+
+4096 keys of a tenant fingerprint and a query text, a few MiB at most. Raise it for many distinct dashboards of numeric filters.
 
 ### `-patterns-max-backend-rows`
 

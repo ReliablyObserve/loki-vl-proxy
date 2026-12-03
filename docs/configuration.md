@@ -1264,6 +1264,13 @@ Each takes `0` to mean "use the built-in default", so a configuration that sets 
 | `-metric-eval-max-points` | `0` (uses `1000000`) | Evaluation points of one metric window the proxy evaluates itself; HTTP 400 `limit reached while evaluating the query` above it. The request validation (Loki's 11,000 points) rejects every client request above it first unless it is set below 11001. Per tenant as `metric_eval_max_points` |
 | `-max-zero-fill-buckets` | `0` (uses `32768`) | Buckets the proxy zero-fills in a metric response |
 | `-detected-fields-max-scan-lines` | `0` (uses `2000`) | Log lines the `/detected_fields` and detected-field-values scan reads per request |
+| `-numeric-filter-guard-max-query-bytes` | `0` (uses `8192`) | Bytes of a log query written with the exact form of a number or size label filter after a parser; a longer query is written without the marks and answers 200 where Loki fails a value it cannot convert |
+| `-numeric-filter-probe-slices` | `0` (uses `64`) | A metric with such a filter probes the newest 1/N of its window for a value Loki fails to convert, beside its counting read |
+| `-numeric-filter-probe-min-slice` | `0` (uses `15s`) | Shortest slice the probe reads |
+| `-numeric-filter-probe-max-slice` | `0` (uses `1m`) | Longest slice the probe reads |
+| `-numeric-filter-probe-min-window` | `0` (uses `4m`) | Shortest window the probe runs for |
+| `-numeric-filter-probe-clean-ttl` | `0` (uses `1m`) | A probe that found nothing is not sent again for the same tenant and text for this long |
+| `-numeric-filter-probe-memo-entries` | `0` (uses `4096`) | Clean probes remembered per replica |
 | `-patterns-max-backend-rows` | `0` (uses `20000`) | Log lines `/patterns` reads from VictoriaLogs for one request |
 | `-patterns-second-pass-max-rows` | `0` (uses `8000`) | Log lines the `/patterns` second pass reads when the first pass mined too few patterns |
 | `-patterns-second-pass-max-windows` | `0` (uses `8`) | Windows the `/patterns` second pass re-reads |

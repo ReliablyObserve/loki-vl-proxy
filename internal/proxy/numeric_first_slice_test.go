@@ -28,7 +28,7 @@ func TestNumericSliceSpan(t *testing.T) {
 		time.Minute: 15 * time.Second, 10 * time.Minute: 15 * time.Second, 32 * time.Minute: 30 * time.Second,
 		time.Hour: 56250 * time.Millisecond, 2 * time.Hour: time.Minute, 24 * time.Hour: time.Minute,
 	} {
-		if got := numericSliceSpan(span); got != want {
+		if got := numericProbeBoundsOf(Config{}).numericSliceSpan(span); got != want {
 			t.Errorf("numericSliceSpan(%v) = %v, want %v", span, got, want)
 		}
 	}
@@ -95,8 +95,8 @@ func TestNumericFirstSliceProbesOnceOverTheNewestSlice(t *testing.T) {
 			}
 			start, _ := time.Parse(time.RFC3339Nano, from.Load().(string))
 			stop, _ := time.Parse(time.RFC3339Nano, to.Load().(string))
-			if span := stop.Sub(start); span <= 0 || span > numericSliceMax {
-				t.Fatalf("probe read %s..%s, want at most %v", from.Load(), to.Load(), numericSliceMax)
+			if span := stop.Sub(start); span <= 0 || span > DefaultNumericFilterProbeMaxSlice {
+				t.Fatalf("probe read %s..%s, want at most %v", from.Load(), to.Load(), DefaultNumericFilterProbeMaxSlice)
 			}
 		})
 	}
@@ -110,24 +110,24 @@ func TestNumericSliceMemo(t *testing.T) {
 	if !m.begin("a", now) || m.begin("a", now) {
 		t.Fatal("a probe runs once at a time")
 	}
-	m.end("a", true, now)
+	m.end("a", true, now, DefaultNumericFilterProbeCleanTTL, DefaultNumericFilterProbeMemoEntries)
 	if m.begin("a", now.Add(59*time.Second)) {
 		t.Fatal("a clean probe is skipped for a minute")
 	}
-	if !m.begin("a", now.Add(numericSliceCleanTTL)) {
+	if !m.begin("a", now.Add(DefaultNumericFilterProbeCleanTTL)) {
 		t.Fatal("a clean probe is sent again after a minute")
 	}
-	m.end("a", false, now)
+	m.end("a", false, now, DefaultNumericFilterProbeCleanTTL, DefaultNumericFilterProbeMemoEntries)
 	if !m.begin("a", now) {
 		t.Fatal("a probe that found a row is sent again")
 	}
-	m.end("a", false, now)
-	for i := 0; i < numericSliceMemoMax+10; i++ {
+	m.end("a", false, now, DefaultNumericFilterProbeCleanTTL, DefaultNumericFilterProbeMemoEntries)
+	for i := 0; i < DefaultNumericFilterProbeMemoEntries+10; i++ {
 		k := strconv.Itoa(i)
 		m.begin(k, now)
-		m.end(k, true, now)
+		m.end(k, true, now, DefaultNumericFilterProbeCleanTTL, DefaultNumericFilterProbeMemoEntries)
 	}
-	if len(m.clean) > numericSliceMemoMax || len(m.running) != 0 {
+	if len(m.clean) > DefaultNumericFilterProbeMemoEntries || len(m.running) != 0 {
 		t.Fatalf("memo holds %d clean and %d running", len(m.clean), len(m.running))
 	}
 }

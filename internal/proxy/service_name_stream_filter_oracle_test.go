@@ -344,7 +344,7 @@ func TestServiceNameStreamFilterRoundTripsOnVictoriaLogs(t *testing.T) {
 		t.Skip("LVP_RUN_ORACLES=1 runs VictoriaLogs' parser")
 	}
 	p := serviceNameFlagProxy(t, "http://127.0.0.1:1", true)
-	prof := loweringProfile(nil, nil, p.logsqlCapabilities(), false)
+	prof := loweringProfileWith(nil, nil, p.logsqlCapabilities(), false, 0)
 	prof.ServiceNameStreamLabelOnly = true
 	var texts []string
 	for _, value := range []string{"svc-a", unknownServiceName, `we"ird\x`, "ünï code", "line\nbreak", "tab\there", "{brace} or x"} {

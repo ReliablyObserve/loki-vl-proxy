@@ -88,7 +88,7 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 	}
 }
 
-// A pipeline of more comparisons than the guarded form fits in numericGuardTextBudget is written without the guard, so
+// A pipeline of more comparisons than the guarded form fits in DefaultNumericGuardMaxQueryBytes is written without the guard, so
 // VictoriaLogs reads it instead of refusing it as longer than its -search.maxQueryLen: across the number of
 // comparisons, each kind and a long label name, a log query and a metric query, the text is guarded until the guarded
 // text would pass the budget, and every guarded text sent stays within VictoriaLogs' default limit of 16384 bytes. (The
@@ -125,7 +125,7 @@ func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 						if fellBack {
 							t.Errorf("%d comparisons (%s): guarded after a shorter pipeline fell back", n, leaf)
 						}
-						if len(text) > numericGuardTextBudget {
+						if len(text) > DefaultNumericGuardMaxQueryBytes {
 							t.Errorf("%d comparisons (%s): guarded text of %d bytes past the budget", n, leaf, len(text))
 						}
 						guardedSeen = true
@@ -146,7 +146,7 @@ func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 // log query or under count_over_time, either is left to the string translator or lowers to a text VictoriaLogs'
 // grammar reads back unchanged; a comparison the guarded form covers (a bound the plain filter reads, a plain name)
 // writes the guard and the error mark, so Loki's conversion errors are marked in the query's own read. With a
-// detected_level filter the derivation of the level makes the text pass numericGuardTextBudget, so it is written
+// detected_level filter the derivation of the level makes the text pass DefaultNumericGuardMaxQueryBytes, so it is written
 // without the mark (a recorded remaining difference of semantics/label-filter-numeric-error-label).
 //
 // conformance: semantics/label-filter-numeric-error-label

@@ -1060,7 +1060,7 @@ for a value Loki fails to convert: VictoriaLogs marks those rows in the query's 
 the marked rows to answer Loki's 400. Beside the read, a metric query over a window of at least four minutes probes the
 newest slice of its window (a sixty-fourth, between 15 seconds and one minute) for such a row, so a query Loki fails at
 once answers the 400 without waiting for the whole read; a probe that found nothing is not sent again for a minute for
-the same tenant scope and text. A duration comparison keeps the unmarked text. Its work is in `loki_vl_proxy_internal_operation_total` and
+the same tenant scope and text (the `-numeric-filter-probe-*` flags). A duration comparison keeps the unmarked text. Its work is in `loki_vl_proxy_internal_operation_total` and
 `loki_vl_proxy_internal_operation_duration_seconds` with `operation="numeric_filter_conversion_check"`:
 
 | `outcome` | Counted when | Duration |

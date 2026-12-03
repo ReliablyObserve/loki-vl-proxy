@@ -29,20 +29,54 @@ const (
 	numericSliceSkipped = "slice_skipped"
 )
 
-// Bounds of the newest slice the probe reads: a sixty-fourth of the window the query reads, between 15 seconds and
-// one minute (the whole window when it is shorter), so the probe's VictoriaLogs work on clean data stays a small
-// share of the counting read's (a sixteenth, one to five minutes, cost clean reads 5-10% more on the stack).
+// The probe's bounds, each a flag in the limits registry (internal/config/limits.go). By default the newest
+// sixty-fourth of the window, between 15 seconds and one minute, for windows of at least four minutes, so the probe's
+// VictoriaLogs work on clean data stays a small share of the counting read's (a sixteenth, one to five minutes, cost
+// clean reads 5-10% more on the stack); a clean probe is not sent again for a minute, and 4096 are remembered.
 const (
-	numericSliceMin = 15 * time.Second
-	numericSliceMax = time.Minute
+	DefaultNumericFilterProbeSlices      = 64
+	DefaultNumericFilterProbeMinSlice    = 15 * time.Second
+	DefaultNumericFilterProbeMaxSlice    = time.Minute
+	DefaultNumericFilterProbeMinWindow   = 4 * time.Minute
+	DefaultNumericFilterProbeCleanTTL    = time.Minute
+	DefaultNumericFilterProbeMemoEntries = 4096
 )
 
-// numericSliceCleanTTL is how long a probe that found no line Loki fails to convert is not sent again for the same
-// tenant scope and text, and numericSliceMemoMax bounds the probes remembered.
-const (
-	numericSliceCleanTTL = time.Minute
-	numericSliceMemoMax  = 4096
-)
+// numericProbeBounds are a proxy's probe bounds.
+type numericProbeBounds struct {
+	slices                        int
+	minSlice, maxSlice, minWindow time.Duration
+	cleanTTL                      time.Duration
+	memoEntries                   int
+}
+
+// numericProbeBoundsOf reads the probe's bounds from cfg, each 0 or less as its default.
+func numericProbeBoundsOf(cfg Config) numericProbeBounds {
+	or := func(v, d int) int {
+		if v > 0 {
+			return v
+		}
+		return d
+	}
+	orDur := func(v, d time.Duration) time.Duration {
+		if v > 0 {
+			return v
+		}
+		return d
+	}
+	b := numericProbeBounds{
+		slices:      or(cfg.NumericFilterProbeSlices, DefaultNumericFilterProbeSlices),
+		minSlice:    orDur(cfg.NumericFilterProbeMinSlice, DefaultNumericFilterProbeMinSlice),
+		maxSlice:    orDur(cfg.NumericFilterProbeMaxSlice, DefaultNumericFilterProbeMaxSlice),
+		minWindow:   orDur(cfg.NumericFilterProbeMinWindow, DefaultNumericFilterProbeMinWindow),
+		cleanTTL:    orDur(cfg.NumericFilterProbeCleanTTL, DefaultNumericFilterProbeCleanTTL),
+		memoEntries: or(cfg.NumericFilterProbeMemoEntries, DefaultNumericFilterProbeMemoEntries),
+	}
+	if b.maxSlice < b.minSlice {
+		b.maxSlice = b.minSlice
+	}
+	return b
+}
 
 // numericSliceMemo remembers the probes that found no line Loki fails to convert, and the probes running now. A
 // probe only answers earlier what the counting read answers too, so not sending it never changes an answer: a
@@ -70,8 +104,9 @@ func (m *numericSliceMemo) begin(key string, now time.Time) bool {
 	return true
 }
 
-// end ends the probe of key, remembering it clean until now+numericSliceCleanTTL when it found nothing.
-func (m *numericSliceMemo) end(key string, clean bool, now time.Time) {
+// end ends the probe of key, remembering it clean until now+ttl when it found nothing; the memo holds at most entries
+// clean probes.
+func (m *numericSliceMemo) end(key string, clean bool, now time.Time, ttl time.Duration, entries int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.running, key)
@@ -82,30 +117,30 @@ func (m *numericSliceMemo) end(key string, clean bool, now time.Time) {
 	if m.clean == nil {
 		m.clean = map[string]time.Time{}
 	}
-	if len(m.clean) >= numericSliceMemoMax {
+	if len(m.clean) >= entries {
 		for k, until := range m.clean {
 			if !now.Before(until) {
 				delete(m.clean, k)
 			}
 		}
 		for k := range m.clean {
-			if len(m.clean) < numericSliceMemoMax {
+			if len(m.clean) < entries {
 				break
 			}
 			delete(m.clean, k)
 		}
 	}
-	m.clean[key] = now.Add(numericSliceCleanTTL)
+	m.clean[key] = now.Add(ttl)
 }
 
 // numericSliceSpan is the probe's slice of a window that spans span.
-func numericSliceSpan(span time.Duration) time.Duration {
-	s := span / 64
-	if s < numericSliceMin {
-		s = numericSliceMin
+func (b numericProbeBounds) numericSliceSpan(span time.Duration) time.Duration {
+	s := span / time.Duration(b.slices)
+	if s < b.minSlice {
+		s = b.minSlice
 	}
-	if s > numericSliceMax {
-		s = numericSliceMax
+	if s > b.maxSlice {
+		s = b.maxSlice
 	}
 	return s
 }
@@ -127,10 +162,10 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 		return // no marked read: nothing for the probe to find
 	}
 	from, to, last := check.windows(probe)
-	span := numericSliceSpan(to.Sub(from))
-	if to.Sub(from) < 16*span {
+	if to.Sub(from) < p.numericProbe.minWindow {
 		return // the slice would be a large share of a short window: the counting read answers about as soon
 	}
+	span := p.numericProbe.numericSliceSpan(to.Sub(from))
 	from = to.Add(-span)
 	key := p.contextScopeFingerprint(ctx) + "\x00" + check.sliceQuery(ctx, probe, base)
 	if !p.numericSlices.begin(key, time.Now()) {
@@ -148,7 +183,7 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 		var found bool
 		fw.err, found = check.sliceProbe(sctx, p, probe, base, from, to, last)
 		// Only a probe that read its slice and found no marked row is remembered clean.
-		p.numericSlices.end(key, fw.err == nil && !found && sctx.Err() == nil, time.Now())
+		p.numericSlices.end(key, fw.err == nil && !found && sctx.Err() == nil, time.Now(), p.numericProbe.cleanTTL, p.numericProbe.memoEntries)
 		if fw.err != nil {
 			p.observeInternalOperation(ctx, numericCheckOperation, numericSliceError, time.Since(started))
 		} else if sctx.Err() == nil {

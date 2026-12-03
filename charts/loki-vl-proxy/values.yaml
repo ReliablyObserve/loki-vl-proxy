@@ -247,6 +247,13 @@ extraArgs:
   # max-entries-limit-per-query: "10000"                # Loki's max_entries_limit_per_query: a log query asking for more lines gets Loki's 400; label values requests are capped
   # max-entries-limit-per-query-cap: "false"            # "true" lowers a larger log query limit instead of rejecting it (behaviour before per-tenant limits)
   # detected-fields-max-scan-lines: "2000"              # lines the detected_fields scan reads per request
+  # numeric-filter-guard-max-query-bytes: "8192"       # longest log query written with the exact numeric filter form
+  # numeric-filter-probe-slices: "64"                   # numeric filter probe reads the newest 1/N of the window
+  # numeric-filter-probe-min-slice: "15s"               # shortest slice the numeric filter probe reads
+  # numeric-filter-probe-max-slice: "1m"                # longest slice the numeric filter probe reads
+  # numeric-filter-probe-min-window: "4m"               # shortest window the numeric filter probe runs for
+  # numeric-filter-probe-clean-ttl: "1m"                # a clean probe is not sent again for this long
+  # numeric-filter-probe-memo-entries: "4096"           # clean probes remembered per replica
   # patterns-max-backend-rows: "20000"                  # lines /patterns reads per request
   # patterns-second-pass-max-rows: "8000"               # lines the /patterns second pass reads
   # patterns-second-pass-max-windows: "8"               # windows the /patterns second pass re-reads

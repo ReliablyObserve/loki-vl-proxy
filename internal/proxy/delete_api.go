@@ -301,7 +301,7 @@ func (p *Proxy) deleteFilter(ctx context.Context, req deleteRequest) (string, er
 	if err != nil {
 		return "", notServed("delete-query", err)
 	}
-	prof := loweringProfile(labelFn, streamFields, caps, false)
+	prof := p.loweringProfile(labelFn, streamFields, caps, false)
 	prof = lt.withAliases(prof)
 	f, err := lower.PlanLogFilter(plan, prof)
 	if err != nil {

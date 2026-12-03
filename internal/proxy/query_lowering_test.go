@@ -319,7 +319,7 @@ func TestQueryPlanLowering_ShadowCountsOnlyWhatStaysOnTheTranslator(t *testing.T
 func TestQueryPlanLowering_ServesDetectedLevelFilters(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
 	for _, caps := range []logsql.Capabilities{{}, {NoDetectedLevelBodyScan: true}} {
-		prof := loweringProfile(nil, nil, caps, false)
+		prof := loweringProfileWith(nil, nil, caps, false, 0)
 		for _, q := range []string{
 			`{a="b"} | detected_level="error"`, `{a="b"} | detected_level!="info"`, `{a="b"} | detected_level=~"error|warn"`,
 			`{a="b"} |= "x" | detected_level="unknown" | c="d"`, `{a="b"} | (detected_level="warn")`,
@@ -344,7 +344,7 @@ func TestQueryPlanLowering_ServesDetectedLevelFilters(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestQueryPlanLowering_FallsBackToTheTranslator(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
-	prof := loweringProfile(nil, nil, logsql.Capabilities{}, false)
+	prof := loweringProfileWith(nil, nil, logsql.Capabilities{}, false, 0)
 	for _, q := range []string{"", "*", `rate({a="b"}[5m])`, `{a="b"} | unpack`, `{a="b" |= `, ` {a="b"}`} {
 		if got, ok := p.lowerLogSelect(context.Background(), q, prof); ok {
 			t.Errorf("lowerLogSelect(%q) = %q, want the translator to answer", q, got)
@@ -361,7 +361,7 @@ func TestQueryPlanLowering_FallsBackToTheTranslator(t *testing.T) {
 		}
 	}
 	// A profile whose label function panics: recovered, counted, and the translator's answer is used.
-	boom := loweringProfile(func(string) string { panic("boom") }, nil, logsql.Capabilities{}, false)
+	boom := loweringProfileWith(func(string) string { panic("boom") }, nil, logsql.Capabilities{}, false, 0)
 	if got, ok := p.lowerLogSelect(context.Background(), `{a="b"}`, boom); ok {
 		t.Fatalf("a panicking lowering answered %q", got)
 	}
@@ -378,7 +378,7 @@ func TestLoweringProfile_IsOneMappingForTheShadowAndTheFlip(t *testing.T) {
 	caps := logsql.CapabilitiesFor("v1.49.0")
 	caps.NoDetectedLevelBodyScan = true
 	in := shadowInput{keepLine: true, label: label, streamFields: fields, caps: caps}
-	got, want := in.profile(), loweringProfile(label, fields, caps, true)
+	got, want := in.profile(), loweringProfileWith(label, fields, caps, true, 0)
 	if got.Caps != want.Caps || got.KeepLine != want.KeepLine || !reflect.DeepEqual(got.StreamFields, want.StreamFields) || got.Label("a") != want.Label("a") {
 		t.Fatalf("shadow profile %+v differs from %+v", got, want)
 	}
@@ -513,7 +513,7 @@ func TestQueryPlanLowering_ServesMetricConstructs(t *testing.T) {
 	}
 	on, off := newProxy(false), newProxy(true)
 	withFlipped(on, metricFlipCandidates...)
-	prof := loweringProfile(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false)
+	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, tc := range []struct {
 		query, construct string // construct is the flipped construct that serves the query; empty for none
 	}{
@@ -583,7 +583,7 @@ func TestQueryPlanLowering_ServesMetricConstructs(t *testing.T) {
 // kind of plan it turns away.
 // conformance: architecture-syntax-package-layering
 func TestQueryPlanLowering_WritesTranslatorTextGate(t *testing.T) {
-	prof := loweringProfile(nil, nil, logsql.Capabilities{}, false)
+	prof := loweringProfileWith(nil, nil, logsql.Capabilities{}, false, 0)
 	for q, want := range map[string]bool{
 		`rate({a="b"}[5m])`:      true,
 		`sum(rate({a="b"}[5m]))`: true,
@@ -625,7 +625,7 @@ func TestQueryPlanLowering_WritesTranslatorTextGate(t *testing.T) {
 // conformance: architecture-syntax-package-layering, semantics/keep-before-unwrap-series-identity
 func TestQueryPlanLowering_MetricFlipScreenAndPanic(t *testing.T) {
 	p := newTestProxy(t, "http://unused")
-	prof := loweringProfile(nil, nil, logsql.Capabilities{}, false)
+	prof := loweringProfileWith(nil, nil, logsql.Capabilities{}, false, 0)
 	const kept = `first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`
 	p.flippedConstructs = []string{"LogSelect"}
 	if lower.MetricSetOf(p.flippedConstructs) != 0 {
@@ -644,7 +644,7 @@ func TestQueryPlanLowering_MetricFlipScreenAndPanic(t *testing.T) {
 	if lower.MetricSetOf(p.flippedConstructs) == 0 {
 		t.Fatal("no metric construct is flipped")
 	}
-	boom := loweringProfile(func(string) string { panic("boom") }, nil, logsql.Capabilities{}, false)
+	boom := loweringProfileWith(func(string) string { panic("boom") }, nil, logsql.Capabilities{}, false, 0)
 	if got, ok := p.lowerMetric(context.Background(), `sum(rate({a="b"}[5m]))`, boom); ok {
 		t.Fatalf("a panicking lowering answered %q", got)
 	}

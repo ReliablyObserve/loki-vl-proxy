@@ -168,7 +168,10 @@ why: |
   of its window (a sixty-fourth, between 15 seconds and one minute) and
   replays Loki's pipeline on their stored rows. A probe that found no marked
   row is not sent again for a minute for the same tenant scope and text, nor
-  while the same probe runs for another request (bounded memo). A replay that
+  while the same probe runs for another request (bounded memo). The bounds
+  are flags in the limits registry (-numeric-filter-probe-slices, -min-slice,
+  -max-slice, -min-window, -clean-ttl, -memo-entries), as is the guarded
+  form's text bound (-numeric-filter-guard-max-query-bytes, 8192). A replay that
   fails as Loki fails answers Loki's 400 at once and cancels the counting
   read; anything else (no row, a read error, rows Loki converts, a probe
   still running when the read decides) leaves the decision to the counting

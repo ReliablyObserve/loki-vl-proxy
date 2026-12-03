@@ -177,7 +177,7 @@ func TestServiceNameStreamLabelOnly_KeysApartOnlyWithTheFlag(t *testing.T) {
 // conformance: semantics/service-name-stream-filter
 func TestServiceNameStreamLabelOnly_DeleteKeepsTheDerivedFilter(t *testing.T) {
 	on := serviceNameFlagProxy(t, "http://127.0.0.1:1", true)
-	prof := loweringProfile(nil, on.streamFieldsMap, on.logsqlCapabilities(), false)
+	prof := loweringProfileWith(nil, on.streamFieldsMap, on.logsqlCapabilities(), false, 0)
 	if prof.ServiceNameStreamLabelOnly {
 		t.Fatal("the shared lowering profile (delete, shadows, verdicts) carries the flag")
 	}

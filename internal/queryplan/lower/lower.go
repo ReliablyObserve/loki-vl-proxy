@@ -47,10 +47,13 @@ type Profile struct {
 	// aliasReads are the aliases (AliasField) the plan's groupings name (withAliasReads): a metric query keeps the
 	// value a stream stores under such a name itself, which a parser overwrites, as it keeps a stream label's.
 	aliasReads []string
+	// NumericGuardMaxQueryBytes bounds the text of a log query written with the guarded numeric form
+	// (-numeric-filter-guard-max-query-bytes); 0 is DefaultNumericGuardMaxQueryBytes.
+	NumericGuardMaxQueryBytes int
 	// metric says the log query is the one of a metric row (metricLogQuery).
 	metric bool
 	// numericUnguarded writes a pipeline whose numeric conversion errors the lowering marks without the guarded form,
-	// for a query past numericGuardTextBudget (logSelectQuery).
+	// for a query past its guarded text bound (numericGuardTextBytes, logSelectQuery).
 	numericUnguarded bool
 	// ServiceNameStreamLabelOnly writes a positive service_name selector matcher with the stream filter of the
 	// streams that can hold its rows (translate.SelectorOptions): the operator's -service-name-stream-label-only.
@@ -156,17 +159,26 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 
 // logSelectQuery is the typed query logSelect prints: a range aggregation appends its stats pipe to it. The bool says
 // it holds the pipes that derive detected_level for a filter on it.
-// numericGuardTextBudget bounds the text of a log query written with the guarded numeric form: VictoriaLogs refuses a
+// DefaultNumericGuardMaxQueryBytes bounds the text of a log query written with the guarded numeric form: VictoriaLogs refuses a
 // query longer than its -search.maxQueryLen (16384 bytes by default) before it reads data, and a request may embed the
 // log query in a longer stats query or send it twice. Past it the query is written without the guard
 // (numericUnguarded), as a query whose pipeline does not mark conversion errors: it answers instead of failing, with the
 // remaining difference of semantics/label-filter-numeric-error-label. About ten comparisons fit, three on a name with an
 // underscore (one guard and mark per key it is read from).
-const numericGuardTextBudget = 8192
+// The bound is -numeric-filter-guard-max-query-bytes (Profile.NumericGuardMaxQueryBytes), in the limits registry.
+const DefaultNumericGuardMaxQueryBytes = 8192
+
+// numericGuardTextBytes is prof's bound of the guarded form's text.
+func numericGuardTextBytes(prof Profile) int {
+	if prof.NumericGuardMaxQueryBytes > 0 {
+		return prof.NumericGuardMaxQueryBytes
+	}
+	return DefaultNumericGuardMaxQueryBytes
+}
 
 func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool, error) {
 	q, wrote, guarded, err := logSelectQueryForm(sel, prof)
-	if err != nil || !guarded || len(q.String()) <= numericGuardTextBudget {
+	if err != nil || !guarded || len(q.String()) <= numericGuardTextBytes(prof) {
 		return q, wrote, err
 	}
 	prof.numericUnguarded = true
