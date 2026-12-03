@@ -198,6 +198,7 @@
      "name": "J explore volume, logfmt exact filter",
      "query": "sum by (level, detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | provider=\"stripe\" | drop __error__, __error_details__ [1m]))",
      "covers": [
+      "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
@@ -207,6 +208,7 @@
      "name": "K level count, logfmt exact filter, no drop",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | currency=\"EUR\" [1m]))",
      "covers": [
+      "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
       "loki_api_v1_query_range"
      ]
