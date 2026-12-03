@@ -1,7 +1,7 @@
 {
   "about": "Budgets of the Drilldown request gates (internal/proxy/drilldown_budget_gates_test.go, registry drilldown/page-request-budgets): per page request and per page, at each position of now, range and mode, the [lowest, highest] value seen over runs_per_update runs behind a VictoriaLogs answering every call in latency_per_call_s. Lowered by LVP_DRILLDOWN_BUDGETS_UPDATE=1, never raised without the owner. targets are the owner's goals the budgets move toward.",
   "latency_per_call_s": 4,
-  "runs_per_update": 20,
+  "runs_per_update": 60,
   "targets": {
     "first_paint_s": 1,
     "max_staleness_s": 300
@@ -159,7 +159,7 @@
     },
     "00:07/1h/landing/refresh": {
       "calls": [
-        33,
+        29,
         40
       ],
       "complete_s": [
@@ -235,7 +235,7 @@
         8.1
       ],
       "calls": [
-        22,
+        20,
         25
       ],
       "errors": [
@@ -361,7 +361,7 @@
         8
       ],
       "calls": [
-        4,
+        3,
         5
       ],
       "errors": [
@@ -379,7 +379,7 @@
         8.1
       ],
       "calls": [
-        22,
+        20,
         25
       ],
       "errors": [
@@ -879,7 +879,7 @@
     },
     "00:07/1h/service_labels/refresh": {
       "calls": [
-        14,
+        13,
         24
       ],
       "complete_s": [
@@ -937,7 +937,7 @@
         1
       ],
       "calls": [
-        22,
+        21,
         24
       ],
       "errors": [
@@ -1591,7 +1591,7 @@
         16.1
       ],
       "calls": [
-        17,
+        16,
         22
       ],
       "errors": [
@@ -2258,7 +2258,7 @@
       ],
       "calls": [
         1,
-        5
+        1
       ],
       "errors": [
         0,
@@ -2293,7 +2293,7 @@
         1
       ],
       "calls": [
-        12,
+        9,
         16
       ],
       "errors": [
@@ -2925,11 +2925,11 @@
     },
     "12:26/1h/landing/refresh/index_volume": {
       "answer_s": [
-        8,
+        4,
         8
       ],
       "calls": [
-        5,
+        4,
         5
       ],
       "errors": [
@@ -2937,7 +2937,7 @@
         0
       ],
       "rounds": [
-        2,
+        1,
         2
       ]
     },
@@ -3087,7 +3087,7 @@
     },
     "12:26/1h/landing/repeat/labels": {
       "answer_s": [
-        8.1,
+        4.1,
         8.1
       ],
       "calls": [
@@ -3099,7 +3099,7 @@
         0
       ],
       "rounds": [
-        2,
+        1,
         2
       ]
     },
