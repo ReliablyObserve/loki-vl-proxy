@@ -2461,6 +2461,7 @@
     "internal/proxy/nested_vector_fold_test.go | semantics/nested-aggregation-outer-by-native-routes",
     "internal/proxy/numeric_equality_served_test.go | semantics/label-filter-numeric-equality",
     "internal/proxy/numeric_first_slice_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/proxy/numeric_first_slice_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/label-filter-numeric-equality",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/unwrap-conversion-error",
@@ -4169,7 +4170,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1007,
+      "go": 1008,
       "playwright": 3
     },
     "page_kinds": {
