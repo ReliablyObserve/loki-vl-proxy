@@ -1,0 +1,120 @@
+id: semantics/ungrouped-mixed-parser-sum-filter
+title: 'An ungrouped sum over `| json | logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; the presence class answers it natively, at the VictoriaLogs scan ceiling: 1.1-2.1x Loki cold, 3.3-3.9x on the 6 h mixed rows)'
+pending: true
+proves:
+  - parser-json
+  - parser-logfmt
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: drilldown
+why: |
+  Loki runs both parsers on every line of `sum(count_over_time({...} | json |
+  logfmt | drop __error__, __error_details__ | caller!="" [1m]))` (also `sum by
+  ()`, rate and bytes_over_time): a JSON line keeps the labels the JSON parser
+  wrote, a logfmt line gets the JSON parser's error and then its logfmt keys.
+  The proxy sent such a sum to the parser probe (preferWorkingParser), which
+  read up to 25 recent rows and removed one of the two parsers from the query,
+  so the lines only the removed parser reads lost the label the filter reads.
+  Measured on 1239e9abe, Loki 3.7.10, VictoriaLogs v1.54.0, 6 h of 250,000
+  mixed JSON and logfmt lines: Loki 249,619, the proxy 149,795. Without the
+  drop, Loki answers 400 `JSONParserErr` and the proxy answered 200.
+
+  The sum now goes to the mixed json-and-logfmt raw-row evaluator (the one the
+  grouped sums already used, mixedMetricStages), which runs both parsers in
+  order on every row. Its reading is held to Loki's recorded forward-order
+  table (237 distinct edge lines under five pipelines, pipeline oracle) and to Loki's
+  recorded engine answers over those lines on VictoriaLogs v1.49.0 and v1.54.0:
+  the lenient JSON stage, the first scalar wins, the logfmt stage after the
+  JSON error filling only keys JSON did not write, the first non-empty logfmt
+  value, sanitized keys and aliases, name_extracted collisions. A line's key
+  that sanitizes to __error__ (`..error..=x`, `{"__error__":"x"}`) is not the
+  parsers' error: a filter on __error__ reads the error, as in Loki (the
+  evaluator wrote the key over the error before).
+
+  Answers cached before the fix are not served: the mixed parser metric fence
+  is `@ordered-mixed-parser-metric-v2:` and the ungrouped sum now carries it.
+
+  The presence class (ordered_json_presence_class.go) answers the forward
+  order natively: `count_over_time`, `rate`, `bytes_over_time` and
+  `bytes_rate` under `sum` or `sum by ()` of `| json | logfmt | drop
+  __error__, __error_details__ | K!=""` or `K="v"` (a printable value without
+  a space, a quote, `=` or a backslash). One VictoriaLogs scan unpacks the key
+  (JSON for a line that opens with `{`, logfmt otherwise), marks the rows
+  VictoriaLogs' unpack and Loki's parsers can read differently (dirty: a
+  leading space, an alias word of an underscored key, an empty or unusual
+  value, an apostrophe, a duplicate key, lenient JSON numbers, a logfmt quote
+  that never closes) and counts the clean rows per bucket; the buckets that
+  hold a dirty row are read raw by the evaluator. A window whose stored field
+  names hold the key (a stream label or structured metadata Loki reads
+  instead) goes to the evaluator. The guards are held to Loki's recorded
+  answers over the forward-order table (every clean line has Loki's keep and
+  value on VictoriaLogs v1.49.0 and v1.54.0, each guard fires on its target
+  lines) and to the evaluator over seeded generated lines
+  (TestPresenceClassGuardsMatchEvaluatorGenerated). The reverse order (`|
+  logfmt | json`), other filters and functions, grouped sums and instant
+  queries stay on the raw-row evaluator. A sum with no label filter after
+  the parsers runs no parser (semantics/ungrouped-sum-skips-parsers); a sum
+  without a label keeps the probe. A label filter only before the parsers
+  (`{…} | detected_level="info" | json | logfmt | drop …`, perf-smoke DL4)
+  reads no parsed label: such a sum keeps the route it had before (one
+  stats call, held to Loki as a range and an instant query in
+  TestMixedParserUngroupedSumMatchesLoki); routing it to the evaluator made
+  DL4 15x slower than main.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum(count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by () (count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))'
+      - query: 'sum(rate({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller="handler1.go:1" [1m]))'
+      - query: 'sum(count_over_time({app="mixed-ungrouped-filter"} | json | logfmt | caller!="" [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's values: every line whose label the filter reads after
+    both parsers, JSON and logfmt lines alike; without the drop, Loki's 400
+    `JSONParserErr`. Unit proof against Loki's own answers:
+    TestMixedParserForwardOrderMatchesRecordedLoki (the evaluator's labels and
+    keep decision equal Loki's pipeline answers over the 237-line table),
+    TestMixedParserForwardOrderSumsMatchLoki and
+    TestMixedParserUngroupedSumMatchesLoki (the class's sums through the HTTP
+    route equal Loki's recorded engine answers on VictoriaLogs v1.49.0 and
+    v1.54.0 run in process, LVP_RUN_ORACLES=1, and the presence class serves
+    each sum of its shape), TestPresenceClassGuardsMatchRecordedLoki and
+    TestPresenceClassGuardsMatchEvaluatorGenerated (the presence class's
+    dirty-row guards against Loki's recorded readings and the evaluator), and TestParserSumMatchesLoki
+    (internal/querycorpus: the filtered ungrouped sums of its mixed and logfmt
+    streams, recorded on main as open differences, now match Loki at an
+    instant and over three step shapes on both versions).
+gap:
+  status: fixed
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/ordered_json_metric.go mixedMetricStages, skipsParsedErrorKey; internal/proxy/ordered_json_presence_class.go'
+  loki: 'both parsers run on every line; a filter on __error__ reads the parsers'' error (recorded: mixed_parser_forward_order, mixed_parser_forward_order_sum, mixed_parser_ungrouped_sum)'
+  proxy: 'the parser probe removed one parser, so the lines only the other reads lost the filtered label'
+  planned_test: 'TestMixedParserForwardOrderMatchesRecordedLoki, TestMixedParserForwardOrderSumsMatchLoki, TestMixedParserUngroupedSumMatchesLoki, TestPresenceClassGuardsMatchRecordedLoki, TestPresenceClassGuardsMatchEvaluatorGenerated'
+  fixed_by: "this change"
+  clusters: []
+  visual: none
+  visual_reason: 'no Grafana page over the visual stack''s data sends an ungrouped sum with a label filter after both parsers; Logs Drilldown sends the unfiltered sum (semantics/ungrouped-sum-skips-parsers). The difference is shown by the recorded differentials and the case stream of test/casefixtures'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'the presence class is one VictoriaLogs scan that unpacks the key and evaluates the dirty-row guards on every row; the proxy adds nothing to it (direct VictoriaLogs timing of the same query equals the proxy cold within 5%). Measured 2026-12-03, Loki 3.7.10 (results and chunk caches off for cold), VictoriaLogs v1.54.0, 1,000,000 rows a day per stream, 15 interleaved runs: pure logfmt (payment-service shape) 1.5-1.7x Loki at 1 h, 1.7-1.9x at 6 h, 2.03-2.12x at 24 h; mixed JSON and logfmt 1.1-1.3x at 1 h and 24 h, 3.3-3.9x at 6 h; 0.79-1.43x where 20% of the lines carry a logfmt prefix before a JSON body. Warm answers 0.2-0.3 ms against Loki''s 3-4 ms. On the mixed stream at 6 h the same scan without the guards reads in about 290 ms and the guards add about 450 ms; every guard holds a recorded Loki difference (TestPresenceClassGuardsMatchRecordedLoki logs which lines each guard alone separates), and cheaper spellings were measured (case-insensitive phrases, combined regexps, query-level filters, substring sets: no gain beyond those kept). The reverse order, other filters and functions and instant queries stay on the raw-row route (about 6x Loki at 6 h, limit errors above -backend-max-decoded-response-bytes or -manual-range-metric-row-limit)'
+    follow_up: 'a window certificate that drops guards whose hazard no row of a stored window holds (proxy index layer), the reverse order and instant queries in the class'
