@@ -1019,6 +1019,10 @@
     "semantics/pattern-line-filter-invalid-captures | query",
     "semantics/patterns-history-window-reads | compare:observed",
     "semantics/patterns-history-window-reads | query",
+    "semantics/patterns-history-window-row-bound | compare:observed",
+    "semantics/patterns-history-window-row-bound | gap:fixed",
+    "semantics/patterns-history-window-row-bound | perf",
+    "semantics/patterns-history-window-row-bound | query",
     "semantics/pipeline-error-text-parity | compare:exact",
     "semantics/pipeline-error-text-parity | perf",
     "semantics/pipeline-error-text-parity | query",
@@ -2660,6 +2664,13 @@
     "internal/proxy/patterns_history_parallel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_history_parallel_test.go | patterns-loki-mining",
     "internal/proxy/patterns_history_parallel_test.go | semantics/patterns-history-window-reads",
+    "internal/proxy/patterns_history_rows_test.go | drilldown/patterns-full-range-counts",
+    "internal/proxy/patterns_history_rows_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_history_rows_test.go | peer-cache-patterns",
+    "internal/proxy/patterns_history_rows_test.go | semantics/patterns-history-window-row-bound",
+    "internal/proxy/patterns_history_vl_test.go | drilldown/patterns-full-range-counts",
+    "internal/proxy/patterns_history_vl_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_history_vl_test.go | semantics/patterns-history-window-row-bound",
     "internal/proxy/patterns_mine_parallel_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_mine_parallel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_mine_parallel_test.go | patterns-loki-mining",
@@ -4225,13 +4236,13 @@
     "case_consumers": {
       "any": 52,
       "api": 128,
-      "drilldown": 76,
+      "drilldown": 77,
       "explore": 294,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1032,
+      "go": 1034,
       "playwright": 3
     },
     "page_kinds": {
@@ -4250,10 +4261,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 133,
+    "shape_covers_distinct": 134,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 551
+    "wired_items": 552
   },
   "gates": [
     "A/B shape selection",
