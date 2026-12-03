@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `| logfmt` parse-risk probe, sent before a stats pushdown over lines that hold a grouped label only in the body, reads the repeated-key and key-assignment tests in cheaper spellings that match the same lines: the repeated-key regexp runs only behind the key as a phrase twice, and `(?:^| )key=` is an exact-prefix test or a substring search. The probe returns the same verdict (held equal on VictoriaLogs v1.49.0, v1.54.0 and v1.55.0 over 700,000 lines holding quotes, empty values, repeated keys, newlines, control characters, non-ASCII text and invalid UTF-8); over 300,000 well-formed lines the probe takes about half the time (2.1 to 1.0 s on v1.49.0 and v1.54.0, 2.5 to 1.2 s on v1.55.0).
 
+## [2.434.0] - 2026-12-03
+
 ### Fixed
 
 - A label filter after `| logfmt` or `| json` on a label named like an OpenTelemetry attribute (`host_id`, `k8s_pod_name`, `service_version` and the other names `-translate-otel-attributes` maps under the default `-label-style=underscores`, and learned aliases spelled with dots) dropped every line whose entry did not store the dotted field. The Logs Drilldown Fields breakdown `sum by (host_id) (count_over_time({cluster="cy"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))` answered no series where Loki answered one per host, and `{cluster="cy"} | logfmt | host_id="h-1"` returned no lines. The query plan wrote the filter on the stored field `host.id` alone; it now reads the stored field where the entry holds it and the parsed key otherwise, as Loki's label of that name reads. Held to Loki's recorded answers over VictoriaLogs v1.49.0 and v1.54.0 for 22 metric and 10 log queries (semantics/otel-name-label-filter-after-parser). A grouping by such a label over entries holding both spellings still answers one series per spelling (semantics/otel-label-grouping-after-parser, open).
@@ -21,9 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - A Logs Drilldown patterns page over a range longer than three hours, such as `{env="production"}` over 24h, counts the part of the range before the pattern state's samples even when one VictoriaLogs read of it would return more rows than `-patterns-max-counts-rows`. Such a read was dropped: the chart showed only the last three hours, and every request read the 21 hours again (about 2 s of VictoriaLogs work each time). The read is now split in halves until each part fits, and the size that fit is remembered for the selector, so later reads (the next request, the background prewarm, another replica) go straight to it; a history that fits is still one read. The background prewarm counts the 24h range's history first, then the 12h and 6h ranges, so the page with the most to read is warm first. The history's cached windows and the counts flow's have separate cache keys (both change once): the two counted a step that crosses a window's edge differently and could lose or double its lines when one read the other's window.
-
-### Fixed
-
 
 ### Added
 
