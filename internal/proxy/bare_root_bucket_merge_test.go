@@ -340,36 +340,105 @@ func sortMatrix(v any) {
 	})
 }
 
-// A window whose stats answer cannot fit the read's body limit goes to the raw evaluator before the read; a count
-// that cannot be read, or an answer that fits, leaves the read to go on.
+// A window whose stats answer cannot fit the read's body limit goes to the raw evaluator before the read, and a
+// verdict that sent a window there is kept, scoped like the metadata listings it comes from; a count that cannot be
+// read, or an answer that fits, leaves the read to go on.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
-func TestRootReadFits(t *testing.T) {
+func TestRootProbeVerdicts(t *testing.T) {
 	from := time.Unix(1_800_000_000, 0)
-	for _, tc := range []struct {
-		name    string
-		reply   string
-		status  int
-		buckets int64
-		agg     string
-		want    bool
-	}{
-		{"few series", `{"u":"500"}`, 200, 66, avgBucketSum, true},
-		{"54,000 series over 66 buckets with two results", `{"u":"54486"}`, 200, 66, avgBucketSum, false},
-		{"the same with one result per bucket", `{"u":"54486"}`, 200, 66, firstBucketStats, true},
-		{"a count that is no number", `{"u":"x"}`, 200, 66, avgBucketSum, true},
-		{"a failed count", `boom`, 500, 66, avgBucketSum, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.reply + "\n"))
-			}))
-			defer backend.Close()
-			p := newTestProxy(t, backend.URL)
-			if got := p.rootReadFits(context.Background(), `app:="a" | unpack_json`, from, from.Add(time.Hour), tc.buckets, tc.agg); got != tc.want {
-				t.Fatalf("rootReadFits = %v, want %v", got, tc.want)
+	to := from.Add(time.Hour)
+	type backendCalls struct{ fields, streams, count int }
+	serve := func(fieldHits int64, extraStored bool, count string, countStatus int) (*httptest.Server, *backendCalls) {
+		calls := &backendCalls{}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/select/logsql/field_names":
+				calls.fields++
+				names := fmt.Sprintf(`{"value":"_msg","hits":%d},{"value":"app","hits":%d}`, fieldHits, fieldHits)
+				if extraStored {
+					names += fmt.Sprintf(`,{"value":"trace_id","hits":%d}`, fieldHits/2)
+				}
+				_, _ = w.Write([]byte(`{"values":[` + names + `]}`))
+			case "/select/logsql/stream_field_names":
+				calls.streams++
+				_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+			default:
+				calls.count++
+				w.WriteHeader(countStatus)
+				_, _ = w.Write([]byte(count + "\n"))
 			}
-		})
+		}))
+		return srv, calls
 	}
+	probe := func(p *Proxy, agg string) string {
+		return p.rootProbe(context.Background(), `app:="a" | unpack_json`, from, to, "amount", 66, agg)
+	}
+	t.Run("rows that cannot fill the answer need no count", func(t *testing.T) {
+		srv, calls := serve(500, false, `{"u":"1"}`, 200)
+		defer srv.Close()
+		if v := probe(newTestProxy(t, srv.URL), avgBucketSum); v != "" || calls.count != 0 {
+			t.Fatalf("verdict %q with %d count calls", v, calls.count)
+		}
+	})
+	t.Run("many series do not fit and the verdict is kept", func(t *testing.T) {
+		srv, calls := serve(300_000, false, `{"u":"54486"}`, 200)
+		defer srv.Close()
+		p := newTestProxy(t, srv.URL)
+		if v := probe(p, avgBucketSum); v != rootTooLarge {
+			t.Fatalf("verdict %q, want %q", v, rootTooLarge)
+		}
+		first := *calls
+		if v := probe(p, avgBucketSum); v != rootTooLarge || *calls != first {
+			t.Fatalf("a repeat sent calls: %+v then %+v (verdict %q)", first, *calls, v)
+		}
+		if v := probe(p, firstBucketStats); v != "" {
+			t.Fatalf("one result per bucket fits, got %q", v)
+		}
+	})
+	t.Run("stored fields the canonical value cannot hold are kept too", func(t *testing.T) {
+		srv, calls := serve(1000, true, `{"u":"1"}`, 200)
+		defer srv.Close()
+		p := newTestProxy(t, srv.URL)
+		if v := probe(p, avgBucketSum); v != rootLabelsUnproven {
+			t.Fatalf("verdict %q", v)
+		}
+		first := *calls
+		if v := probe(p, avgBucketSum); v != rootLabelsUnproven || *calls != first {
+			t.Fatalf("a repeat sent calls: %+v then %+v", first, *calls)
+		}
+	})
+	t.Run("a count that cannot be read leaves the read to go on, and is not kept", func(t *testing.T) {
+		srv, calls := serve(300_000, false, `boom`, 500)
+		defer srv.Close()
+		p := newTestProxy(t, srv.URL)
+		if v := probe(p, avgBucketSum); v != "" {
+			t.Fatalf("verdict %q", v)
+		}
+		if v := probe(p, avgBucketSum); v != "" || calls.count != 2 {
+			t.Fatalf("verdict %q after %d count calls", v, calls.count)
+		}
+	})
+	t.Run("a proceed is never kept", func(t *testing.T) {
+		srv, calls := serve(500, false, `{"u":"1"}`, 200)
+		defer srv.Close()
+		p := newTestProxy(t, srv.URL)
+		probe(p, avgBucketSum)
+		probe(p, avgBucketSum)
+		if calls.fields != 2 {
+			t.Fatalf("%d field listings for two probes: a proceed was kept", calls.fields)
+		}
+	})
+	t.Run("another tenant does not meet the verdict", func(t *testing.T) {
+		srv, calls := serve(1000, true, `{"u":"1"}`, 200)
+		defer srv.Close()
+		p := newTestProxy(t, srv.URL)
+		probe(p, avgBucketSum)
+		other := context.WithValue(context.Background(), orgIDKey, "other")
+		before := calls.fields
+		p.rootProbe(other, `app:="a" | unpack_json`, from, to, "amount", 66, avgBucketSum)
+		if calls.fields == before {
+			t.Fatal("a verdict was read across tenants")
+		}
+	})
 }

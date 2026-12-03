@@ -148,12 +148,9 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 	}
 	statsAggFunc := unwrapBucketAgg(manualFunc)
 	fetchStart := startT.Add(-window)
-	// The probe goes first: a request it sends to the raw evaluator has paid for no stats read.
-	if !p.rootStoredFieldsHeld(ctx, base, fetchStart, endT, spec.unwrapField) {
-		return p.rootVerdict(rootLabelsUnproven)
-	}
-	if !p.rootReadFits(ctx, base, fetchStart, endT, readGridBuckets(startT, endT, window, bucket)+1, statsAggFunc) {
-		return p.rootVerdict(rootTooLarge)
+	// The probes go first: a request they send to the raw evaluator has paid for no stats read.
+	if verdict := p.rootProbe(ctx, base, fetchStart, endT, spec.unwrapField, readGridBuckets(startT, endT, window, bucket)+1, statsAggFunc); verdict != "" {
+		return p.rootVerdict(verdict)
 	}
 	noteReadGrid(ctx, "root-buckets", step, window, bucket, readGridBuckets(startT, endT, window, bucket))
 	markQueryStepsRoute(ctx, "root-buckets")
@@ -269,6 +266,13 @@ func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeri
 // of the series holds: a stream label, a level field, or one of VictoriaLogs' own. A row's other stored fields (the
 // structured metadata of its entry) are labels of the raw evaluator's series; the canonical value does not carry them.
 func (p *Proxy) rootStoredFieldsHeld(ctx context.Context, base string, from, to time.Time, unwrapField string) bool {
+	held, _, _ := p.rootStoredFields(ctx, base, from, to, unwrapField)
+	return held
+}
+
+// rootStoredFields is rootStoredFieldsHeld that also returns the rows the selection holds (the most hits of a field,
+// which bounds the distinct series), 0 when unknown. The two listings are read at once.
+func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time.Time, unwrapField string) (held bool, rows int64, known bool) {
 	head := base
 	if at := translator.FirstTopLevelPipe(base); at >= 0 {
 		head = base[:at]
@@ -277,34 +281,109 @@ func (p *Proxy) rootStoredFieldsHeld(ctx context.Context, base string, from, to 
 	params.Set("query", strings.TrimSpace(head))
 	params.Set("start", from.UTC().Format(time.RFC3339Nano))
 	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	type streamsRead struct {
+		names []string
+		err   error
+	}
+	streamsCh := make(chan streamsRead, 1)
+	go func() {
+		names, err := p.fetchStreamFieldNamesCached(ctx, params)
+		streamsCh <- streamsRead{names, err}
+	}()
 	body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("root_stored_fields", ctx, params), "/select/logsql/field_names", params)
-	if err != nil {
-		return false
+	streams := <-streamsCh
+	if err != nil || streams.err != nil {
+		return false, 0, false // a failed listing proves nothing
 	}
 	var names vlFieldNamesResponse
 	if stdjson.Unmarshal(body, &names) != nil {
-		return false
+		return false, 0, false
 	}
-	streams, err := p.fetchStreamFieldNamesCached(ctx, params)
-	if err != nil {
-		return false
-	}
-	streamNames := make(map[string]bool, len(streams))
-	for _, name := range streams {
+	streamNames := make(map[string]bool, len(streams.names))
+	for _, name := range streams.names {
 		streamNames[name] = true
 	}
 	toVL := p.labelsFor(ctx).ToVL(unwrapField)
 	for _, item := range names.Values {
 		name := item.Value
+		rows = max(rows, item.Hits)
 		if rootStoredFields[name] || streamNames[name] {
 			if name == toVL {
-				return false
+				return false, 0, true
 			}
 			continue
 		}
-		return false
+		return false, 0, true
 	}
-	return true
+	return true, rows, true
+}
+
+// rootProbeVerdict is what the probes of a window found when they sent it to the raw evaluator: the stored fields the
+// canonical value cannot hold, or the distinct series whose stats answer cannot fit the read. Only these are kept: the
+// raw evaluator is the exact answer for both, so a stale entry costs a faster answer at most, where a kept "proceed"
+// could hide a stored field that appeared since.
+type rootProbeVerdict struct {
+	Labels bool  `json:"labels,omitempty"`
+	Series int64 `json:"series,omitempty"`
+}
+
+// rootProbeTTL is how long a verdict is kept; rootProbeRound the grid the window ends are rounded to, so the refreshes
+// of one panel meet the entry.
+const (
+	rootProbeTTL   = time.Minute
+	rootProbeRound = 5 * time.Minute
+)
+
+// rootProbeKey is the cache key of a window's verdict: the tenant and auth scope of the metadata listings, the selector
+// and pipeline, the unwrapped label, the stats limit and the window rounded to rootProbeRound.
+func (p *Proxy) rootProbeKey(ctx context.Context, base string, from, to time.Time, unwrapField string) string {
+	params := url.Values{}
+	params.Set("query", base)
+	params.Set("start", from.Truncate(rootProbeRound).UTC().Format(time.RFC3339))
+	params.Set("end", to.Truncate(rootProbeRound).UTC().Format(time.RFC3339))
+	params.Set("field", unwrapField)
+	params.Set("limit", strconv.FormatInt(maxStatsBucketResponseBytes, 10))
+	return p.metadataFieldNamesCacheKey(ctx, "rootv:", params)
+}
+
+// rootProbe is the verdict string of the probes ("" = the stats read may go on): the cached verdict of the window, or
+// the stored fields of the rows, then the size of the stats answer.
+func (p *Proxy) rootProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string) string {
+	key := p.rootProbeKey(ctx, base, from, to, unwrapField)
+	funcs, funcsOK := statsFunctions(statsAggFunc)
+	if cached, ok := p.cacheGet(ctx, p.streamFieldNamesCache, key); ok {
+		var v rootProbeVerdict
+		if stdjson.Unmarshal(cached, &v) == nil {
+			if v.Labels {
+				return rootLabelsUnproven
+			}
+			if funcsOK && !rootAnswerFits(v.Series, buckets, len(funcs)) {
+				return rootTooLarge
+			}
+		}
+	}
+	held, rows, known := p.rootStoredFields(ctx, base, from, to, unwrapField)
+	if !held {
+		if known {
+			p.storeRootVerdict(key, rootProbeVerdict{Labels: true})
+		}
+		return rootLabelsUnproven
+	}
+	if !funcsOK || rootAnswerFits(rows, buckets, len(funcs)) {
+		return "" // even one series per row fits
+	}
+	series, ok := p.rootSeriesCountOf(ctx, base, from, to)
+	if !ok || rootAnswerFits(series, buckets, len(funcs)) {
+		return ""
+	}
+	p.storeRootVerdict(key, rootProbeVerdict{Series: series})
+	return rootTooLarge
+}
+
+func (p *Proxy) storeRootVerdict(key string, v rootProbeVerdict) {
+	if encoded, err := stdjson.Marshal(v); err == nil {
+		p.streamFieldNamesCache.SetWithTTL(key, encoded, rootProbeTTL)
+	}
 }
 
 // lowerRootIdentity is the text of a range function at the root whose series are the dynamic identity of a parser,
@@ -397,23 +476,23 @@ var rootSeriesCount = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: log
 // 54,000 series); the estimate rounds down, so a read it lets through may still be too large and falls back.
 const rootStatsBytesPerPoint = 10
 
-// rootReadFits tells whether the stats answer of the bucket merge fits the stats read's body limit: VictoriaLogs
-// answers every series at every bucket, so the answer holds series x buckets x results points whatever the lines.
-// A window with so many series would be read up to the limit and then answered by the raw evaluator, the work paid
-// twice; the distinct series are counted first (one small query) and such a request goes to the raw evaluator at
-// once. A count that cannot be read is no verdict: the read goes on and falls back by itself.
-func (p *Proxy) rootReadFits(ctx context.Context, base string, from, to time.Time, buckets int64, statsAggFunc string) bool {
-	funcs, ok := statsFunctions(statsAggFunc)
-	if !ok {
-		return true
-	}
+// rootAnswerFits tells whether the stats answer of series x buckets x results points fits the stats read's body limit:
+// VictoriaLogs answers every series at every bucket, whatever the lines. A count of 0 is unknown and fits.
+func rootAnswerFits(series, buckets int64, results int) bool {
+	return series*buckets*int64(results)*rootStatsBytesPerPoint <= maxStatsBucketResponseBytes
+}
+
+// rootSeriesCountOf counts the distinct series of the canonical value in the window with one small query, the work a
+// stats read would otherwise pay up to the limit before the raw evaluator answers. A count that cannot be read is no
+// verdict: the read goes on and falls back by itself.
+func (p *Proxy) rootSeriesCountOf(ctx context.Context, base string, from, to time.Time) (int64, bool) {
 	row, ok := p.rateCounterStatsRow(ctx, base+" "+rootSeriesCount.String(), from, to)
 	if !ok {
-		return true
+		return 0, false
 	}
 	series, err := strconv.ParseInt(row["u"], 10, 64)
 	if err != nil {
-		return true
+		return 0, false
 	}
-	return series*buckets*int64(len(funcs))*rootStatsBytesPerPoint <= maxStatsBucketResponseBytes
+	return series, true
 }
