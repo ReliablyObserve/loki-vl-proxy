@@ -106,6 +106,10 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 			// The forwarding peer reads the range itself, with the count made here.
 			return nil, false, false, patternsNoState{set: true, lines: lines}
 		}
+		if r.Context().Err() != nil {
+			// The client went away while the state was read or waited for: nothing more is read for it.
+			return nil, false, false, noState
+		}
 	}
 	ctx := r.Context()
 	if lines < 0 { // not counted by the state

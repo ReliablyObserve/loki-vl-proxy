@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The built-in `-stats-query-range-concurrency` is now 6 (it was 4). A Logs Drilldown Fields tab of up to six fields answers every chart at once, as Loki does; before, the fifth and sixth chart of a six-field service waited about 200 ms for a slot (`-stats-query-range-inter-query-delay-ms`, unchanged at 200). On a real Grafana Fields tab of six fields the page completes in 1.19 s instead of 1.37 s, equal to Loki's 1.21 s. VictoriaLogs sees up to 6 concurrent breakdown calls per replica instead of 4: measured under 16 users loading a 12-field tab at once on a 4-CPU VictoriaLogs, its CPU went from 26% to 39% with `/labels` still answered in 14 ms at the 99th percentile. Set `-stats-query-range-concurrency=4` to restore the earlier behaviour.
 
+### Performance
+
+- A `/loki/api/v1/patterns` request stops its work when its client leaves. Logs Drilldown leaves a request when the user changes the time range or leaves the Patterns tab. Before, the request went on through every tier. Each later VictoriaLogs read failed at once, but each was counted as a VictoriaLogs call of the request (`loki_vl_proxy_upstream_calls_per_request`, `loki_vl_proxy_served_vl_calls_total`) and wrote an ERROR line. A 24h request of a busy selector cancelled during its first read recorded 34 VictoriaLogs calls, with 1 sent. It now records 1 and uses 79% fewer allocations. A request that waits for the selector's pattern state while another request reads it now stops waiting when its client leaves. Before, it waited until the other read ended. While a background build reads a window of a selector's lines, a request for the selector is answered from the counts at once, as documented. Before, it waited until the window read ended, and could get the state's answer when the build ended during that wait. A complete request reads VictoriaLogs as before (28 calls for a 24h request of a busy selector) and gets the same answer.
+
 ## [2.413.0] - 2026-12-02
 
 ### Fixed

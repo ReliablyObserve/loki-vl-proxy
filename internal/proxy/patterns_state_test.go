@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -33,6 +34,10 @@ type fakeStateVL struct {
 	countsCalls int
 	// beforeCount, when set, runs before a count query is answered (outside the lock).
 	beforeCount func()
+	// beforeLines, when set, runs before a lines query is answered (outside the lock).
+	beforeLines func()
+	// received counts every request the fake answers.
+	received atomic.Int32
 }
 
 var stateDigits = regexp.MustCompile(`[0-9]+`)
@@ -96,15 +101,19 @@ func (f *fakeStateVL) add(rows ...stateRow) {
 	f.rows = append(f.rows, rows...)
 }
 
-func (f *fakeStateVL) server(t *testing.T) *httptest.Server {
+func (f *fakeStateVL) server(t testing.TB) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		q := r.Form.Get("query")
 		from, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
 		to, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		f.received.Add(1)
 		if f.beforeCount != nil && strings.HasSuffix(q, "| stats count() as c") {
 			f.beforeCount()
+		}
+		if f.beforeLines != nil && strings.Contains(q, "| sort by (_stream_id, _time, _msg)") {
+			f.beforeLines()
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -159,7 +168,7 @@ func stateLines(stream, level, format string, at time.Time, n int) []stateRow {
 // real clock, so the windows before it are settled and cached as on a live proxy.
 var stateNow = time.Now().UTC().Truncate(time.Hour).Add(-24 * time.Hour)
 
-func newStateProxy(t *testing.T, vl *fakeStateVL, now *time.Time, maxBytes int64) *Proxy {
+func newStateProxy(t testing.TB, vl *fakeStateVL, now *time.Time, maxBytes int64) *Proxy {
 	t.Helper()
 	p := newPatternCountsProxy(t, vl.server(t).URL, 0)
 	p.patternsExactMaxLines = 100_000

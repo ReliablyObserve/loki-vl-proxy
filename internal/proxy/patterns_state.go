@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fj "github.com/valyala/fastjson"
@@ -117,9 +118,14 @@ func (st *patternStateStore) close(ctx context.Context) {
 }
 
 // patternTenantState is one tenant's streams. Its lock is held while a request reads lines into it, so requests
-// of a tenant are answered one at a time and a range's lines are read once.
+// of a tenant are answered one at a time and a range's lines are read once. A request waits for the lock only as
+// long as its client waits (patternStateLock.lockCtx).
 type patternTenantState struct {
-	mu sync.Mutex
+	mu patternStateLock
+	// building is set while a background build reads the state's lines (buildPatternStateInBackground): a request
+	// is then answered without the state at once, without waiting for the lock the build holds while it reads a
+	// window.
+	building atomic.Bool
 	// miner holds each stream's clusterer at each level; its samples are keyed by the start of their 10 s sample.
 	miner *patternMiner
 	// newest is each stream's newest line read, in unix nanoseconds, and atNewest the lines read at that time, by
@@ -153,6 +159,44 @@ type patternSelectorState struct {
 }
 
 func (s *patternSelectorState) key() string { return s.selector }
+
+// patternStateLock is the lock of a tenant's pattern state, which a request can stop waiting for: a one-slot
+// channel, usable as its zero value.
+type patternStateLock struct {
+	once sync.Once
+	slot chan struct{}
+}
+
+func (l *patternStateLock) ch() chan struct{} {
+	l.once.Do(func() { l.slot = make(chan struct{}, 1) })
+	return l.slot
+}
+
+// Lock takes the lock, waiting as long as it takes.
+func (l *patternStateLock) Lock() { l.ch() <- struct{}{} }
+
+// lockCtx takes the lock, or returns ctx's error when ctx ends first: a request whose client went away stops
+// waiting for another request's or a build's read.
+func (l *patternStateLock) lockCtx(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case l.ch() <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Unlock releases the lock. Releasing a lock not held is a bug, as with sync.Mutex.
+func (l *patternStateLock) Unlock() {
+	select {
+	case <-l.ch():
+	default:
+		panic("patterns: unlock of an unlocked pattern state")
+	}
+}
 
 // patternFoldedCluster is a cluster of a stream that went idle: a finished stream trains nothing more, so its
 // pattern and samples are all an answer needs.
@@ -189,7 +233,15 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	// A state per tenant and selector: a selector's patterns depend on its own lines alone, not on which other
 	// selectors a peer happened to read, so the peer that holds it answers as any other would.
 	t := store.tenant(p.patternStateTenantKey(r) + "\x00" + selector)
-	t.mu.Lock()
+	if t.building.Load() {
+		// The build holds the lock while it reads a window: answered without the state now, not after the read.
+		p.observeInternalOperation(ctx, "patterns_state", "building", 0)
+		return nil, 0, -1, false
+	}
+	if t.mu.lockCtx(ctx) != nil {
+		// The client went away while another request or the build read the state: nothing more is read for it.
+		return nil, 0, -1, false
+	}
 	defer t.mu.Unlock()
 
 	key := p.patternStateKey(r, scope)
@@ -299,6 +351,7 @@ func (p *Proxy) buildPatternStateInBackground(r *http.Request, t *patternTenantS
 	}
 	s := &patternSelectorState{fromNs: retainFromNs, toNs: retainFromNs, streams: make(map[string]struct{}), building: true, selector: selector}
 	t.selectors[selector] = s
+	t.building.Store(true)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	stop := context.AfterFunc(store.ctx, cancel)
 	store.wg.Add(1)
@@ -318,6 +371,7 @@ func (p *Proxy) buildPatternStateInBackground(r *http.Request, t *patternTenantS
 		ok := p.readPatternStateWindows(ctx, t, selector, s, scope, retainFromNs, now.UnixNano())
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		t.building.Store(false)
 		if !ok {
 			delete(t.selectors, selector)
 			p.observeInternalOperation(ctx, "patterns_state", "build_failed", time.Since(started))
