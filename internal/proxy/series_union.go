@@ -9,9 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
-	"unsafe"
+	"sync"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
@@ -139,55 +139,59 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 	keys := (*kp)[:0]
 	defer func() { *kp = keys; seriesKeysPool.Put(kp) }()
 
-	sb := jsonBuilderPool.Get().(*strings.Builder)
-	sb.Reset()
+	bp := seriesAnswerPool.Get().(*[]byte)
+	buf := append((*bp)[:0], seriesAnswerHeader...)
 	pooled := true
 	defer func() {
-		// A builder that holds a large answer leaves the pool with it: the answer is its bytes, not a copy.
+		// A buffer that holds a large answer leaves the pool with it: the answer is its bytes, not a copy.
 		if pooled {
-			jsonBuilderPool.Put(sb)
+			*bp = buf[:0]
+			seriesAnswerPool.Put(bp)
 		}
 	}()
-	sb.WriteString(seriesAnswerHeader)
-	first := true
 	// Loki lists a label set once. VictoriaLogs lists each stream once, but two streams can read as one label set
 	// after the label names are translated (service.name and service_name, a stream that already holds the
 	// derived service_name), so each series is remembered by a 64-bit hash of its JSON: about 8 bytes a series, and a
 	// collision (about 1 in 2e8 for a million series) would leave one series out.
 	seed := maphash.MakeSeed()
 	seen := make(map[uint64]struct{})
-	var ent strings.Builder
+	// One pair of maps serves every entry: the stream's labels as VictoriaLogs names them, and as Loki does.
+	stream := make(map[string]string, 8)
+	labels := make(map[string]string, 8)
+	first := true
 
 	err := eachVLStreamsEntry(r, func(elem []byte) error {
 		item, perr := fjp.ParseBytes(elem)
 		if perr != nil {
 			return errVLBodyNotJSON
 		}
-		stream := parseStreamLabels(string(item.GetStringBytes("value")))
+		clear(stream)
+		parseStreamLabelsInto(string(item.GetStringBytes("value")), stream)
 		if len(stream) == 0 {
 			return nil
 		}
-		labels := lt.TranslateLabelsMap(stream)
+		clear(labels)
+		lt.TranslateLabelsMapInto(stream, labels)
 		ensureSyntheticServiceName(labels)
 		keys = keys[:0]
 		for k := range labels {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys)
-		ent.Reset()
-		writeSeriesEntry(&ent, keys, labels)
-		entry := ent.String()
-		h := maphash.String(seed, entry)
+		slices.Sort(keys)
+		mark := len(buf)
+		if !first {
+			buf = append(buf, ',')
+		}
+		at := len(buf)
+		buf = appendSeriesEntry(buf, keys, labels)
+		h := maphash.Bytes(seed, buf[at:])
 		if _, dup := seen[h]; dup {
+			buf = buf[:mark]
 			return nil
 		}
 		seen[h] = struct{}{}
-		if !first {
-			sb.WriteByte(',')
-		}
 		first = false
-		sb.WriteString(entry)
-		if size := int64(sb.Len() + len(seriesAnswerFooter)); seriesAnswerOverLimit(size, limit) {
+		if size := int64(len(buf) + len(seriesAnswerFooter)); seriesAnswerOverLimit(size, limit) {
 			p.observeInternalOperation(ctx, "series_response_cap", "rejected", 0)
 			p.log.Warn("series response exceeds -series-max-response-bytes",
 				"backend.route", "/select/logsql/streams", "bytes_read", size, "limit", limit, "limit_flag", flagSeriesMaxResponseBytes)
@@ -198,34 +202,64 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 	if err != nil {
 		return nil, err
 	}
-	sb.WriteString(seriesAnswerFooter)
-	if sb.Len() > 1<<20 {
-		// The builder is not reused: its bytes are the answer, read-only from here on (no second copy of a large one).
+	buf = append(buf, seriesAnswerFooter...)
+	if len(buf) > 1<<20 {
+		// The buffer is not reused: its bytes are the answer, read-only from here on (no second copy of a large one).
 		pooled = false
-		return unsafe.Slice(unsafe.StringData(sb.String()), sb.Len()), nil
+		return buf, nil
 	}
-	out := make([]byte, sb.Len())
-	copy(out, sb.String())
+	out := make([]byte, len(buf))
+	copy(out, buf)
 	return out, nil
+}
+
+// seriesAnswerPool recycles the buffers a small /series answer is built in.
+var seriesAnswerPool = sync.Pool{New: func() any { b := make([]byte, 0, 64<<10); return &b }}
+
+// parseStreamLabelsInto reads a VictoriaLogs stream text ({k="v",...}) into dst
+// without the shared stream-labels cache: a /series listing holds each stream
+// once, so the cache would only take its lock.
+func parseStreamLabelsInto(s string, dst map[string]string) {
+	s = strings.Trim(s, "{}")
+	if s == "" {
+		return
+	}
+	inQuote := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inQuote && c == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		if c == '"' {
+			inQuote = !inQuote
+		}
+		if c == ',' && !inQuote {
+			appendLabelPair(s[start:i], dst)
+			start = i + 1
+		}
+	}
+	appendLabelPair(s[start:], dst)
 }
 
 // seriesAnswerOverLimit is the one bound check of the series answer: size bytes
 // of Loki JSON against limit (0: no bound).
 func seriesAnswerOverLimit(size, limit int64) bool { return limit > 0 && size > limit }
 
-// writeSeriesEntry writes one series: its labels as a JSON object in key
+// appendSeriesEntry appends one series: its labels as a JSON object in key
 // order.
-func writeSeriesEntry(sb *strings.Builder, keys []string, labels map[string]string) {
-	sb.WriteByte('{')
+func appendSeriesEntry(dst []byte, keys []string, labels map[string]string) []byte {
+	dst = append(dst, '{')
 	for i, k := range keys {
 		if i > 0 {
-			sb.WriteByte(',')
+			dst = append(dst, ',')
 		}
-		appendJSONStringToBuilder(sb, k)
-		sb.WriteByte(':')
-		appendJSONStringToBuilder(sb, labels[k])
+		dst = appendJSONString(dst, k)
+		dst = append(dst, ':')
+		dst = appendJSONString(dst, labels[k])
 	}
-	sb.WriteByte('}')
+	return append(dst, '}')
 }
 
 // newSeriesTooLarge is a /series answer above -series-max-response-bytes:
@@ -283,6 +317,7 @@ type vlStreamsScanner struct {
 func isJSONSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
 
 // feed reads one chunk: it calls visit with every element the chunk completes and keeps the part of an open one.
+// An element that lies whole inside the chunk is passed as a slice of it, without a copy.
 func (s *vlStreamsScanner) feed(chunk []byte, visit func(elem []byte) error) error {
 	if !s.started {
 		if t := bytes.TrimLeft(chunk, " \t\r\n"); len(t) > 0 {
@@ -301,12 +336,23 @@ func (s *vlStreamsScanner) feed(chunk []byte, visit func(elem []byte) error) err
 				return errVLBodyNotJSON
 			}
 		case s.inString:
-			switch {
-			case s.escaped:
+			if s.escaped {
 				s.escaped = false
-			case c == '\\':
+				continue
+			}
+			// Skip to the next quote or backslash: the bytes between are string content.
+			j := i
+			for j < len(chunk) && chunk[j] != '"' && chunk[j] != '\\' {
+				j++
+			}
+			if j >= len(chunk) {
+				i = len(chunk) - 1
+				continue
+			}
+			i = j
+			if chunk[j] == '\\' {
 				s.escaped = true
-			case c == '"':
+			} else {
 				s.inString = false
 			}
 		case c == '"':
@@ -325,8 +371,12 @@ func (s *vlStreamsScanner) feed(chunk []byte, visit func(elem []byte) error) err
 				s.closed = true
 			}
 			if s.depth == 2 && c == '}' {
-				s.elem = append(s.elem, chunk[from:i+1]...)
-				if err := visit(s.elem); err != nil {
+				elem := chunk[from : i+1]
+				if len(s.elem) > 0 {
+					s.elem = append(s.elem, elem...)
+					elem = s.elem
+				}
+				if err := visit(elem); err != nil {
 					return err
 				}
 				s.elem, from = s.elem[:0], i+1

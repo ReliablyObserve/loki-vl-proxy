@@ -44,7 +44,7 @@ func TestCompatCacheMiddleware_CachesSeriesResponses(t *testing.T) {
 
 func TestCompatCacheMiddleware_CachesCompressedVariantOnHit(t *testing.T) {
 	var backendCalls int
-	payload := `{"values":[` + strings.Repeat(`{"value":"{app=\"api\"}","hits":1},`, 64) + `{"value":"{app=\"api\"}","hits":1}]}`
+	payload := `{"values":[` + compatSeriesPayloadStreams(65) + `]}`
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		backendCalls++
 		w.Header().Set("Content-Type", "application/json")
@@ -99,7 +99,7 @@ func TestCompatCacheMiddleware_CachesCompressedVariantOnHit(t *testing.T) {
 }
 
 func TestCompatCacheMiddleware_PrimesCompressedVariantOnGzipMiss(t *testing.T) {
-	payload := `{"values":[` + strings.Repeat(`{"value":"{app=\"api\"}","hits":1},`, 64) + `{"value":"{app=\"api\"}","hits":1}]}`
+	payload := `{"values":[` + compatSeriesPayloadStreams(65) + `]}`
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(payload))
@@ -372,4 +372,13 @@ func doCompatProxyCompressedRequest(p *Proxy, target string, headers map[string]
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	return rec
+}
+
+// compatSeriesPayloadStreams is n distinct VictoriaLogs stream entries (a /series answer lists a label set once), comma separated.
+func compatSeriesPayloadStreams(n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = fmt.Sprintf(`{"value":"{app=\"api\",pod=\"pod-%03d\"}","hits":1}`, i)
+	}
+	return strings.Join(parts, ",")
 }

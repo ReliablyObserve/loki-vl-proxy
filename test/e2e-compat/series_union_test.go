@@ -38,6 +38,8 @@ func seriesSet(t *testing.T, base string, params url.Values) []string {
 // TestCompat_SeriesUnionOfMatchSelectors pins that /series answers the union
 // of every match[] (and match) selector, each label set once, as Loki does: the
 // proxy read the first selector only.
+// `{}` and no selector are not compared here: Loki lists the series its ingesters hold (a window wider than the
+// request), the proxy those with a line in it, so the two differ on a stack that holds older data.
 // conformance: semantics/series-union-of-match-selectors, loki_api_v1_series
 func TestCompat_SeriesUnionOfMatchSelectors(t *testing.T) {
 	end := time.Now()
@@ -79,8 +81,6 @@ func TestCompat_SeriesUnionOfMatchSelectors(t *testing.T) {
 		{"overlapping selectors", with("match[]", a, `{app=~"`+names[0]+`|`+names[1]+`"}`), true},
 		{"match and match[]", func() url.Values { v := with("match[]", a); v.Set("match", b); return v }(), true},
 		{"regexp and equality", with("match[]", `{app=~"`+names[0]+`|`+names[1]+`"}`, a), true},
-		{"empty braces", with("match[]", `{}`), false},
-		{"no selector", cloneQueryValues(window), false},
 		{"selector no stream matches", with("match[]", `{app="no-such-app"}`), false},
 	}
 	for _, tc := range cases {
