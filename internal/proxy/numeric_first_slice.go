@@ -16,7 +16,7 @@ import (
 // without it, so a bad line outside the slice is still found and the answer never differs from Loki's.
 //
 // Only a confirmed replay error is used: a probe that finds no marked row, fails to read, or reads rows Loki
-// converts is ignored, and a probe still running when the answer is decided is cancelled.
+// converts is ignored. The decision waits for the probe, so a request makes the same reads on every run.
 
 const (
 	// numericSliceError: the first-slice probe found a line Loki fails to convert; the request answers Loki's 400.
@@ -130,8 +130,9 @@ func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErro
 	return nil
 }
 
-// sliceError is the first-slice probe's error when it has answered one, nil otherwise (no probe, still running,
-// or none found).
+// sliceError waits for the first-slice probe and returns its error, nil when there is no probe or it found none.
+// The probe reads a small slice beside the counting read, so the wait is the longer of the two; it makes the reads
+// of a request the same on every run.
 func (c *unwrapCheck) sliceError() *orderedJSONPipelineError {
 	c.mu.Lock()
 	fw := c.slice
@@ -139,12 +140,8 @@ func (c *unwrapCheck) sliceError() *orderedJSONPipelineError {
 	if fw == nil {
 		return nil
 	}
-	select {
-	case <-fw.done:
-		return fw.err
-	default:
-		return nil
-	}
+	<-fw.done
+	return fw.err
 }
 
 // stopSlice cancels a first-slice probe that is still running: the answer was decided without it.
