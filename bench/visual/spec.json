@@ -108,7 +108,7 @@
   {
    "id": "explore-numeric-ordering-error-logs",
    "kind": "explore",
-   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | status>=1s",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | method>=1",
    "ranges": [
     "15m"
    ],
