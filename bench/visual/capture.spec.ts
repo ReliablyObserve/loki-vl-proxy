@@ -715,6 +715,15 @@ async function stepReferences(browser: any, p: PageSpec, r: string) {
   fs.writeFileSync(lokiFile, JSON.stringify(lokiCapture));
 }
 
+// With a plan the tail pages run in their own invocation (VP_LIVE=1), while the live generator is up.
+const selected: PageSpec[] = [];
+for (const p of spec.pages as PageSpec[]) {
+  if (process.env.VP_WARMUP === "1") break;
+  if (pagesOnly && !pagesOnly.has(p.id)) continue;
+  if (plan && !plan[p.id]) continue;
+  if (plan && (p.kind === "tail") !== (process.env.VP_LIVE === "1")) continue;
+  selected.push(p);
+}
 // The proxy mines Drilldown's patterns from the log queries it served for a selector, so a page that reads them
 // answers with what the pages before it asked. Pages that share a service therefore run in one worker, in a fixed
 // order (the pages that only query first, the Drilldown pages that read the patterns after), so the mined state
@@ -833,10 +842,6 @@ const registerPage = (p: PageSpec) => {
     });
   }
 };
-// With a plan the tail pages run in their own invocation (VP_LIVE=1), while the live generator is up.
-const selected = (spec.pages as PageSpec[]).filter((p) => process.env.VP_WARMUP !== "1"
-  && (!pagesOnly || pagesOnly.has(p.id)) && (!plan || plan[p.id])
-  && (!plan || (p.kind === "tail") === (process.env.VP_LIVE === "1")));
 const sharing = new Map<string, PageSpec[]>();
 for (const p of selected) {
   const key = minedState(p);
