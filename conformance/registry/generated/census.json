@@ -2372,9 +2372,11 @@
     "internal/proxy/line_format_error_test.go | semantics/line-format-template-error-keeps-entry",
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
+    "internal/proxy/log_body_test.go | observability-slow-query-log",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
     "internal/proxy/log_parse_error_labels_bench_test.go | semantics/json-error-labels-on-log-rows",
     "internal/proxy/log_parse_error_labels_test.go | semantics/json-error-labels-on-log-rows",
+    "internal/proxy/log_schema_test.go | observability-slow-query-log",
     "internal/proxy/logfmt_risk_candidates_test.go | loki_api_v1_query_range",
     "internal/proxy/logfmt_risk_candidates_test.go | parser-logfmt",
     "internal/proxy/logfmt_risk_candidates_test.go | quality/logfmt-parse-risk-candidates",
@@ -2780,6 +2782,7 @@
     "internal/proxy/query_tree_validation_test.go | semantics/quantile-over-time-parameter-required",
     "internal/proxy/query_tree_validation_test.go | semantics/set-operation-folded-literal-operand",
     "internal/proxy/query_tree_validation_test.go | semantics/sort-grouping-accepted",
+    "internal/proxy/quiet_logs_test.go | observability-slow-query-log",
     "internal/proxy/range_lower_bound_test.go | semantics/lower-bound-exclusive",
     "internal/proxy/range_lower_bound_test.go | window-bounds-and-step-alignment",
     "internal/proxy/range_metric_row_limit_error_test.go | heavy-metric-fetch-bounds",
@@ -4219,7 +4222,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1022,
+      "go": 1025,
       "playwright": 3
     },
     "page_kinds": {

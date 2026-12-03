@@ -1108,8 +1108,11 @@
     "observability-slow-query-log": [
       "internal/metrics/callertracker_test.go",
       "internal/proxy/client_profile_capture_test.go",
+      "internal/proxy/log_body_test.go",
+      "internal/proxy/log_schema_test.go",
       "internal/proxy/query_caller_test.go",
       "internal/proxy/query_flow_test.go",
+      "internal/proxy/quiet_logs_test.go",
       "internal/proxy/slow_query_log_test.go"
     ],
     "observability-vl-savings": [
@@ -5175,6 +5178,9 @@
       "metric-series-identity",
       "semantics/unwrap-per-series-identity-raw-rows"
     ],
+    "internal/proxy/log_body_test.go": [
+      "observability-slow-query-log"
+    ],
     "internal/proxy/log_drop_keep_test.go": [
       "architecture-syntax-package-layering"
     ],
@@ -5183,6 +5189,9 @@
     ],
     "internal/proxy/log_parse_error_labels_test.go": [
       "semantics/json-error-labels-on-log-rows"
+    ],
+    "internal/proxy/log_schema_test.go": [
+      "observability-slow-query-log"
     ],
     "internal/proxy/logfmt_risk_candidates_test.go": [
       "loki_api_v1_query_range",
@@ -5888,6 +5897,9 @@
       "semantics/quantile-over-time-parameter-required",
       "semantics/set-operation-folded-literal-operand",
       "semantics/sort-grouping-accepted"
+    ],
+    "internal/proxy/quiet_logs_test.go": [
+      "observability-slow-query-log"
     ],
     "internal/proxy/range_lower_bound_test.go": [
       "semantics/lower-bound-exclusive",
@@ -8398,7 +8410,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1025,
+  "tests_with_markers": 1028,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

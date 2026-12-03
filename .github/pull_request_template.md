@@ -30,6 +30,11 @@
 - the committed benchmarks that measure it
 - no regression against base, including the work asked of VictoriaLogs; a touched component as slow as Loki or slower is brought to Loki's speed or better in this PR, or the numbers show why not
 
+## Log changes (when the PR changes a log line, key or level)
+
+- a table of every log change: change, default changes (yes or no), proof, the flag that restores the old output
+- the `docs/logging.md` rows added or changed; a test; the CHANGELOG entry (see "Logging rules" in `AGENTS.md`)
+
 ## Runtime API and Grafana proof (Required for AST/planner changes)
 
 - [ ] Link the current-head registry-selected API A/B and native Explore/Logs Drilldown artifacts, main versus PR versus Loki, with targeted query/scene IDs and general regression controls.

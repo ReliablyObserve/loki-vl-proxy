@@ -56,6 +56,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt.start, rt.traceOn = start, p.slowTraceOn()
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
+		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
+			ctx = withLogCorrelation(ctx, r.Header)
+		}
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
 		ctx = clientprofile.With(ctx, grafanaProfile)
 		p.caps.ObserveClient(grafanaProfile.client)
@@ -81,7 +84,12 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		case "miss":
 			answerCacheMisses.Add(1)
 		}
-		p.logSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
+		slow := p.noteSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
+		if slow != nil && !p.logCompact {
+			// The slow line first, whatever the sampling, then the request line: as it always has.
+			p.logSlowRequest(reqWithTelemetry.Context(), slow)
+			slow = nil
+		}
 		proxyOverhead := elapsed - telemetry.upstreamDuration
 		if proxyOverhead < 0 {
 			proxyOverhead = 0
@@ -134,6 +142,113 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			logLevel = slog.LevelWarn
 		}
 		reqCtx := reqWithTelemetry.Context()
+		// -log-compact: a slow request writes its one slow line, with the request line's fields, whatever the
+		// sampling, when the logger lets that line through.
+		slowLine := slow != nil && p.log.Enabled(reqCtx, p.slowLogLevel)
+		// requestAttrs appends the fields of the request line to logAttrs (the caller's stack array, so the default path
+		// allocates what it always did). A slow request writes them on its slow line.
+		requestAttrs := func(logAttrs []interface{}) []interface{} {
+			authUser, authSource := p.resolveAuth(r)
+			clientAddr := forwardedClientAddress(r, p.metricsTrustProxyHeaders)
+			peerAddr, _ := splitHostPortValue(r.RemoteAddr)
+			grafanaVersion := grafanaProfile.version
+			upstreamDurationByTypeMs := make(map[string]int64, len(telemetry.upstreamDurationByType))
+			for key, value := range telemetry.upstreamDurationByType {
+				upstreamDurationByTypeMs[key] = value.Milliseconds()
+			}
+			internalDurationByTypeMs := make(map[string]int64, len(telemetry.internalDurationByType))
+			for key, value := range telemetry.internalDurationByType {
+				internalDurationByTypeMs[key] = value.Milliseconds()
+			}
+			logAttrs = append(logAttrs,
+				"http.route", routeAttr,
+				"url.path", r.URL.Path,
+				"http.request.method", r.Method,
+				"http.response.status_code", sc.code,
+				"loki.request.type", endpointAttr,
+				"loki.api.system", "loki",
+				"proxy.direction", "downstream",
+				"event.duration", elapsed.Nanoseconds(),
+				"loki.tenant.id", tenant,
+				"loki.query", truncateQuery(query, 200),
+				"cache.result", telemetry.cacheResult,
+				"proxy.duration_ms", elapsed.Milliseconds(),
+				"proxy.overhead_ms", proxyOverhead.Milliseconds(),
+				"upstream.calls", telemetry.upstreamCalls,
+				"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
+				"upstream.status_code", telemetry.upstreamLastCode,
+				"upstream.error", telemetry.upstreamErrorSeen,
+			)
+			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
+			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
+			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
+			if telemetry.flow.vlRows > 0 {
+				logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
+			}
+			if telemetry.reuse.recorded > 0 || telemetry.reuse.unknown > 0 {
+				logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
+			}
+			logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
+			logAttrs = appendInventorySlowLogAttrs(reqCtx, logAttrs)
+			logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
+			if len(telemetry.upstreamCallsByType) > 0 {
+				logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))
+			}
+			if len(upstreamDurationByTypeMs) > 0 {
+				logAttrs = append(logAttrs, "upstream.duration_types", len(upstreamDurationByTypeMs))
+			}
+			if len(telemetry.internalOpsByType) > 0 {
+				logAttrs = append(logAttrs, "proxy.operation_types", len(telemetry.internalOpsByType))
+			}
+			if len(internalDurationByTypeMs) > 0 {
+				logAttrs = append(logAttrs, "proxy.operation_duration_types", len(internalDurationByTypeMs))
+			}
+			if p.log.Enabled(reqCtx, slog.LevelDebug) {
+				if len(telemetry.upstreamCallsByType) > 0 {
+					logAttrs = append(logAttrs, "upstream.calls_by_type", telemetry.upstreamCallsByType)
+				}
+				if len(upstreamDurationByTypeMs) > 0 {
+					logAttrs = append(logAttrs, "upstream.duration_ms_by_type", upstreamDurationByTypeMs)
+				}
+				if len(telemetry.internalOpsByType) > 0 {
+					logAttrs = append(logAttrs, "proxy.operations_by_type", telemetry.internalOpsByType)
+				}
+				if len(internalDurationByTypeMs) > 0 {
+					logAttrs = append(logAttrs, "proxy.operation_duration_ms_by_type", internalDurationByTypeMs)
+				}
+			}
+			if clientAddr != "" {
+				logAttrs = append(logAttrs, "client.address", clientAddr)
+			}
+			if peerAddr != "" {
+				logAttrs = append(logAttrs, "network.peer.address", peerAddr)
+			}
+			if userAgent := strings.TrimSpace(r.Header.Get("User-Agent")); userAgent != "" {
+				logAttrs = append(logAttrs, "user_agent.original", userAgent)
+			}
+			if grafanaVersion != "" {
+				logAttrs = append(logAttrs, "grafana.version", grafanaVersion)
+			}
+			if grafanaProfile.runtimeFamily != "" {
+				logAttrs = append(logAttrs, "grafana.runtime.family", grafanaProfile.runtimeFamily)
+			}
+			if grafanaProfile.drilldownProfile != "" {
+				logAttrs = append(logAttrs, "grafana.drilldown.profile", grafanaProfile.drilldownProfile)
+			}
+			if grafanaProfile.datasourceProfile != "" {
+				logAttrs = append(logAttrs, "grafana.datasource.profile", grafanaProfile.datasourceProfile)
+			}
+			if authUser != "" {
+				// authUser is the Basic-Auth username, read from the Authorization
+				// header — credential material. We never emit the value (or anything
+				// derived from it) to the log, only the auth *mechanism* (a constant
+				// like "basic_auth"). Identity for audit is carried by the
+				// trusted-proxy enduser.* fields instead. This keeps credential data
+				// out of logs entirely (CodeQL go/clear-text-logging).
+				logAttrs = append(logAttrs, "auth.source", authSource)
+			}
+			return logAttrs
+		}
 		if !p.log.Enabled(reqCtx, logLevel) {
 			// Still feed the sampler for digest stats even when level is disabled.
 			if p.requestSampler != nil {
@@ -142,6 +257,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 					LatencyMs:  elapsed.Milliseconds(),
 					CacheHit:   telemetry.cacheResult == "hit",
 				})
+			}
+			if slowLine {
+				p.writeSlowRequest(reqCtx, slow, requestAttrs(make([]interface{}, 0, 88)))
 			}
 			return
 		}
@@ -173,111 +291,17 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				shouldLog = false
 			}
 		}
+		if slowLine {
+			// The slow line holds every field of the request line, so an INFO request line is not written beside it.
+			p.writeSlowRequest(reqCtx, slow, requestAttrs(make([]interface{}, 0, 88)))
+			if logLevel == slog.LevelInfo {
+				return
+			}
+		}
 		if !shouldLog {
 			return
 		}
-
-		authUser, authSource := p.resolveAuth(r)
-		clientAddr := forwardedClientAddress(r, p.metricsTrustProxyHeaders)
-		peerAddr, _ := splitHostPortValue(r.RemoteAddr)
-		grafanaVersion := grafanaProfile.version
-		upstreamDurationByTypeMs := make(map[string]int64, len(telemetry.upstreamDurationByType))
-		for key, value := range telemetry.upstreamDurationByType {
-			upstreamDurationByTypeMs[key] = value.Milliseconds()
-		}
-		internalDurationByTypeMs := make(map[string]int64, len(telemetry.internalDurationByType))
-		for key, value := range telemetry.internalDurationByType {
-			internalDurationByTypeMs[key] = value.Milliseconds()
-		}
-		logAttrs := make([]interface{}, 0, 88) // 88 values: 1408 B, a size class
-		logAttrs = append(logAttrs,
-			"http.route", routeAttr,
-			"url.path", r.URL.Path,
-			"http.request.method", r.Method,
-			"http.response.status_code", sc.code,
-			"loki.request.type", endpointAttr,
-			"loki.api.system", "loki",
-			"proxy.direction", "downstream",
-			"event.duration", elapsed.Nanoseconds(),
-			"loki.tenant.id", tenant,
-			"loki.query", truncateQuery(query, 200),
-			"cache.result", telemetry.cacheResult,
-			"proxy.duration_ms", elapsed.Milliseconds(),
-			"proxy.overhead_ms", proxyOverhead.Milliseconds(),
-			"upstream.calls", telemetry.upstreamCalls,
-			"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
-			"upstream.status_code", telemetry.upstreamLastCode,
-			"upstream.error", telemetry.upstreamErrorSeen,
-		)
-		logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
-		// The rows and reuse counts are written only when the request had them, so other lines keep their size.
-		logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
-		if telemetry.flow.vlRows > 0 {
-			logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
-		}
-		if telemetry.reuse.recorded > 0 || telemetry.reuse.unknown > 0 {
-			logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
-		}
-		logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
-		logAttrs = appendInventorySlowLogAttrs(reqCtx, logAttrs)
-		logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
-		if len(telemetry.upstreamCallsByType) > 0 {
-			logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))
-		}
-		if len(upstreamDurationByTypeMs) > 0 {
-			logAttrs = append(logAttrs, "upstream.duration_types", len(upstreamDurationByTypeMs))
-		}
-		if len(telemetry.internalOpsByType) > 0 {
-			logAttrs = append(logAttrs, "proxy.operation_types", len(telemetry.internalOpsByType))
-		}
-		if len(internalDurationByTypeMs) > 0 {
-			logAttrs = append(logAttrs, "proxy.operation_duration_types", len(internalDurationByTypeMs))
-		}
-		if p.log.Enabled(reqCtx, slog.LevelDebug) {
-			if len(telemetry.upstreamCallsByType) > 0 {
-				logAttrs = append(logAttrs, "upstream.calls_by_type", telemetry.upstreamCallsByType)
-			}
-			if len(upstreamDurationByTypeMs) > 0 {
-				logAttrs = append(logAttrs, "upstream.duration_ms_by_type", upstreamDurationByTypeMs)
-			}
-			if len(telemetry.internalOpsByType) > 0 {
-				logAttrs = append(logAttrs, "proxy.operations_by_type", telemetry.internalOpsByType)
-			}
-			if len(internalDurationByTypeMs) > 0 {
-				logAttrs = append(logAttrs, "proxy.operation_duration_ms_by_type", internalDurationByTypeMs)
-			}
-		}
-		if clientAddr != "" {
-			logAttrs = append(logAttrs, "client.address", clientAddr)
-		}
-		if peerAddr != "" {
-			logAttrs = append(logAttrs, "network.peer.address", peerAddr)
-		}
-		if userAgent := strings.TrimSpace(r.Header.Get("User-Agent")); userAgent != "" {
-			logAttrs = append(logAttrs, "user_agent.original", userAgent)
-		}
-		if grafanaVersion != "" {
-			logAttrs = append(logAttrs, "grafana.version", grafanaVersion)
-		}
-		if grafanaProfile.runtimeFamily != "" {
-			logAttrs = append(logAttrs, "grafana.runtime.family", grafanaProfile.runtimeFamily)
-		}
-		if grafanaProfile.drilldownProfile != "" {
-			logAttrs = append(logAttrs, "grafana.drilldown.profile", grafanaProfile.drilldownProfile)
-		}
-		if grafanaProfile.datasourceProfile != "" {
-			logAttrs = append(logAttrs, "grafana.datasource.profile", grafanaProfile.datasourceProfile)
-		}
-		if authUser != "" {
-			// authUser is the Basic-Auth username, read from the Authorization
-			// header — credential material. We never emit the value (or anything
-			// derived from it) to the log, only the auth *mechanism* (a constant
-			// like "basic_auth"). Identity for audit is carried by the
-			// trusted-proxy enduser.* fields instead. This keeps credential data
-			// out of logs entirely (CodeQL go/clear-text-logging).
-			logAttrs = append(logAttrs, "auth.source", authSource)
-		}
-		p.log.Log(reqCtx, logLevel, "request", logAttrs...)
+		p.log.Log(reqCtx, logLevel, "request", requestAttrs(make([]interface{}, 0, 88))...) // 88 values: 1408 B, a size class
 	})
 }
 
