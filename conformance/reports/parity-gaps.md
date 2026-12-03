@@ -302,6 +302,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | #1923 | 0 | 0 |
 | `semantics/json-extracted-metric-pushdown` — A metric filtered or grouped on a name_extracted label after `\| json` is answered from VictoriaLogs stats (fixed) | #690 | 0 | 0 |
 | `semantics/json-metric-detected-level-derivation` — sum by (detected_level) over a JSON pipeline follows the level Loki's ingest gave each line, by level key in document order, by keyword s... | #760 | 0 | 0 |
+| `semantics/json-parser-error-fail-fast` — A JSON parser error fails a metric whose pipeline ends in line_format or label_format, and a read that meets one ends there (fixed; Loki-... | #2002 | 0 | 0 |
 | `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | TBD-PR | 0 | 0 |
 | `semantics/keep-before-unwrap-series-identity` — A keep before an unwrap decides the series of first, last, quantile, stddev, stdvar, avg, max, sum and rate_counter over time (fixed) | this change | 0 | 0 |
 | `semantics/keep-derived-label-matcher-metric-series` — A metric over a keep matcher on detected_level or service_name keeps one series per stream (fixed) | #1776 | 0 | 0 |
