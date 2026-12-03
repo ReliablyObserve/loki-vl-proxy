@@ -30,7 +30,6 @@ func TestNumericEqualityServedFromPlan(t *testing.T) {
 		{`{app="a"} | json | status == 500`, `(status:>=500 status:<=500) __lvp_nc1:=""`},
 		{`{app="a"} | logfmt | status = 500`, `(status:>=500 status:<=500) __lvp_nc1:=""`},
 		{`{app="a"} | json | status >= 500`, `(status:>=500) __lvp_nc1:=""`},
-		{`{app="a"} | logfmt | d < 5s`, `(d:<5000000000) __lvp_nc1:=""`},
 		{`sum(count_over_time({app="a"} | json | size > 1KB [5m]))`, `(size:>1000) __lvp_nc1:=""`},
 		{`{app="a"} | json | status != 200 | status != 404`, `status:>=200 status:<=200`},
 		{`sum(count_over_time({app="a"} | json | status == 500 [5m]))`, `status:>=500 status:<=500`},
@@ -97,7 +96,7 @@ var numericEqualityBlankClassBases = [][]string{
 	{`{app="x"}`, "|", "logfmt", "|", "status", "=", "200"},
 	{"sum", "(", "count_over_time", "(", `{app="x"}`, "|", "json", "|", "status", "==", "2e2", "[5m]", ")", ")"},
 	{`{app="x"}`, "|", "json", "|", "status", ">=", "500"},
-	{"sum", "(", "rate", "(", `{app="x"}`, "|", "logfmt", "|", "d", "<", "1.5s", "[5m]", ")", ")"},
+	{"sum", "(", "rate", "(", `{app="x"}`, "|", "logfmt", "|", "b", "<", "1.5KB", "[5m]", ")", ")"},
 }
 
 // Every character Go calls white space, and every character that starts no token (a control character, one of $&;?\~,

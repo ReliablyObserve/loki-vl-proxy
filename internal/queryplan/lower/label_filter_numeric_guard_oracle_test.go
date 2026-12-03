@@ -143,7 +143,7 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 // numericGuardSweepDiffSet pins the exact lines whose fate under the lowering's text differs from Loki's (query,
 // version, value, both fates): fixing one class must not hide a regression in another, and any change needs
 // reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
-const numericGuardSweepDiffSet = "95dabc5594c070173a562b1aa91b5ee63e70ed45ae2bd76764d5af4d110e02af"
+const numericGuardSweepDiffSet = "30a7fb08c15c9901ce05d3ccaa87facd10c0b2dff6b05405992378b849b5c838"
 
 var exaSize = regexp.MustCompile(`(?i)[0-9.]\s*e(i?b)?\s*$`)
 
@@ -157,6 +157,11 @@ func pastInt63(value string) bool {
 func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep, planErr bool) string {
 	ordering := op != "==" && op != "!="
 	switch {
+	case kind == "duration" && ordering:
+		// Owner decision 2026-12-03: a duration ordering keeps main's text (VictoriaLogs' duration parse is the floor;
+		// the guard cost 15-54% more than main cold), so it drops the lines Loki keeps with or without the mark where
+		// main dropped them. TestNumericGuardSweepMatchesLoki holds it to the translator's text, line for line.
+		return "a duration ordering, main's text (owner decision 2026-12-03)"
 	case value == "":
 		return "an empty json value"
 	case kind == "bytes" && exaSize.MatchString(value):
@@ -202,9 +207,13 @@ func TestNumericGuardSweepMatchesLoki(t *testing.T) {
 		s := byApp[q.Set]
 		for _, v := range []string{"v1.49.0", "v1.54.0"} {
 			got := a.VL[v]
-			if plan, _ := numericEqualitySentTexts(t, q.Q, v); plan != got.Plan {
+			plan, legacy := numericEqualitySentTexts(t, q.Q, v)
+			if plan != got.Plan {
 				t.Errorf("%s: the proxy writes %q, the answer was recorded for %q: record them again", q.Q, plan, got.Plan)
 				continue
+			}
+			if numericEqualityKind(s.field) == "duration" && q.Op != "==" && q.Op != "!=" && (plan != legacy || !slices.Equal(got.PlanRows, got.TranslatorRows)) {
+				t.Errorf("%s on %s: a duration ordering is written %q, not main's %q", q.Q, v, plan, legacy)
 			}
 			if !got.PlanClone {
 				t.Errorf("%s on %s: VictoriaLogs cannot read back the clone of %s", q.Q, v, got.Plan)

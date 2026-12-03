@@ -97,7 +97,8 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 	const vlMaxQueryLen = 16384
-	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s < %dms", "%s == %dKB"} {
+	// A duration keeps main's unguarded text (owner decision 2026-12-03), so it has no guard to fall back from.
+	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s == %dKB"} {
 		for _, name := range []string{"n", "averyveryverylonglabelnamethatgoesonandon", "status_code"} {
 			guardedSeen, fellBack, first := false, false, 0
 			for n := 1; n <= 40; n++ {

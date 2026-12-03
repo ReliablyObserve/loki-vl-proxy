@@ -387,7 +387,9 @@ func TestNumericFilterRawHitsIgnoreWindowGaps(t *testing.T) {
 func TestBareParserUnwrapReadsGuardedSelect(t *testing.T) {
 	for _, tc := range []struct{ query, read string }{
 		{`avg_over_time({app="x"} | json | status > 300 | unwrap status [5m])`, `{app="x"} | json | status>300`},
-		{`quantile_over_time(0.9, {app="x"} | logfmt | d > 1s | unwrap duration(d) [5m])`, `{app="x"} | logfmt | d>1s`},
+		{`quantile_over_time(0.9, {app="x"} | logfmt | b > 1KB | unwrap bytes(b) [5m])`, `{app="x"} | logfmt | b>1KB`},
+		// A duration ordering keeps main's text (owner decision 2026-12-03): read as before.
+		{`quantile_over_time(0.9, {app="x"} | logfmt | d > 1s | unwrap duration(d) [5m])`, ""},
 		{`avg_over_time({app="x"} | json | unwrap status [5m])`, ""},
 		{`avg_over_time({app="x"} | json | status = "500" | unwrap status [5m])`, ""},
 		{`avg_over_time({app="x"} | json | status > 300 | unwrap status | __error__="" [5m])`, ""},

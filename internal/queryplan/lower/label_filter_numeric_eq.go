@@ -186,8 +186,23 @@ func numericEqualityBound(e *logql.LabelFilterExpr) (bound string, ok bool) {
 // numericEqualityFilter is the filter of a numeric equality on field (translated, and quoted where LogsQL needs
 // it) for a literal numericEqualityBound accepted, outside a pipeline whose conversion errors the lowering marks: the
 // entries whose value equals the bound as a number, or, for !=, the entries that have a value and whose value does
-// not. In a pipeline whose errors it marks, the lowering writes the guarded exact form (label_filter_numeric_guard.go).
+// not. A number or size literal in a pipeline whose errors the lowering marks is written in the guarded exact form
+// (label_filter_numeric_guard.go). A duration literal keeps main's text (owner decision 2026-12-03: VictoriaLogs'
+// duration parse is the floor, and the guard cost 15-54% more than main cold): the values Loki fails to convert are
+// kept by an equality, unmarked outside a marked pipeline.
 func numericEqualityFilter(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
+	return numericEqualityFilterMode(field, e, e.Kind == logql.LabelFilterValueDuration)
+}
+
+func numericEqualityFilterMode(field string, e *logql.LabelFilterExpr, errors bool) logsql.FilterExpr {
+	var conversionError logsql.FilterExpr
+	if errors && e.Cmp != "!=" {
+		conversionError = numericEqualityErrors(field, e)
+	}
+	return numericEqualityFilterWithError(field, e, conversionError)
+}
+
+func numericEqualityFilterWithError(field string, e *logql.LabelFilterExpr, conversionError logsql.FilterExpr) logsql.FilterExpr {
 	bound, _ := numericEqualityBound(e)
 	// The range pair VictoriaLogs reads, kept to the values Loki reads in the literal's kind, and the spellings of the
 	// value in a unit VictoriaLogs does not read (label_filter_numeric_syntax.go).
@@ -200,12 +215,33 @@ func numericEqualityFilter(field string, e *logql.LabelFilterExpr) logsql.Filter
 		equal = logsql.Group{Expr: logsql.AnyOf{equal, logsql.FieldFilter{Field: field, Op: logsql.FieldOpRegexp, Value: spellings}}}
 	}
 	if e.Cmp != "!=" {
+		// A conversion failure is a retained line carrying LabelFilterErr in
+		// Loki, including for equality (recorded numeric-equality oracle).
+		if conversionError != nil {
+			return logsql.Group{Expr: logsql.OrExpr{Left: equal, Right: conversionError}}
+		}
 		return equal
 	}
 	return logsql.Group{Expr: logsql.AllOf{
 		logsql.FieldFilter{Field: field, Op: logsql.FieldOpAny},
 		logsql.Exclude{Expr: equal},
 	}}
+}
+
+// numericEqualityErrors selects non-empty values outside the literal kind's
+// conversion grammar. Non-finite floats convert successfully, so they are
+// excluded from the error branch even though they cannot equal a finite bound.
+// Overflow and present-empty values need separate classification. It is main's
+// unguarded classification, kept for a duration equality.
+func numericEqualityErrors(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
+	pattern := numericSyntaxPattern(e)
+	if e.Kind == logql.LabelFilterValueNumber {
+		pattern = numberErrorFreeSyntax
+	}
+	return logsql.AllOf{
+		logsql.FieldFilter{Field: field, Op: logsql.FieldOpAny},
+		logsql.Exclude{Expr: logsql.FieldFilter{Field: field, Op: logsql.FieldOpRegexp, Value: pattern}},
+	}
 }
 
 // numericGeneratedErrorFilter reads the conversion predicates evaluated before
@@ -256,7 +292,7 @@ func numericPipelineFiltersError(stages []logql.Stage) bool {
 // parsedFieldLeaf is the filter of one leaf on a parsed key's field: the numeric comparison for a numeric
 // equality, else the filter of a leaf without a parser (translate.LabelFilterLeaf).
 func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
-	if lb.numericErrorMode && isNumericComparison(e) {
+	if lb.numericErrorMode && isNumericComparison(e) && e.Kind != logql.LabelFilterValueDuration {
 		// The guarded exact form (label_filter_numeric_guard.go): the guard's pipe goes in front of the stage.
 		guard, classify, filter, failure := numericGuardedFilters(field, lb.numericFlag, e)
 		lb.numericGuards = append(lb.numericGuards, guard)
@@ -266,6 +302,11 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 		return filter
 	}
 	if isNumericEquality(e) {
+		if lb.numericErrorMode {
+			// A duration equality: main's unguarded classification (numericEqualityFilter).
+			lb.numericError = numericEqualityErrors(field, e)
+			return numericEqualityFilterWithError(field, e, lb.numericError)
+		}
 		return numericEqualityFilter(field, e)
 	}
 	f, _ := translate.LabelFilterLeaf(field, e.Cmp, e.Value, e.Kind == logql.LabelFilterValueIP, lb.caps) // the operator is known
@@ -337,7 +378,13 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 				return out
 			}
 			if isNumericComparison(e) {
-				if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
+				if e.Kind != logql.LabelFilterValueDuration {
+					if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
+						return out
+					}
+				} else if !isNumericEquality(e) || parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+					// A duration literal keeps main's scope (owner decision 2026-12-03): an equality on a plain
+					// name; an ordering is main's unmarked comparison.
 					return out
 				}
 				if _, ok := numericEqualityBound(e); !ok {

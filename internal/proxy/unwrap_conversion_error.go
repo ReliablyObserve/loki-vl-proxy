@@ -1444,17 +1444,25 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 		return nil
 	}
-	stored := make([]map[string]string, len(visible))
-	storeErrors := make([]error, len(visible))
-	var wg sync.WaitGroup
-	for i, row := range visible {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			stored[i], storeErrors[i] = p.unwrapStoredRow(ctx, probe, row)
-		}()
+	var (
+		stored   []map[string]string
+		storeErr error
+	)
+	if probe.numeric {
+		// The numeric check reads the marked rows' stored rows in one read.
+		stored, storeErr = p.unwrapStoredRows(ctx, visible)
+	} else {
+		stored = make([]map[string]string, len(visible))
+		var wg sync.WaitGroup
+		for i, row := range visible {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				stored[i], _ = p.unwrapStoredRow(ctx, probe, row)
+			}()
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 	clean := 0
 	for _, row := range stored {
 		if row == nil {
@@ -1470,12 +1478,10 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 	}
 	if probe.numeric {
-		for _, err := range storeErrors {
-			if err != nil {
-				c.failNumericProof(err)
-				observe(numericCheckUnconfirmed)
-				return nil
-			}
+		if storeErr != nil {
+			c.failNumericProof(storeErr)
+			observe(numericCheckUnconfirmed)
+			return nil
 		}
 		if clean == len(visible) {
 			// Every row VictoriaLogs marked is one Loki's pipeline, replayed on the stored row, reads without an
@@ -1596,6 +1602,55 @@ func (p *Proxy) unwrapStoredRow(ctx context.Context, probe unwrapErrorProbe, row
 	}
 	// The lookup's line is the one the query's line_format stages wrote.
 	stored[unwrapFormattedField] = msg
+	return stored, nil
+}
+
+// unwrapStoredRows reads the looked-up rows again as they are stored (each by its stream, time and line), without
+// the fields the query's parsers wrote over them, in one read: stored[i] is rows[i]'s stored row, nil for a row
+// without a stream or a time, or one the read did not return.
+func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) ([]map[string]string, error) {
+	stored := make([]map[string]string, len(rows))
+	var (
+		terms    []string
+		from, to time.Time
+	)
+	for _, row := range rows {
+		ts, err := time.Parse(time.RFC3339Nano, row["_time"])
+		if row["_stream_id"] == "" || err != nil {
+			continue
+		}
+		terms = append(terms, "(_stream_id:"+strconv.Quote(row["_stream_id"])+" _msg:="+strconv.Quote(row["_msg"])+")")
+		if from.IsZero() || ts.Before(from) {
+			from = ts
+		}
+		if ts.After(to) {
+			to = ts
+		}
+	}
+	if len(terms) == 0 {
+		return stored, nil
+	}
+	read, err := p.unwrapLookupRows(ctx, strings.Join(terms, " OR ")+" | limit "+strconv.Itoa(unwrapMaxRawHits*len(terms)), from, to)
+	if err != nil {
+		return stored, err
+	}
+	for i, row := range rows {
+		id, msg := row["_stream_id"], row["_msg"]
+		// The row of the same stream, time and line; VictoriaLogs' filter already holds the line, the time picks
+		// among equal lines of the stream.
+		for _, r := range read {
+			if r["_stream_id"] != id || r["_msg"] != msg {
+				continue
+			}
+			if stored[i] == nil || r["_time"] == row["_time"] {
+				stored[i] = cloneStringMap(r)
+			}
+		}
+		if stored[i] != nil {
+			// The lookup's line is the one the query's line_format stages wrote.
+			stored[i][unwrapFormattedField] = msg
+		}
+	}
 	return stored, nil
 }
 

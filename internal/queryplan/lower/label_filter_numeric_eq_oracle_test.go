@@ -339,6 +339,11 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 			if !got.PlanClone {
 				t.Errorf("%s on %s: VictoriaLogs cannot read back the clone of %s", q.Q, v, got.Plan)
 			}
+			if numericEqualityKind(s.field) == "duration" && q.Op != "=" && q.Op != "==" && q.Op != "!=" &&
+				(plan != legacy || !slices.Equal(got.PlanRows, got.TranslatorRows)) {
+				// A duration ordering keeps main's text (owner decision 2026-12-03): the translator's, line for line.
+				t.Errorf("%s on %s: a duration ordering is written %q, not main's %q", q.Q, v, plan, legacy)
+			}
 			for idx := 0; idx <= len(s.values); idx++ {
 				value := "(missing key)"
 				if idx < len(s.values) {
@@ -395,12 +400,14 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	// Pin the identities, not just the count: fixing one case must not hide a
 	// regression in another. Any change needs reviewed oracle evidence.
 	// Remaining rows: present-empty values, numeric overflow and labels whose
-	// sanitized/extracted identity is outside the served error-replay scope.
-	const knownLossSet = "4ca8e1bd36eb979722deaf5a803bff3e0ca99b01379a2d301763169ffbd6df2a"
+	// sanitized/extracted identity is outside the served error-replay scope,
+	// and every duration ordering, which keeps main's text (owner decision
+	// 2026-12-03): its rows equal the translator's, line for line.
+	const knownLossSet = "a462b50135cc2567e4fcefac25230d4a2528de2b7ffff0383fc6c7995c0802fd"
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
 	}
-	const knownDiffSet = "c52900de2e84860f55d490649fb032933c959646a0d98f056bd786223dd38fde"
+	const knownDiffSet = "5725d21654dcddb02365a048c46f3fb663ea39d079b6505bc57f778e61cbfc5f"
 	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
 		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}

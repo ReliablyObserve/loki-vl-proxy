@@ -114,6 +114,8 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"json the lowering's guarded form, underscore name", nfLowered(t, `{app="nf"} | json | status_code >= 500`) + counted},
 		{"json main's text (the translator's), underscore duration", nfTranslated(t, `{app="nf"} | json | resp_latency > 5s`) + stats},
 		{"json the lowering's guarded form, underscore duration", nfLowered(t, `{app="nf"} | json | resp_latency > 5s`) + counted},
+		{"json main's text (the translator's), error dropped", nfTranslated(t, `{app="nf"} | json | status >= 500 | __error__=""`) + stats},
+		{"json the lowering's form, error dropped", nfLowered(t, `{app="nf"} | json | status >= 500 | __error__=""`) + stats},
 		{"empty: json the lowering's guarded form (parse cost)", nfLowered(t, `{app="none"} | json | status >= 500`) + counted},
 	}
 	runs := 9
