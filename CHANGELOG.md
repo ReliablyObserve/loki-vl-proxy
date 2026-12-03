@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.431.0] - 2026-12-03
+
 ### Changed
 
 - The bounds of the JSON parser error check are now flags, with the values they had before, so no request changes: `-json-error-check-max-probes` (`16` range aggregations of one metric query checked), `-json-error-check-max-probe-depth` (`64` query levels walked), `-json-error-check-max-hits` (`256` spans recorded for confirmation), `-json-error-check-max-lookups` (`8` VictoriaLogs lookups one request spends confirming marks), `-json-error-check-lookup-rows` (`8` marked rows one lookup reads), `-json-error-check-memo-max-entries` (`4096`), `-json-error-check-memo-max-bytes` (`16777216`) and `-json-error-check-memo-max-text-bytes` (`65536`) for the memory of marked query texts. They are internal bounds with no error answer of their own: a request that reaches one of the first five is served with the work the bound cut left undone, counted in `loki_vl_proxy_limit_hits_total{limit,outcome="fallback"}`; the three memo bounds only decide when the cache of marked texts is cleared or skipped. They are limits registry entries read through the limit resolver (`internal/proxy/limit_resolver.go`), instance-wide, Helm `extraArgs.<flag>`. The limit-site ratchet falls from 244 to 238 bound comparisons.
