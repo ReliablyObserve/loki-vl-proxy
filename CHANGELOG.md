@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `| json` metric over lines that are not JSON objects, such as `sum by (level) (rate({env="production"} | json [5m]))`, answered Loki's `pipeline error: 'JSONParserErr' for series: ...` naming a series that could come from any step of the window: VictoriaLogs' `| limit 1` lookup returns the first row it reaches, not the earliest. Loki fails at the first step whose window holds such a line and names a series of that step. When the found row lies after the first step's window, the proxy now asks VictoriaLogs for such a row in the first step's window (`| limit 1`), or, when there is none, for the earliest such row up to the found one (`| first 1 by (_time)`), and names that row's series, which is always one Loki could have named; the row is remembered, so a repeat asks nothing. Requests whose found row already lies in the first step's window, and requests without such a line, send the same VictoriaLogs requests as before.
+
 ## [2.433.0] - 2026-12-03
 
 ### Performance
@@ -15,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A `| json` metric over lines that are not JSON objects, such as `sum by (level) (rate({env="production"} | json [5m]))`, answered Loki's `pipeline error: 'JSONParserErr' for series: ...` naming a series that could come from any step of the window: VictoriaLogs' `| limit 1` lookup returns the first row it reaches, not the earliest. Loki fails at the first step whose window holds such a line and names a series of that step. When the found row lies after the first step's window, the proxy now asks VictoriaLogs for such a row in the first step's window (`| limit 1`), or, when there is none, for the earliest such row up to the found one (`| first 1 by (_time)`), and names that row's series, which is always one Loki could have named; the row is remembered, so a repeat asks nothing. Requests whose found row already lies in the first step's window, and requests without such a line, send the same VictoriaLogs requests as before.
 
 ### Added
 
