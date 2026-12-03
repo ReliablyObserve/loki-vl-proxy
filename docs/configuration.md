@@ -1269,6 +1269,14 @@ Each takes `0` to mean "use the built-in default", so a configuration that sets 
 | `-binary-metric-max-operand-samples` | `0` (uses `1000000`) | Samples of one binary operand the join reads. An operand over it is read again keeping only the series the join matches; still over it, HTTP 400 `limit reached while evaluating the query` (Loki has no such limit). Per tenant as `binary_metric_max_operand_samples` in `-tenant-limits` / `-tenant-default-limits` |
 | `-binary-metric-max-output-samples` | `0` (uses `1000000`) | Samples of the answers the proxy evaluates for one request (binary expressions, range metrics over raw rows); HTTP 400 `limit reached while evaluating the query` above it (Loki has no such limit). Per tenant as `binary_metric_max_output_samples` |
 | `-metric-eval-max-points` | `0` (uses `1000000`) | Evaluation points of one metric window the proxy evaluates itself; HTTP 400 `limit reached while evaluating the query` above it. The request validation (Loki's 11,000 points) rejects every client request above it first unless it is set below 11001. Per tenant as `metric_eval_max_points` |
+| `-json-error-check-max-probes` | `0` (uses `16`) | Range aggregations of one metric query checked for JSON parser errors; later ones are not checked (internal safety bound; no client error) |
+| `-json-error-check-max-probe-depth` | `0` (uses `64`) | Query depth the JSON parser error check walks (internal safety bound; no client error) |
+| `-json-error-check-max-hits` | `0` (uses `256`) | Spans one request records for JSON parser error confirmation (internal safety bound; no client error) |
+| `-json-error-check-max-lookups` | `0` (uses `8`) | VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed (internal safety bound; no client error) |
+| `-json-error-check-lookup-rows` | `0` (uses `8`) | Marked rows one JSON parser error lookup reads (internal safety bound; no client error) |
+| `-json-error-check-memo-max-entries` | `0` (uses `4096`) | Marked query texts remembered per process (internal safety bound; no client error) |
+| `-json-error-check-memo-max-bytes` | `0` (uses `16777216`) | Bytes of marked query texts remembered per process (internal safety bound; no client error) |
+| `-json-error-check-memo-max-text-bytes` | `0` (uses `65536`) | Longest query text remembered; a longer one is marked on every read (internal safety bound; no client error) |
 | `-max-zero-fill-buckets` | `0` (uses `32768`) | Buckets the proxy zero-fills in a metric response |
 | `-detected-fields-max-scan-lines` | `0` (uses `2000`) | Log lines the `/detected_fields` and detected-field-values scan reads per request |
 | `-patterns-max-backend-rows` | `0` (uses `20000`) | Log lines `/patterns` reads from VictoriaLogs for one request |

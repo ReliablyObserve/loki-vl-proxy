@@ -248,8 +248,8 @@ func TestJSONParserErrorCheckBudgetAndShapes(t *testing.T) {
 			if rec := serve(p, rangeReq(`sort(rate({app="pay"} | json [1m]))`)); rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
-			if _, lookups := fake.snapshot(); lookups != i*jsonMaxLookups {
-				t.Fatalf("request %d: %d lookups, want the budget %d per request (an uncertain answer is not cached)", i, lookups, i*jsonMaxLookups)
+			if _, lookups := fake.snapshot(); lookups != i*DefaultJSONErrorCheckMaxLookups {
+				t.Fatalf("request %d: %d lookups, want the budget %d per request (an uncertain answer is not cached)", i, lookups, i*DefaultJSONErrorCheckMaxLookups)
 			}
 		}
 	})
@@ -298,7 +298,7 @@ func TestJSONMarkMemo(t *testing.T) {
 		t.Errorf("the raw-row form shared the stats form's entry")
 	}
 	// A level derivation's read is several KiB: it is remembered too, within the byte budget; a text above
-	// jsonMarkMemoMaxText is marked each time, and a memo whose texts would pass maxBytes starts over.
+	// DefaultJSONErrorCheckMemoMaxTextBytes is marked each time, and a memo whose texts would pass maxBytes starts over.
 	long := strings.Repeat("x", 8<<10)
 	m = &jsonMarkMemo{entries: map[string]jsonMarkedText{}, max: 100, maxBytes: 40 << 10}
 	calls = 0
@@ -308,11 +308,11 @@ func TestJSONMarkMemo(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("an 8 KiB text marked %d times, want once", calls)
 	}
-	huge := strings.Repeat("y", jsonMarkMemoMaxText+1)
+	huge := strings.Repeat("y", DefaultJSONErrorCheckMemoMaxTextBytes+1)
 	m.mark(huge, false, "", mark)
 	m.mark(huge, false, "", mark)
 	if calls != 3 {
-		t.Errorf("a text above jsonMarkMemoMaxText marked %d times in all, want 3 (it is not kept)", calls)
+		t.Errorf("a text above DefaultJSONErrorCheckMemoMaxTextBytes marked %d times in all, want 3 (it is not kept)", calls)
 	}
 	other := strings.Repeat("z", 16<<10)
 	m.mark(other, false, "", mark) // 16 KiB + its mark: the budget of 40 KiB passes, the memo starts over
@@ -407,8 +407,8 @@ func TestJSONParserErrorEndsRawRowReadAtFirstFailingLine(t *testing.T) {
 			if full := rows * 120; written > full/4 {
 				t.Errorf("the read took %d of about %d bytes: it must end at the first failing line", written, full)
 			}
-			if lookups == 0 || lookups > jsonMaxLookups {
-				t.Errorf("%d lookups, want 1 to %d", lookups, jsonMaxLookups)
+			if lookups == 0 || lookups > DefaultJSONErrorCheckMaxLookups {
+				t.Errorf("%d lookups, want 1 to %d", lookups, DefaultJSONErrorCheckMaxLookups)
 			}
 			mu.Unlock()
 			// An error is never cached or shared as an answer: a repeat and concurrent identical requests each

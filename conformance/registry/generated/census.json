@@ -2223,6 +2223,8 @@
     "internal/proxy/json_parser_error_check_handler_test.go | semantics/json-parser-error-under-wrappers",
     "internal/proxy/json_parser_error_check_handler_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/json_parser_error_check_handler_test.go | status-400",
+    "internal/proxy/json_parser_error_check_test.go | limits-group-d-resolver",
+    "internal/proxy/json_parser_error_check_test.go | operator-configurable-limits",
     "internal/proxy/json_parser_error_check_test.go | semantics/json-parser-error-fail-fast",
     "internal/proxy/json_parser_error_check_test.go | semantics/json-parser-error-under-wrappers",
     "internal/proxy/json_parser_error_corpus_test.go | semantics/json-parser-error-under-wrappers",

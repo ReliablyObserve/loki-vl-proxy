@@ -304,6 +304,14 @@ type proxyRuntimeConfig struct {
 	binaryMetricMaxOperandSamples       int
 	binaryMetricMaxOutputSamples        int
 	metricEvalMaxPoints                 int
+	jsonErrorCheckMaxProbes             int
+	jsonErrorCheckMaxProbeDepth         int
+	jsonErrorCheckMaxHits               int
+	jsonErrorCheckMaxLookups            int
+	jsonErrorCheckLookupRows            int
+	jsonErrorCheckMemoMaxEntries        int
+	jsonErrorCheckMemoMaxBytes          int
+	jsonErrorCheckMemoMaxTextBytes      int
 	multiTenantMaxFanout                int
 	multiTenantMaxMergedResponseBytes   int
 	maxEntriesLimitPerQuery             int
@@ -711,6 +719,14 @@ func run(
 	binaryMetricMaxDepth := fs.Int("binary-metric-max-depth", proxy.DefaultBinaryMetricMaxDepth, "Maximum nesting depth of the binary metric expressions of one request; deeper returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 64")
 	binaryMetricMaxOperandSamples := fs.Int("binary-metric-max-operand-samples", proxy.DefaultBinaryMetricMaxOperandSamples, "Maximum samples of one binary metric operand the join reads. An operand over it is read again keeping only the series the join matches; still over it returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
 	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
+	jsonErrorCheckMaxProbes := fs.Int("json-error-check-max-probes", proxy.DefaultJSONErrorCheckMaxProbes, "Maximum range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails the query on a JSON parser error under any function). Later ones are not checked. 0 uses the built-in default of 16")
+	jsonErrorCheckMaxProbeDepth := fs.Int("json-error-check-max-probe-depth", proxy.DefaultJSONErrorCheckMaxProbeDepth, "Maximum nesting depth of a metric query the JSON parser error check walks for range aggregations; deeper ones are not checked. 0 uses the built-in default of 64")
+	jsonErrorCheckMaxHits := fs.Int("json-error-check-max-hits", proxy.DefaultJSONErrorCheckMaxHits, "Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256")
+	jsonErrorCheckMaxLookups := fs.Int("json-error-check-max-lookups", proxy.DefaultJSONErrorCheckMaxLookups, "Maximum VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed and the answer is not cached. 0 uses the built-in default of 8")
+	jsonErrorCheckLookupRows := fs.Int("json-error-check-lookup-rows", proxy.DefaultJSONErrorCheckLookupRows, "Maximum marked rows one JSON parser error lookup reads from VictoriaLogs. 0 uses the built-in default of 8")
+	jsonErrorCheckMemoMaxEntries := fs.Int("json-error-check-memo-max-entries", proxy.DefaultJSONErrorCheckMemoMaxEntries, "Maximum marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 4096")
+	jsonErrorCheckMemoMaxBytes := fs.Int("json-error-check-memo-max-bytes", proxy.DefaultJSONErrorCheckMemoMaxBytes, "Maximum bytes of marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 16777216 (16 MiB)")
+	jsonErrorCheckMemoMaxTextBytes := fs.Int("json-error-check-memo-max-text-bytes", proxy.DefaultJSONErrorCheckMemoMaxTextBytes, "Maximum length of a query text the JSON parser error check remembers; a longer text is marked on every read. 0 uses the built-in default of 65536 (64 KiB)")
 	metricEvalMaxPoints := fs.Int("metric-eval-max-points", proxy.DefaultMetricEvalMaxPoints, "Maximum evaluation points of one metric window the proxy evaluates itself (a scalar operand, a range metric over raw rows); more returns HTTP 400 \"limit reached while evaluating the query\". The request validation (Loki's 11,000 points per series) rejects every client request above it first unless it is set below 11001. Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
 	multiTenantMaxFanout := fs.Int("multi-tenant-max-fanout", proxy.DefaultMultiTenantMaxFanout, "Maximum tenants one multi-tenant request may fan out to; more returns HTTP 400 naming this flag. 0 uses the built-in default of 64")
 	multiTenantMaxMergedResponseBytes := fs.Int("multi-tenant-max-merged-response-bytes", proxy.DefaultMultiTenantMaxMergedResponseBytes, "Maximum bytes of a merged multi-tenant response; more returns HTTP 413 naming this flag. 0 uses the built-in default of 32 MiB")
@@ -1339,6 +1355,14 @@ func run(
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
 			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
+			jsonErrorCheckMaxProbes:             *jsonErrorCheckMaxProbes,
+			jsonErrorCheckMaxProbeDepth:         *jsonErrorCheckMaxProbeDepth,
+			jsonErrorCheckMaxHits:               *jsonErrorCheckMaxHits,
+			jsonErrorCheckMaxLookups:            *jsonErrorCheckMaxLookups,
+			jsonErrorCheckLookupRows:            *jsonErrorCheckLookupRows,
+			jsonErrorCheckMemoMaxEntries:        *jsonErrorCheckMemoMaxEntries,
+			jsonErrorCheckMemoMaxBytes:          *jsonErrorCheckMemoMaxBytes,
+			jsonErrorCheckMemoMaxTextBytes:      *jsonErrorCheckMemoMaxTextBytes,
 			multiTenantMaxFanout:                *multiTenantMaxFanout,
 			multiTenantMaxMergedResponseBytes:   *multiTenantMaxMergedResponseBytes,
 			maxEntriesLimitPerQuery:             *maxEntriesLimitPerQuery,
@@ -2876,6 +2900,14 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			BinaryMetricMaxOperandSamples:     cfg.binaryMetricMaxOperandSamples,
 			BinaryMetricMaxOutputSamples:      cfg.binaryMetricMaxOutputSamples,
 			MetricEvalMaxPoints:               cfg.metricEvalMaxPoints,
+			JSONErrorCheckMaxProbes:           cfg.jsonErrorCheckMaxProbes,
+			JSONErrorCheckMaxProbeDepth:       cfg.jsonErrorCheckMaxProbeDepth,
+			JSONErrorCheckMaxHits:             cfg.jsonErrorCheckMaxHits,
+			JSONErrorCheckMaxLookups:          cfg.jsonErrorCheckMaxLookups,
+			JSONErrorCheckLookupRows:          cfg.jsonErrorCheckLookupRows,
+			JSONErrorCheckMemoMaxEntries:      cfg.jsonErrorCheckMemoMaxEntries,
+			JSONErrorCheckMemoMaxBytes:        cfg.jsonErrorCheckMemoMaxBytes,
+			JSONErrorCheckMemoMaxTextBytes:    cfg.jsonErrorCheckMemoMaxTextBytes,
 			SeriesMaxResponseBytes:            cfg.seriesMaxResponseBytes,
 		},
 		BackendHeavyQueryQueueWait:          cfg.backendHeavyQueryQueueWait,
@@ -2952,6 +2984,14 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-binary-metric-max-operand-samples", cfg.binaryMetricMaxOperandSamples},
 		{"-binary-metric-max-output-samples", cfg.binaryMetricMaxOutputSamples},
 		{"-metric-eval-max-points", cfg.metricEvalMaxPoints},
+		{"-json-error-check-max-probes", cfg.jsonErrorCheckMaxProbes},
+		{"-json-error-check-max-probe-depth", cfg.jsonErrorCheckMaxProbeDepth},
+		{"-json-error-check-max-hits", cfg.jsonErrorCheckMaxHits},
+		{"-json-error-check-max-lookups", cfg.jsonErrorCheckMaxLookups},
+		{"-json-error-check-lookup-rows", cfg.jsonErrorCheckLookupRows},
+		{"-json-error-check-memo-max-entries", cfg.jsonErrorCheckMemoMaxEntries},
+		{"-json-error-check-memo-max-bytes", cfg.jsonErrorCheckMemoMaxBytes},
+		{"-json-error-check-memo-max-text-bytes", cfg.jsonErrorCheckMemoMaxTextBytes},
 		{"-multi-tenant-max-fanout", cfg.multiTenantMaxFanout},
 		{"-multi-tenant-max-merged-response-bytes", cfg.multiTenantMaxMergedResponseBytes},
 		{"-max-entries-limit-per-query", cfg.maxEntriesLimitPerQuery},

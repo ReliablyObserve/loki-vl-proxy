@@ -2238,6 +2238,7 @@ func New(cfg Config) (*Proxy, error) {
 			p.log.Warn("auth users file pins tenants but tenancy is off (Loki's single-tenant mode): every user reads the backend default tenant; turn tenancy on to separate them")
 		}
 	}
+	p.bindJSONMarkMemo()
 	return p, nil
 }
 

@@ -249,6 +249,14 @@ extraArgs:
   # binary-metric-max-operand-samples: "1000000"        # samples of one binary operand the join reads (read again matched-only first); HTTP 400 above it; per tenant
   # binary-metric-max-output-samples: "1000000"         # samples of the answers the proxy evaluates for one request; HTTP 400 above it; per tenant
   # metric-eval-max-points: "1000000"                   # evaluation points of one proxy-evaluated metric window; HTTP 400 above it; per tenant
+  # json-error-check-max-probes: "16"                 # range aggregations of one metric query checked for JSON parser errors; later ones are not checked
+  # json-error-check-max-probe-depth: "64"            # query depth the JSON parser error check walks
+  # json-error-check-max-hits: "256"                  # spans one request records for JSON parser error confirmation
+  # json-error-check-max-lookups: "8"                 # VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed
+  # json-error-check-lookup-rows: "8"                 # marked rows one JSON parser error lookup reads
+  # json-error-check-memo-max-entries: "4096"         # marked query texts remembered per process
+  # json-error-check-memo-max-bytes: "16777216"       # bytes of marked query texts remembered per process
+  # json-error-check-memo-max-text-bytes: "65536"     # longest query text remembered; a longer one is marked on every read
   # multi-tenant-max-fanout: "64"                       # tenants per multi-tenant request; HTTP 400 above it
   # multi-tenant-max-merged-response-bytes: "33554432"  # 32 MiB merged multi-tenant response; HTTP 413 above it
   # max-entries-limit-per-query: "10000"                # Loki's max_entries_limit_per_query: a log query asking for more lines gets Loki's 400; label values requests are capped

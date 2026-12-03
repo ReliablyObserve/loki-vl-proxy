@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (360), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (368), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -215,6 +215,14 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-http-conn-overload-max-age` | duration | `1m30s` | `extraArgs.http-conn-overload-max-age` | Shorter downstream HTTP/1.x connection lifetime applied while query_range backpressure is active (0 disables overload shedding) |
 | `-http-max-body-bytes` | int64 | `10485760` | `extraArgs.http-max-body-bytes` | HTTP max request body size (default: 10MB) |
 | `-http-max-header-bytes` | int | `1048576` | `extraArgs.http-max-header-bytes` | HTTP max header size (default: 1MB) |
+| `-json-error-check-lookup-rows` | int | `8` | `extraArgs.json-error-check-lookup-rows` | Maximum marked rows one JSON parser error lookup reads from VictoriaLogs. 0 uses the built-in default of 8 |
+| `-json-error-check-max-hits` | int | `256` | `extraArgs.json-error-check-max-hits` | Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256 |
+| `-json-error-check-max-lookups` | int | `8` | `extraArgs.json-error-check-max-lookups` | Maximum VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed and the answer is not cached. 0 uses the built-in default of 8 |
+| `-json-error-check-max-probe-depth` | int | `64` | `extraArgs.json-error-check-max-probe-depth` | Maximum nesting depth of a metric query the JSON parser error check walks for range aggregations; deeper ones are not checked. 0 uses the built-in default of 64 |
+| `-json-error-check-max-probes` | int | `16` | `extraArgs.json-error-check-max-probes` | Maximum range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails the query on a JSON parser error under any function). Later ones are not checked. 0 uses the built-in default of 16 |
+| `-json-error-check-memo-max-bytes` | int | `16777216` | `extraArgs.json-error-check-memo-max-bytes` | Maximum bytes of marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 16777216 (16 MiB) |
+| `-json-error-check-memo-max-entries` | int | `4096` | `extraArgs.json-error-check-memo-max-entries` | Maximum marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 4096 |
+| `-json-error-check-memo-max-text-bytes` | int | `65536` | `extraArgs.json-error-check-memo-max-text-bytes` | Maximum length of a query text the JSON parser error check remembers; a longer text is marked on every read. 0 uses the built-in default of 65536 (64 KiB) |
 | `-label-filter-refill-max-pages` | int | `8` | `extraArgs.label-filter-refill-max-pages` | Loki-compatible profile: more pages of at most limit rows a log query reads when a Loki label filter on a log line key no earlier stage exposes dropped rows VictoriaLogs matched, so the page still holds limit lines. A response reads at most (1 + N) x limit rows; 0 reads no further page, and such a page can return fewer lines than the limit. |
 | `-label-values-max-response-bytes` | int | `67108864` | `extraArgs.label-values-max-response-bytes` | Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/&#123;name&#125;/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB |
 | `-manual-range-metric-row-limit` | int | `1000000` | `extraArgs.manual-range-metric-row-limit` | Maximum log rows fetched per manual range-metric compatibility call (rate, count_over_time, etc.). Lower values bound memory at the cost of result truncation for high-cardinality queries. |

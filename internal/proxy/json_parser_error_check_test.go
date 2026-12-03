@@ -11,6 +11,7 @@ import (
 
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -216,7 +217,7 @@ func TestJSONErrorMarkSpec(t *testing.T) {
 			t.Errorf("rawRowsQuery(%q) = %q, marked %v", in, got, marked)
 		}
 	}
-	if q, ok := jsonErrorMarkSpec.Lookup(`a:=b`, jsonLookupRows, "__lvp_window_phase"); !ok || !strings.Contains(q, "limit 8") {
+	if q, ok := jsonErrorMarkSpec.Lookup(`a:=b`, DefaultJSONErrorCheckLookupRows, "__lvp_window_phase"); !ok || !strings.Contains(q, "limit 8") {
 		t.Errorf("lookup %v %s", ok, q)
 	}
 }
@@ -315,11 +316,11 @@ func TestJSONTakeRawRow(t *testing.T) {
 	}
 	var nilCheck *jsonErrorCheck
 	nilCheck.takeRawRowEntry(entry, 1)
-	for i := 0; i < jsonMaxHits+5; i++ {
+	for i := 0; i < DefaultJSONErrorCheckMaxHits+5; i++ {
 		c.takeRawRowEntry(map[string]interface{}{jsonErrorField: "1"}, int64(i))
 	}
-	if len(c.rawHits) != jsonMaxHits {
-		t.Errorf("%d hits kept, want the bound %d", len(c.rawHits), jsonMaxHits)
+	if len(c.rawHits) != DefaultJSONErrorCheckMaxHits {
+		t.Errorf("%d hits kept, want the bound %d", len(c.rawHits), DefaultJSONErrorCheckMaxHits)
 	}
 }
 
@@ -519,11 +520,58 @@ func FuzzJSONErrorProbesWrapperNesting(f *testing.F) {
 		if leaf.fails && (!sumOverLeaf || leaf.sumFails) {
 			want = binary
 		}
-		if want > maxJSONErrorProbes {
-			want = maxJSONErrorProbes
+		if want > DefaultJSONErrorCheckMaxProbes {
+			want = DefaultJSONErrorCheckMaxProbes
 		}
 		if len(probes) != want {
 			t.Fatalf("%s: %d probes, want %d", query, len(probes), want)
 		}
 	})
+}
+
+// TestJSONErrorCheckBoundsFollowFlags: the bounds of the JSON parser error check are the -json-error-check-* values
+// of the proxy's execution limits, at the defaults the proxy held before they were flags. A lower value holds the walk
+// and the memo to it, and a bound that held work back is reported.
+// conformance: limits-group-d-resolver, operator-configurable-limits
+func TestJSONErrorCheckBoundsFollowFlags(t *testing.T) {
+	d := boundsOf(defaultExecutionLimits())
+	for id, want := range map[limitspec.ID]int64{
+		limitspec.JSONErrorProbes: 16, limitspec.JSONErrorProbeDepth: 64, limitspec.JSONErrorHits: 256,
+		limitspec.JSONErrorLookups: 8, limitspec.JSONErrorLookupRows: 8, limitspec.JSONErrorMemoEntries: 4096,
+		limitspec.JSONErrorMemoBytes: 16 << 20, limitspec.JSONErrorMemoTextBytes: 64 << 10,
+	} {
+		if got := d.Value(id); got != want {
+			t.Errorf("%s default %d, want %d", id.Name(), got, want)
+		}
+	}
+	cfg := ExecutionLimitsConfig{JSONErrorCheckMaxProbes: 1, JSONErrorCheckMaxHits: 2, JSONErrorCheckMemoMaxTextBytes: 8}
+	l := resolveExecutionLimits(cfg)
+	b := boundsOf(l)
+	expr, err := logqlpkg.Parse(`rate({job="sp"} | json [1m]) + rate({job="sp"} | json [2m])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probes, truncated := jsonErrorProbesWithin(expr, b); len(probes) != 1 || !truncated {
+		t.Errorf("with -json-error-check-max-probes=1: %d probes, truncated %v; want 1, true", len(probes), truncated)
+	}
+	if probes, truncated := jsonErrorProbesWithin(expr, d); len(probes) != 2 || truncated {
+		t.Errorf("at the defaults: %d probes, truncated %v; want 2, false", len(probes), truncated)
+	}
+	var noted []limitspec.ID
+	j := &jsonErrorCheck{bounds: b, onBound: func(id limitspec.ID) { noted = append(noted, id) }}
+	for i := 0; i < 5; i++ {
+		j.addRawHit(jsonErrorHit{})
+	}
+	if len(j.rawHits) != 2 || len(noted) != 1 || noted[0] != limitspec.JSONErrorHits {
+		t.Errorf("%d hits kept, bounds reported %v; want 2 and the hits bound once", len(j.rawHits), noted)
+	}
+	m := &jsonMarkMemo{entries: map[string]jsonMarkedText{}}
+	m.setBounds(b)
+	calls := 0
+	mark := func(q string) (string, bool) { calls++; return q, true }
+	m.mark("longer than eight bytes", false, "t", mark)
+	m.mark("longer than eight bytes", false, "t", mark)
+	if calls != 2 {
+		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times; want 2 (it is not kept)", calls)
+	}
 }

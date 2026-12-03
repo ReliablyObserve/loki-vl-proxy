@@ -25,6 +25,11 @@ proxy: |
   for the other bounds, the answer is Loki's 400 `limit reached while evaluating the query`, the flag and value in the
   request error log line only. Every answer and fallback is counted in loki_vl_proxy_limit_hits_total{limit,outcome}.
   TestLimitSites holds the limit decisions still made outside the resolver to counts that may only fall.
+  The JSON parser error check (internal/proxy/json_parser_error_check.go) reads its eight internal safety bounds the
+  same way: -json-error-check-max-probes (16), -max-probe-depth (64), -max-hits (256), -max-lookups (8),
+  -lookup-rows (8), -memo-max-entries (4096), -memo-max-bytes (16 MiB) and -memo-max-text-bytes (64 KiB), instance-wide,
+  defaults equal to the constants they replace. None answers an error of its own: a request that reaches one is served
+  with the work the bound cut left undone and counted in loki_vl_proxy_limit_hits_total{outcome="fallback"}.
 
 implementation:
   - internal/limitspec/limitspec.go
