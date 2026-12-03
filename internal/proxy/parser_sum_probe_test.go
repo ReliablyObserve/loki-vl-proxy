@@ -51,6 +51,8 @@ func TestUngroupedParserSumSendsNoProbe(t *testing.T) {
 	}
 	probed := []string{
 		`sum without (app) (count_over_time(` + pipe + ` | a!="" [3h]))`,
+		// A label filter before the parsers reads no parsed label: the sum keeps its probed route (DL4).
+		`sum(count_over_time({app="x"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [3h]))`,
 		`sum(rate(` + pipe + ` | keep a [3h]))`,
 		`count_over_time(` + pipe + ` [3h])`,
 	}

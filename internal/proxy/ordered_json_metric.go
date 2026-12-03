@@ -633,12 +633,11 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 			return false
 		}
 	} else if group == nil || len(group.Labels) == 0 {
-		// An ungrouped sum (`sum(...)`, `sum by ()`) needs both parsers only where a stage reads a label they write;
-		// without one, Loki runs no parser for it (semantics/ungrouped-sum-skips-parsers).
-		if group != nil && group.Without || !slices.ContainsFunc(stages, func(s logqlpkg.Stage) bool {
-			_, filter := s.(*logqlpkg.LabelFilterStage)
-			return filter
-		}) {
+		// An ungrouped sum (`sum(...)`, `sum by ()`) needs both parsers only where a stage after them reads a label
+		// they write; without one, Loki runs no parser for it (semantics/ungrouped-sum-skips-parsers). A label filter
+		// before the first parser reads no parsed label: such a sum keeps its route of before this class (DL4,
+		// `{…} | detected_level="info" | json | logfmt | drop …`).
+		if group != nil && group.Without || !labelFilterAfterParser(stages) {
 			return false
 		}
 	} else if group.Without {
@@ -684,6 +683,22 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 		}
 	}
 	return jsonSeen && logfmtSeen
+}
+
+// labelFilterAfterParser reports a label filter stage after the first parser stage.
+func labelFilterAfterParser(stages []logqlpkg.Stage) bool {
+	parsed := false
+	for _, stage := range stages {
+		switch stage.(type) {
+		case *logqlpkg.ParserStage:
+			parsed = true
+		case *logqlpkg.LabelFilterStage:
+			if parsed {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // The single projected key, followed by logfmt, error-label removal and

@@ -55,7 +55,12 @@ why: |
   logfmt | json`), other filters and functions, grouped sums and instant
   queries stay on the raw-row evaluator. A sum with no label filter after
   the parsers runs no parser (semantics/ungrouped-sum-skips-parsers); a sum
-  without a label keeps the probe.
+  without a label keeps the probe. A label filter only before the parsers
+  (`{…} | detected_level="info" | json | logfmt | drop …`, perf-smoke DL4)
+  reads no parsed label: such a sum keeps the route it had before (one
+  stats call, held to Loki as a range and an instant query in
+  TestMixedParserUngroupedSumMatchesLoki); routing it to the evaluator made
+  DL4 15x slower than main.
 request:
   method: GET
   path: /loki/api/v1/query_range

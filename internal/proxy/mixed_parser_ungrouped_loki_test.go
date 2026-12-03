@@ -51,6 +51,16 @@ var mixedUngroupedQueries = []string{
 	// The parser-skip controls: no stage reads a label, Loki runs no parser.
 	`sum(count_over_time({app="mixed-ungrouped"} | json | logfmt [1m]))`,
 	`sum(count_over_time({app="mixed-ungrouped"} | json | logfmt | drop __error__, __error_details__ [1m]))`,
+	// A label filter before the parsers reads no parsed label (perf-smoke DL4): the sum keeps the route it had before
+	// the class, held to Loki here as a range and an instant query.
+	`sum(count_over_time({app="mixed-ungrouped"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [1m]))`,
+	`sum(count_over_time({app="mixed-ungrouped"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [5m]))`,
+}
+
+// mixedUngroupedInstant are the queries of mixedUngroupedQueries also asked as instant queries at the end of the data.
+var mixedUngroupedInstant = []string{
+	`sum(count_over_time({app="mixed-ungrouped"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [5m]))`,
+	`sum(count_over_time({app="mixed-ungrouped"} | json | logfmt | drop __error__, __error_details__ | caller!="" [5m]))`,
 }
 
 // TestMixedParserUngroupedSumMatchesLoki: the ungrouped sums answer what Loki answers (recorded with the engine
@@ -61,8 +71,13 @@ func TestMixedParserUngroupedSumMatchesLoki(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	stream, store := mixedUngroupedData(s0)
 	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream}}
+	queries := append([]string{}, mixedUngroupedQueries...)
 	for i, q := range mixedUngroupedQueries {
 		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("mixed-ungrouped/%d", i), q, s0.Add(time.Minute).UnixNano(), s0.Add(5*time.Minute).UnixNano(), time.Minute))
+	}
+	for i, q := range mixedUngroupedInstant {
+		queries = append(queries, q)
+		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("mixed-ungrouped/instant/%d", i), q, 0, s0.Add(5*time.Minute).UnixNano(), 0))
 	}
 	answers := lokiEngineAnswers(t, "mixed_parser_ungrouped_sum", []oraclerun.EngineDataSet{set})
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
@@ -83,14 +98,18 @@ func TestMixedParserUngroupedSumMatchesLoki(t *testing.T) {
 			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			for i, request := range set.Requests {
-				got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
+				path := "/loki/api/v1/query_range?"
+				if request.Instant {
+					path = "/loki/api/v1/query?"
+				}
+				got := doCompatProxyRequest(p, path+request.Form, nil)
 				want := answers[request.ID]
 				reference := recordedParserCase{Status: want.Status, Response: want.Body}
 				if want.Status != 200 {
 					reference.Response, _ = json.Marshal(want.Error) // Loki's error text
 				}
 				if err := recordedParserDifference(reference, got.Code, got.Body.Bytes()); err != nil {
-					t.Errorf("%s %s: %v", request.ID, mixedUngroupedQueries[i], err)
+					t.Errorf("%s %s: %v", request.ID, queries[i], err)
 				}
 			}
 		})

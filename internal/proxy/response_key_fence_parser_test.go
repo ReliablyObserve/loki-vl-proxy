@@ -985,6 +985,8 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"mixed-parser-metric", `SUM BY () (RATE({a="b"} | JSON | LOGFMT | caller="x" [1m]))`, true},
 		{"mixed-parser-metric", `sum(count_over_time({a="b"} | json | logfmt | drop __error__, __error_details__ [1m]))`, false},
 		{"mixed-parser-metric", `sum without (a) (count_over_time({a="b"} | json | logfmt | caller!="" [1m]))`, false},
+		// A label filter before the parsers reads no parsed label (DL4): the sum keeps its route of before.
+		{"mixed-parser-metric", `sum(count_over_time({a="b"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [1h]))`, false},
 		{"mixed-parser-metric", `count_over_time({a="b"} | logfmt --strict | json | keep x [5m])`, false},
 		{"mixed-parser-metric", `sort_desc(sum by (x) (count_over_time({a="b"} | logfmt | json [5m])))`, true},
 		{"mixed-parser-metric", `sort(label_replace(sum by (x)(rate({a="b"} | json | logfmt [5m])), "copy", "$1", "x", "(.+)"))`, false},
