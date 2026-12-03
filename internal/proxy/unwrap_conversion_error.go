@@ -1621,7 +1621,7 @@ func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) 
 			continue
 		}
 		terms = append(terms, logsql.Group{Expr: logsql.AllOf{
-			logsql.FieldFilter{Field: "_stream_id", Op: logsql.FieldOpExact, Value: row["_stream_id"]},
+			logsql.FieldFilter{Field: "_stream_id", Op: logsql.FieldOpPhrase, Value: row["_stream_id"]},
 			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExact, Value: row["_msg"]},
 		}})
 		if from.IsZero() || ts.Before(from) {
