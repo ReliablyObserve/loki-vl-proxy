@@ -367,6 +367,62 @@ func TestMetadataScanAdmission_BackgroundSkipIsRecordedAsSkipped(t *testing.T) {
 	}
 }
 
+// A background listing that runs first in a request leaves the request's own calls their full queue wait: it sets
+// no deadline for them, and its skip does not fail them (the presence split's stream listing came first, so the
+// class's field-name listing after a split scan was refused at once with a 429 when VictoriaLogs still ran the
+// parts' selects).
+//
+// conformance: backend-admission-and-heavy-query-queueing, limits/metadata-scan-queue-429
+func TestMetadataScanAdmission_BackgroundFirstLeavesRequestItsWait(t *testing.T) {
+	p, err := New(Config{
+		BackendURL:                        "http://127.0.0.1:1",
+		Cache:                             cache.New(time.Millisecond, 10),
+		LogLevel:                          "error",
+		BackendMaxConcurrentMetadataScans: 1,
+		BackendHeavyQueryQueueWait:        time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p.metadataScanLimiter.jitter = nil
+	now := time.Now()
+	params := url.Values{
+		"query": {"*"},
+		"start": {strconv.FormatInt(now.Add(-7*24*time.Hour).UnixNano(), 10)},
+		"end":   {strconv.FormatInt(now.UnixNano(), 10)},
+	}
+	for _, busy := range []bool{false, true} {
+		rt := newRequestTelemetry()
+		ctx := context.WithValue(context.Background(), requestTelemetryKey, rt)
+		var holder *scanToken
+		if busy {
+			if holder, err = p.metadataScanLimiter.acquire(context.Background(), "/select/logsql/stream_field_names", params, time.Now(), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		background, err := p.admitBackendRequest(withBackgroundInventory(ctx), "/select/logsql/streams", params)
+		if busy != isHeavyQueryQueueFull(err) {
+			t.Fatalf("busy %v: background listing err = %v", busy, err)
+		}
+		if err == nil {
+			background.Release()
+		}
+		if holder != nil {
+			// The slot frees half a second into the request's own wait.
+			go func(h *scanToken) {
+				time.Sleep(500 * time.Millisecond)
+				p.metadataScanLimiter.release(h)
+			}(holder)
+		}
+		own, err := p.admitBackendRequest(ctx, "/select/logsql/field_names", params)
+		if err != nil {
+			t.Fatalf("busy %v: the request's own listing after a background one: %v", busy, err)
+		}
+		own.Release()
+	}
+}
+
 // The emergency brake: a long-range listing admitted while VictoriaLogs had
 // room is stopped when its memory in use passes halfway into the headroom
 // during the scan, and the request gets Loki's 429 saying why, not a 5xx.

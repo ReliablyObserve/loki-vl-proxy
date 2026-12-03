@@ -465,6 +465,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 			if rt.inventoryAdmissionDeadline.Before(deadline) {
 				deadline = rt.inventoryAdmissionDeadline
 			}
+		case isBackgroundInventory(ctx):
+			// A background listing never waits (deadline now) and sets no deadline for the request's own calls: one
+			// that ran first would leave them none to queue in.
 		case rt.heavyAdmissionDeadline.IsZero():
 			rt.heavyAdmissionDeadline = deadline
 		default:
@@ -514,7 +517,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	recordFlowQueue(ctx, waited)
 	if err != nil {
-		if isHeavyQueryQueueFull(err) {
+		if isHeavyQueryQueueFull(err) && !isBackgroundInventory(ctx) {
+			// A background listing that found no slot was skipped, not refused to the client: the request's own
+			// calls after it still queue for theirs.
 			if rt != nil {
 				rt.mu.Lock()
 				rt.heavyAdmissionRejected = err
