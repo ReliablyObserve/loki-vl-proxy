@@ -161,9 +161,25 @@ why: |
   v1.54.0. The string translator differed on the lines whose failing
   spelling comes first instead.
 
+  First-slice probe (owner decision 2026-12-03): beside the counting read, a
+  metric query with one number or size filter reads at most 3 marked rows of
+  the newest slice of its window (a sixteenth, between one and five
+  minutes) and replays Loki's pipeline on their stored rows. A replay that
+  fails as Loki fails answers Loki's 400 at once and cancels the counting
+  read; anything else (no row, a read error, rows Loki converts, a probe
+  still running when the read decides) leaves the decision to the counting
+  read, so a line outside the slice is still found and the answer is never
+  other than without the probe (TestNumericFirstSliceOnVictoriaLogs, v1.49.0
+  and v1.54.0: all lines bad, one bad line outside the slice, no bad line).
+  It costs one more small read on clean data, run beside the counting read.
+  The batched stored-row read is held on VictoriaLogs by
+  TestNumericStoredRowsOnVictoriaLogs.
+
   Remaining differences: the same filters on a stored field or a stream
   label (held to their recorded difference by the metric differential);
-  Grafana's log volume, a grouping by detected_level over such a drop, which
+  Grafana's log volume, a grouping by detected_level over a drop of
+  __error__ alone (with both labels dropped the query carries no
+  conversion check and answers Loki's series), which
   the ordered-JSON level evaluator (internal/proxy/ordered_json_metric.go, a
   stats pushdown grouped by the stored level copies) answers outside the
   plan; a
@@ -279,7 +295,7 @@ gap:
   area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go, internal/queryplan/lower/label_filter_numeric_syntax.go, printed through internal/logsql/template.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
   proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, the detected_level-grouped log volume, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
-  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
+  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericFirstSliceOnVictoriaLogs; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"
     - "09c0093e"

@@ -1079,6 +1079,10 @@ type unwrapCheck struct {
 	// must fail closed rather than cache a success with a flagged group missing.
 	numericFailure error
 	numericBases   map[string][]unwrapErrorProbe
+	// slice is the first-slice probe of a numeric filter's conversion errors (numeric_first_slice.go), nil when
+	// none runs; sliceCancel stops it once the answer is decided without it.
+	slice       *unwrapFirstWindow
+	sliceCancel context.CancelFunc
 }
 
 // unwrapFirstWindow is the lookup of the first evaluation window: done closes when it answered, err is Loki's
@@ -1345,6 +1349,9 @@ func (r *unwrapRecent) mark(key string) {
 func (c *unwrapCheck) confirmUnwrap(ctx context.Context, p *Proxy) *orderedJSONPipelineError {
 	if c == nil || len(c.probes) == 0 {
 		return nil
+	}
+	if err := c.sliceError(); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	fw := c.first
@@ -2145,6 +2152,7 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, check)
 	writer := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: check, out: w, header: make(http.Header), query: logql}
 	check.writer = writer
+	p.startNumericFirstSlice(ctx, check, logql)
 	if isRange && check.firstMinSpan > 0 {
 		probe := check.probes[0]
 		h := unwrapHit{field: check.fieldNames(probe)[0], conv: probe.conv}
@@ -2258,6 +2266,7 @@ func (l *unwrapLookupWriter) pass() {
 		return
 	}
 	l.passed = true
+	l.check.stopSlice()
 	dst := l.out.Header()
 	for k, v := range l.header {
 		dst[k] = v

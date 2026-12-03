@@ -1054,9 +1054,11 @@ These are the primary signals for long-range query performance and backend prote
 
 ### Numeric label filter conversion check
 
-A numeric, duration or size label filter after one `| json` or `| logfmt` parser (`| json | status >= 500`) answers as
-Loki does for a value Loki fails to convert: VictoriaLogs marks those rows in the query's own read, and a metric query
-looks up the marked rows to answer Loki's 400. Its work is in `loki_vl_proxy_internal_operation_total` and
+A number or size label filter after one `| json` or `| logfmt` parser (`| json | status >= 500`) answers as Loki does
+for a value Loki fails to convert: VictoriaLogs marks those rows in the query's own read, and a metric query looks up
+the marked rows to answer Loki's 400. Beside the read, a metric query probes the newest slice of its window (a
+sixteenth, between one and five minutes) for such a row, so a query Loki fails at once answers the 400 without waiting
+for the whole read. A duration comparison keeps the unmarked text. Its work is in `loki_vl_proxy_internal_operation_total` and
 `loki_vl_proxy_internal_operation_duration_seconds` with `operation="numeric_filter_conversion_check"`:
 
 | `outcome` | Counted when | Duration |
@@ -1066,6 +1068,8 @@ looks up the marked rows to answer Loki's 400. Its work is in `loki_vl_proxy_int
 | `lookup_error` | the lookup found a marked row holding a value Loki fails to convert: the request answers Loki's 400 | the lookup |
 | `lookup_converted` | every marked row the lookup read holds a value Loki converts: the answer stands | the lookup |
 | `lookup_unconfirmed` | the lookup could not decide (VictoriaLogs failed, or the rows were gone): the request answers Loki's failed-backend 500 | the lookup |
+| `slice_error` | the first-slice probe found a line Loki fails to convert: the request answers Loki's 400 and stops its read | the probe |
+| `slice_clean` | the first-slice probe found none: the read decides | the probe |
 
 A rising `read_unmarked` share shows queries answered without Loki's conversion errors; `lookup_unconfirmed` should
 stay near zero.
