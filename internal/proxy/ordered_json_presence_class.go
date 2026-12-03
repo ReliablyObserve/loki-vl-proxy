@@ -73,20 +73,16 @@ func presenceFunction(function string) bool {
 	return false
 }
 
-// presenceStatsClass admits the ungrouped count, rate, bytes or bytes rate of the forward order `| json | logfmt` whose only stages are
-// the drop of the error labels and one presence or equality filter on the parsed key.
+// presenceStatsClass admits the ungrouped count, rate, bytes or bytes rate of the forward order `| json | logfmt`
+// whose only stages are the drop of the error labels and one presence or equality filter on the parsed key.
 func (plan *orderedJSONMetricPlan) presenceStatsClass() (presenceStats, bool) {
 	if !plan.mixedParsers || !plan.aggregated || plan.grouping != nil && (plan.grouping.Without || len(plan.grouping.Labels) != 0) ||
 		plan.mixedErrorsCanSurvive || plan.derivesLevel || plan.preserveError || len(plan.preLevelFilters) != 0 ||
-		len(plan.earlyFilters) != 0 || plan.fetchQuery != plan.selector || len(plan.stages) != 4 ||
-		!presenceFunction(plan.function) {
+		len(plan.earlyFilters) != 0 || plan.fetchQuery != plan.selector || !presenceFunction(plan.function) {
 		return presenceStats{}, false
 	}
-	first, second, drop, filter := plan.stages[0], plan.stages[1], plan.stages[2], plan.stages[3]
-	if !first.parser || first.logfmt || first.unpack || first.jsonField != "" || first.line != nil ||
-		!second.parser || !second.logfmt || second.unpack || second.line != nil ||
-		drop.parser || drop.keep || len(drop.match) != 0 || len(drop.fields) != 2 || !drop.fields[errorLabel] || !drop.fields[errorDetailsLabel] ||
-		filter.parser || filter.filter == nil || filter.line != nil || len(filter.fields) != 0 {
+	filter, ok := plan.presenceStages()
+	if !ok {
 		return presenceStats{}, false
 	}
 	key := filter.filter.Field
@@ -105,6 +101,20 @@ func (plan *orderedJSONMetricPlan) presenceStatsClass() (presenceStats, bool) {
 		return presenceStats{key: key, value: filter.filter.Value, eq: true}, true
 	}
 	return presenceStats{}, false
+}
+
+// presenceStages returns the filter stage of the class's four stages: bare `| json`, bare `| logfmt`, the drop of
+// __error__ and __error_details__, and one label filter.
+func (plan *orderedJSONMetricPlan) presenceStages() (orderedJSONStage, bool) {
+	if len(plan.stages) != 4 {
+		return orderedJSONStage{}, false
+	}
+	first, second, drop, filter := plan.stages[0], plan.stages[1], plan.stages[2], plan.stages[3]
+	ok := first.parser && !first.logfmt && !first.unpack && first.jsonField == "" && first.line == nil &&
+		second.parser && second.logfmt && !second.unpack && second.line == nil &&
+		!drop.parser && !drop.keep && len(drop.match) == 0 && len(drop.fields) == 2 && drop.fields[errorLabel] && drop.fields[errorDetailsLabel] &&
+		!filter.parser && filter.filter != nil && filter.line == nil && len(filter.fields) == 0
+	return filter, ok
 }
 
 // presenceKeyOK admits a plain label name the class's guards cover: not a name the proxy or Loki derives

@@ -23,7 +23,7 @@ why: |
   The sum now goes to the mixed json-and-logfmt raw-row evaluator (the one the
   grouped sums already used, mixedMetricStages), which runs both parsers in
   order on every row. Its reading is held to Loki's recorded forward-order
-  table (151 edge lines under five pipelines, pipeline oracle) and to Loki's
+  table (240 edge lines under five pipelines, pipeline oracle) and to Loki's
   recorded engine answers over those lines on VictoriaLogs v1.49.0 and v1.54.0:
   the lenient JSON stage, the first scalar wins, the logfmt stage after the
   JSON error filling only keys JSON did not write, the first non-empty logfmt
@@ -81,7 +81,7 @@ compare:
     both parsers, JSON and logfmt lines alike; without the drop, Loki's 400
     `JSONParserErr`. Unit proof against Loki's own answers:
     TestMixedParserForwardOrderMatchesRecordedLoki (the evaluator's labels and
-    keep decision equal Loki's pipeline answers over the 151-line table),
+    keep decision equal Loki's pipeline answers over the 240-line table),
     TestMixedParserForwardOrderSumsMatchLoki and
     TestMixedParserUngroupedSumMatchesLoki (the class's sums through the HTTP
     route equal Loki's recorded engine answers on VictoriaLogs v1.49.0 and
