@@ -139,6 +139,9 @@ func presenceUnpackPipes(key string) []logsql.Pipe {
 type presenceGuard struct {
 	name   string
 	filter logsql.FilterExpr
+	// oneWay marks a guard whose rows VictoriaLogs can only read a key Loki does not: such a row differs only when
+	// the unpacked value passes the plan's filter.
+	oneWay bool
 }
 
 // presenceDirtyGuards are the parts of the dirty-row filter (see the class comment): the line guards, which make a row
@@ -147,7 +150,7 @@ type presenceGuard struct {
 // for the key's word only.
 func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 	line = []presenceGuard{
-		{"whitespace", logsql.AnyOf{
+		{name: "whitespace", filter: logsql.AnyOf{
 			presenceMsg(logsql.FieldOpExactPrefix, " "),
 			presenceMsg(logsql.FieldOpExactPrefix, "\t"),
 			presenceMsg(logsql.FieldOpExactPrefix, "\n"),
@@ -162,7 +165,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		for i := 1; i < len(parts); i++ {
 			alias = append(alias, presenceMsg(logsql.FieldOpPhrase, strings.Join(parts[:i], "_")))
 		}
-		line = append(line, presenceGuard{"alias word", alias})
+		line = append(line, presenceGuard{name: "alias word", filter: alias})
 	}
 	value := presenceValuePrefix + key
 	hazards := logsql.AnyOf{}
@@ -179,34 +182,39 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 	}
 	hazards = append(hazards, presenceMsg(logsql.FieldOpRegexp, `:\s*[+.]`))
 	word = []presenceGuard{
-		{"empty value", logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}},
-		{"value text", logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `["'=\\\x00-\x1f]|^[\[{]`}},
-		{"single quote", presenceMsg(logsql.FieldOpRegexp, `'`)},
-		{"duplicate word", logsql.Sequence{Parts: []string{key, key}}},
-		{"JSON hazard", logsql.AllOf{presenceJSONLine(), hazards}},
+		{name: "empty value", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}},
+		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `["'=\\\x00-\x1f]|^[\[{]`}},
+		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
+		{name: "duplicate word", filter: logsql.Sequence{Parts: []string{key, key}}},
+		{name: "JSON hazard", filter: logsql.AllOf{presenceJSONLine(), hazards}},
 		// A logfmt value whose quote never closes: Loki's logfmt stops there, VictoriaLogs' reads the value up to the
 		// next space and the keys after it. After such a quote the line holds no quote, or only escaped ones, the last
 		// of which no quote follows: `="` or `\"` with no quote after it (an escaped backslash before a closing quote
 		// reads as an escaped quote here, which only marks more rows).
-		{"open quote", logsql.AllOf{logsql.NotExpr{Expr: presenceJSONLine()}, logsql.AnyOf{
+		{name: "open quote", filter: logsql.AllOf{logsql.NotExpr{Expr: presenceJSONLine()}, logsql.AnyOf{
 			presenceMsg(logsql.FieldOpRegexp, `="[^"]*$`), presenceMsg(logsql.FieldOpRegexp, `\\"[^"]*$`),
-		}}},
+		}}, oneWay: true},
 	}
 	return line, word
 }
 
-// presenceDirtyFilter selects the rows the native count may read differently from Loki.
-func presenceDirtyFilter(key string) logsql.FilterExpr {
-	line, word := presenceDirtyGuards(key)
+// presenceDirtyFilter selects the rows the native count may read differently from Loki. Under an equality filter a
+// one-way guard reads only the rows whose unpacked value equals the filter's (the others count in neither).
+func presenceDirtyFilter(c presenceStats) logsql.FilterExpr {
+	line, word := presenceDirtyGuards(c.key)
 	out := logsql.AnyOf{}
 	for _, g := range line {
 		out = append(out, g.filter)
 	}
 	any := logsql.AnyOf{}
 	for _, g := range word {
+		if g.oneWay && c.eq {
+			any = append(any, logsql.AllOf{c.match(), g.filter})
+			continue
+		}
 		any = append(any, g.filter)
 	}
-	return append(out, logsql.AllOf{presenceMsg(logsql.FieldOpPhrase, key), any})
+	return append(out, logsql.AllOf{presenceMsg(logsql.FieldOpPhrase, c.key), any})
 }
 
 // presenceMatch is the filter of the plan on the unpacked value.
@@ -227,7 +235,7 @@ func presenceNativeQuery(base string, c presenceStats, bytes bool) (string, stri
 	}
 	pipes := presenceUnpackPipes(c.key)
 	pipes = append(pipes,
-		logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(c.key)},
+		logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(c)},
 		logsql.PipeFilter{Expr: logsql.AnyOf{logsql.FieldFilter{Field: presenceMarkField, Op: logsql.FieldOpExact, Value: presenceDirtyValue}, c.match()}},
 		logsql.PipeFields{Labels: kept},
 		logsql.PipeRename{Pairs: [][2]string{{presenceMarkField, mixedStatsGroupField}}},
@@ -243,7 +251,7 @@ func presenceNativeQuery(base string, c presenceStats, bytes bool) (string, stri
 func presenceRawQuery(base string, c presenceStats) string {
 	pipes := presenceUnpackPipes(c.key)
 	pipes = append(pipes,
-		logsql.PipeFilter{Expr: presenceDirtyFilter(c.key)},
+		logsql.PipeFilter{Expr: presenceDirtyFilter(c)},
 		logsql.PipeDelete{Labels: []string{presenceValuePrefix + c.key}},
 	)
 	return appendMixedClassPipes(base, pipes)

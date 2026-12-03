@@ -107,7 +107,7 @@ func TestPresenceClassGuardsMatchRecordedLoki(t *testing.T) {
 				names, parts := presenceGuardParts(key)
 				pipes := presenceUnpackPipes(key)
 				fields := []string{presenceValuePrefix + key, presenceMarkField}
-				pipes = append(pipes, logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(key)})
+				pipes = append(pipes, logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(presenceStats{key: key})})
 				for i, part := range parts {
 					field := fmt.Sprintf("__vlpc_g%d", i)
 					pipes = append(pipes, logsql.PipeFormat{Template: "1", ResultField: field, If: part})
@@ -231,7 +231,10 @@ func TestPresenceClassQueries(t *testing.T) {
 		t.Errorf("aggregate %q", agg)
 	}
 	raw := presenceRawQuery(`{app="a"}`, presenceStats{key: "method", value: "card", eq: true})
-	if !strings.HasSuffix(raw, `| delete __vlpc_v_method`) || strings.Contains(raw, "card") {
+	// The equality filter reads only the one-way guard (the open quote): every other dirty row is read whatever
+	// its value.
+	if !strings.HasSuffix(raw, `| delete __vlpc_v_method`) || strings.Count(raw, `__vlpc_v_method:="card"`) != 1 ||
+		!strings.Contains(raw, `__vlpc_v_method:="card" NOT _msg:="{"*`) {
 		t.Errorf("raw query:\n%s", raw)
 	}
 	native, _ := presenceNativeQuery(`{app="a"}`, presenceStats{key: "method", value: "card", eq: true}, false)
@@ -361,10 +364,14 @@ func presenceGeneratedLines(seed uint64, n int, key string) []string {
 	return lines
 }
 
+// presenceGeneratedValues are the equality filters the generated differential reads: frequent values of the grammar.
+var presenceGeneratedValues = []string{"card", "x", "a"}
+
 // TestPresenceClassGuardsMatchEvaluatorGenerated is a seeded differential of the presence class against the mixed
 // raw-row evaluator, which is held to Loki's recorded answers (TestMixedParserForwardOrderMatchesRecordedLoki): over
 // generated JSON and logfmt lines around the key, on VictoriaLogs v1.49 and v1.54, every line the class calls clean is
-// kept by the unpack exactly when the evaluator keeps it, with the evaluator's value. LVP_PRESENCE_FUZZ_SEED and
+// kept by the unpack exactly when the evaluator keeps it, with the evaluator's value, and every line an equality
+// filter's class calls clean equals the filter's value in both or in neither. LVP_PRESENCE_FUZZ_SEED and
 // LVP_PRESENCE_FUZZ_LINES choose another seed and size.
 //
 // conformance: semantics/ungrouped-mixed-parser-sum-filter
@@ -403,8 +410,15 @@ func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 				}
 				plan.required, plan.noLabels, plan.projectedLabel = nil, false, ""
 				pipes := append(presenceUnpackPipes(key),
-					logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(key)},
-					logsql.PipeFields{Labels: []string{"vlpc_i", presenceValuePrefix + key, presenceMarkField}})
+					logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(presenceStats{key: key})})
+				// The equality filters' dirty rows (their one-way guard reads only the rows of their value).
+				fields := []string{"vlpc_i", presenceValuePrefix + key, presenceMarkField}
+				for i, value := range presenceGeneratedValues {
+					field := fmt.Sprintf("__vlpc_e%d", i)
+					pipes = append(pipes, logsql.PipeFormat{Template: presenceDirtyValue, ResultField: field, If: presenceDirtyFilter(presenceStats{key: key, value: value, eq: true})})
+					fields = append(fields, field)
+				}
+				pipes = append(pipes, logsql.PipeFields{Labels: fields})
 				form := url.Values{"query": {appendMixedClassPipes(`app:=`+strconv.Quote(key), pipes)}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}}
 				resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
 				if err != nil {
@@ -419,7 +433,7 @@ func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 				if len(rows) != len(lines[key]) {
 					t.Fatalf("%s: %d rows for %d lines", key, len(rows), len(lines[key]))
 				}
-				dirty, kept, mismatches := 0, 0, 0
+				dirty, kept, mismatches, equal := 0, 0, 0, 0
 				for _, text := range rows {
 					var row map[string]string
 					if err := json.Unmarshal([]byte(text), &row); err != nil {
@@ -430,25 +444,38 @@ func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 						t.Fatal(err)
 					}
 					line := lines[key][index]
-					if row[presenceMarkField] == presenceDirtyValue {
-						dirty++
-						continue
-					}
 					labels, keep, err := plan.processWithStreamLabels(line, map[string]string{"app": "e"}, map[string]string{"app": "e"})
 					if err != nil {
 						t.Fatalf("%q: %v", line, err)
 					}
+					value := row[presenceValuePrefix+key]
+					for i, want := range presenceGeneratedValues {
+						if row[fmt.Sprintf("__vlpc_e%d", i)] == presenceDirtyValue {
+							continue
+						}
+						if value == want {
+							equal++
+						}
+						if (value == want) != (keep && labels[key] == want) {
+							if mismatches++; mismatches <= 20 {
+								t.Errorf("%s=%q %q: clean, but VictoriaLogs reads %q and the evaluator keep=%v value %q", key, want, line, value, keep, labels[key])
+							}
+						}
+					}
+					if row[presenceMarkField] == presenceDirtyValue {
+						dirty++
+						continue
+					}
 					if keep {
 						kept++
 					}
-					value := row[presenceValuePrefix+key]
 					if (value != "") != keep || keep && value != labels[key] {
 						if mismatches++; mismatches <= 20 {
 							t.Errorf("%s %q: clean, but VictoriaLogs reads %q and the evaluator keep=%v value %q", key, line, value, keep, labels[key])
 						}
 					}
 				}
-				t.Logf("%s: %d lines (seed %d), %d dirty, %d clean kept, %d mismatches", key, len(rows), seed, dirty, kept, mismatches)
+				t.Logf("%s: %d lines (seed %d), %d dirty, %d clean kept, %d clean equal readings, %d mismatches", key, len(rows), seed, dirty, kept, equal, mismatches)
 			}
 		})
 	}
