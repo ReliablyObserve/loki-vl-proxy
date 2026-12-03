@@ -150,7 +150,8 @@ func (h *answerStreamHold) admit(ctx context.Context, l *heavyQueryLimiter, tena
 		// A free slot now (an expired deadline never queues behind other waiters).
 		if release, err := l.acquireUntil(ctx, tenant, time.Now()); err == nil {
 			return release, nil
-		} else if !isHeavyQueryQueueFull(err) {
+		} else if ctx.Err() != nil {
+			// acquireUntil fails only when ctx ends or the queue is full; a full queue is the wait below.
 			return nil, err
 		}
 		wait := time.Until(deadline)

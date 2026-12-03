@@ -361,7 +361,7 @@ func (p *Proxy) writeMergedSeriesLimit(w http.ResponseWriter, ctx context.Contex
 	if requestKeepsPartialSeries(ctx) {
 		return false
 	}
-	if !isSeriesLimitError(err) {
+	if err == nil { // the merged series passed the limit; otherwise err is the chunk read's own series limit error
 		err = seriesLimitReached(tenantSeriesLimitContext(ctx), limit)
 	}
 	p.writeErr(w, ctx, err)
