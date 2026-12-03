@@ -55,6 +55,9 @@ type Profile struct {
 	// numericUnguarded writes a pipeline whose numeric conversion errors the lowering marks without the guarded form,
 	// for a query past its guarded text bound (numericGuardTextBytes, logSelectQuery).
 	numericUnguarded bool
+	// errorDetailsSummedAway says a sum adds the log query's series up without __error_details__
+	// (errorDetailsSummedAway): a drop of __error__ alone then answers as a drop of both error labels.
+	errorDetailsSummedAway bool
 	// ServiceNameStreamLabelOnly writes a positive service_name selector matcher with the stream filter of the
 	// streams that can hold its rows (translate.SelectorOptions): the operator's -service-name-stream-label-only.
 	ServiceNameStreamLabelOnly bool
@@ -453,7 +456,7 @@ func (lf filterStages) write(i int, q *queryParts, afterParser bool) {
 
 func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stageDefs, levels bool) (filterStages, error) {
 	var res filterStages
-	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && NumericEqualityErrorPipeline(sel.Stages), aliasField: prof.AliasField}
+	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && numericErrorPipelineUnder(sel.Stages, prof.errorDetailsSummedAway), aliasField: prof.AliasField}
 	var seenNumericErrors logsql.AnyOf
 	trackNumericErrors := lb.numericErrorMode && numericPipelineFiltersError(sel.Stages)
 	numericAlreadyFailed := false

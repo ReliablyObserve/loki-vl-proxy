@@ -119,4 +119,4 @@ jobs:
       - name: Hold the predicted VictoriaLogs refusals to VictoriaLogs
         env:
           LVP_RUN_ORACLES: "1"
-        run: go test ./internal/proxy -run '^(TestVLRefusalPredictionMatchesVictoriaLogs|TestMixedJSONRowClassActualVictoriaLogsPartition|TestMixedJSONRowClassRelevantAliasesActualVictoriaLogsAndLoki|TestOrderedMixedStatsActualRangeMatchesRecordedLoki|TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki|TestParsedValueRestrictionVictoriaLogsSuperset)$' -count=1 -v -timeout=10m
+        run: go test ./internal/proxy -run '^(TestVLRefusalPredictionMatchesVictoriaLogs|TestMixedJSONRowClassActualVictoriaLogsPartition|TestMixedJSONRowClassRelevantAliasesActualVictoriaLogsAndLoki|TestOrderedMixedStatsActualRangeMatchesRecordedLoki|TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki|TestParsedValueRestrictionVictoriaLogsSuperset|TestUnparsedLineErrorSeriesMatchesLokiFirstStep)$' -count=1 -v -timeout=10m

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -39,6 +40,14 @@ import (
 //
 // Chunks are read one after another (one stats_query_range slot each, takeStatsQueryRangeSlot), so the request holds
 // one chunk's partials and the fold's groups at a time. A request that fits one chunk reads exactly as before.
+//
+// An answer that is not folded, of a request with the structured-metadata series identity (a series per line with a
+// per-line trace_id), is read in the same time chunks once its read over the whole range passed the stats body bound,
+// and its buckets are merged per series (seriesChunkMerge): every bucket comes from the one chunk whose read starts at
+// or before it and whose next chunk's read starts after it, a bucket whose whole span lies inside that read, so the
+// merged buckets are the whole range's read. The merged series are held to the tenant's series limit (Loki's
+// max_query_series on the answer) as they are read, and the answer is then built from them as from the whole read,
+// streamed past the buffered bound (answer_stream.go).
 
 // statsReadMeterKey carries a statsReadMeter in a context.
 type statsReadMeterKey struct{}
@@ -48,9 +57,22 @@ type statsReadMeterKey struct{}
 // in smaller time chunks when a read passes the body bound, so the read may stop there (levelWitnessResponse).
 type statsReadMeter struct {
 	over, overBytes bool
-	chunks          bool
-	bytes           int
-	series          int
+	// overSeries: the read passed the tenant's series limit (a chunk merged per series answers Loki's series limit
+	// error then, as its merged answer would).
+	overSeries bool
+	chunks     bool
+	bytes      int
+	series     int
+	// rowsLoad is a folded read's rows over -structured-metadata-series-max-read-rows (metadata_series.go): the chunk
+	// is sized by it, as by its series and bytes.
+	rowsLoad float64
+}
+
+// noteStatsReadRows records a folded read's rows against their bound.
+func noteStatsReadRows(ctx context.Context, rows, limit int64) {
+	if m, _ := ctx.Value(statsReadMeterKey{}).(*statsReadMeter); m != nil && limit > 0 {
+		m.rowsLoad = max(m.rowsLoad, float64(rows)/float64(limit))
+	}
 }
 
 // statsReadChunks reports a read whose caller reads its steps again in time chunks when it passes the body bound.
@@ -72,6 +94,8 @@ func noteStatsReadOverflow(ctx context.Context, err error) {
 		case errors.Is(err, errBodyTooLarge):
 			m.over, m.overBytes = true, true
 		case isSeriesLimitError(err):
+			m.over, m.overSeries = true, true
+		case isMetadataReadRowsError(err):
 			m.over = true
 		}
 	}
@@ -116,6 +140,13 @@ const listedChunkShrink = 4
 // listedChunkLoad is the share of a read's bound a chunk is sized to use.
 const listedChunkLoad = 0.5
 
+// listedRowsLoad is the share of -structured-metadata-series-max-read-rows a folded read's chunk is sized to: its rows
+// are counted before it is sent (a read over the bound is never sent), so it can fill most of the bound.
+const listedRowsLoad = 0.9
+
+// listedRowsShrinkMargin is the share of listedRowsLoad a folded chunk refused over its row bound is cut to.
+const listedRowsShrinkMargin = 0.8
+
 // listedWindowChunksOff reads the windows in one read, as before the chunks (tests measure the two).
 var listedWindowChunksOff bool
 
@@ -140,10 +171,18 @@ func (reads listedChunkReads) chunkable(r *http.Request, statsAggFunc string) bo
 		!reads.counter && !reads.quantile
 }
 
+// mergeable reports a request whose windows are not folded but whose buckets can be read in time chunks and merged
+// per series once its read over the whole range passed the stats body bound: it carries the structured-metadata
+// series identity and reads them from stats buckets.
+func (reads listedChunkReads) mergeable(r *http.Request, statsAggFunc string) bool {
+	return matrixFoldFrom(r.Context()) == nil && metadataSeriesOf(r.Context()) != nil && !listedWindowChunksOff && reads.bucketsOK &&
+		statsAggFunc != "" && !*reads.rawRows && !reads.counter && !reads.quantile
+}
+
 // rereadsInChunks reports a request whose read over the whole range rereadOverflowedInChunks reads again in time
 // chunks when it passes the stats body bound.
 func (reads listedChunkReads) rereadsInChunks(r *http.Request, statsAggFunc string) bool {
-	return !reads.overflowed && reads.chunkable(r, statsAggFunc)
+	return !reads.overflowed && (reads.chunkable(r, statsAggFunc) || reads.mergeable(r, statsAggFunc))
 }
 
 // rereadOverflowedInChunks follows a whole-range read of a window metric's buckets that passed the stats body bound:
@@ -165,14 +204,22 @@ func (p *Proxy) rereadOverflowedInChunks(w http.ResponseWriter, r *http.Request,
 // function over many short-lived streams, which the vector aggregation folds into a few groups), and reports
 // whether it did.
 func (p *Proxy) listedWindowChunksRoute(w http.ResponseWriter, r *http.Request, reads listedChunkReads, spec statsCompatSpec, origSpec originalRangeMetricSpec, manualFunc, statsAggFunc string, start, end time.Time, step, bucket, shift time.Duration) bool {
+	if reads.overflowed && reads.mergeable(r, statsAggFunc) {
+		chunked := p.withSlidingWithoutCut(r, spec, origSpec, manualFunc, statsAggFunc, step)
+		routes := p.statsBucketRoutes(spec, chunked, bucket, origSpec.Window != step)
+		handled, whole := p.writeListedWindowChunks(w, r, routes, manualFunc, start, end, step, origSpec.Window, bucket, shift, nil)
+		*reads.rawRows = whole
+		return handled
+	}
 	fold := matrixFoldFrom(r.Context())
-	if !reads.chunkable(r, statsAggFunc) || !reads.overflowed && !p.identityWindows(r.Context(), r.FormValue("query")) {
+	if !reads.chunkable(r, statsAggFunc) || !reads.overflowed && !p.identityWindows(r.Context(), r.FormValue("query")) &&
+		(metadataSeriesOf(r.Context()) == nil || !foldsOwnRange(r.FormValue("query"))) {
 		return false
 	}
 	chunked := p.withSlidingWithoutCut(r, spec, origSpec, manualFunc, statsAggFunc, step)
 	routes := p.statsBucketRoutes(spec, chunked, bucket, origSpec.Window != step)
 	// A parser's series hash folds, in VictoriaLogs, the series that lie in one bucket (series_fold_read.go).
-	r = p.withSeriesFold(r, spec, manualFunc, fold)
+	r = p.withSeriesFold(r, spec, manualFunc, fold, origSpec.Window)
 	handled, whole := p.writeListedWindowChunks(w, r, routes, manualFunc, start, end, step, origSpec.Window, bucket, shift, fold)
 	*reads.rawRows = whole
 	return handled
@@ -181,15 +228,17 @@ func (p *Proxy) listedWindowChunksRoute(w http.ResponseWriter, r *http.Request, 
 // writeListedWindowChunks answers a window metric over an extraction list's series identity in time chunks (see
 // above) and reports handled; otherwise the bucket reads did not answer it (no route applies, or VictoriaLogs failed)
 // and the window evaluator goes on as without chunks, past the bucket reads when whole is set (they were tried over
-// the whole request already, so they are not sent again).
+// the whole request already, so they are not sent again). Without a fold, the chunks' buckets are merged per series
+// and the answer is built from them (seriesChunkMerge).
 func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, routes []statsBucketRoute, manualFunc string, start, end time.Time, step, window, bucket, shift time.Duration, fold *matrixFold) (handled, whole bool) {
 	ctx := r.Context()
 	n := stepCount(start.UnixNano(), end.UnixNano(), step.Nanoseconds())
 	bucketSteps := listedChunkBucketSteps(step, window, bucket)
-	if n <= 0 || bucketSteps < 1 || len(fold.levels) == 0 {
+	if n <= 0 || bucketSteps < 1 || fold != nil && len(fold.levels) == 0 && fold.deviation == "" {
 		return false, false
 	}
-	budget := p.resolvedMaxStatsQuerySeries(ctx)
+	sink, merge := listedChunkSinks(fold)
+	budget := p.statsReadSeriesLimit(ctx)
 	maxBytes := p.limits().BufferedBackendBodyBytes
 	sizeKey := listedChunkSizeKey(ctx, r.FormValue("query"), step, bucket)
 	size := min64(n, bucketSteps)
@@ -200,7 +249,6 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 	// The tenant's series limit applies to the folded answer (capSeriesToLimit afterwards): a fold of one level
 	// whose groups pass it fails as that would, before more chunks are read.
 	limit := p.requestQueryLimits(ctx).MaxQuerySeries
-	sink := newMatrixFoldSink(fold)
 	route, halved := -1, false
 	for first := int64(0); first < n; {
 		last := min64(n-1, first+size-1)
@@ -210,27 +258,13 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 		if shift != 0 {
 			fetchFrom = from.Add(-step)
 		}
-		readCtx, meter := withStatsReadMeter(ctx)
-		meter.chunks = last > first // a read of one step past its bound is the answer's error
-		var series map[string]manualSeriesSamples
-		var err error
-		answered := -1
-		for i, collect := range routes {
-			var ok bool
-			series, ok, err = collect(readCtx, fetchFrom, to)
-			if ok && err == nil && !meter.over {
-				answered = i
-			}
-			if ok || err != nil || meter.over {
-				break
-			}
-		}
-		if listedWindowChunksObserve != nil {
-			listedWindowChunksObserve(first, last, *meter)
-		}
+		series, answered, meter, err := readListedChunk(ctx, routes, fetchFrom, to, first, last)
 		switch {
+		case merge != nil && meter.overSeries:
+			return p.writeMergedSeriesLimit(w, ctx, err, limit), false
 		case meter.over && last > first:
-			size, halved = max(1, (last-first+1)/listedChunkShrink), true
+			// Always smaller than the chunk that passed its bound, so the chunks end.
+			size, halved = max(1, min64(last-first, (last-first+1)/listedChunkShrinkFor(*meter))), true
 			continue
 		case meter.over:
 			noteReadRoute(ctx, readRouteStepIndependent) // one step's window: no coarser step reads less of it
@@ -243,11 +277,16 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 			return false, first == 0 && last == n-1
 		}
 		route = answered
-		if _, err := hitsRangeMetricSeries(manualFunc, shiftSeriesSamples(series, shift), from, to, step, window, maxBytes, sink); err != nil {
+		if merge != nil {
+			merge.addChunk(series, fetchFrom, to, step, window, shift, first == 0, last == n-1)
+			if limit > 0 && len(merge.series) > limit {
+				return p.writeMergedSeriesLimit(w, ctx, nil, limit), false
+			}
+		} else if _, err := hitsRangeMetricSeries(manualFunc, shiftSeriesSamples(series, shift), from, to, step, window, maxBytes, sink); err != nil {
 			p.writeErr(w, ctx, err)
 			return true, false
 		}
-		if len(fold.levels) == 1 && limit > 0 && len(sink.acc.groups) > limit && !requestKeepsPartialSeries(ctx) {
+		if fold != nil && len(fold.levels) == 1 && limit > 0 && len(sink.acc.groups) > limit && !requestKeepsPartialSeries(ctx) {
 			p.writeErr(w, ctx, seriesLimitReached(tenantSeriesLimitContext(ctx), limit))
 			return true, false
 		}
@@ -259,14 +298,149 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 		size = nextListedChunkSize(read, bucketSteps, *meter, budget, int(maxStatsBucketResponseBytes))
 	}
 	markQueryStepsRoute(ctx, "buckets-"+strconv.Itoa(route))
-	body, err := sink.finish(fold, maxBytes)
+	if merge != nil {
+		merge.write(p, w, ctx, manualFunc, start, end, step, window, shift)
+		return true, false
+	}
+	p.writeFoldedChunks(w, ctx, sink, fold, maxBytes)
+	return true, false
+}
+
+// writeFoldedChunks answers the groups the chunks folded into sink: streamed past the bound where the request lets a
+// folded answer stream (answerStreamForFold), else written whole or refused past the bound.
+func (p *Proxy) writeFoldedChunks(w http.ResponseWriter, ctx context.Context, sink *matrixFoldSink, fold *matrixFold, maxBytes int) {
+	stream := p.answerStreamForFold(ctx, w)
+	body, err := sink.finish(fold, maxBytes, stream)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		return
+	}
 	if err != nil {
 		p.writeErr(w, ctx, err)
-		return true, false
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
-	return true, false
+}
+
+// seriesChunkMerge joins the buckets of a request's time chunks per series: the series of the request and, for each,
+// the buckets (labelled by their start) every chunk is the reader of.
+type seriesChunkMerge struct {
+	series map[string]manualSeriesSamples
+	began  time.Time
+}
+
+// addChunk merges the series a chunk read from fetchFrom to to (its steps' last): the buckets from its read's start
+// to the next chunk's read start (the window before the next chunk's first step), from the first chunk's first and
+// to the last chunk's last.
+func (m *seriesChunkMerge) addChunk(chunk map[string]manualSeriesSamples, fetchFrom, to time.Time, step, window, shift time.Duration, first, last bool) {
+	next := to.Add(step)
+	nextFetch := next.Add(-window)
+	if shift != 0 {
+		nextFetch = next.Add(-step)
+	}
+	lo, hi := fetchFrom.UnixNano(), nextFetch.UnixNano()
+	if first {
+		lo = math.MinInt64
+	}
+	if last {
+		hi = math.MaxInt64
+	}
+	m.add(chunk, lo, hi)
+}
+
+// writeMergedSeriesLimit answers merged chunks whose series passed the tenant's series limit: Loki's series limit
+// error (the read's own, err, when a chunk's read passed it, as the whole range's read gives), and reports handled;
+// a request that keeps a partial answer is left to the window evaluator.
+func (p *Proxy) writeMergedSeriesLimit(w http.ResponseWriter, ctx context.Context, err error, limit int) bool {
+	if requestKeepsPartialSeries(ctx) {
+		return false
+	}
+	if err == nil { // the merged series passed the limit; otherwise err is the chunk read's own series limit error
+		err = seriesLimitReached(tenantSeriesLimitContext(ctx), limit)
+	}
+	p.writeErr(w, ctx, err)
+	return true
+}
+
+// write answers the merged series as the whole range's read is answered: the bucket matrix builder, streamed past
+// the buffered bound.
+func (m *seriesChunkMerge) write(p *Proxy, w http.ResponseWriter, ctx context.Context, manualFunc string, start, end time.Time, step, window, shift time.Duration) {
+	p.observeInternalOperation(ctx, "metadata_series_identity", "chunks_merged", time.Since(m.began))
+	p.writeHitsRangeMetricMatrixFolded(ctx, w, manualFunc, shiftSeriesSamples(m.series, shift), start, end, step, window, nil)
+}
+
+// add merges a chunk's series: the buckets labelled in [lo, hi), the ones this chunk reads whole and no other chunk
+// is the reader of.
+func (m *seriesChunkMerge) add(chunk map[string]manualSeriesSamples, lo, hi int64) {
+	keep := func(ts int64) bool { return ts >= lo && ts < hi }
+	for key, entry := range chunk {
+		merged, ok := m.series[key]
+		if !ok {
+			merged = manualSeriesSamples{Metric: entry.Metric, Folded: entry.Folded}
+			if entry.PresentBuckets != nil {
+				merged.PresentBuckets = []int64{}
+			}
+		}
+		merged.Samples = appendSamplesIn(merged.Samples, entry.Samples, keep)
+		merged.Counts = appendSamplesIn(merged.Counts, entry.Counts, keep)
+		merged.Deviations = appendSamplesIn(merged.Deviations, entry.Deviations, keep)
+		for _, ts := range entry.PresentBuckets {
+			if keep(ts) {
+				merged.PresentBuckets = append(merged.PresentBuckets, ts)
+			}
+		}
+		if len(merged.Samples) == 0 && len(merged.PresentBuckets) == 0 && len(merged.Counts) == 0 && !ok {
+			continue // nothing of this series is this chunk's to give
+		}
+		m.series[key] = merged
+	}
+}
+
+func appendSamplesIn(dst, src []rangeMetricSample, keep func(int64) bool) []rangeMetricSample {
+	for _, s := range src {
+		if keep(s.ts) {
+			dst = append(dst, s)
+		}
+	}
+	return dst
+}
+
+// listedChunkSinks is where the chunks of a request go: the fold's sink, or without a fold the merge of their series.
+func listedChunkSinks(fold *matrixFold) (*matrixFoldSink, *seriesChunkMerge) {
+	if fold != nil {
+		return newMatrixFoldSink(fold), nil
+	}
+	return nil, &seriesChunkMerge{series: map[string]manualSeriesSamples{}, began: time.Now()}
+}
+
+// readListedChunk reads the buckets of the chunk of steps [first, last] from fetchFrom to to by the first route that
+// answers: its series, the route's index (-1: none answered within the bound) and the reads' meter.
+func readListedChunk(ctx context.Context, routes []statsBucketRoute, fetchFrom, to time.Time, first, last int64) (map[string]manualSeriesSamples, int, *statsReadMeter, error) {
+	readCtx, meter := withStatsReadMeter(ctx)
+	meter.chunks = last > first // a read of one step past its bound is the answer's error
+	var series map[string]manualSeriesSamples
+	var err error
+	answered := -1
+	for i, collect := range routes {
+		var ok bool
+		series, ok, err = collect(readCtx, fetchFrom, to)
+		if ok && err == nil && !meter.over {
+			answered = i
+		}
+		if ok || err != nil || meter.over {
+			break
+		}
+	}
+	if listedWindowChunksObserve != nil {
+		listedWindowChunksObserve(first, last, *meter)
+	}
+	return series, answered, meter, err
 }
 
 // listedStepOverflowError is the answer to a single step whose window passes a chunk's bound: Loki's answer to a
@@ -297,9 +471,10 @@ func listedChunkBucketSteps(step, window, bucket time.Duration) int64 {
 // listedChunkLoad of the tighter of the two bounds (the series before the fold, the body bytes), at least one step
 // and at most bucketSteps.
 func nextListedChunkSize(read, bucketSteps int64, m statsReadMeter, budget, bodyBound int) int64 {
-	load := 0.0
+	// A folded read's rows are known before it is sent and refused over the bound, so its chunks fill most of it.
+	load := m.rowsLoad * listedChunkLoad / listedRowsLoad
 	if budget > 0 {
-		load = float64(m.series) / float64(budget)
+		load = max(load, float64(m.series)/float64(budget))
 	}
 	if bodyBound > 0 {
 		load = max(load, float64(m.bytes)/float64(bodyBound))
@@ -347,4 +522,15 @@ func (p *Proxy) noteWindowReadOverflow(r *http.Request, start, end time.Time, st
 	n := stepCount(start.UnixNano(), end.UnixNano(), step.Nanoseconds())
 	size := max(1, n/listedChunkShrink)
 	p.setLocalReadCacheWithTTL(listedChunkSizeKey(r.Context(), r.FormValue("query"), step, bucket), []byte(strconv.FormatInt(size, 10)), listedChunkSizeTTL)
+}
+
+// listedChunkShrinkFor divides a chunk whose read passed its bound: by listedChunkShrink, or for a folded read refused
+// over its row bound before it was sent, by what makes it fit.
+func listedChunkShrinkFor(m statsReadMeter) int64 {
+	if m.rowsLoad > 1 && !m.overBytes && !m.overSeries {
+		// The chunk's read reaches back a range before its first step: a margin under the share it is sized to.
+		return max(1, int64(math.Ceil(m.rowsLoad/(listedRowsLoad*listedRowsShrinkMargin))))
+	}
+	// Over the body or the series (a read whose rows fit their bound, rowsLoad at most 1, is cut as any read).
+	return listedChunkShrink
 }

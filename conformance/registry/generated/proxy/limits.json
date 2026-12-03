@@ -583,12 +583,26 @@
       "default": "67108864",
       "unit": "bytes",
       "bounds": "bytes read from one VictoriaLogs response the proxy buffers: stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks (one budget for all chunks of a query); a compressed response may also decode to the larger of -backend-max-decoded-response-bytes (256 MiB by default) and this value",
-      "error": "500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's text for a response above its message size; N is the size seen when the proxy stopped reading, at least LIMIT+1), for a proxy-evaluated metric, a listing, a cold chunk or a decoded body; the request error log line names `limit_flag=-backend-max-buffered-response-bytes` and `limit_value`, and its upstream_error says `manual metric response exceeds -backend-max-buffered-response-bytes; narrow the query or increase it` (or `backend response exceeds N bytes; narrow the query or increase -backend-max-buffered-response-bytes` for a listing, a cold chunk or a decoded body; `binary operand response`, `binary encoded response` and `binary expression output labels` name the binary evaluator's buffers the same way); `limit_value` is the limit",
+      "error": "500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` (Loki's text for a response above its message size; N is the size seen when the proxy stopped reading, at least LIMIT+1), for a proxy-evaluated metric, a listing, a cold chunk or a decoded body; the request error log line names `limit_flag=-backend-max-buffered-response-bytes` and `limit_value`, and its upstream_error says `manual metric response exceeds -backend-max-buffered-response-bytes; narrow the query or increase it` (or `backend response exceeds N bytes; narrow the query or increase -backend-max-buffered-response-bytes` for a listing, a cold chunk or a decoded body; `binary operand response`, `binary encoded response` and `binary expression output labels` name the binary evaluator's buffers the same way); `limit_value` is the limit. With -structured-metadata-series-identity a top-level query_range answer of the bucket matrix builder past it is streamed instead (counted as loki_vl_proxy_internal_operation_total{operation=\"answer_stream\"}); answers read back (without fold, binary operands, multi-tenant merge) are still refused; one that cannot be given a lifetime (-http-write-timeout 0 with no request deadline, too little of it left, no write deadline on the connection) answers the same 500, its upstream_error saying `... and is not streamed: no -http-write-timeout lifetime ...`. With the flag, a stats read of an answer that is not folded passing the 64 MiB stats body bound is read again in time chunks merged per series (held to the tenant series limit) instead of from raw rows",
       "metric": "loki_vl_proxy_requests_total{status=\"500\"}",
       "alert": "none",
       "loki_parity": "",
       "per_tenant": false,
       "sizing": "Proxy memory grows with this value times the requests that buffer a response at once, so treat it as per-request memory: 64 MiB x -max-concurrent is the worst case. With -query-range-extent-cache on, a metric request whose stats answer is not cached yet also keeps one copy of it while it is read, for the cache to store split by split, so such a request can hold up to twice this value. Raise it for very wide stats responses; lower it on small replicas. It is the second half of `-max-stats-query-series`: the series cap decides how many series a result may carry, this decides whether the encoded result fits. Raising either one alone moves the failure rather than removing it - a high series cap with the default byte budget fails with Loki's message-size error (`rpc error: code = ResourceExhausted ...`, the log line names `-backend-max-buffered-response-bytes`) instead of the series-limit error. Size it as series x steps x 40 bytes for the widest chart you intend to serve, then check the replica has that much memory per concurrent request."
+    },
+    {
+      "flag": "http-write-timeout",
+      "helm_value": "extraArgs.http-write-timeout",
+      "type": "Duration",
+      "default": "2m0s",
+      "unit": "duration",
+      "bounds": "the time the server has to write a request's answer, from when the request was read (the HTTP server's write timeout). With -structured-metadata-series-identity it is also the lifetime of a streamed answer (a top-level query_range answer of the bucket matrix builder past -backend-max-buffered-response-bytes): the answer is written by this long after the request started, or by the request's own deadline when that is earlier, and at a minimum pace of -backend-max-buffered-response-bytes per this duration (every streamed answer is past that bound, so a slower client could not take it in time): the time its writes wait may pass the time its bytes take at that pace by an eighth of the lifetime at most, and the proxy's own encoding time never counts. The request holds its heavy-query slot and its series for no longer. 0 with no request deadline streams no answer",
+      "error": "an answer still being written when it passes is cut off: the client reads a body cut short (chunked without its last chunk, gzip without its trailer), never a complete answer; a streamed answer past its lifetime or below its pace frees its heavy-query slot and series at once, and the request log line says `streamed answer aborted after the response started`. An answer past -backend-max-buffered-response-bytes that cannot be given a lifetime (0 and no request deadline, a connection whose write deadline cannot be set, less than an eighth of the lifetime left when it would start streaming) answers 500 `ResourceExhausted` as without streaming, its upstream_error saying `manual metric response exceeds -backend-max-buffered-response-bytes and is not streamed: no -http-write-timeout lifetime ...`",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"answer_stream\"} (outcomes streamed, aborted_lifetime, aborted_pace, aborted)",
+      "alert": "none",
+      "loki_parity": "server.http_server_write_timeout (-server.http-write-timeout)",
+      "per_tenant": false,
+      "sizing": "It must cover the VictoriaLogs read and the write of the largest answer. A streamed answer of B bytes needs about B / (this value - read time) of client throughput; at the defaults (120 s, 64 MiB) the minimum pace is about 0.56 MB/s, and a 108 MB answer after a 10 s read needs about 1 MB/s. Raise it for the largest answers you stream (a day of a series per line passes 100 MB) or for clients on slow links; lower it to free heavy-query slots sooner. Keep it below the client's own timeout (Grafana's data proxy timeout)."
     },
     {
       "flag": "backend-max-decoded-response-bytes",
@@ -1065,6 +1079,20 @@
       "loki_parity": "",
       "per_tenant": true,
       "sizing": "The default never refuses a client request (the request validation stops at 11,000 points). Set it below 11001 only to hold proxy-evaluated windows coarser than Loki's resolution bound; per tenant as metric_eval_max_points in -tenant-limits."
+    },
+    {
+      "flag": "structured-metadata-series-max-read-rows",
+      "helm_value": "extraArgs.structured-metadata-series-max-read-rows",
+      "type": "Int",
+      "default": "250000",
+      "unit": "rows",
+      "bounds": "rows one VictoriaLogs stats read may group when -structured-metadata-series-identity is on (one count per read): VictoriaLogs holds a stats group per series and bucket, one per line with a per-line trace_id. A read over it is sent in slices of its step buckets, one after another, and the answers are joined (exact: every bucket depends only on its own rows); a read whose buckets cannot be read apart (an instant read, a read of rows) answers the limit error",
+      "error": "400 `limit reached while evaluating the query` (the class of Loki's query limits) for a read that cannot be sliced; Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-structured-metadata-series-max-read-rows` and `limit_value`. A sliced read is served and counted as a fallback",
+      "metric": "loki_vl_proxy_limit_hits_total{limit=\"structured-metadata-series-max-read-rows\"}, loki_vl_proxy_internal_operation_total{operation=\"metadata_series_identity\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "A read of 6 h of the bench generator (about 700,000 groups) fit a 4 GiB VictoriaLogs and a day of it did not; the default of 250,000 rows leaves room for reads beside it. Lower it for a smaller VictoriaLogs. 0 or less sends every read whole (no bound). Only with -structured-metadata-series-identity. Instance-wide (the default is 250000)."
     },
     {
       "flag": "json-error-check-max-probes",

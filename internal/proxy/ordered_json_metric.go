@@ -3524,6 +3524,14 @@ func (plan *orderedJSONMetricPlan) failsOnUnparsedLine() bool {
 // start+step, ... up to end (the last may fall before end), and runs only
 // when the step is not wider than the window, so no line falls between two
 // windows.
+//
+// Loki fails at the first step whose window holds such a line and names a
+// series of that step (quality/pipeline-error-series-chosen-at-random). The
+// lookup's `limit 1` row is any row of the window, so when it would answer the
+// error and lies after the first step's window, a row of the first step's
+// window, or else the earliest row of the window, is looked up and named
+// instead: either lies in the window of the first step that holds one (each
+// step's window reaches back at least one step).
 func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSONMetricPlan, query string, start, end time.Time, step time.Duration) (error, error) {
 	if !plan.failsOnUnparsedLine() || step > plan.window || step <= 0 {
 		return nil, nil
@@ -3531,10 +3539,26 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	// The strict split's risk check may have read this row already
 	// (ordered_json_unparsed_row.go).
 	from, to := unparsedLineWindow(start, end, step, plan.window)
-	line, err := p.unparsedLineRowFor(ctx, unparsedLineLookup(query), from, to)
-	if err != nil || line == nil {
+	found, err := p.unparsedLineRowFor(ctx, unparsedLineLookup(query), from, to)
+	if err != nil || found.Row == nil {
 		return nil, err
 	}
+	pipelineErr, err := p.unparsedRowPipelineError(ctx, plan, found.Row)
+	if err != nil || pipelineErr == nil || found.E || found.timed && found.T <= start.UnixNano() {
+		return pipelineErr, err
+	}
+	row, err := p.firstStepUnparsedLineRow(ctx, query, from, start, to, found)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	// nil when the row is one a level filter rejects: the row evaluator then
+	// finds the first failing line itself.
+	return p.unparsedRowPipelineError(ctx, plan, row)
+}
+
+// unparsedRowPipelineError returns Loki's pipeline error for one row the
+// unparsed-line lookup found, nil when Loki's pipeline does not fail on it.
+func (p *Proxy) unparsedRowPipelineError(ctx context.Context, plan *orderedJSONMetricPlan, line []byte) (error, error) {
 	var row map[string]string
 	if err := json.Unmarshal(line, &row); err != nil {
 		return nil, fmt.Errorf("invalid backend metric row: %w", err)
