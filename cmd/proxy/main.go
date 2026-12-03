@@ -33,6 +33,7 @@ import (
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/observability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 var (
@@ -315,6 +316,13 @@ type proxyRuntimeConfig struct {
 	multiTenantMaxMergedResponseBytes   int
 	maxEntriesLimitPerQuery             int
 	maxEntriesLimitPerQueryCap          bool
+	numericGuardMaxQueryBytes           int
+	numericProbeSlices                  int
+	numericProbeMinSlice                time.Duration
+	numericProbeMaxSlice                time.Duration
+	numericProbeMinWindow               time.Duration
+	numericProbeCleanTTL                time.Duration
+	numericProbeMemoEntries             int
 	detectedFieldsMaxScanLines          int
 	patternsMaxBackendRows              int
 	patternsSecondPassMaxRows           int
@@ -730,6 +738,13 @@ func run(
 	multiTenantMaxMergedResponseBytes := fs.Int("multi-tenant-max-merged-response-bytes", proxy.DefaultMultiTenantMaxMergedResponseBytes, "Maximum bytes of a merged multi-tenant response; more returns HTTP 413 naming this flag. 0 uses the built-in default of 32 MiB")
 	maxEntriesLimitPerQuery := fs.Int("max-entries-limit-per-query", proxy.DefaultMaxEntriesLimitPerQuery, "Loki's max_entries_limit_per_query: a log query asking for more lines fails with Loki's 400 (see -max-entries-limit-per-query-cap); label values requests above it are capped. Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 10000")
 	maxEntriesLimitPerQueryCap := fs.Bool("max-entries-limit-per-query-cap", false, "Lower a log query limit above max_entries_limit_per_query to that value instead of rejecting it with Loki's 400 (the proxy's behaviour before 1.93; Loki rejects)")
+	numericGuardMaxQueryBytes := fs.Int("numeric-filter-guard-max-query-bytes", lower.DefaultNumericGuardMaxQueryBytes, "Maximum bytes of a log query written with the exact form of a number or size label filter after a json or logfmt parser; a longer query is written without it and answers 200 where Loki fails a value it cannot convert. 0 uses the built-in default of 8192 (VictoriaLogs refuses queries over its -search.maxQueryLen, 16384 by default)")
+	numericProbeSlices := fs.Int("numeric-filter-probe-slices", proxy.DefaultNumericFilterProbeSlices, "A metric query with a number or size label filter after a parser probes the newest 1/N of its window for a value Loki fails to convert, beside its counting read. 0 uses the built-in default of 64")
+	numericProbeMinSlice := fs.Duration("numeric-filter-probe-min-slice", proxy.DefaultNumericFilterProbeMinSlice, "Shortest slice the numeric filter probe reads. 0 uses the built-in default of 15s")
+	numericProbeMaxSlice := fs.Duration("numeric-filter-probe-max-slice", proxy.DefaultNumericFilterProbeMaxSlice, "Longest slice the numeric filter probe reads. 0 uses the built-in default of 1m")
+	numericProbeMinWindow := fs.Duration("numeric-filter-probe-min-window", proxy.DefaultNumericFilterProbeMinWindow, "Shortest window the numeric filter probe runs for; a shorter one is decided by its counting read alone. 0 uses the built-in default of 4m")
+	numericProbeCleanTTL := fs.Duration("numeric-filter-probe-clean-ttl", proxy.DefaultNumericFilterProbeCleanTTL, "How long a numeric filter probe that found no value Loki fails to convert is not sent again for the same tenant and query text. 0 uses the built-in default of 1m")
+	numericProbeMemoEntries := fs.Int("numeric-filter-probe-memo-entries", proxy.DefaultNumericFilterProbeMemoEntries, "Clean numeric filter probes remembered per replica (-numeric-filter-probe-clean-ttl). 0 uses the built-in default of 4096")
 	detectedFieldsMaxScanLines := fs.Int("detected-fields-max-scan-lines", proxy.DefaultDetectedFieldsMaxScanLines, "Maximum log lines the detected_fields / detected_field values scan reads per request. 0 uses the built-in default of 2000")
 	patternsMaxBackendRows := fs.Int("patterns-max-backend-rows", proxy.DefaultPatternsMaxBackendRows, "Maximum log lines /patterns reads from VictoriaLogs for one request. 0 uses the built-in default of 20000")
 	patternsSecondPassMaxRows := fs.Int("patterns-second-pass-max-rows", proxy.DefaultPatternsSecondPassMaxRows, "Maximum log lines the /patterns second pass reads when the first pass mined too few patterns. 0 uses the built-in default of 8000")
@@ -1365,6 +1380,13 @@ func run(
 			maxEntriesLimitPerQuery:             *maxEntriesLimitPerQuery,
 			maxEntriesLimitPerQueryCap:          *maxEntriesLimitPerQueryCap,
 			detectedFieldsMaxScanLines:          *detectedFieldsMaxScanLines,
+			numericGuardMaxQueryBytes:           *numericGuardMaxQueryBytes,
+			numericProbeSlices:                  *numericProbeSlices,
+			numericProbeMinSlice:                *numericProbeMinSlice,
+			numericProbeMaxSlice:                *numericProbeMaxSlice,
+			numericProbeMinWindow:               *numericProbeMinWindow,
+			numericProbeCleanTTL:                *numericProbeCleanTTL,
+			numericProbeMemoEntries:             *numericProbeMemoEntries,
 			patternsMaxBackendRows:              *patternsMaxBackendRows,
 			patternsSecondPassMaxRows:           *patternsSecondPassMaxRows,
 			patternsSecondPassMaxWindows:        *patternsSecondPassMaxWindows,
@@ -2864,6 +2886,13 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		},
 		DefaultMaxQueryLength:                    cfg.defaultMaxQueryLength,
 		MaxEntriesLimitCap:                       cfg.maxEntriesLimitPerQueryCap,
+		NumericFilterGuardMaxQueryBytes:          cfg.numericGuardMaxQueryBytes,
+		NumericFilterProbeSlices:                 cfg.numericProbeSlices,
+		NumericFilterProbeMinSlice:               cfg.numericProbeMinSlice,
+		NumericFilterProbeMaxSlice:               cfg.numericProbeMaxSlice,
+		NumericFilterProbeMinWindow:              cfg.numericProbeMinWindow,
+		NumericFilterProbeCleanTTL:               cfg.numericProbeCleanTTL,
+		NumericFilterProbeMemoEntries:            cfg.numericProbeMemoEntries,
 		MaxStatsQuerySeries:                      cfg.maxStatsQuerySeries,
 		DrilldownSeriesLimitMode:                 cfg.drilldownSeriesLimitMode,
 		DrilldownSeriesLimitSplitInterval:        cfg.drilldownSeriesLimitSplit,
@@ -3006,9 +3035,25 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-series-max-response-bytes", cfg.seriesMaxResponseBytes},
 		{"-error-cache-max-entries", cfg.errorCacheMaxEntries},
 		{"-error-cache-max-bytes", cfg.errorCacheMaxBytes},
+		{"-numeric-filter-guard-max-query-bytes", cfg.numericGuardMaxQueryBytes},
+		{"-numeric-filter-probe-slices", cfg.numericProbeSlices},
+		{"-numeric-filter-probe-memo-entries", cfg.numericProbeMemoEntries},
 	} {
 		if limit.value < 0 {
 			return fmt.Errorf("invalid %s: %d (must be >= 0; 0 uses the built-in default)", limit.flag, limit.value)
+		}
+	}
+	for _, d := range []struct {
+		flag  string
+		value time.Duration
+	}{
+		{"-numeric-filter-probe-min-slice", cfg.numericProbeMinSlice},
+		{"-numeric-filter-probe-max-slice", cfg.numericProbeMaxSlice},
+		{"-numeric-filter-probe-min-window", cfg.numericProbeMinWindow},
+		{"-numeric-filter-probe-clean-ttl", cfg.numericProbeCleanTTL},
+	} {
+		if d.value < 0 {
+			return fmt.Errorf("invalid %s: %s (must be >= 0; 0 uses the built-in default)", d.flag, d.value)
 		}
 	}
 	if cfg.maxQueryPlanTime < 0 {

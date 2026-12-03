@@ -491,7 +491,7 @@ func (p *Proxy) streamGroupedSelectorFilter(lt *LabelTranslator, cut streamGroup
 	p.configMu.RLock()
 	labelFn, streamFields := lt.ToVL, p.streamFieldsMap
 	p.configMu.RUnlock()
-	prof := lt.withAliases(loweringProfile(labelFn, streamFields, p.logsqlCapabilities(), false))
+	prof := lt.withAliases(p.loweringProfile(labelFn, streamFields, p.logsqlCapabilities(), false))
 	return lower.PlanLogFilter(plan, prof)
 }
 

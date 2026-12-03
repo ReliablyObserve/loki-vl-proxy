@@ -217,6 +217,12 @@ func unwrapLowering(t testing.TB, q string, prof rangeProfile) (lowered, legacy 
 	if lerr == nil && WritesCountVarianceSeries(p) {
 		return "", "", false, false
 	}
+	// A numeric comparison after a json or logfmt parser is written in the guarded form that marks Loki's conversion
+	// errors (semantics/label-filter-numeric-error-label), held to Loki by the numeric differentials, not to the
+	// translator's plain filter.
+	if lerr == nil && WritesNumericEquality(p) {
+		return "", "", false, false
+	}
 	if errors.Is(lerr, ErrNotLowered) {
 		return "", legacy, true, terr == nil
 	}

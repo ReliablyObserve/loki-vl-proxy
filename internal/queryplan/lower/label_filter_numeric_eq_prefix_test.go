@@ -10,7 +10,8 @@ import (
 
 // numericEqualityErrorPipelineFrozen is NumericEqualityErrorPipeline as it was
 // before it was read from NumericEqualityErrorPrefix, kept as the reference
-// the prefix walk must answer like on every prefix.
+// the prefix walk must answer like on every prefix. It admits every numeric
+// comparison (equalities and orderings), as the guarded exact form does.
 func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 	parsers, numeric := 0, false
 	for _, stage := range stages {
@@ -25,8 +26,8 @@ func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 			if e == nil || !e.IsLeaf() {
 				return false
 			}
-			if isNumericEquality(e) {
-				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+			if isNumericComparison(e) {
+				if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
 					return false
 				}
 				if _, ok := numericEqualityBound(e); !ok {
@@ -37,6 +38,10 @@ func numericEqualityErrorPipelineFrozen(stages []logql.Stage) bool {
 				return false
 			}
 		case *logql.LineFilterStage:
+		case *logql.DropStage:
+			if !numeric || !dropsBothErrorLabels(s) {
+				return false
+			}
 		default:
 			return false
 		}
@@ -54,7 +59,7 @@ func TestNumericEqualityErrorPrefixMatchesEveryPrefix(t *testing.T) {
 		`| status = 500`, `| status == 500`, `| status != 500`, `| d = 10s`, `| sz = 1KB`, `| status = 1e400`,
 		`| status_code = 500`, `| status >= 500`, `| a="1"`, `| a=~"x"`, `| a="1" or b="2"`, `| a="1", b="2"`,
 		`| __error__=""`, `| __error__!=""`, `| __error_details__=""`, `|= "x"`, `!= "y"`,
-		`| label_format a=b`, `| keep a`, `| drop __error__`, `| line_format "{{.a}}"`,
+		`| label_format a=b`, `| keep a`, `| drop __error__`, `| drop __error__, __error_details__`, `| line_format "{{.a}}"`,
 	}
 	rng := rand.New(rand.NewSource(1938))
 	checked := 0
