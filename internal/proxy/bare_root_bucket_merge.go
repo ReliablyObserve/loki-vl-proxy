@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	stdjson "encoding/json"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -124,7 +125,8 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 		return p.rootVerdict(rootWindowShort)
 	}
 	startT, endT := time.Unix(0, startNanos), time.Unix(0, endNanos)
-	if readGridBuckets(startT, endT, window, bucket) > heavyQueryBucketThreshold {
+	if requestBoundsFrom(r.Context()).Check(limitspec.LokiPointsPerSeries, readGridBuckets(startT, endT, window, bucket)) != nil {
+		// More buckets than Loki's 11,000 points: the evaluators read raw rows past it (range_metric_compat.go).
 		return p.rootVerdict(rootWindowShort)
 	}
 	query := bareRootQuery(originalQuery, spec)
@@ -156,11 +158,9 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
 	read, err := p.collectRangeMetricHits(ctx, base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, statsAggFunc, fetchStart, endT, bucket)
-	if isSeriesLimitError(err) {
-		// The raw evaluator answers a request over the series limit in the ways of its mode (the partial answer of a
-		// Drilldown request, Loki's first-met series): its status and text stay the ones main answers.
-		return p.rootVerdict(rootSeriesLimit)
-	}
+	// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it answers
+	// the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met series), so its
+	// status and text stay the ones main answers.
 	if err != nil {
 		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
 		return p.rootVerdict(rootReadFailed)
@@ -193,7 +193,6 @@ const (
 	rootExposure       = "RangeAgg root exposure"
 	rootReadFailed     = "RangeAgg root read"
 	rootTooLarge       = "RangeAgg root size"
-	rootSeriesLimit    = "RangeAgg root series limit"
 	rootLabelsUnproven = "RangeAgg root labels"
 )
 
@@ -479,7 +478,8 @@ const rootStatsBytesPerPoint = 10
 // rootAnswerFits tells whether the stats answer of series x buckets x results points fits the stats read's body limit:
 // VictoriaLogs answers every series at every bucket, whatever the lines. A count of 0 is unknown and fits.
 func rootAnswerFits(series, buckets int64, results int) bool {
-	return series*buckets*int64(results)*rootStatsBytesPerPoint <= maxStatsBucketResponseBytes
+	ceiling := maxStatsBucketResponseBytes // the size this estimate guards; the read itself answers over it
+	return series*buckets*int64(results)*rootStatsBytesPerPoint <= ceiling
 }
 
 // rootSeriesCountOf counts the distinct series of the canonical value in the window with one small query, the work a
