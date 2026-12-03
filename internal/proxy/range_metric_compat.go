@@ -2246,8 +2246,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 		if ts < 1e12 {
 			ts *= int64(time.Second)
 		}
-		if marked {
-			jsonCheck.takeRawRowMark(v, ts)
+		if err := p.takeMarkedRow(ctx, jsonCheck, v, ts, marked); err != nil {
+			return nil, err
 		}
 		unwrapCheckFrom(ctx).takeNumericErrorRow(baseQuery, ts, v)
 

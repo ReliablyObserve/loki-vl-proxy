@@ -321,3 +321,113 @@ func TestJSONMarkMemo(t *testing.T) {
 		t.Errorf("calls %d, bytes %d of %d: the memo did not start over at its byte budget", calls, m.bytes, m.maxBytes)
 	}
 }
+
+// A raw-row read that meets a line Loki's JSON parser rejects ends at that line: the check answers Loki's 400 and
+// the rest of the read is never taken (main read every row first: the buffered-body limit of a large window ended
+// the read with a 500 where Loki answers its 400, and the answer waited for the whole body). A mark Loki parses
+// (`{ }`) does not end it: the read goes on to the failing line behind it, and the answer is the same 400.
+//
+// conformance: semantics/json-parser-error-fail-fast, semantics/json-parser-error-under-wrappers
+func TestJSONParserErrorEndsRawRowReadAtFirstFailingLine(t *testing.T) {
+	const query = `stddev(count_over_time({app="pay"} | json [1m]))`
+	at := time.Unix(1700000000, 0)
+	for _, tc := range []struct {
+		name string
+		// firstLine is the line of the first marked row: a failing line, or one Loki parses.
+		firstLine string
+	}{
+		{"failing line first", "level=info msg=plain"},
+		{"parsed mark first", "{ }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const rows = 40000
+			var mu sync.Mutex
+			written, lookups := 0, 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				q := r.Form.Get("query")
+				row := func(i int, msg string, marked bool) []byte {
+					out := map[string]string{"_time": at.Add(time.Duration(i) * time.Millisecond).UTC().Format(time.RFC3339Nano), "_stream": `{app="pay"}`, "app": "pay", "_msg": msg}
+					if marked {
+						out[jsonErrorField] = "1"
+					}
+					b, _ := json.Marshal(out)
+					return append(b, '\n')
+				}
+				switch {
+				case r.URL.Path == "/select/logsql/query" && strings.Contains(q, "| filter NOT "+jsonValidField+":*"):
+					mu.Lock()
+					lookups++
+					mu.Unlock()
+					// The lookup answers the stored row at the start of the marked span.
+					if from, err := time.Parse(time.RFC3339Nano, r.Form.Get("start")); err == nil {
+						i := int(from.Sub(at) / time.Millisecond)
+						msg := tc.firstLine
+						if i == 3 {
+							msg = "level=info msg=later"
+						}
+						if i == 0 || i == 3 {
+							_, _ = w.Write(row(i, msg, false))
+						}
+					}
+				case r.URL.Path == "/select/logsql/query" && strings.Contains(q, "| limit "):
+					for i := 0; i < rows; i++ {
+						msg, marked := `{"a":1}`, false
+						switch i {
+						case 0:
+							msg, marked = tc.firstLine, true
+						case 3:
+							msg, marked = "level=info msg=later", true
+						}
+						b := row(i, msg, marked)
+						if _, err := w.Write(b); err != nil {
+							return
+						}
+						mu.Lock()
+						written += len(b)
+						mu.Unlock()
+						if i%256 == 0 {
+							w.(http.Flusher).Flush()
+						}
+					}
+				}
+			}))
+			t.Cleanup(srv.Close)
+			p := newTestProxy(t, srv.URL)
+			v := url.Values{"query": {query}, "time": {strconv.FormatInt(at.Add(30*time.Second).UnixNano(), 10)}}
+			serve := func() (int, string) {
+				rec := httptest.NewRecorder()
+				p.handleQuery(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?"+v.Encode(), nil))
+				return rec.Code, rec.Body.String()
+			}
+			if code, body := serve(); code != http.StatusBadRequest || !strings.Contains(body, "JSONParserErr") {
+				t.Fatalf("status %d: %s", code, body)
+			}
+			mu.Lock()
+			if full := rows * 120; written > full/4 {
+				t.Errorf("the read took %d of about %d bytes: it must end at the first failing line", written, full)
+			}
+			if lookups == 0 || lookups > jsonMaxLookups {
+				t.Errorf("%d lookups, want 1 to %d", lookups, jsonMaxLookups)
+			}
+			mu.Unlock()
+			// An error is never cached or shared as an answer: a repeat and concurrent identical requests each
+			// answer Loki's 400.
+			var wg sync.WaitGroup
+			answers := make([]int, 5)
+			for i := range answers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					answers[i], _ = serve()
+				}()
+			}
+			wg.Wait()
+			for i, code := range answers {
+				if code != http.StatusBadRequest {
+					t.Errorf("repeat %d answered %d, want 400", i, code)
+				}
+			}
+		})
+	}
+}

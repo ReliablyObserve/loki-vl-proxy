@@ -1612,7 +1612,10 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			vlEntryPool.Put(entry)
 			continue
 		}
-		jsonCheck.takeRawRowEntry(entry, tsNanos)
+		if err := p.takeMarkedEntry(ctx, jsonCheck, entry, tsNanos); err != nil {
+			vlEntryPool.Put(entry)
+			return nil, err
+		}
 		unwrapCheckFrom(ctx).takeNumericErrorEntry(logsqlQuery, tsNanos, entry)
 		weight, ok := bareParserRawSampleWeight(entry, spec)
 		if !ok {

@@ -715,19 +715,30 @@ async function stepReferences(browser: any, p: PageSpec, r: string) {
   fs.writeFileSync(lokiFile, JSON.stringify(lokiCapture));
 }
 
+// With a plan the tail pages run in their own invocation (VP_LIVE=1), while the live generator is up.
+const selected: PageSpec[] = [];
 for (const p of spec.pages as PageSpec[]) {
   if (process.env.VP_WARMUP === "1") break;
   if (pagesOnly && !pagesOnly.has(p.id)) continue;
   if (plan && !plan[p.id]) continue;
-  // With a plan the tail pages run in their own invocation (VP_LIVE=1), while the live generator is up.
   if (plan && (p.kind === "tail") !== (process.env.VP_LIVE === "1")) continue;
+  selected.push(p);
+}
+// The proxy mines Drilldown's patterns from the log queries it served for a selector, so a page that reads them
+// answers with what the pages before it asked. Pages that share a service therefore run in one worker, in a fixed
+// order (the pages that only query first, the Drilldown pages that read the patterns after), so the mined state
+// does not depend on how two workers interleave, for the base and the PR alike.
+const minedState = (p: PageSpec): string | null =>
+  p.kind === "drilldown" ? (p.service ? p.serviceName || vars.service || null : null)
+  : p.kind === "tail" ? null : /service_name\s*=\s*[`"]([^`"]+)[`"]/.exec(p.query || "")?.[1] ?? null;
+const registerPage = (p: PageSpec) => {
   if (p.kind === "tail") {
     if (plan ? plan[p.id].ranges.includes("live") : !rangesOnly || rangesOnly.has("live")) {
       test(`${p.id} live`, async ({ browser }) => {
         await Promise.all(dss.map((ds) => tail(browser, p, ds)));
       });
     }
-    continue;
+    return;
   }
   for (const r of plan ? plan[p.id].ranges : p.ranges || spec.default_ranges) {
     if (rangesOnly && !rangesOnly.has(r)) continue;
@@ -830,4 +841,21 @@ for (const p of spec.pages as PageSpec[]) {
       await stepReferences(browser, p, r);
     });
   }
+};
+const sharing = new Map<string, PageSpec[]>();
+for (const p of selected) {
+  const key = minedState(p);
+  if (key !== null) sharing.set(key, [...(sharing.get(key) || []), p]);
+}
+for (const p of selected) {
+  const group = sharing.get(minedState(p) ?? "");
+  if (!group || group.length < 2) registerPage(p);
+}
+for (const group of sharing.values()) {
+  if (group.length < 2) continue;
+  // An untitled group keeps every test's title; mode "default" keeps its tests in one worker, in this order.
+  test.describe(() => {
+    test.describe.configure({ mode: "default" });
+    for (const p of [...group.filter((q) => q.kind !== "drilldown"), ...group.filter((q) => q.kind === "drilldown")]) registerPage(p);
+  });
 }
