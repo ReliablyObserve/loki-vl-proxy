@@ -2524,6 +2524,7 @@
     "internal/proxy/ordered_json_mixed_stats_test.go | quality/query-range-settled-steps",
     "internal/proxy/ordered_json_mixed_stats_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/parsed-value-restriction",
+    "internal/proxy/ordered_json_presence_class_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/ordered_json_raw_chunks_test.go | loki_api_v1_query_range",
     "internal/proxy/ordered_json_raw_chunks_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_recorded_test.go | limits/drilldown-breakdown-keeps-busiest",
@@ -4171,7 +4172,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1004,
+      "go": 1005,
       "playwright": 3
     },
     "page_kinds": {
