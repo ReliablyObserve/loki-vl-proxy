@@ -472,8 +472,9 @@ func rootIdentityCacheKey(ctx context.Context, other bool, cacheKey string) (str
 var rootSeriesCount = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u"}}}
 
 // rootStatsBytesPerPoint is what one point of a stats_query_range answer takes (a measured 11 bytes on dense answers of
-// 54,000 series); the estimate rounds down, so a read it lets through may still be too large and falls back.
-const rootStatsBytesPerPoint = 10
+// 54,000 series); the estimate rounds up so that a read it lets through fits: a read over the body limit is paid in
+// full (the limit is read, then the raw evaluator starts), which cost the 1h D11 shape most of a second.
+const rootStatsBytesPerPoint = 12
 
 // rootAnswerFits tells whether the stats answer of series x buckets x results points fits the stats read's body limit:
 // VictoriaLogs answers every series at every bucket, whatever the lines. A count of 0 is unknown and fits.
