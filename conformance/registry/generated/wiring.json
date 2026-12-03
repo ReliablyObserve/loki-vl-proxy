@@ -175,6 +175,7 @@
       "internal/proxy/fail_fast_unicode_test.go",
       "internal/proxy/keyword_fold_runes_test.go",
       "internal/proxy/level_after_stage_test.go",
+      "internal/proxy/ordered_json_logfmt_loki_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
       "internal/proxy/parser_probe_window_test.go",
@@ -758,6 +759,7 @@
       "test/e2e-compat/marker_text_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
+      "test/e2e-compat/ordered_logfmt_escape_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_capture_identity_test.go",
@@ -933,6 +935,7 @@
       "test/e2e-compat/numeric_equality_like_loki_test.go",
       "test/e2e-compat/ordered_json_result_cache_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
+      "test/e2e-compat/ordered_logfmt_escape_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_probe_drop_test.go",
@@ -2476,6 +2479,10 @@
       "internal/proxy/tumbling_axis_parity_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go"
     ],
+    "semantics/ordered-logfmt-escaped-quote": [
+      "internal/proxy/ordered_json_logfmt_loki_test.go",
+      "test/e2e-compat/ordered_logfmt_escape_test.go"
+    ],
     "semantics/otel-name-label-filter-after-parser": [
       "internal/querycorpus/plan_loki_vl_diff_test.go"
     ],
@@ -3672,7 +3679,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 814,
+  "registry_items": 815,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5354,6 +5361,10 @@
     ],
     "internal/proxy/ordered_json_ip_filter_test.go": [
       "semantics/ip-filter-json-stats-pushdown"
+    ],
+    "internal/proxy/ordered_json_logfmt_loki_test.go": [
+      "cache-response-key-versions",
+      "semantics/ordered-logfmt-escaped-quote"
     ],
     "internal/proxy/ordered_json_metric_test.go": [
       "parsed-identity/bare-parser-metric-duplicates-extracted",
@@ -7783,6 +7794,11 @@
       "quality/query-range-settled-steps",
       "window-bounds-and-step-alignment"
     ],
+    "test/e2e-compat/ordered_logfmt_escape_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/ordered-logfmt-escaped-quote"
+    ],
     "test/e2e-compat/parenthesized_range_or_filters_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8270,7 +8286,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1007,
+  "tests_with_markers": 1009,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8428,5 +8444,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 545
+  "wired_items": 546
 }

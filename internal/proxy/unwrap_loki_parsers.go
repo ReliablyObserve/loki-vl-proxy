@@ -94,18 +94,24 @@ func lokiLogfmtValue(line string, pos int) (string, int, bool) {
 		return value, end + 1, true
 	}
 	start := pos
-	for pos < len(line) {
-		c := line[pos]
-		if c <= ' ' {
-			break
-		}
-		if c == '=' || c == '"' {
-			return "", lokiLogfmtSkip(line, pos), false
-		}
+	for pos < len(line) && !logfmtValueStop[line[pos]] {
 		pos++
+	}
+	if pos < len(line) && line[pos] > ' ' { // '=' or '"'
+		return "", lokiLogfmtSkip(line, pos), false
 	}
 	return line[start:pos], pos, true
 }
+
+// logfmtValueStop are the bytes that end a bare value: a space (any byte <= ' '), and '=' or '"', which make it
+// malformed.
+var logfmtValueStop = func() (t [256]bool) {
+	for c := 0; c <= ' '; c++ {
+		t[c] = true
+	}
+	t['='], t['"'] = true, true
+	return t
+}()
 
 // lokiLogfmtSkip returns the position after the space that ends the malformed text at pos.
 func lokiLogfmtSkip(line string, pos int) int {
@@ -211,11 +217,8 @@ func lokiLogfmtU4(s string) rune {
 // lokiLabelValue is a value as Loki keeps it as a label: every invalid UTF-8 byte and every U+FFFD becomes a space
 // (recorded: TestLogfmtPairsMatchRecordedLoki).
 func lokiLabelValue(v string) string {
-	clean := true
-	for i := 0; i < len(v) && clean; i++ {
-		clean = v[i] < utf8.RuneSelf
-	}
-	if clean || (utf8.ValidString(v) && !strings.ContainsRune(v, utf8.RuneError)) {
+	// utf8.ValidString reads ASCII eight bytes at a time, and the search for U+FFFD's encoding is a byte search.
+	if utf8.ValidString(v) && !strings.Contains(v, "\uFFFD") {
 		return v
 	}
 	var b strings.Builder
