@@ -7,13 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `| json` metric over lines that are not JSON objects, such as `sum by (level) (rate({env="production"} | json [5m]))`, answered Loki's `pipeline error: 'JSONParserErr' for series: ...` naming a series that could come from any step of the window: VictoriaLogs' `| limit 1` lookup returns the first row it reaches, not the earliest. Loki fails at the first step whose window holds such a line and names a series of that step. When the found row lies after the first step's window, the proxy now asks VictoriaLogs for such a row in the first step's window (`| limit 1`), or, when there is none, for the earliest such row up to the found one (`| first 1 by (_time)`), and names that row's series, which is always one Loki could have named; the row is remembered, so a repeat asks nothing. Requests whose found row already lies in the first step's window, and requests without such a line, send the same VictoriaLogs requests as before.
+
+## [2.433.0] - 2026-12-03
+
 ### Performance
 
 - A Logs Drilldown patterns page over a range longer than three hours, such as `{env="production"}` over 24h, counts the part of the range before the pattern state's samples even when one VictoriaLogs read of it would return more rows than `-patterns-max-counts-rows`. Such a read was dropped: the chart showed only the last three hours, and every request read the 21 hours again (about 2 s of VictoriaLogs work each time). The read is now split in halves until each part fits, and the size that fit is remembered for the selector, so later reads (the next request, the background prewarm, another replica) go straight to it; a history that fits is still one read. The background prewarm counts the 24h range's history first, then the 12h and 6h ranges, so the page with the most to read is warm first. The history's cached windows and the counts flow's have separate cache keys (both change once): the two counted a step that crosses a window's edge differently and could lose or double its lines when one read the other's window.
 
 ### Fixed
 
-- A `| json` metric over lines that are not JSON objects, such as `sum by (level) (rate({env="production"} | json [5m]))`, answered Loki's `pipeline error: 'JSONParserErr' for series: ...` naming a series that could come from any step of the window: VictoriaLogs' `| limit 1` lookup returns the first row it reaches, not the earliest. Loki fails at the first step whose window holds such a line and names a series of that step. When the found row lies after the first step's window, the proxy now asks VictoriaLogs for such a row in the first step's window (`| limit 1`), or, when there is none, for the earliest such row up to the found one (`| first 1 by (_time)`), and names that row's series, which is always one Loki could have named; the row is remembered, so a repeat asks nothing. Requests whose found row already lies in the first step's window, and requests without such a line, send the same VictoriaLogs requests as before.
 
 ### Added
 
