@@ -62,9 +62,11 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 		return // no marked read: nothing for the probe to find
 	}
 	from, to, last := check.windows(probe)
-	if span := numericSliceSpan(to.Sub(from)); to.Sub(from) > span {
-		from = to.Add(-span)
+	span := numericSliceSpan(to.Sub(from))
+	if to.Sub(from) <= span {
+		return // the slice would be the whole window: the counting read answers as soon
 	}
+	from = to.Add(-span)
 	sctx, cancel := context.WithCancel(ctx)
 	fw := &unwrapFirstWindow{done: make(chan struct{})}
 	check.mu.Lock()
