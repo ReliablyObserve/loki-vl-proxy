@@ -37,6 +37,21 @@ why: |
   (allocations at or below the translator's, TestParserLabelsLoweringAllocatesNoMoreThanTheTranslator).
   Stored fields and stream labels get a separate design later.
 
+  Decision (owner, 2026-12-03): duration strings keep main's text. A
+  duration comparison after a parser (`| json | latency > 1s`, a literal
+  in ns, us, ms, s, m or h) is written as main writes it: an ordering is
+  main's plain comparison (`filter latency:>1s`), which drops a value Loki
+  fails to convert and, in a metric query, answers 200 where Loki answers
+  400; an equality is main's unguarded classification (the conversion
+  failure marked by the duration syntax, as before this case). Reason:
+  VictoriaLogs' duration parse is the floor (on 108,000 JSON lines over
+  3h, main's text alone costs VictoriaLogs 46-63 ms where Loki answers in
+  29 ms), and the exact guard cost 15-54% more than main cold, against
+  the goal of beating Loki or matching it. A duration ordering anywhere in
+  the pipeline leaves the whole pipeline unmarked, as on main
+  (`| json | n > 2 | m <= 3s`). This case stays open for duration
+  spellings. Numbers and sizes keep the guarded exact form.
+
   Query length: the conversion check is written once per comparison, in a
   pipe that marks the flagged rows Loki fails to convert ("2" in the flag
   field); the error mark and the filter read the flag, and the filter needs
@@ -58,32 +73,32 @@ why: |
   marks too (FuzzNumericGuardedLowering); the proxy counts such reads as
   read_unmarked (operation numeric_filter_conversion_check).
 
-  VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 1.2M clean rows
+  VictoriaLogs cost (TestNumericFilterVictoriaLogsCost, 600k clean rows
   over 24h, median of 9 interleaved runs, main's text against the
-  lowering's own text, run 2026-12-02 on a loaded host; compare inside a
+  lowering's own text, run 2026-12-03 on a loaded host; compare inside a
   column):
 
   | read | v1.54.0 | v1.49.0 |
   | --- | --- | --- |
-  | json status >= 500, main's text | 301 ms | 297 ms |
-  | json status >= 500, guarded exact form | 372 ms | 360 ms |
-  | json status == 500, guarded exact form | 351 ms | 343 ms |
-  | json latency > 5s (duration strings), main's text | 302 ms | 297 ms |
-  | json latency > 5s (duration strings), guarded exact form | 506 ms | 496 ms |
-  | json size > 2MB (size strings), main's text | 338 ms | 335 ms |
-  | json size > 2MB (size strings), guarded exact form | 483 ms | 492 ms |
-  | parse cost, empty selection, guarded exact form | 0.52 ms | 0.50 ms |
+  | json status >= 500, main's text | 360 ms | 243 ms |
+  | json status >= 500, guarded exact form | 448 ms | 284 ms |
+  | json status == 500, guarded exact form | 415 ms | 270 ms |
+  | json size > 2MB (size strings), main's text | 390 ms | 258 ms |
+  | json size > 2MB (size strings), guarded exact form | 536 ms | 348 ms |
+  | json latency > 5s (duration strings), main's text | 358 ms | 244 ms |
+  | json latency > 5s, the lowering (main's text since 2026-12-03) | 373 ms | 250 ms |
+  | parse cost, empty selection, guarded exact form | 0.70 ms | 0.52 ms |
 
-  A number costs about a quarter more, a size about half more and a
-  duration about two thirds more (an earlier run of the same test on a
-  quieter host: number +27%, duration +81%): VictoriaLogs matches every
-  row's value against the kind's anchored plain form, and the duration form
-  is the longest regexp. The guard flags no row of this data, so the time
-  is the guard's own; the answers equal main's. An unanchored character
-  class in the guard's place adds about a third of what the anchored form
-  adds (measured beside it, 2026-12-02), but alone it does not flag a bare
-  number under a duration filter, which Loki fails to convert; a cheaper
-  guard needs its own sweep proof.
+  A number costs a tenth to a quarter more (a quieter run of 15 interleaved
+  reads on v1.54.0: +11%), a size about a third more. VictoriaLogs matches
+  every row's value against the kind's anchored plain form in the guard
+  pipe. Measured beside it (2026-12-03, v1.54.0, 15 runs): the same regexp
+  inside the filter costs +2%, but the guard must see the rows the filter
+  drops; writing the guard into the filter and marking only kept rows
+  (+10%), a negated character class (+22%), and folding a following
+  `| __error__=""` into one filter (+14%, against +8% for the current
+  form) were no cheaper. The guard flags no row of this data, so the time
+  is the guard's own; the answers equal main's.
 
   Proof: TestNumericGuardSweepMatchesLoki holds every line of a sweep of
   number, duration and size spellings under >=, <, == and != to the Loki
@@ -94,16 +109,21 @@ why: |
   agreed on differs on the branch (the equality grid, and the sweep's
   orderings against the translator's text main served; the sweep's
   equalities have no main recording), and no line is marked where Loki has
-  no error. Sweep: 22,894 spellings, 223,440 line decisions, 6,898 different
-  (5,658 a duration or size spelling VictoriaLogs does not read under an
-  ordering, 1,104 exa sizes, 50 at or past the end of the range, 46
-  several-unit durations under an equality, 40 empty json values). The sweep
+  no error. Sweep: 22,894 spellings, 223,440 line decisions, 31,578 different
+  (27,082 a duration ordering on main's text, owner decision 2026-12-03,
+  held line for line to the translator's text; 3,282 a size spelling
+  VictoriaLogs does not read under an ordering, 1,104 exa sizes, 30 at or
+  past the end of the range, 46 several-unit durations under an equality,
+  34 empty json values; 6,898 before the decision, every number and size
+  line unchanged). The sweep
   includes an inner-underscore name (m_x) and a trailing
   `| drop __error__, __error_details__` under >= and ==: each differs from
   Loki on the same lines as its plain query (the drop on fewer, a range end
   Loki marks no longer showing).
   TestNumericFilterErrorMetricMatchLoki holds the metric status, error and
-  data of 20 parsed-field queries (wrappers, __error__ filters, logfmt, a
+  data of 18 parsed-field queries (20 before the duration decision; the
+  duration ordering and its quantile now answer 200 where Loki answers
+  400, held to that difference as open entries) (wrappers, __error__ filters, logfmt, a
   JSONParserErr line before a LabelFilterErr line, an avg_over_time and a
   quantile_over_time unwrapping the filtered label, a count over the
   two-label drop, a grouping by an inner-underscore name) to the Loki engine over a
@@ -124,6 +144,10 @@ why: |
   the mark off (count_over_time of it answers as Loki on every request kind).
   A drop of __error__ alone keeps the earlier path: Loki leaves
   __error_details__ on the series (recorded, held in the differential).
+  Since the duration decision the grid differs from Loki on 1,586 of 20,150
+  line decisions (786 before; the 800 added are the duration orderings, now
+  main's text and held to the translator's rows line for line; no number,
+  size or duration-equality line changed).
   The equality grid (TestNumericEqualityAfterParserMatchesLoki) went from 802
   to 778 line decisions that differ from Loki with the underscore names (218
   to 194 conversion-error losses, 16 to 4 wrong marks) and no new one on
@@ -152,7 +176,11 @@ why: |
   ordering, a duration or size spelling VictoriaLogs does not read (a sign,
   a leading zero, us or μs, a several-unit fraction, a lower case or spaced
   size unit, a comma separator, exa units E/EB/EiB), dropped where Loki
-  compares it; a several-unit duration spelling under an equality; a value
+  compares it; every duration ordering (main's text, owner decision
+  2026-12-03: a value Loki fails to convert is dropped and a metric query
+  answers 200, where Loki keeps it marked and answers 400), and a pipeline
+  holding one, read without the marks; a several-unit duration spelling
+  under an equality; a value
   Loki rejects within float64 rounding of 2^63 ns or 2^64 bytes, left
   unmarked; a present but empty json value; a pipeline whose guarded text
   passes 8,192 bytes, read without the marks.
