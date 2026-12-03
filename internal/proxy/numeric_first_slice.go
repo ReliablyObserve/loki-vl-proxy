@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -23,19 +24,83 @@ const (
 	numericSliceError = "slice_error"
 	// numericSliceClean: the first-slice probe found none; the counting read decides.
 	numericSliceClean = "slice_clean"
+	// numericSliceSkipped: the same probe found none in the last minute, or runs for another request now; the
+	// counting read decides without it.
+	numericSliceSkipped = "slice_skipped"
 )
 
-// Bounds of the newest slice the probe reads: a sixteenth of the window the query reads, between one and five
-// minutes (the whole window when it is shorter), so the probe's VictoriaLogs work on clean data stays a small share
-// of the counting read's.
+// Bounds of the newest slice the probe reads: a sixty-fourth of the window the query reads, between 15 seconds and
+// one minute (the whole window when it is shorter), so the probe's VictoriaLogs work on clean data stays a small
+// share of the counting read's (a sixteenth, one to five minutes, cost clean reads 5-10% more on the stack).
 const (
-	numericSliceMin = time.Minute
-	numericSliceMax = 5 * time.Minute
+	numericSliceMin = 15 * time.Second
+	numericSliceMax = time.Minute
 )
+
+// numericSliceCleanTTL is how long a probe that found no line Loki fails to convert is not sent again for the same
+// tenant scope and text, and numericSliceMemoMax bounds the probes remembered.
+const (
+	numericSliceCleanTTL = time.Minute
+	numericSliceMemoMax  = 4096
+)
+
+// numericSliceMemo remembers the probes that found no line Loki fails to convert, and the probes running now. A
+// probe only answers earlier what the counting read answers too, so not sending it never changes an answer: a
+// remembered clean probe, or the same probe running for another request, skips it.
+type numericSliceMemo struct {
+	mu      sync.Mutex
+	clean   map[string]time.Time // key: when the clean verdict expires
+	running map[string]struct{}
+}
+
+// begin reports whether the probe of key is to be sent, and marks it running when it is.
+func (m *numericSliceMemo) begin(key string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if until, ok := m.clean[key]; ok && now.Before(until) {
+		return false
+	}
+	if _, ok := m.running[key]; ok {
+		return false
+	}
+	if m.running == nil {
+		m.running = map[string]struct{}{}
+	}
+	m.running[key] = struct{}{}
+	return true
+}
+
+// end ends the probe of key, remembering it clean until now+numericSliceCleanTTL when it found nothing.
+func (m *numericSliceMemo) end(key string, clean bool, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.running, key)
+	if !clean {
+		delete(m.clean, key)
+		return
+	}
+	if m.clean == nil {
+		m.clean = map[string]time.Time{}
+	}
+	if len(m.clean) >= numericSliceMemoMax {
+		for k, until := range m.clean {
+			if !now.Before(until) {
+				delete(m.clean, k)
+			}
+		}
+		for k := range m.clean {
+			if len(m.clean) < numericSliceMemoMax {
+				break
+			}
+			delete(m.clean, k)
+		}
+	}
+	m.clean[key] = now.Add(numericSliceCleanTTL)
+}
 
 // numericSliceSpan is the probe's slice of a window that spans span.
 func numericSliceSpan(span time.Duration) time.Duration {
-	s := span / 16
+	s := span / 64
 	if s < numericSliceMin {
 		s = numericSliceMin
 	}
@@ -63,10 +128,15 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 	}
 	from, to, last := check.windows(probe)
 	span := numericSliceSpan(to.Sub(from))
-	if to.Sub(from) <= span {
-		return // the slice would be the whole window: the counting read answers as soon
+	if to.Sub(from) < 16*span {
+		return // the slice would be a large share of a short window: the counting read answers about as soon
 	}
 	from = to.Add(-span)
+	key := p.contextScopeFingerprint(ctx) + "\x00" + check.sliceQuery(ctx, probe, base)
+	if !p.numericSlices.begin(key, time.Now()) {
+		p.observeInternalOperation(ctx, numericCheckOperation, numericSliceSkipped, 0)
+		return
+	}
 	sctx, cancel := context.WithCancel(ctx)
 	fw := &unwrapFirstWindow{done: make(chan struct{})}
 	check.mu.Lock()
@@ -75,7 +145,10 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 	go func() {
 		defer cancel()
 		started := time.Now()
-		fw.err = check.sliceProbe(sctx, p, probe, base, from, to, last)
+		var found bool
+		fw.err, found = check.sliceProbe(sctx, p, probe, base, from, to, last)
+		// Only a probe that read its slice and found no marked row is remembered clean.
+		p.numericSlices.end(key, fw.err == nil && !found && sctx.Err() == nil, time.Now())
 		if fw.err != nil {
 			p.observeInternalOperation(ctx, numericCheckOperation, numericSliceError, time.Since(started))
 		} else if sctx.Err() == nil {
@@ -96,16 +169,25 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 	}()
 }
 
-// sliceProbe reads at most 3 marked rows of base between from and to, keeps the lines Loki's evaluation reads, and
-// returns Loki's error for the first whose stored row Loki fails on; nil otherwise.
-func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErrorProbe, base string, from, to, last time.Time) *orderedJSONPipelineError {
+// sliceQuery is the text the probe reads.
+func (c *unwrapCheck) sliceQuery(ctx context.Context, probe unwrapErrorProbe, base string) string {
 	query := base + " " + numericErrorLookupPipe
 	if !c.instant && c.step > probe.window {
 		query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 	}
-	rows, err := p.unwrapLookupRows(ctx, query+" "+logsql.PipeLimit{N: 3}.String(), from, to)
+	return query + " " + logsql.PipeLimit{N: 3}.String()
+}
+
+// sliceProbe reads at most 3 marked rows of base between from and to, keeps the lines Loki's evaluation reads, and
+// returns Loki's error for the first whose stored row Loki fails on; nil otherwise. found is false only when the
+// read succeeded and held no marked row.
+func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErrorProbe, base string, from, to, last time.Time) (failure *orderedJSONPipelineError, found bool) {
+	rows, err := p.unwrapLookupRows(ctx, c.sliceQuery(ctx, probe, base), from, to)
 	if err != nil {
-		return nil
+		return nil, true
+	}
+	if len(rows) > 0 {
+		found = true
 	}
 	var visible []map[string]string
 	for _, row := range rows {
@@ -115,21 +197,21 @@ func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErro
 		}
 	}
 	if len(visible) == 0 {
-		return nil
+		return nil, found
 	}
 	stored, err := p.unwrapStoredRows(ctx, visible)
 	if err != nil {
-		return nil
+		return nil, found
 	}
 	for _, row := range stored {
 		if row == nil {
 			continue
 		}
 		if failure, _ := p.unwrapRowReplay(ctx, probe, row); failure != nil {
-			return failure
+			return failure, found
 		}
 	}
-	return nil
+	return nil, found
 }
 
 // sliceError waits for the first-slice probe and returns its error, nil when there is no probe or it found none.

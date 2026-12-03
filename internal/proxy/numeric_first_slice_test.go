@@ -25,8 +25,8 @@ func isNumericSliceProbe(r *http.Request) bool {
 
 func TestNumericSliceSpan(t *testing.T) {
 	for span, want := range map[time.Duration]time.Duration{
-		time.Minute: time.Minute, 10 * time.Minute: time.Minute, time.Hour: 225 * time.Second,
-		3 * time.Hour: 5 * time.Minute, 24 * time.Hour: 5 * time.Minute,
+		time.Minute: 15 * time.Second, 10 * time.Minute: 15 * time.Second, 32 * time.Minute: 30 * time.Second,
+		time.Hour: 56250 * time.Millisecond, 2 * time.Hour: time.Minute, 24 * time.Hour: time.Minute,
 	} {
 		if got := numericSliceSpan(span); got != want {
 			t.Errorf("numericSliceSpan(%v) = %v, want %v", span, got, want)
@@ -34,8 +34,8 @@ func TestNumericSliceSpan(t *testing.T) {
 	}
 }
 
-// A metric with one number filter probes the newest slice once, over that slice only; a window no longer than the
-// slice is not probed (the probe would repeat the counting read), and a query without a number filter is not.
+// A metric with one number filter probes the newest slice once, over that slice only; a window shorter than sixteen
+// slices is not probed (the slice would be a large share of it), and a query without a number filter is not.
 //
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericFirstSliceProbesOnceOverTheNewestSlice(t *testing.T) {
@@ -99,5 +99,35 @@ func TestNumericFirstSliceProbesOnceOverTheNewestSlice(t *testing.T) {
 				t.Fatalf("probe read %s..%s, want at most %v", from.Load(), to.Load(), numericSliceMax)
 			}
 		})
+	}
+}
+
+// A probe that found nothing is not sent again for a minute, nor while the same probe runs; one that found a marked
+// row, or failed, is sent again at once; the memo stays bounded.
+func TestNumericSliceMemo(t *testing.T) {
+	var m numericSliceMemo
+	now := time.Unix(1700000000, 0)
+	if !m.begin("a", now) || m.begin("a", now) {
+		t.Fatal("a probe runs once at a time")
+	}
+	m.end("a", true, now)
+	if m.begin("a", now.Add(59*time.Second)) {
+		t.Fatal("a clean probe is skipped for a minute")
+	}
+	if !m.begin("a", now.Add(numericSliceCleanTTL)) {
+		t.Fatal("a clean probe is sent again after a minute")
+	}
+	m.end("a", false, now)
+	if !m.begin("a", now) {
+		t.Fatal("a probe that found a row is sent again")
+	}
+	m.end("a", false, now)
+	for i := 0; i < numericSliceMemoMax+10; i++ {
+		k := strconv.Itoa(i)
+		m.begin(k, now)
+		m.end(k, true, now)
+	}
+	if len(m.clean) > numericSliceMemoMax || len(m.running) != 0 {
+		t.Fatalf("memo holds %d clean and %d running", len(m.clean), len(m.running))
 	}
 }

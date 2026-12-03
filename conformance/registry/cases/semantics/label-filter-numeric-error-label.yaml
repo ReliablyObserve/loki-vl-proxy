@@ -161,10 +161,14 @@ why: |
   v1.54.0. The string translator differed on the lines whose failing
   spelling comes first instead.
 
-  First-slice probe (owner decision 2026-12-03): beside the counting read, a
-  metric query with one number or size filter reads at most 3 marked rows of
-  the newest slice of its window (a sixteenth, between one and five
-  minutes) and replays Loki's pipeline on their stored rows. A replay that
+  First-slice probe (owner decision 2026-12-03, kept: without it a metric
+  Loki fails at once answers its 400 at 2-5x Loki's time): beside the
+  counting read, a metric query with one number or size filter over a window
+  of at least four minutes reads at most 3 marked rows of the newest slice
+  of its window (a sixty-fourth, between 15 seconds and one minute) and
+  replays Loki's pipeline on their stored rows. A probe that found no marked
+  row is not sent again for a minute for the same tenant scope and text, nor
+  while the same probe runs for another request (bounded memo). A replay that
   fails as Loki fails answers Loki's 400 at once and cancels the counting
   read; anything else (no row, a read error, rows Loki converts, a probe
   still running when the read decides) leaves the decision to the counting
@@ -295,7 +299,7 @@ gap:
   area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go, internal/queryplan/lower/label_filter_numeric_syntax.go, printed through internal/logsql/template.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
   proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, the detected_level-grouped log volume, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
-  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericFirstSliceOnVictoriaLogs; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
+  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"
     - "09c0093e"

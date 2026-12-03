@@ -907,6 +907,9 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
+	// numericSlices remembers the number filter first-slice probes that found nothing (numeric_first_slice.go).
+	numericSlices numericSliceMemo
+
 	backend       *url.URL
 	rulerBackend  *url.URL
 	alertsBackend *url.URL
