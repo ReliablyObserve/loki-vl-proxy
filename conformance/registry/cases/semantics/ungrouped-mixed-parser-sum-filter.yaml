@@ -35,17 +35,27 @@ why: |
   Answers cached before the fix are not served: the mixed parser metric fence
   is `@ordered-mixed-parser-metric-v2:` and the ungrouped sum now carries it.
 
-  Open (performance): the raw-row route reads every row of the selector, about
-  5.5-6x Loki at 6 h (0.81 s against 0.15 s cold on the measurement above, 167
-  MB read). A window whose raw rows pass -backend-max-decoded-response-bytes
-  answers Loki's 500 ResourceExhausted (the same route measured at 30 min over
-  650,000 rows read 268 MB before it), and one holding more rows than
-  -manual-range-metric-row-limit (1,000,000 by default) answers the documented
-  400 limit error, where Loki answers 200. The native presence class (a VictoriaLogs count of the rows that
-  hold the key, corrected by an exact read of the rows that cannot be
-  certified) is the follow-up. A sum with no label filter after the parsers
-  runs no parser (semantics/ungrouped-sum-skips-parsers); a sum without a
-  label keeps the probe.
+  The presence class (ordered_json_presence_class.go) answers the forward
+  order natively: `count_over_time`, `rate`, `bytes_over_time` and
+  `bytes_rate` under `sum` or `sum by ()` of `| json | logfmt | drop
+  __error__, __error_details__ | K!=""` or `K="v"` (a printable value without
+  a space, a quote, `=` or a backslash). One VictoriaLogs scan unpacks the key
+  (JSON for a line that opens with `{`, logfmt otherwise), marks the rows
+  VictoriaLogs' unpack and Loki's parsers can read differently (dirty: a
+  leading space, an alias word of an underscored key, an empty or unusual
+  value, an apostrophe, a duplicate key, lenient JSON numbers, a logfmt quote
+  that never closes) and counts the clean rows per bucket; the buckets that
+  hold a dirty row are read raw by the evaluator. A window whose stored field
+  names hold the key (a stream label or structured metadata Loki reads
+  instead) goes to the evaluator. The guards are held to Loki's recorded
+  answers over the forward-order table (every clean line has Loki's keep and
+  value on VictoriaLogs v1.49.0 and v1.54.0, each guard fires on its target
+  lines) and to the evaluator over seeded generated lines
+  (TestPresenceClassGuardsMatchEvaluatorGenerated). The reverse order (`|
+  logfmt | json`), other filters and functions, grouped sums and instant
+  queries stay on the raw-row evaluator. A sum with no label filter after
+  the parsers runs no parser (semantics/ungrouped-sum-skips-parsers); a sum
+  without a label keeps the probe.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -75,7 +85,10 @@ compare:
     TestMixedParserForwardOrderSumsMatchLoki and
     TestMixedParserUngroupedSumMatchesLoki (the class's sums through the HTTP
     route equal Loki's recorded engine answers on VictoriaLogs v1.49.0 and
-    v1.54.0 run in process, LVP_RUN_ORACLES=1), and TestParserSumMatchesLoki
+    v1.54.0 run in process, LVP_RUN_ORACLES=1, and the presence class serves
+    each sum of its shape), TestPresenceClassGuardsMatchRecordedLoki and
+    TestPresenceClassGuardsMatchEvaluatorGenerated (the presence class's
+    dirty-row guards against Loki's recorded readings and the evaluator), and TestParserSumMatchesLoki
     (internal/querycorpus: the filtered ungrouped sums of its mixed and logfmt
     streams, recorded on main as open differences, now match Loki at an
     instant and over three step shapes on both versions).
@@ -83,10 +96,10 @@ gap:
   status: fixed
   impact: drilldown-visible
   effort: M
-  area: 'internal/proxy/ordered_json_metric.go mixedMetricStages, skipsParsedErrorKey'
+  area: 'internal/proxy/ordered_json_metric.go mixedMetricStages, skipsParsedErrorKey; internal/proxy/ordered_json_presence_class.go'
   loki: 'both parsers run on every line; a filter on __error__ reads the parsers'' error (recorded: mixed_parser_forward_order, mixed_parser_forward_order_sum, mixed_parser_ungrouped_sum)'
   proxy: 'the parser probe removed one parser, so the lines only the other reads lost the filtered label'
-  planned_test: 'TestMixedParserForwardOrderMatchesRecordedLoki, TestMixedParserForwardOrderSumsMatchLoki, TestMixedParserUngroupedSumMatchesLoki'
+  planned_test: 'TestMixedParserForwardOrderMatchesRecordedLoki, TestMixedParserForwardOrderSumsMatchLoki, TestMixedParserUngroupedSumMatchesLoki, TestPresenceClassGuardsMatchRecordedLoki, TestPresenceClassGuardsMatchEvaluatorGenerated'
   fixed_by: "this change"
   clusters: []
   visual: none
