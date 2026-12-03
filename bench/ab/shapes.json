@@ -34,6 +34,65 @@
   ]
  },
  "sets": {
+  "numeric-filter-guard": {
+   "description": "Numeric, duration and size label filters after one json or logfmt parser (PR for semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert. NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read), NG5 is a duration filter on integer statuses, which Loki fails to convert on every line (Loki's 400 for the metric, before: 200 with no line). Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "NG1 logs, json status >= 500",
+     "query": "{service_name=\"api-gateway\"} | json | status >= 500",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "NG2 count, json status >= 500",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG3 rate by method, json status >= 400",
+     "query": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG4 count, json status == 200",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status == 200 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG5 count, json status >= 1s (Loki: conversion error)",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG6 count, logfmt amount > 5000",
+     "query": "sum(count_over_time({service_name=\"payment-service\"} | logfmt | amount > 5000 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "json-filter-pushdown": {
    "description": "| json / | logfmt range metrics with label filters on parsed fields (PR #611). Grafana Explore log volume and Logs Drilldown field breakdowns over a JSON stream.",
    "ranges": [
@@ -139,6 +198,7 @@
      "name": "J explore volume, logfmt exact filter",
      "query": "sum by (level, detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | provider=\"stripe\" | drop __error__, __error_details__ [1m]))",
      "covers": [
+      "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
@@ -148,6 +208,7 @@
      "name": "K level count, logfmt exact filter, no drop",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | currency=\"EUR\" [1m]))",
      "covers": [
+      "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
       "loki_api_v1_query_range"
      ]
@@ -4174,6 +4235,53 @@
       "semantics/parsed-key-sum-skips-logfmt",
       "parser-json",
       "parser-logfmt",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
+  "json-parser-error-fail-fast": {
+   "description": "A JSON parser error under a trailing `line_format` or `label_format` (and under a wrapped count, `stddev(count_over_time(| json))`): Loki fails the metric with HTTP 400 `JSONParserErr` and so does the proxy, which ends its raw read at the first failing line instead of reading the whole body first (and, on a large window, answering its own limit error). F1-F3 measure the failing shapes against Loki's 400 (they were 200 on the line_format and label_format shapes, and a 67 MB read on the stddev shape); F4 is the clean path, the same shape over a stream with no failing line (Loki answers 200), which must stay within noise of main. Run with the control set.",
+   "ranges": [
+    "1h",
+    "3h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "F1 json line_format count by app",
+     "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))",
+     "covers": [
+      "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F2 json label_format bytes by x",
+     "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))",
+     "covers": [
+      "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F3 stddev of json count",
+     "query": "stddev(count_over_time({env=\"production\"} | json [5m]))",
+     "covers": [
+      "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F4 json line_format count by app, clean stream",
+     "query": "sum by (app) (count_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.method}}\" [5m]))",
+     "covers": [
+      "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
       "loki_api_v1_query_range"
      ]
     }

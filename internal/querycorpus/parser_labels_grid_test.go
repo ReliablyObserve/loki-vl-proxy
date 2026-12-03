@@ -304,6 +304,12 @@ func parserLabelsShadow(t *testing.T, grid []string, lowerFn lowering) (rows, na
 				delegated["known divergence "+divergence]++
 				continue
 			}
+			if lower.WritesNumericEquality(plan) {
+				// A numeric comparison in a pipeline whose conversion errors the plan marks is the guarded exact form
+				// (semantics/label-filter-numeric-error-label); the translator drops the values Loki fails to convert.
+				delegated["known divergence semantics/label-filter-numeric-error-label"]++
+				continue
+			}
 			want, err := translator.DecodePhysical(legacy)
 			if err != nil {
 				t.Fatalf("%s: DecodePhysical(%q): %v", prof.name, legacy, err)

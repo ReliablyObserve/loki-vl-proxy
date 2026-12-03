@@ -23,6 +23,7 @@ import (
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
@@ -2262,8 +2263,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 		if ts < 1e12 {
 			ts *= int64(time.Second)
 		}
-		if marked {
-			jsonCheck.takeRawRowMark(v, ts)
+		if err := p.takeMarkedRow(ctx, jsonCheck, v, ts, marked); err != nil {
+			return nil, err
 		}
 		unwrapCheckFrom(ctx).takeNumericErrorRow(baseQuery, ts, v)
 
@@ -3044,8 +3045,11 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 	if end.Before(start) {
 		return encodeBinarySeriesContext(ctx, nil, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 	}
-	if step <= 0 || end.Sub(start)/step >= 1000000 {
+	if step <= 0 {
 		return nil, fmt.Errorf("invalid or excessive manual metric evaluation points")
+	}
+	if err := requestBoundsFrom(ctx).Check(limitspec.MetricEvalPoints, int64(end.Sub(start)/step)+1); err != nil {
+		return nil, err
 	}
 
 	perSeries := make(map[string]*binaryMatchedSeries)

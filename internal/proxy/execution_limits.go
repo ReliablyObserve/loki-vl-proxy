@@ -27,10 +27,31 @@ const (
 	DefaultDetectedLabelsMaxStreams          = 50_000    // -detected-labels-max-streams
 	DefaultDrilldownMaxStatsBuckets          = 120       // -drilldown-max-stats-buckets
 	DefaultMaxZeroFillBuckets                = 32_768    // -max-zero-fill-buckets
+	DefaultManualRangeMetricRowLimit         = 1_000_000 // -manual-range-metric-row-limit
+	// The bounds of a binary metric expression and of a proxy-evaluated metric window. Loki has none of them: the
+	// defaults are the values the proxy held before they were flags.
+	DefaultBinaryMetricMaxEvaluations    = 1024      // -binary-metric-max-evaluations
+	DefaultBinaryMetricMaxDepth          = 64        // -binary-metric-max-depth
+	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
+	DefaultBinaryMetricMaxOutputSamples  = 1_000_000 // -binary-metric-max-output-samples
+	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
+	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
+	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes
+	DefaultJSONErrorCheckMaxProbeDepth    = 64       // -json-error-check-max-probe-depth
+	DefaultJSONErrorCheckMaxHits          = 256      // -json-error-check-max-hits
+	DefaultJSONErrorCheckMaxLookups       = 8        // -json-error-check-max-lookups
+	DefaultJSONErrorCheckLookupRows       = 8        // -json-error-check-lookup-rows
+	DefaultJSONErrorCheckMemoMaxEntries   = 4096     // -json-error-check-memo-max-entries
+	DefaultJSONErrorCheckMemoMaxBytes     = 16777216 // -json-error-check-memo-max-bytes
+	DefaultJSONErrorCheckMemoMaxTextBytes = 65536    // -json-error-check-memo-max-text-bytes
 	// DefaultLabelValuesMaxResponseBytes matches the per-response budget of
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
 	DefaultLabelValuesMaxResponseBytes = 64 << 20 // -label-values-max-response-bytes
+	// DefaultSeriesMaxResponseBytes: Loki 3.7.10 fails a /series answer only when the message its ingester path sends
+	// passes grpc_server_max_send_msg_size, about 4.8 bytes per series (1 MiB: 218,000 series, 16 MB of JSON), so with
+	// the 64 MiB of the e2e stack about 14 million series, 1 GiB of JSON. The default is that size.
+	DefaultSeriesMaxResponseBytes = 1 << 30 // -series-max-response-bytes
 	// DefaultMaxQueryLengthBytes is Loki's syntax.maxInputSize: Loki parses any
 	// shorter query, so the proxy must not reject one either.
 	DefaultMaxQueryLengthBytes = 128 << 10 // -max-query-length-bytes
@@ -62,12 +83,27 @@ type executionLimits struct {
 	ZeroFillBuckets           int
 	QueryLengthBytes          int
 	LabelValuesResponseBytes  int
+	SeriesResponseBytes       int
 	// QueryASTNodes and QueryNestingDepth are the operator limits on the size of a parsed query
 	// (-max-query-ast-nodes, -max-query-nesting-depth); unset they are QueryLengthBytes, which no query that passed the
 	// length limit can exceed (logql.Complexity). QueryPlanTime is -max-query-plan-time; 0 turns the budget off.
 	QueryASTNodes     int
 	QueryNestingDepth int
 	QueryPlanTime     time.Duration
+	// The bounds of a binary metric expression and of a proxy-evaluated metric window (limit_resolver.go).
+	BinaryEvaluations              int
+	BinaryDepth                    int
+	BinaryOperandSamples           int
+	BinaryOutputSamples            int
+	MetricEvalPoints               int
+	JSONErrorCheckMaxProbes        int
+	JSONErrorCheckMaxProbeDepth    int
+	JSONErrorCheckMaxHits          int
+	JSONErrorCheckMaxLookups       int
+	JSONErrorCheckLookupRows       int
+	JSONErrorCheckMemoMaxEntries   int
+	JSONErrorCheckMemoMaxBytes     int
+	JSONErrorCheckMemoMaxTextBytes int
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -89,35 +125,63 @@ type ExecutionLimitsConfig struct {
 	MaxZeroFillBuckets                int
 	MaxQueryLengthBytes               int
 	LabelValuesMaxResponseBytes       int
+	SeriesMaxResponseBytes            int
 	// MaxQueryASTNodes and MaxQueryNestingDepth: 0 derives the limit from MaxQueryLengthBytes.
 	MaxQueryASTNodes     int
 	MaxQueryNestingDepth int
 	// MaxQueryPlanTime: 0 selects the default, a negative value turns the budget off.
-	MaxQueryPlanTime time.Duration
+	MaxQueryPlanTime               time.Duration
+	BinaryMetricMaxEvaluations     int
+	BinaryMetricMaxDepth           int
+	BinaryMetricMaxOperandSamples  int
+	BinaryMetricMaxOutputSamples   int
+	MetricEvalMaxPoints            int
+	JSONErrorCheckMaxProbes        int
+	JSONErrorCheckMaxProbeDepth    int
+	JSONErrorCheckMaxHits          int
+	JSONErrorCheckMaxLookups       int
+	JSONErrorCheckLookupRows       int
+	JSONErrorCheckMemoMaxEntries   int
+	JSONErrorCheckMemoMaxBytes     int
+	JSONErrorCheckMemoMaxTextBytes int
 }
 
 func defaultExecutionLimits() executionLimits {
 	return executionLimits{
-		BufferedBackendBodyBytes:  DefaultBackendMaxBufferedResponseBytes,
-		DecodedBackendBodyBytes:   DefaultBackendMaxDecodedResponseBytes,
-		BinaryOperandBytes:        DefaultBinaryMetricMaxOperandBytes,
-		BinaryArrays:              DefaultBinaryMetricMaxArrays,
-		MultiTenantFanout:         DefaultMultiTenantMaxFanout,
-		MultiTenantMergedBytes:    DefaultMultiTenantMaxMergedResponseBytes,
-		EntriesPerQuery:           DefaultMaxEntriesLimitPerQuery,
-		DetectedScanLines:         DefaultDetectedFieldsMaxScanLines,
-		PatternsBackendRows:       DefaultPatternsMaxBackendRows,
-		PatternsSecondPassRows:    DefaultPatternsSecondPassMaxRows,
-		PatternsSecondPassWindows: DefaultPatternsSecondPassMaxWindows,
-		PatternsCountsRows:        DefaultPatternsMaxCountsRows,
-		DetectedLabelsStreams:     DefaultDetectedLabelsMaxStreams,
-		DrilldownStatsBuckets:     DefaultDrilldownMaxStatsBuckets,
-		ZeroFillBuckets:           DefaultMaxZeroFillBuckets,
-		QueryLengthBytes:          DefaultMaxQueryLengthBytes,
-		LabelValuesResponseBytes:  DefaultLabelValuesMaxResponseBytes,
-		QueryASTNodes:             DefaultMaxQueryLengthBytes,
-		QueryNestingDepth:         DefaultMaxQueryLengthBytes,
-		QueryPlanTime:             DefaultMaxQueryPlanTime,
+		BufferedBackendBodyBytes:       DefaultBackendMaxBufferedResponseBytes,
+		DecodedBackendBodyBytes:        DefaultBackendMaxDecodedResponseBytes,
+		BinaryOperandBytes:             DefaultBinaryMetricMaxOperandBytes,
+		BinaryArrays:                   DefaultBinaryMetricMaxArrays,
+		MultiTenantFanout:              DefaultMultiTenantMaxFanout,
+		MultiTenantMergedBytes:         DefaultMultiTenantMaxMergedResponseBytes,
+		EntriesPerQuery:                DefaultMaxEntriesLimitPerQuery,
+		DetectedScanLines:              DefaultDetectedFieldsMaxScanLines,
+		PatternsBackendRows:            DefaultPatternsMaxBackendRows,
+		PatternsSecondPassRows:         DefaultPatternsSecondPassMaxRows,
+		PatternsSecondPassWindows:      DefaultPatternsSecondPassMaxWindows,
+		PatternsCountsRows:             DefaultPatternsMaxCountsRows,
+		DetectedLabelsStreams:          DefaultDetectedLabelsMaxStreams,
+		DrilldownStatsBuckets:          DefaultDrilldownMaxStatsBuckets,
+		ZeroFillBuckets:                DefaultMaxZeroFillBuckets,
+		QueryLengthBytes:               DefaultMaxQueryLengthBytes,
+		LabelValuesResponseBytes:       DefaultLabelValuesMaxResponseBytes,
+		SeriesResponseBytes:            DefaultSeriesMaxResponseBytes,
+		QueryASTNodes:                  DefaultMaxQueryLengthBytes,
+		QueryNestingDepth:              DefaultMaxQueryLengthBytes,
+		QueryPlanTime:                  DefaultMaxQueryPlanTime,
+		BinaryEvaluations:              DefaultBinaryMetricMaxEvaluations,
+		BinaryDepth:                    DefaultBinaryMetricMaxDepth,
+		BinaryOperandSamples:           DefaultBinaryMetricMaxOperandSamples,
+		BinaryOutputSamples:            DefaultBinaryMetricMaxOutputSamples,
+		MetricEvalPoints:               DefaultMetricEvalMaxPoints,
+		JSONErrorCheckMaxProbes:        DefaultJSONErrorCheckMaxProbes,
+		JSONErrorCheckMaxProbeDepth:    DefaultJSONErrorCheckMaxProbeDepth,
+		JSONErrorCheckMaxHits:          DefaultJSONErrorCheckMaxHits,
+		JSONErrorCheckMaxLookups:       DefaultJSONErrorCheckMaxLookups,
+		JSONErrorCheckLookupRows:       DefaultJSONErrorCheckLookupRows,
+		JSONErrorCheckMemoMaxEntries:   DefaultJSONErrorCheckMemoMaxEntries,
+		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
+		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
 	}
 }
 
@@ -145,6 +209,20 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.ZeroFillBuckets, cfg.MaxZeroFillBuckets)
 	set(&limits.QueryLengthBytes, cfg.MaxQueryLengthBytes)
 	set(&limits.LabelValuesResponseBytes, cfg.LabelValuesMaxResponseBytes)
+	set(&limits.BinaryEvaluations, cfg.BinaryMetricMaxEvaluations)
+	set(&limits.BinaryDepth, cfg.BinaryMetricMaxDepth)
+	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
+	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
+	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
+	set(&limits.JSONErrorCheckMaxProbes, cfg.JSONErrorCheckMaxProbes)
+	set(&limits.JSONErrorCheckMaxProbeDepth, cfg.JSONErrorCheckMaxProbeDepth)
+	set(&limits.JSONErrorCheckMaxHits, cfg.JSONErrorCheckMaxHits)
+	set(&limits.JSONErrorCheckMaxLookups, cfg.JSONErrorCheckMaxLookups)
+	set(&limits.JSONErrorCheckLookupRows, cfg.JSONErrorCheckLookupRows)
+	set(&limits.JSONErrorCheckMemoMaxEntries, cfg.JSONErrorCheckMemoMaxEntries)
+	set(&limits.JSONErrorCheckMemoMaxBytes, cfg.JSONErrorCheckMemoMaxBytes)
+	set(&limits.JSONErrorCheckMemoMaxTextBytes, cfg.JSONErrorCheckMemoMaxTextBytes)
+	set(&limits.SeriesResponseBytes, cfg.SeriesMaxResponseBytes)
 	// Unset, the node and depth limits are the query length limit in effect: a query is at most that many bytes and
 	// has at most as many nodes and levels as bytes (logql.Complexity), so the derived limits never refuse a query.
 	limits.QueryASTNodes, limits.QueryNestingDepth = limits.QueryLengthBytes, limits.QueryLengthBytes

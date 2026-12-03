@@ -3,13 +3,14 @@ package proxy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
 // Evaluation bounds shared by proxy-side metric evaluation (ordered JSON
@@ -69,17 +70,16 @@ func (p *Proxy) maxMetricSamples() int64 {
 	return effectiveMetricSampleLimit(p.orderedJSONMaxSamples, debug.SetMemoryLimit(-1))
 }
 
-var errMetricEvalBudget = errors.New("metric evaluation exceeds its point or sample limit")
-
 // metricEvalPointCount returns the number of evaluation points in [start, end]
 // at step, rejecting invalid or unbounded windows before any backend work.
 func metricEvalPointCount(start, end time.Time, step time.Duration) (int, error) {
 	if step <= 0 || end.Before(start) {
 		return 0, fmt.Errorf("invalid metric evaluation bounds or step")
 	}
+	// Loki's resolution bound counts the steps between start and end, not the points.
 	distance := end.Sub(start)
-	if distance == time.Duration(1<<63-1) || distance/step > lokiMaxPointsPerSeries {
-		return 0, errMetricEvalBudget
+	if steps := int64(distance / step); distance == time.Duration(1<<63-1) || steps > lokiMaxPointsPerSeries {
+		return 0, limitExceeded(limitspec.LokiPointsPerSeries, lokiMaxPointsPerSeries, steps)
 	}
 	return int(distance/step) + 1, nil
 }

@@ -1,0 +1,73 @@
+id: limits-group-d-resolver
+kind: semantics
+title: The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver
+
+loki: |
+  Loki 3.7.10 has no bound on the operand evaluations or the nesting depth of binary metric expressions, on the samples
+  of an operand or of an answer, or on the evaluation points of a window below its 11,000-points-per-series resolution
+  limit. Recorded with the Loki engine oracle (test/oracle/loki engine, internal/proxy/testdata/loki_engine/
+  group_d_bounds.jsonl.gz): every query that reaches one of these bounds in the proxy, at the defaults (65 nested binary
+  operators, 514 distinct operands) and at tight settings, answers 200 with series.
+
+victorialogs: |
+  Not involved in the answer: the bounds hold the proxy's own evaluation of operands VictoriaLogs answered. A binary
+  operand read again keeping only the series the join matches is one more VictoriaLogs read of that operand.
+
+proxy: |
+  Five bounds that were hard-coded are limits registry entries with flags, Helm values and, for the sample and point
+  bounds, per-tenant overrides: -binary-metric-max-evaluations (1024), -binary-metric-max-depth (64),
+  -binary-metric-max-operand-samples, -binary-metric-max-output-samples and -metric-eval-max-points (1,000,000 each).
+  Each check site measures and asks the limit resolver (internal/proxy/limit_resolver.go, IDs in internal/limitspec),
+  which knows the bound's value for the request (resolved once per request: tenant override, then
+  -tenant-default-limits, then the flag; a multi-tenant request takes the smallest) and its answer. A join that fails on
+  the operand sample bound reads each filterable operand over it again keeping only the series the other operand's keys
+  match (the read an operand over -backend-max-buffered-response-bytes already got) and joins once more; otherwise, and
+  for the other bounds, the answer is Loki's 400 `limit reached while evaluating the query`, the flag and value in the
+  request error log line only. Every answer and fallback is counted in loki_vl_proxy_limit_hits_total{limit,outcome}.
+  TestLimitSites holds the limit decisions still made outside the resolver to counts that may only fall.
+  The JSON parser error check (internal/proxy/json_parser_error_check.go) reads its eight internal safety bounds the
+  same way: -json-error-check-max-probes (16), -max-probe-depth (64), -max-hits (256), -max-lookups (8),
+  -lookup-rows (8), -memo-max-entries (4096), -memo-max-bytes (16 MiB) and -memo-max-text-bytes (64 KiB), instance-wide,
+  defaults equal to the constants they replace. None answers an error of its own: a request that reaches one is served
+  with the work the bound cut left undone and counted in loki_vl_proxy_limit_hits_total{outcome="fallback"}.
+
+implementation:
+  - internal/limitspec/limitspec.go
+  - internal/proxy/limit_resolver.go
+  - internal/proxy/binary_budget.go
+  - internal/proxy/binary_logql.go
+  - internal/proxy/binary_matching.go
+  - internal/proxy/binary_encoding.go
+  - internal/proxy/binary_scalar.go
+  - internal/proxy/range_metric_compat.go
+  - internal/proxy/manual_metric_budget.go
+  - internal/proxy/metric_eval_limits.go
+  - internal/proxy/execution_limits.go
+  - internal/config/limits.go
+
+decisions:
+  - id: limits-group-d-resolver
+    chosen: 'Declare the group D bounds in the limits registry, check them through one resolver, serve through the lower-memory strategy where one exists (the matched-only operand read) and answer Loki''s 400 limit text only as a last resort, a documented difference'
+    over:
+      - 'Loki''s 400 limit text everywhere, with no lower-memory strategy (swaps one Loki difference for another where a strategy can serve)'
+      - 'Loki''s 500 ResourceExhausted, modelled as its message size limit (Loki has no such limit on these quantities)'
+      - 'raising the hard-coded values (a hidden ceiling stays hidden)'
+    why: 'Owner-approved plan P1-P3 (2026-11-30): one place for every limit fed by the plan; defaults keep today''s values so answers within them are unchanged'
+    evidence: 'Loki engine oracle v3.7.10 (2026-12-01): 200 with series for every group D query shape. Measured on base e9cc82e65 vs head (2026-12-01, in-process): 65 nested binary operators and 514 distinct operands answered 400 `binary expression evaluation limit exceeded` before and 400 `limit reached while evaluating the query` after; a 1,020,000-sample operand joined to a small one answered 500 before and 200 (Loki''s join) after'
+    code: [internal/proxy/limit_resolver.go, internal/limitspec/limitspec.go, internal/proxy/binary_logql.go]
+    tests:
+      - TestLimitResolver_CheckAtUnderAndOverEveryBound
+      - TestLimitResolver_TenantBounds
+      - TestLimitResolver_TenantBoundsAreNeverPublished
+      - TestLimitResolver_GroupDBoundsAnswerLokiLimitText
+      - TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys
+      - TestLimitResolver_EvalPointsUnreachableAtDefaults
+      - TestLimitResolver_EvalPointsBoundEveryWindow
+      - TestGroupDDefaultBoundsAnswer
+      - TestGroupDBoundsLokiAnswers
+      - TestOperandSamplesOver
+      - FuzzOperandSamplesOver
+      - TestLimitSites
+    quality: 'Answers within every bound unchanged; over a bound, Loki''s typed text instead of an untyped 500 or the proxy''s own text; error-layer free-text sites 36 to 35 and error-text sites 8 to 7'
+    performance: 'BenchmarkLimitBinaryRouteWide (capture, join and encode of 2 x 900,000 samples through the handler): base 4.395 s vs head 4.026 s (p=0.818), B/op and allocs/op identical; BenchmarkLimitResolverCheck 78 ns, 0 allocs; the matched-only read runs only after a join failed on the operand bound'
+    pending: true

@@ -89,8 +89,10 @@ func TestDetectedLevelFilterLoweringIsTheTranslatorsText(t *testing.T) {
 			if strings.HasPrefix(want, "|") {
 				want = "* " + want
 			}
-			// A metric row's parser behind the derivation keeps the derived level.
-			if got := strings.Replace(physical.Encode(op), " | unpack_json keep_original_fields", " | unpack_json", 1); got != want {
+			// A numeric comparison in a pipeline whose errors the lowering marks is the guarded exact form
+			// (TestPlanLowersNumericEquality), not the translator's text. A metric row's parser behind the derivation
+			// keeps the derived level.
+			if got := strings.Replace(physical.Encode(op), " | unpack_json keep_original_fields", " | unpack_json", 1); got != want && !queryWritesNumericEquality(logql.CanonicalizeLogRanges(q)) {
 				t.Errorf("%s: %q:\n lowered %s\n  string %s", name, q, got, want)
 			}
 		}

@@ -3215,48 +3215,35 @@ func orderedLabelFilterExpr(stage *logqlpkg.LabelFilterStage) (*logqlpkg.LabelFi
 	}
 }
 
-// parseLogfmt extracts the line's logfmt pairs the way Loki's decoder does, so
-// a `| logfmt` plan has an exact evaluator for lines VictoriaLogs reads
-// differently (a tab separator, for one). A key that collides with a stream
-// label or structured metadata keeps the stored value, as Loki's _extracted
-// rule does for the value this metric groups by.
+// parseLogfmt extracts the line's logfmt pairs the way Loki's decoder does (lokiLogfmtPairs), so a `| logfmt` plan
+// has an exact evaluator for lines VictoriaLogs reads differently (a tab separator, an escaped quote in a quoted
+// value). As Loki's parser: a key is sanitized into a label name, a quoted value is unescaped, an empty value sets
+// no label, the first of duplicate keys wins, and a key that collides with a stream label or structured metadata
+// is named name_extracted (the stored value keeps the name).
 func (plan *orderedJSONMetricPlan) parseLogfmt(line string, collisions, labels map[string]string, extracted map[string]bool) error {
-	if plan.mixedParsers {
-		var err error
-		lokiLogfmtPairs(line, func(key, value string) {
-			if err != nil || value == "" {
-				return
-			}
-			name := orderedJSONLabelName(key, true)
-			if _, exists := collisions[name]; exists {
-				name += extractedSuffix
-			}
-			if name == "" || plan.required != nil && !plan.required[name] || extracted[name] {
-				return
-			}
-			if plan.required == nil && (len(extracted) >= 1024 || len(name) > 1024 || len(value) > 64<<10) {
-				err = errOrderedJSONComplexity
-				return
-			}
-			value = lokiLabelValue(value)
-			labels[name], extracted[name] = value, true
-			if !plan.acceptExtractedLabel(name, value) {
-				err = errOrderedJSONFilterRejected
-			}
-		})
-		return err
-	}
-	for name, value := range parseLogfmtFields(line) {
-		if _, taken := collisions[name]; taken {
-			continue
+	var err error
+	lokiLogfmtPairs(line, func(key, value string) {
+		if err != nil || value == "" {
+			return
 		}
+		name := orderedJSONLabelName(key, true)
+		if _, exists := collisions[name]; exists {
+			name += extractedSuffix
+		}
+		if name == "" || plan.required != nil && !plan.required[name] || extracted[name] {
+			return
+		}
+		if plan.mixedParsers && plan.required == nil && (len(extracted) >= 1024 || len(name) > 1024 || len(value) > 64<<10) {
+			err = errOrderedJSONComplexity
+			return
+		}
+		value = lokiLabelValue(value)
+		labels[name], extracted[name] = value, true
 		if !plan.acceptExtractedLabel(name, value) {
-			continue
+			err = errOrderedJSONFilterRejected
 		}
-		labels[name] = value
-		extracted[name] = true
-	}
-	return nil
+	})
+	return err
 }
 
 // Positive alternatives select any match. Each negative alternative must
@@ -3889,6 +3876,9 @@ func (plan *orderedJSONMetricPlan) acceptExtractedLabel(name, value string) bool
 // logfmt parser a key from itself, first in both cases.
 func orderedJSONLabelName(name string, first bool) string {
 	name = strings.TrimSpace(name)
+	if orderedJSONLabelNameValid(name, first) {
+		return name // already a label name: no copy
+	}
 	var out strings.Builder
 	if first && len(name) > 0 && name[0] >= '0' && name[0] <= '9' {
 		out.WriteByte('_')
@@ -3901,6 +3891,22 @@ func orderedJSONLabelName(name string, first bool) string {
 		}
 	}
 	return out.String()
+}
+
+// orderedJSONLabelNameValid reports whether orderedJSONLabelName keeps name as it is: ASCII letters, digits and
+// underscores, and for the first part of a name no leading digit.
+func orderedJSONLabelNameValid(name string, first bool) bool {
+	if first && name != "" && name[0] >= '0' && name[0] <= '9' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_', c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[string]string {
@@ -3990,7 +3996,7 @@ type orderedJSONRowReader struct {
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 	limit := p.rangeMetricRowLimit
 	if limit <= 0 {
-		limit = 1_000_000
+		limit = DefaultManualRangeMetricRowLimit
 	}
 	if limit == math.MaxInt {
 		return nil, fmt.Errorf("manual range metric row limit is too large")

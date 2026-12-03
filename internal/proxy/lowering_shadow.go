@@ -152,13 +152,14 @@ type shadowInput struct {
 	caps         logsql.Capabilities
 	legacy       string // the translator's output, without the proxy's own "* " prefix
 	legacyErr    error
+	guardBytes   int // -numeric-filter-guard-max-query-bytes, as the served lowering reads it
 }
 
 // profile is the lowering's view of the translation the shadow compares: the translator's series for a parser's
 // identity (lower.Profile StreamIdentity), since the translator writes them and the lowering serves the identity
 // only where the handlers read it (lowerDynamicIdentity).
 func (in shadowInput) profile() lower.Profile {
-	prof := loweringProfile(in.label, in.streamFields, in.caps, in.keepLine)
+	prof := loweringProfileWith(in.label, in.streamFields, in.caps, in.keepLine, in.guardBytes)
 	prof.StreamIdentity = true
 	return prof
 }

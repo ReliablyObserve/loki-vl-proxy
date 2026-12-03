@@ -45,6 +45,19 @@ func isNumericEquality(e *logql.LabelFilterExpr) bool {
 	return false
 }
 
+// isNumericComparison reports a leaf that compares a number, duration or bytes size with any operator: an equality
+// or an ordering.
+func isNumericComparison(e *logql.LabelFilterExpr) bool {
+	switch e.Kind {
+	case logql.LabelFilterValueNumber, logql.LabelFilterValueDuration, logql.LabelFilterValueBytes:
+		switch e.Cmp {
+		case "=", "==", "!=", ">", ">=", "<", "<=":
+			return true
+		}
+	}
+	return false
+}
+
 // plainNumber reports a decimal number with an optional sign, fraction and exponent: the literals Go's float
 // parsing and VictoriaLogs read as the same number.
 func plainNumber(s string) bool {
@@ -171,10 +184,14 @@ func numericEqualityBound(e *logql.LabelFilterExpr) (bound string, ok bool) {
 }
 
 // numericEqualityFilter is the filter of a numeric equality on field (translated, and quoted where LogsQL needs
-// it) for a literal numericEqualityBound accepted: the entries whose value equals the bound as a number, or, for
-// !=, the entries that have a value and whose value does not.
+// it) for a literal numericEqualityBound accepted, outside a pipeline whose conversion errors the lowering marks: the
+// entries whose value equals the bound as a number, or, for !=, the entries that have a value and whose value does
+// not. A number or size literal in a pipeline whose errors the lowering marks is written in the guarded exact form
+// (label_filter_numeric_guard.go). A duration literal keeps main's text (owner decision 2026-12-03: VictoriaLogs'
+// duration parse is the floor, and the guard cost 15-54% more than main cold): the values Loki fails to convert are
+// kept by an equality, unmarked outside a marked pipeline.
 func numericEqualityFilter(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
-	return numericEqualityFilterMode(field, e, true)
+	return numericEqualityFilterMode(field, e, e.Kind == logql.LabelFilterValueDuration)
 }
 
 func numericEqualityFilterMode(field string, e *logql.LabelFilterExpr, errors bool) logsql.FilterExpr {
@@ -214,7 +231,8 @@ func numericEqualityFilterWithError(field string, e *logql.LabelFilterExpr, conv
 // numericEqualityErrors selects non-empty values outside the literal kind's
 // conversion grammar. Non-finite floats convert successfully, so they are
 // excluded from the error branch even though they cannot equal a finite bound.
-// Overflow and present-empty values need separate classification.
+// Overflow and present-empty values need separate classification. It is main's
+// unguarded classification, kept for a duration equality.
 func numericEqualityErrors(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
 	pattern := numericSyntaxPattern(e)
 	if e.Kind == logql.LabelFilterValueNumber {
@@ -274,15 +292,41 @@ func numericPipelineFiltersError(stages []logql.Stage) bool {
 // parsedFieldLeaf is the filter of one leaf on a parsed key's field: the numeric comparison for a numeric
 // equality, else the filter of a leaf without a parser (translate.LabelFilterLeaf).
 func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) logsql.FilterExpr {
+	if lb.numericErrorMode && isNumericComparison(e) && e.Kind != logql.LabelFilterValueDuration {
+		// The guarded exact form (label_filter_numeric_guard.go): the guard's pipe goes in front of the stage.
+		guard, classify, filter, failure := numericGuardedFilters(field, lb.numericFlag, e)
+		lb.numericGuards = append(lb.numericGuards, guard)
+		lb.numericClassifies = append(lb.numericClassifies, classify)
+		lb.numericFields = append(lb.numericFields, field)
+		lb.numericError = failure
+		return filter
+	}
 	if isNumericEquality(e) {
 		if lb.numericErrorMode {
+			// A duration equality: main's unguarded classification (numericEqualityFilter).
 			lb.numericError = numericEqualityErrors(field, e)
 			return numericEqualityFilterWithError(field, e, lb.numericError)
 		}
-		return numericEqualityFilterMode(field, e, false)
+		return numericEqualityFilter(field, e)
 	}
 	f, _ := translate.LabelFilterLeaf(field, e.Cmp, e.Value, e.Kind == logql.LabelFilterValueIP, lb.caps) // the operator is known
 	return f
+}
+
+// numericStagePipes are the pipes of the stage's guarded comparison: every guard, then every mark. A label read from
+// one field has one of each. A label read from several fields (the key alternatives of a name with an underscore,
+// which Loki's parsers sanitize a dot or a hyphen to) flags a row by any field's guard into the one flag, and marks a
+// flagged row only by a field the row holds, so a field the row lacks is never read as a value Loki fails to convert.
+func (lb *leafBuilder) numericStagePipes() []logsql.Pipe {
+	out := make([]logsql.Pipe, 0, 2*len(lb.numericGuards))
+	out = append(out, lb.numericGuards...)
+	for k, classify := range lb.numericClassifies {
+		if len(lb.numericClassifies) > 1 {
+			classify.If = logsql.AllOf{logsql.Exclude{Expr: fieldFilter(lb.numericFields[k], logsql.FieldOpExact, "")}, classify.If}
+		}
+		out = append(out, classify)
+	}
+	return out
 }
 
 // NumericEqualityErrorPipeline is the shared boundary for native error-row
@@ -333,11 +377,8 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 			if e == nil || !e.IsLeaf() {
 				return out
 			}
-			if isNumericEquality(e) {
-				if parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
-					return out
-				}
-				if _, ok := numericEqualityBound(e); !ok {
+			if isNumericComparison(e) {
+				if parsers == 0 || !numericErrorLeaf(e) {
 					return out
 				}
 				if !numeric {
@@ -348,12 +389,35 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 				return out
 			}
 		case *logql.LineFilterStage:
+		case *logql.DropStage:
+			// A drop of both error labels after the comparison: Loki keeps a line
+			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off. A drop of
+			// __error__ alone leaves Loki's __error_details__ on the series (recorded), so it keeps the earlier path.
+			if !numeric || !dropsBothErrorLabels(s) {
+				return out
+			}
 		default:
 			return out
 		}
 	}
 	out.accepted = len(stages)
 	return out
+}
+
+// numericErrorLeaf reports a numeric comparison after a parser whose conversion errors the lowering marks: a number or
+// size comparison on a label name of letters, digits and inner underscores, or a duration equality on a plain name
+// (owner decision 2026-12-03: a duration keeps main's scope, and an ordering on one is main's unmarked comparison),
+// with a literal numericEqualityBound reads.
+func numericErrorLeaf(e *logql.LabelFilterExpr) bool {
+	if e.Kind == logql.LabelFilterValueDuration {
+		if !isNumericEquality(e) || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+			return false
+		}
+	} else if strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
+		return false
+	}
+	_, ok := numericEqualityBound(e)
+	return ok
 }
 
 // leafFilter is the filter of a leaf on one field after a parser: the numeric comparison of a numeric equality after a
@@ -369,7 +433,7 @@ func (lb *leafBuilder) leafFilter(e *logql.LabelFilterExpr, labelFn func(string)
 // parsedLabelLeaf is labelFilterLeaf for a leaf after a json or logfmt parser: the label named like the selector
 // names it, and the numeric comparison for a numeric equality.
 func (lb *leafBuilder) parsedLabelLeaf(e *logql.LabelFilterExpr, labelFn func(string) string) logsql.FilterExpr {
-	if !isNumericEquality(e) {
+	if !isNumericEquality(e) && (!lb.numericErrorMode || !isNumericComparison(e)) {
 		return labelFilterLeaf(e, labelFn, lb.caps)
 	}
 	label := translate.SanitizeFieldIdentifier(e.Name)
@@ -381,9 +445,12 @@ func (lb *leafBuilder) parsedLabelLeaf(e *logql.LabelFilterExpr, labelFn func(st
 }
 
 // WritesNumericEquality reports a plan with a numeric, duration or bytes equality label filter after a json or
-// logfmt parser that the lowering writes as a numeric comparison. The string translator writes the exact text of
-// the literal for these, which VictoriaLogs compares as text, so the shadows do not hold the lowering to its text
-// there (semantics/label-filter-numeric-equality).
+// logfmt parser that the lowering writes as a numeric comparison, or with any numeric comparison (an ordering too)
+// in a pipeline whose conversion errors the lowering marks (NumericEqualityErrorPipeline), which it writes in the
+// guarded exact form (label_filter_numeric_guard.go). The string translator writes the exact text of an equality's
+// literal, which VictoriaLogs compares as text, and drops the values Loki fails to convert, so the shadows do not
+// hold the lowering to its text there (semantics/label-filter-numeric-equality,
+// semantics/label-filter-numeric-error-label).
 func WritesNumericEquality(p *queryplan.Plan) bool {
 	return writesNumericEquality(p.Root)
 }
@@ -407,6 +474,9 @@ func writesNumericEquality(n queryplan.Node) bool {
 }
 
 func selectWritesNumericEquality(sel *queryplan.LogSelect) bool {
+	if numericErrorPipelineUnwrapped(sel.Stages) {
+		return true // every numeric comparison of the pipeline has a bound the lowering writes
+	}
 	keyParsed := false
 	for _, st := range sel.Stages {
 		switch st := st.(type) {
@@ -421,6 +491,18 @@ func selectWritesNumericEquality(sel *queryplan.LogSelect) bool {
 	return false
 }
 
+// numericErrorPipelineUnwrapped is NumericEqualityErrorPipeline of the stages without their unwrap stage, as the
+// lowering reads them (stripUnwrap).
+func numericErrorPipelineUnwrapped(stages []logql.Stage) bool {
+	for i, st := range stages {
+		if _, ok := st.(*queryplan.Unwrap); ok {
+			var buf [16]logql.Stage
+			return NumericEqualityErrorPipeline(append(append(buf[:0], stages[:i]...), stages[i+1:]...))
+		}
+	}
+	return NumericEqualityErrorPipeline(stages)
+}
+
 func exprWritesNumericEquality(e *logql.LabelFilterExpr) bool {
 	if !e.IsLeaf() {
 		return exprWritesNumericEquality(e.Left) || exprWritesNumericEquality(e.Right)
@@ -430,4 +512,17 @@ func exprWritesNumericEquality(e *logql.LabelFilterExpr) bool {
 	}
 	_, ok := numericEqualityBound(e)
 	return ok
+}
+
+// dropsBothErrorLabels reports whether a drop stage removes __error__ and __error_details__ by name and nothing else.
+func dropsBothErrorLabels(d *logql.DropStage) bool {
+	if !dropsOnlyErrorLabels(d) {
+		return false
+	}
+	var errLabel, details bool
+	for _, l := range d.Labels {
+		errLabel = errLabel || l == "__error__"
+		details = details || l == "__error_details__"
+	}
+	return errLabel && details
 }

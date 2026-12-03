@@ -1,0 +1,226 @@
+package proxy
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+)
+
+// The limit resolver: the one place that holds a request to a bound of the limits registry and answers it when the
+// request goes over. A check site measures and asks; the resolver knows the bound's value for the request (the flag,
+// or the tenant's override, resolved once per request into the request's execution limits) and its answer.
+//
+// Answers (registry decision limits-group-d-resolver):
+//   - a bound Loki has no counterpart of (Loki answers 200) answers Loki's 400 `limit reached while evaluating the
+//     query` as a last resort, after any lower-memory strategy of the operation (a binary operand over its sample
+//     bound is read again through the join's key filter first); the flag and value go to the request error log line;
+//   - Loki's own bound of 11,000 points per series answers Loki's text.
+//
+// Every answer is counted in loki_vl_proxy_limit_hits_total{limit,outcome} where the error layer writes it
+// (writeFailure), and every lower-memory strategy that served a request over a bound where it ran.
+
+// Flags of the resolver's bounds, as an operator types them.
+const (
+	flagBinaryMetricMaxEvaluations    = "-binary-metric-max-evaluations"
+	flagBinaryMetricMaxDepth          = "-binary-metric-max-depth"
+	flagBinaryMetricMaxOperandSamples = "-binary-metric-max-operand-samples"
+	flagBinaryMetricMaxOutputSamples  = "-binary-metric-max-output-samples"
+	flagMetricEvalMaxPoints           = "-metric-eval-max-points"
+
+	flagJSONErrorCheckMaxProbes        = "-json-error-check-max-probes"
+	flagJSONErrorCheckMaxProbeDepth    = "-json-error-check-max-probe-depth"
+	flagJSONErrorCheckMaxHits          = "-json-error-check-max-hits"
+	flagJSONErrorCheckMaxLookups       = "-json-error-check-max-lookups"
+	flagJSONErrorCheckLookupRows       = "-json-error-check-lookup-rows"
+	flagJSONErrorCheckMemoMaxEntries   = "-json-error-check-memo-max-entries"
+	flagJSONErrorCheckMemoMaxBytes     = "-json-error-check-memo-max-bytes"
+	flagJSONErrorCheckMemoMaxTextBytes = "-json-error-check-memo-max-text-bytes"
+)
+
+var boundFlags = [limitspec.Count]string{
+	limitspec.BinaryEvaluations:      flagBinaryMetricMaxEvaluations,
+	limitspec.BinaryDepth:            flagBinaryMetricMaxDepth,
+	limitspec.BinaryOperandSamples:   flagBinaryMetricMaxOperandSamples,
+	limitspec.BinaryOutputSamples:    flagBinaryMetricMaxOutputSamples,
+	limitspec.MetricEvalPoints:       flagMetricEvalMaxPoints,
+	limitspec.JSONErrorProbes:        flagJSONErrorCheckMaxProbes,
+	limitspec.JSONErrorProbeDepth:    flagJSONErrorCheckMaxProbeDepth,
+	limitspec.JSONErrorHits:          flagJSONErrorCheckMaxHits,
+	limitspec.JSONErrorLookups:       flagJSONErrorCheckMaxLookups,
+	limitspec.JSONErrorLookupRows:    flagJSONErrorCheckLookupRows,
+	limitspec.JSONErrorMemoEntries:   flagJSONErrorCheckMemoMaxEntries,
+	limitspec.JSONErrorMemoBytes:     flagJSONErrorCheckMemoMaxBytes,
+	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
+}
+
+// boundWhat names what each bound counts, for the request error log line.
+var boundWhat = [limitspec.Count]string{
+	limitspec.BinaryEvaluations:      "binary expression operand evaluations",
+	limitspec.BinaryDepth:            "binary expression nesting depth",
+	limitspec.BinaryOperandSamples:   "binary operand samples",
+	limitspec.BinaryOutputSamples:    "metric answer samples",
+	limitspec.MetricEvalPoints:       "metric evaluation points",
+	limitspec.JSONErrorProbes:        "range aggregations checked for JSON parser errors",
+	limitspec.JSONErrorProbeDepth:    "query depth walked for JSON parser error checks",
+	limitspec.JSONErrorHits:          "spans recorded for JSON parser error confirmation",
+	limitspec.JSONErrorLookups:       "JSON parser error confirmation lookups",
+	limitspec.JSONErrorLookupRows:    "marked rows read by one JSON parser error lookup",
+	limitspec.JSONErrorMemoEntries:   "marked query texts remembered",
+	limitspec.JSONErrorMemoBytes:     "bytes of marked query texts remembered",
+	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
+}
+
+// requestBounds are the values of the resolver's bounds for one request.
+type requestBounds struct{ values [limitspec.Count]int64 }
+
+// boundsOf reads the resolver's bounds from a request's execution limits.
+func boundsOf(l executionLimits) requestBounds {
+	var b requestBounds
+	b.values[limitspec.BinaryEvaluations] = int64(l.BinaryEvaluations)
+	b.values[limitspec.BinaryDepth] = int64(l.BinaryDepth)
+	b.values[limitspec.BinaryOperandSamples] = int64(l.BinaryOperandSamples)
+	b.values[limitspec.BinaryOutputSamples] = int64(l.BinaryOutputSamples)
+	b.values[limitspec.MetricEvalPoints] = int64(l.MetricEvalPoints)
+	b.values[limitspec.LokiPointsPerSeries] = lokiMaxPointsPerSeries
+	b.values[limitspec.JSONErrorProbes] = int64(l.JSONErrorCheckMaxProbes)
+	b.values[limitspec.JSONErrorProbeDepth] = int64(l.JSONErrorCheckMaxProbeDepth)
+	b.values[limitspec.JSONErrorHits] = int64(l.JSONErrorCheckMaxHits)
+	b.values[limitspec.JSONErrorLookups] = int64(l.JSONErrorCheckMaxLookups)
+	b.values[limitspec.JSONErrorLookupRows] = int64(l.JSONErrorCheckLookupRows)
+	b.values[limitspec.JSONErrorMemoEntries] = int64(l.JSONErrorCheckMemoMaxEntries)
+	b.values[limitspec.JSONErrorMemoBytes] = int64(l.JSONErrorCheckMemoMaxBytes)
+	b.values[limitspec.JSONErrorMemoTextBytes] = int64(l.JSONErrorCheckMemoMaxTextBytes)
+	return b
+}
+
+// requestBoundsFrom is the bounds of the request ctx belongs to (the built-in defaults outside a request).
+func requestBoundsFrom(ctx context.Context) requestBounds {
+	return boundsOf(executionLimitsFrom(ctx))
+}
+
+// Value is id's bound: the most the request may measure.
+func (b requestBounds) Value(id limitspec.ID) int64 { return b.values[id] }
+
+// Check is nil when measured is within id's bound, or the bound's answer when it is over.
+func (b requestBounds) Check(id limitspec.ID, measured int64) error {
+	if limit := b.values[id]; limit <= 0 || measured <= limit {
+		return nil
+	}
+	return limitExceeded(id, b.values[id], measured)
+}
+
+// limitExceeded is the answer to a request that measured more than limit on id's bound. A check site whose
+// measure runs per sample keeps its own counter and calls it only on the failing branch.
+func limitExceeded(id limitspec.ID, limit, measured int64) error {
+	if id == limitspec.LokiPointsPerSeries {
+		return lokierr.TooManyPoints()
+	}
+	return lokierr.LimitReached(boundFlags[id], limit, &boundCause{id: id, limit: limit, measured: measured})
+}
+
+// boundCause is what a bound counted, for the request error log line only.
+type boundCause struct {
+	id              limitspec.ID
+	limit, measured int64
+}
+
+func (c *boundCause) Error() string {
+	return boundWhat[c.id] + " " + strconv.FormatInt(c.measured, 10) + " exceed " + boundFlags[c.id] + "=" +
+		strconv.FormatInt(c.limit, 10) + "; narrow the query or increase it"
+}
+
+// boundOf reports the resolver bound behind err, if err is a resolver answer.
+func boundOf(err error) (limitspec.ID, bool) {
+	if c, ok := asType[*boundCause](err); ok {
+		return c.id, true
+	}
+	return limitspec.None, false
+}
+
+// tenantBounds are the resolver bounds an operator may set per tenant (-tenant-limits, -tenant-default-limits, under
+// the bound's Name): the sample and point bounds. The nesting depth and the evaluations guard proxy CPU and stay
+// instance-wide.
+var tenantBounds = [...]limitspec.ID{limitspec.BinaryOperandSamples, limitspec.BinaryOutputSamples, limitspec.MetricEvalPoints}
+
+// requestExecutionLimits are this proxy's limits for a request of orgID: the instance limits, with each per-tenant
+// bound resolved as the tenant's override, then -tenant-default-limits, then the flag. A multi-tenant request is held
+// to the smallest value of its tenants.
+func (p *Proxy) requestExecutionLimits(orgID string) executionLimits {
+	limits := p.execLimits
+	if !p.tenantBoundOverrides {
+		return limits
+	}
+	orgID = strings.TrimSpace(orgID)
+	tenants := []string{orgID}
+	if hasMultiTenantOrgID(orgID) {
+		tenants = splitMultiTenantOrgIDs(orgID)
+	}
+	for _, id := range tenantBounds {
+		field := boundField(&limits, id)
+		value := 0
+		for _, tenant := range tenants {
+			value = smallestNonZero(value, p.tenantBoundValue(tenant, id, *field))
+		}
+		if value > 0 {
+			*field = value
+		}
+	}
+	return limits
+}
+
+// hasTenantBoundOverrides reports whether the tenant overrides set any per-tenant resolver bound. The overrides are
+// set once, when the proxy is built, so a proxy without one resolves no tenant bound per request.
+func hasTenantBoundOverrides(defaults map[string]any, tenants map[string]map[string]any) bool {
+	for _, id := range tenantBounds {
+		if _, ok := defaults[id.Name()]; ok {
+			return true
+		}
+		for _, overrides := range tenants {
+			if _, ok := overrides[id.Name()]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tenantBoundValue is id's bound for one tenant: its override, then the default override, then flagValue.
+func (p *Proxy) tenantBoundValue(tenant string, id limitspec.ID, flagValue int) int {
+	p.configMu.RLock()
+	v, ok := p.tenantLimits[tenant][id.Name()]
+	if !ok {
+		v, ok = p.tenantDefaultLimits[id.Name()]
+	}
+	p.configMu.RUnlock()
+	if ok {
+		// Validated at startup (validateTenantLimitOverrides).
+		if n, err := tenantLimitInt(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return flagValue
+}
+
+// boundField is the execution limit that holds a per-tenant bound.
+func boundField(l *executionLimits, id limitspec.ID) *int {
+	switch id {
+	case limitspec.BinaryOperandSamples:
+		return &l.BinaryOperandSamples
+	case limitspec.BinaryOutputSamples:
+		return &l.BinaryOutputSamples
+	default:
+		return &l.MetricEvalPoints
+	}
+}
+
+// recordBoundFallback counts a request that one of the JSON parser error check's internal bounds held back: the
+// request is served, with the work the bound cut left undone (loki_vl_proxy_limit_hits_total{outcome="fallback"}).
+func (p *Proxy) recordBoundFallback(id limitspec.ID) {
+	p.metrics.RecordLimitHit(strings.TrimPrefix(boundFlags[id], "-"), limitspec.Fallback.String())
+}
+
+// bindJSONMarkMemo sets the per-process memo of marked query texts to this proxy's bounds.
+func (p *Proxy) bindJSONMarkMemo() { jsonMarkedTexts.setBounds(boundsOf(p.execLimits)) }

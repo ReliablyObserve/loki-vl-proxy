@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
 func TestManualMetricOutputSeriesLimitFailsClosed(t *testing.T) {
@@ -69,7 +71,7 @@ func TestManualMetricOutputSeriesLimitFailsClosed(t *testing.T) {
 			}
 			ctx = binaryEvaluationContext(t.Context())
 			ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget.outputSamples = 1
-			if partial, err := build(ctx, 2); err == nil || !strings.Contains(err.Error(), "output sample budget") || partial != nil {
+			if partial, err := build(ctx, 2); !boundIs(err, limitspec.BinaryOutputSamples) || partial != nil {
 				t.Fatalf("sample cap returned partial success: %s %v", partial, err)
 			}
 		})
