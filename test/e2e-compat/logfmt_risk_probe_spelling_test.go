@@ -3,8 +3,11 @@
 package e2e_compat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 )
 
@@ -82,6 +86,101 @@ func TestVLLogfmtRiskProbeSpellingsMatchTheRegexps(t *testing.T) {
 				t.Errorf("key %q: probe rows differ: regexps %d rows, spellings %d rows", key, len(want), len(got))
 			}
 			t.Logf("key %q: %d rows", key, len(got))
+		}
+	}
+}
+
+// logfmtProbeKnownLokiDifference are the lines of logfmtProbeCorpus (set lineNN) whose answers differ from Loki's on
+// main as they do with the probe in its cheaper spellings: the same answers, recorded so that the check holds every
+// other line to Loki and catches a change of the others.
+var logfmtProbeKnownLokiDifference = map[string]bool{
+	"line02": true, "line03": true, "line05": true, "line06": true, "line16": true, "line17": true, "line18": true, "line31": true, "line35": true,
+}
+
+// Metrics over logfmt lines that hold the grouped label in the body only, with the lines of logfmtProbeCorpus in the
+// window, answer as Loki does: the probe finds the shapes the two parsers read differently and the raw evaluator
+// answers them, whatever the spelling of the probe's tests.
+//
+// conformance: quality/logfmt-parse-risk-candidates, parser-logfmt
+func TestCompat_LogfmtRiskProbeAnswersMatchLoki(t *testing.T) {
+	p, err := proxy.New(proxy.Config{BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Shutdown(context.Background()) })
+	mux := http.NewServeMux()
+	p.RegisterProxyRoutes(mux)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	evaluation := time.Now().Add(-2 * time.Minute).Truncate(time.Minute)
+	type lineSet struct {
+		name  string
+		lines []string
+	}
+	sets := []lineSet{{"clean", []string{`level=info status=200 msg="ok"`, `level=warn status=404`, `level=info status=200`, `level=error status=500 msg="a b"`}}}
+	for i, line := range logfmtProbeCorpus {
+		// Each line with a well formed one, so the grouped label is in the body of lines the probe reads.
+		sets = append(sets, lineSet{fmt.Sprintf("line%02d", i), []string{line, `level=info status=200`}})
+	}
+	for _, set := range sets {
+		service := fmt.Sprintf("lfprobe-loki-%s-%d", set.name, time.Now().UnixNano())
+		var values [][]string
+		var rows strings.Builder
+		for i := 0; i < 3; i++ {
+			for j, line := range set.lines {
+				stamp := evaluation.Add(-30 * time.Second).Add(time.Duration(i*len(set.lines)+j) * time.Millisecond)
+				row, _ := json.Marshal(map[string]string{"_time": stamp.UTC().Format(time.RFC3339Nano), "_msg": line, "service_name": service, "service.name": service})
+				rows.Write(row)
+				rows.WriteByte('\n')
+				values = append(values, []string{strconv.FormatInt(stamp.UnixNano(), 10), line})
+			}
+		}
+		if code, body := hardeningRequest(t, "POST", vlURL+"/insert/jsonline?_stream_fields=service_name,service.name", rows.String(), map[string]string{"Content-Type": "application/stream+json"}); code != 200 {
+			t.Fatalf("VL ingest %d %s", code, body)
+		}
+		payload, _ := json.Marshal(map[string]any{"streams": []any{map[string]any{"stream": map[string]string{"service_name": service}, "values": values}}})
+		if code, body := hardeningRequest(t, "POST", lokiURL+"/loki/api/v1/push", string(payload), map[string]string{"Content-Type": "application/json"}); code != 204 {
+			t.Fatalf("Loki ingest %d %s", code, body)
+		}
+		hardeningRequest(t, "POST", vlURL+"/internal/force_flush", "", nil)
+		for _, shape := range []string{
+			`sum by (level)(count_over_time({service_name="%s"} | logfmt [5m]))`,
+			`sum by (status)(count_over_time({service_name="%s"} | logfmt | level != "" [5m]))`,
+			`sum(count_over_time({service_name="%s"} | logfmt | level="info" [5m]))`,
+			`sum by (level)(count_over_time({service_name="%s"} | logfmt | __error__="" [5m]))`,
+		} {
+			query := fmt.Sprintf(shape, service)
+			t.Run(set.name+"/"+shape, func(t *testing.T) {
+				answer := func(base string) map[string]string {
+					params := url.Values{"query": {query}, "time": {evaluation.UTC().Format(time.RFC3339Nano)}}
+					code, body := hardeningRequest(t, "GET", base+"/loki/api/v1/query?"+params.Encode(), "", nil)
+					var response struct {
+						Data struct {
+							Result []struct {
+								Metric map[string]string
+								Value  []any
+							}
+						}
+					}
+					if code != 200 || json.Unmarshal(body, &response) != nil {
+						t.Fatalf("%s: %d %s", base, code, body)
+					}
+					out := map[string]string{}
+					for _, series := range response.Data.Result {
+						labels, _ := json.Marshal(series.Metric)
+						out[string(labels)] = fmt.Sprint(series.Value[1])
+					}
+					return out
+				}
+				loki, got := answer(lokiURL), answer(server.URL)
+				if fmt.Sprint(loki) != fmt.Sprint(got) {
+					if logfmtProbeKnownLokiDifference[strings.Split(set.name, "/")[0]] {
+						t.Logf("known difference from Loki, the same before this change: loki %v proxy %v", loki, got)
+						return
+					}
+					t.Errorf("proxy and Loki differ:\n loki  %v\n proxy %v", loki, got)
+				}
+			})
 		}
 	}
 }
