@@ -387,7 +387,7 @@ func TestDetectedLevelPatternLevels(t *testing.T) {
 
 func dlMetadataBackend(t *testing.T) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/select/logsql/query":
@@ -401,7 +401,7 @@ func dlMetadataBackend(t *testing.T) *httptest.Server {
 		default:
 			_, _ = w.Write([]byte(`{"values":[]}`))
 		}
-	}))
+	})))
 }
 
 func TestDetectedLevelLabelValuesAnswersLikeLoki(t *testing.T) {
