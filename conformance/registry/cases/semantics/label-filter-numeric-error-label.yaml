@@ -266,7 +266,10 @@ why: |
   decision. An instant request of such a sum is answered from VictoriaLogs'
   stats over that text, as the range request is (lower.SummedNumericErrorDrop
   in handleStatsCompatInstant): the row evaluator it took before counted
-  the lines but derived detected_level as unknown. The visual page explore-numeric-ordering-error-logs (method>=1)
+  the lines but derived detected_level as unknown, and for an ungrouped
+  sum(rate(... | json | status>=500 | drop __error__ [1m])) answered one
+  series per stream instead of Loki's one (the stack A/B of 2026-12-03:
+  10 series on main). The visual page explore-numeric-ordering-error-logs (method>=1)
   answered 0 volume series where Loki answers 3, on base and on the PR
   before this fix. Proof: TestNumericDropOfErrorAloneUnderSum (the text and
   the fence of each wrapper), TestNumericVolumeOverDropOfErrorAlone
