@@ -18,7 +18,7 @@ generated:
     implemented: true
     where: "internal/proxy/label_handlers.go:283 handleSeries"
     execution: hybrid
-    vl_endpoints: [/select/logsql/streams]
+    vl_endpoints: [/select/logsql/query]
     vl_pipes: [len]
     proxy_side_work:
       - ensureSyntheticServiceName: "label derived in the proxy"
@@ -49,7 +49,7 @@ examples:
       each label set once; the proxy lists the same sets, in VictoriaLogs' order.
 victorialogs:
   native:
-    - "the union: one /select/logsql/streams query, each translated selector in parentheses joined with `or`; VictoriaLogs lists each stream once"
+    - "the union: one /select/logsql/query read with `| uniq by (_stream)`, each translated selector in parentheses joined with `or`; VictoriaLogs lists each stream once (the same stream set as /select/logsql/streams, held equal by an oracle on v1.49.0 and v1.54.0, in 40-60% of its time at 80,000 streams)"
   transformed:
     - "the Loki answer is built while the streams listing is read in chunks: labels translated, service_name derived, a label set once; bounded by -series-max-response-bytes (default 1 GiB, Loki's message limit in effect)"
   vl_cannot: |

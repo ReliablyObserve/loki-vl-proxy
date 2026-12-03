@@ -17,18 +17,13 @@ import (
 	"testing/iotest"
 )
 
-// seriesStreamsBody renders a VictoriaLogs /select/logsql/streams body for streams.
+// seriesStreamsBody renders the VictoriaLogs JSON-lines body of the listing (`| uniq by (_stream)`) for streams.
 func seriesStreamsBody(streams ...string) string {
 	var sb strings.Builder
-	sb.WriteString(`{"values":[`)
-	for i, s := range streams {
-		if i > 0 {
-			sb.WriteByte(',')
-		}
+	for _, s := range streams {
 		v, _ := json.Marshal(s)
-		fmt.Fprintf(&sb, `{"value":%s,"hits":%d}`, v, i+1)
+		fmt.Fprintf(&sb, "{\"_stream\":%s}\n", v)
 	}
-	sb.WriteString(`]}`)
 	return sb.String()
 }
 
@@ -43,17 +38,17 @@ type seriesStreamsCall struct {
 	query, start, end, extra string
 }
 
-// seriesBackend answers /select/logsql/streams with body and records the calls.
+// seriesStreamsBackend answers the listing call (/select/logsql/query) with body and records the calls.
 func seriesStreamsBackend(t *testing.T, body string, calls *[]seriesStreamsCall, mu *sync.Mutex) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/select/logsql/streams" {
+		if r.URL.Path != "/select/logsql/query" {
 			http.NotFound(w, r)
 			return
 		}
 		_ = r.ParseForm()
 		mu.Lock()
-		*calls = append(*calls, seriesStreamsCall{r.Form.Get("query"), r.Form.Get("start"), r.Form.Get("end"), r.Form.Get("extra_stream_filters")})
+		*calls = append(*calls, seriesStreamsCall{strings.TrimSuffix(r.Form.Get("query"), " | uniq by (_stream)"), r.Form.Get("start"), r.Form.Get("end"), r.Form.Get("extra_stream_filters")})
 		mu.Unlock()
 		_, _ = io.WriteString(w, body)
 	}))
@@ -215,15 +210,13 @@ func TestSeriesUnion_AnswerBoundIsLokisMessageSizeError(t *testing.T) {
 func TestSeriesUnion_StopsReadingPastTheBound(t *testing.T) {
 	var sent atomic.Int64
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"values":[`)
 		for i := 0; i < 2_000_000; i++ { // about 150 MB
-			n, err := fmt.Fprintf(w, `{"value":"{app=\"app-xxxxxxxxxxxxxxxxxxxx\",pod=\"pod-%09d-yyyyyyyy\"}","hits":1},`, i)
+			n, err := fmt.Fprintf(w, "{\"_stream\":\"{app=\\\"app-xxxxxxxxxxxxxxxxxxxx\\\",pod=\\\"pod-%09d-yyyyyyyy\\\"}\"}\n", i)
 			sent.Add(int64(n))
 			if err != nil {
 				return
 			}
 		}
-		_, _ = io.WriteString(w, `{"value":"{app=\"z\"}","hits":1}]}`)
 	}))
 	defer vl.Close()
 	p := newSeriesCapProxy(t, vl.URL, 1<<20)
@@ -257,7 +250,7 @@ func TestSeriesUnion_BackendErrorKeepsItsStatus(t *testing.T) {
 
 // conformance: loki_api_v1_series
 func TestSeriesUnion_NotJSONBodyIsAFailedCall(t *testing.T) {
-	for _, body := range []string{"<html>nope</html>", `{"values":[{"value":"{app=\"a\"}"`, `{"values":[`, `{"values":[]}` + "\nsentinel"} {
+	for _, body := range []string{"<html>nope</html>", "{\"_stream\":\"{app=\\\"a\\\"}\"}\n{\"_stream\":", "{\"_stream\":\"{app=\\\"a\\\"}\"}\nsentinel", "[1,2]"} {
 		vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
 		p := newTestProxy(t, vl.URL)
 		q := url.Values{"start": {"1700000000"}, "end": {"1700003600"}, "match[]": {`{app="a"}`}}
@@ -278,24 +271,33 @@ func TestSeriesUnion_NotJSONBodyIsAFailedCall(t *testing.T) {
 	}
 }
 
-// The scanner yields the elements encoding/json yields, however the body is
-// cut into reads.
+// The line reader yields the `_stream` text encoding/json yields for every line, however the body is cut into reads
+// and however long a line is.
 // conformance: loki_api_v1_series
-func TestEachVLStreamsEntry_MatchesEncodingJSON(t *testing.T) {
+func TestEachVLStreamLine_MatchesEncodingJSON(t *testing.T) {
+	long := strings.Repeat(`{a=\"`+strings.Repeat("x", 100)+`\"},`, 2000) // a line longer than the read buffer
 	bodies := []string{
-		`{"values":[]}`,
-		"{\"values\":[ ]}\n",
-		`{"values":[{"value":"{a=\"1\"}","hits":1}]}`,
-		`{"values":[{"value":"{a=\"x}\\\"]{\"}","hits":2},{"value":"{b=\"[\"}","hits":3}]}`,
-		"  {\"values\" : [ {\"value\" : \"{a=\\\"é世\\\"}\" , \"hits\" : 1 } , {\"hits\":2,\"value\":\"{}\"} ] }  ",
-		`{"values":[{"value":"{a=\"\\\\\"}","hits":1},{"value":"{c=\"d\"}","hits":1,"extra":{"n":[1,2,{"x":"}"}]}}]}`,
+		"",
+		"\n\n",
+		`{"_stream":"{a=\"1\"}"}` + "\n",
+		`{"_stream":"{a=\"1\"}"}`, // no final newline
+		`{"_stream":"{a=\"x}\\\"]{\"}"}` + "\n" + `{"_stream":"{b=\"[\"}"}` + "\n",
+		"{\"_stream\" : \"{a=\\\"é世\\\"}\" }\r\n{\"_stream\":\"{}\"}\n",
+		`{"_stream":"` + long + `"}` + "\n" + `{"_stream":"{c=\"d\"}"}` + "\n",
 	}
 	for _, body := range bodies {
-		var ref struct {
-			Values []json.RawMessage `json:"values"`
-		}
-		if err := json.Unmarshal([]byte(body), &ref); err != nil {
-			t.Fatalf("reference %q: %v", body, err)
+		var want []string
+		for _, line := range strings.Split(body, "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			var l struct {
+				Stream string `json:"_stream"`
+			}
+			if err := json.Unmarshal([]byte(line), &l); err != nil {
+				t.Fatalf("reference %q: %v", line, err)
+			}
+			want = append(want, l.Stream)
 		}
 		for _, mk := range []func(string) io.Reader{
 			func(s string) io.Reader { return strings.NewReader(s) },
@@ -304,49 +306,46 @@ func TestEachVLStreamsEntry_MatchesEncodingJSON(t *testing.T) {
 			func(s string) io.Reader { return iotest.HalfReader(strings.NewReader(s)) },
 		} {
 			var got []string
-			err := eachVLStreamsEntry(mk(body), func(e []byte) error { got = append(got, string(e)); return nil })
-			if err != nil {
-				t.Fatalf("%q: %v", body, err)
+			if err := eachVLStreamLine(mk(body), func(e []byte) error { got = append(got, string(e)); return nil }); err != nil {
+				t.Fatalf("%.80q: %v", body, err)
 			}
-			if len(got) != len(ref.Values) {
-				t.Fatalf("%q: %d elements, want %d", body, len(got), len(ref.Values))
-			}
-			for i := range got {
-				var a, b any
-				if json.Unmarshal([]byte(got[i]), &a) != nil || json.Unmarshal(ref.Values[i], &b) != nil || fmt.Sprint(a) != fmt.Sprint(b) {
-					t.Fatalf("%q: element %d = %q, want %s", body, i, got[i], ref.Values[i])
-				}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("%.80q: got %d lines %.100v, want %d", body, len(got), got, len(want))
 			}
 		}
 	}
 }
 
-func FuzzEachVLStreamsEntry(f *testing.F) {
-	f.Add(`{"values":[{"value":"{a=\"1\"}","hits":1}]}`)
-	f.Add(`{"values":[`)
-	f.Add(`x`)
+func FuzzEachVLStreamLine(f *testing.F) {
+	f.Add("{\"_stream\":\"{a=\\\"1\\\"}\"}\n")
+	f.Add("{\"_stream\":")
+	f.Add("x\n")
 	f.Fuzz(func(t *testing.T, body string) {
-		var ref struct {
-			Values []json.RawMessage `json:"values"`
+		var want []string
+		valid := true
+		for _, line := range strings.Split(body, "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			var l struct {
+				Stream string `json:"_stream"`
+			}
+			if json.Unmarshal([]byte(strings.TrimSpace(line)), &l) != nil {
+				valid = false
+				break
+			}
+			want = append(want, l.Stream)
 		}
-		refErr := json.Unmarshal([]byte(body), &ref)
 		var got []string
-		err := eachVLStreamsEntry(iotest.OneByteReader(strings.NewReader(body)), func(e []byte) error { got = append(got, string(e)); return nil })
-		if refErr != nil {
-			return // not valid JSON: any outcome is allowed, the scanner must not panic
+		err := eachVLStreamLine(iotest.OneByteReader(strings.NewReader(body)), func(e []byte) error { got = append(got, string(e)); return nil })
+		if !valid {
+			return // not JSON lines: any outcome is allowed, the reader must not panic
 		}
 		if err != nil {
 			t.Fatalf("valid body %q: %v", body, err)
 		}
-		// Elements of the first-level values array are objects here; skip bodies shaped otherwise.
-		objects := 0
-		for _, v := range ref.Values {
-			if len(v) > 0 && v[0] == '{' {
-				objects++
-			}
-		}
-		if objects == len(ref.Values) && len(got) != objects {
-			t.Fatalf("%q: %d elements, want %d", body, len(got), objects)
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("%q: got %q, want %q", body, got, want)
 		}
 	})
 }
@@ -377,19 +376,13 @@ func TestSeriesUnion_StreamingBuilderMatchesWholeBodyReference(t *testing.T) {
 		}
 		body := seriesStreamsBody(streams...)
 
-		var ref struct {
-			Values []struct {
-				Value string `json:"value"`
-			} `json:"values"`
-		}
-		if err := json.Unmarshal([]byte(body), &ref); err != nil {
-			t.Fatal(err)
-		}
+		var refStreams []string
+		refStreams = append(refStreams, streams...)
 		lt := p.labelsFor(context.Background())
 		var want []map[string]string
 		wantSeen := map[string]bool{}
-		for _, v := range ref.Values {
-			labels := lt.TranslateLabelsMap(parseStreamLabelsUncached(v.Value))
+		for _, v := range refStreams {
+			labels := lt.TranslateLabelsMap(parseStreamLabelsUncached(v))
 			if len(labels) == 0 {
 				continue
 			}
@@ -549,4 +542,44 @@ func TestSeriesUnion_StreamsWithOneLabelSetAreOneSeries(t *testing.T) {
 	if len(got.Data) != 3 {
 		t.Fatalf("%d series, want 3 (y, x/p, z): %s", len(got.Data), w.Body)
 	}
+}
+
+// seriesListingShim lets a VictoriaLogs mock that answers /select/logsql/streams serve the /series listing too: a
+// `| uniq by (_stream)` log query is answered as the streams call of the same query, one JSON line per stream.
+func seriesListingShim(next http.Handler) http.Handler {
+	const suffix = " | uniq by (_stream)"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		if r.URL.Path != "/select/logsql/query" || !strings.HasSuffix(q, suffix) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		form := r.Form
+		form.Set("query", strings.TrimSuffix(q, suffix))
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = "/select/logsql/streams"
+		r2.URL.RawQuery = form.Encode()
+		r2.Form, r2.PostForm = nil, nil
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r2)
+		if rec.Code != http.StatusOK {
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
+		var body struct {
+			Values []struct {
+				Value string `json:"value"`
+			} `json:"values"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		for _, v := range body.Values {
+			b, _ := json.Marshal(v.Value)
+			fmt.Fprintf(w, "{\"_stream\":%s}\n", b)
+		}
+	})
 }

@@ -16,7 +16,8 @@ why: |
   match[]={app="b"}` answered the streams of app="a" alone (3 of 5 label sets
   on the pin data set).
   Fixed: the selectors are translated in the plan flow and sent to
-  VictoriaLogs as one /select/logsql/streams query, each in parentheses and
+  VictoriaLogs as one log query read with `| uniq by (_stream)` (the stream set
+  of /select/logsql/streams, in 40-60% of its time), each in parentheses and
   joined with `or`, so VictoriaLogs lists each stream once; a stream that holds
   the service_name the proxy derives for another is one series as well. Every
   selector stays inside the tenant's constraint (extra_stream_filters).

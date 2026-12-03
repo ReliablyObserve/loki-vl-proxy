@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/valyala/fastjson"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
@@ -109,10 +113,29 @@ const (
 	seriesAnswerFooter = `]}`
 )
 
+// seriesListingPath is the VictoriaLogs call a /series listing is read with: the
+// log query narrowed to its distinct streams. On VictoriaLogs it answers the
+// same stream set as /select/logsql/streams (held equal by the oracle test
+// TestSeriesListing_UniqMatchesStreams_VictoriaLogsOracle on v1.49.0 and
+// v1.54.0, tenants, extra_stream_filters, window edges and 20,000 streams)
+// in 40-60% of its time at 80,000 streams, since it does not count hits per
+// stream.
+const seriesListingPath = "/select/logsql/query"
+
+// seriesListingParams is params with the query reading each stream once.
+func seriesListingParams(params url.Values) url.Values {
+	out := make(url.Values, len(params))
+	for k, v := range params {
+		out[k] = v
+	}
+	out.Set("query", params.Get("query")+" "+string(logsql.AppendPipe(nil, logsql.PipeUniq{By: []string{"_stream"}})))
+	return out
+}
+
 // seriesAnswerFor reads the streams VictoriaLogs lists for query and params
 // as a Loki /series answer of at most limit bytes (0: no bound).
 func (p *Proxy) seriesAnswerFor(ctx context.Context, params url.Values, limit int64) (*seriesAnswer, error) {
-	resp, err := p.vlGetInner(ctx, "/select/logsql/streams", params)
+	resp, err := p.vlGetInner(ctx, seriesListingPath, seriesListingParams(params))
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +156,6 @@ func (p *Proxy) seriesAnswerFor(ctx context.Context, params url.Values, limit in
 // answer (at most limit bytes when limit > 0) plus one entry, never the body.
 func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
 	lt := p.labelsFor(ctx)
-	fjp := vlFJParserPool.Get()
-	defer vlFJParserPool.Put(fjp)
 	kp := seriesKeysPool.Get().(*[]string)
 	keys := (*kp)[:0]
 	defer func() { *kp = keys; seriesKeysPool.Put(kp) }()
@@ -160,13 +181,9 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 	labels := make(map[string]string, 8)
 	first := true
 
-	err := eachVLStreamsEntry(r, func(elem []byte) error {
-		item, perr := fjp.ParseBytes(elem)
-		if perr != nil {
-			return errVLBodyNotJSON
-		}
+	err := eachVLStreamLine(r, func(text []byte) error {
 		clear(stream)
-		parseStreamLabelsInto(string(item.GetStringBytes("value")), stream)
+		parseStreamLabelsInto(string(text), stream)
 		if len(stream) == 0 {
 			return nil
 		}
@@ -276,116 +293,48 @@ func (e *seriesResponseTooLargeError) Error() string {
 	return fmt.Sprintf("series response of %d bytes exceeds %s %d", e.read, flagSeriesMaxResponseBytes, e.limit)
 }
 
-// vlStreamsChunk is the read size of the streams body scanner.
-const vlStreamsChunk = 64 << 10
+// maxVLStreamLineBytes bounds one line of the listing: a stream's labels as
+// VictoriaLogs spells them, JSON-quoted.
+const maxVLStreamLineBytes = 4 << 20
 
-// eachVLStreamsEntry calls visit with each element (an object) of the
-// "values" array of a VictoriaLogs /select/logsql/streams body, reading r in
-// chunks: it holds one element, not the body. An empty body has no elements.
-// A body that is not a JSON object, or ends inside a value, is
-// errVLBodyNotJSON. The element passed to visit is valid until visit returns.
-func eachVLStreamsEntry(r io.Reader, visit func(elem []byte) error) error {
-	buf := make([]byte, vlStreamsChunk)
-	var sc vlStreamsScanner
+// eachVLStreamLine calls visit with the `_stream` text of every line of a
+// VictoriaLogs JSON-lines body ({"_stream":"{app=\"a\"}"}), reading r a line
+// at a time: it holds one line, not the body. The text passed to visit is
+// valid until visit returns. A line that is not a JSON object (or is longer
+// than maxVLStreamLineBytes) is errVLBodyNotJSON; an empty body has no lines.
+func eachVLStreamLine(r io.Reader, visit func(stream []byte) error) error {
+	br := bufio.NewReaderSize(r, 64<<10)
+	fjp := vlFJParserPool.Get()
+	defer vlFJParserPool.Put(fjp)
+	var long []byte
 	for {
-		n, rerr := r.Read(buf)
-		if err := sc.feed(buf[:n], visit); err != nil {
-			return err
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				if sc.depth != 0 || sc.inString {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			// The line is longer than the read buffer: it is gathered, up to its bound.
+			long = append(long[:0], line...)
+			for errors.Is(err, bufio.ErrBufferFull) {
+				if len(long) > maxVLStreamLineBytes {
 					return errVLBodyNotJSON
 				}
-				return nil
+				line, err = br.ReadSlice('\n')
+				long = append(long, line...)
 			}
-			return rerr
+			line = long
 		}
-	}
-}
-
-// vlStreamsScanner is the state of eachVLStreamsEntry between reads.
-type vlStreamsScanner struct {
-	elem     []byte
-	depth    int
-	inString bool
-	escaped  bool
-	started  bool
-	closed   bool // the top-level object has ended: only blanks may follow
-}
-
-func isJSONSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
-
-// feed reads one chunk: it calls visit with every element the chunk completes and keeps the part of an open one.
-// An element that lies whole inside the chunk is passed as a slice of it, without a copy.
-func (s *vlStreamsScanner) feed(chunk []byte, visit func(elem []byte) error) error {
-	if !s.started {
-		if t := bytes.TrimLeft(chunk, " \t\r\n"); len(t) > 0 {
-			if t[0] != '{' {
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if t := bytes.TrimSpace(line); len(t) > 0 {
+			item, perr := fjp.ParseBytes(t)
+			if perr != nil || item.Type() != fastjson.TypeObject {
 				return errVLBodyNotJSON
 			}
-			s.started = true
-		}
-	}
-	from := 0 // start of the part of chunk that belongs to the open element
-	for i := 0; i < len(chunk); i++ {
-		c := chunk[i]
-		switch {
-		case s.closed:
-			if !isJSONSpace(c) {
-				return errVLBodyNotJSON
-			}
-		case s.inString:
-			if s.escaped {
-				s.escaped = false
-				continue
-			}
-			// Skip to the next quote or backslash: the bytes between are string content.
-			j := i
-			for j < len(chunk) && chunk[j] != '"' && chunk[j] != '\\' {
-				j++
-			}
-			if j >= len(chunk) {
-				i = len(chunk) - 1
-				continue
-			}
-			i = j
-			if chunk[j] == '\\' {
-				s.escaped = true
-			} else {
-				s.inString = false
-			}
-		case c == '"':
-			s.inString = true
-		case c == '{' || c == '[':
-			if s.depth == 2 && c == '{' {
-				s.elem, from = s.elem[:0], i
-			}
-			s.depth++
-		case c == '}' || c == ']':
-			s.depth--
-			if s.depth < 0 {
-				return errVLBodyNotJSON
-			}
-			if s.depth == 0 {
-				s.closed = true
-			}
-			if s.depth == 2 && c == '}' {
-				elem := chunk[from : i+1]
-				if len(s.elem) > 0 {
-					s.elem = append(s.elem, elem...)
-					elem = s.elem
-				}
-				if err := visit(elem); err != nil {
-					return err
-				}
-				s.elem, from = s.elem[:0], i+1
+			if err := visit(item.GetStringBytes("_stream")); err != nil {
+				return err
 			}
 		}
+		if err != nil { // io.EOF
+			return nil
+		}
 	}
-	if s.depth > 2 {
-		// The open element continues in the next chunk.
-		s.elem = append(s.elem, chunk[from:]...)
-	}
-	return nil
 }

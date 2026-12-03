@@ -17,14 +17,14 @@ import (
 
 func TestCompatCacheMiddleware_CachesSeriesResponses(t *testing.T) {
 	var backendCalls int
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	backend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/streams" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 		backendCalls++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"values":[{"value":"{app=\"api\"}","hits":1}]}`))
-	}))
+	})))
 	defer backend.Close()
 
 	p := newCompatTestProxy(t, backend.URL)
@@ -45,11 +45,11 @@ func TestCompatCacheMiddleware_CachesSeriesResponses(t *testing.T) {
 func TestCompatCacheMiddleware_CachesCompressedVariantOnHit(t *testing.T) {
 	var backendCalls int
 	payload := `{"values":[` + compatSeriesPayloadStreams(65) + `]}`
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	backend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		backendCalls++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(payload))
-	}))
+	})))
 	defer backend.Close()
 
 	p := newCompatTestProxyWithCompression(t, backend.URL, "gzip", 128)
@@ -100,10 +100,10 @@ func TestCompatCacheMiddleware_CachesCompressedVariantOnHit(t *testing.T) {
 
 func TestCompatCacheMiddleware_PrimesCompressedVariantOnGzipMiss(t *testing.T) {
 	payload := `{"values":[` + compatSeriesPayloadStreams(65) + `]}`
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	backend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(payload))
-	}))
+	})))
 	defer backend.Close()
 
 	p := newCompatTestProxyWithCompression(t, backend.URL, "gzip", 128)

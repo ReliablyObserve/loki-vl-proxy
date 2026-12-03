@@ -13,14 +13,9 @@ import (
 
 func benchStreamsBody(n int) []byte {
 	var sb strings.Builder
-	sb.WriteString(`{"values":[`)
 	for i := 0; i < n; i++ {
-		if i > 0 {
-			sb.WriteByte(',')
-		}
-		fmt.Fprintf(&sb, `{"value":"{app=\"huge\",env=\"production\",pod=\"pod-%05d\"}","hits":1}`, i)
+		fmt.Fprintf(&sb, "{\"_stream\":\"{app=\\\"huge\\\",env=\\\"production\\\",pod=\\\"pod-%05d\\\"}\"}\n", i)
 	}
-	sb.WriteString(`]}`)
 	return []byte(sb.String())
 }
 
