@@ -182,7 +182,10 @@ func TestPresenceStatsClassAdmission(t *testing.T) {
 		{`sum(count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, "caller", "", true},
 		{`sum by () (rate({app="a"} | json | logfmt | drop __error__, __error_details__ | method="card" [5m]))`, "method", "card", true},
 		{`sum(count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`, "k8s_pod_name", "", true},
-		// Not the class: grouped, reverse order, another filter, a value with a space, a derived label, bytes.
+		{`sum(bytes_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, "caller", "", true},
+		{`sum by () (bytes_rate({app="a"} | json | logfmt | drop __error__, __error_details__ | method="card" [5m]))`, "method", "card", true},
+		// Not the class: grouped, reverse order, another filter, a value with a space, a derived label, no drop, a
+		// line filter, another function.
 		{`sum by (caller) (count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, "", "", false},
 		{`sum(count_over_time({app="a"} | logfmt | json | drop __error__, __error_details__ | caller!="" [1m]))`, "", "", false},
 		{`sum(count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller=~"a.*" [1m]))`, "", "", false},
@@ -191,8 +194,8 @@ func TestPresenceStatsClassAdmission(t *testing.T) {
 		{`sum(count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | level!="" [1m]))`, "", "", false},
 		{`sum(count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | service_name!="" [1m]))`, "", "", false},
 		{`sum(count_over_time({app="a"} | json | logfmt | caller!="" [1m]))`, "", "", false},
-		{`sum(bytes_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, "", "", false},
 		{`sum(count_over_time({app="a"} |= "x" | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, "", "", false},
+		{`sum(sum_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | caller!="" | unwrap n [1m]))`, "", "", false},
 	} {
 		plan, compiled := compileOrderedJSONMetric(tc.query)
 		var got presenceStats
@@ -207,11 +210,11 @@ func TestPresenceStatsClassAdmission(t *testing.T) {
 }
 
 func TestPresenceClassQueries(t *testing.T) {
-	query, agg := presenceNativeQuery(`{app="a"}`, presenceStats{key: "k8s_pod_name"})
+	query, agg := presenceNativeQuery(`{app="a"}`, presenceStats{key: "k8s_pod_name"}, false)
 	for _, part := range []string{
 		`| unpack_json if (_msg:="{"*) fields (k8s_pod_name) result_prefix "__vlpc_v_"`,
 		`| unpack_logfmt if (NOT _msg:="{"*) fields (k8s_pod_name) result_prefix "__vlpc_v_"`,
-		`_msg:k8s_pod_name OR _msg:k8s OR _msg:k8s_pod`,
+		`_msg:k8s OR _msg:k8s_pod OR _msg:k8s_pod_name (__vlpc_v_k8s_pod_name:""`,
 		`seq("k8s_pod_name","k8s_pod_name")`,
 		`| filter __vlpc_x:="d" OR __vlpc_v_k8s_pod_name:!""`,
 		`| fields _time, __vlpc_x | rename __vlpc_x as g`,
@@ -227,9 +230,13 @@ func TestPresenceClassQueries(t *testing.T) {
 	if !strings.HasSuffix(raw, `| delete __vlpc_v_method`) || strings.Contains(raw, "card") {
 		t.Errorf("raw query:\n%s", raw)
 	}
-	native, _ := presenceNativeQuery(`{app="a"}`, presenceStats{key: "method", value: "card", eq: true})
+	native, _ := presenceNativeQuery(`{app="a"}`, presenceStats{key: "method", value: "card", eq: true}, false)
 	if !strings.Contains(native, `__vlpc_x:="d" OR __vlpc_v_method:="card"`) {
 		t.Errorf("equality native query:\n%s", native)
+	}
+	bytes, bytesAgg := presenceNativeQuery(`{app="a"}`, presenceStats{key: "method"}, true)
+	if !strings.Contains(bytes, `| fields _time, _msg, __vlpc_x | rename __vlpc_x as g`) || bytesAgg != "sum_len(_msg) as c" {
+		t.Errorf("bytes native query %q:\n%s", bytesAgg, bytes)
 	}
 }
 

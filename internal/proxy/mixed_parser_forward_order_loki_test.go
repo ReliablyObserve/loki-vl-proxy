@@ -83,6 +83,7 @@ var mixedForwardOrderLines = []string{
 	`caller="é"`, `msg="a \"caller=y\" b" caller=x`, `msg="a \"b" caller=x`, `{"msg":"a \"caller\":\"y\" b","caller":"x"}`,
 	`{"x":Infinity,"caller":"a"}`, `{"x":-Infinity,"caller":"a"}`, `{"x":NAN,"caller":"a"}`, `{"x":[NaN],"caller":"a"}`, `{"x":0x10,"caller":"a"}`,
 	`{"x":01,"caller":"a"}`, `{"x":1.,"caller":"a"}`, `{"x":True,"caller":"a"}`, `{"x":undefined,"caller":"a"}`, `{'x':1,"caller":"a"}`, `{x:1,"caller":"a"}`,
+	`caller=héllo`, `{"caller":"żółw","msg":"zażółć"}`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
 }
@@ -245,6 +246,9 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		`sum by () (count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller="1.0" [1m]))`,
 		`sum(count_over_time({app="forward-order-stream-key"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum(count_over_time({app=~"forward-order.*"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum(bytes_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum by () (bytes_rate({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller="card" [1m]))`,
+		`sum(bytes_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
 	}
 	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey}}
 	for i, q := range queries {

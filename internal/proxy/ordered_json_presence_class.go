@@ -59,13 +59,23 @@ type presenceStats struct {
 
 var presenceEqualValue = regexp.MustCompile(`^[!#-<>-\[\]-~]{1,256}$`)
 
-// presenceStatsClass admits the ungrouped count or rate of the forward order `| json | logfmt` whose only stages are
+// presenceFunction reports the range functions the class counts: lines (count_over_time, rate) or their bytes
+// (bytes_over_time, bytes_rate: the sum of the stored line lengths, every line the filter keeps holds the key).
+func presenceFunction(function string) bool {
+	switch function {
+	case "count_over_time", "rate", "bytes_over_time", "bytes_rate":
+		return true
+	}
+	return false
+}
+
+// presenceStatsClass admits the ungrouped count, rate, bytes or bytes rate of the forward order `| json | logfmt` whose only stages are
 // the drop of the error labels and one presence or equality filter on the parsed key.
 func (plan *orderedJSONMetricPlan) presenceStatsClass() (presenceStats, bool) {
 	if !plan.mixedParsers || !plan.aggregated || plan.grouping != nil && (plan.grouping.Without || len(plan.grouping.Labels) != 0) ||
 		plan.mixedErrorsCanSurvive || plan.derivesLevel || plan.preserveError || len(plan.preLevelFilters) != 0 ||
 		len(plan.earlyFilters) != 0 || plan.fetchQuery != plan.selector || len(plan.stages) != 4 ||
-		plan.function != "count_over_time" && plan.function != "rate" {
+		!presenceFunction(plan.function) {
 		return presenceStats{}, false
 	}
 	first, second, drop, filter := plan.stages[0], plan.stages[1], plan.stages[2], plan.stages[3]
@@ -199,16 +209,24 @@ func (c presenceStats) match() logsql.FilterExpr {
 }
 
 // presenceNativeQuery counts per bucket the clean rows that pass the filter (group g empty) and the dirty rows
-// (g="d") in one scan.
-func presenceNativeQuery(base string, c presenceStats) (string, string) {
+// (g="d") in one scan; with bytes it sums their line lengths instead (a kept or dirty line is never empty, so a bucket
+// with rows has a sum above zero).
+func presenceNativeQuery(base string, c presenceStats, bytes bool) (string, string) {
+	kept := []string{"_time", presenceMarkField}
+	if bytes {
+		kept = []string{"_time", "_msg", presenceMarkField}
+	}
 	pipes := presenceUnpackPipes(c.key)
 	pipes = append(pipes,
 		logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(c.key)},
 		logsql.PipeFilter{Expr: logsql.AnyOf{logsql.FieldFilter{Field: presenceMarkField, Op: logsql.FieldOpExact, Value: presenceDirtyValue}, c.match()}},
-		logsql.PipeFields{Labels: []string{"_time", presenceMarkField}},
+		logsql.PipeFields{Labels: kept},
 		logsql.PipeRename{Pairs: [][2]string{{presenceMarkField, mixedStatsGroupField}}},
 	)
 	stats := mixedJSONCountStats()
+	if bytes {
+		stats.Funcs = []logsql.StatsFuncAlias{{Func: logsql.SumLen{Field: "_msg"}, Alias: "c"}}
+	}
 	return appendMixedClassPipes(base, pipes), string(logsql.AppendStatsFuncs(nil, stats.Funcs))
 }
 
@@ -273,7 +291,7 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 	if err != nil {
 		return nil, true, err
 	}
-	query, agg := presenceNativeQuery(base, class)
+	query, agg := presenceNativeQuery(base, class, plan.function == "bytes_over_time" || plan.function == "bytes_rate")
 	raw := presenceRawQuery(base, class)
 	if len(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()})) > vlDefaultMaxQueryLen || len(raw) > vlDefaultMaxQueryLen {
 		return nil, false, nil
