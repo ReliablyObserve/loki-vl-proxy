@@ -30,6 +30,9 @@ type firstStepRow struct {
 type firstStepStub struct {
 	rows []firstStepRow
 	pick func(n int) int
+	// fail, when set, answers 503 to the requests it returns true for (by
+	// request index, from 0).
+	fail func(i int) bool
 	mu   sync.Mutex
 	seen []string
 }
@@ -50,8 +53,13 @@ func (s *firstStepStub) server(t testing.TB) *httptest.Server {
 			t.Errorf("unexpected lookup %q", query)
 		}
 		s.mu.Lock()
+		index := len(s.seen)
 		s.seen = append(s.seen, fmt.Sprintf("%s %s %s", query[strings.LastIndex(query, "|")+2:], r.Form.Get("start"), r.Form.Get("end")))
 		s.mu.Unlock()
+		if s.fail != nil && s.fail(index) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		var in []firstStepRow
 		for _, row := range s.rows {
 			if !row.at.Before(start) && row.at.Before(end) {
@@ -300,6 +308,49 @@ func BenchmarkUnparsedLinePipelineError(b *testing.B) {
 				if firstStepError(b, p, s, s.Add(time.Hour), step, window) == "" {
 					b.Fatal("no error")
 				}
+			}
+		})
+	}
+}
+
+// A failed first-window or earliest lookup fails the evaluation and leaves
+// nothing remembered in the found row's place: the next request asks again
+// and names a series of the first failing step.
+func TestOrderedJSONUnparsedLine_FailedFirstStepLookupRemembersNothing(t *testing.T) {
+	quietProxyLog(t)
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	step, window := time.Minute, 5*time.Minute
+	for _, tc := range []struct {
+		name string
+		rows []firstStepRow
+		fail int
+	}{
+		{"first-window probe", []firstStepRow{{start.Add(-time.Minute), "first"}, {start.Add(50 * time.Minute), "last"}}, 1},
+		{"earliest lookup", []firstStepRow{{start.Add(10 * time.Minute), "first"}, {start.Add(50 * time.Minute), "last"}}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			failing := true
+			stub := &firstStepStub{rows: tc.rows, pick: func(n int) int { return n - 1 }, fail: func(i int) bool { return failing && i == tc.fail }}
+			p := newCompatTestProxy(t, stub.server(t).URL)
+			plan, ok := compileOrderedJSONMetric(`sum by (level) (rate({app="a"} | json [300s]))`)
+			if !ok {
+				t.Fatal("the query does not compile to an ordered JSON plan")
+			}
+			ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
+			base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pipelineErr, err := p.unparsedLinePipelineError(ctx, plan, base+plan.levelRestriction(), start, end, step); err == nil {
+				t.Fatalf("a failed lookup answered %v, want its error", pipelineErr)
+			}
+			if got := len(stub.take()); got != tc.fail+1 {
+				t.Fatalf("%d requests, want %d", got, tc.fail+1)
+			}
+			failing = false
+			if got := firstStepError(t, p, start, end, step, window); got != "first" {
+				t.Fatalf("after the failure the error names %q, want %q", got, "first")
 			}
 		})
 	}
