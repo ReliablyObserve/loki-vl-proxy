@@ -189,10 +189,11 @@ func (h *bodyHandler) Handle(ctx context.Context, r slog.Record) error {
 			if !ok {
 				continue
 			}
-			if src == "event.duration" {
+			switch src {
+			case "event.duration":
 				n, _ := attrInt64(v)
 				v = slog.Float64Value(float64(n) / 1e6)
-			} else if src == "elapsed_seconds" {
+			case "elapsed_seconds":
 				v = slog.Float64Value(v.Float64() * 1000)
 			}
 			add(f.key, logfmtValue(bodyValue(v, f.kind), logBodyValueMax))
