@@ -3,7 +3,8 @@ package proxy
 import (
 	"context"
 	"errors"
-	"fmt"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
 // Children execute sequentially and share these aggregate work limits.
@@ -12,6 +13,8 @@ type binaryExecutionBudget struct {
 	arrays        int
 	outputLabels  int
 	outputSamples int
+	// outputSamplesLimit is -binary-metric-max-output-samples for the request, for the answer's log line.
+	outputSamplesLimit int
 }
 
 // binaryBudgetError is a binary expression over one of the evaluation
@@ -31,15 +34,23 @@ func isBinaryBudgetError(err error) bool {
 	return errors.As(err, &budgetErr)
 }
 
+// binaryEvaluationContext gives ctx the request's binary evaluation state: the operand evaluations left
+// (-binary-metric-max-evaluations), the nesting depth bound (-binary-metric-max-depth) and the shared budget, whose
+// output samples are -binary-metric-max-output-samples. The bounds are resolved once here, so the per-sample checks
+// compare integers.
 func binaryEvaluationContext(ctx context.Context) context.Context {
 	state, _ := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
+	if state.remaining != nil && state.budget != nil {
+		return ctx
+	}
+	limits := executionLimitsFrom(ctx)
 	if state.remaining == nil {
-		remaining := 1024
+		remaining := limits.BinaryEvaluations
 		state.remaining = &remaining
+		state.maxDepth = limits.BinaryDepth
 	}
 	if state.budget == nil {
-		limits := executionLimitsFrom(ctx)
-		state.budget = &binaryExecutionBudget{bytes: limits.BinaryOperandBytes, arrays: limits.BinaryArrays, outputLabels: limits.BufferedBackendBodyBytes, outputSamples: 1000000}
+		state.budget = &binaryExecutionBudget{bytes: limits.BinaryOperandBytes, arrays: limits.BinaryArrays, outputLabels: limits.BufferedBackendBodyBytes, outputSamples: limits.BinaryOutputSamples, outputSamplesLimit: limits.BinaryOutputSamples}
 	}
 	return context.WithValue(ctx, binaryEvaluationKey{}, state)
 }
@@ -50,10 +61,16 @@ func checkBinaryOutputSample(ctx context.Context) error {
 	}
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	if state.budget.outputSamples <= 0 {
-		return fmt.Errorf("binary expression output sample budget exceeded")
+		return binaryOutputSamplesExceeded(state.budget, 1)
 	}
 	state.budget.outputSamples--
 	return nil
+}
+
+// binaryOutputSamplesExceeded is the answer to want more samples than the budget has left.
+func binaryOutputSamplesExceeded(budget *binaryExecutionBudget, want int) error {
+	limit := int64(budget.outputSamplesLimit)
+	return limitExceeded(limitspec.BinaryOutputSamples, limit, limit-int64(budget.outputSamples)+int64(want))
 }
 
 // Count array allocations before JSON unmarshalling. Every sample needs an
@@ -101,4 +118,70 @@ func checkBinaryDecodeBudget(ctx context.Context, body []byte) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// minSampleBytes is the shortest sample a Loki answer can hold: `[0,""]`.
+const minSampleBytes = 6
+
+// operandSamplesOver counts the samples of a Loki metric answer (each array in a series' "values", and a series'
+// "value") and reports whether they are more than limit; samples is the count when it stopped, at most limit+1. An
+// answer too short to hold more than limit samples is not read.
+func operandSamplesOver(body []byte, limit int64) (samples int64, over bool) {
+	if limit <= 0 || int64(len(body)) < minSampleBytes*(limit+1) {
+		return 0, false
+	}
+	// kinds holds the open containers: '{', '[', or 'v' for the array of a "values" key.
+	kinds := make([]byte, 0, 32)
+	quoted, escaped := false, false
+	strStart, strEnd := -1, -1 // the last string read, a key once a ':' follows it
+	keyStart, keyEnd := 0, 0   // the key of the value being read; empty when none
+	isKey := func(name string) bool { return string(body[keyStart:keyEnd]) == name }
+	for i, c := range body {
+		if quoted {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				quoted, strEnd = false, i
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			quoted, strStart = true, i+1
+		case ':':
+			if strStart >= 0 && strEnd >= strStart {
+				keyStart, keyEnd = strStart, strEnd
+			}
+		case ',':
+			keyStart, keyEnd = 0, 0
+		case '{', '[':
+			kind := c
+			if c == '[' && len(kinds) > 0 {
+				switch top := kinds[len(kinds)-1]; {
+				case top == 'v':
+					samples++
+				case top == '{' && isKey("value"):
+					samples++
+				case top == '{' && isKey("values"):
+					kind = 'v'
+				}
+				if samples > limit {
+					return samples, true
+				}
+			}
+			if len(kinds) == cap(kinds) {
+				return samples, false
+			}
+			kinds = append(kinds, kind)
+			keyStart, keyEnd = 0, 0
+		case '}', ']':
+			if len(kinds) > 0 {
+				kinds = kinds[:len(kinds)-1]
+			}
+		}
+	}
+	return samples, false
 }

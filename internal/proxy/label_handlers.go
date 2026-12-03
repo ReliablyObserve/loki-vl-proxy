@@ -16,6 +16,7 @@ import (
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
 // handleLabels returns label names.
@@ -441,23 +442,20 @@ func metadataListPayloadEmpty(body []byte) bool {
 // handleSeries returns stream/series metadata.
 // Loki: GET /loki/api/v1/series?match[]={...}&start=...&end=...
 // VL:   GET /select/logsql/streams?query={...}&start=...&end=...
+//
+// The answer is the union of every match[] (and match) selector; see
+// series_union.go.
 func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "series") {
 		return
 	}
 	r = p.withRequestScope(r)
-	// Loki reads both match and match[] (loghttp.ParseSeriesQuery).
-	matchQueries := append(append([]string(nil), r.Form["match[]"]...), r.Form["match"]...)
-	query := "*"
-	if len(matchQueries) > 0 {
-		translated, err := p.translateQueryWithContext(r.Context(), matchQueries[0])
-		if err != nil {
-			status := p.fail(w, r, queryRefusal(err))
-			p.metrics.RecordRequest("series", status, time.Since(start))
-			return
-		}
-		query = translated
+	query, err := p.seriesUnionQuery(r.Context(), seriesMatchGroups(r))
+	if err != nil {
+		status := p.fail(w, r, queryRefusal(err))
+		p.metrics.RecordRequest("series", status, time.Since(start))
+		return
 	}
 
 	params := url.Values{}
@@ -475,8 +473,24 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 		params.Set("end", endRaw)
 	}
 
-	coalKey := p.nativeCoalescerKey("series", r.Context(), params)
-	status, body, err := p.vlGetCoalescedWithStatus(r.Context(), coalKey, "/select/logsql/streams", params)
+	limit := int64(p.seriesMaxResponseBytes(r.Header.Get("X-Scope-OrgID")))
+	// Identical requests in flight share one VictoriaLogs read and one answer; a
+	// request under another bound never shares it.
+	coalKey := p.nativeCoalescerKey("series", r.Context(), params) + ":cap:" + strconv.FormatInt(limit, 10) + ":scope:" + p.contextScopeFingerprint(r.Context())
+	status, _, _, value, err := p.coalescer.DoValueWithGuardCtx(r.Context(), coalKey, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
+		answer, err := p.seriesAnswerFor(callCtx, params, limit)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: answer.status, Body: answer}, nil
+	})
+	if errors.Is(err, mw.ErrGuardRejected) {
+		err = fmt.Errorf("circuit breaker open — backend unavailable")
+	}
+	answer, _ := value.(*seriesAnswer)
+	if err == nil && answer == nil {
+		err = errors.New("series answer missing")
+	}
 	if err != nil {
 		httpStatus := p.writeErr(w, r.Context(), err)
 		p.metrics.RecordRequest("series", httpStatus, time.Since(start))
@@ -485,84 +499,12 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 
 	// Propagate VL error status
 	if status >= 400 {
-		code := p.writeBackendError(w, r.Context(), status, body)
+		code := p.writeBackendError(w, r.Context(), status, answer.body)
 		p.metrics.RecordRequest("series", code, time.Since(start))
 		return
 	}
-
-	// VL returns: {"values": [{"value": "{stream}", "hits": N}, ...]}
-	// Loki expects: {"status": "success", "data": [{"label": "value", ...}, ...]}
-	//
-	// Use fastjson to parse the VL response and write the Loki response directly
-	// to avoid encoding/json reflection overhead (mapEncoder + sorting per entry).
-	// fjRoot and every value read from it live in fjp's buffers, so the parser
-	// goes back to the pool only after the response has been built.
-	fjp := vlFJParserPool.Get()
-	fjRoot, err := fjp.ParseBytes(body)
-	if err != nil && len(bytes.TrimSpace(body)) > 0 {
-		// A body that is not VictoriaLogs JSON is a failed call; only a body with nothing in it is no streams.
-		vlFJParserPool.Put(fjp)
-		httpStatus := p.writeErr(w, r.Context(), errVLBodyNotJSON)
-		p.metrics.RecordRequest("series", httpStatus, time.Since(start))
-		return
-	}
-
-	sb := jsonBuilderPool.Get().(*strings.Builder)
-	sb.Reset()
-	sb.WriteString(`{"status":"success","data":[`)
-	first := true
-
-	if err == nil {
-		arr := fjRoot.GetArray("values")
-		// Pre-grow: 32 (header+footer) + ~80 bytes per stream (labels JSON).
-		if need := 32 + len(arr)*80; sb.Cap() < need {
-			sb.Grow(need)
-		}
-		// Get a pooled keys slice (outside the loop to reuse across all stream entries)
-		kp := seriesKeysPool.Get().(*[]string)
-		keys := (*kp)[:0]
-		lt := p.labelsFor(r.Context())
-		for _, item := range arr {
-			streamStr := string(item.GetStringBytes("value"))
-			stream := parseStreamLabels(streamStr)
-			if len(stream) == 0 {
-				continue
-			}
-			labels := lt.TranslateLabelsMap(stream)
-			ensureSyntheticServiceName(labels)
-
-			// Reuse the keys slice (reset length, keep capacity)
-			keys = keys[:0]
-			for k := range labels {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-
-			if !first {
-				sb.WriteByte(',')
-			}
-			first = false
-			sb.WriteByte('{')
-			for i, k := range keys {
-				if i > 0 {
-					sb.WriteByte(',')
-				}
-				appendJSONStringToBuilder(sb, k)
-				sb.WriteByte(':')
-				appendJSONStringToBuilder(sb, labels[k])
-			}
-			sb.WriteByte('}')
-		}
-		// Save potentially-grown slice back to pool (after the loop)
-		*kp = keys
-		seriesKeysPool.Put(kp)
-	}
-	vlFJParserPool.Put(fjp)
-	sb.WriteString(`]}`)
-	result := sb.String()
-	jsonBuilderPool.Put(sb)
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(result))
+	_, _ = w.Write(answer.body)
 	p.metrics.RecordRequest("series", http.StatusOK, time.Since(start))
 }
 

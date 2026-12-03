@@ -1088,6 +1088,7 @@ type Proxy struct {
 	tenantLimitsAllowPublish              []string
 	tenantDefaultLimits                   map[string]any
 	tenantLimits                          map[string]map[string]any
+	tenantBoundOverrides                  bool          // a tenant override of a limit resolver bound is set (requestExecutionLimits)
 	defaultMaxQueryLength                 time.Duration // 0 = unlimited
 	maxEntriesLimitCap                    bool          // cap, rather than reject, a log limit above max_entries_limit_per_query
 	translationCache                      *cache.Cache
@@ -1891,6 +1892,7 @@ func New(cfg Config) (*Proxy, error) {
 		tenantLimitsAllowPublish:              tenantLimitsAllowPublish,
 		tenantDefaultLimits:                   tenantDefaultLimits,
 		tenantLimits:                          tenantLimits,
+		tenantBoundOverrides:                  hasTenantBoundOverrides(tenantDefaultLimits, tenantLimits),
 		defaultMaxQueryLength:                 cfg.DefaultMaxQueryLength,
 		maxEntriesLimitCap:                    cfg.MaxEntriesLimitCap,
 		translationCache:                      cache.NewForLayer(5*time.Minute, 5000, cache.LayerLoki),

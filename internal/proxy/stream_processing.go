@@ -2332,9 +2332,8 @@ var (
 )
 
 // appendJSONString appends s as a JSON-encoded string to dst and returns the
-// extended slice. Mirrors appendJSONStringToBuilder semantics (HTML-safe escapes
-// for <, >, &; no U+2028 / U+2029 escaping) but writes directly into a []byte
-// to avoid the strings.Builder → []byte copy in the [] byte return path.
+// extended slice. Matches json.Marshal for HTML-safe output (escapes for <, >, &; no U+2028 /
+// U+2029 escaping) and writes directly into a []byte.
 func appendJSONString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
 	start := 0

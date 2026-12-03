@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 )
 
@@ -34,7 +35,7 @@ func binarySamplesByTime(ctx context.Context, body []byte) (map[float64][]binary
 		return nil, err
 	}
 	result := make(map[float64][]binarySample)
-	count := 0
+	count, limit := int64(0), requestBoundsFrom(ctx).Value(limitspec.BinaryOperandSamples)
 	for _, series := range response.Data.Result {
 		points := series.Values
 		if len(series.Value) == 2 {
@@ -52,8 +53,8 @@ func binarySamplesByTime(ctx context.Context, body []byte) (map[float64][]binary
 				return nil, fmt.Errorf("invalid binary operand timestamp")
 			}
 			count++
-			if count > 1000000 {
-				return nil, fmt.Errorf("binary operand exceeds 1000000 sample limit")
+			if count > limit {
+				return nil, limitExceeded(limitspec.BinaryOperandSamples, limit, count)
 			}
 			result[ts] = append(result[ts], binarySample{series.Metric, parsePointValue(point[1])})
 		}

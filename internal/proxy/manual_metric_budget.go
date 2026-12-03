@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/grafana/jsonparser"
@@ -1183,7 +1184,7 @@ func seriesLimitCollecting(ctx context.Context, n, limit int) error {
 func (p *Proxy) manualMetricRowBudget() (int, error) {
 	limit := p.rangeMetricRowLimit
 	if limit <= 0 {
-		limit = 1_000_000
+		limit = DefaultManualRangeMetricRowLimit
 	}
 	if limit == math.MaxInt {
 		return 0, fmt.Errorf("manual range metric row limit is too large")
@@ -1240,8 +1241,11 @@ func bareParserRawSampleWeight(entry map[string]interface{}, spec bareParserMetr
 // building an arbitrarily large document and checking its serialized size.
 func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool) ([]byte, error) {
 	distance := time.Unix(0, end).Sub(time.Unix(0, start))
-	if step <= 0 || end < start || distance == time.Duration(math.MaxInt64) || distance/time.Duration(step) >= maxMetricEvalSamples {
+	if step <= 0 || end < start || distance == time.Duration(math.MaxInt64) {
 		return nil, fmt.Errorf("invalid or excessive manual metric evaluation points")
+	}
+	if err := requestBoundsFrom(ctx).Check(limitspec.MetricEvalPoints, int64(distance/time.Duration(step))+1); err != nil {
+		return nil, err
 	}
 	ctx = binaryEvaluationContext(ctx)
 	result := make(map[string]*binaryMatchedSeries, len(series))
