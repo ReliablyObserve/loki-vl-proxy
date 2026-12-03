@@ -1,5 +1,5 @@
 id: semantics/ungrouped-mixed-parser-sum-filter
-title: 'An ungrouped sum over `| json | logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; slower than Loki, open perf gap)'
+title: 'An ungrouped sum over `| json | logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; the presence class answers it natively, at the VictoriaLogs scan ceiling: 1.1-2.1x Loki cold, 3.3-3.9x on the 6 h mixed rows)'
 pending: true
 proves:
   - parser-json
@@ -111,5 +111,5 @@ perf:
   locked: false
   locked_since: null
   effort_exception:
-    reason: 'the raw-row route reads every row of the selector: 5.5-6x Loki cold at 6 h (0.81 s against 0.15 s, 250,000 mixed rows, Loki 3.7.10, VictoriaLogs v1.54.0, 2026-12-02), equal at 10 min (0.135 s against 0.097 s); above -backend-max-decoded-response-bytes of raw rows (268 MB at 650,000 rows) it answers 500 ResourceExhausted and above -manual-range-metric-row-limit rows the documented 400 limit error, where Loki answers 200'
-    follow_up: 'the native presence class: a VictoriaLogs count of the rows that hold the key, corrected by an exact read of the rows a window certificate cannot prove (estimated 1.6-2.2x Loki), then equality filters, the reverse order and bytes_over_time'
+    reason: 'the presence class is one VictoriaLogs scan that unpacks the key and evaluates the dirty-row guards on every row; the proxy adds nothing to it (direct VictoriaLogs timing of the same query equals the proxy cold within 5%). Measured 2026-12-03, Loki 3.7.10 (results and chunk caches off for cold), VictoriaLogs v1.54.0, 1,000,000 rows a day per stream, 15 interleaved runs: pure logfmt (payment-service shape) 1.5-1.7x Loki at 1 h, 1.7-1.9x at 6 h, 2.03-2.12x at 24 h; mixed JSON and logfmt 1.1-1.3x at 1 h and 24 h, 3.3-3.9x at 6 h; 0.79-1.43x where 20% of the lines carry a logfmt prefix before a JSON body. Warm answers 0.2-0.3 ms against Loki''s 3-4 ms. On the mixed stream at 6 h the same scan without the guards reads in about 290 ms and the guards add about 450 ms; every guard holds a recorded Loki difference (TestPresenceClassGuardsMatchRecordedLoki logs which lines each guard alone separates), and cheaper spellings were measured (case-insensitive phrases, combined regexps, query-level filters, substring sets: no gain beyond those kept). The reverse order, other filters and functions and instant queries stay on the raw-row route (about 6x Loki at 6 h, limit errors above -backend-max-decoded-response-bytes or -manual-range-metric-row-limit)'
+    follow_up: 'a window certificate that drops guards whose hazard no row of a stored window holds (proxy index layer), the reverse order and instant queries in the class'
