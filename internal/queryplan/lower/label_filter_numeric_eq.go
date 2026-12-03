@@ -3,6 +3,7 @@ package lower
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -337,6 +338,62 @@ func NumericEqualityErrorPipeline(stages []logql.Stage) bool {
 	return NumericEqualityErrorPrefix(stages).Holds(len(stages))
 }
 
+// numericErrorPipelineUnder is NumericEqualityErrorPipeline of a select whose series a sum adds up without
+// __error_details__ (detailsSummedAway): there a drop of __error__ alone answers as a drop of both error labels.
+func numericErrorPipelineUnder(stages []logql.Stage, detailsSummedAway bool) bool {
+	return numericErrorPrefix(stages, detailsSummedAway).Holds(len(stages))
+}
+
+// SummedNumericErrorDrop reports a plan whose root is a sum of errorDetailsSummedAway's shape over a log query that
+// ends in a drop of the error labels after a numeric filter the lowering writes in the guarded form: VictoriaLogs'
+// stats over the lowered text answer Loki's sum, the instant one included (every line Loki fails to convert is kept
+// and counted in its group).
+func SummedNumericErrorDrop(p *queryplan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	va, ok := p.Root.(*queryplan.VectorAgg)
+	if !ok || !errorDetailsSummedAway(va) {
+		return false
+	}
+	sel := va.In.(*queryplan.RangeAgg).In
+	if sel == nil || len(sel.Stages) == 0 {
+		return false
+	}
+	d, ok := sel.Stages[len(sel.Stages)-1].(*logql.DropStage)
+	return ok && dropsErrorLabel(d) && numericErrorPipelineUnder(sel.Stages, true)
+}
+
+// errorDetailsSummedAway reports a sum, with no clause or a by clause without __error_details__, of an additive count
+// (count_over_time, rate, bytes_over_time, bytes_rate) over a log query. Loki keeps __error_details__ on a series
+// after a drop of __error__ alone, so the lines it fails to convert make series of their own; the sum adds those
+// series into its groups as it adds the ones a drop of both labels leaves, so the answers are the same. A count, avg,
+// min or max of the series, a without clause and the series themselves differ, and keep the earlier path
+// (semantics/label-filter-numeric-error-label).
+func errorDetailsSummedAway(va *queryplan.VectorAgg) bool {
+	ra, ok := va.In.(*queryplan.RangeAgg)
+	if !ok || va.Op != logql.VectorSum || ra.By != nil {
+		return false
+	}
+	switch ra.Op {
+	case logql.RangeCountOverTime, logql.RangeRate, logql.RangeBytesOverTime, logql.RangeBytesRate:
+	default:
+		return false
+	}
+	if va.By == nil {
+		return true
+	}
+	if va.By.Without {
+		return false
+	}
+	for _, l := range va.By.Labels {
+		if l == "__error_details__" {
+			return false
+		}
+	}
+	return true
+}
+
 // NumericEqualityPrefixes answers NumericEqualityErrorPipeline for every
 // prefix of one pipeline (NumericEqualityErrorPrefix).
 type NumericEqualityPrefixes struct {
@@ -362,6 +419,12 @@ func (p NumericEqualityPrefixes) Holds(n int) bool {
 // walk of the whole pipeline. A caller that needs the answer for many
 // prefixes (one per label filter stage) reads them all from this one walk.
 func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
+	return numericErrorPrefix(stages, false)
+}
+
+// numericErrorPrefix is NumericEqualityErrorPrefix; detailsSummedAway reads a drop of __error__ alone as a drop of both
+// error labels (numericErrorPipelineUnder).
+func numericErrorPrefix(stages []logql.Stage, detailsSummedAway bool) NumericEqualityPrefixes {
 	out := NumericEqualityPrefixes{accepted: len(stages), first: len(stages)}
 	parsers, numeric := 0, false
 	for i, stage := range stages {
@@ -392,8 +455,9 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 		case *logql.DropStage:
 			// A drop of both error labels after the comparison: Loki keeps a line
 			// it fails to convert, without the mark, so the guarded form keeps it and the drop takes the mark off. A drop of
-			// __error__ alone leaves Loki's __error_details__ on the series (recorded), so it keeps the earlier path.
-			if !numeric || !dropsBothErrorLabels(s) {
+			// __error__ alone leaves Loki's __error_details__ on the series (recorded), so it keeps the earlier path, unless a
+			// sum adds the series up without that label (errorDetailsSummedAway).
+			if !numeric || !dropTakesTheMark(s, detailsSummedAway) {
 				return out
 			}
 		default:
@@ -458,10 +522,13 @@ func WritesNumericEquality(p *queryplan.Plan) bool {
 func writesNumericEquality(n queryplan.Node) bool {
 	switch n := n.(type) {
 	case *queryplan.LogSelect:
-		return selectWritesNumericEquality(n)
+		return selectWritesNumericEquality(n, false)
 	case *queryplan.RangeAgg:
-		return n.In != nil && selectWritesNumericEquality(n.In)
+		return n.In != nil && selectWritesNumericEquality(n.In, false)
 	case *queryplan.VectorAgg:
+		if ra, ok := n.In.(*queryplan.RangeAgg); ok && ra.In != nil && errorDetailsSummedAway(n) {
+			return selectWritesNumericEquality(ra.In, true)
+		}
 		return writesNumericEquality(n.In)
 	case *queryplan.Rank:
 		return writesNumericEquality(n.In)
@@ -473,8 +540,8 @@ func writesNumericEquality(n queryplan.Node) bool {
 	return false
 }
 
-func selectWritesNumericEquality(sel *queryplan.LogSelect) bool {
-	if numericErrorPipelineUnwrapped(sel.Stages) {
+func selectWritesNumericEquality(sel *queryplan.LogSelect, detailsSummedAway bool) bool {
+	if numericErrorPipelineUnwrapped(sel.Stages, detailsSummedAway) {
 		return true // every numeric comparison of the pipeline has a bound the lowering writes
 	}
 	keyParsed := false
@@ -493,14 +560,14 @@ func selectWritesNumericEquality(sel *queryplan.LogSelect) bool {
 
 // numericErrorPipelineUnwrapped is NumericEqualityErrorPipeline of the stages without their unwrap stage, as the
 // lowering reads them (stripUnwrap).
-func numericErrorPipelineUnwrapped(stages []logql.Stage) bool {
+func numericErrorPipelineUnwrapped(stages []logql.Stage, detailsSummedAway bool) bool {
 	for i, st := range stages {
 		if _, ok := st.(*queryplan.Unwrap); ok {
 			var buf [16]logql.Stage
-			return NumericEqualityErrorPipeline(append(append(buf[:0], stages[:i]...), stages[i+1:]...))
+			return numericErrorPipelineUnder(append(append(buf[:0], stages[:i]...), stages[i+1:]...), detailsSummedAway)
 		}
 	}
-	return NumericEqualityErrorPipeline(stages)
+	return numericErrorPipelineUnder(stages, detailsSummedAway)
 }
 
 func exprWritesNumericEquality(e *logql.LabelFilterExpr) bool {
@@ -512,6 +579,21 @@ func exprWritesNumericEquality(e *logql.LabelFilterExpr) bool {
 	}
 	_, ok := numericEqualityBound(e)
 	return ok
+}
+
+// dropTakesTheMark reports a drop after a numeric comparison that answers as Loki's for the guarded form: both error
+// labels, or __error__ alone under a sum that adds up the series of __error_details__ (errorDetailsSummedAway).
+func dropTakesTheMark(d *logql.DropStage, detailsSummedAway bool) bool {
+	if dropsBothErrorLabels(d) {
+		return true
+	}
+	return detailsSummedAway && dropsErrorLabel(d)
+}
+
+// dropsErrorLabel reports whether a drop stage removes __error__ by name, with or without __error_details__, and
+// nothing else.
+func dropsErrorLabel(d *logql.DropStage) bool {
+	return dropsOnlyErrorLabels(d) && slices.Contains(d.Labels, "__error__")
 }
 
 // dropsBothErrorLabels reports whether a drop stage removes __error__ and __error_details__ by name and nothing else.

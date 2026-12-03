@@ -2252,7 +2252,9 @@
       "internal/proxy/numeric_first_slice_test.go",
       "internal/proxy/numeric_label_filter_error_test.go",
       "internal/proxy/numeric_stored_rows_oracle_test.go",
+      "internal/proxy/numeric_volume_drop_test.go",
       "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go",
+      "internal/queryplan/lower/label_filter_numeric_details_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_test.go",
@@ -5424,6 +5426,9 @@
     "internal/proxy/numeric_stored_rows_oracle_test.go": [
       "semantics/label-filter-numeric-error-label"
     ],
+    "internal/proxy/numeric_volume_drop_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
     "internal/proxy/offset_integration_test.go": [
       "semantics/offset-different-per-range-vector"
     ],
@@ -7061,6 +7066,9 @@
     "internal/queryplan/lower/keyword_field_names_test.go": [
       "semantics/translator-writes-keyword-field-names-bare"
     ],
+    "internal/queryplan/lower/label_filter_numeric_details_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go": [
       "semantics/label-filter-numeric-equality",
       "semantics/label-filter-numeric-error-label"
@@ -8436,7 +8444,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1033,
+  "tests_with_markers": 1035,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

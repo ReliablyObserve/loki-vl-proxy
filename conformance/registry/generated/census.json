@@ -2511,6 +2511,7 @@
     "internal/proxy/numeric_label_filter_error_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/numeric_stored_rows_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/proxy/numeric_volume_drop_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/offset_integration_test.go | semantics/offset-different-per-range-vector",
     "internal/proxy/ordered_json_conditional_unpack_test.go | parsed-label-series-identity",
     "internal/proxy/ordered_json_conditional_unpack_test.go | parser-json",
@@ -3438,6 +3439,7 @@
     "internal/queryplan/lower/format_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/keep_blank_test.go | semantics/keep-names-and-matchers",
     "internal/queryplan/lower/keyword_field_names_test.go | semantics/translator-writes-keyword-field-names-bare",
+    "internal/queryplan/lower/label_filter_numeric_details_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go | semantics/label-filter-numeric-equality",
@@ -4229,7 +4231,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1030,
+      "go": 1032,
       "playwright": 3
     },
     "page_kinds": {
