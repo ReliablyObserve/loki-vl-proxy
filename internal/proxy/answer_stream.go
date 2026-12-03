@@ -156,7 +156,7 @@ func (h *answerStreamHold) admit(ctx context.Context, l *heavyQueryLimiter, tena
 		}
 		wait := time.Until(deadline)
 		if wait <= 0 {
-			return nil, newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
+			return nil, l.queueFull()
 		}
 		if wait > answerStreamSlotRetry {
 			wait = answerStreamSlotRetry
@@ -393,11 +393,11 @@ func (b *answerBudget) add(n int, results *[]map[string]interface{}) error {
 // over is add past the bound.
 func (b *answerBudget) over(results *[]map[string]interface{}) error {
 	if b.stream == nil {
-		return newManualMetricResponseTooLarge(int64(b.max))
+		return answerOverBound(int64(b.max), false)
 	}
 	if err := b.stream.begin(*results); err != nil {
 		if errors.Is(err, errAnswerStreamUnbounded) {
-			return newStreamedAnswerUnbounded(int64(b.max))
+			return answerOverBound(int64(b.max), true)
 		}
 		return err
 	}

@@ -13,14 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
-
-// flagMetadataSeriesMaxReadRows bounds the rows of one rebuilt VictoriaLogs read.
-const flagMetadataSeriesMaxReadRows = "-structured-metadata-series-max-read-rows"
 
 // Loki names a metric series by the stream labels and the entry's structured metadata, so a stream whose lines carry
 // a per-line trace_id is a series per line; the proxy's series is the stream (metric-identity/structured-metadata-
@@ -374,7 +371,8 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 	default:
 		return nil, false, nil
 	}
-	if p.seriesMetadataMaxReadRows <= 0 || metadataSeriesOf(ctx) == nil || params.Get("start") == "" || params.Get("end") == "" {
+	limit := requestBoundsFrom(ctx).Value(limitspec.MetadataSeriesReadRows)
+	if limit <= 0 || metadataSeriesOf(ctx) == nil || params.Get("start") == "" || params.Get("end") == "" {
 		return nil, false, nil
 	}
 	if fetch, _ := ctx.Value(statsExtentFetchKey{}).(bool); fetch {
@@ -395,7 +393,6 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 		p.observeInternalOperation(ctx, "metadata_series_identity", "count_failed", time.Since(started))
 		return nil, true, err
 	}
-	limit := int64(p.seriesMetadataMaxReadRows)
 	bound := int64(p.limits().BufferedBackendBodyBytes)
 	if err := p.foldChunkOverRows(ctx, rows, limit, started); err != nil {
 		return nil, true, err
@@ -409,14 +406,14 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 			return nil, false, nil
 		}
 		p.observeInternalOperation(ctx, "metadata_series_identity", "folded_over_rows", time.Since(started))
-		return nil, true, lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(limit), unit: "rows in one VictoriaLogs read", matches: rows}})
+		return nil, true, limitExceededBy(limitspec.MetadataSeriesReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(limit), unit: "rows in one VictoriaLogs read", matches: rows}})
 	}
 	if path == statsQueryRangePath && matrixFoldFrom(ctx) != nil && bound > 0 && rows > bound/metadataSeriesRowBytes {
 		// A read the window evaluator folds in time chunks once it passes the stats body bound
 		// (rereadOverflowedInChunks): with a series per row about metadataSeriesRowBytes each, this one would pass it,
 		// so it is not sent; the chunks are read instead, each counted the same way.
 		p.observeInternalOperation(ctx, "metadata_series_identity", "predicted_over_body", time.Since(started))
-		return nil, true, newBackendBodyTooLarge(bound)
+		return nil, true, statsBodyOverBound(bound)
 	}
 	if rows <= limit {
 		return nil, false, nil
@@ -428,7 +425,7 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 	}
 	if !ok {
 		p.observeInternalOperation(ctx, "metadata_series_identity", "over_rows_unsliced", time.Since(started))
-		return nil, true, lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &rowLimitError{limit: int(limit), unit: "rows in one VictoriaLogs read", matches: rows})
+		return nil, true, limitExceededBy(limitspec.MetadataSeriesReadRows, limit, &rowLimitError{limit: int(limit), unit: "rows in one VictoriaLogs read", matches: rows})
 	}
 	gaps := metadataSeriesSlices(req.first, req.last, rows, limit)
 	fetchCtx := context.WithValue(context.WithValue(ctx, statsExtentFetchKey{}, true), statsExtentHeavyKey{}, true)
@@ -447,15 +444,16 @@ func (p *Proxy) slicedSeriesMetadataRead(ctx context.Context, path string, param
 		case f == nil:
 			// Past the body bound (or an answer that cannot be taken apart): what the whole read would answer.
 			p.observeInternalOperation(ctx, "metadata_series_identity", "sliced_over_body", time.Since(started))
-			return nil, true, newBackendBodyTooLarge(bound)
+			return nil, true, statsBodyOverBound(bound)
 		}
 		used += statsExtentFragmentBytes(f)
 		pieces = append(pieces, f)
 	}
 	body, ok := renderStatsExtentPieces(pieces)
 	if !ok || int64(len(body)) > bound {
-		return nil, true, newBackendBodyTooLarge(bound)
+		return nil, true, statsBodyOverBound(bound)
 	}
+	p.recordBoundFallback(limitspec.MetadataSeriesReadRows)
 	p.observeInternalOperation(ctx, "metadata_series_identity", "sliced", time.Since(started))
 	return statsExtentResponse(body), true, nil
 }
@@ -473,7 +471,7 @@ func (p *Proxy) foldChunkOverRows(ctx context.Context, rows, limit int64, starte
 		return nil
 	}
 	p.observeInternalOperation(ctx, "metadata_series_identity", "fold_chunk_over_rows", time.Since(started))
-	return lokierr.LimitReached(flagMetadataSeriesMaxReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(target), unit: "rows in one time chunk's VictoriaLogs read", matches: rows}})
+	return limitExceededBy(limitspec.MetadataSeriesReadRows, limit, &metadataReadRowsError{rowLimitError{limit: int(target), unit: "rows in one time chunk's VictoriaLogs read", matches: rows}})
 }
 
 // metadataSeriesSlices cuts the buckets [first, last] into slices of about half the bound's rows each, assuming the
@@ -705,6 +703,13 @@ var metadataFoldChunkShare int64 = 4
 // metadataFoldChunkRows is the rows one chunk of such a fold reads: a share of the bound, at least one row.
 func metadataFoldChunkRows(limit int64) int64 {
 	return max(1, limit/max(1, metadataFoldChunkShare))
+}
+
+// withMetadataSeriesReadRows sets the execution limits' structured-metadata series read bound from the Config value:
+// 0 selects the default, a negative value sends every read whole.
+func withMetadataSeriesReadRows(l executionLimits, configured int) executionLimits {
+	l.MetadataSeriesReadRows = seriesMetadataReadRowsOrDefault(configured)
+	return l
 }
 
 func seriesMetadataReadRowsOrDefault(n int) int {

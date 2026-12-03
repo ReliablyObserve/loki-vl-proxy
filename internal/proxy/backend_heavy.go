@@ -170,7 +170,7 @@ func (l *heavyQueryLimiter) acquireUntil(ctx context.Context, tenant string, dea
 		if l.abandon(w) {
 			return l.releaseFunc(tenant), nil
 		}
-		return nil, newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
+		return nil, l.queueFull()
 	}
 }
 
@@ -607,4 +607,9 @@ func resolveHeavyQueryMinRange(configured time.Duration) time.Duration {
 		return DefaultBackendHeavyQueryMinRange
 	}
 	return configured
+}
+
+// queueFull is the answer to a request that found every heavy-query slot busy until its wait ran out.
+func (l *heavyQueryLimiter) queueFull() error {
+	return newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
 }

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
 // smFakeVL answers the field listings of an OpenTelemetry-like window and counts them; every other read gets an
@@ -308,5 +310,37 @@ func TestMetadataSeriesListsAheadOfTheReads(t *testing.T) {
 	defer vl.mu.Unlock()
 	if vl.listings != 2 {
 		t.Fatalf("%d listings, want field_names and stream_field_names once", vl.listings)
+	}
+}
+
+// TestMetadataSeriesReadRowsBoundIsAResolverBound pins -structured-metadata-series-max-read-rows behind the limit
+// resolver: its default, the 0 / negative settings, and Loki's limit answer naming the flag.
+// conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver
+func TestMetadataSeriesReadRowsBoundIsAResolverBound(t *testing.T) {
+	if got := defaultExecutionLimits().MetadataSeriesReadRows; got != 250000 {
+		t.Fatalf("default bound %d, want 250000", got)
+	}
+	for _, c := range []struct{ configured, want int }{{0, 250000}, {-1, 0}, {30, 30}} {
+		l := withMetadataSeriesReadRows(resolveExecutionLimits(ExecutionLimitsConfig{}), c.configured)
+		if got := boundsOf(l).Value(limitspec.MetadataSeriesReadRows); got != int64(c.want) {
+			t.Errorf("configured %d: bound %d, want %d", c.configured, got, c.want)
+		}
+	}
+	if err := boundsOf(withMetadataSeriesReadRows(defaultExecutionLimits(), -1)).Check(limitspec.MetadataSeriesReadRows, 1<<40); err != nil {
+		t.Errorf("a disabled bound answered %v", err)
+	}
+	err := limitExceededBy(limitspec.MetadataSeriesReadRows, 30, &metadataReadRowsError{rowLimitError{limit: 30, unit: "rows", matches: 31}})
+	if !isMetadataReadRowsError(err) {
+		t.Errorf("the typed cause is lost: %v", err)
+	}
+	var le *lokierr.Error
+	if !errors.As(err, &le) {
+		t.Fatalf("not a Loki error: %v", err)
+	}
+	if flag, value, _ := le.Limit(); flag != "-structured-metadata-series-max-read-rows" || value != 30 {
+		t.Errorf("limit flag %q value %d", flag, value)
+	}
+	if le.Status() != 400 || le.Text() != "limit reached while evaluating the query" {
+		t.Errorf("answer %d %q, want Loki's 400 limit text", le.Status(), le.Text())
 	}
 }

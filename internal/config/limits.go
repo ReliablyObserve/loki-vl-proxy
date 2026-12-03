@@ -779,6 +779,17 @@ var Limits = []Limit{
 		Sizing:     "The default never refuses a client request (the request validation stops at 11,000 points). Set it below 11001 only to hold proxy-evaluated windows coarser than Loki's resolution bound; per tenant as metric_eval_max_points in -tenant-limits.",
 	},
 	{
+		Flag:       "structured-metadata-series-max-read-rows",
+		Unit:       "rows",
+		Bounds:     "rows one VictoriaLogs stats read may group when -structured-metadata-series-identity is on (one count per read): VictoriaLogs holds a stats group per series and bucket, one per line with a per-line trace_id. A read over it is sent in slices of its step buckets, one after another, and the answers are joined (exact: every bucket depends only on its own rows); a read whose buckets cannot be read apart (an instant read, a read of rows) answers the limit error",
+		Error:      "400 `limit reached while evaluating the query` (the class of Loki's query limits) for a read that cannot be sliced; Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-structured-metadata-series-max-read-rows` and `limit_value`. A sliced read is served and counted as a fallback",
+		Metric:     "loki_vl_proxy_limit_hits_total{limit=\"structured-metadata-series-max-read-rows\"}, loki_vl_proxy_internal_operation_total{operation=\"metadata_series_identity\"}",
+		Alert:      "none",
+		LokiParity: "",
+		PerTenant:  false,
+		Sizing:     "A read of 6 h of the bench generator (about 700,000 groups) fit a 4 GiB VictoriaLogs and a day of it did not; the default of 250,000 rows leaves room for reads beside it. Lower it for a smaller VictoriaLogs. 0 or less sends every read whole (no bound). Only with -structured-metadata-series-identity. Instance-wide (the default is 250000).",
+	},
+	{
 		Flag:       "json-error-check-max-probes",
 		Unit:       "range aggregations",
 		Bounds:     "range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails a metric under any function on a JSON parser error; the proxy finds the range aggregations that read a `| json` or `| unpack` pipeline and walks at most this many)",

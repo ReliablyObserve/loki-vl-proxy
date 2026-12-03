@@ -363,7 +363,8 @@
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/limit_resolver_test.go",
-      "internal/proxy/limit_sites_test.go"
+      "internal/proxy/limit_sites_test.go",
+      "internal/proxy/metadata_series_test.go"
     ],
     "limits/admission-limits-answer-queue-full": [
       "internal/proxy/limit_errors_test.go"
@@ -2377,7 +2378,8 @@
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/limit_resolver_test.go",
-      "internal/proxy/limit_sites_test.go"
+      "internal/proxy/limit_sites_test.go",
+      "internal/proxy/metadata_series_test.go"
     ],
     "semantics/line-filter-error-quotes-the-run": [
       "internal/logql/line_filter_runs_loki_test.go",
@@ -5352,7 +5354,9 @@
       "metric-identity/structured-metadata-splits-series"
     ],
     "internal/proxy/metadata_series_test.go": [
-      "metric-identity/structured-metadata-splits-series"
+      "limits-group-d-resolver",
+      "metric-identity/structured-metadata-splits-series",
+      "semantics/limits-group-d-known-difference"
     ],
     "internal/proxy/metric_sample_limit_bench_test.go": [
       "limits/metric-sample-cap-is-a-flag-and-memory-bound"

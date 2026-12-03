@@ -1016,7 +1016,6 @@ type Proxy struct {
 	structuredMetadataSeries          bool
 	streamedAnswerWriteTimeout        time.Duration
 	seriesSpecs                       seriesSpecCache
-	seriesMetadataMaxReadRows         int
 	serviceNameStreamRoute            bool
 	serviceNameRouteMinWindow         time.Duration
 	serviceNameRouteViolationTTL      time.Duration
@@ -1841,7 +1840,7 @@ func New(cfg Config) (*Proxy, error) {
 		statsQueryRangeSem:                    makeStatsQueryRangeSem(cfg.StatsQueryRangeConcurrency),
 		heavyQueryLimiter:                     newHeavyQueryLimiter(cfg.BackendMaxConcurrentHeavyQueries, cfg.BackendHeavyQueryQueueWait),
 		labelWarmBackoff:                      newLabelWarmBackoff(),
-		execLimits:                            resolveExecutionLimits(cfg.ExecutionLimits),
+		execLimits:                            withMetadataSeriesReadRows(resolveExecutionLimits(cfg.ExecutionLimits), cfg.MetadataSeriesMaxReadRows),
 		backendHeavyQueryMinRange:             resolveHeavyQueryMinRange(cfg.BackendHeavyQueryMinRange),
 		statsQueryRangeInterQueryDelay:        time.Duration(cfg.StatsQueryRangeInterQueryDelayMs) * time.Millisecond,
 		drilldownCoalescer:                    makeDrilldownBurstCoalescer(cfg.DrilldownBurstWindowMs, cfg.DrilldownBurstMaxFields),
@@ -1867,7 +1866,6 @@ func New(cfg Config) (*Proxy, error) {
 		serviceNameStreamLabelOnly:            cfg.ServiceNameStreamLabelOnly,
 		structuredMetadataSeries:              cfg.StructuredMetadataSeriesIdentity,
 		streamedAnswerWriteTimeout:            cfg.StreamedAnswerWriteTimeout,
-		seriesMetadataMaxReadRows:             seriesMetadataReadRowsOrDefault(cfg.MetadataSeriesMaxReadRows),
 		serviceNameStreamRoute:                cfg.ServiceNameStreamRoute,
 		serviceNameRouteMinWindow:             cfg.ServiceNameStreamRouteMinWindow,
 		serviceNameRouteViolationTTL:          cfg.ServiceNameStreamRouteViolationTTL,
