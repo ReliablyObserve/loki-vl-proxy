@@ -5,6 +5,7 @@ import (
 	stdjson "encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,6 +152,9 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 	if !p.rootStoredFieldsHeld(ctx, base, fetchStart, endT, spec.unwrapField) {
 		return p.rootVerdict(rootLabelsUnproven)
 	}
+	if !p.rootReadFits(ctx, base, fetchStart, endT, readGridBuckets(startT, endT, window, bucket)+1, statsAggFunc) {
+		return p.rootVerdict(rootTooLarge)
+	}
 	noteReadGrid(ctx, "root-buckets", step, window, bucket, readGridBuckets(startT, endT, window, bucket))
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
@@ -161,6 +165,7 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 		return p.rootVerdict(rootSeriesLimit)
 	}
 	if err != nil {
+		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
 		return p.rootVerdict(rootReadFailed)
 	}
 	series, ok := p.rootSeriesLabels(ctx, read, exposure, spec)
@@ -190,6 +195,7 @@ const (
 	rootNotRoot        = "RangeAgg root plan"
 	rootExposure       = "RangeAgg root exposure"
 	rootReadFailed     = "RangeAgg root read"
+	rootTooLarge       = "RangeAgg root size"
 	rootSeriesLimit    = "RangeAgg root series limit"
 	rootLabelsUnproven = "RangeAgg root labels"
 )
@@ -382,4 +388,32 @@ func rootIdentityCacheKey(ctx context.Context, other bool, cacheKey string) (str
 		return cacheKey, false
 	}
 	return "\x00root-identity\x00" + cacheKey, true
+}
+
+// rootSeriesCount counts the distinct series of the canonical value.
+var rootSeriesCount = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u"}}}
+
+// rootStatsBytesPerPoint is what one point of a stats_query_range answer takes (a measured 11 bytes on dense answers of
+// 54,000 series); the estimate rounds down, so a read it lets through may still be too large and falls back.
+const rootStatsBytesPerPoint = 10
+
+// rootReadFits tells whether the stats answer of the bucket merge fits the stats read's body limit: VictoriaLogs
+// answers every series at every bucket, so the answer holds series x buckets x results points whatever the lines.
+// A window with so many series would be read up to the limit and then answered by the raw evaluator, the work paid
+// twice; the distinct series are counted first (one small query) and such a request goes to the raw evaluator at
+// once. A count that cannot be read is no verdict: the read goes on and falls back by itself.
+func (p *Proxy) rootReadFits(ctx context.Context, base string, from, to time.Time, buckets int64, statsAggFunc string) bool {
+	funcs, ok := statsFunctions(statsAggFunc)
+	if !ok {
+		return true
+	}
+	row, ok := p.rateCounterStatsRow(ctx, base+" "+rootSeriesCount.String(), from, to)
+	if !ok {
+		return true
+	}
+	series, err := strconv.ParseInt(row["u"], 10, 64)
+	if err != nil {
+		return true
+	}
+	return series*buckets*int64(len(funcs))*rootStatsBytesPerPoint <= maxStatsBucketResponseBytes
 }

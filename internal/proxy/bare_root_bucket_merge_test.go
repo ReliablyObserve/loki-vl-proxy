@@ -339,3 +339,37 @@ func sortMatrix(v any) {
 		return string(a) < string(b)
 	})
 }
+
+// A window whose stats answer cannot fit the read's body limit goes to the raw evaluator before the read; a count
+// that cannot be read, or an answer that fits, leaves the read to go on.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestRootReadFits(t *testing.T) {
+	from := time.Unix(1_800_000_000, 0)
+	for _, tc := range []struct {
+		name    string
+		reply   string
+		status  int
+		buckets int64
+		agg     string
+		want    bool
+	}{
+		{"few series", `{"u":"500"}`, 200, 66, avgBucketSum, true},
+		{"54,000 series over 66 buckets with two results", `{"u":"54486"}`, 200, 66, avgBucketSum, false},
+		{"the same with one result per bucket", `{"u":"54486"}`, 200, 66, firstBucketStats, true},
+		{"a count that is no number", `{"u":"x"}`, 200, 66, avgBucketSum, true},
+		{"a failed count", `boom`, 500, 66, avgBucketSum, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.reply + "\n"))
+			}))
+			defer backend.Close()
+			p := newTestProxy(t, backend.URL)
+			if got := p.rootReadFits(context.Background(), `app:="a" | unpack_json`, from, from.Add(time.Hour), tc.buckets, tc.agg); got != tc.want {
+				t.Fatalf("rootReadFits = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
