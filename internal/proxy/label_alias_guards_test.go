@@ -201,7 +201,7 @@ func TestLoweringVerdictsReadTheRequestsView(t *testing.T) {
 		t.Fatal("the view did not learn its aliases")
 	}
 	want := func(lt *LabelTranslator, q string, plan *queryplan.Plan) bool {
-		prof := lt.withAliases(loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), p.streamFieldsMap, p.logsqlCapabilities(), false))
+		prof := lt.withAliases(loweringProfileWith(translate.WithStreamLabels(lt.ToVL, nil), p.streamFieldsMap, p.logsqlCapabilities(), false, 0))
 		_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(q), plan, prof)
 		return err == nil
 	}

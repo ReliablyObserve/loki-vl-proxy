@@ -651,6 +651,20 @@ type Config struct {
 	// max_entries_limit_per_query to that value instead of rejecting it with
 	// Loki's 400 (the proxy's behaviour before per-tenant limits).
 	MaxEntriesLimitCap bool
+	// NumericFilterGuardMaxQueryBytes bounds the text of a log query written with the guarded numeric form
+	// (-numeric-filter-guard-max-query-bytes, 0 = lower.DefaultNumericGuardMaxQueryBytes).
+	NumericFilterGuardMaxQueryBytes int
+	// The first-slice probe of a numeric filter's conversion errors (numeric_first_slice.go, 0 = the default):
+	// the window split into NumericFilterProbeSlices (-numeric-filter-probe-slices), the newest one read, between
+	// NumericFilterProbeMinSlice and NumericFilterProbeMaxSlice long; a window shorter than
+	// NumericFilterProbeMinWindow is not probed; a clean probe is not sent again for NumericFilterProbeCleanTTL, and
+	// NumericFilterProbeMemoEntries clean probes are remembered.
+	NumericFilterProbeSlices      int
+	NumericFilterProbeMinSlice    time.Duration
+	NumericFilterProbeMaxSlice    time.Duration
+	NumericFilterProbeMinWindow   time.Duration
+	NumericFilterProbeCleanTTL    time.Duration
+	NumericFilterProbeMemoEntries int
 	// DefaultMaxQueryLength is the default maximum allowed query time range enforced
 	// for all tenants unless overridden by per-tenant limits. 0 means unlimited.
 	DefaultMaxQueryLength time.Duration
@@ -907,6 +921,12 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
+	// numericSlices remembers the number filter first-slice probes that found nothing, numericProbe holds the probe's
+	// bounds (numeric_first_slice.go), and numericGuardMaxQueryBytes the guarded form's text bound.
+	numericSlices             numericSliceMemo
+	numericProbe              numericProbeBounds
+	numericGuardMaxQueryBytes int
+
 	backend       *url.URL
 	rulerBackend  *url.URL
 	alertsBackend *url.URL
@@ -1891,6 +1911,8 @@ func New(cfg Config) (*Proxy, error) {
 		tenantLimits:                          tenantLimits,
 		tenantBoundOverrides:                  hasTenantBoundOverrides(tenantDefaultLimits, tenantLimits),
 		defaultMaxQueryLength:                 cfg.DefaultMaxQueryLength,
+		numericProbe:                          numericProbeBoundsOf(cfg),
+		numericGuardMaxQueryBytes:             cfg.NumericFilterGuardMaxQueryBytes,
 		maxEntriesLimitCap:                    cfg.MaxEntriesLimitCap,
 		translationCache:                      cache.NewForLayer(5*time.Minute, 5000, cache.LayerLoki),
 		streamFieldNamesCache:                 cache.NewForLayer(30*time.Second, 500, cache.LayerVL),

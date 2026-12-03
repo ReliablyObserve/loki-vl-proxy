@@ -2,9 +2,12 @@ package lower
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,6 +84,20 @@ func numericEqualityKeyLines(parser string) (values, lines []string) {
 			} else {
 				lines = append(lines, key+"="+v)
 			}
+		}
+	}
+	// Two spellings of the key on one line with values that disagree: Loki reads the first on the line. The guarded form
+	// marks the line when any spelling fails to convert (a remaining difference, pinned by knownDiffSet).
+	for _, pair := range [][2][2]string{
+		{{"http_status", "200"}, {"http.status", "abc"}}, {{"http.status", "abc"}, {"http_status", "200"}},
+		{{"http_status", "abc"}, {"http-status", "200"}}, {{"http-status", "200"}, {"http_status", "abc"}},
+	} {
+		a, b := pair[0], pair[1]
+		values = append(values, a[0]+"="+a[1]+" "+b[0]+"="+b[1])
+		if parser == "json" {
+			lines = append(lines, `{"`+a[0]+`":"`+a[1]+`","`+b[0]+`":"`+b[1]+`"}`)
+		} else {
+			lines = append(lines, a[0]+"="+a[1]+" "+b[0]+"="+b[1])
 		}
 	}
 	return values, lines
@@ -184,8 +201,13 @@ type numericEqualityQuery struct {
 func numericEqualityQueries() []numericEqualityQuery {
 	var out []numericEqualityQuery
 	for _, s := range numericEqualitySets() {
+		ops := []string{"==", "!=", "="}
+		if s.field == "m" || s.field == "d" || s.field == "b" {
+			// the orderings, which the lowering writes in the guarded exact form like the equalities
+			ops = append(ops, ">", ">=", "<", "<=")
+		}
 		for _, lit := range numericEqualityLiterals[s.field] {
-			for _, op := range []string{"==", "!=", "="} {
+			for _, op := range ops {
 				if op == "=" && lit != numericEqualityLiterals[s.field][0] {
 					continue
 				}
@@ -210,7 +232,9 @@ type numericEqualitySentVL struct {
 	PlanRows []int  `json:"plan_rows"`
 	// PlanClone is whether the handler's clones of the plan's text (print and parse again) all read it back, so the
 	// text cannot restart VictoriaLogs (the oracle's roundtrip command).
-	PlanClone      bool   `json:"plan_clone"`
+	PlanClone bool `json:"plan_clone"`
+	// PlanErr are the lines of PlanRows VictoriaLogs returns marked __error__=LabelFilterErr.
+	PlanErr        []int  `json:"plan_err,omitempty"`
 	Translator     string `json:"translator"`
 	TranslatorRows []int  `json:"translator_rows"`
 }
@@ -297,8 +321,8 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 		sets[s.app] = s
 	}
 	seen := map[string]bool{}
-	planWrong, translatorWrong, checked, lostErrorRows := 0, 0, 0, 0
-	lossSet := sha256.New()
+	planWrong, translatorWrong, checked, lostErrorRows, markWrong, otherWrong := 0, 0, 0, 0, 0, 0
+	lossSet, diffSet := sha256.New(), sha256.New()
 	for i, q := range queries {
 		a := answers[i]
 		if a.Q != q.Q {
@@ -314,6 +338,11 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 			}
 			if !got.PlanClone {
 				t.Errorf("%s on %s: VictoriaLogs cannot read back the clone of %s", q.Q, v, got.Plan)
+			}
+			if numericEqualityKind(s.field) == "duration" && q.Op != "=" && q.Op != "==" && q.Op != "!=" &&
+				(plan != legacy || !slices.Equal(got.PlanRows, got.TranslatorRows)) {
+				// A duration ordering keeps main's text (owner decision 2026-12-03): the translator's, line for line.
+				t.Errorf("%s on %s: a duration ordering is written %q, not main's %q", q.Q, v, plan, legacy)
 			}
 			for idx := 0; idx <= len(s.values); idx++ {
 				value := "(missing key)"
@@ -335,11 +364,23 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 						lostErrorRows++
 						fmt.Fprintf(lossSet, "%s\x00%s\x00%d\n", q.Q, v, idx)
 					} else {
-						_, listed := numericEqualityDifferences[key]
-						if !listed {
-							t.Errorf("%s on %s, line %d (%s): Loki keeps %v (error %v), VictoriaLogs %s returns %v for %s",
-								q.Q, v, idx, value, kept, slices.Contains(a.LokiErr, idx), v, slices.Contains(got.PlanRows, idx), got.Plan)
+						if _, listed := numericEqualityDifferences[key]; !listed {
+							// A recorded remaining difference (semantics/label-filter-numeric-error-label: a duration or
+							// size spelling VictoriaLogs does not read under an ordering), pinned by knownDiffSet.
+							otherWrong++
+							fmt.Fprintf(diffSet, "%s\x00%s\x00%d\x00%v\n", q.Q, v, idx, kept)
 						}
+					}
+				}
+				if kept && slices.Contains(got.PlanRows, idx) && slices.Contains(a.LokiErr, idx) != slices.Contains(got.PlanErr, idx) {
+					// Kept by both, marked __error__=LabelFilterErr by one only.
+					markWrong++
+					key := numericEqualityKind(s.field) + " " + strings.TrimPrefix(value, "#")
+					seen[key] = true
+					if _, listed := numericEqualityDifferences[key]; !listed {
+						// Outside the pipelines whose errors the plan marks (a name with . or -, an extracted name),
+						// pinned by knownDiffSet.
+						fmt.Fprintf(diffSet, "%s\x00%s\x00%d\x00mark\n", q.Q, v, idx)
 					}
 				}
 				if slices.Contains(got.TranslatorRows, idx) != want {
@@ -355,14 +396,20 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	}
 	t.Logf("%d queries x values x 2 versions = %d line decisions: the lowering differs from Loki on %d, the string translator on %d",
 		len(queries), checked, planWrong, translatorWrong)
-	t.Logf("open conversion-error row losses: %d; other row differences: %d; error-label parity is not measured by this storage-level test", lostErrorRows, planWrong-lostErrorRows)
+	t.Logf("open conversion-error row losses: %d; other row differences: %d; kept rows marked unlike Loki: %d", lostErrorRows, planWrong-lostErrorRows, markWrong)
 	// Pin the identities, not just the count: fixing one case must not hide a
 	// regression in another. Any change needs reviewed oracle evidence.
 	// Remaining rows: present-empty values, numeric overflow and labels whose
-	// sanitized/extracted identity is outside the served error-replay scope.
-	const knownLossSet = "cdc8ede0722c686d94dce0353e80e08efa2b314da1676436dd58a0bcb97fd330"
+	// sanitized/extracted identity is outside the served error-replay scope,
+	// and every duration ordering, which keeps main's text (owner decision
+	// 2026-12-03): its rows equal the translator's, line for line.
+	const knownLossSet = "a462b50135cc2567e4fcefac25230d4a2528de2b7ffff0383fc6c7995c0802fd"
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
+	}
+	const knownDiffSet = "5725d21654dcddb02365a048c46f3fb663ea39d079b6505bc57f778e61cbfc5f"
+	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
+		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}
 	if translatorWrong <= planWrong {
 		t.Errorf("the string translator is as close to Loki as the lowering (%d, %d differences): the case is fixed or the grid proves nothing", translatorWrong, planWrong)
@@ -371,13 +418,27 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 
 func readNumericEqualityAnswers(t *testing.T) []numericEqualityAnswer {
 	t.Helper()
-	f, err := os.Open(numericEqualityAnswers)
+	return readNumericAnswers(t, numericEqualityAnswers)
+}
+
+// readNumericAnswers reads the answers recordNumericAnswers wrote to path.
+func readNumericAnswers(t *testing.T, path string) []numericEqualityAnswer {
+	t.Helper()
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
+	var r io.Reader = f
+	if strings.HasSuffix(path, ".gz") {
+		z, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = z
+	}
 	var out []numericEqualityAnswer
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
 	for sc.Scan() {
 		var a numericEqualityAnswer
@@ -438,12 +499,18 @@ func numericEqualityClones(t *testing.T, oracleDir, modfile string, queries []nu
 
 func recordNumericEqualityAnswers(t *testing.T) {
 	t.Helper()
+	recordNumericAnswers(t, numericEqualitySets(), numericEqualityQueries(), numericEqualityAnswers)
+}
+
+// recordNumericAnswers records the Loki process oracle's and the VictoriaLogs store oracle's answers for queries over
+// the lines of sets into path (gzip compressed when it ends in .gz).
+func recordNumericAnswers(t *testing.T, setList []numericEqualitySet, queries []numericEqualityQuery, path string) {
+	t.Helper()
 	root := filepath.Join("..", "..", "..")
 	sets := map[string]numericEqualitySet{}
-	for _, s := range numericEqualitySets() {
+	for _, s := range setList {
 		sets[s.app] = s
 	}
-	queries := numericEqualityQueries()
 	var pc []oraclerun.ProcessCase
 	for _, q := range queries {
 		s := sets[q.Set]
@@ -479,7 +546,7 @@ func recordNumericEqualityAnswers(t *testing.T) {
 	}
 	var rows []oraclerun.StoreRow
 	rowOf := map[string]int{} // app + line -> index in the set
-	for _, s := range numericEqualitySets() {
+	for _, s := range setList {
 		for idx, line := range numericEqualityLines(s) {
 			stream := [][2]string{{"app", s.app}}
 			for k, v := range s.stream {
@@ -514,13 +581,22 @@ func recordNumericEqualityAnswers(t *testing.T) {
 				}
 				idxs := []int{}
 				for _, r := range a.Rows {
+					idx, marked := -1, false
 					for _, f := range r {
 						if line, ok := strings.CutPrefix(f, "_msg="); ok {
-							idxs = append(idxs, rowOf[q.Set+"\x00"+line])
+							idx = rowOf[q.Set+"\x00"+line]
+						}
+						marked = marked || f == "__error__=LabelFilterErr"
+					}
+					if idx >= 0 {
+						idxs = append(idxs, idx)
+						if marked && j == 0 {
+							s.PlanErr = append(s.PlanErr, idx)
 						}
 					}
 				}
 				sort.Ints(idxs)
+				sort.Ints(s.PlanErr)
 				if j == 0 {
 					s.PlanRows = idxs
 				} else {
@@ -539,7 +615,15 @@ func recordNumericEqualityAnswers(t *testing.T) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := os.WriteFile(numericEqualityAnswers, []byte(b.String()), 0o644); err != nil {
+	data := []byte(b.String())
+	if strings.HasSuffix(path, ".gz") {
+		var z bytes.Buffer
+		w := gzip.NewWriter(&z)
+		_, _ = w.Write(data)
+		_ = w.Close()
+		data = z.Bytes()
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
