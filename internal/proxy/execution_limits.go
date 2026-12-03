@@ -39,6 +39,10 @@ const (
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
 	DefaultLabelValuesMaxResponseBytes = 64 << 20 // -label-values-max-response-bytes
+	// DefaultSeriesMaxResponseBytes: Loki 3.7.10 fails a /series answer only when the message its ingester path sends
+	// passes grpc_server_max_send_msg_size, about 4.8 bytes per series (1 MiB: 218,000 series, 16 MB of JSON), so with
+	// the 64 MiB of the e2e stack about 14 million series, 1 GiB of JSON. The default is that size.
+	DefaultSeriesMaxResponseBytes = 1 << 30 // -series-max-response-bytes
 	// DefaultMaxQueryLengthBytes is Loki's syntax.maxInputSize: Loki parses any
 	// shorter query, so the proxy must not reject one either.
 	DefaultMaxQueryLengthBytes = 128 << 10 // -max-query-length-bytes
@@ -70,6 +74,7 @@ type executionLimits struct {
 	ZeroFillBuckets           int
 	QueryLengthBytes          int
 	LabelValuesResponseBytes  int
+	SeriesResponseBytes       int
 	// QueryASTNodes and QueryNestingDepth are the operator limits on the size of a parsed query
 	// (-max-query-ast-nodes, -max-query-nesting-depth); unset they are QueryLengthBytes, which no query that passed the
 	// length limit can exceed (logql.Complexity). QueryPlanTime is -max-query-plan-time; 0 turns the budget off.
@@ -103,6 +108,7 @@ type ExecutionLimitsConfig struct {
 	MaxZeroFillBuckets                int
 	MaxQueryLengthBytes               int
 	LabelValuesMaxResponseBytes       int
+	SeriesMaxResponseBytes            int
 	// MaxQueryASTNodes and MaxQueryNestingDepth: 0 derives the limit from MaxQueryLengthBytes.
 	MaxQueryASTNodes     int
 	MaxQueryNestingDepth int
@@ -134,6 +140,7 @@ func defaultExecutionLimits() executionLimits {
 		ZeroFillBuckets:           DefaultMaxZeroFillBuckets,
 		QueryLengthBytes:          DefaultMaxQueryLengthBytes,
 		LabelValuesResponseBytes:  DefaultLabelValuesMaxResponseBytes,
+		SeriesResponseBytes:       DefaultSeriesMaxResponseBytes,
 		QueryASTNodes:             DefaultMaxQueryLengthBytes,
 		QueryNestingDepth:         DefaultMaxQueryLengthBytes,
 		QueryPlanTime:             DefaultMaxQueryPlanTime,
@@ -174,6 +181,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
 	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
+	set(&limits.SeriesResponseBytes, cfg.SeriesMaxResponseBytes)
 	// Unset, the node and depth limits are the query length limit in effect: a query is at most that many bytes and
 	// has at most as many nodes and levels as bytes (logql.Complexity), so the derived limits never refuse a query.
 	limits.QueryASTNodes, limits.QueryNestingDepth = limits.QueryLengthBytes, limits.QueryLengthBytes

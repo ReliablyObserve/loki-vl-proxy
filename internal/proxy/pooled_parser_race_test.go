@@ -149,7 +149,7 @@ func TestDetectFieldSummariesStream_ConcurrentScansKeepOwnMessageBytes(t *testin
 
 func TestHandleSeries_ConcurrentRequestsKeepOwnStreams(t *testing.T) {
 	const streamsPerResponse = 64
-	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	vl := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		marker := pooledParserRaceMarker.FindString(r.Form.Encode())
 		if marker == "" {
@@ -167,7 +167,7 @@ func TestHandleSeries_ConcurrentRequestsKeepOwnStreams(t *testing.T) {
 		b.WriteString(`]}`)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(b.String()))
-	}))
+	})))
 	defer vl.Close()
 
 	p := newTestProxy(t, vl.URL)

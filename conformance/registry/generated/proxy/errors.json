@@ -772,25 +772,13 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "r.Context(), status, body",
+      "expression": "r.Context(), status, answer.body",
       "kind": "layer",
       "message": null,
       "status": null,
       "status_token": null,
       "where": "internal/proxy/label_handlers.go handleSeries",
       "writer": "writeBackendError"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
-      "expression": "r.Context(), errVLBodyNotJSON",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
-      "where": "internal/proxy/label_handlers.go handleSeries",
-      "writer": "writeErr"
     },
     {
       "dynamic": false,
@@ -2865,11 +2853,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 199,
+        "count": 198,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 195,
+        "layer_sites": 194,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2877,6 +2865,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 231
+    "call_sites": 230
   }
 }

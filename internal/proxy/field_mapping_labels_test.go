@@ -34,7 +34,7 @@ type mappingVL struct {
 }
 
 func (v *mappingVL) server(t testing.TB) *httptest.Server {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v.mu.Lock()
 		if v.calls == nil {
 			v.calls = map[string]int{}
@@ -130,7 +130,7 @@ func (v *mappingVL) server(t testing.TB) *httptest.Server {
 		default:
 			_, _ = io.WriteString(w, "{}")
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv
 }

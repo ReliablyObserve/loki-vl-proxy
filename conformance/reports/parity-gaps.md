@@ -303,6 +303,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | #1923 | 0 | 0 |
 | `semantics/json-extracted-metric-pushdown` — A metric filtered or grouped on a name_extracted label after `\| json` is answered from VictoriaLogs stats (fixed) | #690 | 0 | 0 |
 | `semantics/json-metric-detected-level-derivation` — sum by (detected_level) over a JSON pipeline follows the level Loki's ingest gave each line, by level key in document order, by keyword s... | #760 | 0 | 0 |
+| `semantics/json-parser-error-fail-fast` — A JSON parser error fails a metric whose pipeline ends in line_format or label_format, and a read that meets one ends there (fixed; Loki-... | #2002 | 0 | 0 |
 | `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | TBD-PR | 0 | 0 |
 | `semantics/keep-before-unwrap-series-identity` — A keep before an unwrap decides the series of first, last, quantile, stddev, stdvar, avg, max, sum and rate_counter over time (fixed) | this change | 0 | 0 |
 | `semantics/keep-derived-label-matcher-metric-series` — A metric over a keep matcher on detected_level or service_name keeps one series per stream (fixed) | #1776 | 0 | 0 |
@@ -325,6 +326,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/matcher-keep-logfmt-filter-row-and-label-loss` — Matcher keep followed by keep-empty logfmt and a label filter loses a parsed label and a retained line (fixed) | #1776 | 0 | 0 |
 | `semantics/nested-aggregation-outer-by-native-routes` — A vector aggregation over another one keeps every level's own by on the native routes (fixed) | #746 | 0 | 0 |
 | `semantics/non-sum-vector-aggregation-unreduced` — max, min, count and avg over a range function are one series per group on query_range, like Loki (fixed) | #734 | 0 | 0 |
+| `semantics/ordered-logfmt-escaped-quote` — A by (detected_level) metric over `\| logfmt` read a quoted value with an escaped quote, and the keys after it, unlike Loki (fixed) | this change | 0 | 0 |
 | `semantics/parenthesized-log-range` — A parenthesized log expression under a range function evaluates like the plain form | #669 | 0 | 0 |
 | `semantics/parsed-key-sum-skips-logfmt` — A sum over `\| json` and `\| logfmt` grouped by a parsed key is counted from the json query where no line holds a logfmt key of it, like ... | #1877 | 0 | 0 |
 | `semantics/pattern-line-filter` — An empty pattern line filter (`\|> ""`, `!> ""`) matches only the empty line, like Loki (fixed) | #743 | 0 | 0 |

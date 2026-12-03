@@ -71,7 +71,7 @@ func (f inclusiveEndVL) rows(r *http.Request) []inclusiveEndRow {
 
 func (f inclusiveEndVL) server(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -120,7 +120,7 @@ func (f inclusiveEndVL) server(t *testing.T) *httptest.Server {
 			hits = append(hits, fieldHit{Value: v, Hits: n})
 		}
 		writeVLFieldValues(w, hits)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv
 }
