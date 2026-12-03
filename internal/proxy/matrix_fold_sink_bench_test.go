@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
@@ -101,6 +102,42 @@ func BenchmarkMatrixFoldBuilder(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			if _, err := buildHitsRangeMetricMatrixFolded("count_over_time", series, start, end, step, window, 1<<30, &matrixFold{levels: levels}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// BenchmarkMatrixStddevAgg: the stddev by (service_name) of the bucket matrix of BenchmarkMatrixFoldBuilder's 300
+// streams, as the encoded matrix folded afterwards (applyMatrixStddevAgg, the route without the flag) and, under the
+// structured-metadata series, as the builder folds it.
+func BenchmarkMatrixStddevAgg(b *testing.B) {
+	start := time.Unix(1_800_000_000, 0)
+	step, window := 120*time.Second, 5*time.Minute
+	end := start.Add(24 * time.Hour)
+	series := map[string]manualSeriesSamples{}
+	for i := 0; i < 300; i++ {
+		entry := manualSeriesSamples{Metric: map[string]string{"service_name": fmt.Sprintf("svc-%d", i%6), "pod": fmt.Sprintf("pod-%04d", i)}}
+		for at := start.Add(-window); !at.After(end); at = at.Add(time.Minute) {
+			entry.Samples = append(entry.Samples, rangeMetricSample{ts: at.UnixNano(), value: float64(1 + i%5)})
+		}
+		series[canonicalLabelsKey(entry.Metric)] = entry
+	}
+	matrix, err := buildHitsRangeMetricMatrix("count_over_time", series, start, end, step, window, 1<<30)
+	if err != nil {
+		b.Fatal(err)
+	}
+	grouping := &logqlpkg.Grouping{Labels: []string{"service_name"}}
+	b.Run("matrix-then-fold", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = applyMatrixStddevAgg(matrix, "stddev", grouping)
+		}
+	})
+	b.Run("fold-in-builder", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, err := buildHitsRangeMetricMatrixFolded("count_over_time", series, start, end, step, window, 1<<30, &matrixFold{deviation: "stddev", grouping: grouping}); err != nil {
 				b.Fatal(err)
 			}
 		}

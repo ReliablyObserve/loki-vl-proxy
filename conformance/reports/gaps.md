@@ -52,7 +52,7 @@ Loki's query-frontend shape: the status and the text, `text/plain`, no errorType
 | 405 | 3 | 3 | 0 | 0 | 0 | 0 |
 | 429 | 1 | 1 | 0 | 0 | 0 | 0 |
 | 500 | 6 | 6 | 0 | 0 | 0 | 0 |
-| set at run time | 198 | 1 | 194 | 2 | 1 | 1 |
+| set at run time | 199 | 1 | 195 | 2 | 1 | 1 |
 
 The registry holds one item per status (12) and one per Loki error message (56) under `conformance/registry/loki/errors/`; the messages are checked against recorded Loki answers, route by route and error kind by error kind, in the generated [error compatibility coverage](../../docs/error-compatibility-coverage.md).
 
@@ -89,7 +89,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | 2 | 2 | proven |
 | resource_control | `json-metric-unparsed-line-lookup-once` — A `| json` metric looks up a line Loki's parser rejects once, and one spelling sends one set of VictoriaLogs requests | 3 | 1 | partial |
 | semantics | `label-aliases-per-tenant` — Learned field aliases are kept per VictoriaLogs tenant | 7 | 4 | proven |
-| semantics | `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | 12 | 5 | unknown |
+| semantics | `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | 12 | 6 | unknown |
 | semantics | `loki-compatible-profile` — The Loki-compatible profile holds requests and responses to Loki's contract | 14 | 7 | partial |
 | semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 8 | 0 | unknown |
 | identity | `metric-series-identity` — A metric series is named by the stream, its metadata and its parsed labels | 6 | 53 | partial |
@@ -106,7 +106,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
-| resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 6 | partial |
+| resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 7 | partial |
 | resource_control | `peer-cache-push-replay` — Pushes a replica cannot take while its breaker is open are buffered and replayed, so the fleet heals to full replication | 4 | 6 | unknown |
 | resource_control | `peer-cache-query-range-windows` — Log query windows computed by their ring owner are read by the other replicas | 2 | 1 | partial |
 | resource_control | `peer-cache-query-replies` — Completed query replies computed on one replica answer the same request on every replica | 2 | 1 | partial |
@@ -171,6 +171,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/two-parsers-keep-one` | 5 | 2.21s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.40s | 0.01s | 0.01s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
+| `semantics/patterns-history-window-row-bound` | 1 | 0.85s (DP2 patterns of an environment, 1h) | 0.17s | 0.04s | 0.18s | — |
 | `semantics/ip-filter-json-stats-pushdown` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
 | `semantics/ip-label-filter-missing-label` | 2 | 0.58s (IP4 count, json ip=ip(CIDR), 24h) | 0.43s | 0.01s | 0.01s | — |
 | `parser-error-and-label-collision` | 3 | 0.25s (LS8 json count by level_extracted, collision, 6h) | 0.12s | 0.01s | 0.01s | — |
