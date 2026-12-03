@@ -111,15 +111,14 @@ jobs:
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
 
-      - name: Run release validation tests
-        # internal/proxy alone takes 7 to 10 minutes on a hosted runner, at Go's default 10m timeout.
-        run: go test ./... -count=1 -timeout=30m
-
-      - name: Collect validation metrics
+      # The release validation tests. One run of the suite gates the release and gives the
+      # test count and the coverage; a failing test fails the step and is named. It ran twice
+      # before (about 23 minutes each), which held every queued release behind it.
+      # internal/proxy alone takes 7 to 10 minutes on a hosted runner, at Go's default 10m timeout.
+      - name: Run release validation tests and collect metrics
         id: metrics
         run: |
           set -euo pipefail
-          # One run gives both numbers; a failing test is named instead of failing the step silently.
           if ! go test ./... -count=1 -timeout=30m -json -coverprofile=coverage.out > test-results.json 2> test-stderr.log; then
             echo "::error::unit tests failed while collecting release metrics"
             jq -r 'select(.Action=="fail" and .Test != null) | "\(.Package) \(.Test)"' test-results.json | sort -u
@@ -500,23 +499,10 @@ jobs:
         run: |
           set -euo pipefail
           OWNER_LC="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          if ! PUSH_OUT="$(helm push "dist/loki-vl-proxy-${VERSION}.tgz" "oci://ghcr.io/${OWNER_LC}/charts" 2>&1)"; then
-            echo "${PUSH_OUT}"
-            exit 1
-          fi
-          echo "${PUSH_OUT}"
-          # helm prints "Pushed: <ref>:<tag>" and "Digest: sha256:<hex>" (to stderr in Helm 4).
-          DIGEST="$(printf '%s\n' "${PUSH_OUT}" | sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' | head -n1)"
-          PUSHED="$(printf '%s\n' "${PUSH_OUT}" | sed -n 's/^Pushed: //p' | head -n1)"
-          if [ -z "${DIGEST}" ] || [ -z "${PUSHED}" ]; then
-            echo "::error::could not read the pushed chart reference and digest from helm output"
-            exit 1
-          fi
-          REF="${PUSHED%:*}"
-          {
-            echo "digest=${DIGEST}"
-            echo "ref=${REF}"
-          } >> "$GITHUB_OUTPUT"
+          # Retries GHCR's transient 404 right after a push, then reads the tag back and
+          # checks it serves this archive; writes digest= and ref= (see the script).
+          CHART="dist/loki-vl-proxy-${VERSION}.tgz" REMOTE="oci://ghcr.io/${OWNER_LC}/charts" \
+            bash scripts/ci/push_release_chart.sh
 
       - name: Sign the Helm chart (GHCR)
         env:

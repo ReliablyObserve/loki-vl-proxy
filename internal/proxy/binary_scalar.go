@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -95,13 +96,16 @@ func binaryConstantResponse(r *http.Request, value float64, resultType string) (
 	end, endOK := parseLokiTimeToUnixNano(r.FormValue("end"))
 	step, stepOK := parsePositiveStepDuration(r.FormValue("step"))
 	evaluations := stepCount(start, end, int64(step))
-	if !startOK || !endOK || !stepOK || end < start || evaluations > 1000000 {
+	if !startOK || !endOK || !stepOK || end < start {
 		return nil, fmt.Errorf("invalid or excessive scalar evaluation range")
+	}
+	if err := requestBoundsFrom(r.Context()).Check(limitspec.MetricEvalPoints, evaluations); err != nil {
+		return nil, err
 	}
 	ctx := binaryEvaluationContext(r.Context())
 	count := int(evaluations)
-	if count > ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget.outputSamples {
-		return nil, fmt.Errorf("binary expression output sample budget exceeded")
+	if budget := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget; count > budget.outputSamples {
+		return nil, binaryOutputSamplesExceeded(budget, count)
 	}
 	points := make([][]any, 0, count)
 	for i := int64(0); i < evaluations; i++ {

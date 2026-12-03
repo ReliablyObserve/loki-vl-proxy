@@ -1,0 +1,5330 @@
+[
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500 ",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500 ",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500 ",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1e",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1e",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1e",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1 KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1 KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1 KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1KiB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1KiB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1KiB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1Ki",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "999",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "999",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "999",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1,000",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1.5MB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1.5MB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1.5MB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1KB ",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1KB ",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1KB ",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1B",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1B",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1B",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1b",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1b",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1b",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "0x10",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "0x10",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "0x10",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1kB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1kB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1kB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1K",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1K",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1K",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1k",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1k",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1k",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "2 kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "2 kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "2 kb",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "-1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "-1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "-1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "+1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "+1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "+1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "bytes",
+  "Value": "1.0004KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "bytes",
+  "Value": "1.0004KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "bytes",
+  "Value": "1.0004KB",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "499",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "499",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "499",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "501",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "501",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "501",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500.0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500.0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500.0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5e2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5E2",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "+500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": ".5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500.",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500.",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500.",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5_00",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5_0_0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0x1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0x1.f4p8",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0X1F4P0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "+Inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-inf",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-Infinity",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "nan",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "NaN",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "600",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "600",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "600",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1E+3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "9999999999999999999999",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0.0000001",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0.0000001",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0.0000001",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1_000.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0x_1F4p0",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "+.5e3",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "999ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "999ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "999ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "500ms",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1.5h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1.5h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1.5h",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1h30m",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1h30m",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1h30m",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1000000000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1000000000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1000000000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5us",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5us",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5us",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "5µs",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "5µs",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "5µs",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "-1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "-1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "-1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "+1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "+1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "+1s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": " 1s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": " 1s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": " 1s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1S",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1S",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1S",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1sec",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1sec",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1sec",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": ".5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": ".5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": ".5s",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "1.s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "1.s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "1.s",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "duration",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "499",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "501",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500.0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5e2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5e2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5e2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5E2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5E2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5E2",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "+500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "+500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "+500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "-500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "-500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "-500",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": ".5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": ".5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": ".5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500.",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0500",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5_00",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5_00",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5_00",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5_0_0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5_0_0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5_0_0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0x1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0x1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0x1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0x1.f4p8",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0x1.f4p8",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0x1.f4p8",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0x1F4",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0X1F4P0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0X1F4P0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0X1F4P0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1KB",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1kb",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1Ki",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1h",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500ms",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5s",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1d",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1w",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1y",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "+Inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "+Inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "+Inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "-inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "-inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "-inf",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "-Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "-Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "-Infinity",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "nan",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "nan",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "nan",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "NaN",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "NaN",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "NaN",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": " 500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500 ",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "\t500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1,000",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "-1e309",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "-0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "１２３",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "abc",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0b1",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0o7",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1e",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "e5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "--5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "5-",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1.5.5",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "600",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1E+3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1E+3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1E+3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "9999999999999999999999",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "9999999999999999999999",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "9999999999999999999999",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0.0000001",
+  "Status": 200,
+  "Error": "",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "1_000.5",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "1_000.5",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "1_000.5",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "_500",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "500_",
+  "Status": 400,
+  "Error": "LabelFilterErr",
+  "Kept": false
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "0x_1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "0x_1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "0x_1F4p0",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "logfmt",
+  "Kind": "number",
+  "Value": "+.5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "metadata",
+  "Kind": "number",
+  "Value": "+.5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ },
+ {
+  "Origin": "label",
+  "Kind": "number",
+  "Value": "+.5e3",
+  "Status": 200,
+  "Error": "",
+  "Kept": true
+ }
+]

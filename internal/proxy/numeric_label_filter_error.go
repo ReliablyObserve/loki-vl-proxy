@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"io"
 	"maps"
 	"strings"
@@ -15,6 +16,55 @@ import (
 // numericFilterConversion distinguishes label-filter probes from unwrap
 // conversions while sharing their bounded stats-hit confirmation path.
 const numericFilterConversion = "label_filter"
+
+// numericCheckOperation is the internal operation (loki_vl_proxy_internal_operation_total and its duration) of the
+// conversion check of a numeric, duration or size label filter after a parser: a read of a pipeline whose
+// conversion errors Loki answers (lower.NumericEqualityErrorPipeline) is counted as marked or unmarked, and each
+// lookup of the rows the read marked by what it found, with its time.
+const numericCheckOperation = "numeric_filter_conversion_check"
+
+const (
+	// numericCheckMarked: the read marks the rows Loki fails to convert (the guarded exact form).
+	numericCheckMarked = "read_marked"
+	// numericCheckUnmarked: the read does not mark them (a guarded text past the lowering's length budget, or a
+	// read the lowering does not write), so Loki's error is not answered for that read.
+	numericCheckUnmarked = "read_unmarked"
+	// numericCheckError: a marked row holds a value Loki fails to convert; the request answers Loki's 400.
+	numericCheckError = "lookup_error"
+	// numericCheckConverted: every marked row is one Loki converts; the answer stands.
+	numericCheckConverted = "lookup_converted"
+	// numericCheckUnconfirmed: the lookup could not decide; the request answers Loki's failed-backend error.
+	numericCheckUnconfirmed = "lookup_unconfirmed"
+)
+
+// observeNumericRead counts a translated read of a query whose numeric conversion check applies: marked when its
+// text carries the guarded form's error mark.
+func (p *Proxy) observeNumericRead(ctx context.Context, check *unwrapCheck, query string) {
+	if !check.hasNumericProbe() {
+		return
+	}
+	outcome := numericCheckUnmarked
+	if strings.Contains(query, numericErrorMark) {
+		outcome = numericCheckMarked
+	}
+	p.observeInternalOperation(ctx, numericCheckOperation, outcome, 0)
+}
+
+// numericErrorMark is the pipe the guarded exact form writes for a value Loki fails to convert.
+const numericErrorMark = `"LabelFilterErr" as __error__`
+
+// hasNumericProbe reports a probe of a numeric label filter's conversion errors.
+func (c *unwrapCheck) hasNumericProbe() bool {
+	if c == nil {
+		return false
+	}
+	for _, probe := range c.probes {
+		if probe.numeric {
+			return true
+		}
+	}
+	return false
+}
 
 // These trusted pipes share one typed condition and are encoded once. Request
 // rewrites append them without parsing or rebuilding the condition.
@@ -110,7 +160,7 @@ func (c *unwrapCheck) numericRowHit(base string, ts int64) {
 // does not request must not become runtime errors or change generated errors.
 // It also binds each physical base to its originating typed operand.
 func (c *unwrapCheck) numericQuery(input, query string) string {
-	if !strings.Contains(query, `"LabelFilterErr" as __error__`) {
+	if !strings.Contains(query, numericErrorMark) {
 		return query
 	}
 	var probes []unwrapErrorProbe

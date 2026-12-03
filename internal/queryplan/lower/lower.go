@@ -53,8 +53,14 @@ type Profile struct {
 	// aliasReads are the aliases (AliasField) the plan's groupings name (withAliasReads): a metric query keeps the
 	// value a stream stores under such a name itself, which a parser overwrites, as it keeps a stream label's.
 	aliasReads []string
+	// NumericGuardMaxQueryBytes bounds the text of a log query written with the guarded numeric form
+	// (-numeric-filter-guard-max-query-bytes); 0 is DefaultNumericGuardMaxQueryBytes.
+	NumericGuardMaxQueryBytes int
 	// metric says the log query is the one of a metric row (metricLogQuery).
 	metric bool
+	// numericUnguarded writes a pipeline whose numeric conversion errors the lowering marks without the guarded form,
+	// for a query past its guarded text bound (numericGuardTextBytes, logSelectQuery).
+	numericUnguarded bool
 	// ServiceNameStreamLabelOnly writes a positive service_name selector matcher with the stream filter of the
 	// streams that can hold its rows (translate.SelectorOptions): the operator's -service-name-stream-label-only.
 	ServiceNameStreamLabelOnly bool
@@ -159,15 +165,44 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 
 // logSelectQuery is the typed query logSelect prints: a range aggregation appends its stats pipe to it. The bool says
 // it holds the pipes that derive detected_level for a filter on it.
+// DefaultNumericGuardMaxQueryBytes bounds the text of a log query written with the guarded numeric form: VictoriaLogs refuses a
+// query longer than its -search.maxQueryLen (16384 bytes by default) before it reads data, and a request may embed the
+// log query in a longer stats query or send it twice. Past it the query is written without the guard
+// (numericUnguarded), as a query whose pipeline does not mark conversion errors: it answers instead of failing, with the
+// remaining difference of semantics/label-filter-numeric-error-label. About ten comparisons fit, three on a name with an
+// underscore (one guard and mark per key it is read from).
+// The bound is -numeric-filter-guard-max-query-bytes (Profile.NumericGuardMaxQueryBytes), in the limits registry.
+const DefaultNumericGuardMaxQueryBytes = 8192
+
+// numericGuardTextBytes is prof's bound of the guarded form's text.
+func numericGuardTextBytes(prof Profile) int {
+	if prof.NumericGuardMaxQueryBytes > 0 {
+		return prof.NumericGuardMaxQueryBytes
+	}
+	return DefaultNumericGuardMaxQueryBytes
+}
+
 func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool, error) {
+	q, wrote, guarded, err := logSelectQueryForm(sel, prof)
+	if err != nil || !guarded || len(q.String()) <= numericGuardTextBytes(prof) {
+		return q, wrote, err
+	}
+	prof.numericUnguarded = true
+	q, wrote, _, err = logSelectQueryForm(sel, prof)
+	return q, wrote, err
+}
+
+// logSelectQueryForm is logSelectQuery in the form prof asks for; guarded reports a query written with the guarded
+// numeric form.
+func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query, _, guarded bool, _ error) {
 	sel, levels, c := detectedLevelStages(sel, prof)
 	if c != "" {
-		return logsql.Query{}, false, &NotLoweredError{Construct: c}
+		return logsql.Query{}, false, false, &NotLoweredError{Construct: c}
 	}
 	defs := definitions(sel)
 	staged, read, restore, err := stagePipes(sel, prof, defs)
 	if err != nil {
-		return logsql.Query{}, false, err
+		return logsql.Query{}, false, false, err
 	}
 	// The label filters of a metric row read the field the stored value was put back into, not the copy.
 	filterRead := read
@@ -176,11 +211,11 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 	}
 	lf, err := labelFilters(sel, prof, filterRead, defs, levels.any)
 	if err != nil {
-		return logsql.Query{}, false, err
+		return logsql.Query{}, false, false, err
 	}
 	if len(lf.bases) > 0 {
 		if staged, err = extractedUnpacks(sel, staged, lf.bases); err != nil {
-			return logsql.Query{}, false, err
+			return logsql.Query{}, false, false, err
 		}
 	}
 	q := queryParts{pipes: pipeRoom(sel, staged, lf, len(read) > 0, levels.any), room: filterRoom(sel, lf)}
@@ -212,24 +247,12 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 			continue
 		}
 		if _, ok := st.(*queryplan.LabelFilter); ok {
-			f := lf.filter(i)
-			if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
-				q.pipe(lf.pre[i]...)
-			}
-			if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
-				q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
-			}
-			if (q.lastPipe || afterParser) && translate.IsFieldFilterExpr(f) {
-				q.own(f)
-			} else {
-				q.add(f)
-				q.lastPipe = false
-			}
+			lf.write(i, &q, afterParser)
 			continue
 		}
 		lf, ok := st.(*queryplan.LineFilter)
 		if !ok {
-			return logsql.Query{}, false, &NotLoweredError{Construct: "LogSelect pipeline"}
+			return logsql.Query{}, false, false, &NotLoweredError{Construct: "LogSelect pipeline"}
 		}
 		if lf.Op == logql.LineFilterContainsPat || lf.Op == logql.LineFilterExcludePat {
 			values := []string{lf.Value}
@@ -246,7 +269,7 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 		}
 		f, ok := translate.LineFilter(lf)
 		if !ok {
-			return logsql.Query{}, false, &NotLoweredError{Construct: "LogSelect line filter"}
+			return logsql.Query{}, false, false, &NotLoweredError{Construct: "LogSelect line filter"}
 		}
 		if f != nil {
 			q.add(f)
@@ -260,9 +283,9 @@ func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool,
 	f, err := translate.StreamSelectorFilterOpts(sel.Matchers, prof.Label, prof.StreamFields, logsql.QuoteFieldName,
 		translate.SelectorOptions{ServiceNameStreamLabelOnly: prof.ServiceNameStreamLabelOnly})
 	if err != nil {
-		return logsql.Query{}, false, err
+		return logsql.Query{}, false, false, err
 	}
-	return selectQuery(f, q.filters, q.pipes), level.wrote, nil
+	return selectQuery(f, q.filters, q.pipes), level.wrote, len(lf.numericFlags) > 0, nil
 }
 
 // queryParts are the parts of a log query the lowering writes, in the string translator's order: the filters in
@@ -331,6 +354,9 @@ func appendScratchDeletes(pipes []logsql.Pipe, lf filterStages, read bool) []log
 	if len(lf.bases) > 0 {
 		pipes = append(pipes, translate.ExtractedDelete())
 	}
+	if len(lf.numericFlags) > 0 {
+		pipes = append(pipes, logsql.PipeDelete{Labels: lf.numericFlags})
+	}
 	return pipes
 }
 
@@ -357,6 +383,7 @@ func pipeRoom(sel *queryplan.LogSelect, staged [][]logsql.Pipe, lf filterStages,
 		if stage.conversionError != nil {
 			room++
 		}
+		room += len(stage.pipes)
 	}
 	for _, st := range sel.Stages[first+1:] {
 		switch st.(type) {
@@ -364,7 +391,7 @@ func pipeRoom(sel *queryplan.LogSelect, staged [][]logsql.Pipe, lf filterStages,
 			room++
 		}
 	}
-	for _, d := range [...]bool{len(lf.reserved) > 0, read, len(lf.bases) > 0} {
+	for _, d := range [...]bool{len(lf.reserved) > 0, read, len(lf.bases) > 0, len(lf.numericFlags) > 0} {
 		if d {
 			room++
 		}
@@ -409,9 +436,30 @@ func filterRoom(sel *queryplan.LogSelect, lf filterStages) int {
 // answers NotLoweredError for a query whose label filters the lowering does not write: a filter on
 // detected_level or service_name (the string translator derives them), a value that is not a valid literal, and a
 // label that translates to several parsed keys or to no field.
+// write adds the label filter of stage i to q: its pre-pipes, the guarded numeric form's guard and error mark, and the
+// filter, as a pipe of its own after a pipe or a json or logfmt parser (afterParser) when it is a field filter.
+func (lf filterStages) write(i int, q *queryParts, afterParser bool) {
+	f := lf.filter(i)
+	if len(lf.pre) > 0 && len(lf.pre[i]) > 0 {
+		q.pipe(lf.pre[i]...)
+	}
+	if len(lf.numeric) > 0 && len(lf.numeric[i].pipes) > 0 {
+		q.pipe(lf.numeric[i].pipes...)
+	}
+	if len(lf.numeric) > 0 && lf.numeric[i].conversionError != nil {
+		q.pipe(logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: lf.numeric[i].conversionError})
+	}
+	if (q.lastPipe || afterParser) && translate.IsFieldFilterExpr(f) {
+		q.own(f)
+	} else {
+		q.add(f)
+		q.lastPipe = false
+	}
+}
+
 func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stageDefs, levels bool) (filterStages, error) {
 	var res filterStages
-	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: NumericEqualityErrorPipeline(sel.Stages), aliasField: prof.AliasField}
+	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && NumericEqualityErrorPipeline(sel.Stages), aliasField: prof.AliasField}
 	var seenNumericErrors logsql.AnyOf
 	trackNumericErrors := lb.numericErrorMode && numericPipelineFiltersError(sel.Stages)
 	numericAlreadyFailed := false
@@ -461,6 +509,7 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 			}
 		} else {
 			// A filter on a label a matcher drop before it removes reads the stored value (dropHoistedFilter).
+			lb.numericFlag = numericFlagField(i)
 			filter = dropHoistedFilter(sel, i, labelFilter(lbl.Expr, &lb), lb.label, prof.metric)
 		}
 		if lb.bad != "" {
@@ -468,6 +517,11 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 		}
 		if lb.numericErrorMode {
 			res.numeric[i] = numericFilterStage{filter: filter, conversionError: lb.numericError}
+			if len(lb.numericGuards) > 0 {
+				res.numeric[i].pipes = lb.numericStagePipes()
+				res.numericFlags = append(res.numericFlags, lb.numericFlag)
+				lb.numericGuards, lb.numericClassifies, lb.numericFields = nil, nil, nil
+			}
 		} else {
 			res.filters[i] = filter
 		}
@@ -517,10 +571,15 @@ type filterStages struct {
 	// guards keep the streams with the tag a stage of one such comparison needs (reservedGuard).
 	reserved []string
 	guards   []logsql.FilterExpr
+	// numericFlags are the scratch fields of the numeric comparisons' guards, deleted at the end.
+	numericFlags []string
 }
 
 type numericFilterStage struct {
 	filter, conversionError logsql.FilterExpr
+	// pipes flag the rows the stage's comparison reads the long way and then mark among them the rows Loki fails to
+	// convert (numericGuardedFilters): every guard first, then every mark (leafBuilder.numericStagePipes).
+	pipes []logsql.Pipe
 }
 
 func (f *filterStages) initFilters(n int, numeric bool) {
@@ -608,6 +667,14 @@ type leafBuilder struct {
 	reserved, stageReserved []string
 	numericError            logsql.FilterExpr
 	numericErrorMode        bool
+	// numericFlag is the guard field of the stage being built, numericGuards the guard pipes its comparison wrote, one
+	// per field the label is read from (a sanitized name's key alternatives).
+	numericFlag   string
+	numericGuards []logsql.Pipe
+	// numericClassifies are the pipes that mark the flagged rows Loki fails to convert (numericGuardedFilters), one per
+	// field, and numericFields those fields.
+	numericClassifies []logsql.PipeFormat
+	numericFields     []string
 	// aliasField is the profile's AliasField.
 	aliasField func(string) string
 }

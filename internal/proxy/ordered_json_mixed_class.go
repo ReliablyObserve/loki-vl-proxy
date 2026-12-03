@@ -82,8 +82,13 @@ func newMixedJSONRowClass(label string) (*mixedJSONRowClass, bool) {
 // is no less safe for a trimmed, nested, dotted or long other key, and the native count takes it. The recorded Loki
 // answers for those rows, both orders, through real VictoriaLogs 1.49 and 1.54, are
 // TestOrderedMixedStatsShapeKeysMatchRecordedLoki; the duplicate-key, hazard and target guards are the same for both.
+// classKeyLengthOK bounds the key a native class reads: its guards spell the key into the query.
+func classKeyLengthOK(key string) bool {
+	return len(key) <= 128
+}
+
 func newMixedJSONRowClassFor(label string, explicit bool) (*mixedJSONRowClass, bool) {
-	if len(label) > 128 || !orderedJSONPushdownLabelOK(label) || !isValidLabelName(label) || strings.HasPrefix(label, "_") ||
+	if !classKeyLengthOK(label) || !orderedJSONPushdownLabelOK(label) || !isValidLabelName(label) || strings.HasPrefix(label, "_") ||
 		strings.HasSuffix(label, "_extracted") || label == "level" {
 		return nil, false
 	}

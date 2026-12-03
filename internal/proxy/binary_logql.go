@@ -8,8 +8,10 @@ import (
 	"hash/maphash"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
@@ -18,18 +20,25 @@ import (
 type binaryEvaluationKey struct{}
 type binaryEvaluationState struct {
 	depth     int
+	maxDepth  int // -binary-metric-max-depth
 	remaining *int
 	budget    *binaryExecutionBudget
 }
 
+// nextBinaryEvaluation is r as one more operand evaluation of its binary expression, one level deeper, or the
+// resolver's answer when the request is over -binary-metric-max-depth or -binary-metric-max-evaluations.
 func nextBinaryEvaluation(r *http.Request) (*http.Request, error) {
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
 	r = r.WithContext(binaryEvaluationContext(r.Context()))
 	state := r.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState)
-	if state.depth >= 64 || *state.remaining <= 0 {
-		return nil, fmt.Errorf("binary expression evaluation limit exceeded")
+	if state.depth >= state.maxDepth {
+		return nil, limitExceeded(limitspec.BinaryDepth, int64(state.maxDepth), int64(state.depth)+1)
+	}
+	if *state.remaining <= 0 {
+		limit := int64(executionLimitsFrom(r.Context()).BinaryEvaluations)
+		return nil, limitExceeded(limitspec.BinaryEvaluations, limit, limit+1)
 	}
 	*state.remaining--
 	state.depth++
@@ -179,7 +188,7 @@ func (p *Proxy) evaluateBinaryLogQLOperandFiltered(r *http.Request, expr logqlpk
 	w := &binaryOperandResponse{header: make(http.Header), limit: p.limits().BufferedBackendBodyBytes, filter: filter, holdOverflow: holdOverflow}
 	child, err := nextBinaryEvaluation(r)
 	if err != nil {
-		p.writeError(w, http.StatusBadRequest, err.Error())
+		p.writeErr(w, r.Context(), err)
 		return w
 	}
 	// The operand's printed LogQL is the child's query and the text a vector(n) is read from: printed once.
@@ -376,7 +385,15 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 	} else if rightScalar {
 		result, err = matchBinaryScalarContext(r.Context(), bodies[0], rightValue, false, expr.Op, resultType, expr.ReturnBool)
 	} else {
+		budget := r.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState).budget
+		before := *budget
 		result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+		if p.readOperandsUnderSampleBound(r, expr, resultType, &bodies, budget, before, err) {
+			result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+			if err == nil {
+				p.metrics.RecordLimitHit(strings.TrimPrefix(flagBinaryMetricMaxOperandSamples, "-"), limitspec.Fallback.String())
+			}
+		}
 	}
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
@@ -433,6 +450,38 @@ func (p *Proxy) evaluateBinaryOperands(r *http.Request, expr *logqlpkg.BinOpExpr
 		bodies[0] = response.body.Bytes()
 	}
 	return bodies, nil
+}
+
+// readOperandsUnderSampleBound answers a join that failed on -binary-metric-max-operand-samples (err) the way an
+// operand over the bytes it may buffer is answered: each filterable operand over the bound is read again keeping
+// only the series the other operand's keys match (evaluateBinaryOperandForJoin), and the join's budget is given back
+// as it was before the failed join (before), so the caller can join once more. It reports whether an operand was read
+// again; false leaves err the answer. The join counts samples itself, so a join within the bound costs nothing here.
+func (p *Proxy) readOperandsUnderSampleBound(r *http.Request, expr *logqlpkg.BinOpExpr, resultType string, bodies *[2][]byte, budget *binaryExecutionBudget, before binaryExecutionBudget, err error) bool {
+	if id, ok := boundOf(err); !ok || id != limitspec.BinaryOperandSamples {
+		return false
+	}
+	limit := requestBoundsFrom(r.Context()).Value(limitspec.BinaryOperandSamples)
+	original := *bodies
+	*budget = before
+	read := false
+	for side := range original {
+		if !binaryOperandFilterable(expr, side) {
+			continue
+		}
+		if _, over := operandSamplesOver(original[side], limit); !over {
+			continue
+		}
+		// The captured answer's bytes are given back, as for an operand that overflowed its capture.
+		held := &binaryOperandResponse{charged: len(original[side])}
+		response := p.evaluateBinaryOperandForJoin(r, expr, side, original[1-side], held, resultType)
+		if response == held || response.status >= http.StatusBadRequest {
+			return false
+		}
+		bodies[side] = response.body.Bytes()
+		read = true
+	}
+	return read
 }
 
 // writeBinaryOperandFailure answers an operand's failure as the expression's.

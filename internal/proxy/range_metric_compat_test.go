@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1453,6 +1454,7 @@ func TestQueryRange_RateParserStageTumblingUsesVLNative(t *testing.T) {
 	// (fast path), NOT to the slow /select/logsql/query raw-log-fetch path.
 	base := time.Unix(1699999200, 0).UTC() // epoch-aligned: no known VL version, so no offset arg
 	var statsCalled, slowCalled bool
+	var probes atomic.Int64
 
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1461,6 +1463,11 @@ func TestQueryRange_RateParserStageTumblingUsesVLNative(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"app":"api-gateway"},"values":[[1700000300,"0.5"]]}]}}`)
 		case "/select/logsql/query":
+			if isNumericSliceProbe(r) { // the number filter's first-slice probe of conversion errors, not a raw-log fetch
+				probes.Add(1)
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				return
+			}
 			slowCalled = true
 			t.Error("slow raw-log-fetch path must NOT be called for tumbling-window parser-stage rate")
 			w.Header().Set("Content-Type", "application/x-ndjson")
@@ -1493,6 +1500,9 @@ func TestQueryRange_RateParserStageTumblingUsesVLNative(t *testing.T) {
 	if !statsCalled {
 		t.Error("expected /select/logsql/stats_query_range to be called for tumbling parser-stage rate")
 	}
+	if n := probes.Load(); n > 1 {
+		t.Errorf("the first-slice probe ran %d times, want at most once", n)
+	}
 }
 
 func TestQueryRange_RateParserStageSlidingStaysManual(t *testing.T) {
@@ -1500,10 +1510,16 @@ func TestQueryRange_RateParserStageSlidingStaysManual(t *testing.T) {
 	// parser stage and the post-parser filter, with no raw log fetch.
 	base := time.Unix(1700000040, 0).UTC() // step-aligned, as Loki aligns metric ranges
 	var slowCalled, statsCalled bool
+	var probes atomic.Int64
 
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/select/logsql/query":
+			if isNumericSliceProbe(r) { // the number filter's first-slice probe of conversion errors, not a raw-log fetch
+				probes.Add(1)
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				return
+			}
 			slowCalled = true
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			fmt.Fprintf(w,
@@ -1538,5 +1554,8 @@ func TestQueryRange_RateParserStageSlidingStaysManual(t *testing.T) {
 	}
 	if slowCalled || !statsCalled {
 		t.Errorf("expected window buckets without a raw log fetch, got raw=%v stats=%v", slowCalled, statsCalled)
+	}
+	if n := probes.Load(); n > 1 {
+		t.Errorf("the first-slice probe ran %d times, want at most once", n)
 	}
 }

@@ -84,6 +84,7 @@ smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
 smoke	internal/proxy	FuzzSortQuantileSamples	12s	-	quantile counts time sort
 smoke	internal/proxy	FuzzRateCounterOneSample	12s	-	rate_counter one-sample proof vs Loki
 smoke	internal/proxy	FuzzFoldBinaryAggregation	12s	-	fold an aggregation over a binary
+smoke	internal/proxy	FuzzOperandSamplesOver	12s	-	the byte scan deciding a binary operand is over -binary-metric-max-operand-samples counts what the join reads
 smoke	internal/proxy	FuzzVectorLiteralReadings	12s	-	the lowering reads the text of a vector(n) operand as the proxy's binary route does
 smoke	internal/proxy	FuzzMatrixFoldSink	12s	-	bucket matrix folded as it is built vs fold of the encoded matrix
 smoke	internal/proxy	FuzzParserProbeLeavesBinaries	12s	-	parser probe leaves a binary to its operands
@@ -189,6 +190,7 @@ smoke	internal/queryplan/lower	FuzzUnpackLowering	12s	-	an unpack under a range 
 smoke	internal/queryplan/lower	FuzzLabelFilterAfterParserLowering	12s	-	label filters after a json or logfmt parser lower to the query the string translator writes, byte for byte
 smoke	internal/queryplan/lower	FuzzNumericEqualityLowering	12s	-	numeric, duration and bytes equality after a json or logfmt parser lower to a numeric comparison on any literal, or leave it to the string translator
 smoke	internal/queryplan/lower	FuzzNumericEqualitySpellings	12s	-	factored duration and bytes equality spellings only accept values converting to the exact literal
+smoke	internal/queryplan/lower	FuzzNumericGuardedLowering	12s	-	numeric, duration and size comparisons after a json or logfmt parser lower to a text VictoriaLogs reads back, with the error mark where the guarded form covers them
 smoke	internal/queryplan/lower	FuzzExtractLowering	12s	-	regexp and pattern parsers and decolorize lower to the query the string translator writes
 smoke	internal/queryplan/lower	FuzzFormatLowering	12s	-	line_format and label_format lower to the query the string translator writes
 smoke	internal/proxy	FuzzParseLokiTimeIntegerFastPath	12s	-	Loki time parse: integer fast path equals the layouts-first parse

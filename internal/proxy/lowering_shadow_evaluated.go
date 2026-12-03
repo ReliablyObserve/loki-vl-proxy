@@ -65,7 +65,7 @@ func (p *Proxy) evaluatedShadowProfile(in evaluatedShadowInput) lower.Profile {
 	p.configMu.RUnlock()
 	caps := p.logsqlCapabilities()
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-	return loweringProfile(labelFn, streamFields, caps, false)
+	return p.loweringProfile(labelFn, streamFields, caps, false)
 }
 
 // evaluatedShadowConstruct is the construct label of a proxy-evaluated root: the node kind, and for a stddev or

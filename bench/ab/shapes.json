@@ -34,6 +34,65 @@
   ]
  },
  "sets": {
+  "numeric-filter-guard": {
+   "description": "Numeric, duration and size label filters after one json or logfmt parser (PR for semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert. NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read), NG5 is a duration filter on integer statuses, which Loki fails to convert on every line (Loki's 400 for the metric, before: 200 with no line). Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "NG1 logs, json status >= 500",
+     "query": "{service_name=\"api-gateway\"} | json | status >= 500",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
+    },
+    {
+     "name": "NG2 count, json status >= 500",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG3 rate by method, json status >= 400",
+     "query": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG4 count, json status == 200",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status == 200 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG5 count, json status >= 1s (Loki: conversion error)",
+     "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG6 count, logfmt amount > 5000",
+     "query": "sum(count_over_time({service_name=\"payment-service\"} | logfmt | amount > 5000 [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "json-filter-pushdown": {
    "description": "| json / | logfmt range metrics with label filters on parsed fields (PR #611). Grafana Explore log volume and Logs Drilldown field breakdowns over a JSON stream.",
    "ranges": [
@@ -4043,6 +4102,34 @@
       "loki_api_v1_query"
      ],
      "instant": true
+    }
+   ]
+  },
+  "mixed-parser-ungrouped-filter": {
+   "description": "An ungrouped sum over `| json | logfmt` with a label filter after both parsers (semantics/ungrouped-mixed-parser-sum-filter). The parser probe removed one of the two parsers (a wrong count); the presence class now counts the rows natively in one VictoriaLogs scan that marks the rows the unpack and Loki's parsers can read differently, and the buckets holding one are read raw by the mixed evaluator. MU1 is a presence filter, MU2 an equality filter under a rate. The bench seed holds no stream of both formats: payment-service is pure logfmt (about 60,000 rows a day), where the probe kept the right parser, so the base build answers these like Loki; the rows show what the exact class costs on a single-format stream (its guards, about 1.2-1.9x the base build on a 1,000,000-row-a-day logfmt stream).",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "MU1 ungrouped count, json, logfmt, presence filter",
+     "query": "sum(count_over_time({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | method!=\"\" [5m]))",
+     "covers": [
+      "semantics/ungrouped-mixed-parser-sum-filter",
+      "parser-json",
+      "parser-logfmt",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "MU2 ungrouped rate, json, logfmt, equality filter",
+     "query": "sum by () (rate({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | method=\"card\" [5m]))",
+     "covers": [
+      "semantics/ungrouped-mixed-parser-sum-filter",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
