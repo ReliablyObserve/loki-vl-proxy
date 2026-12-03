@@ -221,3 +221,6 @@ func boundField(l *executionLimits, id limitspec.ID) *int {
 func (p *Proxy) recordBoundFallback(id limitspec.ID) {
 	p.metrics.RecordLimitHit(strings.TrimPrefix(boundFlags[id], "-"), limitspec.Fallback.String())
 }
+
+// bindJSONMarkMemo sets the per-process memo of marked query texts to this proxy's bounds.
+func (p *Proxy) bindJSONMarkMemo() { jsonMarkedTexts.setBounds(boundsOf(p.execLimits)) }

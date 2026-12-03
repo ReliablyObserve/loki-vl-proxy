@@ -438,13 +438,13 @@ var jsonMarkedTexts = &jsonMarkMemo{entries: map[string]jsonMarkedText{}, max: D
 	maxBytes: DefaultJSONErrorCheckMemoMaxBytes, maxText: DefaultJSONErrorCheckMemoMaxTextBytes}
 
 // setBounds sets the memo's bounds from the proxy's limits (-json-error-check-memo-max-entries, -memo-max-bytes and
-// -memo-max-text-bytes). The memo is one per process, so the last proxy built sets them; the flags are instance-wide.
-func (m *jsonMarkMemo) setBounds(b requestBounds, onBound func(limitspec.ID)) {
+// -memo-max-text-bytes). The memo is one per process, so the last proxy built sets them; the flags are instance-wide. It holds
+// no reference to the proxy that set them.
+func (m *jsonMarkMemo) setBounds(b requestBounds) {
 	m.mu.Lock()
 	m.max = int(b.Value(limitspec.JSONErrorMemoEntries))
 	m.maxBytes = int(b.Value(limitspec.JSONErrorMemoBytes))
 	m.maxText = int(b.Value(limitspec.JSONErrorMemoTextBytes))
-	m.onBound = onBound
 	m.mu.Unlock()
 }
 
@@ -461,21 +461,17 @@ type jsonMarkMemo struct {
 	// maxText is the longest query text the memo keeps; a longer one is marked on every read (0: the default).
 	maxText int
 	bytes   int
-	onBound func(limitspec.ID)
 }
 
 // mark is mark(query) through the memo; rows tells the raw-row form, spec the mark's own prefix (markSpec).
 func (m *jsonMarkMemo) mark(query string, rows bool, spec string, mark func(string) (string, bool)) (string, bool) {
 	m.mu.Lock()
-	maxText, onBound := m.maxText, m.onBound
+	maxText := m.maxText
 	m.mu.Unlock()
 	if maxText <= 0 {
 		maxText = DefaultJSONErrorCheckMemoMaxTextBytes
 	}
 	if len(query) > maxText {
-		if onBound != nil {
-			onBound(limitspec.JSONErrorMemoTextBytes)
-		}
 		return mark(query) // a very long text is marked each time: the memo stays bounded in bytes
 	}
 	key := spec + "s" + query
@@ -494,9 +490,6 @@ func (m *jsonMarkMemo) mark(query string, rows bool, spec string, mark func(stri
 	if len(m.entries) >= m.max || m.maxBytes > 0 && m.bytes+size > m.maxBytes {
 		clear(m.entries)
 		m.bytes = 0
-		if m.onBound != nil {
-			m.onBound(limitspec.JSONErrorMemoEntries)
-		}
 	}
 	m.entries[key] = jsonMarkedText{text: text, ok: ok}
 	m.bytes += size

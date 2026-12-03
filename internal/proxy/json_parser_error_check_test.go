@@ -566,12 +566,12 @@ func TestJSONErrorCheckBoundsFollowFlags(t *testing.T) {
 		t.Errorf("%d hits kept, bounds reported %v; want 2 and the hits bound once", len(j.rawHits), noted)
 	}
 	m := &jsonMarkMemo{entries: map[string]jsonMarkedText{}}
-	m.setBounds(b, func(id limitspec.ID) { noted = append(noted, id) })
+	m.setBounds(b)
 	calls := 0
 	mark := func(q string) (string, bool) { calls++; return q, true }
 	m.mark("longer than eight bytes", false, "t", mark)
 	m.mark("longer than eight bytes", false, "t", mark)
-	if calls != 2 || noted[len(noted)-1] != limitspec.JSONErrorMemoTextBytes {
-		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times, reported %v; want 2", calls, noted)
+	if calls != 2 {
+		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times; want 2 (it is not kept)", calls)
 	}
 }
