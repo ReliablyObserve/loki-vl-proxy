@@ -2388,6 +2388,8 @@
     "internal/proxy/logfmt_risk_candidates_test.go | parser-logfmt",
     "internal/proxy/logfmt_risk_candidates_test.go | quality/logfmt-parse-risk-candidates",
     "internal/proxy/logfmt_risk_candidates_test.go | severity-detected-level-derivation",
+    "internal/proxy/logfmt_risk_spelling_test.go | parser-logfmt",
+    "internal/proxy/logfmt_risk_spelling_test.go | quality/logfmt-parse-risk-candidates",
     "internal/proxy/logql_grammar_rejects_test.go | semantics/binary-on-without-label-list-accepted",
     "internal/proxy/logql_grammar_rejects_test.go | semantics/parser-reads-unicode-blank-as-white-space",
     "internal/proxy/logql_grammar_rejects_test.go | semantics/range-duration-grammar-wider-than-loki",
@@ -3882,6 +3884,8 @@
     "test/e2e-compat/logfmt_risk_candidates_test.go | parser-logfmt",
     "test/e2e-compat/logfmt_risk_candidates_test.go | quality/logfmt-parse-risk-candidates",
     "test/e2e-compat/logfmt_risk_candidates_test.go | severity-detected-level-derivation",
+    "test/e2e-compat/logfmt_risk_probe_spelling_test.go | parser-logfmt",
+    "test/e2e-compat/logfmt_risk_probe_spelling_test.go | quality/logfmt-parse-risk-candidates",
     "test/e2e-compat/logql_unicode_runes_test.go | loki_api_v1_query_range",
     "test/e2e-compat/logql_unicode_runes_test.go | semantics/logql-unicode-runes",
     "test/e2e-compat/logql_whitespace_test.go | loki_api_v1_query_range",
@@ -4245,7 +4249,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1036,
+      "go": 1038,
       "playwright": 3
     },
     "page_kinds": {

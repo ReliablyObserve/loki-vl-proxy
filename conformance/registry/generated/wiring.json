@@ -1239,10 +1239,12 @@
     "parser-logfmt": [
       "internal/proxy/drilldown_breakdown_exact_test.go",
       "internal/proxy/logfmt_risk_candidates_test.go",
+      "internal/proxy/logfmt_risk_spelling_test.go",
       "internal/proxy/ordered_json_conditional_unpack_test.go",
       "internal/translator/unwrap_logfmt_narrow_test.go",
       "test/e2e-compat/logfmt_existence_filter_test.go",
       "test/e2e-compat/logfmt_risk_candidates_test.go",
+      "test/e2e-compat/logfmt_risk_probe_spelling_test.go",
       "test/e2e-compat/query_semantics_matrix_test.go",
       "test/e2e-compat/unwrap_logfmt_narrowed_test.go"
     ],
@@ -1500,7 +1502,9 @@
     ],
     "quality/logfmt-parse-risk-candidates": [
       "internal/proxy/logfmt_risk_candidates_test.go",
-      "test/e2e-compat/logfmt_risk_candidates_test.go"
+      "internal/proxy/logfmt_risk_spelling_test.go",
+      "test/e2e-compat/logfmt_risk_candidates_test.go",
+      "test/e2e-compat/logfmt_risk_probe_spelling_test.go"
     ],
     "quality/metadata-bounded-staleness": [
       "internal/proxy/metadata_edge_refresh_test.go",
@@ -5231,6 +5235,10 @@
       "quality/logfmt-parse-risk-candidates",
       "severity-detected-level-derivation"
     ],
+    "internal/proxy/logfmt_risk_spelling_test.go": [
+      "parser-logfmt",
+      "quality/logfmt-parse-risk-candidates"
+    ],
     "internal/proxy/logql_grammar_rejects_test.go": [
       "semantics/binary-on-without-label-list-accepted",
       "semantics/parser-reads-unicode-blank-as-white-space",
@@ -7899,6 +7907,10 @@
       "quality/logfmt-parse-risk-candidates",
       "severity-detected-level-derivation"
     ],
+    "test/e2e-compat/logfmt_risk_probe_spelling_test.go": [
+      "parser-logfmt",
+      "quality/logfmt-parse-risk-candidates"
+    ],
     "test/e2e-compat/logql_unicode_runes_test.go": [
       "loki_api_v1_query_range",
       "semantics/logql-unicode-runes"
@@ -8474,7 +8486,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1039,
+  "tests_with_markers": 1041,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
