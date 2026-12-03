@@ -132,6 +132,7 @@ When `-patterns-persist-path` is set:
 - Snapshot is written to disk periodically (`-patterns-persist-interval`) and on graceful shutdown.
 - On startup, proxy restores disk snapshot first, then merges peer snapshots (newest entry wins per cache key).
 - Readiness remains `503` until startup warm completes.
+- The snapshot carries a version. A snapshot of an earlier version, on disk or on a peer, is not restored and the next write replaces it; peers of different versions do not restore each other's snapshots. Version 2 came with per-tenant learned field aliases: a snapshot entry is found by tenant and query alone, so an entry an earlier build saved may have been translated with another tenant's aliases.
 
 Retention model:
 

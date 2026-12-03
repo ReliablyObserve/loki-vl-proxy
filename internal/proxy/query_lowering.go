@@ -45,8 +45,14 @@ var QueryPlanFlippedLogStages = []string{"LevelFilter", "UnspacedParser", "JSON"
 
 // loweringProfile is the lowering's view of the options the string translator is given: the one place the
 // translator's options become a lower.Profile, shared by the flip and the live shadow.
-func loweringProfile(label translate.LabelTranslateFunc, streamFields map[string]bool, caps logsql.Capabilities, keepLine bool) lower.Profile {
-	return lower.Profile{Caps: caps, Label: label, StreamFields: streamFields, KeepLine: keepLine}
+func (p *Proxy) loweringProfile(label translate.LabelTranslateFunc, streamFields map[string]bool, caps logsql.Capabilities, keepLine bool) lower.Profile {
+	return loweringProfileWith(label, streamFields, caps, keepLine, p.numericGuardMaxQueryBytes)
+}
+
+// loweringProfileWith is loweringProfile with the guarded numeric form's text bound (-numeric-filter-guard-max-query-bytes;
+// 0 is the lowering's default).
+func loweringProfileWith(label translate.LabelTranslateFunc, streamFields map[string]bool, caps logsql.Capabilities, keepLine bool, guardBytes int) lower.Profile {
+	return lower.Profile{Caps: caps, Label: label, StreamFields: streamFields, KeepLine: keepLine, NumericGuardMaxQueryBytes: guardBytes}
 }
 
 // loweringPlan is the typed pipeline up to the lowering for a canonical query (logql.CanonicalizeLogRanges):

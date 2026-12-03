@@ -5,6 +5,12 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened]
 
+# A new push to a pull request cancels the run it supersedes. Pushes to main, manual and
+# scheduled runs get a group of their own, so they are never cancelled or replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

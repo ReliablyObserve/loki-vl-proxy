@@ -31,6 +31,22 @@ func (b *labelFilterBackend) handler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"_time":"2026-04-04T10:00:00Z","_msg":"{\"status\":503,\"method\":\"GET\"}","app":"a"}` + "\n"))
 }
 
+// dropSliceProbes removes the first-slice probe requests and returns how many there were.
+func (b *labelFilterBackend) dropSliceProbes() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var paths, queries []string
+	for i, q := range b.query {
+		if strings.HasSuffix(b.paths[i], "/select/logsql/query") && isNumericSliceProbeText(q) {
+			continue
+		}
+		paths, queries = append(paths, b.paths[i]), append(queries, q)
+	}
+	n := len(b.paths) - len(paths)
+	b.paths, b.query = paths, queries
+	return n
+}
+
 // conformance: semantics/label-filter-expression-syntax, loki_api_v1_query_range
 func TestQueryRange_LabelFilterExpressionsReachVictoriaLogsAsOneFilter(t *testing.T) {
 	cases := []struct {
@@ -92,6 +108,14 @@ func TestQueryRange_LabelFilterExpressionMetricsTakeTheRouteOfASingleFilter(t *t
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {
 			got, control := run(t, tc.query), run(t, tc.control)
+			// The single filter's metric also probes the newest slice for conversion errors (numeric_first_slice.go),
+			// which the compound filter does not: compare the other requests.
+			if n := control.dropSliceProbes(); n > 1 {
+				t.Fatalf("the single-filter metric probed %d times, want at most once", n)
+			}
+			if n := got.dropSliceProbes(); n != 0 {
+				t.Fatalf("a compound filter has no conversion check, yet probed %d times", n)
+			}
 			if strings.Join(got.paths, ",") != strings.Join(control.paths, ",") {
 				t.Fatalf("requests went to %v, the single-filter metric's to %v", got.paths, control.paths)
 			}

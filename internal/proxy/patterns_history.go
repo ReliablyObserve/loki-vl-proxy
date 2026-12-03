@@ -115,8 +115,9 @@ func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entr
 
 // patternHistoryRanges are the ranges whose history the holder of a selector's state counts ahead, Logs
 // Drilldown's longer time pickers: Drilldown asks /patterns without a step, so a range's step follows from its
-// length (patternCountsStep) and the windows counted ahead are the ones its request reads.
-var patternHistoryRanges = []time.Duration{6 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+// length (patternCountsStep) and the windows counted ahead are the ones its request reads. The 24h range is
+// counted first: it is the longest history, so the range whose first request would read the most is warm first.
+var patternHistoryRanges = []time.Duration{24 * time.Hour, 12 * time.Hour, 6 * time.Hour}
 
 // patternHistoryPrewarmEvery is how often at most the holder counts a selector's history ahead: a settled window
 // is added every hour, the others are cached.

@@ -1415,5 +1415,128 @@ class CLITests(unittest.TestCase):
         self.assertIn("7 more paths not listed.", text)
 
 
+CHART = "charts/loki-vl-proxy/Chart.yaml"
+
+
+def metadata_diff(version="2.420.0", tests="65801", extra=""):
+    return (
+        "diff --git a/README.md b/README.md\nindex 9fd05d1b8..78dde0415 100644\n"
+        "--- a/README.md\n+++ b/README.md\n@@ -22 +22 @@\n"
+        "-[![Tests](https://img.shields.io/badge/tests-65720%%20passed-brightgreen)](#tests)\n"
+        "+[![Tests](https://img.shields.io/badge/tests-%s%%20passed-brightgreen)](#tests)\n"
+        "diff --git a/%s b/%s\nindex e0371afaa..993f774af 100644\n--- a/%s\n+++ b/%s\n@@ -5,2 +5,2 @@\n"
+        "-version: 2.416.0\n-appVersion: \"2.416.0\"\n+version: %s\n+appVersion: \"%s\"\n%s"
+        % (tests, CHART, CHART, CHART, CHART, version, version, extra))
+
+
+class ReleaseMetadataTests(unittest.TestCase):
+    PATHS = ["CHANGELOG.md", "README.md", CHART]
+
+    def test_exact_release_metadata_is_accepted(self):
+        self.assertTrue(change_scope.release_metadata_only(self.PATHS, metadata_diff()))
+
+    def test_subsets_of_the_three_files_are_accepted(self):
+        diff = metadata_diff()
+        readme, chart = diff.split("diff --git a/%s" % CHART)
+        self.assertTrue(change_scope.release_metadata_only(["README.md", "CHANGELOG.md"], readme))
+        self.assertTrue(change_scope.release_metadata_only([CHART], "diff --git a/%s%s" % (CHART, chart)))
+
+    def test_any_other_path_is_refused(self):
+        for extra in ("docs/observability.md", ".github/workflows/ci.yaml", "internal/proxy/proxy.go",
+                      "charts/loki-vl-proxy/values.yaml", "charts/loki-vl-proxy/templates/deployment.yaml",
+                      "go.mod", "scripts/ci/change_scope.py", "Dockerfile"):
+            self.assertFalse(change_scope.release_metadata_only(self.PATHS + [extra], metadata_diff()), extra)
+
+    def test_empty_inputs_are_refused(self):
+        self.assertFalse(change_scope.release_metadata_only([], metadata_diff()))
+        self.assertFalse(change_scope.release_metadata_only(self.PATHS, ""))
+        self.assertFalse(change_scope.release_metadata_only(["CHANGELOG.md"], ""))
+
+    def test_a_path_without_a_diff_is_refused(self):
+        # A truncated, mode-only or otherwise missing diff for a changed chart or README.
+        readme_only = metadata_diff().split("diff --git a/%s" % CHART)[0]
+        self.assertFalse(change_scope.release_metadata_only(self.PATHS, readme_only))
+
+    def test_other_lines_in_the_chart_or_readme_are_refused(self):
+        for extra in ("+image: evil\n", "-name: loki-vl-proxy\n", "+dependencies: []\n",
+                      "+version: 2.1.0 # x\n", "+appVersion: 2.1.0\n", "+version: latest\n"):
+            self.assertFalse(change_scope.release_metadata_only(self.PATHS, metadata_diff(extra=extra)), extra)
+        self.assertFalse(change_scope.release_metadata_only(
+            self.PATHS, metadata_diff().replace("tests-65801%20passed", "tests-1%20passed-red")))
+        self.assertFalse(change_scope.release_metadata_only(
+            self.PATHS, metadata_diff().replace("](#tests)\ndiff", "](https://evil.example)\ndiff")))
+
+    def test_odd_diff_shapes_are_refused(self):
+        base = metadata_diff()
+        for bad in (
+            base.replace("index e0371afaa..993f774af 100644", "index e0371afaa..993f774af 120000"),
+            base.replace("index e0371afaa..993f774af 100644", "old mode 100644\nnew mode 100755"),
+            base + "\\ No newline at end of file\n",
+            base + "diff --git a/internal/x.go b/internal/x.go\n",
+            base.replace("diff --git a/%s b/%s" % (CHART, CHART), "diff --git a/%s b/other.yaml" % CHART),
+            base.replace("--- a/README.md", "--- /dev/null"),
+            base + base,
+            "Binary files a/README.md and b/README.md differ\n",
+            "rename from README.md\nrename to docs/README.md\n",
+        ):
+            self.assertFalse(change_scope.release_metadata_only(self.PATHS, bad), bad[:60])
+
+    def test_untrusted_paths_are_refused(self):
+        for evil in ("../README.md", "/README.md", "./charts/../go.mod", "docs/../go.mod"):
+            self.assertFalse(change_scope.release_metadata_only(self.PATHS + [evil], metadata_diff()), evil)
+
+    def run_cli(self, paths, diff, *args):
+        with tempfile.TemporaryDirectory() as tmp:
+            diff_file = Path(tmp) / "metadata.diff"
+            diff_file.write_text(diff)
+            out = Path(tmp) / "out"
+            subprocess.run([sys.executable, "-I", str(SCRIPT), "--files-from", "-", "--release-metadata-diff",
+                            str(diff_file), "--github-output", str(out), *args],
+                           input="\n".join(paths), capture_output=True, text=True, check=True)
+            return dict(line.split("=", 1) for line in out.read_text().split())
+
+    def test_cli_counts_release_metadata_as_infra(self):
+        got = self.run_cli(self.PATHS, metadata_diff())
+        self.assertEqual((got["product"], got["stack"], got["perf"], got["evidence"], got["baseline"]),
+                         ("false", "false", "false", "false", "false"))
+
+    def test_cli_keeps_the_lane_when_the_diff_is_not_metadata(self):
+        got = self.run_cli(self.PATHS, metadata_diff(extra="+image: evil\n"))
+        self.assertEqual((got["product"], got["stack"], got["perf"]), ("true", "true", "true"))
+
+    def test_cli_keeps_the_lane_with_a_code_path_beside_the_metadata(self):
+        got = self.run_cli(self.PATHS + ["internal/proxy/proxy.go"], metadata_diff())
+        self.assertEqual(got["product"], "true")
+        self.assertEqual(got["evidence"], "true")
+
+    def test_cli_forced_and_narrowed_runs_ignore_the_metadata_diff(self):
+        # ci-full (narrow) and the baseline label or an unknown event (force-product) always run everything.
+        for arg in ("--narrow", "--force-product"):
+            got = self.run_cli(self.PATHS, metadata_diff(), arg)
+            self.assertEqual((got["product"], got["stack"], got["perf"]), ("true", "true", "true"), arg)
+
+    def test_cli_without_the_diff_option_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            subprocess.run([sys.executable, "-I", str(SCRIPT), "--files-from", "-", "--github-output", str(out)],
+                           input="\n".join(self.PATHS), capture_output=True, text=True, check=True)
+            self.assertIn("product=true", out.read_text())
+
+    def test_docs_only_changes_stay_infra_and_code_stays_product(self):
+        for paths, want in (
+            (["docs/a.md", "website/x.js", "README.md", "CHANGELOG.md", "bench/parity/README.md"], "infra"),
+            (["docs/a.md", ".github/workflows/ci.yaml"], "infra"),
+            (["docs/a.md", "internal/proxy/proxy.go"], "product"),
+            (["docs/a.md", CHART], "product"),
+            (["docs/a.md", "charts/loki-vl-proxy/values.yaml"], "product"),
+            (["docs/a.md", "go.sum"], "product"),
+            (["docs/a.md", "conformance/registry/x.json"], "product"),
+            (["docs/a.md", "Dockerfile"], "product"),
+            (["docs/a.md", "docs\\..\\go.mod"], "product"),
+            (["docs/a.md", "docs/../internal/x.go"], "product"),
+        ):
+            self.assertEqual(scope_lane(paths), want, paths)
+
+
 if __name__ == "__main__":
     unittest.main()

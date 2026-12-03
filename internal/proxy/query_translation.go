@@ -59,7 +59,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
 		ctx = clientprofile.With(ctx, grafanaProfile)
 		p.caps.ObserveClient(grafanaProfile.client)
-		ctx = withExecutionLimits(ctx, p.execLimits)
+		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
 		if p.debugVLCallsHeader {
@@ -498,6 +498,7 @@ func (p *Proxy) translateLogResponseQuery(ctx context.Context, logql string) (st
 	translated, err := p.translateQueryOpts(ctx, query, keepLine)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
 		translated = check.numericQuery(logql, translated)
+		p.observeNumericRead(ctx, check, translated)
 	}
 	return translated, err
 }
@@ -506,6 +507,7 @@ func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (st
 	query, err := p.translateQueryOpts(ctx, logql, false)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
 		query = check.numericQuery(logql, query)
+		p.observeNumericRead(ctx, check, query)
 	}
 	return query, err
 }
@@ -583,7 +585,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		canon := logqlpkg.CanonicalizeLogRanges(normalized)
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
 		if p.queryPlanLowering {
-			prof := loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
+			prof := p.loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
 			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
@@ -625,14 +627,14 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// the answer is final; it runs in the background and changes nothing here.
 		if err != nil {
 			if p.loweringShadow != nil {
-				p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacyErr: err})
+				p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacyErr: err, guardBytes: p.numericGuardMaxQueryBytes})
 			}
 			return translationResult{err: err}, nil
 		}
 		legacy := translated
 		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
-			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy})
+			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
 		}
 		return translationResult{query: translated}, nil
 	})
@@ -1215,7 +1217,7 @@ func (p *Proxy) keepUnwrapIdentity(lt *LabelTranslator, query string) (labels []
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
-	prof := loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof := p.loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
 	prof = lt.withAliases(prof)
 	if _, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof); err != nil {
 		return nil, false
@@ -1332,6 +1334,7 @@ func parseBareParserMetricCompatSpecAST(query string) (bareParserMetricCompatSpe
 			unwrapField:     unwrapField,
 			unwrapConv:      unwrapConv,
 			quantile:        ra.Param,
+			guardedSelect:   guardedSelectBeforeUnwrap(lq),
 		}, true
 	}
 
@@ -1342,7 +1345,30 @@ func parseBareParserMetricCompatSpecAST(query string) (bareParserMetricCompatSpe
 		rangeWindowExpr: windowRaw,
 		unwrapField:     unwrapField,
 		unwrapConv:      unwrapConv,
+		guardedSelect:   guardedSelectBeforeUnwrap(lq),
 	}, true
+}
+
+// guardedSelectBeforeUnwrap is the log query of lq without its unwrap when the unwrap is the pipeline's last stage
+// and the plan writes a numeric, duration or size label filter of the rest after a parser in the guarded form
+// (numericEqualityResponseKeyVersion): a log query with an unwrap is no query the plan serves, so the string
+// translator would write the filter unguarded and a value Loki fails to convert would be dropped, not answered with
+// Loki's error (semantics/label-filter-numeric-error-label). Empty otherwise.
+func guardedSelectBeforeUnwrap(lq *logqlpkg.LogQuery) string {
+	n := len(lq.Pipeline)
+	if n < 2 {
+		return ""
+	}
+	if _, ok := lq.Pipeline[n-1].(*logqlpkg.UnwrapStage); !ok {
+		return ""
+	}
+	sel := *lq
+	sel.Pipeline = lq.Pipeline[: n-1 : n-1]
+	text := sel.String()
+	if numericEqualityResponseKeyVersion(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // parseBareParserMetricCompatSpecRegex is the original regex-based fallback,
@@ -1510,7 +1536,7 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
 	lt := p.labelsFor(ctx)
-	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.baseQuery)
+	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.readQuery())
 	if err != nil {
 		return nil, err
 	}
@@ -1610,7 +1636,10 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			vlEntryPool.Put(entry)
 			continue
 		}
-		jsonCheck.takeRawRowEntry(entry, tsNanos)
+		if err := p.takeMarkedEntry(ctx, jsonCheck, entry, tsNanos); err != nil {
+			vlEntryPool.Put(entry)
+			return nil, err
+		}
 		unwrapCheckFrom(ctx).takeNumericErrorEntry(logsqlQuery, tsNanos, entry)
 		weight, ok := bareParserRawSampleWeight(entry, spec)
 		if !ok {

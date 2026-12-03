@@ -52,7 +52,7 @@ func TestKeepIdentityServedFromPlan(t *testing.T) {
 	}
 	// Queries the lowering does not serve with the keep's identity keep the string translator's text: a flipped
 	// construct may be served from the lowering, with the translator's text.
-	prof := loweringProfile(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false)
+	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, q := range []string{
 		``,
 		`{app="a"} | json | keep app`,
@@ -129,7 +129,7 @@ func TestKeepIdentityHandlersReadThePlan(t *testing.T) {
 // conformance: semantics/keep-before-unwrap-series-identity
 func TestKeepIdentityHandlersFollowTheFlip(t *testing.T) {
 	p := newTestProxy(t, "http://127.0.0.1:1")
-	prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), nil, p.logsqlCapabilities(), false)
+	prof := loweringProfileWith(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), nil, p.logsqlCapabilities(), false, 0)
 	for _, q := range []string{
 		`first_over_time({app="a"} | json | keep app, n |unwrap n [5m])`,
 		`quantile_over_time(0.50, {app="a"} | json | keep app, n | unwrap n [5m])`,

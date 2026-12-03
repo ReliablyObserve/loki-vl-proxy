@@ -50,7 +50,7 @@ const (
 // refresh.
 type streamLabelNamesState struct {
 	mu        sync.Mutex
-	byKey     map[string]*streamLabelNamesEntry
+	byKey     map[streamLabelNamesKey]*streamLabelNamesEntry
 	mentioned map[string]map[string]bool // query text -> identifiers it names (mentionedNames)
 	grouping  map[string][]string        // query text -> names it groups by (groupingNames)
 	refreshes int                        // started, for tests
@@ -183,6 +183,14 @@ func (st *streamLabelNamesState) groupingNames(lt *LabelTranslator, query string
 	return names
 }
 
+// forgetTenants drops the tenants' stream label names (a tenant-map reload):
+// they were listed under the earlier routing.
+func (st *streamLabelNamesState) forgetTenants() {
+	st.mu.Lock()
+	st.byKey = nil
+	st.mu.Unlock()
+}
+
 // forgetGroupings drops the memo of groupingNames (a field-mapping reload).
 func (st *streamLabelNamesState) forgetGroupings() {
 	st.mu.Lock()
@@ -228,13 +236,25 @@ func (st *streamLabelNamesState) mentionedNames(query string) map[string]bool {
 // counting an internal operation: the lowering shadow reads the names the request's translation has just read,
 // and must not change what the proxy asks VictoriaLogs or records.
 func (p *Proxy) knownTenantStreamLabelNames(ctx context.Context) []string {
+	key := p.streamLabelNamesKey(ctx)
 	st := &p.streamLabelNames
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if e := st.byKey["slnames:"+getOrgID(ctx)]; e != nil {
+	if e := st.byKey[key]; e != nil {
 		return e.names
 	}
 	return nil
+}
+
+// streamLabelNamesKey is the entry of a tenant. The names only change the
+// query sent to VictoriaLogs, never what is returned, so they are keyed by
+// tenant and shared across auth scopes; the routing namespace keeps a request
+// routed before a tenant-map reload apart from the tenant's new routing
+// (ReloadTenantMap also drops the names).
+type streamLabelNamesKey struct{ namespace, org string }
+
+func (p *Proxy) streamLabelNamesKey(ctx context.Context) streamLabelNamesKey {
+	return streamLabelNamesKey{namespace: p.routingForContext(ctx).namespace, org: getOrgID(ctx)}
 }
 
 // tenantStreamLabelNames returns the tenant's recent stream label names whose
@@ -242,14 +262,12 @@ func (p *Proxy) knownTenantStreamLabelNames(ctx context.Context) []string {
 // not read as a stream value) and that are no derived label, as last known.
 // It never blocks on VictoriaLogs.
 func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
-	// The names only change the query sent to VictoriaLogs, never what is
-	// returned, so they are keyed by tenant and shared across auth scopes.
-	key := "slnames:" + getOrgID(ctx)
+	key := p.streamLabelNamesKey(ctx)
 	st := &p.streamLabelNames
 	now := time.Now()
 	st.mu.Lock()
 	if st.byKey == nil {
-		st.byKey = map[string]*streamLabelNamesEntry{}
+		st.byKey = map[streamLabelNamesKey]*streamLabelNamesEntry{}
 	}
 	if st.base == nil {
 		st.base, st.stop = context.WithCancel(context.Background())
@@ -275,7 +293,7 @@ func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
 	cold := e.fresh.IsZero()
 	st.mu.Unlock()
 	if due {
-		go p.refreshStreamLabelNames(context.WithoutCancel(ctx), key)
+		go p.refreshStreamLabelNames(context.WithoutCancel(ctx), key, e)
 	}
 	if cold {
 		p.observeInternalOperation(ctx, "stream_label_names", "cold_fallback", 0)
@@ -286,8 +304,9 @@ func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
 }
 
 // refreshStreamLabelNames lists the stream label names over the recent window
-// within its own deadline and stores them for key.
-func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key string) {
+// within its own deadline and stores them in e while e is still key's entry
+// (ReloadTenantMap drops the entries a refresh may still be listing for).
+func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelNamesKey, e *streamLabelNamesEntry) {
 	started := time.Now()
 	defer p.streamLabelNames.wg.Done()
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, quietUpstreamFailuresKey{}, true), streamLabelNamesRefreshTimeout)
@@ -308,7 +327,7 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key string) {
 	}
 	st := &p.streamLabelNames
 	st.mu.Lock()
-	if e := st.byKey[key]; e != nil {
+	if st.byKey[key] == e {
 		e.refreshing = false
 		if err == nil {
 			e.names, e.fresh = usable, time.Now()

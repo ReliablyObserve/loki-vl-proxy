@@ -683,6 +683,101 @@ Load, query J over distinct windows (no cache reuse), one round per line:
 
 [//]: # (scenario:parsed-value-restriction:end)
 
+## Explore: a numeric filter after a parser, on a value Loki cannot convert
+
+A user filters JSON or logfmt logs by a number, a duration or a size in Grafana Explore or a dashboard panel:
+`| json | status >= 500`, `| logfmt | latency > 1s`. Loki compares the value as that kind. A value it cannot
+convert (a word, a hexadecimal number, an integer under a duration filter) keeps the line marked with
+`__error__="LabelFilterErr"`, and a metric query fails with Loki's 400 pipeline error unless the query drops the error
+(`| __error__=""`). The change answers these as Loki does: VictoriaLogs marks those values in the query's own read,
+and a metric query looks up the marked rows. Main dropped those lines and answered 200.
+
+- The `status >= 1s` rows are a duration filter on integer statuses. Loki fails every line, so it answers 400, and so
+  does the change. Main answered 200 with no data. The lookup of the marked rows adds VictoriaLogs calls to that answer.
+- The rows with a clean number cost about as much as on main.
+- The `latency > 1s` rows filter duration strings. VictoriaLogs checks every value's spelling against the duration's
+  plain form, so the change reads them slower than main. Main was already slower than Loki on these rows (one stream
+  of short lines, which Loki reads fast).
+- The row with a `detected_level` filter is read without the marks: its query text would pass the 8 KiB the change
+  allows the marked form. It costs the same as on main, and a value Loki fails to convert is still dropped there.
+
+[//]: # (scenario:numeric-filter-errors:start)
+
+Measured 2026-12-02. Main `da924783d`, change `ca6aa0aef`. Stack: local A/B stack (bench/ab/pr_smoke.py, kept after its last pass): VictoriaLogs v1.54.0, Loki 3.7.10 in the A/B's aligned profile (align_queries_with_step on, max_cache_freshness_per_query 0s), proxies as host processes with the stack's underscore-proxy flags without step alignment and with -debug-vl-calls-header (every answer was still compared with Loki's). Data: the log generator's 3.65-hour backfill that the per-PR A/B seeds (1,032,509 lines, Loki and VictoriaLogs counts checked equal), plus 108,000 JSON lines of a duration string (`latency`) over the last 3 hours, pushed alike to Loki and VictoriaLogs; median of 7 cold requests, each with a never-matching matcher of its own so neither Loki's nor the proxy's results cache serves it; a 400 is compared by status and error up to the series it names (Loki names a different failing series on each call); the host ran other test suites.
+
+| query | range | main (median cold, status) | change (median cold, status) | Loki (median, status) | VL calls main / change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `{service_name="api-gateway"} \| json \| status >= 500` | 1h | 31 ms (200) | 32 ms (200) | 57 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 500 [1m]))` | 1h | 13 ms (200) | 14 ms (200) | 24 ms (200) | 1 / 1 | yes / yes |
+| `sum by (method) (rate({service_name="api-gateway"} \| json \| status >= 400 [5m]))` | 1h | 14 ms (200) | 16 ms (200) | 31 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 1s [1m]))` | 1h | 12 ms (200) | 20 ms (400) | 50 ms (400) | 1 / 5 | no / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 1s \| __error__="" [1m]))` | 1h | 11 ms (200) | 15 ms (200) | 33 ms (200) | 1 / 1 | yes / yes |
+| `{service_name="nfdur"} \| json \| latency > 1s` | 1h | 22 ms (200) | 26 ms (200) | 14 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="nfdur"} \| json \| latency > 1s [1m]))` | 1h | 17 ms (200) | 24 ms (200) | 10 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 500 \| detected_level="error" [1m]))` | 1h | 13 ms (200) | 14 ms (200) | 24 ms (200) | 1 / 1 | yes / yes |
+| `{service_name="api-gateway"} \| json \| status >= 500` | 3h | 33 ms (200) | 33 ms (200) | 67 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 500 [1m]))` | 3h | 31 ms (200) | 34 ms (200) | 98 ms (200) | 1 / 1 | yes / yes |
+| `sum by (method) (rate({service_name="api-gateway"} \| json \| status >= 400 [5m]))` | 3h | 35 ms (200) | 38 ms (200) | 115 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 1s [1m]))` | 3h | 39 ms (200) | 58 ms (400) | 66 ms (400) | 1 / 5 | no / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 1s \| __error__="" [1m]))` | 3h | 31 ms (200) | 40 ms (200) | 143 ms (200) | 1 / 1 | yes / yes |
+| `{service_name="nfdur"} \| json \| latency > 1s` | 3h | 23 ms (200) | 26 ms (200) | 14 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="nfdur"} \| json \| latency > 1s [1m]))` | 3h | 41 ms (200) | 59 ms (200) | 16 ms (200) | 1 / 1 | yes / yes |
+| `sum(count_over_time({service_name="api-gateway"} \| json \| status >= 500 \| detected_level="error" [1m]))` | 3h | 32 ms (200) | 33 ms (200) | 104 ms (200) | 1 / 1 | yes / yes |
+
+[//]: # (scenario:numeric-filter-errors:end)
+
+## Label listing after rows are written late
+
+A shipper delivers a backlog: rows arrive with timestamps hours back, into hours whose labels the proxy already cached.
+A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/labels`, over the last 24
+hours and must see the new labels, as on Loki. The proxy confirms its cached hours with one row count over the run of
+hours; when that count changed it now finds the changed hours with one more count by UTC hour, where it used to halve
+the run one count after another (registry decision `metadata-inventory-run-counts-by-hour`). The same happens on a
+replica that loads buckets stored with older row counts.
+
+- Ask: the first listing of the window (cold), the same listing again (repeat), the listing after rows were written
+  into k of the 22 settled hours (refresh), and the listing once more (repeat after refresh). VictoriaLogs calls are the
+  request's own, read from `X-Loki-VL-Backend-Calls`; "VL select calls while it ran and settled" is the change in the
+  VictoriaLogs `/select/` request counters from just before the request until three seconds after it, so it includes
+  background reads.
+- With the shipped defaults the proxy waits 17 s after the late rows, past its freshness bounds, so the refresh reads
+  VictoriaLogs; with the exact flags (`-metadata-max-staleness=0`) it waits 3 s.
+- Answers are compared with Loki's `/labels` for the same selector and window.
+
+[//]: # (scenario:labels-late-rows:start)
+
+Measured 2026-12-02 for [#1988](https://github.com/ReliablyObserve/loki-vl-proxy/pull/1988). Main `0263caa34`, change `2026f7883`. Stack: colima-lvp VM, one stack: VictoriaLogs v1.54.0, Loki 3.7.10, main and change as images; exact flags -metadata-max-staleness=0 -recent-tail-refresh-max-staleness=2s, shipped defaults otherwise. Data: 22 settled hours of one stream per run, one row per hour, then one new stream written late into k of those hours; a 24h window ending now.
+
+Proxy flags: exact (-metadata-max-staleness=0).
+
+| changed hours | main: refresh, request's own VL calls | change: refresh, request's own VL calls | Loki | VL select calls while it ran and settled, main / change | counts by hour (change) | same labels as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `1 of 22 hours` | 0.011 s; 14 calls | 0.005 s; 5 calls | 0.002 / 0.002 s | 14 / 5 | 1 | yes / yes |
+| `6 of 22 hours` | 0.022 s; 47 calls | 0.006 s; 10 calls | 0.002 / 0.004 s | 47 / 10 | 1 | yes / yes |
+| `16 of 22 hours` | 0.064 s; 71 calls | 0.013 s; 20 calls | 0.003 / 0.002 s | 71 / 20 | 1 | yes / yes |
+
+Proxy flags: shipped defaults.
+
+| changed hours | main: refresh, request's own VL calls | change: refresh, request's own VL calls | Loki | VL select calls while it ran and settled, main / change | counts by hour (change) | same labels as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| `1 of 22 hours` | 0.011 s; 12 calls | 0.005 s; 4 calls | 0.003 / 0.003 s | 15 / 7 | 1 | yes / yes |
+| `6 of 22 hours` | 0.023 s; 41 calls | 0.007 s; 10 calls | 0.003 / 0.003 s | 44 / 13 | 1 | yes / yes |
+| `16 of 22 hours` | 0.064 s; 63 calls | 0.011 s; 20 calls | 0.002 / 0.002 s | 66 / 23 | 1 | yes / yes |
+
+| changed hours | ask | request's own VL calls, main / change (both flag sets) |
+| --- | --- | --- |
+| `1 of 22 hours` | cold | 40 / 40 |
+| `1 of 22 hours` | repeat | 0 / 0 |
+| `1 of 22 hours` | repeat after refresh | 3 / 2-3 |
+| `6 of 22 hours` | cold | 40 / 40 |
+| `6 of 22 hours` | repeat | 0 / 0 |
+| `6 of 22 hours` | repeat after refresh | 2-3 / 2-3 |
+| `16 of 22 hours` | cold | 40 / 40 |
+| `16 of 22 hours` | repeat | 0 / 0 |
+| `16 of 22 hours` | repeat after refresh | 2-3 / 2-3 |
+
+[//]: # (scenario:labels-late-rows:end)
+
 ## Not shown here
 
 Figures quoted in the pull requests of these changes that this page does not repeat.

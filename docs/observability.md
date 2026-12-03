@@ -815,11 +815,12 @@ All rows below are exposed through Prometheus scrape and OTLP push unless noted 
 | `loki_vl_proxy_cache_hit_ratio_since_start` | gauge | `tier`, `minutes` | `Low` | share of a response cache tier's lookups that hit between the start and `minutes` (`1`, `5`, `15`) after it, per `tier` (`l1_memory`, `l2_disk`, `l3_peer`): live until those minutes have passed, then frozen for the life of the process. The lookups are those of `loki_vl_proxy_cache_tier_requests_total` (reads of the whole tier stack; memory-only reads are not in it), so the disk ratio is over the lookups memory missed and the peer ratio over those memory and disk missed. A tier without lookups in a window has no series. Prometheus and OTLP |
 | `loki_vl_proxy_translations_total` | counter | none | `Low` | successful LogQL to LogsQL translations |
 | `loki_vl_proxy_translation_errors_total` | counter | none | `Low` | failed translations |
-| `loki_vl_proxy_internal_operation_total` | counter | `operation`, `outcome` | `Medium` | named internal operations including translation, parser preference, rewrites and upstream body completion |
+| `loki_vl_proxy_internal_operation_total` | counter | `operation`, `outcome` | `Medium` | named internal operations including translation, parser preference, rewrites and upstream body completion; `operation="metadata_inventory_run_hours"` is the count by UTC hour that finds the changed buckets of a label listing's live run, outcome `ok`, `refused` (error status or open breaker), `unexpected` (not the hours of the run), `cancelled` or `error`; a rise in anything but `ok` means listings fall back to halving the run |
 | `loki_vl_proxy_lowering_shadow_total` | counter | `result`, `construct` | `Low` | comparisons of the typed query-plan lowering with the string translator on live translation cache misses (opt-in, `-translate-shadow-sample`), and the queries the lowering translated instead of the translator (`-query-plan-lowering`, on by default): `result` is `match`, `mismatch`, `new_error`, `old_error`, `not_lowered`, `skipped`, `panic`, `budget`, `native_proxy_evaluated` (a ranking, `stddev` or `stdvar` the proxy evaluates itself whose lowering equals what the proxy runs: the operand's request and the levels applied to its answer), `known_divergence` (such a query whose plan holds a level the proxy's route drops, registry case `semantics/stddev-stdvar-nested-or-binary`: nothing compared) or `flipped` (a query translated by the lowering, nothing compared); `construct` is the node kind at the top of the plan (`LogSelect`, `RangeAgg`, `VectorAgg`, `Rank`, `BinOp`, `LabelReplace`, `VectorLit`, `Scalar`, `Opaque`), optionally followed by the part the lowering does not cover yet (or, for a root the proxy evaluates, `VectorAgg stddev` and `VectorAgg stdvar`), or `none` |
 | `loki_vl_proxy_plan_defects_total` | counter | `endpoint`, `plan_route` | `Low` | requests the proxy validated as Loki does whose query VictoriaLogs refused (a proxy defect, answered with Loki's `500 Internal Server Error`), by client endpoint and the VictoriaLogs route of the refused call (`unknown` when the call was made outside the request); the `request error` line of each carries `plan_defect`, `plan_route`, `logsql_hash` (FNV-1a of the query sent) and VictoriaLogs' message as `upstream_error` |
+| `loki_vl_proxy_limit_hits_total` | counter | `limit`, `outcome` | `Low` | requests that went over a bound of the limits registry, by the bound's flag without its dash and how the request was answered: `answered` (the bound's typed Loki answer; the `request error` line names `limit_flag` and `limit_value`) or `fallback` (a lower-memory strategy served it, such as the matched-only read of a binary operand over `-binary-metric-max-operand-samples`); both labels come from fixed sets |
 | `loki_vl_proxy_query_complexity_rejections_total` | counter | `limit` | `Low` | requests refused for the size of their query or the time the proxy's own planning of it took, by the limit: `ast_nodes` (`-max-query-ast-nodes`), `nesting_depth` (`-max-query-nesting-depth`), `plan_time` (`-max-query-plan-time`); the request error log line carries `limit_flag` and `limit_value` |
-| `loki_vl_proxy_internal_operation_duration_seconds` | histogram | `operation`, `outcome` | `Medium` | named-operation duration; backend_body_read includes HTTP and consumer time |
+| `loki_vl_proxy_internal_operation_duration_seconds` | histogram | `operation`, `outcome` | `Medium` | named-operation duration; backend_body_read includes HTTP and consumer time; `metadata_inventory_run_hours` is the latency of the count by hour |
 | `loki_vl_proxy_request_phase_seconds` | histogram | `route`, `phase` | `Low` | time one client request spent per phase: `parse`, `translate`, `cache`, `vl`, `proxy` (the request's time minus `vl` and `cache`, so it includes `parse` and `translate`; an estimate when calls ran in parallel); a phase that did not run is not observed, `proxy` always is; Prometheus scrape only |
 | `loki_vl_proxy_request_fanout` | histogram | `route`, `kind` | `Low` | work one client request caused, observed for every request, zero included: `parse`, `translate`, `cache_lookup`, `cache_hit`, `vl_call` counts; buckets 0, 1, 2, 3, 5, 8, 13, 21, 34, 55; Prometheus scrape only |
 | `loki_vl_proxy_cache_reads_per_request` | histogram | `route`, `tier` | `Low` | cache tier reads one client request caused, per `tier` (`l1_memory`, `l2_disk`, `l3_peer`); what one read is: [Cache reads per request](#cache-reads-per-request). Observed for every request, zero included; a route has series once one of its requests has read a cache. Buckets as `request_fanout`. Prometheus and OTLP (OTLP names the route attribute `http.route`, as for the other route metrics) |
@@ -1051,6 +1052,30 @@ These are the primary signals for long-range query performance and backend prote
 | `loki_vl_proxy_window_adaptive_parallel_current` | gauge | none | `Low` | current adaptive split-window parallelism |
 | `loki_vl_proxy_window_adaptive_latency_ewma_seconds` | gauge | none | `Low` | adaptive EWMA latency |
 | `loki_vl_proxy_window_adaptive_error_ewma` | gauge | none | `Low` | adaptive EWMA backend error ratio |
+
+### Numeric label filter conversion check
+
+A number or size label filter after one `| json` or `| logfmt` parser (`| json | status >= 500`) answers as Loki does
+for a value Loki fails to convert: VictoriaLogs marks those rows in the query's own read, and a metric query looks up
+the marked rows to answer Loki's 400. Beside the read, a metric query over a window of at least four minutes probes the
+newest slice of its window (a sixty-fourth, between 15 seconds and one minute) for such a row, so a query Loki fails at
+once answers the 400 without waiting for the whole read; a probe that found nothing is not sent again for a minute for
+the same tenant scope and text (the `-numeric-filter-probe-*` flags). A duration comparison keeps the unmarked text. Its work is in `loki_vl_proxy_internal_operation_total` and
+`loki_vl_proxy_internal_operation_duration_seconds` with `operation="numeric_filter_conversion_check"`:
+
+| `outcome` | Counted when | Duration |
+|---|---|---|
+| `read_marked` | a VictoriaLogs read of such a query marks the rows Loki fails to convert | none |
+| `read_unmarked` | a read of such a query does not mark them: its query text would pass the lowering's 8 KiB budget (VictoriaLogs refuses queries longer than `-search.maxQueryLen`), or the read is not written by the query plan; Loki's error is not answered for it | none |
+| `lookup_error` | the lookup found a marked row holding a value Loki fails to convert: the request answers Loki's 400 | the lookup |
+| `lookup_converted` | every marked row the lookup read holds a value Loki converts: the answer stands | the lookup |
+| `lookup_unconfirmed` | the lookup could not decide (VictoriaLogs failed, or the rows were gone): the request answers Loki's failed-backend 500 | the lookup |
+| `slice_error` | the first-slice probe found a line Loki fails to convert: the request answers Loki's 400 and stops its read | the probe |
+| `slice_clean` | the first-slice probe found none: the read decides | the probe |
+| `slice_skipped` | the same probe found none in the last minute, or runs for another request now: the read decides without it | none |
+
+A rising `read_unmarked` share shows queries answered without Loki's conversion errors; `lookup_unconfirmed` should
+stay near zero.
 
 ### Patterns Snapshot Metrics
 
