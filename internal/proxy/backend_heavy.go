@@ -170,7 +170,7 @@ func (l *heavyQueryLimiter) acquireUntil(ctx context.Context, tenant string, dea
 		if l.abandon(w) {
 			return l.releaseFunc(tenant), nil
 		}
-		return nil, newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
+		return nil, l.queueFull()
 	}
 }
 
@@ -457,7 +457,11 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		token   *scanToken
 		err     error
 	)
-	if limiter != nil {
+	if hold := answerStreamHoldOf(ctx); limiter != nil && hold != nil {
+		// A request whose answer may stream holds one slot from its first heavy read to the end of its write
+		// (answer_stream.go): its calls are admitted under it.
+		release, err = hold.admit(ctx, limiter, getOrgID(ctx), deadline)
+	} else if limiter != nil {
 		release, err = limiter.acquireUntil(ctx, getOrgID(ctx), deadline)
 	} else {
 		token, err = p.metadataScanLimiter.acquire(ctx, path, params, deadline, isBackgroundInventory(ctx))
@@ -618,4 +622,9 @@ func resolveHeavyQueryMinRange(configured time.Duration) time.Duration {
 		return DefaultBackendHeavyQueryMinRange
 	}
 	return configured
+}
+
+// queueFull is the answer to a request that found every heavy-query slot busy until its wait ran out.
+func (l *heavyQueryLimiter) queueFull() error {
+	return newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
 }

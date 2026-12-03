@@ -121,8 +121,8 @@ func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 			}
 			for i, w := range windows {
 				if drop(i) {
-					serial.cache.Invalidate(serial.patternWindowInputsKey(r, scope.filter, scope.step, w))
-					parallel.cache.Invalidate(parallel.patternWindowInputsKey(r, scope.filter, scope.step, w))
+					serial.cache.Invalidate(serial.patternHistoryWindowKey(r, scope.filter, scope.step, w))
+					parallel.cache.Invalidate(parallel.patternHistoryWindowKey(r, scope.filter, scope.step, w))
 				}
 			}
 			want, wantOK := serial.patternHistoryInputsWith(r, scope, 1)
@@ -185,7 +185,7 @@ func TestPatternHistoryCachedReadsAreBounded(t *testing.T) {
 	keys := make([]string, len(windows))
 	for i, w := range windows {
 		if i%4 != 1 { // a few windows without a key are never looked up
-			keys[i] = p.patternWindowInputsKey(r, scope.filter, scope.step, w)
+			keys[i] = p.patternHistoryWindowKey(r, scope.filter, scope.step, w)
 		}
 	}
 	var reference []patternWindowInputs
