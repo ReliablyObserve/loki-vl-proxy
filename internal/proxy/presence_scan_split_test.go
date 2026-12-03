@@ -23,10 +23,15 @@ import (
 // cache on (the split reads its parts there) and one heavy-query slot, so a part that took a slot of its own would
 // wait for its group.
 func presenceSplitConfig(backend string, parts int) Config {
+	return presenceSplitConfigHeavyFrom(backend, parts, 30*time.Minute)
+}
+
+// presenceSplitConfigHeavyFrom is presenceSplitConfig with calls heavy from heavyFrom on.
+func presenceSplitConfigHeavyFrom(backend string, parts int, heavyFrom time.Duration) Config {
 	return Config{
 		BackendURL: backend, Cache: cache.New(time.Hour, 10000), LogLevel: "error", MetadataInventoryParallelism: -1,
 		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, QueryRangeMaxParallel: 8,
-		BackendStatsSplitMaxParts: parts, BackendHeavyQueryMinRange: 30 * time.Minute,
+		BackendStatsSplitMaxParts: parts, BackendHeavyQueryMinRange: heavyFrom,
 		BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: 200 * time.Millisecond,
 	}
 }
@@ -86,8 +91,12 @@ func TestPresenceScanSplitMatchesLoki(t *testing.T) {
 				httputil.NewSingleHostReverseProxy(target).ServeHTTP(w, r)
 			}))
 			t.Cleanup(counted.Close)
-			for _, parts := range []int{1, 4} {
-				p, err := New(presenceSplitConfig(counted.URL, parts))
+			for _, mode := range []struct {
+				parts     int
+				heavyFrom time.Duration
+			}{{1, 30 * time.Minute}, {4, 30 * time.Minute}, {4, 6 * time.Hour}} {
+				parts := mode.parts
+				p, err := New(presenceSplitConfigHeavyFrom(counted.URL, parts, mode.heavyFrom))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -177,7 +186,8 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 	}{
 		{name: "few streams", streams: 2, window: 6 * time.Hour, wantCalls: 4},
 		{name: "many streams", streams: presenceSplitFewStreams, window: 6 * time.Hour, wantCalls: 1},
-		{name: "short window", streams: 2, window: 20 * time.Minute, wantCalls: 1},
+		{name: "short window", streams: 2, window: 50 * time.Minute, wantCalls: 1},
+		{name: "1h window", streams: 2, window: time.Hour, wantCalls: 3},
 		{name: "listing fails", streams: 2, window: 6 * time.Hour, listing: http.StatusServiceUnavailable, wantCalls: 1},
 		{name: "heavy call in flight", streams: 2, window: 6 * time.Hour, heavyBusy: true, wantCalls: 1},
 		{name: "not the class", streams: 2, window: 6 * time.Hour, other: true, wantCalls: 1},
@@ -264,4 +274,41 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStatsSplitSlot: a heavy scan's parts wait for its one slot; a shorter scan's parts run side by side only on a
+// slot free at once, and one after another (holding none) when every slot is busy.
+func TestStatsSplitSlot(t *testing.T) {
+	p, err := New(presenceSplitConfigHeavyFrom("http://victorialogs.invalid", 4, 6*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	end := time.Unix(1700000000, 0).UTC()
+	request := func(window time.Duration) *statsExtentRequest {
+		params := url.Values{}
+		params.Set("query", `{app="api"} | stats count() as c`)
+		setSlidingStatsRangeParams(params, end.Add(-window), end, time.Minute)
+		req, ok := p.statsExtentRequestFor(context.Background(), params)
+		if !ok {
+			t.Fatal("no extent request")
+		}
+		return req
+	}
+	release, parallel, err := p.statsSplitSlot(context.Background(), request(2*time.Hour))
+	if err != nil || !parallel {
+		t.Fatalf("free slot: parallel %v error %v", parallel, err)
+	}
+	if inUse, _ := p.heavyQueryLimiter.stats(); inUse != 1 {
+		t.Fatalf("%d slots in use", inUse)
+	}
+	if _, parallel, err := p.statsSplitSlot(context.Background(), request(2*time.Hour)); err != nil || parallel {
+		t.Fatalf("busy slot: parallel %v error %v", parallel, err)
+	}
+	release()
+	release, parallel, err = p.statsSplitSlot(context.Background(), request(7*time.Hour))
+	if err != nil || !parallel {
+		t.Fatalf("heavy scan: parallel %v error %v", parallel, err)
+	}
+	release()
 }

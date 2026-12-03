@@ -16,12 +16,13 @@ import (
 // 6 h: two streams 321 ms as one call and 195 ms as four parallel calls; 8 and 32 streams 427 and 419 ms, 261 and
 // 249 ms in four; 200 streams 246 and 207 ms; 400 streams 192 and 202 ms (over 24 h 617 and 682 ms, slower).
 //
-// A heavy scan of the class (at least -backend-heavy-query-min-range) over a selector of fewer than
-// presenceSplitFewStreams streams is therefore read in up to -backend-stats-split-max-parts parts on its bucket grid.
+// A scan of the class over at least presenceSplitMinRange and a selector of fewer than presenceSplitFewStreams streams
+// is therefore read in up to -backend-stats-split-max-parts parts on its bucket grid.
 // The parts are the missing ranges of the stats extent cache's answer (statsExtentAnswer): each bucket is read by
 // exactly one part, the answer is assembled from them the way the cache assembles any partial answer, and the parts'
-// buckets are stored like any other read. The parts run side by side under the one
-// -backend-max-concurrent-heavy-queries slot the scan holds as one call (statsSplitGroupKey), and the request splits
+// buckets are stored like any other read. The parts run side by side under one -backend-max-concurrent-heavy-queries
+// slot (statsSplitGroupKey): the slot a heavy scan holds as one call, or for a shorter scan a slot free at once (the
+// parts go one after another without one), and the request splits
 // only while this replica runs no other heavy call, VictoriaLogs runs no select for other clients (its /metrics, read
 // by the metadata-scan limiter), and the adaptive query_range parallelism measures VictoriaLogs below its backoff
 // latency and error rate (the parts' latencies feed it); otherwise the scan is one call, as before.
@@ -35,6 +36,9 @@ const (
 	// presenceSplitFewStreams is the stream count from which a scan is not split: VictoriaLogs already reads a
 	// selector of 200 streams on its cores (1.2x from four parts) and one of 400 faster in one call.
 	presenceSplitFewStreams = 64
+	// presenceSplitMinRange is the shortest scan read in parts: on a 4-core VictoriaLogs three parts read the class's
+	// 1 h scan of two streams in 71 ms against 104 ms in one call.
+	presenceSplitMinRange = time.Hour
 	// presenceSplitMinPartBuckets keeps a part from being shorter than this many buckets.
 	presenceSplitMinPartBuckets = 16
 	// presenceSplitStreamTTL is how long a selector's stream count decides; presenceSplitStreamEntries bounds the
@@ -70,11 +74,8 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 		return 1, ""
 	}
 	params := req.gapParams(gap)
-	if !isHeavyBackendRequest(statsQueryRangePath, params, p.backendHeavyQueryMinRange) {
-		return 1, "short"
-	}
 	parts := statsExtentMin(int64(p.statsSplitMaxParts), (gap[1]-gap[0]+1)/presenceSplitMinPartBuckets)
-	if parts < 2 {
+	if req.edge(gap[1]+1)-req.edge(gap[0]) < int64(presenceSplitMinRange) || parts < 2 {
 		return 1, "short"
 	}
 	if p.queryRangeBackendStressed() {
@@ -135,25 +136,56 @@ func (p *Proxy) queryRangeBackendStressed() bool {
 // statsSplitFetch reads the parts of a split scan side by side under the one heavy-query slot the scan takes as one
 // call. The parts' latencies feed the adaptive query_range parallelism.
 func (p *Proxy) statsSplitFetch(ctx context.Context, req *statsExtentRequest, gaps [][2]int64, fragments []*statsExtentFragment, resps []*http.Response, errs []error) error {
-	admission, err := p.admitBackendRequest(ctx, statsQueryRangePath, req.params)
+	release, parallel, err := p.statsSplitSlot(ctx, req)
 	if err != nil {
 		return err
 	}
-	defer admission.Release()
+	defer release()
 	partCtx := context.WithValue(ctx, statsSplitGroupKey{}, true)
+	read := func(i int) {
+		started := time.Now()
+		fragments[i], resps[i], errs[i] = p.statsExtentFetch(partCtx, req, gaps[i], p.statsExtentReadLimit(req, gaps[i][0], gaps[i][1]))
+		failed := errs[i] != nil || resps[i] != nil && resps[i].StatusCode >= http.StatusInternalServerError
+		p.observeQueryRangeWindowFetch(time.Since(started), failed)
+	}
+	if !parallel {
+		// No heavy-query slot was free for a scan shorter than -backend-heavy-query-min-range: the parts go one
+		// after another, as much work at once as the one call.
+		for i := range gaps {
+			if read(i); fragments[i] == nil {
+				break
+			}
+		}
+		return nil
+	}
 	var wg sync.WaitGroup
-	for i, gap := range gaps {
+	for i := range gaps {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			started := time.Now()
-			fragments[i], resps[i], errs[i] = p.statsExtentFetch(partCtx, req, gap, p.statsExtentReadLimit(req, gap[0], gap[1]))
-			failed := errs[i] != nil || resps[i] != nil && resps[i].StatusCode >= http.StatusInternalServerError
-			p.observeQueryRangeWindowFetch(time.Since(started), failed)
+			read(i)
 		}()
 	}
 	wg.Wait()
 	return nil
+}
+
+// statsSplitSlot takes the one heavy-query slot the parts of a split scan run under: a heavy scan waits for it as
+// its one call would (admitBackendRequest); a shorter scan, which as one call takes no slot, runs its parts side by
+// side only when a slot is free at once, and one after another otherwise.
+func (p *Proxy) statsSplitSlot(ctx context.Context, req *statsExtentRequest) (func(), bool, error) {
+	if p.heavyQueryLimiter == nil || isHeavyBackendRequest(statsQueryRangePath, req.params, p.backendHeavyQueryMinRange) {
+		admission, err := p.admitBackendRequest(ctx, statsQueryRangePath, req.params)
+		if err != nil {
+			return nil, false, err
+		}
+		return admission.Release, true, nil
+	}
+	release, err := p.heavyQueryLimiter.acquireUntil(ctx, getOrgID(ctx), time.Now())
+	if err != nil {
+		return func() {}, false, nil
+	}
+	return release, true, nil
 }
 
 // presenceSplitFewStreams reports whether the selector holds fewer than presenceSplitFewStreams streams over the
