@@ -81,9 +81,9 @@ func TestTenantScoping_ReloadDuringInflightAndBackgroundWork(t *testing.T) {
 }
 
 func TestTenantScoping_TrustedIdentityCacheCollision(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	backend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"values": []map[string]any{{"value": fmt.Sprintf(`{owner=%q}`, r.Header.Get("X-Grafana-User")), "hits": 1}}})
-	}))
+	})))
 	defer backend.Close()
 	p := newCompatTestProxy(t, backend.URL)
 	p.metricsTrustProxyHeaders = true
