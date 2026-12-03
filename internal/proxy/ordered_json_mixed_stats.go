@@ -100,7 +100,10 @@ func appendMixedClassPipes(base string, pipes []logsql.Pipe) string {
 // evaluator. Unsupported profiles, versions and grids retain the raw route.
 func (p *Proxy) collectOrderedMixedJSONStats(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, bool, error) {
 	class, ok := plan.mixedStatsClass()
-	if !ok || step <= 0 || end.Before(start) || plan.window < step || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() {
+	if !ok {
+		return p.collectPresenceStats(ctx, plan, start, end, step)
+	}
+	if step <= 0 || end.Before(start) || plan.window < step || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() {
 		return nil, false, nil
 	}
 	if !p.caps.For(ctx).On(capability.MixedJSONRowStats) {

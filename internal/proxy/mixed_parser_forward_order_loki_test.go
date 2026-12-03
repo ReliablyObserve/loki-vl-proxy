@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +76,8 @@ var mixedForwardOrderLines = []string{
 	`{"caller":"a"}`, `{"x":"1","caller":"a","caller":""}`,
 	`..error..=x caller=y`, `0error__=x caller=y`, `9_error__=x caller=y`, `{"_":{"error__":"x"},"caller":"a"}`, `{"":{"":{"error":{"":{"":1}}}},"caller":"a"}`,
 	`{"_":{"error":{"_":1}},"caller":"a"}`, `{"..error..":"x","caller":"a"}`, `{" __error__ ":"x","caller":"a"}`,
+	"\t{\"caller\":\"a\"}", "\r\ncaller=x", `{"caller":1.0}`, `{"caller":1e5}`, `{"caller":1E5}`, `{"caller":-0}`, `{"caller":0.10}`, `{"caller":-1}`, `{"caller":1.5e-7}`,
+	`{"caller":12345678901234567890}`, `{"caller":"x","caller2":"y"}`, `caller=1.0`, `caller=-0`, `caller=card`, `{"caller":"card"}`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
 }
 
@@ -208,6 +213,15 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		parsedErrorKey.Entries = append(parsedErrorKey.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-parsed-error-key"}}, Fields: [][2]string{{"_msg", line}}})
 	}
+	// A stream labelled with the filtered key: Loki's filter reads the stream label, and the presence class leaves the
+	// window to the evaluator (its field names hold the key).
+	streamKey := oraclerun.EngineStream{Labels: map[string]string{"app": "forward-order-stream-key", "caller": "s"}}
+	for i := 0; i < 60; i++ {
+		ts := s0.Add(time.Duration(i) * time.Second)
+		line := []string{`{"caller":"a"}`, `level=info msg=x`, `caller=b`}[i%3]
+		streamKey.Entries = append(streamKey.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
+		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-stream-key"}, {"caller", "s"}}, Fields: [][2]string{{"_msg", line}}})
+	}
 	queries := []string{
 		`sum(count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum by () (count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
@@ -221,8 +235,12 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		`sum(count_over_time({app="forward-order-parsed-error-key"} | json | logfmt | caller!="" [1m]))`,
 		`sum(count_over_time({app="forward-order-parsed-error-key"} | json | logfmt | __error__="" | caller!="" [1m]))`,
 		`sum(count_over_time({app="forward-order-parsed-error-key"} | json | logfmt | drop __error__, __error_details__ | caller="a" [1m]))`,
+		`sum(rate({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller="card" [1m]))`,
+		`sum by () (count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller="1.0" [1m]))`,
+		`sum(count_over_time({app="forward-order-stream-key"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum(count_over_time({app=~"forward-order.*"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 	}
-	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey}}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey}}
 	for i, q := range queries {
 		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("forward-order/%d", i), q, s0.Add(time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute))
 	}
@@ -253,6 +271,24 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 				}
 				if err := recordedParserDifference(reference, got.Code, got.Body.Bytes()); err != nil {
 					t.Errorf("%s %s: %v", request.ID, queries[i], err)
+				}
+				// The presence class serves each sum of its shape, except over a window whose stored field names
+				// hold the key (the stream labelled caller), which the evaluator answers.
+				plan, ok := compileOrderedJSONMetric(queries[i])
+				if !ok {
+					continue
+				}
+				if _, class := plan.presenceStatsClass(); !class {
+					continue
+				}
+				form, _ := url.ParseQuery(request.Form)
+				start, end, step, err := orderedJSONMetricTimes(httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+form.Encode(), nil), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, served, err := p.collectOrderedMixedJSONStats(context.Background(), plan, start, end, step)
+				if wantServed := !strings.Contains(queries[i], "forward-order-stream-key") && !strings.Contains(queries[i], `=~"forward-order.*"`); served != wantServed || err != nil {
+					t.Errorf("%s %s: presence class served %v (want %v), error %v", request.ID, queries[i], served, wantServed, err)
 				}
 			}
 		})

@@ -1,0 +1,317 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+)
+
+// The presence class counts the ungrouped sum of `| json | logfmt | drop __error__, __error_details__ | K!=""` (or
+// K="v") natively in VictoriaLogs: one unpack of the key per row, JSON for a line that opens with `{` and logfmt for
+// every other line, read under a result prefix. A row on which VictoriaLogs' unpack and Loki's two parsers can read the
+// key differently is dirty: it is marked in the same scan, counted per bucket, and read again as a raw row by the exact
+// evaluator for the buckets that hold one. The answer is the native count of the clean rows plus the evaluator's count
+// of the dirty ones.
+//
+// A row is dirty when (presenceDirtyFilter):
+//   - the line opens with whitespace (Loki's JSON parser skips it, the class's JSON test does not);
+//   - the line holds a backslash (escapes: a `\u` key spelling in JSON, an escaped quote in logfmt);
+//   - the line holds the key as a word (or, for an underscored key, a word its sanitized spelling starts with:
+//     `k8s` for k8s_pod_name, which `k8s-pod-name=` and `{"k8s":{"pod_name":...}}` write) and one of:
+//   - the unpacked value is empty, holds a quote, `=` or a backslash, or opens an object or an array;
+//   - the key's word appears twice (a duplicate key: Loki's logfmt keeps the first non-empty value, VictoriaLogs the
+//     last);
+//   - the line is JSON and holds NaN or Inf in any case, or a number that opens with `+` or `.` (Loki's JSON parser
+//     stops there).
+//
+// The guards are held to Loki's recorded answers for every line of the forward-order table over VictoriaLogs v1.49
+// and v1.54 (TestPresenceClassGuardsMatchRecordedLoki): every line the class calls clean has Loki's keep and value.
+//
+// The window's stored field names are read after the scan: a field of the key's name (a stream label or structured
+// metadata Loki would read instead of the parsed key) or of a scratch name of the class sends the request back to the
+// evaluator.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+const (
+	presenceValuePrefix = "__vlpc_v_"
+	presenceMarkField   = "__vlpc_x"
+	presenceScratch     = "__vlpc_"
+	presenceDirtyValue  = "d"
+)
+
+// presenceStats is the presence class of a plan: the key and, for an equality filter, the value.
+type presenceStats struct {
+	key   string
+	value string
+	eq    bool
+}
+
+var presenceEqualValue = regexp.MustCompile(`^[!#-<>-\[\]-~]{1,256}$`)
+
+// presenceStatsClass admits the ungrouped count or rate of the forward order `| json | logfmt` whose only stages are
+// the drop of the error labels and one presence or equality filter on the parsed key.
+func (plan *orderedJSONMetricPlan) presenceStatsClass() (presenceStats, bool) {
+	if !plan.mixedParsers || !plan.aggregated || plan.grouping != nil && (plan.grouping.Without || len(plan.grouping.Labels) != 0) ||
+		plan.mixedErrorsCanSurvive || plan.derivesLevel || plan.preserveError || len(plan.preLevelFilters) != 0 ||
+		len(plan.earlyFilters) != 0 || plan.fetchQuery != plan.selector || len(plan.stages) != 4 ||
+		plan.function != "count_over_time" && plan.function != "rate" {
+		return presenceStats{}, false
+	}
+	first, second, drop, filter := plan.stages[0], plan.stages[1], plan.stages[2], plan.stages[3]
+	if !first.parser || first.logfmt || first.unpack || first.jsonField != "" || first.line != nil ||
+		!second.parser || !second.logfmt || second.unpack || second.line != nil ||
+		drop.parser || drop.keep || len(drop.match) != 0 || len(drop.fields) != 2 || !drop.fields[errorLabel] || !drop.fields[errorDetailsLabel] ||
+		filter.parser || filter.filter == nil || filter.line != nil || len(filter.fields) != 0 {
+		return presenceStats{}, false
+	}
+	key := filter.filter.Field
+	if !presenceKeyOK(key) {
+		return presenceStats{}, false
+	}
+	if _, ip := filter.filter.IPFilter(key); ip {
+		return presenceStats{}, false
+	}
+	switch {
+	case filter.filter.Op == "!=" && filter.filter.Value == "":
+		return presenceStats{key: key}, true
+	case filter.filter.Op == "=" && presenceEqualValue.MatchString(filter.filter.Value):
+		// A printable value without a space, a quote, `=` or a backslash: a value Loki replaced (invalid UTF-8 turns
+		// into spaces) never equals it, and the rows whose value holds the other three are dirty.
+		return presenceStats{key: key, value: filter.filter.Value, eq: true}, true
+	}
+	return presenceStats{}, false
+}
+
+// presenceKeyOK admits a plain label name the class's guards cover: not a name the proxy or Loki derives
+// (level, detected_level, service_name), not an internal or _extracted name.
+func presenceKeyOK(key string) bool {
+	if key == "" || len(key) > 128 || !isValidLabelName(key) || !orderedJSONPushdownLabelOK(key) ||
+		strings.HasPrefix(key, "_") || strings.HasSuffix(key, "_") || strings.Contains(key, "__") ||
+		strings.HasSuffix(key, "_extracted") {
+		return false
+	}
+	switch key {
+	case "level", "detected_level", "service_name":
+		return false
+	}
+	return true
+}
+
+func presenceMsg(op logsql.FieldOp, value string) logsql.FieldFilter {
+	return logsql.FieldFilter{Field: "_msg", Op: op, Value: value}
+}
+
+// presenceJSONLine is the class's test for a JSON line: the line opens with `{`.
+func presenceJSONLine() logsql.FieldFilter { return presenceMsg(logsql.FieldOpExactPrefix, "{") }
+
+// presenceUnpackPipes read the key under the class's prefix: JSON for a line that opens with `{`, logfmt otherwise.
+func presenceUnpackPipes(key string) []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeUnpackJSON{If: presenceJSONLine(), Fields: []string{key}, ResultPrefix: presenceValuePrefix},
+		logsql.PipeUnpackLogfmt{If: logsql.NotExpr{Expr: presenceJSONLine()}, Fields: []string{key}, ResultPrefix: presenceValuePrefix},
+	}
+}
+
+// presenceGuard is one part of the dirty-row filter, named for the guard tests.
+type presenceGuard struct {
+	name   string
+	filter logsql.FilterExpr
+}
+
+// presenceDirtyGuards are the parts of the dirty-row filter (see the class comment): the line guards, which make a row
+// dirty alone, and the word guards, which do when the line also holds the key's word. The cheap message tests come
+// first: VictoriaLogs stops an OR at the first test that holds and an AND at the first that fails, so most rows pay
+// for the key's word only.
+func presenceDirtyGuards(key string) (line, word []presenceGuard) {
+	line = []presenceGuard{
+		{"whitespace", logsql.AnyOf{
+			presenceMsg(logsql.FieldOpExactPrefix, " "),
+			presenceMsg(logsql.FieldOpExactPrefix, "\t"),
+			presenceMsg(logsql.FieldOpExactPrefix, "\n"),
+			presenceMsg(logsql.FieldOpExactPrefix, "\r"),
+		}},
+		{"backslash", presenceMsg(logsql.FieldOpPhrase, `\`)},
+	}
+	// An underscored key has other spellings both parsers sanitize to it (k8s.pod.name, k8s-pod-name, a nested
+	// {"k8s":{"pod_name":...}}); VictoriaLogs' unpack reads only the key itself. Each starts with a word the key's
+	// sanitized spelling starts with.
+	if parts := strings.Split(key, "_"); len(parts) > 1 {
+		alias := logsql.AnyOf{}
+		for i := 1; i < len(parts); i++ {
+			alias = append(alias, presenceMsg(logsql.FieldOpPhrase, strings.Join(parts[:i], "_")))
+		}
+		line = append(line, presenceGuard{"alias word", alias})
+	}
+	value := presenceValuePrefix + key
+	hazards := logsql.AnyOf{}
+	for _, w := range []string{"nan", "inf"} {
+		for mask := 0; mask < 1<<len(w); mask++ {
+			b := []byte(w)
+			for i := range b {
+				if mask&(1<<i) != 0 {
+					b[i] -= 'a' - 'A'
+				}
+			}
+			hazards = append(hazards, presenceMsg(logsql.FieldOpPhrase, string(b)))
+		}
+	}
+	hazards = append(hazards, presenceMsg(logsql.FieldOpRegexp, `:\s*[+.]`))
+	word = []presenceGuard{
+		{"empty value", logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}},
+		{"value text", logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `["'=\\\x00-\x1f]|^[\[{]`}},
+		{"single quote", presenceMsg(logsql.FieldOpRegexp, `'`)},
+		{"duplicate word", logsql.Sequence{Parts: []string{key, key}}},
+		{"JSON hazard", logsql.AllOf{presenceJSONLine(), hazards}},
+	}
+	return line, word
+}
+
+// presenceDirtyFilter selects the rows the native count may read differently from Loki.
+func presenceDirtyFilter(key string) logsql.FilterExpr {
+	line, word := presenceDirtyGuards(key)
+	out := logsql.AnyOf{}
+	for _, g := range line {
+		out = append(out, g.filter)
+	}
+	any := logsql.AnyOf{}
+	for _, g := range word {
+		any = append(any, g.filter)
+	}
+	return append(out, logsql.AllOf{presenceMsg(logsql.FieldOpPhrase, key), any})
+}
+
+// presenceMatch is the filter of the plan on the unpacked value.
+func (c presenceStats) match() logsql.FilterExpr {
+	if c.eq {
+		return logsql.FieldFilter{Field: presenceValuePrefix + c.key, Op: logsql.FieldOpExact, Value: c.value}
+	}
+	return logsql.FieldFilter{Field: presenceValuePrefix + c.key, Op: logsql.FieldOpNotExact, Value: ""}
+}
+
+// presenceNativeQuery counts per bucket the clean rows that pass the filter (group g empty) and the dirty rows
+// (g="d") in one scan.
+func presenceNativeQuery(base string, c presenceStats) (string, string) {
+	pipes := presenceUnpackPipes(c.key)
+	pipes = append(pipes,
+		logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(c.key)},
+		logsql.PipeFilter{Expr: logsql.AnyOf{logsql.FieldFilter{Field: presenceMarkField, Op: logsql.FieldOpExact, Value: presenceDirtyValue}, c.match()}},
+		logsql.PipeFields{Labels: []string{"_time", presenceMarkField}},
+		logsql.PipeRename{Pairs: [][2]string{{presenceMarkField, mixedStatsGroupField}}},
+	)
+	stats := mixedJSONCountStats()
+	return appendMixedClassPipes(base, pipes), string(logsql.AppendStatsFuncs(nil, stats.Funcs))
+}
+
+// presenceRawQuery reads the dirty rows as stored: the class's scratch field is deleted after the filter.
+func presenceRawQuery(base string, c presenceStats) string {
+	pipes := presenceUnpackPipes(c.key)
+	pipes = append(pipes,
+		logsql.PipeFilter{Expr: presenceDirtyFilter(c.key)},
+		logsql.PipeDelete{Labels: []string{presenceValuePrefix + c.key}},
+	)
+	return appendMixedClassPipes(base, pipes)
+}
+
+// presenceFieldNamesClean reports whether no stored field of the window can stand for the key (its name, or a name
+// that sanitizes to it under any label style) or collide with a scratch field of the class.
+func presenceFieldNamesClean(key string, names []string) bool {
+	want := presenceNameNorm(key)
+	for _, name := range names {
+		if strings.HasPrefix(name, presenceScratch) || name == key || presenceNameNorm(name) == want {
+			return false
+		}
+	}
+	return true
+}
+
+// presenceNameNorm folds a name to its letters and digits separated by single underscores: a superset of the spellings
+// any label style reads as the same label.
+func presenceNameNorm(name string) string {
+	var b strings.Builder
+	pending := false
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			if pending && b.Len() > 0 {
+				b.WriteByte('_')
+			}
+			pending = false
+			b.WriteByte(c)
+			continue
+		}
+		pending = true
+	}
+	return b.String()
+}
+
+// collectPresenceStats serves a plan of the presence class: the native count of the clean rows, the exact evaluator
+// over the buckets with a dirty row, and the window's field names read after both. served is false when the class
+// does not apply or the field names send the request back to the evaluator.
+func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, bool, error) {
+	class, ok := plan.presenceStatsClass()
+	if !ok || step <= 0 || end.Before(start) || plan.window < step || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() {
+		return nil, false, nil
+	}
+	if !p.caps.For(ctx).On(capability.MixedJSONRowStats) {
+		return nil, false, nil
+	}
+	bucket, ok := slidingStatsBucket(step, plan.window)
+	if !ok {
+		return nil, false, nil
+	}
+	base, err := p.translateQueryWithContext(ctx, plan.fetchQuery)
+	if err != nil {
+		return nil, true, err
+	}
+	query, agg := presenceNativeQuery(base, class)
+	raw := presenceRawQuery(base, class)
+	if len(appendMixedClassPipes(query, []logsql.Pipe{mixedJSONCountStats()})) > vlDefaultMaxQueryLen || len(raw) > vlDefaultMaxQueryLen {
+		return nil, false, nil
+	}
+	fetchStart := start.Add(-plan.window)
+	series, err := p.collectRangeMetricHits(guardStatsGroups(ctx), query, []string{mixedStatsGroupField}, []string{mixedStatsGroupField}, false, agg, fetchStart, end, bucket)
+	if err != nil {
+		return nil, true, err
+	}
+	clean := map[string]manualSeriesSamples{}
+	var edges []int64
+	for _, entry := range series {
+		switch entry.Metric[mixedStatsGroupField] {
+		case "":
+			clean[canonicalLabelsKey(map[string]string{})] = manualSeriesSamples{Metric: map[string]string{}, Samples: entry.Samples}
+		case presenceDirtyValue:
+			for _, sample := range entry.Samples {
+				if sample.value > 0 {
+					edges = append(edges, sample.ts)
+				}
+			}
+		default:
+			return nil, true, errors.New("invalid backend presence class group")
+		}
+	}
+	dropSeriesWithoutPoints(clean, start, end, step, plan.window)
+	if len(edges) != 0 {
+		reader, err := p.newOrderedJSONRowReader()
+		if err != nil {
+			return nil, true, err
+		}
+		reader.staticClassTransport = true
+		rows, err := p.collectOrderedJSONRowSpansUsingReader(ctx, plan, reader, raw, orderedJSONRowSpans(edges, bucket), start, end, step)
+		if err != nil {
+			return nil, true, err
+		}
+		mergeOrderedJSONRowSeries(clean, rows, false)
+	}
+	names, listed := p.mixedClassWindowFieldNames(ctx, base, fetchStart, end, bucket)
+	if !listed || !presenceFieldNamesClean(class.key, names) {
+		p.observeInternalOperation(ctx, "presence_class", "field_names", 0)
+		return nil, false, nil
+	}
+	p.observeInternalOperation(ctx, "presence_class", "served", 0)
+	return clean, true, nil
+}
