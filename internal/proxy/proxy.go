@@ -703,6 +703,9 @@ type Config struct {
 	// page load fires ~30 such calls simultaneously; without a cap they all
 	// hit VL at once, causing a CPU storm. 0 means use the built-in default (6).
 	StatsQueryRangeConcurrency int
+	// BackendStatsSplitMaxParts is the most parallel parts a heavy native scan of the presence class is read in
+	// (presence_scan_split.go); 0 or 1 reads every scan as one call.
+	BackendStatsSplitMaxParts int
 	// BackendMaxConcurrentHeavyQueries bounds concurrent heavy VictoriaLogs
 	// calls (raw-row metric fetches, long-range or fine-grained stats and hits)
 	// per replica. 0 disables the limiter.
@@ -1086,6 +1089,8 @@ type Proxy struct {
 	drilldownSeriesLimitMode              string        // -drilldown-series-limit-mode: loki (default) or busiest
 	drilldownSeriesLimitSplit             time.Duration // -drilldown-series-limit-split-interval: Loki's split_queries_by_interval; 0 = one split
 	drilldownSeriesLimitInstantSplit      time.Duration // -drilldown-series-limit-instant-split-interval: Loki's split_instant_metric_queries_by_interval; 0 = always warn
+	statsSplitMaxParts                    int           // -backend-stats-split-max-parts
+	statsSplitStreams                     *presenceSplitStreamCache
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
@@ -1839,6 +1844,8 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownSeriesLimitInstantSplit:      cfg.DrilldownSeriesLimitInstantSplitInterval,
 		statsQueryRangeSem:                    makeStatsQueryRangeSem(cfg.StatsQueryRangeConcurrency),
 		heavyQueryLimiter:                     newHeavyQueryLimiter(cfg.BackendMaxConcurrentHeavyQueries, cfg.BackendHeavyQueryQueueWait),
+		statsSplitMaxParts:                    cfg.BackendStatsSplitMaxParts,
+		statsSplitStreams:                     newPresenceSplitStreamCache(),
 		labelWarmBackoff:                      newLabelWarmBackoff(),
 		execLimits:                            withMetadataSeriesReadRows(resolveExecutionLimits(cfg.ExecutionLimits), cfg.MetadataSeriesMaxReadRows),
 		backendHeavyQueryMinRange:             resolveHeavyQueryMinRange(cfg.BackendHeavyQueryMinRange),

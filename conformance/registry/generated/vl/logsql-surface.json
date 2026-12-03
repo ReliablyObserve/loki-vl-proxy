@@ -170,6 +170,7 @@
         "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_mixed_stats.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/parsed_key_parsers.go",
         "internal/proxy/patterns_exact.go",
@@ -222,6 +223,7 @@
         "internal/proxy/numeric_label_filter_error.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/unpack_split.go",
@@ -395,6 +397,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/ordered_json_mixed_stats.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/series_fold_stream.go"
       ]
     },
@@ -589,6 +592,7 @@
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_mixed_keys.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/stream_grouped_parsers.go",
@@ -609,6 +613,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/volume.go",
@@ -917,6 +922,7 @@
       "used_in": [
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/ordered_json_metric.go",
+        "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/sliding_window_stats.go",

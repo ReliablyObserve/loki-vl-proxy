@@ -29,6 +29,7 @@
     "BackendRetryAttempts": 2,
     "BackendRetryBudgetRatio": 0.1,
     "BackendRetryMaxWait": 5000000000,
+    "BackendStatsSplitMaxParts": 1,
     "BackendTLSSkip": false,
     "BackendTimeout": 120000000000,
     "BackendVersion": "",

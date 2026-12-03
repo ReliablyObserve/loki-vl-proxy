@@ -432,6 +432,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	)
 	inventoryScan := ctx.Value(inventoryScanKey{}) != nil
 	switch {
+	case statsSplitPart(ctx):
+		// A part of a split scan: the scan holds one heavy-query slot for all its parts (statsSplitFetch).
+		return noAdmission, nil
 	case isInventoryCount(ctx):
 		// A bucket row count reads less than the listing it stands in for
 		// (metadata_inventory.go).
@@ -445,32 +448,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	rt := getRequestTelemetry(ctx)
 	waitStart := time.Now()
-	deadline := waitStart.Add(queueWait)
-	if isBackgroundInventory(ctx) {
-		deadline = waitStart
-	}
-	if rt != nil {
-		rt.mu.Lock()
-		rejected := rt.heavyAdmissionRejected
-		switch {
-		case inventoryScan && rt.inventoryAdmissionDeadline.IsZero():
-			// Its own queue wait (inventoryScanKey), and all of a request's
-			// bucket scans together wait at most twice that, so a cold
-			// listing answers with the 429 before the server's write timeout.
-			rt.inventoryAdmissionDeadline = waitStart.Add(2 * queueWait)
-		case inventoryScan:
-			if rt.inventoryAdmissionDeadline.Before(deadline) {
-				deadline = rt.inventoryAdmissionDeadline
-			}
-		case rt.heavyAdmissionDeadline.IsZero():
-			rt.heavyAdmissionDeadline = deadline
-		default:
-			deadline = rt.heavyAdmissionDeadline
-		}
-		rt.mu.Unlock()
-		if rejected != nil {
-			return nil, rejected
-		}
+	deadline, rejected := rt.admissionDeadline(waitStart, queueWait, inventoryScan, isBackgroundInventory(ctx))
+	if rejected != nil {
+		return nil, rejected
 	}
 	var (
 		release func()
@@ -515,7 +495,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	recordFlowQueue(ctx, waited)
 	if err != nil {
-		if isHeavyQueryQueueFull(err) {
+		if isHeavyQueryQueueFull(err) && !isBackgroundInventory(ctx) {
+			// A background listing that found no slot was skipped, not refused to the client: the request's own
+			// calls after it still queue for theirs.
 			if rt != nil {
 				rt.mu.Lock()
 				rt.heavyAdmissionRejected = err
@@ -525,6 +507,39 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		return nil, err
 	}
 	return &backendAdmission{release: release, scan: token}, nil
+}
+
+// admissionDeadline is how long an admission of the request may wait for its slot, and the request's earlier
+// rejection, which fails it fast. A request's heavy calls share the first one's deadline; its inventory bucket scans
+// share twice their own queue wait. A background listing never waits (deadline now) and sets no deadline for the
+// request's own calls: one that ran first would leave them none to queue in.
+func (rt *requestTelemetry) admissionDeadline(waitStart time.Time, queueWait time.Duration, inventoryScan, background bool) (time.Time, error) {
+	deadline := waitStart.Add(queueWait)
+	if background {
+		deadline = waitStart
+	}
+	if rt == nil {
+		return deadline, nil
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	switch {
+	case inventoryScan && rt.inventoryAdmissionDeadline.IsZero():
+		// Its own queue wait (inventoryScanKey), and all of a request's
+		// bucket scans together wait at most twice that, so a cold
+		// listing answers with the 429 before the server's write timeout.
+		rt.inventoryAdmissionDeadline = waitStart.Add(2 * queueWait)
+	case inventoryScan:
+		if rt.inventoryAdmissionDeadline.Before(deadline) {
+			deadline = rt.inventoryAdmissionDeadline
+		}
+	case background:
+	case rt.heavyAdmissionDeadline.IsZero():
+		rt.heavyAdmissionDeadline = deadline
+	default:
+		deadline = rt.heavyAdmissionDeadline
+	}
+	return deadline, rt.heavyAdmissionRejected
 }
 
 // sheddable gives an admitted metadata scan's call a context the limiter can

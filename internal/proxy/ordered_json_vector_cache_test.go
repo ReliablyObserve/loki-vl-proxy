@@ -434,7 +434,7 @@ func TestOrderedJSONEvaluatorRejectsPreviousV1Copies(t *testing.T) {
 				// Preserve every prior v1 fence, including the mixed token;
 				// only the newly added semantic fence is absent in this copy.
 				legacy := strings.Replace(key, orderedJSONEvaluatorResponseVersion, "", 1)
-				if strings.Contains(query, "logfmt") && !strings.Contains(legacy, "@ordered-mixed-parser-metric-v1:") {
+				if strings.Contains(query, "logfmt") && !strings.Contains(legacy, mixedParserMetricResponseVersion) {
 					t.Fatal("legacy seed did not retain the actual previous mixed v1 identity")
 				}
 				stale := []byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"stale":"previous-v1"},"value":[1700000400,"999"]}]}}`)
