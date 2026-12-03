@@ -486,6 +486,21 @@ func semanticsStreamsRest() []Stream {
 			Route:   RouteLokiPushRaw,
 		},
 		{
+			// JSON lines, logfmt lines and a logfmt prefix before a JSON body: an ungrouped sum with a filter after both
+			// parsers counts every line whose caller either parser reads (semantics/ungrouped-mixed-parser-sum-filter).
+			Name:   "mixed-ungrouped-filter",
+			Cases:  []string{"semantics/ungrouped-mixed-parser-sum-filter"},
+			Labels: m{"app": "mixed-ungrouped-filter"},
+			Entries: lines(
+				`{"level":"info","msg":"request handled","caller":"handler1.go:1"}`,
+				`level=warn msg="request handled" caller=handler1.go:1`,
+				`level=error caller=handler2.go:1 msg="forwarded body" {"pod_id":"p-1"}`,
+				`{"level":"info","msg":"no caller"}`,
+				`{"__error__":"x","caller":"handler2.go:1"}`,
+			),
+			Route: RouteJSONLine,
+		},
+		{
 			// A quoted value with an escaped quote before more keys: Loki and VictoriaLogs read the line differently, so
 			// the detected_level shapes go to the raw-row evaluator, which must read it (and the keys after it) as Loki.
 			Name:   "ordered-logfmt-escape",

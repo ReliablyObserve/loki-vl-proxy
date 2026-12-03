@@ -1325,6 +1325,10 @@
     "semantics/typed-negative-filter-stage-composition-extra-entries | query",
     "semantics/unary-plus-literal-rejected | compare:observed",
     "semantics/unary-plus-literal-rejected | gap:open",
+    "semantics/ungrouped-mixed-parser-sum-filter | compare:exact",
+    "semantics/ungrouped-mixed-parser-sum-filter | gap:fixed",
+    "semantics/ungrouped-mixed-parser-sum-filter | perf",
+    "semantics/ungrouped-mixed-parser-sum-filter | query",
     "semantics/ungrouped-sum-skips-parsers | compare:exact",
     "semantics/ungrouped-sum-skips-parsers | perf",
     "semantics/ungrouped-sum-skips-parsers | query",
@@ -2479,6 +2483,10 @@
     "internal/proxy/metric_sample_limit_test.go | limits/every-cap-is-a-flag",
     "internal/proxy/metric_sample_limit_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
     "internal/proxy/metric_series_entry_test.go | semantics/series-level-aggregation-bounded-memory",
+    "internal/proxy/mixed_parser_forward_order_loki_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/mixed_parser_forward_order_loki_test.go | semantics/ungrouped-mixed-parser-sum-filter",
+    "internal/proxy/mixed_parser_ungrouped_loki_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/mixed_parser_ungrouped_loki_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/multitenant_subrequest_scope_test.go | tenant-numeric-routing",
     "internal/proxy/multitenant_tenant_failure_test.go | semantics/vl-refusal-is-plan-defect",
     "internal/proxy/multitenant_tenant_label_test.go | semantics/tenant-label-default-aliases",
@@ -2550,6 +2558,7 @@
     "internal/proxy/ordered_json_mixed_stats_test.go | quality/query-range-settled-steps",
     "internal/proxy/ordered_json_mixed_stats_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/parsed-value-restriction",
+    "internal/proxy/ordered_json_presence_class_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/ordered_json_raw_chunks_test.go | loki_api_v1_query_range",
     "internal/proxy/ordered_json_raw_chunks_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_recorded_test.go | limits/drilldown-breakdown-keeps-busiest",
@@ -2707,6 +2716,7 @@
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-name-before-parenthesis-accepted",
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-unknown-conversion-function-accepted",
     "internal/proxy/post_aggregation_physical_test.go | architecture-syntax-package-layering",
+    "internal/proxy/presence_scan_split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/proxy_helpers_test.go | semantics/absent-over-time-semantics",
     "internal/proxy/proxy_test.go | semantics/error-layer-silent-success",
     "internal/proxy/quantile_histogram_test.go | quality/query-range-settled-steps",
@@ -3315,6 +3325,7 @@
     "internal/querycorpus/parser_metric_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/parser_sum_loki_diff_test.go | semantics/loki-pipeline-error-rules",
     "internal/querycorpus/parser_sum_loki_diff_test.go | semantics/two-parsers-keep-one",
+    "internal/querycorpus/parser_sum_loki_diff_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/querycorpus/parser_sum_loki_diff_test.go | semantics/ungrouped-sum-skips-parsers",
     "internal/querycorpus/physical_codec_test.go | semantics/label-replace-new-label",
     "internal/querycorpus/physical_codec_test.go | semantics/without-over-inner-aggregation-collapses",
@@ -4206,13 +4217,13 @@
     "case_consumers": {
       "any": 52,
       "api": 128,
-      "drilldown": 75,
+      "drilldown": 76,
       "explore": 294,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1020,
+      "go": 1024,
       "playwright": 3
     },
     "page_kinds": {
@@ -4231,10 +4242,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 132,
+    "shape_covers_distinct": 133,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 549
+    "wired_items": 550
   },
   "gates": [
     "A/B shape selection",
@@ -5060,6 +5071,8 @@
     "metric-latency-gap/DL6 explore volume, level filter before json",
     "mixed-parser-metrics/explicit JSON then logfmt grouped count",
     "mixed-parser-metrics/logfmt then JSON grouped count",
+    "mixed-parser-ungrouped-filter/MU1 ungrouped count, json, logfmt, presence filter",
+    "mixed-parser-ungrouped-filter/MU2 ungrouped rate, json, logfmt, equality filter",
     "nested-aggregation/N1 sum by app of max by app,pod, count",
     "nested-aggregation/N10 instant min of avg, rate",
     "nested-aggregation/N11 instant three levels",
