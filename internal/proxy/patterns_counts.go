@@ -260,7 +260,8 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 		return nil, false
 	}
 	scope, ok := p.patternScope(p.labelsFor(r.Context()), query, startParam, endParam, stepParam)
-	if !ok {
+	if !ok || r.Context().Err() != nil {
+		// (A request whose client went away counts nothing: each read would fail at once.)
 		return nil, false
 	}
 	readStart, readEnd := scope.startNs, scope.endNs
@@ -286,6 +287,9 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
+				if r.Context().Err() != nil {
+					return // the client went away while the window waited for its turn
+				}
 				inputs[i], oks[i] = p.patternWindowInputsCached(r, scope.filter, scope.step, w, i > 0 && i < len(windows)-1)
 			}()
 		}
@@ -447,6 +451,10 @@ func (p *Proxy) readPatternCountRows(ctx context.Context, q *logsql.Query, start
 
 // readPatternAnswer runs a query of the patterns flow over [startNs, endNs] and hands its answer to scan.
 func (p *Proxy) readPatternAnswer(ctx context.Context, q *logsql.Query, startNs, endNs int64, scan func(io.Reader) error) error {
+	if err := ctx.Err(); err != nil {
+		// The request ended: nothing is sent (see readPatternRows).
+		return err
+	}
 	params := url.Values{}
 	params.Set("query", q.String())
 	params.Set("start", strconv.FormatInt(startNs, 10))

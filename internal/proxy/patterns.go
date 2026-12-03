@@ -1728,6 +1728,11 @@ const (
 // *upstreamStatusError for an answer with a failure status).
 func (p *Proxy) readPatternRows(ctx context.Context, endpoint string, params url.Values) (*http.Response, int, error) {
 	limit, _ := strconv.Atoi(strings.TrimSpace(params.Get("limit")))
+	if err := ctx.Err(); err != nil {
+		// The request ended (its client went away, or a forward's budget ran out): nothing is sent. The call would
+		// fail at once and still count as a VictoriaLogs call of the request, with an error line.
+		return nil, limit, err
+	}
 	for attempt := 0; ; attempt++ {
 		start := time.Now()
 		resp, err := p.vlPost(ctx, endpoint, params)
