@@ -81,6 +81,8 @@ var mixedForwardOrderLines = []string{
 	`{"caller":"x"}`, `{"caller":"x"}`, `{"caller":"a"b"}`, `{"caller":"x\\y"}`, `{"caller":"x\ny"}`, `{"caller":"\x"}`,
 	`{"caller":"x","ID":"ab\"cd"}`, `caller=x ID="ab\"cd"`, `ID="ab\"cd" caller=x`, `caller="x\\y"`, `caller="a\"b"`, `caller="x\ty"`,
 	`caller="é"`, `msg="a \"caller=y\" b" caller=x`, `msg="a \"b" caller=x`, `{"msg":"a \"caller\":\"y\" b","caller":"x"}`,
+	`{"x":Infinity,"caller":"a"}`, `{"x":-Infinity,"caller":"a"}`, `{"x":NAN,"caller":"a"}`, `{"x":[NaN],"caller":"a"}`, `{"x":0x10,"caller":"a"}`,
+	`{"x":01,"caller":"a"}`, `{"x":1.,"caller":"a"}`, `{"x":True,"caller":"a"}`, `{"x":undefined,"caller":"a"}`, `{'x':1,"caller":"a"}`, `{x:1,"caller":"a"}`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
 }
