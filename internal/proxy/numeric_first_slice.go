@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -100,7 +101,7 @@ func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErro
 	if !c.instant && c.step > probe.window {
 		query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 	}
-	rows, err := p.unwrapLookupRows(ctx, query+" | limit 3", from, to)
+	rows, err := p.unwrapLookupRows(ctx, query+" "+logsql.PipeLimit{N: 3}.String(), from, to)
 	if err != nil {
 		return nil
 	}

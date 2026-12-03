@@ -306,6 +306,7 @@
       "used_in": [
         "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
+        "internal/proxy/numeric_first_slice.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_keys.go",
         "internal/proxy/ordered_json_unparsed_row.go",
