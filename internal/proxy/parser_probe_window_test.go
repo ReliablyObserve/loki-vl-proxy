@@ -90,8 +90,8 @@ const parserProbeAt = int64(1795780800) * 1e9 // 2026-11-27T12:00:00Z
 //
 // conformance: semantics/instant-parser-probe-window, semantics/two-parsers-keep-one, loki_api_v1_query
 func TestInstantParserProbeReadsTheQueryWindow(t *testing.T) {
-	// A filter after the parsers keeps them run: a sum with no label and no filter after its parsers runs none and
-	// sends no probe (TestUngroupedParserSumSendsNoProbe).
+	// A sum without a label keeps the probe: an ungrouped sum with a filter after its parsers runs both on every line
+	// and one without a filter runs none, neither with a probe (TestUngroupedParserSumSendsNoProbe).
 	const pipe = `{app="x"} | json | logfmt | drop __error__, __error_details__ | level!=""`
 	at := time.Unix(0, parserProbeAt).UTC()
 	window := func(from, to time.Duration) [2]int64 {
@@ -101,15 +101,15 @@ func TestInstantParserProbeReadsTheQueryWindow(t *testing.T) {
 		name, query, time string
 		want              [2]int64
 	}{
-		{"issue query, unix seconds", `sum(count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(3*time.Hour, 0)},
-		{"unix nanoseconds", `sum(count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt, 10), window(3*time.Hour, 0)},
-		{"float seconds", `sum(count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt/1e9, 10) + ".000", window(3*time.Hour, 0)},
-		{"RFC3339", `sum(count_over_time(` + pipe + ` [3h]))`, at.Format(time.RFC3339), window(3*time.Hour, 0)},
+		{"issue query, unix seconds", `sum without (app) (count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(3*time.Hour, 0)},
+		{"unix nanoseconds", `sum without (app) (count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt, 10), window(3*time.Hour, 0)},
+		{"float seconds", `sum without (app) (count_over_time(` + pipe + ` [3h]))`, strconv.FormatInt(parserProbeAt/1e9, 10) + ".000", window(3*time.Hour, 0)},
+		{"RFC3339", `sum without (app) (count_over_time(` + pipe + ` [3h]))`, at.Format(time.RFC3339), window(3*time.Hour, 0)},
 		{"bare range", `count_over_time(` + pipe + ` [1h])`, strconv.FormatInt(parserProbeAt/1e9, 10), window(time.Hour, 0)},
-		{"offset", `sum(count_over_time(` + pipe + ` [1h] offset 2h))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(3*time.Hour, 2*time.Hour)},
-		{"label_replace", `label_replace(sum(count_over_time(` + pipe + ` [30m])), "a", "b", "", "")`, strconv.FormatInt(parserProbeAt/1e9, 10), window(30*time.Minute, 0)},
-		{"vector operand", `vector(1) + sum(count_over_time(` + pipe + ` [5m]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(5*time.Minute, 0)},
-		{"another filter after the parsers", `sum(rate(` + pipe + ` | level="info" [10m]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(10*time.Minute, 0)},
+		{"offset", `sum without (app) (count_over_time(` + pipe + ` [1h] offset 2h))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(3*time.Hour, 2*time.Hour)},
+		{"label_replace", `label_replace(sum without (app) (count_over_time(` + pipe + ` [30m])), "a", "b", "", "")`, strconv.FormatInt(parserProbeAt/1e9, 10), window(30*time.Minute, 0)},
+		{"vector operand", `vector(1) + sum without (app) (count_over_time(` + pipe + ` [5m]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(5*time.Minute, 0)},
+		{"another filter after the parsers", `sum without (app) (rate(` + pipe + ` | level="info" [10m]))`, strconv.FormatInt(parserProbeAt/1e9, 10), window(10*time.Minute, 0)},
 		{"absent_over_time", `absent_over_time({app="x"} | json | logfmt [5m])`, strconv.FormatInt(parserProbeAt/1e9, 10), window(5*time.Minute, 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestInstantParserProbeReadsTheQueryWindow(t *testing.T) {
 		b := &parserProbeBackend{lines: func(string, string) []string { return []string{"level=info msg=hi"} }}
 		p := newParserProbeProxy(t, b)
 		before := time.Now().UnixNano()
-		res := doCompatProxyRequest(p, "/loki/api/v1/query?"+url.Values{"query": {`sum(count_over_time(` + pipe + ` [3h]))`}}.Encode(), map[string]string{"X-Scope-OrgID": "0"})
+		res := doCompatProxyRequest(p, "/loki/api/v1/query?"+url.Values{"query": {`sum without (app) (count_over_time(` + pipe + ` [3h]))`}}.Encode(), map[string]string{"X-Scope-OrgID": "0"})
 		after := time.Now().UnixNano()
 		if res.Code != http.StatusOK || len(b.probes) != 1 {
 			t.Fatalf("%d %s, %d probes", res.Code, res.Body, len(b.probes))
@@ -366,8 +366,8 @@ func BenchmarkParserProbeDrop(b *testing.B) {
 //
 // conformance: semantics/log-range-default-window, semantics/parser-probe-drop-keeps-range, loki_api_v1_query_range
 func TestRangeParserProbeReadsTheRequestWindow(t *testing.T) {
-	// A filter after the parsers keeps the probe: the sum without it runs no parser (TestUngroupedParserSumSendsNoProbe).
-	const query = `sum(count_over_time({app="x"} | json | logfmt | drop __error__, __error_details__ | level!="" [5m]))`
+	// A sum without a label keeps the probe: an ungrouped sum runs both parsers or none (TestUngroupedParserSumSendsNoProbe).
+	const query = `sum without (app) (count_over_time({app="x"} | json | logfmt | drop __error__, __error_details__ | level!="" [5m]))`
 	endAt := strconv.FormatInt(parserProbeAt/1e9, 10)
 	for _, tc := range []struct {
 		name   string
