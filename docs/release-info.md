@@ -44,3 +44,11 @@ Release workflows attempt to enforce public visibility for the OCI Helm chart pa
 - workflow secret: `GHCR_PACKAGE_ADMIN_TOKEN`
 
 If `GHCR_PACKAGE_ADMIN_TOKEN` is not configured, release continues but visibility cannot be auto-enforced.
+
+## GHCR Chart Push
+
+`Auto Release` pushes the chart with `scripts/ci/push_release_chart.sh`. GHCR can answer 404 for a chart manifest it has just accepted, and `helm push` then fails with `failed to perform "Tag" on destination: sha256:<digest>: not found` before the version tag exists. The script retries the push (5 attempts, waits of 10, 20, 30 and 40 seconds), then pulls the tag back and requires the pushed digest and the same archive bytes. Every attempt pushes the same manifest, so a retry after such a partial push only adds the tag. Re-running a failed release job packages the chart again (same archive bytes, a new creation time), and the version tag moves to the new manifest; a failure at this step leaves no signature or release that names the earlier one.
+
+## Release Validation
+
+`validate-release` runs `go test ./...` once, with `-json` and `-coverprofile`: the same run gates the release and gives the test count and coverage in the metadata pull request. A failing test fails the job and is named in its log.
