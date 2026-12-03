@@ -185,7 +185,7 @@ class ParityRefreshWiring(unittest.TestCase):
 # Steps that publish something a user or the world can see: a registry login or push, a tag, an attestation,
 # a release, the chart's visibility, the metadata branch and its pull request.
 PUBLISHING_USES = ("actions/attest", "softprops/action-gh-release", "docker/login-action")
-PUBLISHING_COMMANDS = ("helm push", "helm registry login", "imagetools create", "gh api -X PATCH",
+PUBLISHING_COMMANDS = ("helm push", "push_release_chart.sh", "helm registry login", "imagetools create", "gh api -X PATCH",
                        "release_metadata.py prepare", "gh pr create", "gh pr merge", "git push")
 NOT_DRY = "!inputs.dry_run"
 
