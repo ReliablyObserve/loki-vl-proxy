@@ -42,6 +42,14 @@ proxy: |
   built from the request). A check cancelled by the early-out remembers no
   verdict (coveredWindowProbe stores only completed checks), and the split's
   stats call is not cached, so a cancelled one leaves nothing behind.
+  The lookup's `limit 1` row is any row of the window, not the earliest. When
+  the row evaluator would answer the pipeline error from a row after the
+  first step's window, it asks the same `limit 1` lookup over the first
+  step's window, and only when that window holds no such line the earliest
+  such row up to the found one (`| first 1 by (_time)` over [window start,
+  the row's time]); it names that row's series, one Loki's first failing step
+  holds. The row is remembered in the found row's place (the earliest marked
+  so), so a repeat of the request asks nothing.
 
 implementation:
   - internal/proxy/ordered_json_unparsed_row.go
@@ -74,3 +82,22 @@ decisions:
     tests: [TestOrderedJSONUnparsedLine_RowEvaluatorReusesTheRiskChecksRow, TestOrderedJSONUnparsedLine_LookupLeavesPlaceholderRowsOut, TestOrderedJSONUnparsedLine_OneSpellingSendsOneRequestSet, TestOrderedJSONUnparsedLine_RememberedRowOnlyDecidesItsWindow, TestCoveredWindowProbe_CancelledCheckRemembersNothing, TestJSONUnparsedLineRiskPerTenant, TestBlankAfterKeywordRequestsEqualSpaced]
     quality: 'Answers unchanged; a remembered row decides only a window holding its timestamp, for its own tenant, scope and lookup text; cancelled checks remember nothing.'
     performance: 'One VictoriaLogs call fewer per request whose window holds a rejected line; a refresh of such a window sends two calls instead of six; clean windows send the same calls and pay one remembered-row lookup that misses (BenchmarkUnparsedLineRowMiss, Apple M5 Pro, GOMAXPROCS=2, 2026-11-16: about 460 ns, 944 B, 9 allocs per strict-split request).'
+  - id: name-a-first-step-row
+    chosen: 'When the remembered or looked-up row that answers the json pipeline error lies after the first step''s window, ask `limit 1` over the first step''s window, then, only if it is empty, `first 1 by (_time)` up to the found row''s time, and name that row''s series; remember it in the found row''s place'
+    over: [first 1 by (_time) as the lookup text everywhere: it reads every rejected line of the window on the parse-risk check of every request (16 to 39 ms against 0.5 ms for limit 1 on 24 hours of data) and changes the probe classifiers and recordings of every json metric, only first 1 by (_time) after a late row: it reads every rejected line up to the found row when a cheap first-window probe would do, a doubling search of growing windows: O(log n) calls on every error (the parked fix/json-error-first-step-series branch), changing the perf-smoke series check: the check is right as Loki names a series of its first failing step]
+    why: |
+      Loki names a random series of its first failing step
+      (quality/pipeline-error-series-chosen-at-random). VictoriaLogs' `limit 1`
+      returns whatever row it reaches first, not the earliest (seen on
+      v1.49.0 and v1.54.0), so the proxy named a series outside that step and
+      the perf-smoke control cell `json rate by level (no filter, no drop)`
+      failed its series check (bench/ab/error_series.py) on every PR whose
+      selection proved it. The extra work is on the error path only, and only
+      when the found row is late: a row of the first step's window answers
+      at once, and each step's window reaches back at least one step, so the
+      earliest rejected line, when needed, lies in the first step holding one.
+    evidence: 'TestUnparsedLineErrorSeriesMatchesLokiFirstStep (LVP_RUN_ORACLES=1, Loki engine plus VictoriaLogs v1.49.0 and v1.54.0, 2026-12-03): base names payment-21, outside the first step, in 6 of 6 runs; head names a first-step series in 6 of 6 with Loki''s text otherwise equal; Loki itself named 8 different series of 9 over 20 asks. TestParserErrorsUnderWrappersMatchLoki re-recorded: 644 of 1330 Loki 400 answers name a series of Loki''s first failing step, match counts unchanged.'
+    code: [internal/proxy/ordered_json_unparsed_row.go, internal/proxy/ordered_json_metric.go]
+    tests: [TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, TestUnparsedLineErrorSeriesMatchesLokiFirstStep, FuzzUnparsedLineErrorNamesFirstStepSeries, TestParserErrorsUnderWrappersMatchLoki]
+    quality: 'The 400 names a series of Loki''s first failing step; the text is otherwise unchanged; clean windows and windows whose found row is already in the first step send the same calls as before.'
+    performance: 'BenchmarkUnparsedLinePipelineError (Apple M5 Pro, GOMAXPROCS=4, count 10, interleaved, 2026-12-03): row in the first window unchanged (69 us, ~ p=0.67, 269 allocs both); late row, cold: one more VictoriaLogs call (66 to 116 us on an instant fake, 269 to 504 allocs); repeat: time unchanged (6.6 us, ~ p=0.80), 69 to 72 allocs (the named row''s fields). VictoriaLogs v1.54.0 serve, 24h of data: `limit 1` over the whole window p50 0.5 ms and over one step''s window (1 to 5 minutes) p50 1.4 to 1.8 ms, `first 1 by (_time)` p50 16 to 39 ms, asked only when the first step''s window holds no rejected line. Loki answers the same request in 1 to 6.5 s.'
