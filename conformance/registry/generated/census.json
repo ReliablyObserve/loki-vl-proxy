@@ -831,6 +831,8 @@
     "semantics/level-grouped-deviation-label-residual | compare:observed",
     "semantics/level-grouped-deviation-label-residual | gap:open",
     "semantics/level-grouped-deviation-label-residual | query",
+    "semantics/limits-group-d-known-difference | compare:exact",
+    "semantics/limits-group-d-known-difference | gap:documented",
     "semantics/line-filter-error-quotes-the-run | compare:observed",
     "semantics/line-filter-error-quotes-the-run | gap:fixed",
     "semantics/line-filter-error-quotes-the-run | query",
@@ -2342,6 +2344,20 @@
     "internal/proxy/limit_errors_test.go | status-429",
     "internal/proxy/limit_errors_test.go | status-500",
     "internal/proxy/limit_fallbacks_unreachable_test.go | semantics/log-query-default-limit",
+    "internal/proxy/limit_group_d_defaults_test.go | limits-group-d-resolver",
+    "internal/proxy/limit_group_d_defaults_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/limit_group_d_loki_test.go | limits-group-d-resolver",
+    "internal/proxy/limit_group_d_loki_test.go | loki_api_v1_query_range",
+    "internal/proxy/limit_group_d_loki_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/limit_resolver_test.go | limits-group-d-resolver",
+    "internal/proxy/limit_resolver_test.go | limits/published-equals-enforced",
+    "internal/proxy/limit_resolver_test.go | operator-configurable-limits",
+    "internal/proxy/limit_resolver_test.go | semantics/error-layer-proxy-limit-status",
+    "internal/proxy/limit_resolver_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/limit_resolver_test.go | status-400",
+    "internal/proxy/limit_sites_test.go | limits-group-d-resolver",
+    "internal/proxy/limit_sites_test.go | operator-configurable-limits",
+    "internal/proxy/limit_sites_test.go | semantics/limits-group-d-known-difference",
     "internal/proxy/line_fields_without_parser_test.go | loki-compatible-profile",
     "internal/proxy/line_fields_without_parser_test.go | loki_api_v1_query_range",
     "internal/proxy/line_fields_without_parser_test.go | profiles/parsed-fields-without-parser",
@@ -4174,7 +4190,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 51,
+      "any": 52,
       "api": 128,
       "drilldown": 75,
       "explore": 294,
@@ -4182,7 +4198,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1008,
+      "go": 1012,
       "playwright": 3
     },
     "page_kinds": {
@@ -4204,7 +4220,7 @@
     "shape_covers_distinct": 131,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 547
+    "wired_items": 549
   },
   "gates": [
     "A/B shape selection",

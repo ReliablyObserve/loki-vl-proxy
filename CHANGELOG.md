@@ -16,6 +16,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Two streams that read as one label set (a stream that already holds the `service_name` the proxy derives for another) are listed once.
   - The listing is read with `| uniq by (_stream)` on the log query instead of `/select/logsql/streams`: the same stream set (held equal by an oracle on VictoriaLogs v1.49.0 and v1.54.0), without a hit count per stream, and parsed a line at a time.
 
+### Breaking Changes
+
+- **The bounds of binary metric expressions and of proxy-evaluated metric windows answer Loki's limit text, and are flags.** Five bounds were hard-coded and answered with an untyped error or the proxy's own text. Their defaults are unchanged, so every request within them gets the same answer as before; only a request over one changes:
+  | Bound (new flag, default) | Over it, before | Over it, now |
+  |---|---|---|
+  | operand evaluations of one request's binary expressions, two per binary operator (`-binary-metric-max-evaluations`, `1024`; e.g. 514 distinct operands) | `400` `binary expression evaluation limit exceeded` (the proxy's text) | `400` `limit reached while evaluating the query` |
+  | nesting depth of one request's binary expressions (`-binary-metric-max-depth`, `64`; e.g. 65 nested operators) | `400` `binary expression evaluation limit exceeded` | `400` `limit reached while evaluating the query` |
+  | samples of one binary operand (`-binary-metric-max-operand-samples`, `1000000`) | `500 Internal Server Error` (measured: an operand of 1,020,000 samples joined to a small one) | the operand is read again keeping only the series the join matches, as an operand over `-backend-max-buffered-response-bytes` already was, and the request is served (the same case now answers `200`, as Loki does); still over, `400` `limit reached while evaluating the query`. A join of two such operands is answered by `-binary-metric-max-arrays` first, as before |
+  | samples of the answers the proxy evaluates for one request, and of one encoded binary answer (`-binary-metric-max-output-samples`, `1000000`) | `500 Internal Server Error` (an untyped error on that code path; not measured) | `400` `limit reached while evaluating the query` |
+  | evaluation points of one proxy-evaluated window: a scalar operand, a range metric over raw rows (`-metric-eval-max-points`, `1000000`) | `500 Internal Server Error` (an untyped error on that code path; not reachable at the default) | `400` `limit reached while evaluating the query`; no client request reaches it at the default (the request validation answers Loki's 11,000-point text first) |
+  Loki has none of these bounds and answers such queries `200`: the `400` is a last resort, listed as a known difference (registry case `semantics/limits-group-d-known-difference`). The body carries no flag; the `request error` log line names `limit_flag` and `limit_value`. The sample and point bounds are settable per tenant (`binary_metric_max_operand_samples`, `binary_metric_max_output_samples`, `metric_eval_max_points` in `-tenant-limits` / `-tenant-default-limits`, never published; a multi-tenant request takes the smallest value); the depth and evaluations are instance-wide. Helm: `extraArgs.<flag>`.
+  - The bounds are checked through one limit resolver (`internal/proxy/limit_resolver.go`) with typed IDs (`internal/limitspec`). New metric `loki_vl_proxy_limit_hits_total{limit,outcome}` counts every request answered over a registry bound (`answered`) and every one a lower-memory strategy served (`fallback`).
+  - `-manual-range-metric-row-limit` keeps its `1000000` default, now one constant instead of three copies.
+  - New CI ratchet `TestLimitSites` (`conformance/registry/limit-sites.json`): limit answers built outside the resolver, comparisons with a literal of 64 or more or a limit-named constant, and local fallback branches on limit errors may only fall.
+
 ## [2.422.0] - 2026-12-03
 
 ### Fixed

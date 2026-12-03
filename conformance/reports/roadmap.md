@@ -7,7 +7,7 @@ The proxy serves Loki's read API; write endpoints such as push are not supported
 ## Where we are
 
 - Read endpoints with a test comparing the proxy against Loki: **70%**
-- Behaviour and feature items: **12 proven**, 28 partial, 3 gaps, 0 waived, 21 with no state recorded
+- Behaviour and feature items: **12 proven**, 28 partial, 3 gaps, 0 waived, 22 with no state recorded
 
 
 ## Next: unproven behaviour
@@ -68,11 +68,11 @@ Held by at least one test that declares it.
 | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | — | 9 / 9 | 10 | Unit and race tests drive real requests through the proxy's routes against a stub VictoriaLogs: TestErrorFlights_Concurr |
 | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | — | 0 / 0 | 2 | internal/proxy/instrumentation_secrets_test.go configures an admin token, a delete token, a peer token and peers, backen |
 | `label-aliases-per-tenant` — Learned field aliases are kept per VictoriaLogs tenant | — | 1 / 1 | 4 | Unit tested in internal/proxy/label_alias_scopes_test.go through the real routes against a fake VictoriaLogs that lists  |
-| `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | — | 5 / 5 | 18 | The registry tests in internal/config assert that every limit names a declared flag, that every flag is categorised, tha |
+| `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | — | 5 / 5 | 20 | The registry tests in internal/config assert that every limit names a declared flag, that every flag is categorised, tha |
 | `tenant-auth-follows-loki` — X-Scope-OrgID is admitted and refused as Loki does, before any cache or VictoriaLogs call | — | 1 / 1 | 6 | internal/proxy/tenant_auth_parity_test.go replays 664 requests recorded from Loki 3.7.9 with auth_enabled: true (13 read |
 | `tenant-label-isolation` — Tenant-label mode confines every request to its org | — | 1 / 1 | 6 | Unit tested in internal/proxy/multitenant_tenant_label_test.go: a table over twelve routes (query, range, labels, label  |
 | `tenant-numeric-routing` — A numeric org reaches VictoriaLogs only in its canonical spelling, and strict routing serves only mapped orgs | — | 1 / 1 | 15 | Unit tested in internal/proxy/tenant_routing_test.go: a table over five routing configurations (default, strict, strict  |
-| `tenant-query-limits` — Loki's per-tenant query limits, enforced as published | — | 12 / 12 | 8 | internal/proxy/tenant_query_limits_test.go resolves every enforced limit through each configuration layer and tenant, co |
+| `tenant-query-limits` — Loki's per-tenant query limits, enforced as published | — | 12 / 12 | 9 | internal/proxy/tenant_query_limits_test.go resolves every enforced limit through each configuration layer and tenant, co |
 
 ## No state recorded
 
@@ -88,6 +88,7 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `client-authentication` — Caller authentication is off by default; on, every route but the probes, /metrics and the peer routes needs a Basic or bearer credential | — | 0 / 0 | 5 | — |
 | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | — | 1 / 1 | 11 | — |
 | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | — | 0 / 0 | 3 | — |
+| `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | — | 0 / 0 | 4 | — |
 | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | — | 4 / 4 | 9 | — |
 | `observability-cache-reuse-signals` — The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds | — | 0 / 0 | 4 | — |
 | `observability-metrics-histograms-and-labels` — Duration histograms tell a slow request from a timeout, and the proxy's endpoint label survives a scrape | — | 0 / 0 | 4 | — |

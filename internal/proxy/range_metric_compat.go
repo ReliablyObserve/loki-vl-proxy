@@ -23,6 +23,7 @@ import (
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
@@ -3028,8 +3029,11 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 	if end.Before(start) {
 		return encodeBinarySeriesContext(ctx, nil, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 	}
-	if step <= 0 || end.Sub(start)/step >= 1000000 {
+	if step <= 0 {
 		return nil, fmt.Errorf("invalid or excessive manual metric evaluation points")
+	}
+	if err := requestBoundsFrom(ctx).Check(limitspec.MetricEvalPoints, int64(end.Sub(start)/step)+1); err != nil {
+		return nil, err
 	}
 
 	perSeries := make(map[string]*binaryMatchedSeries)

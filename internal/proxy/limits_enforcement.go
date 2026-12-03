@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -426,22 +427,18 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 			value := overrides[key]
 			switch key {
 			case limitMaxQuerySeries:
-				n, err := tenantLimitInt(value)
-				if err != nil {
-					return fmt.Errorf("%s %s: %v", scope, key, err)
-				}
-				if n <= 0 {
-					// Loki accepts 0 and then fails every metric query that
-					// returns a series.
-					return fmt.Errorf("%s %s: must be a positive integer, got %d", scope, key, n)
+				// Loki accepts 0 and then fails every metric query that
+				// returns a series.
+				if err := positiveTenantLimit(scope, key, value, "a positive integer"); err != nil {
+					return err
 				}
 			case limitLabelValuesMaxResponseBytes, limitSeriesMaxResponseBytes:
-				n, err := tenantLimitInt(value)
-				if err != nil {
-					return fmt.Errorf("%s %s: %v", scope, key, err)
+				if err := positiveTenantLimit(scope, key, value, "a positive number of bytes"); err != nil {
+					return err
 				}
-				if n <= 0 {
-					return fmt.Errorf("%s %s: must be a positive number of bytes, got %d", scope, key, n)
+			case limitspec.BinaryOperandSamples.Name(), limitspec.BinaryOutputSamples.Name(), limitspec.MetricEvalPoints.Name():
+				if err := positiveTenantLimit(scope, key, value, "a positive integer"); err != nil {
+					return err
 				}
 			case limitMaxEntriesLimitPerQuery:
 				n, err := tenantLimitInt(value)
@@ -496,6 +493,18 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 		if err := check(fmt.Sprintf("-tenant-limits[%q]", tenant), tenants[tenant]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// positiveTenantLimit refuses an override that is not a positive integer; what names the value it must be.
+func positiveTenantLimit(scope, key string, value any, what string) error {
+	n, err := tenantLimitInt(value)
+	if err != nil {
+		return fmt.Errorf("%s %s: %v", scope, key, err)
+	}
+	if n <= 0 {
+		return fmt.Errorf("%s %s: must be %s, got %d", scope, key, what, n)
 	}
 	return nil
 }

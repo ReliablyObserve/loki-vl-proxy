@@ -358,6 +358,12 @@
       "internal/proxy/learned_alias_cache_namespace_test.go",
       "internal/proxy/learned_alias_tenant_test.go"
     ],
+    "limits-group-d-resolver": [
+      "internal/proxy/limit_group_d_defaults_test.go",
+      "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_resolver_test.go",
+      "internal/proxy/limit_sites_test.go"
+    ],
     "limits/admission-limits-answer-queue-full": [
       "internal/proxy/limit_errors_test.go"
     ],
@@ -507,6 +513,7 @@
     ],
     "limits/published-equals-enforced": [
       "internal/proxy/default_max_query_length_test.go",
+      "internal/proxy/limit_resolver_test.go",
       "internal/proxy/tenant_query_limits_test.go",
       "test/e2e-compat/tenant_limits_published_test.go"
     ],
@@ -829,6 +836,7 @@
       "internal/proxy/label_replace_semantics_test.go",
       "internal/proxy/learned_alias_tenant_test.go",
       "internal/proxy/level_filter_answers_test.go",
+      "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/line_fields_without_parser_test.go",
       "internal/proxy/logfmt_risk_candidates_test.go",
       "internal/proxy/matrix_fold_sink_test.go",
@@ -1125,6 +1133,8 @@
       "internal/proxy/drilldown_byte_overflow_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/limit_resolver_test.go",
+      "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_query_validation_test.go",
       "internal/proxy/sanitized_json_key_filter_test.go",
       "internal/proxy/series_union_test.go"
@@ -1870,6 +1880,7 @@
       "internal/proxy/error_layer_sites_test.go",
       "internal/proxy/error_writer_golden_test.go",
       "internal/proxy/limit_errors_test.go",
+      "internal/proxy/limit_resolver_test.go",
       "internal/proxy/stats_body_failure_test.go",
       "test/e2e-compat/error_layer_like_loki_test.go"
     ],
@@ -2342,6 +2353,12 @@
       "internal/queryplan/lower/detected_level_test.go",
       "internal/queryplan/lower/level_after_stage_oracle_test.go",
       "test/e2e-compat/level_after_stage_test.go"
+    ],
+    "semantics/limits-group-d-known-difference": [
+      "internal/proxy/limit_group_d_defaults_test.go",
+      "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_resolver_test.go",
+      "internal/proxy/limit_sites_test.go"
     ],
     "semantics/line-filter-error-quotes-the-run": [
       "internal/logql/line_filter_runs_loki_test.go",
@@ -3446,6 +3463,7 @@
       "internal/proxy/error_body_shape_test.go",
       "internal/proxy/error_layer_gate_test.go",
       "internal/proxy/json_parser_error_check_handler_test.go",
+      "internal/proxy/limit_resolver_test.go",
       "internal/proxy/loki_client_error_test.go",
       "internal/proxy/loki_error_answers_replay_test.go",
       "internal/proxy/ordered_json_filter_pushdown_test.go",
@@ -3687,7 +3705,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 817,
+  "registry_items": 819,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5101,6 +5119,28 @@
     ],
     "internal/proxy/limit_fallbacks_unreachable_test.go": [
       "semantics/log-query-default-limit"
+    ],
+    "internal/proxy/limit_group_d_defaults_test.go": [
+      "limits-group-d-resolver",
+      "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/limit_group_d_loki_test.go": [
+      "limits-group-d-resolver",
+      "loki_api_v1_query_range",
+      "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/limit_resolver_test.go": [
+      "limits-group-d-resolver",
+      "limits/published-equals-enforced",
+      "operator-configurable-limits",
+      "semantics/error-layer-proxy-limit-status",
+      "semantics/limits-group-d-known-difference",
+      "status-400"
+    ],
+    "internal/proxy/limit_sites_test.go": [
+      "limits-group-d-resolver",
+      "operator-configurable-limits",
+      "semantics/limits-group-d-known-difference"
     ],
     "internal/proxy/line_fields_without_parser_test.go": [
       "loki-compatible-profile",
@@ -8304,7 +8344,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1011,
+  "tests_with_markers": 1015,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8463,5 +8503,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 547
+  "wired_items": 549
 }
