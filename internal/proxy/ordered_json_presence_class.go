@@ -194,7 +194,11 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 			presenceMsg(logsql.FieldOpRegexp, `[\x00-\x1f]`),
 			presenceMsg(logsql.FieldOpRegexp, `="(?:[^"\\]|\\.)*"[^ ]`),
 		}}},
-		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `["'=\\\x00-\x1f]|^[\[{]`}},
+		{name: "value text", filter: logsql.AnyOf{
+			logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`},
+			logsql.FieldFilter{Field: value, Op: logsql.FieldOpExactPrefix, Value: "["},
+			logsql.FieldFilter{Field: value, Op: logsql.FieldOpExactPrefix, Value: "{"},
+		}},
 		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
 		{name: "duplicate word", filter: logsql.Sequence{Parts: []string{key, key}}},
 		{name: "JSON hazard", filter: logsql.AllOf{presenceJSONLine(), hazards}},
