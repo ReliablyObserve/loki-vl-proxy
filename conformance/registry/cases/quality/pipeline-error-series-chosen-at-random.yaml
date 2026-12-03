@@ -14,12 +14,32 @@ why: |
   error on six streams at one time and 12 for unwrap conversion errors on
   three streams; every erroring line was in the first step's window
   (TestLokiPipelineErrorSeriesIsChosenAtRandom, LVP_RUN_ORACLES=1). A
-  frontend's query splitting can only add to that. The proxy names the
-  earliest failing line it finds, which is in Loki's first erroring step, so
-  its text equals Loki's status, error type and template, and its series is
-  one Loki could have named, but the texts rarely match byte for byte: the
-  perf smoke rows E6, E7 and `json rate by level (no filter, no drop)` failed
-  on main and on every pull request with "400 with different text".
+  frontend's query splitting can only add to that. The proxy names a failing
+  line of Loki's first erroring step, so its text equals Loki's status, error
+  type and template, and its series is one Loki could have named, but the
+  texts rarely match byte for byte: the perf smoke rows E6, E7 and `json rate
+  by level (no filter, no drop)` failed on main and on every pull request
+  with "400 with different text".
+
+  For a `| json` metric over lines that are not JSON objects the proxy looks
+  such a line up with VictoriaLogs' `| limit 1`, which returns the first row
+  VictoriaLogs reaches in the window, not the earliest (the VictoriaLogs serve
+  oracle, v1.49.0 and v1.54.0, 2026-12-03: over a two-hour data set with a new
+  stream every ten seconds, `limit 1` answered rows from anywhere in the
+  window and different rows on repeats, `first 1 by (_time)` always the
+  earliest). Until 2026-12-03 the error named that row's series, so the perf
+  smoke's check above failed `json rate by level (no filter, no drop)` with
+  "no line of the proxy's series in Loki's first erroring step" at 24h and at
+  1h whenever the row was outside the first step's window, on main as on
+  every pull request whose change selected the row. When the found row lies
+  after the first step's window, the proxy now looks the earliest row up to
+  it (`| first 1 by (_time)`) and names that one, which lies in the window of
+  Loki's first erroring step (every step's window reaches back at least one
+  step, the condition under which the lookup runs at all); the earliest row
+  is remembered for the window, so a repeat asks nothing
+  (TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep,
+  FuzzUnparsedLineErrorNamesFirstStepSeries against the first failing step of
+  LogQL's range evaluation).
 
   Owner decision 2026-11-30: the perf smoke accepts such an answer only after
   proving the proxy's series against the same Loki (bench/ab/error_series.py,
@@ -56,6 +76,6 @@ gap:
   effort: S
   area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
-  proxy: 'the earliest failing line''s series, in the first erroring step'
-  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py'
+  proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise the earliest row)'
+  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
   clusters: []

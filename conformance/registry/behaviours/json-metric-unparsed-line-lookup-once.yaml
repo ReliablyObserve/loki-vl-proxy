@@ -42,6 +42,13 @@ proxy: |
   built from the request). A check cancelled by the early-out remembers no
   verdict (coveredWindowProbe stores only completed checks), and the split's
   stats call is not cached, so a cancelled one leaves nothing behind.
+  The lookup's `limit 1` row is any row of the window, not the earliest. When
+  the row evaluator would answer the pipeline error from a row after the
+  first step's window, it asks once more for the earliest such row up to that
+  row (`| first 1 by (_time)` over [window start, the row's time]) and names
+  its series, the one Loki's first failing step holds; that row is remembered
+  in the found row's place, marked earliest, so a repeat of the request asks
+  nothing.
 
 implementation:
   - internal/proxy/ordered_json_unparsed_row.go

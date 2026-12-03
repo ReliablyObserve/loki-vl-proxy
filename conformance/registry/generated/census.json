@@ -2587,6 +2587,9 @@
     "internal/proxy/ordered_json_steps_cache_test.go | quality/query-range-settled-steps",
     "internal/proxy/ordered_json_steps_cache_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_steps_cache_test.go | window-bounds-and-step-alignment",
+    "internal/proxy/ordered_json_unparsed_first_step_oracle_test.go | quality/pipeline-error-series-chosen-at-random",
+    "internal/proxy/ordered_json_unparsed_first_step_test.go | json-metric-unparsed-line-lookup-once",
+    "internal/proxy/ordered_json_unparsed_first_step_test.go | quality/pipeline-error-series-chosen-at-random",
     "internal/proxy/ordered_json_unparsed_row_test.go | json-metric-unparsed-line-lookup-once",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/json-error-filter-metric-split-pushdown",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/pipeline-error-text-parity",
@@ -4219,7 +4222,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1022,
+      "go": 1024,
       "playwright": 3
     },
     "page_kinds": {

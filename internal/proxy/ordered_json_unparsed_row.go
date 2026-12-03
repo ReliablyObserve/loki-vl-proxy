@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/url"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // A `| json` metric whose evaluated window holds a line that does not open
@@ -25,26 +27,46 @@ import (
 // request whose window merely holds the row's timestamp (a refresh, the next
 // step) is known to hold a rejected line, so the strict split skips the
 // speculative stats query and the checks it would start beside the lookup,
-// and sends the same requests every time.
+// and sends the same requests every time. The lookup's row is any row of the
+// window; when the error would name a row after the first step's window, the
+// row evaluator asks for the earliest row up to it (Loki names a series of
+// its first failing step) and remembers that one, marked earliest, in its
+// place.
 
 // unparsedLineRowMaxBytes bounds a remembered row; a longer one is read again
 // when needed.
 const unparsedLineRowMaxBytes = 64 << 10
 
 // unparsedLineRow is a remembered row: its _time in Unix nanoseconds, the
-// window [From, To] it was looked up in and the row as VictoriaLogs returned
-// it.
+// window [From, To] it was looked up in, the row as VictoriaLogs returned it,
+// and E, whether it is the earliest row of the lookup in that window (a row
+// remembered without E is any row of it). timed (not remembered) reports
+// whether T was read from the row.
 type unparsedLineRow struct {
-	T    int64           `json:"t"`
-	From int64           `json:"f"`
-	To   int64           `json:"u"`
-	Row  json.RawMessage `json:"r"`
+	T     int64           `json:"t"`
+	From  int64           `json:"f"`
+	To    int64           `json:"u"`
+	Row   json.RawMessage `json:"r"`
+	E     bool            `json:"e,omitempty"`
+	timed bool
 }
 
-// unparsedLineLookup is the lookup text for a base query: the first line of
-// the base that does not open with a brace.
+// unparsedLineFilter selects the lines of a base query that do not open with
+// a brace.
+func unparsedLineFilter(base string) string {
+	return base + " | filter -" + jsonObjectStartFilter
+}
+
+// unparsedLineLookup is the lookup text for a base query: a line of the base
+// that does not open with a brace (any one: VictoriaLogs' `limit 1` returns
+// the first row it reaches, not the earliest).
 func unparsedLineLookup(base string) string {
-	return base + " | filter -" + jsonObjectStartFilter + " | limit 1"
+	return unparsedLineFilter(base) + " | limit 1"
+}
+
+// earliestUnparsedLineLookup is the lookup text for the earliest such line.
+func earliestUnparsedLineLookup(base string) string {
+	return unparsedLineFilter(base) + " " + logsql.PipeFirst{N: 1, By: []string{"_time"}}.String()
 }
 
 // unparsedLineWindow is the part of [start-window, end] a range query
@@ -62,69 +84,101 @@ func (p *Proxy) unparsedLineRowKey(ctx context.Context, lookup string) string {
 // cachedUnparsedLineRow returns a remembered row of lookup whose time lies in
 // [from, to]; with exact, only one looked up over exactly [from, to].
 func (p *Proxy) cachedUnparsedLineRow(ctx context.Context, lookup string, from, to time.Time, exact bool) ([]byte, bool) {
+	r, ok := p.cachedUnparsedLineRowOf(ctx, lookup, from, to, exact)
+	return r.Row, ok
+}
+
+func (p *Proxy) cachedUnparsedLineRowOf(ctx context.Context, lookup string, from, to time.Time, exact bool) (unparsedLineRow, bool) {
 	if p.cache == nil {
-		return nil, false
+		return unparsedLineRow{}, false
 	}
 	raw, ok := p.cacheGet(ctx, p.cache, p.unparsedLineRowKey(ctx, lookup))
 	if !ok {
-		return nil, false
+		return unparsedLineRow{}, false
 	}
 	var r unparsedLineRow
 	if json.Unmarshal(raw, &r) != nil || len(r.Row) == 0 || r.T < from.UnixNano() || r.T > to.UnixNano() {
-		return nil, false
+		return unparsedLineRow{}, false
 	}
 	if exact && (r.From != from.UnixNano() || r.To != to.UnixNano()) {
-		return nil, false
+		return unparsedLineRow{}, false
 	}
-	return r.Row, true
+	r.timed = true
+	return r, true
 }
 
 // readUnparsedLineRow asks VictoriaLogs for one row of lookup in [from, to]
 // and remembers it; nil when the window holds none.
 func (p *Proxy) readUnparsedLineRow(ctx context.Context, lookup string, from, to time.Time) ([]byte, error) {
+	r, err := p.askUnparsedLineRow(ctx, lookup, lookup, from, to, to, false)
+	return r.Row, err
+}
+
+// askUnparsedLineRow sends text over [from, through] and remembers the row it
+// returns as lookup's row of the window [from, to], earliest or not.
+func (p *Proxy) askUnparsedLineRow(ctx context.Context, lookup, text string, from, to, through time.Time, earliest bool) (unparsedLineRow, error) {
 	// Loki's window is left-open, right-closed; VictoriaLogs' end is exclusive.
-	params := url.Values{"query": {lookup}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	params := url.Values{"query": {text}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {through.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
 	if f := p.placeholderRiskFilter(); f != "" {
 		params.Set("extra_filters", f)
 	}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
-		return nil, err
+		return unparsedLineRow{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+		return unparsedLineRow{}, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
 	if !scanner.Scan() {
-		return nil, scanner.Err()
+		return unparsedLineRow{}, scanner.Err()
 	}
 	row := append([]byte(nil), scanner.Bytes()...)
 	if len(row) == 0 {
-		return nil, nil
+		return unparsedLineRow{}, nil
 	}
 	var fields struct {
 		Time string `json:"_time"`
 	}
 	if err := json.Unmarshal(row, &fields); err != nil {
-		return nil, fmt.Errorf("invalid backend metric row: %w", err)
+		return unparsedLineRow{}, fmt.Errorf("invalid backend metric row: %w", err)
 	}
-	if ts, err := time.Parse(time.RFC3339Nano, fields.Time); err == nil && p.cache != nil && p.parseRiskProbeCacheTTL > 0 && len(row) <= unparsedLineRowMaxBytes {
-		if raw, err := json.Marshal(unparsedLineRow{T: ts.UnixNano(), From: from.UnixNano(), To: to.UnixNano(), Row: row}); err == nil {
+	r := unparsedLineRow{From: from.UnixNano(), To: to.UnixNano(), Row: row, E: earliest}
+	ts, err := time.Parse(time.RFC3339Nano, fields.Time)
+	if err != nil {
+		return r, nil
+	}
+	r.T, r.timed = ts.UnixNano(), true
+	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 && len(row) <= unparsedLineRowMaxBytes {
+		if raw, err := json.Marshal(r); err == nil {
 			p.cache.SetLocalOnlyWithTTL(p.unparsedLineRowKey(ctx, lookup), raw, p.parseRiskProbeCacheTTL)
 		}
 	}
-	return row, nil
+	return r, nil
 }
 
 // unparsedLineRowFor returns the row of lookup over [from, to]: the one
-// remembered from exactly this lookup, or one VictoriaLogs returns (nil when
-// the window holds none).
-func (p *Proxy) unparsedLineRowFor(ctx context.Context, lookup string, from, to time.Time) ([]byte, error) {
-	if row, ok := p.cachedUnparsedLineRow(ctx, lookup, from, to, true); ok {
-		return row, nil
+// remembered from exactly this lookup, or one VictoriaLogs returns (no row
+// when the window holds none).
+func (p *Proxy) unparsedLineRowFor(ctx context.Context, lookup string, from, to time.Time) (unparsedLineRow, error) {
+	if r, ok := p.cachedUnparsedLineRowOf(ctx, lookup, from, to, true); ok {
+		return r, nil
 	}
-	return p.readUnparsedLineRow(ctx, lookup, from, to)
+	return p.askUnparsedLineRow(ctx, lookup, lookup, from, to, to, false)
+}
+
+// earliestUnparsedLineRow returns the earliest row of the base query's lookup
+// in [from, to], given found, a row of it in that window: the earliest lies in
+// [from, found's time], the only part asked. It is remembered as the lookup's
+// row of [from, to] with E, so a repeat of the request reuses it.
+func (p *Proxy) earliestUnparsedLineRow(ctx context.Context, base string, from, to time.Time, found unparsedLineRow) ([]byte, error) {
+	through := to
+	if found.timed && found.T < to.UnixNano() {
+		through = time.Unix(0, found.T)
+	}
+	r, err := p.askUnparsedLineRow(ctx, unparsedLineLookup(base), earliestUnparsedLineLookup(base), from, to, through, true)
+	return r.Row, err
 }
