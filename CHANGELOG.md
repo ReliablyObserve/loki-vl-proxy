@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.434.1] - 2026-12-03
+
 ### Performance
 
 - The `| logfmt` parse-risk probe, sent before a stats pushdown over lines that hold a grouped label only in the body, reads the repeated-key and key-assignment tests in cheaper spellings that match the same lines: the repeated-key regexp runs only behind the key as a phrase twice, and `(?:^| )key=` is an exact-prefix test or a substring search. The probe returns the same verdict (held equal on VictoriaLogs v1.49.0, v1.54.0 and v1.55.0 over 700,000 lines holding quotes, empty values, repeated keys, newlines, control characters, non-ASCII text and invalid UTF-8); over 300,000 well-formed lines the probe takes about half the time (2.1 to 1.0 s on v1.49.0 and v1.54.0, 2.5 to 1.2 s on v1.55.0).
