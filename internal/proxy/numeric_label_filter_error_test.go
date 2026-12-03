@@ -418,7 +418,7 @@ func TestBareParserUnwrapReadsGuardedSelect(t *testing.T) {
 func TestNumericProbeSkipsDroppedError(t *testing.T) {
 	for q, want := range map[string]int{
 		`sum by (level, detected_level) (count_over_time({app="x"} | json | n >= 1 | drop __error__, __error_details__ [5m]))`: 0,
-		`sum(count_over_time({app="x"} | json | n >= 1 | drop __error__, __error_details__ [5m]))`:                              0,
+		`sum(count_over_time({app="x"} | json | n >= 1 | drop __error__, __error_details__ [5m]))`:                             0,
 		`sum by (level, detected_level) (count_over_time({app="x"} | json | n >= 1 [5m]))`:                                     1,
 		`sum(count_over_time({app="x"} | json | n >= 1 [5m]))`:                                                                 1,
 	} {
