@@ -38,10 +38,15 @@ import (
 //     spellings to one label), the field names of the window are listed after the read and a name not covered sends
 //     the request back to the full read.
 //
+// With -json-line-fields-as-line-keys, the evaluator reads a row whose _msg is VictoriaLogs' placeholder against a
+// line it rebuilds from the row's fields (placeholderRowLine), so the value can be in that line and not in _msg. The
+// restriction keeps every such row (placeholderMsg): the evaluator reads them as the full read does. Every other row
+// has its stored _msg as its line, and the flag changes nothing else for it, so the proof above holds for it.
+//
 // Several such filters are all applied to every row (stages are a conjunction), so their restrictions are joined
 // with AND. Plans the proof does not cover keep the full read: mixed parsers (#1877's route), an unpack or a
-// projected JSON key, a placeholder line built from fields (-json-line-fields-as-line-keys), and the labels the read
-// path derives (detected_level, level, service_name) or Loki reserves (a leading underscore).
+// projected JSON key, and the labels the read path derives (detected_level, level, service_name) or Loki reserves
+// (a leading underscore).
 
 // parsedValueEscapes are the escapes JSON strings and Loki's logfmt values decode (\uXXXX aside, which may decode to
 // any character): the character after the backslash and the one it decodes to.
@@ -173,9 +178,6 @@ func (p *Proxy) parsedValueStoredNames(lt *LabelTranslator, label string) []stri
 
 // parsedValueRestriction returns the restriction of the plan's raw read, nil when none applies.
 func (p *Proxy) parsedValueRestriction(lt *LabelTranslator, plan *orderedJSONMetricPlan) *valueRestriction {
-	if p.jsonLineKeysActive() {
-		return nil
-	}
 	filters := plan.parsedValueFilters()
 	if len(filters) == 0 {
 		return nil
@@ -197,6 +199,10 @@ func (p *Proxy) parsedValueRestriction(lt *LabelTranslator, plan *orderedJSONMet
 		}
 		for _, name := range r.stored[f.label] {
 			clause = logsql.OrExpr{Left: clause, Right: logsql.FieldAny(quoteLogsQLIdent(name))}
+		}
+		if p.jsonLineKeysActive() {
+			// A placeholder row's line is rebuilt from its fields: read every such row.
+			clause = logsql.OrExpr{Left: clause, Right: p.placeholderMsg()}
 		}
 		if all == nil {
 			all = clause

@@ -42,9 +42,23 @@ why: |
   refusal named), or one VictoriaLogs refuses, is read as without the
   restriction. The restricted read and a full read after it share one row
   limit and one byte limit. Values holding a space or U+FFFD, non-exact
-  filters, mixed parsers, unpack, projected JSON keys, placeholder lines and
-  the labels the read path derives (detected_level, level, service_name)
-  keep the full read.
+  filters, mixed parsers, unpack, projected JSON keys and the labels the read
+  path derives (detected_level, level, service_name) keep the full read.
+
+  With -json-line-fields-as-line-keys (the Loki-compatible profile), the
+  evaluator reads a row whose _msg is VictoriaLogs' placeholder against a
+  line rebuilt from the row's fields, so the value can be in that line and
+  not in _msg. The restriction first did not apply with the flag on: on a
+  production deployment the logs volume of a `| logfmt | ID = `v`` query
+  over a 3h range of a large selector read every row of the selector and
+  answered the 500 ResourceExhausted, with no parsed_value_restriction
+  outcome counted. The pipe now also keeps every placeholder row
+  (`_msg:="<placeholder>"`, the built-in value and a custom
+  -defaultMsgValue): the evaluator reads them as the full read does, and
+  every other row has its stored _msg as its line, so the proof above holds
+  for it. A request whose query reads a label no stage can give a
+  placeholder line already leaves those rows out (extra_filters), so for
+  such a query the clause reads no extra row.
 
   Error answers: a row the restriction leaves out is one the filter drops,
   so a selector whose full read held a line over the evaluator's own bounds
@@ -93,10 +107,18 @@ compare:
     TestParsedValueRestrictionReusesCachedListing,
     TestParsedValueRestrictionListingCalls,
     TestParsedValueRestrictionRefusalReadsFullRows, FuzzParsedValueRestriction
-    (every line the evaluator keeps matches the restriction). Against Loki:
-    TestParsedValueRestrictionKeepsRecordedLokiLabels (every label recorded
-    Loki gives a line, with a value a restriction covers, is kept by that
-    label's restriction). Against VictoriaLogs v1.49.0 and v1.54.0:
+    (every line the evaluator keeps matches the restriction),
+    TestParsedValueRestrictionLineKeysLargeSelector (the volume shape with
+    -json-line-fields-as-line-keys over a capped body: 500 on the base build,
+    restricted and equal to the full read after) and
+    TestParsedValueRestrictionLineKeysMatchesFullRead (the escape grid and
+    placeholder rows with the flag on, built-in and custom placeholder).
+    Against Loki: TestParsedValueRestrictionKeepsRecordedLokiLabels (every
+    label recorded Loki gives a line, with a value a restriction covers, is
+    kept by that label's restriction) and
+    TestParsedValueRestrictionVolumeMatchesRecordedLoki (the volume shape
+    with a backtick value and a mapped selector label, steps 30s to 5m over
+    3h, flag off and on, equal to Loki's recorded answer). Against VictoriaLogs v1.49.0 and v1.54.0:
     TestParsedValueRestrictionVictoriaLogsSuperset (LVP_RUN_ORACLES=1; every
     row the evaluator keeps is returned by the restricted query, VictoriaLogs
     keeps exactly the rows of the unit tests' filter model).

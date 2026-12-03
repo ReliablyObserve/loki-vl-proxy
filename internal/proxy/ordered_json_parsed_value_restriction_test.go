@@ -588,11 +588,17 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 	if _, ok := parsedValueFilterOf(mustLabelFilterCondition(t, "ID", "=", "\xff")); ok {
 		t.Fatal("an invalid UTF-8 value restricts the read")
 	}
+	// A placeholder line built from fields (-json-line-fields-as-line-keys) restricts the read, and the restriction
+	// keeps every placeholder row (TestParsedValueRestrictionLineKeysMatchesFullRead).
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
+	p.metadataFieldMode = MetadataFieldModeTranslated
 	p.jsonLineFieldsAsLineKeys = true
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`)
-	if p.jsonLineKeysActive() && p.parsedValueRestriction(p.labelTranslator, plan) != nil {
-		t.Fatal("a placeholder line built from fields is restricted")
+	if !p.jsonLineKeysActive() {
+		t.Fatal("line keys are not active")
+	}
+	if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || !strings.HasSuffix(r.pipe, ` OR _msg:="`+vlDefaultMsgValue+`"`) {
+		t.Fatalf("restriction %+v with the flag on does not keep the placeholder rows", r)
 	}
 }
 
