@@ -420,7 +420,13 @@ func (f *fakeLogsQLFilter) fieldFilter() bool {
 		return value != ""
 	case strings.HasPrefix(f.src[f.pos:], "="):
 		f.pos++
-		return value == f.quoted()
+		exact := f.quoted()
+		if strings.HasPrefix(f.src[f.pos:], "*") {
+			// An exact-prefix filter, field:="text"*.
+			f.pos++
+			return strings.HasPrefix(value, exact)
+		}
+		return value == exact
 	case strings.HasPrefix(f.src[f.pos:], "~"):
 		f.pos++
 		pattern := f.quoted()

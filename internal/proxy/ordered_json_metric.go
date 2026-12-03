@@ -2379,8 +2379,10 @@ func logfmtParseRiskQueries(base string, fields []string, stored map[string]stri
 		re := newLogfmtRiskPatterns(field)
 		absent[i] = "(" + storedFieldsAbsent(field, stored) + ")"
 		keyed[i] = "(" + storedFieldsAbsent(field, stored) + " _msg:~" + strconv.Quote(re.key) + ")"
+		// The repeated and key-assignment tests are written in the cheaper exact spellings (see logfmtRepeatedKeyFilter and
+		// logfmtKeyAssignmentFilter): same lines as the regexps of re, which stay the reference of the tests.
 		conditions = append(conditions, "("+storedFieldsAbsent(field, stored)+" _msg:~"+strconv.Quote(re.key)+" (-_msg:~"+strconv.Quote(re.wellFormed)+
-			" or _msg:~"+strconv.Quote(re.repeated)+" or (_msg:~"+strconv.Quote(re.keyAssignment)+" -_msg:~"+strconv.Quote(re.safeValue)+")))")
+			" or "+logfmtRepeatedKeyFilter(field, re.repeated)+" or ("+logfmtKeyAssignmentFilter(field)+" -_msg:~"+strconv.Quote(re.safeValue)+")))")
 	}
 	// Loki sanitizes logfmt keys like JSON keys, so a label holding an
 	// underscore may come from a key unpack_logfmt spells differently.
@@ -2390,6 +2392,24 @@ func logfmtParseRiskQueries(base string, fields []string, stored map[string]stri
 	}
 	return base + " | filter " + strings.Join(conditions, " or ") + " | limit 1",
 		base + " | filter " + strings.Join(keyed, " or ") + " | limit 1"
+}
+
+// logfmtRepeatedKeyFilter is the repeated-key test of logfmtRiskPatterns: the regexp, behind the phrase of the key
+// twice (logsqlTwiceFilter). Every line the regexp matches holds the key twice as a word-bounded phrase (each
+// occurrence starts the line or follows a space and ends at `=`, a space or the line's end), so the filter passes the
+// same lines and the regexp runs only on the few that hold the key twice, not on every line holding it once.
+func logfmtRepeatedKeyFilter(field, repeated string) string {
+	return "(" + logsqlTwiceFilter([]string{field}) + " _msg:~" + strconv.Quote(repeated) + ")"
+}
+
+// logfmtKeyAssignmentFilter is `(?:^| )key=` (logfmtRiskPatterns.keyAssignment) as the two literal tests it is: a line
+// that starts with `key=` (an exact-prefix filter) or holds ` key=` (a substring search), instead of a regexp
+// VictoriaLogs runs through Go's engine on every line.
+func logfmtKeyAssignmentFilter(field string) string {
+	return logsql.Group{Expr: logsql.AnyOfLower{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExactPrefix, Value: field + "="},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: " " + field + "="},
+	}}.String()
 }
 
 // storedFieldsAbsent renders the LogsQL condition that a line carries the
