@@ -626,14 +626,14 @@ func TestContract_Query_ResponseFormat(t *testing.T) {
 // --- /loki/api/v1/series ---
 
 func TestContract_Series_ResponseFormat(t *testing.T) {
-	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	vlBackend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"values": []map[string]interface{}{
 				{"value": `{app="nginx",env="prod"}`, "hits": 100},
 				{"value": `{app="api",env="staging"}`, "hits": 50},
 			},
 		})
-	}))
+	})))
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
@@ -671,13 +671,13 @@ func TestContract_Series_ResponseFormat(t *testing.T) {
 }
 
 func TestContract_Series_ParsesLabelsCorrectly(t *testing.T) {
-	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	vlBackend := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"values": []map[string]interface{}{
 				{"value": `{app="nginx",namespace="prod",pod="nginx-abc123"}`, "hits": 1},
 			},
 		})
-	}))
+	})))
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
