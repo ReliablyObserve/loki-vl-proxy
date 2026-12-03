@@ -378,16 +378,7 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 				return out
 			}
 			if isNumericComparison(e) {
-				if e.Kind != logql.LabelFilterValueDuration {
-					if parsers == 0 || strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
-						return out
-					}
-				} else if !isNumericEquality(e) || parsers == 0 || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
-					// A duration literal keeps main's scope (owner decision 2026-12-03): an equality on a plain
-					// name; an ordering is main's unmarked comparison.
-					return out
-				}
-				if _, ok := numericEqualityBound(e); !ok {
+				if parsers == 0 || !numericErrorLeaf(e) {
 					return out
 				}
 				if !numeric {
@@ -411,6 +402,22 @@ func NumericEqualityErrorPrefix(stages []logql.Stage) NumericEqualityPrefixes {
 	}
 	out.accepted = len(stages)
 	return out
+}
+
+// numericErrorLeaf reports a numeric comparison after a parser whose conversion errors the lowering marks: a number or
+// size comparison on a label name of letters, digits and inner underscores, or a duration equality on a plain name
+// (owner decision 2026-12-03: a duration keeps main's scope, and an ordering on one is main's unmarked comparison),
+// with a literal numericEqualityBound reads.
+func numericErrorLeaf(e *logql.LabelFilterExpr) bool {
+	if e.Kind == logql.LabelFilterValueDuration {
+		if !isNumericEquality(e) || strings.ContainsAny(e.Name, "_.-") || !plainKey(e.Name) {
+			return false
+		}
+	} else if strings.ContainsAny(e.Name, ".-") || strings.HasPrefix(e.Name, "_") || strings.HasSuffix(e.Name, "_extracted") || !plainKey(e.Name) {
+		return false
+	}
+	_, ok := numericEqualityBound(e)
+	return ok
 }
 
 // leafFilter is the filter of a leaf on one field after a parser: the numeric comparison of a numeric equality after a

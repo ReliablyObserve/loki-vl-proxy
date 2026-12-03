@@ -19,6 +19,7 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -1611,7 +1612,7 @@ func (p *Proxy) unwrapStoredRow(ctx context.Context, probe unwrapErrorProbe, row
 func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) ([]map[string]string, error) {
 	stored := make([]map[string]string, len(rows))
 	var (
-		terms    []string
+		terms    logsql.AnyOf
 		from, to time.Time
 	)
 	for _, row := range rows {
@@ -1619,7 +1620,10 @@ func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) 
 		if row["_stream_id"] == "" || err != nil {
 			continue
 		}
-		terms = append(terms, "(_stream_id:"+strconv.Quote(row["_stream_id"])+" _msg:="+strconv.Quote(row["_msg"])+")")
+		terms = append(terms, logsql.Group{Expr: logsql.AllOf{
+			logsql.FieldFilter{Field: "_stream_id", Op: logsql.FieldOpExact, Value: row["_stream_id"]},
+			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExact, Value: row["_msg"]},
+		}})
 		if from.IsZero() || ts.Before(from) {
 			from = ts
 		}
@@ -1630,7 +1634,7 @@ func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) 
 	if len(terms) == 0 {
 		return stored, nil
 	}
-	read, err := p.unwrapLookupRows(ctx, strings.Join(terms, " OR ")+" | limit "+strconv.Itoa(unwrapMaxRawHits*len(terms)), from, to)
+	read, err := p.unwrapLookupRows(ctx, logsql.Query{Filter: terms, Pipes: []logsql.Pipe{logsql.PipeLimit{N: unwrapMaxRawHits * len(terms)}}}.String(), from, to)
 	if err != nil {
 		return stored, err
 	}
