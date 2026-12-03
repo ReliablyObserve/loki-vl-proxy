@@ -64,6 +64,8 @@ last in the spec, where the capture budget drops them first. The Drilldown pill 
 ignores `var-levels`, so it has no pill page.
 
 `stack.py up --skip-seed` restarts the proxies and Grafana on data seeded earlier. Filters: `VP_PAGES=explore-B,dd-fields VP_RANGES=15m,1h`, `WORKERS=2`.
+
+Pages that share a service (`service_name` in their query, or the Drilldown page's service) run in one worker, queries first and the Drilldown pages after: the proxy mines Drilldown's patterns from the queries it served, so two workers interleaving must not decide what a page sees (`tests/test_capture_worker_groups.py`).
 Outputs: `$OUT/shots`, `$OUT/data`, `$OUT/montage`, `$OUT/compare.md`,
 `$OUT/pixeldiff.json`. Before pushing images, keep each montage at or below
 about 300 KB and host them on the `pr-visuals` branch under `pr-<number>/`,
