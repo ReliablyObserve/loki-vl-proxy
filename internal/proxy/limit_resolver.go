@@ -38,6 +38,8 @@ const (
 	flagJSONErrorCheckMemoMaxEntries   = "-json-error-check-memo-max-entries"
 	flagJSONErrorCheckMemoMaxBytes     = "-json-error-check-memo-max-bytes"
 	flagJSONErrorCheckMemoMaxTextBytes = "-json-error-check-memo-max-text-bytes"
+
+	flagMetadataSeriesMaxReadRows = "-structured-metadata-series-max-read-rows"
 )
 
 var boundFlags = [limitspec.Count]string{
@@ -54,6 +56,7 @@ var boundFlags = [limitspec.Count]string{
 	limitspec.JSONErrorMemoEntries:   flagJSONErrorCheckMemoMaxEntries,
 	limitspec.JSONErrorMemoBytes:     flagJSONErrorCheckMemoMaxBytes,
 	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
+	limitspec.MetadataSeriesReadRows: flagMetadataSeriesMaxReadRows,
 }
 
 // boundWhat names what each bound counts, for the request error log line.
@@ -71,6 +74,7 @@ var boundWhat = [limitspec.Count]string{
 	limitspec.JSONErrorMemoEntries:   "marked query texts remembered",
 	limitspec.JSONErrorMemoBytes:     "bytes of marked query texts remembered",
 	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
+	limitspec.MetadataSeriesReadRows: "rows of one VictoriaLogs read with the structured-metadata series identity",
 }
 
 // requestBounds are the values of the resolver's bounds for one request.
@@ -93,6 +97,7 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.JSONErrorMemoEntries] = int64(l.JSONErrorCheckMemoMaxEntries)
 	b.values[limitspec.JSONErrorMemoBytes] = int64(l.JSONErrorCheckMemoMaxBytes)
 	b.values[limitspec.JSONErrorMemoTextBytes] = int64(l.JSONErrorCheckMemoMaxTextBytes)
+	b.values[limitspec.MetadataSeriesReadRows] = int64(l.MetadataSeriesReadRows)
 	return b
 }
 
@@ -118,7 +123,14 @@ func limitExceeded(id limitspec.ID, limit, measured int64) error {
 	if id == limitspec.LokiPointsPerSeries {
 		return lokierr.TooManyPoints()
 	}
-	return lokierr.LimitReached(boundFlags[id], limit, &boundCause{id: id, limit: limit, measured: measured})
+	return limitExceededBy(id, limit, &boundCause{id: id, limit: limit, measured: measured})
+}
+
+// limitExceededBy is limitExceeded for a check site whose callers read what the bound counted from its own typed
+// cause (a read over the structured-metadata series bound is read again in smaller chunks): the same answer and
+// the same flag and limit on the request error log line.
+func limitExceededBy(id limitspec.ID, limit int64, cause error) error {
+	return lokierr.LimitReached(boundFlags[id], limit, cause)
 }
 
 // boundCause is what a bound counted, for the request error log line only.
@@ -224,3 +236,17 @@ func (p *Proxy) recordBoundFallback(id limitspec.ID) {
 
 // bindJSONMarkMemo sets the per-process memo of marked query texts to this proxy's bounds.
 func (p *Proxy) bindJSONMarkMemo() { jsonMarkedTexts.setBounds(boundsOf(p.execLimits)) }
+
+// statsBodyOverBound is the answer to a VictoriaLogs read that passed -backend-max-buffered-response-bytes, or that
+// the structured-metadata series identity predicts would: the answer of the backend body bound (newBackendBodyTooLarge).
+func statsBodyOverBound(bound int64) error { return newBackendBodyTooLarge(bound) }
+
+// answerOverBound is the answer to an encoded answer that passed -backend-max-buffered-response-bytes: Loki's
+// message-size error, or, when the answer would stream but cannot be given its lifetime, the same error with the
+// log line naming -http-write-timeout.
+func answerOverBound(bound int64, streamUnbounded bool) error {
+	if streamUnbounded {
+		return newStreamedAnswerUnbounded(bound)
+	}
+	return newManualMetricResponseTooLarge(bound)
+}

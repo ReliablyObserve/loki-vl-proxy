@@ -1607,6 +1607,7 @@
     "cmd/proxy/secret_flags_test.go | credential-passthrough-as-configured",
     "cmd/proxy/secret_flags_test.go | delete-api-requires-token",
     "cmd/proxy/secret_flags_test.go | secrets-outside-process-arguments",
+    "cmd/proxy/stream_deadline_test.go | metric-identity/structured-metadata-splits-series",
     "cmd/proxy/tenant_routing_test.go | limits/max-query-length-default",
     "cmd/proxy/tenant_routing_test.go | tenant-auth-follows-loki",
     "cmd/proxy/tenant_routing_test.go | tenant-numeric-routing",
@@ -1767,6 +1768,7 @@
     "internal/logsql/refusal_test.go | vl-stats-pipe-after-stats",
     "internal/logsql/refusal_test.go | vl-stats-range-pipe-before-stats",
     "internal/logsql/reserved_fields_test.go | semantics/translator-writes-reserved-field-names",
+    "internal/logsql/series_metadata_test.go | metric-identity/structured-metadata-splits-series",
     "internal/logsql/stream_filter_any_test.go | semantics/service-name-stream-filter",
     "internal/logsql/stream_group_test.go | semantics/detected-level-stream-stats-without-level",
     "internal/lokierr/lokierr_test.go | architecture-syntax-package-layering",
@@ -1825,6 +1827,8 @@
     "internal/proxy/alerting_tenant_label_test.go | semantics/tenant-label-default-aliases",
     "internal/proxy/alerting_tenant_label_test.go | tenant-label-isolation",
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
+    "internal/proxy/answer_stream_test.go | metric-identity/structured-metadata-splits-series",
+    "internal/proxy/answer_stream_unix_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
     "internal/proxy/backend_decoded_limit_test.go | operator-configurable-limits",
@@ -2370,6 +2374,7 @@
     "internal/proxy/line_fields_without_parser_test.go | profiles/parsed-fields-without-parser",
     "internal/proxy/line_format_error_test.go | profiles/tail-line-format-parse-error-status",
     "internal/proxy/line_format_error_test.go | semantics/line-format-template-error-keeps-entry",
+    "internal/proxy/listed_window_chunks_merge_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
@@ -2477,6 +2482,10 @@
     "internal/proxy/metadata_scan_sim_scenarios_test.go | backend-admission-and-heavy-query-queueing",
     "internal/proxy/metadata_scan_sim_scenarios_test.go | limits/concurrent-full-retention-scans-exhaust-backend",
     "internal/proxy/metadata_scan_sim_scenarios_test.go | limits/metadata-scan-adaptive-limit",
+    "internal/proxy/metadata_series_oracle_test.go | metric-identity/structured-metadata-splits-series",
+    "internal/proxy/metadata_series_test.go | limits-group-d-resolver",
+    "internal/proxy/metadata_series_test.go | metric-identity/structured-metadata-splits-series",
+    "internal/proxy/metadata_series_test.go | semantics/limits-group-d-known-difference",
     "internal/proxy/metric_sample_limit_bench_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
     "internal/proxy/metric_sample_limit_test.go | limits/every-cap-is-a-flag",
     "internal/proxy/metric_sample_limit_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
@@ -2849,6 +2858,7 @@
     "internal/proxy/series_fold_read_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/series_fold_read_test.go | semantics/unwrap-identity-nan-partials",
     "internal/proxy/series_fold_read_test.go | semantics/unwrap-per-series-identity-raw-rows",
+    "internal/proxy/series_fold_stream_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/series_limit_loki_cut_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/series_limit_loki_cut_test.go | limits/drilldown-series-limit-range-cut-at-trip-step",
     "internal/proxy/series_limit_loki_cut_test.go | loki_api_v1_query",
@@ -4221,7 +4231,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1024,
+      "go": 1032,
       "playwright": 3
     },
     "page_kinds": {
@@ -4242,8 +4252,8 @@
     },
     "shape_covers_distinct": 133,
     "shapes_path_only": 10,
-    "unwired_items": 155,
-    "wired_items": 550
+    "unwired_items": 154,
+    "wired_items": 551
   },
   "gates": [
     "A/B shape selection",

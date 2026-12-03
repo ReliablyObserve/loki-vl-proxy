@@ -34,6 +34,10 @@ const (
 	JSONErrorMemoEntries
 	JSONErrorMemoBytes
 	JSONErrorMemoTextBytes
+	// MetadataSeriesReadRows bounds the rows one VictoriaLogs read that takes Loki's structured-metadata series identity
+	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
+	// answers Loki's limit error.
+	MetadataSeriesReadRows
 
 	// Count is the number of IDs, None included.
 	Count
@@ -85,6 +89,7 @@ var specs = [Count]struct {
 	JSONErrorMemoEntries:   {"json_error_check_memo_max_entries", UnitEntries},
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
+	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.
