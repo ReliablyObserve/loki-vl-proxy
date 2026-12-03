@@ -44,7 +44,7 @@ var routeLoweringProfile = sync.OnceValue(func() lower.Profile {
 	defer func() { _ = p.Shutdown(context.Background()) }()
 	caps := p.logsqlCapabilities()
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-	return loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false)
+	return loweringProfileWith(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false, 0)
 })
 
 // routeLabelFns are the label translations of the route parity proxy, to Loki's names and back: the pushdown of a

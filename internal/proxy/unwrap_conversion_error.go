@@ -19,6 +19,7 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -80,6 +81,16 @@ func unwrapErrorProbes(expr logqlpkg.Expr) []unwrapErrorProbe {
 	return out
 }
 
+// dropsErrorLabel reports a bare drop of __error__ in stages.
+func dropsErrorLabel(stages []logqlpkg.Stage) bool {
+	for _, st := range stages {
+		if d, ok := st.(*logqlpkg.DropStage); ok && slices.Contains(d.Labels, errorLabel) {
+			return true
+		}
+	}
+	return false
+}
+
 // unwrapErrorProbeFor is the probe of ra under the vector aggregation parent (nil: none), and whether Loki fails
 // the query on its conversion errors in a way the detection evaluates.
 func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAggregation) (unwrapErrorProbe, bool) {
@@ -94,7 +105,9 @@ func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 		}
 	}
 	if at < 0 {
-		if !numericEqualityPipeline(lq.Pipeline) {
+		if !numericEqualityPipeline(lq.Pipeline) || dropsErrorLabel(lq.Pipeline) {
+			// A drop of __error__ after the comparison takes the mark off every line before Loki extracts a sample,
+			// so Loki answers the counts and there is no conversion error to confirm.
 			return unwrapErrorProbe{}, false
 		}
 		return unwrapErrorProbe{numeric: true, numericSource: lq.String(), label: errorLabel, conv: numericFilterConversion,
@@ -1066,6 +1079,10 @@ type unwrapCheck struct {
 	// must fail closed rather than cache a success with a flagged group missing.
 	numericFailure error
 	numericBases   map[string][]unwrapErrorProbe
+	// slice is the first-slice probe of a numeric filter's conversion errors (numeric_first_slice.go), nil when
+	// none runs; sliceCancel stops it once the answer is decided without it.
+	slice       *unwrapFirstWindow
+	sliceCancel context.CancelFunc
 }
 
 // unwrapFirstWindow is the lookup of the first evaluation window: done closes when it answered, err is Loki's
@@ -1333,6 +1350,9 @@ func (c *unwrapCheck) confirmUnwrap(ctx context.Context, p *Proxy) *orderedJSONP
 	if c == nil || len(c.probes) == 0 {
 		return nil
 	}
+	if err := c.sliceError(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	fw := c.first
 	heavy := c.heavy
@@ -1408,6 +1428,12 @@ func (c *unwrapCheck) confirmHits(ctx context.Context, p *Proxy, hits []unwrapHi
 // for the first row Loki fails on.
 func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapErrorProbe, h unwrapHit, from, to time.Time) *orderedJSONPipelineError {
 	query := unwrapLookupQuery(h.base, h.field, h.conv)
+	started := time.Now()
+	observe := func(outcome string) {
+		if probe.numeric {
+			p.observeInternalOperation(ctx, numericCheckOperation, outcome, time.Since(started))
+		}
+	}
 	if probe.numeric {
 		query = h.base + " " + numericErrorLookupPipe
 		if !c.instant && c.step > probe.window {
@@ -1418,6 +1444,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if err != nil {
 		if probe.numeric {
 			c.failNumericProof(err)
+			observe(numericCheckUnconfirmed)
 		}
 		return nil
 	}
@@ -1433,36 +1460,57 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if len(visible) == 0 {
 		if probe.numeric {
 			c.failNumericProof(io.ErrUnexpectedEOF)
+			observe(numericCheckUnconfirmed)
 		}
 		return nil
 	}
-	stored := make([]map[string]string, len(visible))
-	storeErrors := make([]error, len(visible))
-	var wg sync.WaitGroup
-	for i, row := range visible {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			stored[i], storeErrors[i] = p.unwrapStoredRow(ctx, probe, row)
-		}()
+	var (
+		stored   []map[string]string
+		storeErr error
+	)
+	if probe.numeric {
+		// The numeric check reads the marked rows' stored rows in one read.
+		stored, storeErr = p.unwrapStoredRows(ctx, visible)
+	} else {
+		stored = make([]map[string]string, len(visible))
+		var wg sync.WaitGroup
+		for i, row := range visible {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				stored[i], _ = p.unwrapStoredRow(ctx, probe, row)
+			}()
+		}
+		wg.Wait()
 	}
-	wg.Wait()
+	clean := 0
 	for _, row := range stored {
 		if row == nil {
 			continue
 		}
-		if err := p.unwrapRowError(ctx, probe, row, h.field); err != nil {
+		err, replayed := p.unwrapRowReplay(ctx, probe, row)
+		if err != nil {
+			observe(numericCheckError)
 			return err
+		}
+		if replayed {
+			clean++
 		}
 	}
 	if probe.numeric {
-		for _, err := range storeErrors {
-			if err != nil {
-				c.failNumericProof(err)
-				return nil
-			}
+		if storeErr != nil {
+			c.failNumericProof(storeErr)
+			observe(numericCheckUnconfirmed)
+			return nil
+		}
+		if clean == len(visible) {
+			// Every row VictoriaLogs marked is one Loki's pipeline, replayed on the stored row, reads without an
+			// error (a value Go's conversion accepts): Loki fails on none of them, so the answer stands.
+			observe(numericCheckConverted)
+			return nil
 		}
 		c.failNumericProof(io.ErrUnexpectedEOF)
+		observe(numericCheckUnconfirmed)
 	}
 	return nil
 }
@@ -1577,17 +1625,71 @@ func (p *Proxy) unwrapStoredRow(ctx context.Context, probe unwrapErrorProbe, row
 	return stored, nil
 }
 
-// unwrapRowError is Loki's error for a stored row, nil when Loki does not fail on it. The row's labels are the
+// unwrapStoredRows reads the looked-up rows again as they are stored (each by its stream, time and line), without
+// the fields the query's parsers wrote over them, in one read: stored[i] is rows[i]'s stored row, nil for a row
+// without a stream or a time, or one the read did not return.
+func (p *Proxy) unwrapStoredRows(ctx context.Context, rows []map[string]string) ([]map[string]string, error) {
+	stored := make([]map[string]string, len(rows))
+	var (
+		terms    logsql.AnyOf
+		from, to time.Time
+	)
+	for _, row := range rows {
+		ts, err := time.Parse(time.RFC3339Nano, row["_time"])
+		if row["_stream_id"] == "" || err != nil {
+			continue
+		}
+		terms = append(terms, logsql.Group{Expr: logsql.AllOf{
+			logsql.FieldFilter{Field: "_stream_id", Op: logsql.FieldOpPhrase, Value: row["_stream_id"]},
+			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExact, Value: row["_msg"]},
+		}})
+		if from.IsZero() || ts.Before(from) {
+			from = ts
+		}
+		if ts.After(to) {
+			to = ts
+		}
+	}
+	if len(terms) == 0 {
+		return stored, nil
+	}
+	read, err := p.unwrapLookupRows(ctx, logsql.Query{Filter: terms, Pipes: []logsql.Pipe{logsql.PipeLimit{N: unwrapMaxRawHits * len(terms)}}}.String(), from, to)
+	if err != nil {
+		return stored, err
+	}
+	for i, row := range rows {
+		id, msg := row["_stream_id"], row["_msg"]
+		// The row of the same stream, time and line; VictoriaLogs' filter already holds the line, the time picks
+		// among equal lines of the stream.
+		for _, r := range read {
+			if r["_stream_id"] != id || r["_msg"] != msg {
+				continue
+			}
+			if stored[i] == nil || r["_time"] == row["_time"] {
+				stored[i] = cloneStringMap(r)
+			}
+		}
+		if stored[i] != nil {
+			// The lookup's line is the one the query's line_format stages wrote.
+			stored[i][unwrapFormattedField] = msg
+		}
+	}
+	return stored, nil
+}
+
+// unwrapRowReplay is Loki's error for a stored row, nil when Loki does not fail on it. The row's labels are the
 // ones the proxy answers for the stream (service_name and the level as every route derives them) and the row's
 // stored fields as structured metadata.
-func (p *Proxy) unwrapRowError(ctx context.Context, probe unwrapErrorProbe, row map[string]string, field string) *orderedJSONPipelineError {
+// replayed reports whether the check reproduced the row's pipeline: a nil error of a replayed row is a row Loki reads
+// without one.
+func (p *Proxy) unwrapRowReplay(ctx context.Context, probe unwrapErrorProbe, row map[string]string) (*orderedJSONPipelineError, bool) {
 	stored := cloneStringMap(row)
 	delete(stored, unwrapFormattedField)
 	dropIngestUnpackedFields(stored)
 	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(stored, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	if probe.numeric {
 		levels := p.newLogRowLevels()
@@ -1601,7 +1703,7 @@ func (p *Proxy) unwrapRowError(ctx context.Context, probe unwrapErrorProbe, row 
 	if formatted == "" {
 		formatted = row["_msg"]
 	}
-	return unwrapLokiError(probe, base, row["_msg"], formatted)
+	return unwrapLokiReplay(probe, base, row["_msg"], formatted)
 }
 
 // dropIngestUnpackedFields drops the fields VictoriaLogs unpacked from a JSON line at ingest (each top-level scalar
@@ -1626,16 +1728,31 @@ func dropIngestUnpackedFields(stored map[string]string) {
 // unwrapLokiError is Loki's pipeline error for the line (with the stored labels base) under probe, nil when Loki
 // makes a sample of it, makes none, or the pipeline is not one the check reproduces.
 func unwrapLokiError(probe unwrapErrorProbe, base map[string]string, line, formatted string) *orderedJSONPipelineError {
+	err, _ := unwrapLokiReplay(probe, base, line, formatted)
+	return err
+}
+
+// unwrapLokiReplay is unwrapLokiError and, for a numeric label filter's probe, whether the check reproduced the
+// line's pipeline: a nil error of a reproduced line is a line Loki reads without one.
+func unwrapLokiReplay(probe unwrapErrorProbe, base map[string]string, line, formatted string) (*orderedJSONPipelineError, bool) {
 	labels, parsed, ok := unwrapLokiLabels(probe, base, line, formatted)
-	if !ok || labels == nil {
-		return nil
+	if !ok {
+		return nil, false
+	}
+	if labels == nil {
+		return nil, probe.numeric
 	}
 	if probe.numeric {
 		if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
-			return lokiPipelineErrorLabels(labels, true)
+			return lokiPipelineErrorLabels(labels, true), true
 		}
-		return nil
+		return nil, true
 	}
+	return unwrapSampleError(probe, labels, parsed), false
+}
+
+// unwrapSampleError is unwrapLokiError of an unwrap probe's line after its stages (labels, the parsers' names parsed).
+func unwrapSampleError(probe unwrapErrorProbe, labels map[string]string, parsed map[string]bool) *orderedJSONPipelineError {
 	if labels["__preserve_error__"] != "" {
 		return nil
 	}
@@ -2035,6 +2152,7 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, check)
 	writer := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: check, out: w, header: make(http.Header), query: logql}
 	check.writer = writer
+	p.startNumericFirstSlice(ctx, check, logql)
 	if isRange && check.firstMinSpan > 0 {
 		probe := check.probes[0]
 		h := unwrapHit{field: check.fieldNames(probe)[0], conv: probe.conv}
@@ -2148,6 +2266,7 @@ func (l *unwrapLookupWriter) pass() {
 		return
 	}
 	l.passed = true
+	l.check.stopSlice()
 	dst := l.out.Header()
 	for k, v := range l.header {
 		dst[k] = v

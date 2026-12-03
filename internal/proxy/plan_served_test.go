@@ -25,7 +25,7 @@ func TestPlanServedTextIsWhatTheTranslationServes(t *testing.T) {
 		return p
 	}
 	on, off := newProxy(false), newProxy(true)
-	prof := loweringProfile(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false)
+	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, tc := range []struct {
 		query  string
 		served bool

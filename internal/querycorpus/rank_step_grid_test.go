@@ -374,7 +374,9 @@ func FuzzProxyEvaluatedLowering(f *testing.F) {
 			// differentials, not to the translator's stream and line: a known divergence, as in TestPlanShadow.
 			// A sum that needs no label over bare json and logfmt parsers is written with no stage from the first parser
 			// on (lower.WritesSkippedParsers): the same count with fewer pipes, held to Loki by TestParserSumMatchesLoki.
-			if translatorMisreadsQuotedText(q) || translatorReadsStageMarker(q) ||
+			// A numeric comparison after a json or logfmt parser is written in the guarded form that marks Loki's
+			// conversion errors (lower.WritesNumericEquality), held to Loki by the numeric differentials.
+			if translatorMisreadsQuotedText(q) || translatorReadsStageMarker(q) || lower.WritesNumericEquality(plan) ||
 				(lower.WritesDynamicUnwrapIdentity(plan) || lower.WritesSkippedParsers(plan) && !lower.WritesSkippedUnpack(plan)) && !sameAsTranslator(got, legacy) {
 				continue
 			}

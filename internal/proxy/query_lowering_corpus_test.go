@@ -421,7 +421,7 @@ func TestQueryPlanLowering_MetricScreenCorpus(t *testing.T) {
 				// The skipped unpack has its own path (skipsUnpackConstruct), and the skipped json and logfmt parsers are
 				// served by the VectorAgg flip (and the root construct's): both under the VectorAgg flip.
 				caps := p.logsqlCapabilities()
-				prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
+				prof := p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
 				if _, servedNow := p.lowerMetric(ctx, canon, prof); servedNow != slices.Contains(p.flippedConstructs, "VectorAgg") {
 					t.Errorf("%q: the proxy serves it: %v, the VectorAgg flip %v", canon, servedNow, !servedNow)
 				}
@@ -429,7 +429,7 @@ func TestQueryPlanLowering_MetricScreenCorpus(t *testing.T) {
 			}
 			caps := p.logsqlCapabilities()
 			caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-			prof := loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
+			prof := p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
 			// What the typed gate serves, without the screen; and what the proxy serves, with it.
 			construct := lower.Construct(plan.Root)
 			ok := slices.Contains(p.flippedConstructs, construct) && writesTranslatorText(plan, prof)

@@ -6,15 +6,18 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
-// numericEqualityResponseVersion fences the answers cached before a numeric, duration or bytes equality in a label
-// filter after a json or logfmt parser (`| json | status = 200`) was served from the plan, which compares the value
-// as a number as Loki does: the string translator compared the literal's exact text, so `200.0` and `2e2` were
-// missed and, under `!=`, the entries without the label were kept (semantics/label-filter-numeric-equality).
-const numericEqualityResponseVersion = "@numeric-equality-v2:"
+// numericEqualityResponseVersion fences the answers cached before a numeric, duration or bytes comparison in a label
+// filter after a json or logfmt parser (`| json | status = 200`, `| json | status >= 500`) was served from the plan,
+// which compares the value as a number as Loki does and, in a pipeline whose conversion errors it marks, keeps the
+// values Loki fails to convert marked with __error__ (the guarded exact form): the string translator compared an
+// equality's literal by its exact text, so `200.0` and `2e2` were missed and, under `!=`, the entries without the
+// label were kept, and it dropped the values Loki fails to convert (semantics/label-filter-numeric-equality,
+// semantics/label-filter-numeric-error-label). v3 added the orderings and the guarded exact form.
+const numericEqualityResponseVersion = "@numeric-equality-v3:"
 
-// numericEqualityResponseKeyVersion is the fence of a query whose plan writes such an equality
+// numericEqualityResponseKeyVersion is the fence of a query whose plan writes such a comparison
 // (lower.WritesNumericEquality), read from the query's resolved plan after a screen of the text: the word json or
-// logfmt, then an `=` followed by a number (equalityBeforeNumber). The response key chain reads the two words once
+// logfmt, then an `=`, `<` or `>` followed by a number (equalityBeforeNumber, orderingBeforeNumber). The response key chain reads the two words once
 // for every fence that reads them (numericEqualityAfterParser), so a query without either costs nothing here.
 func numericEqualityResponseKeyVersion(query string) string {
 	other := spelledOtherwise(query)
@@ -26,7 +29,7 @@ func numericEqualityResponseKeyVersion(query string) string {
 
 // numericEqualityAfterParser is numericEqualityResponseKeyVersion of a query that holds the word json or logfmt.
 func numericEqualityAfterParser(query string) string {
-	if !equalityBeforeNumber(query) {
+	if !equalityBeforeNumber(query) && !orderingBeforeNumber(query) {
 		return ""
 	}
 	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.WritesNumericEquality(plan) {
@@ -109,4 +112,27 @@ func equalityBeforeNumberAt(query string, i int) bool {
 	}
 	c := query[j]
 	return c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+'
+}
+
+// orderingBeforeNumber reports a `<`, `>`, `<=` or `>=` followed, after the lexer's blanks and comments, by a digit,
+// a dot or a sign anywhere in query, quoted text and comments included (a superset: the plan then decides): the
+// spelling of every ordering on a number, a duration or a byte size.
+func orderingBeforeNumber(query string) bool {
+	for i := 0; i < len(query); i++ {
+		k := strings.IndexAny(query[i:], "<>")
+		if k < 0 {
+			return false
+		}
+		i += k
+		j := i + 1
+		if j < len(query) && query[j] == '=' {
+			j++
+		}
+		if j = skipLexerBlanks(query, j); j < len(query) {
+			if c := query[j]; c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+' {
+				return true
+			}
+		}
+	}
+	return false
 }

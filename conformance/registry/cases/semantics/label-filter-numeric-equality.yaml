@@ -17,6 +17,16 @@ why: |
   The spelling patterns share unit aliases and leading zeros. Queries before
   a parser, unsupported literals and other parser kinds remain separate gaps.
 
+  Since the guarded exact form (semantics/label-filter-numeric-error-label),
+  an equality in a single json or logfmt parser pipeline on a plain name is
+  written like the orderings: TestNumericEqualityAfterParserMatchesLoki now
+  records 201 queries (the orderings added on the number, duration and size
+  sets) and holds the __error__ mark of each kept line to Loki's. On v1.49.0
+  and v1.54.0 its 20,102 line decisions hold 802 differences for the plan and
+  5,572 for the frozen translator; none is a line Loki and main agreed on,
+  and the exact sets are pinned by digest. The counts below are the earlier
+  81-query grid's.
+
   TestNumericEqualityAfterParserMatchesLoki records 81 queries across number,
   duration and bytes values, including parser key normalization and stream
   collisions. On VictoriaLogs v1.49.0 and v1.54.0, its 7,286 line decisions
