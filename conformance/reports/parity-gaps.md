@@ -325,6 +325,7 @@ Last run: 2026-11-21T14:20:35Z on `4a63b99e`, window [1795265520, 1795269120].
 | `semantics/matcher-keep-logfmt-filter-row-and-label-loss` — Matcher keep followed by keep-empty logfmt and a label filter loses a parsed label and a retained line (fixed) | #1776 | 0 | 0 |
 | `semantics/nested-aggregation-outer-by-native-routes` — A vector aggregation over another one keeps every level's own by on the native routes (fixed) | #746 | 0 | 0 |
 | `semantics/non-sum-vector-aggregation-unreduced` — max, min, count and avg over a range function are one series per group on query_range, like Loki (fixed) | #734 | 0 | 0 |
+| `semantics/ordered-logfmt-escaped-quote` — A by (detected_level) metric over `\| logfmt` read a quoted value with an escaped quote, and the keys after it, unlike Loki (fixed) | this change | 0 | 0 |
 | `semantics/parenthesized-log-range` — A parenthesized log expression under a range function evaluates like the plain form | #669 | 0 | 0 |
 | `semantics/parsed-key-sum-skips-logfmt` — A sum over `\| json` and `\| logfmt` grouped by a parsed key is counted from the json query where no line holds a logfmt key of it, like ... | #1877 | 0 | 0 |
 | `semantics/pattern-line-filter` — An empty pattern line filter (`\|> ""`, `!> ""`) matches only the empty line, like Loki (fixed) | #743 | 0 | 0 |

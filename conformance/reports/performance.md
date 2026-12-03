@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 130 items are locked; 5 carry an effort exception.
+30 of 131 items are locked; 5 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -168,7 +168,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | json rate by level (no filter, no drop) | 6h | 0.00s (**400**) | — | no (no cache counters) | unwrapwithout-control-long (2026-10-17, pr) | `parser-error-and-label-collision`, `parser-json` |
 | DB1 label breakdown pod | 7d | 7.85s (**502**) | 180.00s | no (no cache counters) | pr624-final-drilldown-breakdown-exact (2026-09-30, branch) | `limits/drilldown-breakdown-exact`, `quality/query-range-extent-cache-large-answer`, `quality/stats-answer-transform-cost`, `quality/stats-tumbling-relabel-one-pass`, `series-limits-and-partial-results` |
 | DB4 json field breakdown batch_id | 7d | 4.35s (**502**) | 155.58s | no (no cache counters) | pr624-final-drilldown-breakdown-exact (2026-09-30, branch) | `limits/drilldown-breakdown-exact`, `parser-json`, `quality/query-range-extent-cache-large-answer`, `quality/stats-answer-transform-cost`, `quality/stats-tumbling-relabel-one-pass`, `series-limits-and-partial-results` |
-| J explore volume, logfmt exact filter | 1h | 0.10s | 0.05s | yes | pr1964-jkl (2026-12-02, pr) | `parser-error-and-label-collision`, `semantics/parsed-value-restriction` |
+| J explore volume, logfmt exact filter | 1h | 0.10s | 0.05s | yes | pr1964-jkl (2026-12-02, pr) | `parser-error-and-label-collision`, `semantics/ordered-logfmt-escaped-quote`, `semantics/parsed-value-restriction` |
 | F1 json line_format count by app | 1h | 0.02s (**400**) | 0.17s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
 | F1 json line_format count by app | 24h | 0.02s (**400**) | 1.30s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
 | F1 json line_format count by app | 3h | 0.02s (**400**) | 0.17s | no (no cache counters) | e1-failfast (2026-12-03, branch) | `parser-error-and-label-collision`, `semantics/json-parser-error-fail-fast` |
@@ -286,6 +286,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/line-filter-or-alternatives` | 6 × 5 ranges | 21 same | worst 0.76s / 0.01s (24h) | 3.58s / 0.06s | same | not locked |
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.03s / 0.01s (24h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.43s / 0.01s (6h) | 1.08s / 0.08s | same | not locked |
+| `semantics/ordered-logfmt-escaped-quote` | 2 × 1 ranges | 2 same | worst 0.10s / 0.11s (1h, 2026-12-02 ‡) | 0.05s / 0.01s | same | not locked |
 | `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 0.78s / 0.01s (24h) | 3.35s / 0.05s | same | locked 2026-10-27 |
 | `semantics/parsed-key-sum-skips-logfmt` | 1 × 3 ranges | 3 same | worst 2.21s / 0.01s (24h) | 0.40s / 0.01s | same; 3 slower than Loki cold | not locked |
 | `semantics/parsed-value-restriction` | 3 × 1 ranges | 3 same | worst 0.10s / 0.11s (1h, 2026-12-02 ‡) | 0.05s / 0.01s | same | not locked |

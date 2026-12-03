@@ -78,7 +78,9 @@ func FuzzConvertUnwrap(f *testing.F) {
 // conformance: semantics/unwrap-conversion-error, parser-error-and-label-collision
 func FuzzLokiLogfmtPairs(f *testing.F) {
 	for _, seed := range []string{"a=1 b=2", `v="a\"b é" w`, "v= v=7", "v=a=b w=1", `v="unterminated`, "k=\xff", "�=1 x=2",
-		"a.b=1\tc-d=\"2\"", `x="😀"`, `x="\q"`, "=", "a==b", `a="b"c=d`} {
+		"a.b=1\tc-d=\"2\"", `x="😀"`, `x="\q"`, "=", "a==b", `a="b"c=d`,
+		// The raw-row evaluator's lines (TestOrderedLogfmtFilterAfterEscapedQuote): an escaped quote before more keys.
+		`level=info ID="ab\"cd" host_id=h-2 caller=handler6.go:486`, `msg="a \"b\" c" ID=v`, `ID="ab\"cd`} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, line string) {
