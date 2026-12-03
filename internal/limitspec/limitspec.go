@@ -24,6 +24,16 @@ const (
 	MetricEvalPoints
 	// LokiPointsPerSeries is Loki's own bound of 11,000 points per series: no flag, Loki's text.
 	LokiPointsPerSeries
+	// The bounds of the JSON parser error check (-json-error-check-*): internal safety bounds of the work one metric
+	// query may start to confirm Loki's JSONParserErr; none answers an error, each leaves the answer as before.
+	JSONErrorProbes
+	JSONErrorProbeDepth
+	JSONErrorHits
+	JSONErrorLookups
+	JSONErrorLookupRows
+	JSONErrorMemoEntries
+	JSONErrorMemoBytes
+	JSONErrorMemoTextBytes
 
 	// Count is the number of IDs, None included.
 	Count
@@ -38,6 +48,12 @@ const (
 	UnitDepth
 	UnitSamples
 	UnitPoints
+	UnitProbes
+	UnitSpans
+	UnitLookups
+	UnitRows
+	UnitEntries
+	UnitBytes
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -54,13 +70,21 @@ var specs = [Count]struct {
 	name string
 	unit Unit
 }{
-	None:                 {"none", UnitNone},
-	BinaryEvaluations:    {"binary_metric_max_evaluations", UnitEvaluations},
-	BinaryDepth:          {"binary_metric_max_depth", UnitDepth},
-	BinaryOperandSamples: {"binary_metric_max_operand_samples", UnitSamples},
-	BinaryOutputSamples:  {"binary_metric_max_output_samples", UnitSamples},
-	MetricEvalPoints:     {"metric_eval_max_points", UnitPoints},
-	LokiPointsPerSeries:  {"loki_max_points_per_series", UnitPoints},
+	None:                   {"none", UnitNone},
+	BinaryEvaluations:      {"binary_metric_max_evaluations", UnitEvaluations},
+	BinaryDepth:            {"binary_metric_max_depth", UnitDepth},
+	BinaryOperandSamples:   {"binary_metric_max_operand_samples", UnitSamples},
+	BinaryOutputSamples:    {"binary_metric_max_output_samples", UnitSamples},
+	MetricEvalPoints:       {"metric_eval_max_points", UnitPoints},
+	LokiPointsPerSeries:    {"loki_max_points_per_series", UnitPoints},
+	JSONErrorProbes:        {"json_error_check_max_probes", UnitProbes},
+	JSONErrorProbeDepth:    {"json_error_check_max_probe_depth", UnitDepth},
+	JSONErrorHits:          {"json_error_check_max_hits", UnitSpans},
+	JSONErrorLookups:       {"json_error_check_max_lookups", UnitLookups},
+	JSONErrorLookupRows:    {"json_error_check_lookup_rows", UnitRows},
+	JSONErrorMemoEntries:   {"json_error_check_memo_max_entries", UnitEntries},
+	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
+	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

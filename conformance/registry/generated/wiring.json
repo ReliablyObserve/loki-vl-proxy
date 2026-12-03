@@ -359,6 +359,7 @@
       "internal/proxy/learned_alias_tenant_test.go"
     ],
     "limits-group-d-resolver": [
+      "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/limit_resolver_test.go",
@@ -1131,6 +1132,7 @@
       "internal/proxy/backend_response_guard_test.go",
       "internal/proxy/binary_budget_status_test.go",
       "internal/proxy/drilldown_byte_overflow_test.go",
+      "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
       "internal/proxy/limit_resolver_test.go",
@@ -4907,6 +4909,8 @@
       "status-400"
     ],
     "internal/proxy/json_parser_error_check_test.go": [
+      "limits-group-d-resolver",
+      "operator-configurable-limits",
       "semantics/json-parser-error-fail-fast",
       "semantics/json-parser-error-under-wrappers"
     ],
