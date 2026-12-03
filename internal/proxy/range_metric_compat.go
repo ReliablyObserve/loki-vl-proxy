@@ -584,6 +584,20 @@ func (p *Proxy) extractionListNeedsRawLevelRows(baseQuery string, groupBy []stri
 	return exposure != nil && len(exposure.extractions) > 0 && !exposure.names.has("level")
 }
 
+// instantDropAnsweredByStats reports an instant query VictoriaLogs' stats answer as translated:
+//   - Parser stages with an explicit drop of the error labels right after them. VL correctly evaluates
+//     [time-range, time] for instant queries; the drop-error opt-in means parse-failed lines are intentionally
+//     excluded, so count-all semantics are acceptable.
+//   - A sum of a count over a numeric filter's guarded text ending in a drop of the error labels: VictoriaLogs'
+//     stats answer it as they answer the range query (lower.SummedNumericErrorDrop); the row evaluator reads the
+//     rows again and derives their level otherwise (semantics/label-filter-numeric-error-label).
+func instantDropAnsweredByStats(baseQuery, originalLogql string) bool {
+	if queryUsesParserStages(baseQuery) && queryDropsOnlyErrorAfterParser(originalLogql) {
+		return true
+	}
+	return lower.SummedNumericErrorDrop(resolvedPlan(originalLogql))
+}
+
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
 	if statsNative(r.Context()) {
 		return false
@@ -619,10 +633,7 @@ func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request,
 	if hasOrigSpec && !origSpec.HasUnwrap && isUnpackSum(originalLogql) {
 		return false
 	}
-	// Instant queries with parser stages and explicit drop-error: use native VL stats.
-	// VL correctly evaluates [time-range, time] for instant queries; the drop-error opt-in
-	// means parse-failed lines are intentionally excluded — count-all semantics are acceptable.
-	if manualFunc != "quantile" && queryUsesParserStages(spec.BaseQuery) && hasOrigSpec && queryDropsOnlyErrorAfterParser(originalLogql) {
+	if manualFunc != "quantile" && hasOrigSpec && instantDropAnsweredByStats(spec.BaseQuery, originalLogql) {
 		return false
 	}
 	// Instant queries have no step: the range window is the entire lookback interval,
