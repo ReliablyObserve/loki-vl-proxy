@@ -276,8 +276,8 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 	}
 }
 
-// TestStatsSplitSlot: a heavy scan's parts wait for its one slot; a shorter scan's parts run side by side only on a
-// slot free at once, and one after another (holding none) when every slot is busy.
+// TestStatsSplitSlot: a shorter scan splits only on a heavy-query slot free at once and stays one call when every
+// slot is busy; a heavy scan takes no slot here (its parts wait for the one its call would, statsSplitFetch).
 func TestStatsSplitSlot(t *testing.T) {
 	p, err := New(presenceSplitConfigHeavyFrom("http://victorialogs.invalid", 4, 6*time.Hour))
 	if err != nil {
@@ -295,20 +295,21 @@ func TestStatsSplitSlot(t *testing.T) {
 		}
 		return req
 	}
-	release, parallel, err := p.statsSplitSlot(context.Background(), request(2*time.Hour))
-	if err != nil || !parallel {
-		t.Fatalf("free slot: parallel %v error %v", parallel, err)
+	release, ok := p.statsSplitFreeSlot(context.Background(), request(2*time.Hour))
+	if !ok || release == nil {
+		t.Fatalf("free slot: ok %v", ok)
 	}
 	if inUse, _ := p.heavyQueryLimiter.stats(); inUse != 1 {
 		t.Fatalf("%d slots in use", inUse)
 	}
-	if _, parallel, err := p.statsSplitSlot(context.Background(), request(2*time.Hour)); err != nil || parallel {
-		t.Fatalf("busy slot: parallel %v error %v", parallel, err)
+	if busy, ok := p.statsSplitFreeSlot(context.Background(), request(2*time.Hour)); ok || busy != nil {
+		t.Fatalf("busy slot: ok %v", ok)
 	}
 	release()
-	release, parallel, err = p.statsSplitSlot(context.Background(), request(7*time.Hour))
-	if err != nil || !parallel {
-		t.Fatalf("heavy scan: parallel %v error %v", parallel, err)
+	if heavy, ok := p.statsSplitFreeSlot(context.Background(), request(7*time.Hour)); !ok || heavy != nil {
+		t.Fatalf("heavy scan: ok %v", ok)
 	}
-	release()
+	if inUse, _ := p.heavyQueryLimiter.stats(); inUse != 0 {
+		t.Fatalf("%d slots in use after release", inUse)
+	}
 }

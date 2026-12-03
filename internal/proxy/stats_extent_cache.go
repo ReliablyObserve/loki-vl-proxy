@@ -157,12 +157,12 @@ func (p *Proxy) statsExtentAnswer(ctx context.Context, req *statsExtentRequest, 
 		gaps = [][2]int64{{gaps[0][0], gaps[len(gaps)-1][1]}}
 	}
 	// A heavy scan of the presence class over few streams is read in parts (presence_scan_split.go).
-	gaps, split := p.statsExtentSplit(ctx, req, gaps)
+	gaps, split, splitRelease := p.statsExtentSplit(ctx, req, gaps)
 	if len(gaps) == 1 && gaps[0] == [2]int64{req.first, req.last} {
 		// Nothing stored: the call as it came, kept off the request path.
 		return p.statsExtentMiss(fetchCtx, req, lastStored, chunks, p.statsExtentReadLimit(req, req.first, req.last))
 	}
-	fetchCtx, fragments, resps, errs, err := p.statsExtentFetchGaps(fetchCtx, req, gaps, split)
+	fetchCtx, fragments, resps, errs, err := p.statsExtentFetchGaps(fetchCtx, req, gaps, split, splitRelease)
 	if err != nil {
 		return nil, "error", err
 	}
@@ -241,31 +241,39 @@ func (p *Proxy) statsExtentAnswer(ctx context.Context, req *statsExtentRequest, 
 }
 
 // statsExtentSplit cuts the one missing range of a heavy presence-class scan into parts (statsSplitParts); split is
-// false when gaps stay as they are.
-func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, gaps [][2]int64) ([][2]int64, bool) {
+// false when gaps stay as they are. A scan shorter than -backend-heavy-query-min-range splits only with a heavy-query
+// slot free at once, returned as release for its parts (statsSplitFetch): without one it stays one call.
+func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, gaps [][2]int64) ([][2]int64, bool, func()) {
 	if len(gaps) != 1 {
-		return gaps, false
+		return gaps, false, nil
 	}
 	parts, outcome := p.statsSplitParts(ctx, req, gaps[0])
 	if outcome == "" {
-		return gaps, false
+		return gaps, false, nil
+	}
+	var release func()
+	if parts >= 2 {
+		var ok bool
+		if release, ok = p.statsSplitFreeSlot(ctx, req); !ok {
+			parts, outcome = 1, "busy"
+		}
 	}
 	p.observeInternalOperation(ctx, presenceSplitOperation, outcome, 0)
 	if parts < 2 {
-		return gaps, false
+		return gaps, false, nil
 	}
-	return splitStatsGap(gaps[0], parts), true
+	return splitStatsGap(gaps[0], parts), true, release
 }
 
 // statsExtentFetchGaps reads the missing ranges: the parts of a split scan side by side under its one heavy slot, the
 // ranges of a heavy call one after another, others side by side. The context returned is the one a pass-through of
 // the call uses.
-func (p *Proxy) statsExtentFetchGaps(fetchCtx context.Context, req *statsExtentRequest, gaps [][2]int64, split bool) (context.Context, []*statsExtentFragment, []*http.Response, []error, error) {
+func (p *Proxy) statsExtentFetchGaps(fetchCtx context.Context, req *statsExtentRequest, gaps [][2]int64, split bool, splitRelease func()) (context.Context, []*statsExtentFragment, []*http.Response, []error, error) {
 	fragments := make([]*statsExtentFragment, len(gaps))
 	errs := make([]error, len(gaps))
 	resps := make([]*http.Response, len(gaps))
 	if split {
-		if err := p.statsSplitFetch(fetchCtx, req, gaps, fragments, resps, errs); err != nil {
+		if err := p.statsSplitFetch(fetchCtx, req, gaps, splitRelease, fragments, resps, errs); err != nil {
 			return fetchCtx, nil, nil, nil, err
 		}
 	} else if p.statsExtentGapsHeavy(req, gaps) {
