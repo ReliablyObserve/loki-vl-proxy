@@ -3,12 +3,15 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -66,7 +69,6 @@ func TestJSONErrorProbes(t *testing.T) {
 		{`count_over_time({job="sp"} | regexp "(?P<a>x)" [1m])`, 0, 0},
 		// A shape the evaluator does not compile is not checked (it answers as before).
 		{`sum_over_time({job="sp"} | json | unwrap n [1m])`, 0, 0},
-		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, 0, 0},
 	} {
 		expr, err := logqlpkg.Parse(tc.query)
 		if err != nil {
@@ -81,6 +83,112 @@ func TestJSONErrorProbes(t *testing.T) {
 			if p.offset != tc.offset || p.window <= 0 {
 				t.Errorf("%s: offset %s window %s, want offset %s", tc.query, p.offset, p.window, tc.offset)
 			}
+		}
+	}
+}
+
+// A line_format or label_format that ends the pipeline neither clears nor sets __error__ on a line the parser
+// rejected, so the failure is the one of the pipeline without it (recorded Loki answers:
+// internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz). A sum without grouping spares Loki the
+// parse under a line_format, and not under a label_format, which needs every label. A stage between the parser and
+// a label filter or a drop is not stripped: its labels or its line may change what they read.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorProbesFormatStages(t *testing.T) {
+	for _, tc := range []struct {
+		query    string
+		probes   int
+		noLabels bool
+	}{
+		{`sum by (app) (count_over_time({job="sp"} | json | line_format "{{.method}}" [1m]))`, 1, false},
+		{`sum by (x) (bytes_over_time({job="sp"} | json | label_format x="{{.app}}" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=app [1m]))`, 1, false},
+		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | label_format x="{{.b}}" [1m]))`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a | upper}}" [1m]))`, 1, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{ printf \"%s\" .a }}" [1m]))`, 1, false},
+		{`stddev(count_over_time({job="sp"} | json [1m]))`, 1, false},
+		{`topk(2, sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" [1m])))`, 1, false},
+		{`rate({job="sp"} | json | label_format x="{{.a}}" [1m] offset 40m)`, 1, false},
+		// A sum without grouping: no label is required under a line_format, every label under a label_format.
+		{`sum(count_over_time({job="sp"} | json | line_format "{{.a}}" [1m]))`, 0, true},
+		{`sum(bytes_over_time({job="sp"} | json | label_format x="{{.a}}" [1m]))`, 1, false},
+		{`sum(bytes_over_time({job="sp"} | json | line_format "{{.a}}" | label_format x="{{.a}}" [1m]))`, 1, false},
+		// A label_format's reads join the grouping's and the filters' as the parser's hints (recorded Loki answers); a
+		// template that reads no label adds none.
+		{`sum(count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 0, true},
+		{`sum by (app) (count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x=a, y="{{.b}}" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, 1, false},
+		// A filter, a drop or a later stage reads what the format stage wrote: not stripped, not checked.
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | a="x" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" | json [1m]))`, 0, false},
+		// The error is filtered or dropped before the format stage: Loki answers.
+		{`sum by (app) (rate({job="sp"} | json | __error__="" | line_format "{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | drop __error__, __error_details__ | label_format x="{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | a="x" | line_format "{{.a}}" [1m]))`, 1, false},
+		// No parser, or one that never fails the metric.
+		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | logfmt | line_format "{{.a}}" [1m]))`, 0, false},
+		// A label_format that writes an internal label replaces the error: not read as a plain rewrite.
+		{`sum by (app) (rate({job="sp"} | json | label_format __error__="x" [1m]))`, 0, false},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != tc.probes {
+			t.Errorf("%s: %d probes, want %d", tc.query, len(probes), tc.probes)
+			continue
+		}
+		for _, p := range probes {
+			if p.plan.noLabels != tc.noLabels {
+				t.Errorf("%s: noLabels %v, want %v", tc.query, p.plan.noLabels, tc.noLabels)
+			}
+		}
+	}
+}
+
+// The labels the probe asks the parser for are the grouping's, the filters' and a label_format's reads, not a
+// line_format's.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorProbeParserHints(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  []string // nil: every label
+	}{
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" [1m]))`, []string{"method", "path"}},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=method [1m]))`, []string{"method", "x"}},
+		{`sum(count_over_time({job="sp"} | json | label_format x=path, y="{{.method}}-{{.path}}" [1m]))`, []string{"method", "path"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | line_format "{{.path}}" [1m]))`, []string{"method"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | line_format "{{.path}}" | label_format x="{{.a}}" [1m]))`, []string{"a", "method"}},
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, nil},
+		{`rate({job="sp"} | json | label_format x="{{.path}}" [1m])`, nil},
+		{`sum without (pod) (rate({job="sp"} | json | label_format x="{{.path}}" [1m]))`, nil},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Errorf("%s: %d probes", tc.query, len(probes))
+			continue
+		}
+		var got []string
+		for name := range probes[0].plan.required {
+			got = append(got, name)
+		}
+		sort.Strings(got)
+		if probes[0].plan.required == nil && tc.want != nil || tc.want != nil && !slices.Equal(got, tc.want) {
+			t.Errorf("%s: parser hints %v (nil %v), want %v", tc.query, got, probes[0].plan.required == nil, tc.want)
+		}
+		if probes[0].plan.required != nil && tc.want == nil {
+			t.Errorf("%s: parser hints %v, want every label", tc.query, got)
 		}
 	}
 }
@@ -109,7 +217,7 @@ func TestJSONErrorMarkSpec(t *testing.T) {
 			t.Errorf("rawRowsQuery(%q) = %q, marked %v", in, got, marked)
 		}
 	}
-	if q, ok := jsonErrorMarkSpec.Lookup(`a:=b`, jsonLookupRows, "__lvp_window_phase"); !ok || !strings.Contains(q, "limit 8") {
+	if q, ok := jsonErrorMarkSpec.Lookup(`a:=b`, DefaultJSONErrorCheckLookupRows, "__lvp_window_phase"); !ok || !strings.Contains(q, "limit 8") {
 		t.Errorf("lookup %v %s", ok, q)
 	}
 }
@@ -208,11 +316,11 @@ func TestJSONTakeRawRow(t *testing.T) {
 	}
 	var nilCheck *jsonErrorCheck
 	nilCheck.takeRawRowEntry(entry, 1)
-	for i := 0; i < jsonMaxHits+5; i++ {
+	for i := 0; i < DefaultJSONErrorCheckMaxHits+5; i++ {
 		c.takeRawRowEntry(map[string]interface{}{jsonErrorField: "1"}, int64(i))
 	}
-	if len(c.rawHits) != jsonMaxHits {
-		t.Errorf("%d hits kept, want the bound %d", len(c.rawHits), jsonMaxHits)
+	if len(c.rawHits) != DefaultJSONErrorCheckMaxHits {
+		t.Errorf("%d hits kept, want the bound %d", len(c.rawHits), DefaultJSONErrorCheckMaxHits)
 	}
 }
 
@@ -363,12 +471,18 @@ func FuzzJSONErrorProbesWrapperNesting(f *testing.F) {
 	leaves := []struct {
 		text  string
 		fails bool
+		// sumFails is a leaf whose parse a sum without grouping directly over it does not spare Loki.
+		sumFails bool
 	}{
-		{`rate({job="sp"} | json [1m])`, true},
-		{`count_over_time({job="sp"} | json [5m] offset 10m)`, true},
-		{`rate({job="sp"} | json | __error__="" [1m])`, false},
-		{`absent_over_time({job="sp"} | json [1m])`, false},
-		{`rate({job="sp"} | logfmt [1m])`, false},
+		{`rate({job="sp"} | json [1m])`, true, false},
+		{`count_over_time({job="sp"} | json [5m] offset 10m)`, true, false},
+		{`rate({job="sp"} | json | __error__="" [1m])`, false, false},
+		{`absent_over_time({job="sp"} | json [1m])`, false, false},
+		{`rate({job="sp"} | logfmt [1m])`, false, false},
+		{`rate({job="sp"} | json | line_format "{{.a}}" [1m])`, true, false},
+		{`count_over_time({job="sp"} | json | label_format x="{{.a}}" [5m] offset 10m)`, true, true},
+		{`rate({job="sp"} | json | line_format "{{.a}}" | drop __error__ [1m])`, false, false},
+		{`rate({job="sp"} | json | __error__="" | label_format x="{{.a}}" [1m])`, false, false},
 	}
 	wrappers := []string{
 		`sort(%s)`, `sort_desc(%s)`, `topk(2, %s)`, `bottomk(1, %s)`, `max by (app) (%s)`, `avg(%s)`,
@@ -403,14 +517,61 @@ func FuzzJSONErrorProbesWrapperNesting(f *testing.F) {
 			t.Fatalf("%s: %s", query, elapsed)
 		}
 		want := 0
-		if leaf.fails && !sumOverLeaf {
+		if leaf.fails && (!sumOverLeaf || leaf.sumFails) {
 			want = binary
 		}
-		if want > maxJSONErrorProbes {
-			want = maxJSONErrorProbes
+		if want > DefaultJSONErrorCheckMaxProbes {
+			want = DefaultJSONErrorCheckMaxProbes
 		}
 		if len(probes) != want {
 			t.Fatalf("%s: %d probes, want %d", query, len(probes), want)
 		}
 	})
+}
+
+// TestJSONErrorCheckBoundsFollowFlags: the bounds of the JSON parser error check are the -json-error-check-* values
+// of the proxy's execution limits, at the defaults the proxy held before they were flags. A lower value holds the walk
+// and the memo to it, and a bound that held work back is reported.
+// conformance: limits-group-d-resolver, operator-configurable-limits
+func TestJSONErrorCheckBoundsFollowFlags(t *testing.T) {
+	d := boundsOf(defaultExecutionLimits())
+	for id, want := range map[limitspec.ID]int64{
+		limitspec.JSONErrorProbes: 16, limitspec.JSONErrorProbeDepth: 64, limitspec.JSONErrorHits: 256,
+		limitspec.JSONErrorLookups: 8, limitspec.JSONErrorLookupRows: 8, limitspec.JSONErrorMemoEntries: 4096,
+		limitspec.JSONErrorMemoBytes: 16 << 20, limitspec.JSONErrorMemoTextBytes: 64 << 10,
+	} {
+		if got := d.Value(id); got != want {
+			t.Errorf("%s default %d, want %d", id.Name(), got, want)
+		}
+	}
+	cfg := ExecutionLimitsConfig{JSONErrorCheckMaxProbes: 1, JSONErrorCheckMaxHits: 2, JSONErrorCheckMemoMaxTextBytes: 8}
+	l := resolveExecutionLimits(cfg)
+	b := boundsOf(l)
+	expr, err := logqlpkg.Parse(`rate({job="sp"} | json [1m]) + rate({job="sp"} | json [2m])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probes, truncated := jsonErrorProbesWithin(expr, b); len(probes) != 1 || !truncated {
+		t.Errorf("with -json-error-check-max-probes=1: %d probes, truncated %v; want 1, true", len(probes), truncated)
+	}
+	if probes, truncated := jsonErrorProbesWithin(expr, d); len(probes) != 2 || truncated {
+		t.Errorf("at the defaults: %d probes, truncated %v; want 2, false", len(probes), truncated)
+	}
+	var noted []limitspec.ID
+	j := &jsonErrorCheck{bounds: b, onBound: func(id limitspec.ID) { noted = append(noted, id) }}
+	for i := 0; i < 5; i++ {
+		j.addRawHit(jsonErrorHit{})
+	}
+	if len(j.rawHits) != 2 || len(noted) != 1 || noted[0] != limitspec.JSONErrorHits {
+		t.Errorf("%d hits kept, bounds reported %v; want 2 and the hits bound once", len(j.rawHits), noted)
+	}
+	m := &jsonMarkMemo{entries: map[string]jsonMarkedText{}}
+	m.setBounds(b)
+	calls := 0
+	mark := func(q string) (string, bool) { calls++; return q, true }
+	m.mark("longer than eight bytes", false, "t", mark)
+	m.mark("longer than eight bytes", false, "t", mark)
+	if calls != 2 {
+		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times; want 2 (it is not kept)", calls)
+	}
 }

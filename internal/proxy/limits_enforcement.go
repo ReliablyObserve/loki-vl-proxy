@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -47,6 +48,10 @@ const (
 // bound is the server's grpc_server_max_send_msg_size), so the key is accepted
 // in -tenant-limits and -tenant-default-limits but never published.
 const limitLabelValuesMaxResponseBytes = "label_values_max_response_bytes"
+
+// limitSeriesMaxResponseBytes is the per-tenant form of -series-max-response-bytes,
+// accepted and never published for the same reason.
+const limitSeriesMaxResponseBytes = "series_max_response_bytes"
 
 // Loki limits the proxy publishes but cannot enforce: VictoriaLogs reports no
 // bytes read before a query runs, and the volume endpoints bound their answer
@@ -202,6 +207,46 @@ func (p *Proxy) labelValuesMaxResponseBytes(orgID string) int {
 	return limit
 }
 
+// seriesMaxResponseBytes resolves -series-max-response-bytes for an
+// X-Scope-OrgID like labelValuesMaxResponseBytes: the tenant's
+// series_max_response_bytes, then -tenant-default-limits, then the flag; a
+// multi-tenant header is held to the smallest value of its tenants.
+func (p *Proxy) seriesMaxResponseBytes(orgID string) int {
+	orgID = strings.TrimSpace(orgID)
+	tenants := []string{orgID}
+	if hasMultiTenantOrgID(orgID) {
+		tenants = splitMultiTenantOrgIDs(orgID)
+	}
+	limit := 0
+	for _, tenant := range tenants {
+		limit = smallestNonZero(limit, p.tenantSeriesMaxResponseBytes(tenant))
+	}
+	if limit <= 0 {
+		return p.limits().SeriesResponseBytes
+	}
+	return limit
+}
+
+func (p *Proxy) tenantSeriesMaxResponseBytes(orgID string) int {
+	limit := p.limits().SeriesResponseBytes
+	if p == nil {
+		return limit
+	}
+	p.configMu.RLock()
+	v, ok := p.tenantLimits[orgID][limitSeriesMaxResponseBytes]
+	if !ok {
+		v, ok = p.tenantDefaultLimits[limitSeriesMaxResponseBytes]
+	}
+	p.configMu.RUnlock()
+	if ok {
+		// Validated at startup (validateTenantLimitOverrides).
+		if n, err := tenantLimitInt(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	return limit
+}
+
 func (p *Proxy) tenantLabelValuesMaxResponseBytes(orgID string) int {
 	limit := p.limits().LabelValuesResponseBytes
 	if p == nil {
@@ -321,6 +366,7 @@ func (p *Proxy) publishEnforcedLimits(published map[string]any, orgID string) {
 	}
 	// Enforced, but not a Loki limit: never published.
 	delete(published, limitLabelValuesMaxResponseBytes)
+	delete(published, limitSeriesMaxResponseBytes)
 	delete(published, limitRangeMetricStepMode)
 	delete(published, limitRangeMetricMinStep)
 	delete(published, limitRangeMetricMaxStep)
@@ -381,22 +427,18 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 			value := overrides[key]
 			switch key {
 			case limitMaxQuerySeries:
-				n, err := tenantLimitInt(value)
-				if err != nil {
-					return fmt.Errorf("%s %s: %v", scope, key, err)
+				// Loki accepts 0 and then fails every metric query that
+				// returns a series.
+				if err := positiveTenantLimit(scope, key, value, "a positive integer"); err != nil {
+					return err
 				}
-				if n <= 0 {
-					// Loki accepts 0 and then fails every metric query that
-					// returns a series.
-					return fmt.Errorf("%s %s: must be a positive integer, got %d", scope, key, n)
+			case limitLabelValuesMaxResponseBytes, limitSeriesMaxResponseBytes:
+				if err := positiveTenantLimit(scope, key, value, "a positive number of bytes"); err != nil {
+					return err
 				}
-			case limitLabelValuesMaxResponseBytes:
-				n, err := tenantLimitInt(value)
-				if err != nil {
-					return fmt.Errorf("%s %s: %v", scope, key, err)
-				}
-				if n <= 0 {
-					return fmt.Errorf("%s %s: must be a positive number of bytes, got %d", scope, key, n)
+			case limitspec.BinaryOperandSamples.Name(), limitspec.BinaryOutputSamples.Name(), limitspec.MetricEvalPoints.Name():
+				if err := positiveTenantLimit(scope, key, value, "a positive integer"); err != nil {
+					return err
 				}
 			case limitMaxEntriesLimitPerQuery:
 				n, err := tenantLimitInt(value)
@@ -451,6 +493,18 @@ func validateTenantLimitOverrides(defaults map[string]any, tenants map[string]ma
 		if err := check(fmt.Sprintf("-tenant-limits[%q]", tenant), tenants[tenant]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// positiveTenantLimit refuses an override that is not a positive integer; what names the value it must be.
+func positiveTenantLimit(scope, key string, value any, what string) error {
+	n, err := tenantLimitInt(value)
+	if err != nil {
+		return fmt.Errorf("%s %s: %v", scope, key, err)
+	}
+	if n <= 0 {
+		return fmt.Errorf("%s %s: must be %s, got %d", scope, key, what, n)
 	}
 	return nil
 }

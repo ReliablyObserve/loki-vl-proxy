@@ -79,6 +79,13 @@ linters:
             - "!$test"
           allow:
             - $gostd
+        limitspec:
+          list-mode: strict
+          files:
+            - "**/internal/limitspec/*.go"
+            - "!$test"
+          allow:
+            - $gostd
         clientprofile:
           list-mode: strict
           files:

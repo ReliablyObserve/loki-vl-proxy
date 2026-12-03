@@ -2,8 +2,8 @@ id: status-400
 status: 400
 error_type: bad_data
 generated:   # rewritten by conformance/scripts/error_registry.py
-  proxy_call_sites: 16
-  dynamic_sites: 14
+  proxy_call_sites: 15
+  dynamic_sites: 13
   literal_messages:
     - "multi-tenant sub-request failed"
     - "not supported value %q"

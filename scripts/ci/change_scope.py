@@ -423,6 +423,67 @@ def ships(path):
     return True
 
 
+# ---------------------------------------------------------------------------
+# The release metadata pull request.
+#
+# The release bot's "docs: sync release metadata" pull request changes
+# CHANGELOG.md, the Tests badge line of README.md and the version lines of the
+# chart's Chart.yaml. Chart.yaml ships, so by path alone the change would be
+# product and run every job, although nothing it contains can change the proxy
+# (the release workflow publishes the chart from the tag, not from this pull
+# request). The change is treated as infra only when the diff proves it: the
+# changed paths are a subset of RELEASE_METADATA_PATHS, and every changed line of
+# README.md and Chart.yaml is one of the lines below, in a plain-file diff
+# (`git diff -U0 --no-renames`: a rename, mode change, symlink, new or deleted
+# file, binary or "no newline" marker all fail the parse). Anything else is
+# decided by the path tables as before.
+RELEASE_METADATA_PATHS = ("CHANGELOG.md", "README.md", "charts/loki-vl-proxy/Chart.yaml")
+RELEASE_METADATA_DIFF_PATHS = RELEASE_METADATA_PATHS[1:]
+_METADATA_LINES = {
+    "README.md": re.compile(
+        r"[+-]\[!\[Tests\]\(https://img\.shields\.io/badge/tests-[0-9]+%20passed-brightgreen\)\]\(#tests\)\Z"),
+    "charts/loki-vl-proxy/Chart.yaml": re.compile(
+        r'[+-](version: [0-9]+\.[0-9]+\.[0-9]+|appVersion: "[0-9]+\.[0-9]+\.[0-9]+")\Z'),
+}
+_DIFF_GIT = re.compile(r"diff --git a/(\S+) b/(\S+)\Z")
+_DIFF_INDEX = re.compile(r"index [0-9a-f]+\.\.[0-9a-f]+ 100644\Z")
+_DIFF_HUNK = re.compile(r"@@ -[0-9,]+ \+[0-9,]+ @@.*\Z")
+
+
+def release_metadata_only(paths, diff_text):
+    """True when the change is exactly a release metadata update (see above).
+
+    `diff_text` is `git diff -U0 --no-renames BASE HEAD -- README.md charts/loki-vl-proxy/Chart.yaml`.
+    Any doubt (an empty list or diff, another path, an unparsed line) is False.
+    """
+    clean = [normalize(p) for p in paths if p and p.strip()]
+    if not clean or any(p is None or p not in RELEASE_METADATA_PATHS for p in clean):
+        return False
+    wanted = {p for p in clean if p in RELEASE_METADATA_DIFF_PATHS}
+    seen = set()
+    current = None
+    changed = 0
+    for line in diff_text.split("\n"):
+        if line == "":
+            continue
+        match = _DIFF_GIT.match(line)
+        if match:
+            if match.group(1) != match.group(2) or match.group(1) not in _METADATA_LINES or match.group(1) in seen:
+                return False
+            current = match.group(1)
+            seen.add(current)
+            continue
+        if current is None:
+            return False
+        if _DIFF_INDEX.match(line) or line in ("--- a/" + current, "+++ b/" + current) or _DIFF_HUNK.match(line):
+            continue
+        if line[0] in "+-" and _METADATA_LINES[current].match(line):
+            changed += 1
+            continue
+        return False
+    return bool(wanted) and seen == wanted and changed > 0
+
+
 def any_ships(paths):
     """True when any path ships, or when there are no paths at all.
 
@@ -905,6 +966,9 @@ def build_parser():
                              "baseline=true|false")
     parser.add_argument("--base-ref", default="", metavar="BRANCH",
                         help="the pull request's base branch; empty (not a pull request) never gets the baseline")
+    parser.add_argument("--release-metadata-diff", metavar="FILE",
+                        help="`git diff -U0 --no-renames` of README.md and the chart's Chart.yaml; when the change is "
+                             "exactly a release metadata update (release_metadata_only) it counts as infra")
     parser.add_argument("--labels", default="", metavar="A,B",
                         help="comma-separated pull request labels (`baseline` forces the baseline)")
     return parser
@@ -976,6 +1040,7 @@ def main(argv=None):
         if args.files_from:
             paths = read_paths(args.files_from)
         narrowed = None
+        metadata = False
         if args.narrow and not args.force_product and paths:
             read_pair = git_pair_reader(args.git_base) if args.git_base else None
             narrowed = select_jobs(paths, read_pair)
@@ -989,8 +1054,15 @@ def main(argv=None):
             note = "No changed paths were provided, so the change counts as product."
         else:
             flags = lane_flags(scope_lane(paths))
+            if flags["product"] and args.release_metadata_diff:
+                with open(args.release_metadata_diff, encoding="utf-8", errors="replace") as handle:
+                    metadata = release_metadata_only(paths, handle.read())
+                if metadata:
+                    flags = lane_flags(INFRA)
+                    note = ("The change is a release metadata update (README Tests badge, chart version lines, "
+                            "CHANGELOG), so it counts as infra.")
         if paths:
-            flags["evidence"] = product_evidence(paths)
+            flags["evidence"] = False if metadata else product_evidence(paths)
         # Fails towards the cheaper answer: no paths, no diff or any error is no baseline.
         if paths and args.base_ref and narrowed is None:
             numstat = []

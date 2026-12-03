@@ -184,9 +184,9 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 				p := streamGroupedTestProxy(t, srv.URL, c.lowering, c.loki)
 				if c.listed {
 					p.streamLabelNames.mu.Lock()
-					p.streamLabelNames.byKey = map[string]*streamLabelNamesEntry{}
+					p.streamLabelNames.byKey = map[streamLabelNamesKey]*streamLabelNamesEntry{}
 					for _, org := range []string{"", "0", "fake"} {
-						p.streamLabelNames.byKey["slnames:"+org] = &streamLabelNamesEntry{names: []string{"app", "level", "pod"}, fresh: time.Now()}
+						p.streamLabelNames.byKey[streamLabelNamesKey{p.routingNamespace, org}] = &streamLabelNamesEntry{names: []string{"app", "level", "pod"}, fresh: time.Now()}
 					}
 					p.streamLabelNames.mu.Unlock()
 				}

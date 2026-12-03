@@ -51,8 +51,11 @@ const sizeSyntax = `^,*(?:[0-9][0-9,]*(?:\.[0-9,]*)?|\.,*[0-9][0-9,]*)` + sizeBl
 const numberErrorFreeSyntax = numberSyntax + `|^(?i:[+-]?inf(?:inity)?|nan)$`
 
 // numericSyntaxPattern is the regexp of Loki's syntax for the kind of e's literal.
-func numericSyntaxPattern(e *logql.LabelFilterExpr) string {
-	switch e.Kind {
+func numericSyntaxPattern(e *logql.LabelFilterExpr) string { return numericKindSyntax(e.Kind) }
+
+// numericKindSyntax is the regexp of Loki's syntax for a literal of kind k.
+func numericKindSyntax(k logql.LabelFilterValueKind) string {
+	switch k {
 	case logql.LabelFilterValueDuration:
 		return durationSyntax
 	case logql.LabelFilterValueBytes:

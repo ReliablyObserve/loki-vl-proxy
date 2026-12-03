@@ -23,16 +23,13 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/klauspost/compress/zstd"
 )
-
-// jsonBuilderPool recycles strings.Builder values used to build JSON bodies
-// without per-call heap allocations.
-var jsonBuilderPool = sync.Pool{New: func() interface{} { return new(strings.Builder) }}
 
 // gzipReaderPool reuses gzip decompression readers across VL responses to avoid
 // per-response allocation. New is nil — Get returns nil until readers are returned.
@@ -564,6 +561,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 	if !holdStepFixable(ctx, err, typed, status, text) {
 		p.logRequestError(ctx, status, text, err, typed)
 		recordFlightFailure(ctx, err, status, typed)
+		if typed != nil {
+			if flag, _, isLimit := typed.Limit(); isLimit {
+				p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
+			}
+		}
 	}
 	shape(w, status, text)
 	if rec, ok := w.(failureRecorder); ok {
@@ -1535,52 +1537,6 @@ var trustedProxyForwardHeaders = []string{
 // that should never be exposed in Loki-compatible responses.
 func isVLInternalField(name string) bool {
 	return name == "_time" || name == "_msg" || name == "_stream" || name == "_stream_id" || name == translate.StoredLineField
-}
-
-// appendJSONStringToBuilder writes s as a JSON-encoded string into a strings.Builder.
-// Matches json.Marshal semantics for HTML-safe output without allocating a []byte.
-// Note: unlike encoding/json's HTML encoder, this does NOT escape U+2028 / U+2029
-// (line/paragraph separators); callers concerned about embedding output in <script>
-// tags must escape those code points themselves.
-func appendJSONStringToBuilder(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	start := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' {
-			continue
-		}
-		if start < i {
-			b.WriteString(s[start:i])
-		}
-		switch c {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '<':
-			b.WriteString(`\u003c`)
-		case '>':
-			b.WriteString(`\u003e`)
-		case '&':
-			b.WriteString(`\u0026`)
-		default:
-			b.WriteString(`\u00`)
-			b.WriteByte("0123456789abcdef"[c>>4])
-			b.WriteByte("0123456789abcdef"[c&0xf])
-		}
-		start = i + 1
-	}
-	if start < len(s) {
-		b.WriteString(s[start:])
-	}
-	b.WriteByte('"')
 }
 
 // isVLNonLokiLabelField returns true for fields that VictoriaLogs exposes in

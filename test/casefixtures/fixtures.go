@@ -500,6 +500,20 @@ func semanticsStreamsRest() []Stream {
 			Route: RouteJSONLine,
 		},
 		{
+			// A quoted value with an escaped quote before more keys: Loki and VictoriaLogs read the line differently, so
+			// the detected_level shapes go to the raw-row evaluator, which must read it (and the keys after it) as Loki.
+			Name:   "ordered-logfmt-escape",
+			Cases:  []string{"semantics/ordered-logfmt-escaped-quote"},
+			Labels: m{"app": "ordered-logfmt-escape"},
+			Entries: lines(
+				`level=info msg="handled \"q\" path=/x" ID="ab\"cd" host_id=h-1 caller=handler1.go:1`,
+				`level=warn msg=request ID="ab\"cd" host_id=h-2 caller=handler1.go:1`,
+				`level=error msg=request ID=0xV host_id=h-1 caller=handler0.go:1`,
+				`level=debug msg="a \"b\" c" ID="0xab cd" host_id=h-0 caller=handler1.go:1`,
+			),
+			Route: RouteJSONLine,
+		},
+		{
 			// The same keys beside a stored host.id (structured metadata host_id on Loki) and spelled with a dot: the
 			// grouping answers one series per VictoriaLogs group (semantics/otel-label-grouping-after-parser).
 			Name:   "otel-parsed-label-mixed",

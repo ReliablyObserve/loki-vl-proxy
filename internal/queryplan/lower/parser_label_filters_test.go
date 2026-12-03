@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 )
 
@@ -43,7 +44,9 @@ func TestPlanLowersParserLabelFilters(t *testing.T) {
 				t.Errorf("%s: %s: the string translator rejects it", prof.name, q)
 			case delegated:
 				t.Errorf("%s: %s: not lowered", prof.name, q)
-			case !same:
+			case !same && !queryWritesNumericEquality(logql.CanonicalizeLogRanges(q)):
+				// A numeric comparison in a pipeline whose errors the lowering marks is the guarded exact form
+				// (TestPlanLowersNumericEquality), not the translator's text.
 				t.Errorf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}

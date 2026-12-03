@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// TestCompat_NumericEqualityLikeLoki: a numeric, duration or size equality after a json/logfmt parser keeps the lines Loki
-// keeps, for each class of value the query plan reads like Loki: the spellings of the value both read, a size or a
+// TestCompat_NumericEqualityLikeLoki: a numeric, duration or size equality (and a number ordering) after a json/logfmt
+// parser keeps the lines Loki keeps, for each class of value the query plan reads like Loki: the spellings of the value both read, a size or a
 // duration where a number is asked (and the other way round), hexadecimal, binary and octal integers, the unit
 // spellings VictoriaLogs does not read (`1kb`, `1 KB`, `5000000us`), and a value Loki marks with __error__.
 // Each parser has a unique dual-written fixture. Queries compare full log entries, samples and pipeline errors
@@ -161,8 +161,13 @@ func testCompatNumericEqualityLikeLoki(t *testing.T, parser string) {
 		}
 		time.Sleep(time.Second)
 	}
+	// The orderings on numbers keep every value class (hexadecimal, sizes and durations where a number is asked, the
+	// infinities, a value Loki fails to convert) as Loki does. Duration and size orderings are held by the oracle sweep:
+	// spellings VictoriaLogs does not read (`+5s`, `1kb`) still differ under an ordering
+	// (semantics/label-filter-numeric-error-label).
 	for _, filter := range []string{
 		`n = 200`, `n == 2e2`, `n != 200`, `d = 5s`, `d != 5s`, `d == 5000ms`, `b = 1KB`, `b != 1KB`, `b == 1000B`,
+		`n > 199`, `n >= 200`, `n < 201`, `n <= 200`,
 	} {
 		t.Run(filter, func(t *testing.T) {
 			query := fmt.Sprintf(`{probe=%q} | %s | %s`, probe, parser, filter)
@@ -179,7 +184,9 @@ func testCompatNumericEqualityLikeLoki(t *testing.T, parser string) {
 	// Select exactly one invalid-conversion row before the numeric filter.
 	// Loki's first failing series is otherwise nondeterministic when many
 	// rows fail. Reuse this test's dual-written fixture for metric nestings.
-	for _, filter := range []string{`n = 200`, `n != 200`, `d = 5s`, `d != 5s`, `b = 1KB`, `b != 1KB`} {
+	// A duration ordering keeps main's text (owner decision 2026-12-03) and answers 200 where Loki answers 400
+	// (semantics/label-filter-numeric-error-label), so it is not in this list.
+	for _, filter := range []string{`n = 200`, `n != 200`, `d = 5s`, `d != 5s`, `b = 1KB`, `b != 1KB`, `n >= 200`, `b < 2KB`} {
 		key := filter[:1]
 		pipeline := fmt.Sprintf(`{probe=%q} | %s | row=%q | %s`, probe, parser, strconv.Itoa(errorRow[key]), filter)
 		cleanCount := fmt.Sprintf(`count_over_time({probe=%q} | %s | row="1" | n=200 [1m])`, probe, parser)

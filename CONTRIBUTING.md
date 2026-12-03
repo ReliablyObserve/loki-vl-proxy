@@ -126,6 +126,10 @@ python3 scripts/ci/check_changelog_pr.py --base origin/main --head HEAD
 | stack | compose files and configs the CI stacks mount (`test/e2e-compat/loki-local-config.yaml`, `grafana-*.yaml`, `vm*.yml`, `nginx-tail.conf`, the e2e-compat, e2e-fleet and e2e-pipeline compose files) | e2e-compat, e2e-fleet, e2e-ui, tuple-smoke, compat-*, e2e-pipeline and Security / runtime |
 | product | everything else: Go, charts, `go.mod`, `Dockerfile`, the registry, the gates, the classifier and its workflow | full verification; Visual smoke, A/B and the quality report additionally require `evidence=true` |
 
+The release bot's "docs: sync release metadata" pull request is the one exception to "the chart ships": its change counts as infra when the diff proves it is only release metadata. `release_metadata_only()` in `scripts/ci/change_scope.py` accepts it when every changed path is `CHANGELOG.md`, `README.md` or `charts/loki-vl-proxy/Chart.yaml`, and every changed line of the README and the chart is the Tests badge line or a `version:` / `appVersion:` line, in a plain `git diff -U0 --no-renames` (a rename, mode change, symlink, new or deleted file or any other line fails). Any other path or line keeps the product lane. `ci-full` and the `baseline` label ignore it and run everything.
+
+A new push to a pull request cancels the CI run it supersedes (a `concurrency` group per pull request, in `ci.yaml`, the compat workflows, e2e-pipeline, Security PR, the quality report, CodeQL and the changelog check). Pushes to `main`, manual and scheduled runs are never cancelled.
+
 A path no rule recognises counts as product, and so does an empty file list. Add the `ci-full` label, when you open the pull request, to run the jobs a change cannot show on its own; a push to `main` is forced the same way. A forced run is narrowed when it can be (see "Forced runs" below). The bench module tests (they include the check that keeps the benchmark Loki configs equal to the CI one) run in lint, not in the Go unit test job, so a pull request that skips the unit tests still runs them.
 
 ### Forced runs

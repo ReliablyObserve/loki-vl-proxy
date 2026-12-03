@@ -431,6 +431,7 @@ func fenceWants(query string) map[string]bool {
 		want["ordered-json-vector"] = containsOrderedJSONVectorExpr(rexpr)
 		want["mixed-parser-metric"] = containsMixedParserMetric(rexpr)
 		want["ordered-json-evaluator"] = refOrderedJSONEvaluatorMetric(rexpr)
+		want["ordered-logfmt-evaluator"] = refOrderedLogfmtEvaluatorMetric(rexpr)
 	}
 	// A label filter after a json or logfmt parser on a name the default translation reads from a dotted field: the
 	// plan's answer changed (semantics/otel-name-label-filter-after-parser).
@@ -779,6 +780,23 @@ func emptyWithoutOverFires(query string) bool {
 	return emptyWithoutOperandResponseKeyVersion(query) != "" && !fenceWants(query)["binary-empty-without"]
 }
 
+// refOrderedLogfmtEvaluatorMetric reports a tree the ordered evaluator answers over `| logfmt` alone (a plan whose
+// parser is logfmt), under the wrappers the fence reads: the answers semantics/ordered-logfmt-escaped-quote changed.
+func refOrderedLogfmtEvaluatorMetric(expr logqlpkg.Expr) bool {
+	if plan, ok := compileOrderedJSONMetricExpr(expr); ok && plan.parser == "logfmt" {
+		return true
+	}
+	switch n := expr.(type) {
+	case *logqlpkg.VectorAggregation:
+		return refOrderedLogfmtEvaluatorMetric(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return refOrderedLogfmtEvaluatorMetric(n.Left) || refOrderedLogfmtEvaluatorMetric(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Typed && n.Func == "label_replace" && refOrderedLogfmtEvaluatorMetric(n.Inner)
+	}
+	return false
+}
+
 // The reference compiles an evaluator from independently parsed input. Its
 // allocations are intentional test work, not part of the production key path.
 func refOrderedJSONEvaluatorMetric(expr logqlpkg.Expr) bool {
@@ -867,6 +885,9 @@ func fenceFires(name, query string) bool {
 			other := spelledOtherwise(query)
 			return otelLabelAfterParserResponseKeyVersion(query, containsWord(query, "json", other), containsWord(query, "logfmt", other))
 		},
+		"ordered-logfmt-evaluator": func() string {
+			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
+		},
 	}[name]() != ""
 }
 
@@ -914,6 +935,12 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"otel-label-after-parser", `{a="b"} | host_id="h" | logfmt`, false},
 		{"otel-label-after-parser", `{a="b"} | logfmt | caller="c"`, false},
 		{"otel-label-after-parser", `{a="b"} | logfmt | service_name="s"`, false},
+		{"ordered-logfmt-evaluator", `sum by (detected_level) (count_over_time({a="b"} | logfmt | ID="ab\"cd" [1m]))`, true},
+		{"ordered-logfmt-evaluator", "SUM BY (level, detected_level) (COUNT_OVER_TIME({a=\"b\"} | # parser\n LOGFMT | ID=\"v\" [1m]))", true},
+		{"ordered-logfmt-evaluator", `sum by (detected_level) (rate({a="b"} | logfmt | drop __error__, __error_details__ | ID="v" [1m]))`, true},
+		{"ordered-logfmt-evaluator", `sum by (detected_level) (count_over_time({a="b"} | json | logfmt | ID="v" [1m]))`, false},
+		{"ordered-logfmt-evaluator", `sum by (level) (count_over_time({a="b"} | logfmt | ID="v" [1m]))`, false},
+		{"ordered-logfmt-evaluator", `{a="b"} | logfmt | detected_level="x"`, false},
 		{"level-after-stage", `{a="b"} | json | detected_level="x"`, true},
 		{"level-after-stage", `{a="b"} | LOGFMT | detected_level="x"`, true},
 		{"level-after-stage", "{a=\"b\"} | Drop level # c\n | detected_level!=\"x\"", true},
@@ -1067,9 +1094,17 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"numeric-equality", "{app=\"x\"} | logfmt | duration !=# `\n5s", true},
 		{"numeric-equality", "{app=\"x\"} | logfmt | size =# \"\n1KB", true},
 		{"numeric-equality", "{app=\"x\"} | json | status =# `\n\"200\"", false},
-		{"numeric-equality", "{app=\"x\"} | json | status ># `\n200", false},
+		{"numeric-equality", "{app=\"x\"} | json | status ># `\n200", true},
+		{"numeric-equality", "{app=\"x\"} | LOGFMT | b <=#c\n\t5KB", true},
+		// A duration ordering keeps main's text (owner decision 2026-12-03): no fence, main's cached answers stand.
+		{"numeric-equality", "{app=\"x\"} | LOGFMT | d <=#c\n\t5s", false},
+		{"numeric-equality", "{app=\"x\"} | json | status >= \"200\"", false},
+		{"numeric-equality", `{app="x"} | json | status_code > 200`, true},
+		{"numeric-equality", `{app="x"} | json | status_extracted > 200`, false},
+		{"numeric-equality", `{app="x"} | json | status > 200 or status < 100`, false},
 		{"numeric-equality", "{app=\"x\"} | json | status =# ` 200", false},
-		{"numeric-equality", `{app="x"} | json | status > 200`, false},
+		{"numeric-equality", `{app="x"} | json | status > 200`, true},
+		{"numeric-equality", `sum(rate({app="x"} | logfmt | size<1KB [5m]))`, true},
 		{"numeric-equality", `{app="x"} | json | status = "200"`, false},
 		{"numeric-equality", `{app="x"} | status = 200 | json`, false},
 		{"marker-bytes-label-value", `{app="x"} |~ "\\x02\\d+" | json | o="\\x01"`, false},
