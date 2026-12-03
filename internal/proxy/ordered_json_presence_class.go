@@ -29,7 +29,9 @@ import (
 //   - the key's word appears twice (a duplicate key: Loki's logfmt keeps the first non-empty value, VictoriaLogs the
 //     last);
 //   - the line is JSON and holds NaN or Inf in any case, or a number that opens with `+` or `.` (Loki's JSON parser
-//     stops there).
+//     stops there);
+//   - the line is logfmt and a quoted value after `=` is never closed (Loki's logfmt stops there, VictoriaLogs' reads
+//     on from the next space).
 //
 // A backslash alone does not make a row dirty: escapes in keys and values read the same in both (the table's escaped
 // keys, values and quotes), and an escape that leaves the value different leaves a backslash, a quote or a control
@@ -182,9 +184,15 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		{"single quote", presenceMsg(logsql.FieldOpRegexp, `'`)},
 		{"duplicate word", logsql.Sequence{Parts: []string{key, key}}},
 		{"JSON hazard", logsql.AllOf{presenceJSONLine(), hazards}},
+		// A logfmt value whose quote never closes: Loki's logfmt stops there, VictoriaLogs' reads the value up to the
+		// next space and the keys after it.
+		{"open quote", logsql.AllOf{logsql.NotExpr{Expr: presenceJSONLine()}, presenceMsg(logsql.FieldOpRegexp, `="`), presenceMsg(logsql.FieldOpRegexp, presenceOpenQuote)}},
 	}
 	return line, word
 }
+
+// presenceOpenQuote matches a line with a quoted value after `=` that no unescaped quote closes before the end.
+const presenceOpenQuote = `(?s)="(?:[^"\\]|\\.)*\\?$`
 
 // presenceDirtyFilter selects the rows the native count may read differently from Loki.
 func presenceDirtyFilter(key string) logsql.FilterExpr {

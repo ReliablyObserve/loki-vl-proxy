@@ -4,15 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
@@ -41,6 +44,7 @@ var presenceGuardTargets = map[string][]string{
 	"single quote":   {`caller='x'`},
 	"duplicate word": {`caller=x caller=y`, `{"caller":"a","caller":"b"}`},
 	"JSON hazard":    {`{"x":NaN,"caller":"a"}`, `{"x":+1,"caller":"a"}`, `{"x":.5,"caller":"a"}`},
+	"open quote":     {`x="x caller=v`, `a="b\" caller=x`, `x="a" y="b caller=v`, "x=\"a\nb caller=v", `x=" caller=v`},
 }
 
 // TestPresenceClassGuardsMatchRecordedLoki holds the presence class's dirty-row guards to Loki: over VictoriaLogs v1.49
@@ -257,5 +261,195 @@ func TestPresenceFieldNamesClean(t *testing.T) {
 		if got := presenceFieldNamesClean("k8s_pod_name", tc.names); got != tc.ok {
 			t.Errorf("%v: %v, want %v", tc.names, got, tc.ok)
 		}
+	}
+}
+
+// presenceGeneratedLines builds n lines from a seeded grammar of JSON and logfmt fragments around the key: escapes,
+// quotes, apostrophes, `=`, braces, duplicate and look-alike keys, lenient JSON numbers and literals, whitespace,
+// control characters and UTF-8.
+func presenceGeneratedLines(seed uint64, n int, key string) []string {
+	r := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+	hazard := 0 // percent of fragments that are hazards: each line draws its own rate, most lines few or none
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	keys := []string{key, key, key, key + "2", strings.ToUpper(key[:1]) + key[1:], "x", "msg", key + " ", " " + key, key + "_extracted", "a" + key}
+	if strings.Contains(key, "_") {
+		keys = append(keys, strings.ReplaceAll(key, "_", "."), strings.ReplaceAll(key, "_", "-"), strings.SplitN(key, "_", 2)[0])
+	}
+	text := func() string {
+		var b strings.Builder
+		for i := r.IntN(4); i >= 0; i-- {
+			if r.IntN(100) >= hazard {
+				b.WriteString(pick("a", "card", "x", "handler3.go:15", "é", "żółw", "1.5", "-", ".", "/api/v1", "GET", "200", "_"))
+				continue
+			}
+			b.WriteString(pick(" ", "=", `"`, `\"`, `\\`, `'`, "{", "}", "[", ":", ",", "\t", "\n", `\u0041`, `\n`, "\x01", `\q`, "NaN", key, key+"=v"))
+		}
+		return b.String()
+	}
+	jsonValue := func() string {
+		switch r.IntN(10 + 30*(100-hazard)/100) {
+		case 0:
+			return pick("1", "-0", "0.10", "1e5", "1E5", "1.5e-7", "12345678901234567890", "NaN", "nan", "Inf", "-Infinity", "+1", ".5", "0x10", "01", "1.", "true", "True", "null", "undefined")
+		case 1:
+			return pick(`{"a":1}`, `[1]`, `[]`, `{}`, `{"`+key+`":"n"}`, `[NaN]`)
+		case 2:
+			return `"` + pick("", " ", "card", "a\\\"b", "x\\\\y", "x\\ny", "\\u0063", "\\x", "a b") + `"`
+		}
+		s := text()
+		s = strings.NewReplacer(`"`, `\"`, "\n", `\n`, "\t", `\t`, "\x01", `\u0001`).Replace(strings.ReplaceAll(s, `\`, `\\`))
+		if r.IntN(8) == 0 {
+			s = text() // raw, possibly broken
+		}
+		return `"` + s + `"`
+	}
+	logfmtValue := func() string {
+		switch r.IntN(6 + 20*(100-hazard)/100) {
+		case 0:
+			return ""
+		case 1:
+			return `"` + strings.ReplaceAll(text(), `"`, `\"`) + `"`
+		case 2:
+			return pick(`'x'`, `"x`, `x"`, `""x`, `"a\"b"`, `x=y`, `{`, `[1]`, "x\ty", `\`, `"\\"`)
+		}
+		return strings.Map(func(c rune) rune {
+			if c == ' ' || c == '"' || c == '=' {
+				return -1
+			}
+			return c
+		}, text())
+	}
+	lines := make([]string, 0, n)
+	for len(lines) < n {
+		hazard = []int{0, 0, 0, 2, 5, 15, 40}[r.IntN(7)]
+		var b strings.Builder
+		if r.IntN(40) == 0 {
+			b.WriteString(pick(" ", "\t", "\n", "\r\n", "  "))
+		}
+		pairs := 1 + r.IntN(4)
+		if r.IntN(2) == 0 {
+			b.WriteByte('{')
+			for i := 0; i < pairs; i++ {
+				if i > 0 {
+					b.WriteString(pick(",", ", ", ",\n"))
+				}
+				b.WriteString(`"` + pick(keys...) + `"` + pick(":", ": ", " : ") + jsonValue())
+			}
+			if r.IntN(10) != 0 {
+				b.WriteByte('}')
+			}
+			if r.IntN(12) == 0 {
+				b.WriteString(pick(" trailing", "{}", ` caller=t`, `\`))
+			}
+		} else {
+			for i := 0; i < pairs; i++ {
+				if i > 0 {
+					b.WriteString(pick(" ", "  ", "\t"))
+				}
+				if r.IntN(10) == 0 {
+					b.WriteString(text())
+					continue
+				}
+				b.WriteString(pick(keys...) + "=" + logfmtValue())
+			}
+		}
+		line := b.String()
+		if line == "" || !utf8.ValidString(line) {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// TestPresenceClassGuardsMatchEvaluatorGenerated is a seeded differential of the presence class against the mixed
+// raw-row evaluator, which is held to Loki's recorded answers (TestMixedParserForwardOrderMatchesRecordedLoki): over
+// generated JSON and logfmt lines around the key, on VictoriaLogs v1.49 and v1.54, every line the class calls clean is
+// kept by the unpack exactly when the evaluator keeps it, with the evaluator's value. LVP_PRESENCE_FUZZ_SEED and
+// LVP_PRESENCE_FUZZ_LINES choose another seed and size.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
+	}
+	seed, size := uint64(1998), 3000
+	if v, err := strconv.ParseUint(os.Getenv("LVP_PRESENCE_FUZZ_SEED"), 10, 64); err == nil {
+		seed = v
+	}
+	if v, err := strconv.Atoi(os.Getenv("LVP_PRESENCE_FUZZ_LINES")); err == nil && v > 0 {
+		size = v
+	}
+	at := time.Unix(1700000400, 0).UTC()
+	keys := []string{"caller", "k8s_pod_name"}
+	lines := map[string][]string{}
+	var store oraclerun.ServeDataSet
+	for k, key := range keys {
+		lines[key] = presenceGeneratedLines(seed+uint64(k), size, key)
+		for i, line := range lines[key] {
+			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", key}}, Fields: [][2]string{{"_msg", line}, {"vlpc_i", strconv.Itoa(i)}}})
+		}
+	}
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+		t.Run(version.name, func(t *testing.T) {
+			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(backend.Stop)
+			for _, key := range keys {
+				plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="e"} | json | logfmt | drop __error__, __error_details__ | ` + key + `!="" [1m]))`)
+				if !ok {
+					t.Fatal("not compiled")
+				}
+				plan.required, plan.noLabels, plan.projectedLabel = nil, false, ""
+				pipes := append(presenceUnpackPipes(key),
+					logsql.PipeFormat{Template: presenceDirtyValue, ResultField: presenceMarkField, If: presenceDirtyFilter(key)},
+					logsql.PipeFields{Labels: []string{"vlpc_i", presenceValuePrefix + key, presenceMarkField}})
+				form := url.Values{"query": {appendMixedClassPipes(`app:=`+strconv.Quote(key), pipes)}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}}
+				resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%d %s", resp.StatusCode, body)
+				}
+				rows := strings.Split(strings.TrimSpace(string(body)), "\n")
+				if len(rows) != len(lines[key]) {
+					t.Fatalf("%s: %d rows for %d lines", key, len(rows), len(lines[key]))
+				}
+				dirty, kept, mismatches := 0, 0, 0
+				for _, text := range rows {
+					var row map[string]string
+					if err := json.Unmarshal([]byte(text), &row); err != nil {
+						t.Fatal(err)
+					}
+					index, err := strconv.Atoi(row["vlpc_i"])
+					if err != nil {
+						t.Fatal(err)
+					}
+					line := lines[key][index]
+					if row[presenceMarkField] == presenceDirtyValue {
+						dirty++
+						continue
+					}
+					labels, keep, err := plan.processWithStreamLabels(line, map[string]string{"app": "e"}, map[string]string{"app": "e"})
+					if err != nil {
+						t.Fatalf("%q: %v", line, err)
+					}
+					if keep {
+						kept++
+					}
+					value := row[presenceValuePrefix+key]
+					if (value != "") != keep || keep && value != labels[key] {
+						if mismatches++; mismatches <= 20 {
+							t.Errorf("%s %q: clean, but VictoriaLogs reads %q and the evaluator keep=%v value %q", key, line, value, keep, labels[key])
+						}
+					}
+				}
+				t.Logf("%s: %d lines (seed %d), %d dirty, %d clean kept, %d mismatches", key, len(rows), seed, dirty, kept, mismatches)
+			}
+		})
 	}
 }

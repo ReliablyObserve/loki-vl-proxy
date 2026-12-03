@@ -84,6 +84,11 @@ var mixedForwardOrderLines = []string{
 	`{"x":Infinity,"caller":"a"}`, `{"x":-Infinity,"caller":"a"}`, `{"x":NAN,"caller":"a"}`, `{"x":[NaN],"caller":"a"}`, `{"x":0x10,"caller":"a"}`,
 	`{"x":01,"caller":"a"}`, `{"x":1.,"caller":"a"}`, `{"x":True,"caller":"a"}`, `{"x":undefined,"caller":"a"}`, `{'x':1,"caller":"a"}`, `{x:1,"caller":"a"}`,
 	`caller=héllo`, `{"caller":"żółw","msg":"zażółć"}`,
+	`x="x caller=v`, `x="x  caller=żółw x=handler3.go:15`, "caller2=\"x\t caller=xGETGET", `a="b\" caller=x`, `x="q\q" caller=v`,
+	"x=\"x\tcaller=v\"", `k8s_pod_name2="x k8s_pod_name=y`, `x="a" y="b caller=v`, `x="a"b caller=v`, `x="\u00" caller=v`,
+	`x=a"b caller=v`, `"x caller=v`, `x=a" caller=v`, `x= "a caller=v`, `x="a\"" caller=v`, `x"=a caller=v`, `x=" caller=v`, `x="" "y caller=v`,
+	`x="a" caller=v "`, `x="a b" caller=v`, `x="a=b" caller=v`, `x="a" caller=v y="b`, `x="a\\" caller=v`, `"x"=1 caller=v`, `x="multi
+line" caller=v`, `x="a` + "\n" + `b caller=v`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
 }
