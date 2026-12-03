@@ -145,8 +145,8 @@ func lokiFirstStepPods(rows []firstStepRow, start, end time.Time, step, window t
 
 // Loki names a series of its first failing step. VictoriaLogs' `limit 1` row
 // is any row of the window; when it lies after the first step's window, the
-// error names the earliest row's series, looked up up to the found row only,
-// and the earliest row is remembered: a repeat asks nothing.
+// error names a row of the first step's window, or else the earliest row up to
+// the found one, and that row is remembered: a repeat asks nothing.
 //
 // conformance: quality/pipeline-error-series-chosen-at-random, json-metric-unparsed-line-lookup-once
 func TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep(t *testing.T) {
@@ -168,7 +168,7 @@ func TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep(t *testing.T) {
 	from := start.Add(-window).Add(time.Nanosecond).Format(time.RFC3339Nano)
 	want := []string{
 		"limit 1 " + from + " " + end.Add(time.Nanosecond).Format(time.RFC3339Nano),
-		"first 1 by (_time) " + from + " " + rows[2].at.Add(time.Nanosecond).Format(time.RFC3339Nano),
+		"limit 1 " + from + " " + start.Add(time.Nanosecond).Format(time.RFC3339Nano),
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -178,6 +178,22 @@ func TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep(t *testing.T) {
 	}
 	if got := stub.take(); len(got) != 0 {
 		t.Fatalf("the repeat asked VictoriaLogs again: %q", got)
+	}
+
+	// No row in the first step's window: the earliest row up to the found one, which lies in the first step that
+	// holds one.
+	late := []firstStepRow{{start.Add(10*time.Minute + time.Second), "first"}, {start.Add(12 * time.Minute), "second"}, {start.Add(50 * time.Minute), "last"}}
+	stub = &firstStepStub{rows: late, pick: lastRow}
+	p = newCompatTestProxy(t, stub.server(t).URL)
+	if got := firstStepError(t, p, start, end, step, window); got != "first" {
+		t.Fatalf("the error names %q, want %q", got, "first")
+	}
+	want = append(want, "first 1 by (_time) "+from+" "+late[2].at.Add(time.Nanosecond).Format(time.RFC3339Nano))
+	if got := stub.take(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := firstStepError(t, p, start, end, step, window); got != "first" || len(stub.take()) != 0 {
+		t.Fatalf("the repeat names %q or asks VictoriaLogs again", got)
 	}
 
 	// A row of the first step's window needs no second lookup.

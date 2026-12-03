@@ -3508,9 +3508,10 @@ func (plan *orderedJSONMetricPlan) failsOnUnparsedLine() bool {
 // Loki fails at the first step whose window holds such a line and names a
 // series of that step (quality/pipeline-error-series-chosen-at-random). The
 // lookup's `limit 1` row is any row of the window, so when it would answer the
-// error and lies after the first step's window, the earliest row of the window
-// is looked up and named instead: it lies in the window of the first step that
-// holds one (each step's window reaches back at least one step).
+// error and lies after the first step's window, a row of the first step's
+// window, or else the earliest row of the window, is looked up and named
+// instead: either lies in the window of the first step that holds one (each
+// step's window reaches back at least one step).
 func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSONMetricPlan, query string, start, end time.Time, step time.Duration) (error, error) {
 	if !plan.failsOnUnparsedLine() || step > plan.window || step <= 0 {
 		return nil, nil
@@ -3526,13 +3527,13 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	if err != nil || pipelineErr == nil || found.E || found.timed && found.T <= start.UnixNano() {
 		return pipelineErr, err
 	}
-	earliest, err := p.earliestUnparsedLineRow(ctx, query, from, to, found)
-	if err != nil || earliest == nil {
+	row, err := p.firstStepUnparsedLineRow(ctx, query, from, start, to, found)
+	if err != nil || row == nil {
 		return nil, err
 	}
-	// nil when the earliest row is one a level filter rejects: the row evaluator
-	// then finds the first failing line itself.
-	return p.unparsedRowPipelineError(ctx, plan, earliest)
+	// nil when the row is one a level filter rejects: the row evaluator then
+	// finds the first failing line itself.
+	return p.unparsedRowPipelineError(ctx, plan, row)
 }
 
 // unparsedRowPipelineError returns Loki's pipeline error for one row the

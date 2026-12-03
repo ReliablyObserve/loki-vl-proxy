@@ -29,9 +29,9 @@ import (
 // speculative stats query and the checks it would start beside the lookup,
 // and sends the same requests every time. The lookup's row is any row of the
 // window; when the error would name a row after the first step's window, the
-// row evaluator asks for the earliest row up to it (Loki names a series of
-// its first failing step) and remembers that one, marked earliest, in its
-// place.
+// row evaluator asks for a row of that window, or else the earliest row up to
+// the found one (Loki names a series of its first failing step), and
+// remembers it in the found row's place.
 
 // unparsedLineRowMaxBytes bounds a remembered row; a longer one is read again
 // when needed.
@@ -51,22 +51,22 @@ type unparsedLineRow struct {
 	timed bool
 }
 
-// unparsedLineFilter selects the lines of a base query that do not open with
-// a brace.
-func unparsedLineFilter(base string) string {
-	return base + " | filter -" + jsonObjectStartFilter
+// unparsedLineQuery reads the lines of a base query that do not open with a
+// brace through the pipe that ends it, in one concatenation.
+func unparsedLineQuery(base, pipe string) string {
+	return base + " | filter -" + jsonObjectStartFilter + " " + pipe
 }
 
 // unparsedLineLookup is the lookup text for a base query: a line of the base
 // that does not open with a brace (any one: VictoriaLogs' `limit 1` returns
 // the first row it reaches, not the earliest).
 func unparsedLineLookup(base string) string {
-	return unparsedLineFilter(base) + " | limit 1"
+	return unparsedLineQuery(base, "| limit 1")
 }
 
 // earliestUnparsedLineLookup is the lookup text for the earliest such line.
 func earliestUnparsedLineLookup(base string) string {
-	return unparsedLineFilter(base) + " " + logsql.PipeFirst{N: 1, By: []string{"_time"}}.String()
+	return unparsedLineQuery(base, logsql.PipeFirst{N: 1, By: []string{"_time"}}.String())
 }
 
 // unparsedLineWindow is the part of [start-window, end] a range query
@@ -170,15 +170,24 @@ func (p *Proxy) unparsedLineRowFor(ctx context.Context, lookup string, from, to 
 	return p.askUnparsedLineRow(ctx, lookup, lookup, from, to, to, false)
 }
 
-// earliestUnparsedLineRow returns the earliest row of the base query's lookup
-// in [from, to], given found, a row of it in that window: the earliest lies in
-// [from, found's time], the only part asked. It is remembered as the lookup's
-// row of [from, to] with E, so a repeat of the request reuses it.
-func (p *Proxy) earliestUnparsedLineRow(ctx context.Context, base string, from, to time.Time, found unparsedLineRow) ([]byte, error) {
+// firstStepUnparsedLineRow returns a row of the base query's lookup in the
+// window of the first step that holds one, given found, a row of it in [from,
+// to] after the first step's window (from, first]: a row of that window when
+// there is one (a `limit 1` lookup that stops at the first row it reaches:
+// lines a parser rejects are usually dense), otherwise the earliest row up to
+// found's time, the only part where it can lie (`first 1 by (_time)`, which
+// reads every such row of that part). Either is remembered as the lookup's row
+// of [from, to], the earliest marked E, so a repeat of the request reuses it.
+func (p *Proxy) firstStepUnparsedLineRow(ctx context.Context, base string, from, first, to time.Time, found unparsedLineRow) ([]byte, error) {
+	lookup := unparsedLineLookup(base)
+	r, err := p.askUnparsedLineRow(ctx, lookup, lookup, from, to, first, false)
+	if err != nil || r.Row != nil {
+		return r.Row, err
+	}
 	through := to
 	if found.timed && found.T < to.UnixNano() {
 		through = time.Unix(0, found.T)
 	}
-	r, err := p.askUnparsedLineRow(ctx, unparsedLineLookup(base), earliestUnparsedLineLookup(base), from, to, through, true)
+	r, err = p.askUnparsedLineRow(ctx, lookup, earliestUnparsedLineLookup(base), from, to, through, true)
 	return r.Row, err
 }

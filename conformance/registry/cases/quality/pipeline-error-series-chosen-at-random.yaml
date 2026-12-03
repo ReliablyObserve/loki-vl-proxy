@@ -32,14 +32,16 @@ why: |
   "no line of the proxy's series in Loki's first erroring step" at 24h and at
   1h whenever the row was outside the first step's window, on main as on
   every pull request whose change selected the row. When the found row lies
-  after the first step's window, the proxy now looks the earliest row up to
-  it (`| first 1 by (_time)`) and names that one, which lies in the window of
-  Loki's first erroring step (every step's window reaches back at least one
-  step, the condition under which the lookup runs at all); the earliest row
-  is remembered for the window, so a repeat asks nothing
+  after the first step's window, the proxy now asks `| limit 1` over the
+  first step's window and, only when that holds no such line, the earliest
+  row up to the found one (`| first 1 by (_time)`), and names that row, which
+  lies in the window of Loki's first erroring step (every step's window
+  reaches back at least one step, the condition under which the lookup runs
+  at all); the row is remembered for the window, so a repeat asks nothing
   (TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep,
   FuzzUnparsedLineErrorNamesFirstStepSeries against the first failing step of
-  LogQL's range evaluation).
+  LogQL's range evaluation; TestUnparsedLineErrorSeriesMatchesLokiFirstStep
+  against the Loki engine over VictoriaLogs v1.49.0 and v1.54.0).
 
   Owner decision 2026-11-30: the perf smoke accepts such an answer only after
   proving the proxy's series against the same Loki (bench/ab/error_series.py,
@@ -76,6 +78,6 @@ gap:
   effort: S
   area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
-  proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise the earliest row)'
+  proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise a row of that window or else the earliest row)'
   planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
   clusters: []

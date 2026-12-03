@@ -35,7 +35,6 @@ func TestUnparsedLineErrorSeriesMatchesLokiFirstStep(t *testing.T) {
 		t.Skip("runs the Loki engine and VictoriaLogs oracles: LVP_RUN_ORACLES=1")
 	}
 	quietProxyLog(t)
-	const s = int64(time.Second)
 	t0 := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	var rows []firstStepRow
 	var streams []oraclerun.EngineStream
