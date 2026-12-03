@@ -26,7 +26,16 @@ why: |
   JSON string, a quoted logfmt value) or keep it as written (an unquoted
   logfmt value, whose text is then in the line), and none keeps the letter
   alone. So a service name with an `n` or a `t` no longer keeps every line of
-  a JSON stack trace. A stored field supplies the label otherwise, so the read
+  a JSON stack trace. After `| logfmt` the escape regexps also need the key
+  (`~"ID="`: the label with any character in place of an underscore, and for
+  a `name_extracted` label the key `name=` too): a logfmt key has no
+  escapes, so a line whose escape can give the value holds the key. On a
+  production deployment the volume of a `| logfmt | ID = `0x...`` query over
+  3h of a selector whose lines mostly held an escape elsewhere (a colour code
+  `\u001b`, a `\x1b`) kept those lines, the restricted read passed the
+  decoded-body cap and answered the 500 ResourceExhausted with no outcome
+  counted. After `| json` a key can be written with a `\u` escape, so the
+  regexps keep every such line. A stored field supplies the label otherwise, so the read
   keeps every row the filter can let through and the evaluator still applies
   every stage. With a translated label style the window's field names are
   listed after the read: one field_names call per window (never split into
@@ -37,7 +46,9 @@ why: |
   alias of L. A restriction that was not proven (an uncovered name, a
   listing that fails or holds no `_time`, a refusal) is remembered for the
   same selector and labels for the field names cache's TTL, so those
-  requests read the full rows at once. A restricted text longer than
+  requests read the full rows at once. A restricted read that itself fails
+  (the decoded-body cap, a backend error) answers that error and counts the
+  outcome `failed`. A restricted text longer than
   VictoriaLogs' -search.maxQueryLen (its default or the value its last
   refusal named), or one VictoriaLogs refuses, is read as without the
   restriction. The restricted read and a full read after it share one row
@@ -93,10 +104,19 @@ compare:
     TestParsedValueRestrictionReusesCachedListing,
     TestParsedValueRestrictionListingCalls,
     TestParsedValueRestrictionRefusalReadsFullRows, FuzzParsedValueRestriction
-    (every line the evaluator keeps matches the restriction). Against Loki:
+    (every line the evaluator keeps matches the restriction),
+    TestParsedValueRestrictionEscapeLinesLargeSelector (the Explore volume
+    shape over a selector whose lines hold escapes outside the key: 500 with
+    no outcome on the base build, restricted under the cap after),
+    TestParsedValueRestrictionEscapeLinesMatchFullRead,
+    TestParsedValueRestrictionLogfmtKeyPattern and
+    TestParsedValueRestrictionFailedReadCountsOutcome. Against Loki:
     TestParsedValueRestrictionKeepsRecordedLokiLabels (every label recorded
     Loki gives a line, with a value a restriction covers, is kept by that
-    label's restriction). Against VictoriaLogs v1.49.0 and v1.54.0:
+    label's restriction) and
+    TestParsedValueRestrictionEscapeLinesMatchRecordedLoki (the volume shape
+    over the escape lines, steps 30s to 5m over 3h, equal to Loki's recorded
+    answer). Against VictoriaLogs v1.49.0 and v1.54.0:
     TestParsedValueRestrictionVictoriaLogsSuperset (LVP_RUN_ORACLES=1; every
     row the evaluator keeps is returned by the restricted query, VictoriaLogs
     keeps exactly the rows of the unit tests' filter model).
