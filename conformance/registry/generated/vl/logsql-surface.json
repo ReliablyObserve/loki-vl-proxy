@@ -47,6 +47,7 @@
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/patterns_counts.go",
+        "internal/proxy/series_fold_stream.go",
         "internal/translate/extracted_label.go",
         "internal/translate/line_format.go",
         "internal/translate/parsed_labels.go",
@@ -397,7 +398,8 @@
       "used_in": [
         "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/ordered_json_mixed_stats.go",
-        "internal/proxy/ordered_json_presence_class.go"
+        "internal/proxy/ordered_json_presence_class.go",
+        "internal/proxy/series_fold_stream.go"
       ]
     },
     {
@@ -699,6 +701,7 @@
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/series_fold_read.go",
+        "internal/proxy/series_fold_stream.go",
         "internal/proxy/sliding_window_stats.go",
         "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",

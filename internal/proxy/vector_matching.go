@@ -140,6 +140,37 @@ func (p *Proxy) withWithoutFold(r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(ctx, foldedSumKey{}, true))
 }
 
+// withWithoutBuilderFold marks a `without` request of Loki's structured-metadata series (-structured-metadata-series-
+// identity) whose `without` the bucket matrix builder folds as it builds the answer (matrixFold), and returns the fold
+// the caller reads back: such a read holds a series per line, whose per-series matrix passed the buffered bound before
+// the fold of the encoded answer could run. One level only (a chain over it is folded afterwards, applyWithoutChain).
+// A label a line carries of its own (a per-line trace_id) survives the `without`, so the folded answer can be as
+// large: it streams past the buffered bound once its series limit is decided (streamCheck: Loki's error for a plain
+// client, the caller's cap for Logs Drilldown, capWithoutFold). Without the flag, r is unchanged and fold nil.
+func (p *Proxy) withWithoutBuilderFold(r *http.Request, query string, labels []string, op string) (*http.Request, *matrixFold) {
+	if metadataSeriesOf(r.Context()) == nil || len(labels) == 0 {
+		return r, nil
+	}
+	if _, chained := withoutAggregationChain(query); chained {
+		return r, nil
+	}
+	ctx, fold := withMatrixFold(r.Context(), []foldLevel{withoutFoldLevel(labels, op)})
+	// Its groups keep a series per line, so the request holds them and a read: the read is one time chunk's.
+	fold.chunkRows = true
+	limitCtx := context.WithValue(ctx, foldedSumKey{}, false) // as capWithoutFold reads it
+	limit := p.resolvedMaxStatsQuerySeries(limitCtx)
+	fold.streamCheck = func(series int) error {
+		if limit <= 0 || series <= limit {
+			return nil
+		}
+		if err := seriesLimitReached(limitCtx, limit); err != nil {
+			return err
+		}
+		return errFoldStaysBuffered
+	}
+	return r.WithContext(ctx), fold
+}
+
 // recordFoldBudget records the raw-row budget the reads of a request that
 // folds its series afterwards are bounded by, unless the tenant's limit is the
 // lower of the two, which then stays the bound (equal limits: the budget, which
