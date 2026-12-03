@@ -47,6 +47,106 @@ perf:
   effort_exception: null
 
 decisions:
+  - id: structured-metadata-series-streamed-answers
+    chosen: 'with -structured-metadata-series-identity, a top-level query_range answer of the bucket matrix builder (writeHitsRangeMetricMatrixFolded, no fold) whose encoding passes -backend-max-buffered-response-bytes is streamed: up to the bound it is encoded as before (an answer that fits is the same bytes), past it the request takes its heavy-query slot, the headers go out, the series encoded so far are written and dropped and every further series is written as it is encoded in 256 KiB chunks, within a bounded lifetime (written by -http-write-timeout after the request started, or the request deadline when earlier, at a minimum pace of -backend-max-buffered-response-bytes per -http-write-timeout with an eighth of the lifetime as slack: the time its writes wait is held to the time its bytes take at that pace, so the proxy''s own encoding time never counts; past either it is cut off and its slot and series freed; an answer that cannot have a lifetime, a write deadline or an eighth of it left is refused as before); a typed marker decides who may stream: the request logger''s writer is the root, and the builder streams only when every writer between it and the root is a link (answerStreamLink: statusCapture, the step hold, the response cache capture, the stats writer, the settled-steps tee, the flight tap); the links that keep answers drop a streamed one (answerStreamKeeper) and the gzip capture is stopped; a query with a binary expression is never armed; an error after the headers aborts the response (http.ErrAbortHandler); the request holds one heavy-query slot from its first heavy VictoriaLogs read to the end of the write'
+    over:
+      - 'raising -backend-max-buffered-response-bytes: moves the refusal and grows per-request memory with the encoded answer'
+      - 'streaming every answer (a context marker only): the without fold, binary operands, multi-tenant merges and the step layer''s retry read the answer back, and a streamed body would outgrow their buffers or be cut where they must refuse'
+      - 'a second heavy slot taken for the write: N+1 requests could each hold a finished read''s series while they queue for it'
+      - 'a deadline per chunk only (each chunk under -http-write-timeout): the answer''s lifetime grows with its chunks; one lifetime from the request''s start is the bound every buffered answer already has'
+      - 'a pace from an estimate of the answer''s size: series differ in size; the buffered bound over the lifetime is the pace no streamed answer (each is past that bound) can be slower than and still end in time'
+      - 'streaming without the flag: off is byte-identical to main, where the answer is refused'
+    why: |
+      Loki bounds each split it sends (its gRPC message size), not the answer a query frontend joins, so Loki answers
+      the bare range functions and the 6 h rate of a service with a per-line trace_id where the proxy refused. The
+      series a streamed answer is built from are the VictoriaLogs read, itself held to the buffered bound (or to the
+      tenant's series limit), so streaming needs no new limit and no limit raised.
+    evidence: 'TestStructuredMetadataSeriesMatchLoki (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28): with every answer that may stream streaming past one byte, 92 of 92 answers equal Loki''s (10 streamed), a streamed answer''s repeat streams again and carries the request''s stats; TestAnswerStreamMatchesBufferedAnswer, TestAnswerStreamStaysBufferedForReadersOfTheAnswer, TestAnswerStreamAbortsAfterTheHeaders, TestAnswerStreamHoldsTheHeavySlotThroughTheWrite; in-process cost table (TestStructuredMetadataSeriesCost, VictoriaLogs v1.54.0, 16,000 lines an hour on one service): rate over 6 h at 25 s 200 with 65 MB in 0.84 s where it answered 500'
+    code: [internal/proxy/answer_stream.go, internal/proxy/range_metric_compat.go, internal/proxy/backend_heavy.go, internal/proxy/query_translation.go, internal/middleware/compress.go]
+    tests: [TestAnswerStreamMatchesBufferedAnswer, TestAnswerStreamStaysBufferedForReadersOfTheAnswer, TestAnswerStreamAbortsAfterTheHeaders, TestAnswerStreamHoldsTheHeavySlotThroughTheWrite, TestAnswerStreamNeedsABoundedLifetime, TestAnswerStreamLifetimeAndPace, TestStructuredMetadataSeriesMatchLoki]
+    quality: 'A streamed answer is the bytes the buffered encoder writes; a cut-off one never parses as complete.'
+    performance:
+      tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1)', 'BenchmarkSeriesLevelAggregationShapes, BenchmarkMatrixFoldBuilder (flag off: allocs and bytes unchanged)']
+      bound: 'the proxy holds the read''s series and one series'' points while it streams, for at most -http-write-timeout from the request''s start; concurrent streams are bounded by -backend-max-concurrent-heavy-queries'
+    pending: true
+  - id: structured-metadata-series-merged-chunks
+    chosen: 'with -structured-metadata-series-identity, a query_range answer that is not folded (no matrix fold: a bare range function with a series per line) whose stats read over the whole range passes the stats body bound is read again in the time chunks of the folded window reads (writeListedWindowChunks, each read under the bound, shrunk and sized as there), and the chunks'' buckets are merged per series (seriesChunkMerge): each bucket comes from the one chunk whose read starts at or before it and whose next chunk''s read starts after it, so it lies whole inside that read and the merged buckets are the whole read''s; the merged series are held to the tenant''s series limit as they are read (Loki''s series limit error past it, the read''s own when a chunk passes it), and the answer is built from them by the bucket matrix builder, streamed past the buffered bound'
+    over:
+      - 'raising the stats body bound: moves the refusal and grows per-request memory with the read''s JSON'
+      - 'evaluating each chunk''s windows and joining the points per series: a series per line has a bucket per line but a point per step its window covers, so the joined points hold several times the merged buckets'
+      - 'the raw-row evaluator the request fell back to: reads every row (128 MB at 240k lines) and answers the raw-sample limit, against the no-raw-row rule'
+    why: |
+      Loki answers a day of a bare range function over a service with a per-line trace_id (240,000 series, about
+      108 MB) where the proxy's single stats read passed its 64 MiB body bound and the request fell to raw rows. Each
+      bucket depends only on its own lines, so a bucket read whole by one chunk is the whole read's bucket; the merged
+      series are the answer's series, which Loki's max_query_series bounds, so memory is bounded by that limit and the
+      chunk bound, and no limit is raised.
+    evidence: 'TestSeriesChunkMergeMatchesTheWholeRead (40 random ranges, steps, windows, both window sides of the step, partial buckets at every read edge: merged chunks byte-identical to the whole read; a merge without either cut differs), TestStructuredMetadataSeriesMatchLoki merged-chunks pass (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28: under an 8 KiB stats body bound, 8 of 12 bare range answers equal Loki''s, 6 of them read in merged chunks, and 4 answer Loki''s message-size error for a single step over the bound)'
+    code: [internal/proxy/listed_window_chunks.go]
+    tests: [TestSeriesChunkMergeMatchesTheWholeRead, TestStructuredMetadataSeriesMatchLoki]
+    quality: 'The merged answer is the whole read''s answer byte for byte; past the tenant''s series limit, Loki''s series limit error.'
+    performance:
+      tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1, LVP_SM_COST_HOURS=24, LVP_SM_COST_SERVICES=1)']
+      bound: 'the merged buckets of at most the tenant''s series limit series plus one chunk''s read (under the stats body bound); chunks are read one after another'
+    pending: true
+  - id: structured-metadata-series-builder-fold
+    chosen: 'with -structured-metadata-series-identity, the bucket matrix builder folds two more answers into their groups as it builds them (matrixFold, matrix_fold_sink.go) instead of encoding a series per line for the fold of the encoded answer: a query_range `<op> without (labels)` of one level (withWithoutBuilderFold, the fold applyWithoutGrouping applies), and the operand of a range stddev or stdvar by, without or with no labels over one range aggregation (withDeviationBuilderFold, applyMatrixStddevAgg''s Welford update per group and step, the groups in its order). Their reads take the folded routes (the row budget as the read''s series bound, the time chunks past the stats body bound). A label a line carries of its own survives a `without`, so the folded `without` answer streams past the buffered bound like a bare range answer: its series limit is decided first (Loki''s error for a plain client; Logs Drilldown keeps the buffered cap with its warning), then the handler''s capture (foldStreamCapture, a link for folded answers only) passes the stream to the client. Without the flag nothing changes.'
+    over:
+      - 'the fold of the encoded answer (as before): the per-series matrix of a day of per-line trace_id passed the buffered bound (500 where Loki answers 200)'
+      - 'streaming through the capture for any answer: a route that does not fold would send a series per line where the `without` folds them'
+      - 'a deviation from VictoriaLogs-side partials (sum, sum of squares, count per group and bucket): combining partials is not Welford''s update in series order, so answers could differ from Loki''s in the last bits; the proxy-side fold is exact (its time against Loki is still to be measured on the stack)'
+    why: |
+      Loki folds `without` and stddev per step before its max_query_series applies, and answers a day of a service
+      with a per-line trace_id (240,000 series) with 200. The builder's fold gives the bytes the fold of the encoded
+      answer gives, so the answers are unchanged where they fitted before; only the encoded per-line matrix is gone.
+    evidence: 'TestMatrixFoldSinkMatchesFoldedMatrix and FuzzMatrixFoldSink (generated series, windows, steps; `without`, by and no-label levels and stddev/stdvar folds: the builder''s bytes equal the fold of the encoded matrix and applyMatrixStddevAgg), TestAnswerStreamFoldedWithoutStreamsThroughTheCapture (plain and gzip, byte-identical; an unfolded answer never streams through the capture; the series limit decided before any header), TestStructuredMetadataSeriesMatchLoki (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-30: 96 of 96 answers equal Loki''s, a stddev over `| json` among them; 14 streamed, the range `without` answers among them; under an 8 KiB stats body bound 17 of 27 bare and builder-folded answers equal Loki''s, the rest refused one step over it); in process (TestStructuredMetadataSeriesCost, VictoriaLogs v1.54.0, 241,666 lines over 24 h with a per-line trace_id, query at 20 s): `sum without (pod)` 200 with 112 MB streamed in 2.6 s and `stddev by (app)` 200 in 2.6 s, where both answered 500'
+    code: [internal/proxy/matrix_fold_sink.go, internal/proxy/typed_fold.go, internal/proxy/answer_stream.go, internal/proxy/vector_matching.go, internal/proxy/metric_agg.go, internal/proxy/proxy.go, internal/proxy/listed_window_chunks.go, internal/proxy/range_metric_compat.go]
+    tests: [TestMatrixFoldSinkMatchesFoldedMatrix, FuzzMatrixFoldSink, TestAnswerStreamFoldedWithoutStreamsThroughTheCapture, TestStructuredMetadataSeriesMatchLoki]
+    quality: 'The folded answer is the bytes the fold of the encoded answer writes; every answer of the oracle set is Loki''s.'
+    performance:
+      tracked: ['TestStructuredMetadataSeriesCost (LVP_SM_COST=1, LVP_SM_COST_HOURS=24, LVP_SM_COST_SERVICES=1, LVP_SM_COST_SHAPES=without,stddev)']
+      bound: 'the read''s series (held to the stats body bound or the row budget, past which the chunks read it) and the groups; a streamed `without` answer is never held encoded'
+    pending: true
+  - id: structured-metadata-series-fold
+    chosen: 'with -structured-metadata-series-identity, a count_over_time or rate under vector aggregations by labels the read groups by (count, sum, avg, max, min; one or more levels, by only) is read in the time chunks of listed_window_chunks.go and folded by the series fold of series_fold_read.go: the read copies its rebuilt _stream into the fold''s series field, VictoriaLogs folds the series that lie wholly in one bucket into a row per group and bucket (their merged value and count), keeps the others as they are, and the kept series answer their stream under _stream; a folded read is never cut into slices, and one over -structured-metadata-series-max-read-rows rows is read again in smaller chunks sized by its row count'
+    over:
+      - 'reading every series (the identity''s first form): a series per line out of VictoriaLogs and through the proxy, 4x Loki at 6 h and 31-33 s at 24 h, most of it proxy CPU'
+      - 'cutting a folded read into slices of its buckets: a series spanning two slices would be folded once in each and counted twice'
+      - 'the stream fold for a binary operation''s operands or a without: their series are the answer''s or are matched by labels; the ratio of F1 is read through the existing rate/count rewrite, a count by under the fold'
+    why: |
+      With a per-line trace_id almost every series lies in one bucket. Loki''s answer at a step is the outer
+      aggregation over the series with lines in the window; a series wholly in one bucket has its whole value in that
+      bucket, so its contribution to every window that holds the bucket is its bucket value, and those of a group and
+      bucket merge exactly (a sum, an extreme, a count of series). The kept series are read as before.
+    evidence: 'TestStructuredMetadataSeriesMatchLoki (Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28): 88 of 88 answers equal Loki''s with the fold on (62-78 folded reads); TestStreamSeriesFold; stack (Loki 3.7.10, VictoriaLogs v1.54.0): F1-F4 at 1 h 0.12x-0.36x Loki, at 6 h 0.26x-0.75x Loki, at 24 h 11-14 s against 31-33 s before the fold, VictoriaLogs restart count unchanged'
+    code: [internal/proxy/series_fold_stream.go, internal/proxy/series_fold_read.go, internal/proxy/series_fold_answer.go, internal/proxy/metadata_series.go, internal/proxy/listed_window_chunks.go, internal/queryplan/lower/series_fold.go]
+    tests: [TestStructuredMetadataSeriesMatchLoki, TestStreamSeriesFold, TestSeriesFoldPipes]
+    quality: 'Every answer of the oracle set is Loki''s, folded or not.'
+    performance:
+      tracked: ['series-level-fine-step (bench/ab, both Loki profiles, flag on)', 'the pull request''s local tables']
+      bound: 'F1-F4 at or below Loki at 1 h and 6 h; VictoriaLogs holds at most -structured-metadata-series-max-read-rows rows per read'
+    pending: true
+  - id: structured-metadata-series-behind-declaration
+    chosen: 'behind -structured-metadata-series-identity (default off, the operator''s declaration that every stored non-stream field is structured metadata): every VictoriaLogs stats read of a query or query_range metric request that reads a series per stream (logsql.ReadsStreamIdentity) rebuilds each row''s _stream with set_stream_fields from the stream fields and the metadata fields under Loki''s names (sanitized, _extracted beside a stream label of the same name, per row; a dropped field left out), listed from field_names and stream_field_names over the read''s window widened to whole hours, once per request; the reads of rows the proxy evaluates a metric from (logsql.ReadsStreamRows) take it too, and a read of a series per stream that cannot take it (fields not listable, text not parsed, no window) fails the request rather than answer a series per stream; a rebuilt stats_query_range read over -structured-metadata-series-max-read-rows rows is read in slices of the extent cache''s bucket grid and joined; a read folded into its answer''s groups is bounded by -manual-range-metric-row-limit, Loki''s series limit applying to the folded answer'
+    over:
+      - 'the stream identity (kept as the default): every count/avg/min/max/stddev/topk/without and bare range answer differs where lines carry structured metadata'
+      - 'adding the metadata fields to every series-identity by-list of the lowering and the handlers: many writers (the lowering, the translator, the handlers'' by-clause rewrites), where the rebuilt _stream reaches every route through the one field they all read'
+      - 'pack_json or set_stream_fields over every field: VictoriaLogs has no exclusion filter, so _time and _msg would make every row a series'
+      - 'one whole read of the window: a day of per-line trace_id in one read ran a 4 GiB VictoriaLogs out of memory (five restarts)'
+    why: |
+      Loki''s sample labels are the stream labels, the entry''s structured metadata and the parsed labels. VictoriaLogs
+      stores structured metadata as the row''s other fields and nothing in a row tells them from fields an ingestion
+      route parsed out of the line, so the identity holds only where the operator declares how rows are written. A
+      field a row does not hold adds nothing to its _stream (VictoriaLogs skips empty tags), so the rows of a stream
+      without metadata keep their series byte for byte and a superset of the window''s fields gives the same answer.
+    evidence: 'TestStructuredMetadataSeriesMatchLoki (internal/proxy, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0, 2026-11-28): 92 of 92 instant and range answers equal Loki''s over 23 shapes with the flag (60 differ without it), and with every stats read failing 76 answers the proxy evaluates from rows equal Loki''s (29 differed before reads of rows took the identity), 86 read in slices of a 30-row bound equal Loki''s (2 refused as unsliceable with Loki''s limit status), Loki''s series-limit error where Loki refuses; bench stack (Loki 3.7.10, VictoriaLogs v1.54.0, 2026-11-28): 18 of 18 shapes at 1h and 8 of 8 at 6h equal Loki series by series; 24h at 20s F1-F4 answer 200 in 31-33 s with the bound (off 8-9 s), VictoriaLogs peak 0.9 GiB, no restart'
+    code: [internal/logsql/series_metadata.go, internal/proxy/metadata_series.go, internal/proxy/backend.go]
+    tests: [TestStructuredMetadataSeriesMatchLoki, TestMetadataSeriesParams, TestMetadataSeriesListingFailureIsNotAnswered, TestMetadataSeriesRowReadsTakeTheIdentity, TestMetadataSeriesRowHistogramReadsLongWindows, TestMetadataSeriesListsAheadOfTheReads, TestMetadataSeriesKeysAndReadLimit, TestNewSeriesMetadata, TestWithSeriesMetadata, TestReadsStreamIdentity, TestParseCopyPrefixToTop]
+    quality: 'With the flag every answer of the oracle set is Loki''s; without it nothing changes.'
+    performance:
+      tracked: ['series-level-fine-step (bench/ab, both Loki profiles, flag on)', 'the pull request''s local tables (1h/6h vs Loki, 24h on vs off)']
+      bound: 'series-level shapes over per-line metadata read about a VictoriaLogs group per line: 4x-5x Loki at 6h (owner decides the default)'
+    pending: true
   - id: max-of-max-reads-group-rows
     chosen: 'max over max_over_time and min over min_over_time (by labels or none) after a json or logfmt parser are one stats pipe by the clause over the group''s rows: no series identity (no second unpack and hash after a parser of every key, no per-series stats after an extraction list, whose logfmt unpack reads the unwrapped key and the clause labels the list names only)'
     over:

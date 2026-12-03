@@ -597,48 +597,59 @@ func (b typedBody) encode() []byte {
 		points += len(series.points)
 	}
 	out := make([]byte, 0, 64+len(b.series)*96+points*34)
-	out = append(out, `{"data":{"result":[`...)
+	out = append(out, typedBodyHead...)
 	for i, series := range b.series {
 		if i > 0 {
 			out = append(out, ',')
 		}
-		out = append(out, `{"metric":{`...)
-		names := make([]string, 0, len(series.metric))
-		for name := range series.metric {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for j, name := range names {
-			if j > 0 {
-				out = append(out, ',')
-			}
-			out = appendJSONText(out, name)
-			out = append(out, ':')
-			out = appendJSONText(out, series.metric[name])
-		}
-		if b.vector {
-			out = append(out, `},"value":`...)
-			out = appendTypedPoint(out, series.points[0])
-			out = append(out, '}')
-			continue
-		}
-		out = append(out, `},"values":[`...)
-		for j, point := range series.points {
-			if j > 0 {
-				out = append(out, ',')
-			}
-			out = appendTypedPoint(out, point)
-		}
-		out = append(out, `]}`...)
+		out = b.appendSeries(out, series)
 	}
+	return b.appendTail(out)
+}
+
+// typedBodyHead opens an encoded answer, as the streamed answer opens it (answerStream.begin).
+const typedBodyHead = `{"data":{"result":[`
+
+// appendSeries writes one series of the answer.
+func (b typedBody) appendSeries(out []byte, series typedSeries) []byte {
+	out = append(out, `{"metric":{`...)
+	names := make([]string, 0, len(series.metric))
+	for name := range series.metric {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for j, name := range names {
+		if j > 0 {
+			out = append(out, ',')
+		}
+		out = appendJSONText(out, name)
+		out = append(out, ':')
+		out = appendJSONText(out, series.metric[name])
+	}
+	if b.vector {
+		out = append(out, `},"value":`...)
+		out = appendTypedPoint(out, series.points[0])
+		return append(out, '}')
+	}
+	out = append(out, `},"values":[`...)
+	for j, point := range series.points {
+		if j > 0 {
+			out = append(out, ',')
+		}
+		out = appendTypedPoint(out, point)
+	}
+	return append(out, `]}`...)
+}
+
+// appendTail closes the answer, as the streamed answer closes a matrix (answerStream.finish).
+func (b typedBody) appendTail(out []byte) []byte {
 	kind := "matrix"
 	if b.vector {
 		kind = "vector"
 	}
 	out = append(out, `],"resultType":"`...)
 	out = append(out, kind...)
-	out = append(out, `"},"status":"success"}`...)
-	return out
+	return append(out, `"},"status":"success"}`...)
 }
 
 func appendTypedPoint(out []byte, p typedPoint) []byte {

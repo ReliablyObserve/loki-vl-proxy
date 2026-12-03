@@ -365,7 +365,8 @@
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/limit_resolver_test.go",
-      "internal/proxy/limit_sites_test.go"
+      "internal/proxy/limit_sites_test.go",
+      "internal/proxy/metadata_series_test.go"
     ],
     "limits/admission-limits-answer-queue-full": [
       "internal/proxy/limit_errors_test.go"
@@ -1024,6 +1025,16 @@
       "test/e2e-compat/tail_backend_outage_test.go",
       "test/e2e-compat/tail_history_test.go",
       "test/e2e-compat/tail_pipeline_test.go"
+    ],
+    "metric-identity/structured-metadata-splits-series": [
+      "cmd/proxy/stream_deadline_test.go",
+      "internal/logsql/series_metadata_test.go",
+      "internal/proxy/answer_stream_test.go",
+      "internal/proxy/answer_stream_unix_test.go",
+      "internal/proxy/listed_window_chunks_merge_test.go",
+      "internal/proxy/metadata_series_oracle_test.go",
+      "internal/proxy/metadata_series_test.go",
+      "internal/proxy/series_fold_stream_test.go"
     ],
     "metric-series-identity": [
       "internal/proxy/absent_over_time_differential_test.go",
@@ -2246,7 +2257,9 @@
       "internal/proxy/numeric_first_slice_test.go",
       "internal/proxy/numeric_label_filter_error_test.go",
       "internal/proxy/numeric_stored_rows_oracle_test.go",
+      "internal/proxy/numeric_volume_drop_test.go",
       "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go",
+      "internal/queryplan/lower/label_filter_numeric_details_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_test.go",
@@ -2372,7 +2385,8 @@
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
       "internal/proxy/limit_resolver_test.go",
-      "internal/proxy/limit_sites_test.go"
+      "internal/proxy/limit_sites_test.go",
+      "internal/proxy/metadata_series_test.go"
     ],
     "semantics/line-filter-error-quotes-the-run": [
       "internal/logql/line_filter_runs_loki_test.go",
@@ -3775,6 +3789,9 @@
       "delete-api-requires-token",
       "secrets-outside-process-arguments"
     ],
+    "cmd/proxy/stream_deadline_test.go": [
+      "metric-identity/structured-metadata-splits-series"
+    ],
     "cmd/proxy/tenant_routing_test.go": [
       "limits/max-query-length-default",
       "tenant-auth-follows-loki",
@@ -4141,6 +4158,9 @@
     "internal/logsql/reserved_fields_test.go": [
       "semantics/translator-writes-reserved-field-names"
     ],
+    "internal/logsql/series_metadata_test.go": [
+      "metric-identity/structured-metadata-splits-series"
+    ],
     "internal/logsql/stream_filter_any_test.go": [
       "semantics/service-name-stream-filter"
     ],
@@ -4252,6 +4272,12 @@
     ],
     "internal/proxy/answer_cache_ttl_test.go": [
       "cache-answer-ttl-shorten-only"
+    ],
+    "internal/proxy/answer_stream_test.go": [
+      "metric-identity/structured-metadata-splits-series"
+    ],
+    "internal/proxy/answer_stream_unix_test.go": [
+      "metric-identity/structured-metadata-splits-series"
     ],
     "internal/proxy/backend_capabilities_test.go": [
       "instrumentation-reveals-no-secrets",
@@ -5180,6 +5206,9 @@
       "profiles/tail-line-format-parse-error-status",
       "semantics/line-format-template-error-keeps-entry"
     ],
+    "internal/proxy/listed_window_chunks_merge_test.go": [
+      "metric-identity/structured-metadata-splits-series"
+    ],
     "internal/proxy/listed_window_chunks_test.go": [
       "metric-series-identity",
       "semantics/unwrap-per-series-identity-raw-rows"
@@ -5341,6 +5370,14 @@
       "limits/concurrent-full-retention-scans-exhaust-backend",
       "limits/metadata-scan-adaptive-limit"
     ],
+    "internal/proxy/metadata_series_oracle_test.go": [
+      "metric-identity/structured-metadata-splits-series"
+    ],
+    "internal/proxy/metadata_series_test.go": [
+      "limits-group-d-resolver",
+      "metric-identity/structured-metadata-splits-series",
+      "semantics/limits-group-d-known-difference"
+    ],
     "internal/proxy/metric_sample_limit_bench_test.go": [
       "limits/metric-sample-cap-is-a-flag-and-memory-bound"
     ],
@@ -5396,6 +5433,9 @@
       "semantics/unwrap-conversion-error"
     ],
     "internal/proxy/numeric_stored_rows_oracle_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
+    "internal/proxy/numeric_volume_drop_test.go": [
       "semantics/label-filter-numeric-error-label"
     ],
     "internal/proxy/offset_integration_test.go": [
@@ -6024,6 +6064,9 @@
       "semantics/unwrap-conversion-error",
       "semantics/unwrap-identity-nan-partials",
       "semantics/unwrap-per-series-identity-raw-rows"
+    ],
+    "internal/proxy/series_fold_stream_test.go": [
+      "metric-identity/structured-metadata-splits-series"
     ],
     "internal/proxy/series_limit_loki_cut_test.go": [
       "limits/drilldown-partial-with-warning",
@@ -7042,6 +7085,9 @@
     ],
     "internal/queryplan/lower/keyword_field_names_test.go": [
       "semantics/translator-writes-keyword-field-names-bare"
+    ],
+    "internal/queryplan/lower/label_filter_numeric_details_test.go": [
+      "semantics/label-filter-numeric-error-label"
     ],
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go": [
       "semantics/label-filter-numeric-equality",
@@ -8418,7 +8464,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1027,
+  "tests_with_markers": 1037,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8455,7 +8501,6 @@
     "loki_api_v1_index_volume_range",
     "loki_api_v1_push",
     "loki_api_v1_status_buildinfo",
-    "metric-identity/structured-metadata-splits-series",
     "parsed-identity/extracted-name-held-by-the-line",
     "profiles/detected-fields-no-extracted-suffix",
     "profiles/empty-label-format-target-compositions",
@@ -8577,5 +8622,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 551
+  "wired_items": 552
 }

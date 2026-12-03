@@ -79,6 +79,13 @@ type requestTelemetry struct {
 	// rejectedCall is the request's first VictoriaLogs call answered with a
 	// refusal status, for the log line of a plan defect (plan_defect.go).
 	rejectedCall vlRejectedCall
+	// answerRoot is the request's root writer, for a query_range request whose answer may stream; answerHold is
+	// set while its top-level handler runs (answer_stream.go).
+	answerRoot *statusCapture
+	answerHold *answerStreamHold
+	// answerUnbounded: the request's answer would stream but has no lifetime (answer_stream.go); refused past the
+	// bound with the log line naming -http-write-timeout.
+	answerUnbounded bool
 	// heavyAdmissionDeadline bounds the total time one request spends waiting
 	// for admission slots, however many heavy calls it makes.
 	heavyAdmissionDeadline time.Time
