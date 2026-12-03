@@ -2682,6 +2682,7 @@
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-name-before-parenthesis-accepted",
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-unknown-conversion-function-accepted",
     "internal/proxy/post_aggregation_physical_test.go | architecture-syntax-package-layering",
+    "internal/proxy/presence_scan_split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/proxy_helpers_test.go | semantics/absent-over-time-semantics",
     "internal/proxy/proxy_test.go | semantics/error-layer-silent-success",
     "internal/proxy/quantile_histogram_test.go | quality/query-range-settled-steps",
@@ -4172,7 +4173,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1005,
+      "go": 1006,
       "playwright": 3
     },
     "page_kinds": {

@@ -156,38 +156,15 @@ func (p *Proxy) statsExtentAnswer(ctx context.Context, req *statsExtentRequest, 
 	if len(gaps) > statsExtentMaxGaps {
 		gaps = [][2]int64{{gaps[0][0], gaps[len(gaps)-1][1]}}
 	}
+	// A heavy scan of the presence class over few streams is read in parts (presence_scan_split.go).
+	gaps, split := p.statsExtentSplit(ctx, req, gaps)
 	if len(gaps) == 1 && gaps[0] == [2]int64{req.first, req.last} {
 		// Nothing stored: the call as it came, kept off the request path.
 		return p.statsExtentMiss(fetchCtx, req, lastStored, chunks, p.statsExtentReadLimit(req, req.first, req.last))
 	}
-	fragments := make([]*statsExtentFragment, len(gaps))
-	errs := make([]error, len(gaps))
-	resps := make([]*http.Response, len(gaps))
-	if p.statsExtentGapsHeavy(req, gaps) {
-		// The uncached call is heavy: it holds one of
-		// -backend-max-concurrent-heavy-queries slots until its answer is
-		// read. Each read of a missing range takes such a slot too, even one
-		// shorter than -backend-heavy-query-min-range (together they read
-		// what the uncached call reads), and they go one after another, so
-		// the request never holds more than the one slot its uncached call
-		// would.
-		fetchCtx = context.WithValue(fetchCtx, statsExtentHeavyKey{}, true)
-		for i, gap := range gaps {
-			// The first read that fails or cannot be used decides the answer.
-			if fragments[i], resps[i], errs[i] = p.statsExtentFetch(fetchCtx, req, gap, p.statsExtentReadLimit(req, gap[0], gap[1])); fragments[i] == nil {
-				break
-			}
-		}
-	} else {
-		var wg sync.WaitGroup
-		for i, gap := range gaps {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				fragments[i], resps[i], errs[i] = p.statsExtentFetch(fetchCtx, req, gap, p.statsExtentReadLimit(req, gap[0], gap[1]))
-			}()
-		}
-		wg.Wait()
+	fetchCtx, fragments, resps, errs, err := p.statsExtentFetchGaps(fetchCtx, req, gaps, split)
+	if err != nil {
+		return nil, "error", err
 	}
 	for i := range gaps {
 		if errs[i] != nil {
@@ -261,6 +238,63 @@ func (p *Proxy) statsExtentAnswer(ctx context.Context, req *statsExtentRequest, 
 		outcome = "hit"
 	}
 	return statsExtentResponse(body), outcome, nil
+}
+
+// statsExtentSplit cuts the one missing range of a heavy presence-class scan into parts (statsSplitParts); split is
+// false when gaps stay as they are.
+func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, gaps [][2]int64) ([][2]int64, bool) {
+	if len(gaps) != 1 {
+		return gaps, false
+	}
+	parts, outcome := p.statsSplitParts(ctx, req, gaps[0])
+	if outcome == "" {
+		return gaps, false
+	}
+	p.observeInternalOperation(ctx, presenceSplitOperation, outcome, 0)
+	if parts < 2 {
+		return gaps, false
+	}
+	return splitStatsGap(gaps[0], parts), true
+}
+
+// statsExtentFetchGaps reads the missing ranges: the parts of a split scan side by side under its one heavy slot, the
+// ranges of a heavy call one after another, others side by side. The context returned is the one a pass-through of
+// the call uses.
+func (p *Proxy) statsExtentFetchGaps(fetchCtx context.Context, req *statsExtentRequest, gaps [][2]int64, split bool) (context.Context, []*statsExtentFragment, []*http.Response, []error, error) {
+	fragments := make([]*statsExtentFragment, len(gaps))
+	errs := make([]error, len(gaps))
+	resps := make([]*http.Response, len(gaps))
+	if split {
+		if err := p.statsSplitFetch(fetchCtx, req, gaps, fragments, resps, errs); err != nil {
+			return fetchCtx, nil, nil, nil, err
+		}
+	} else if p.statsExtentGapsHeavy(req, gaps) {
+		// The uncached call is heavy: it holds one of
+		// -backend-max-concurrent-heavy-queries slots until its answer is
+		// read. Each read of a missing range takes such a slot too, even one
+		// shorter than -backend-heavy-query-min-range (together they read
+		// what the uncached call reads), and they go one after another, so
+		// the request never holds more than the one slot its uncached call
+		// would.
+		fetchCtx = context.WithValue(fetchCtx, statsExtentHeavyKey{}, true)
+		for i, gap := range gaps {
+			// The first read that fails or cannot be used decides the answer.
+			if fragments[i], resps[i], errs[i] = p.statsExtentFetch(fetchCtx, req, gap, p.statsExtentReadLimit(req, gap[0], gap[1])); fragments[i] == nil {
+				break
+			}
+		}
+	} else {
+		var wg sync.WaitGroup
+		for i, gap := range gaps {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				fragments[i], resps[i], errs[i] = p.statsExtentFetch(fetchCtx, req, gap, p.statsExtentReadLimit(req, gap[0], gap[1]))
+			}()
+		}
+		wg.Wait()
+	}
+	return fetchCtx, fragments, resps, errs, nil
 }
 
 // statsExtentReadLimit bounds the copy the cache keeps of a read of buckets

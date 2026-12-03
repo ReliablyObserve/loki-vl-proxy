@@ -293,6 +293,7 @@ type proxyRuntimeConfig struct {
 	drilldownSeriesLimitSplit           time.Duration
 	drilldownSeriesLimitInstantSplit    time.Duration
 	statsQueryRangeConcurrency          int
+	backendStatsSplitMaxParts           int
 	backendMaxConcurrentHeavyQueries    int
 	backendMaxBufferedResponseBytes     int
 	backendMaxDecodedResponseBytes      int
@@ -694,6 +695,7 @@ func run(
 	rangeMetricRowLimit := fs.Int("manual-range-metric-row-limit", 1_000_000, "Maximum log rows fetched per manual range-metric compatibility call (rate, count_over_time, etc.). Lower values bound memory at the cost of result truncation for high-cardinality queries.")
 	backendTimeout := fs.Duration("backend-timeout", 120*time.Second, "Timeout for non-streaming requests to the VictoriaLogs backend. The remaining budget is also passed to VictoriaLogs as its per-query timeout argument, so VictoriaLogs stops work the proxy has given up on")
 	backendMaxConcurrentHeavyQueries := fs.Int("backend-max-concurrent-heavy-queries", proxy.DefaultBackendMaxConcurrentHeavyQueries, "Maximum concurrent heavy VictoriaLogs calls per replica: raw-row metric fetches (any /select/logsql/query bound above 10000 rows, which includes a log query whose limit is higher), and stats or hits calls spanning at least -backend-heavy-query-min-range or finer than 11000 buckets. Further heavy calls queue for -backend-heavy-query-queue-wait, then fail with 429 \"too many outstanding requests\". VictoriaLogs lets each stats pipe use up to 40% of its allowed memory, so the default of 2 keeps concurrent stats state within its memory budget. 0 disables the limiter")
+	backendStatsSplitMaxParts := fs.Int("backend-stats-split-max-parts", proxy.DefaultBackendStatsSplitMaxParts, "Most parallel parts one heavy native scan of an ungrouped `| json | logfmt` presence sum (the presence class) is read in: its stats_query_range call over at least -backend-heavy-query-min-range is cut on its bucket grid and the parts run side by side under the one -backend-max-concurrent-heavy-queries slot the call holds. A request splits only while this replica runs no other heavy call, VictoriaLogs runs no select for other clients, the selector holds fewer than 64 streams over the window (VictoriaLogs already spreads a many-stream scan over its cores) and the adaptive query_range parallelism allows it. 0 or 1 reads every scan as one call.")
 	backendHeavyQueryQueueWait := fs.Duration("backend-heavy-query-queue-wait", proxy.DefaultBackendHeavyQueryQueueWait, "How long the heavy VictoriaLogs calls of one request wait, together, for -backend-max-concurrent-heavy-queries slots, and how long each long-range metadata scan waits for a -backend-max-concurrent-metadata-scans slot, before the request fails with 429. 0 rejects immediately when all slots are busy")
 	backendMaxBufferedResponseBytes := fs.Int("backend-max-buffered-response-bytes", proxy.DefaultBackendMaxBufferedResponseBytes, "Maximum bytes the proxy reads from one VictoriaLogs response it buffers (stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks). A gzip or zstd response may also decode to the larger of -backend-max-decoded-response-bytes (256 MiB by default) and this value. Exceeding it returns HTTP 502 naming this flag instead of a truncated result. Proxy memory grows with this value times the concurrent requests that buffer a response. 0 uses the built-in default of 64 MiB")
 	backendMaxDecodedResponseBytes := fs.Int("backend-max-decoded-response-bytes", proxy.DefaultBackendMaxDecodedResponseBytes, "Least decoded size of one gzip or zstd VictoriaLogs response, whichever route reads it (a raw rows read of a proxy-evaluated metric, a listing, a log query). The decoded limit is the larger of this value and -backend-max-buffered-response-bytes; a response above it fails with Loki's message-size error (HTTP 500) instead of a truncated result. Proxy memory grows with this value times the concurrent requests that read a large response, and a raw rows read is also bounded by -ordered-json-metric-max-bytes and -manual-range-metric-row-limit. 0 uses the built-in default of 256 MiB")
@@ -1315,6 +1317,7 @@ func run(
 			drilldownSeriesLimitInstantSplit:    *drilldownSeriesLimitInstantSplit,
 			statsQueryRangeConcurrency:          *statsQueryRangeConcurrency,
 			backendMaxConcurrentHeavyQueries:    *backendMaxConcurrentHeavyQueries,
+			backendStatsSplitMaxParts:           *backendStatsSplitMaxParts,
 			backendMaxBufferedResponseBytes:     *backendMaxBufferedResponseBytes,
 			backendMaxDecodedResponseBytes:      *backendMaxDecodedResponseBytes,
 			binaryMetricMaxOperandBytes:         *binaryMetricMaxOperandBytes,
@@ -2828,6 +2831,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		DrilldownSeriesLimitInstantSplitInterval: cfg.drilldownSeriesLimitInstantSplit,
 		StatsQueryRangeConcurrency:               cfg.statsQueryRangeConcurrency,
 		BackendMaxConcurrentHeavyQueries:         cfg.backendMaxConcurrentHeavyQueries,
+		BackendStatsSplitMaxParts:                cfg.backendStatsSplitMaxParts,
 		ExecutionLimits: proxy.ExecutionLimitsConfig{
 			BackendMaxBufferedResponseBytes:   cfg.backendMaxBufferedResponseBytes,
 			BackendMaxDecodedResponseBytes:    cfg.backendMaxDecodedResponseBytes,
@@ -2989,6 +2993,9 @@ func inventoryParallelismConfig(flagValue int) int {
 func validateHeavyQueryLimits(cfg proxyRuntimeConfig) error {
 	if cfg.labelFilterRefillMaxPages < 0 {
 		return fmt.Errorf("invalid -label-filter-refill-max-pages: %d (must be >= 0; 0 reads no further page)", cfg.labelFilterRefillMaxPages)
+	}
+	if cfg.backendStatsSplitMaxParts < 0 || cfg.backendStatsSplitMaxParts > proxy.MaxBackendStatsSplitParts {
+		return fmt.Errorf("invalid -backend-stats-split-max-parts: %d (must be between 0 and %d; 0 or 1 reads every scan as one call)", cfg.backendStatsSplitMaxParts, proxy.MaxBackendStatsSplitParts)
 	}
 	if cfg.backendMaxConcurrentHeavyQueries < 0 {
 		return fmt.Errorf("invalid -backend-max-concurrent-heavy-queries: %d (must be >= 0; 0 disables the limiter)", cfg.backendMaxConcurrentHeavyQueries)

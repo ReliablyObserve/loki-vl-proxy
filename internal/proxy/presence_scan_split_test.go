@@ -1,0 +1,267 @@
+package proxy
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
+)
+
+// presenceSplitConfig is a proxy that splits the presence class's scans from 30 minutes on, with the stats extent
+// cache on (the split reads its parts there) and one heavy-query slot, so a part that took a slot of its own would
+// wait for its group.
+func presenceSplitConfig(backend string, parts int) Config {
+	return Config{
+		BackendURL: backend, Cache: cache.New(time.Hour, 10000), LogLevel: "error", MetadataInventoryParallelism: -1,
+		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, QueryRangeMaxParallel: 8,
+		BackendStatsSplitMaxParts: parts, BackendHeavyQueryMinRange: 30 * time.Minute,
+		BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: 200 * time.Millisecond,
+	}
+}
+
+// TestPresenceScanSplitMatchesLoki reads the presence class over a 2 h window whose rows sit on every bucket edge and
+// a nanosecond either side of it, with the scan split in parts and as one call, against VictoriaLogs v1.49.0 and
+// v1.54.0 (test/oracle/vl serve, LVP_RUN_ORACLES=1): both answers equal Loki's recorded ones, the split proxy
+// sends its scan as more than one stats call, and a wider window over the same buckets reuses the parts' stored
+// buckets.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+func TestPresenceScanSplitMatchesLoki(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	stream := oraclerun.EngineStream{Labels: map[string]string{"app": "split"}}
+	var store oraclerun.ServeDataSet
+	n := 0
+	for minute := 0; minute <= 125; minute++ {
+		edge := s0.Add(time.Duration(minute) * time.Minute)
+		for _, ts := range []time.Time{edge.Add(-time.Nanosecond), edge, edge.Add(time.Nanosecond)} {
+			line := mixedForwardOrderLines[n%len(mixedForwardOrderLines)]
+			n++
+			stream.Entries = append(stream.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
+			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "split"}}, Fields: [][2]string{{"_msg", line}}})
+		}
+	}
+	queries := []string{
+		`sum(count_over_time({app="split"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum by () (rate({app="split"} | json | logfmt | drop __error__, __error_details__ | caller="card" [1m]))`,
+		`sum(bytes_over_time({app="split"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum(count_over_time({app="split"} | json | logfmt | drop __error__, __error_details__ | caller!="" [5m]))`,
+	}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream}}
+	for i, q := range queries {
+		step := time.Minute
+		if i == 3 {
+			step = 2 * time.Minute
+		}
+		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("split/%d", i), q, s0.Add(5*time.Minute).UnixNano(), s0.Add(125*time.Minute).UnixNano(), step))
+	}
+	answers := lokiEngineAnswers(t, "presence_scan_split", []oraclerun.EngineDataSet{set})
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
+	}
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+		t.Run(version.name, func(t *testing.T) {
+			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(backend.Stop)
+			target, _ := url.Parse(backend.URL)
+			var stats atomic.Int32
+			counted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == statsQueryRangePath {
+					stats.Add(1)
+				}
+				httputil.NewSingleHostReverseProxy(target).ServeHTTP(w, r)
+			}))
+			t.Cleanup(counted.Close)
+			for _, parts := range []int{1, 4} {
+				p, err := New(presenceSplitConfig(counted.URL, parts))
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.storeBackendVersion(version.name, version.name)
+				p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+				t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+				for i, request := range set.Requests {
+					before := stats.Load()
+					got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
+					want := answers[request.ID]
+					if err := recordedParserDifference(recordedParserCase{Status: want.Status, Response: want.Body}, got.Code, got.Body.Bytes()); err != nil {
+						t.Errorf("parts %d %s %s: %v", parts, request.ID, queries[i], err)
+					}
+					// The last query counts the buckets of the first over a wider window: the extent cache answers it
+					// from the buckets the first read stored (split or not) and reads the few it lacks in one call.
+					if calls := stats.Load() - before; i < 3 && (calls > 1) != (parts > 1) || i == 3 && calls != 1 {
+						t.Errorf("parts %d %s: %d stats calls", parts, request.ID, calls)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSplitStatsGapCoversEveryBucketOnce(t *testing.T) {
+	for _, tc := range []struct {
+		gap   [2]int64
+		parts int
+	}{{[2]int64{0, 119}, 4}, {[2]int64{5, 364}, 3}, {[2]int64{-7, 40}, 2}, {[2]int64{100, 131}, 2}, {[2]int64{0, 1439}, 16}} {
+		got := splitStatsGap(tc.gap, tc.parts)
+		if len(got) != tc.parts || got[0][0] != tc.gap[0] || got[len(got)-1][1] != tc.gap[1] {
+			t.Fatalf("%v in %d: %v", tc.gap, tc.parts, got)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i][0] != got[i-1][1]+1 || got[i][0] > got[i][1] {
+				t.Fatalf("%v in %d: %v", tc.gap, tc.parts, got)
+			}
+		}
+	}
+}
+
+func TestPresenceSplitStreamCache(t *testing.T) {
+	c := newPresenceSplitStreamCache()
+	now := time.Unix(1700000000, 0)
+	c.now = func() time.Time { return now }
+	if _, ok := c.get("a"); ok {
+		t.Fatal("empty cache answered")
+	}
+	c.put("a", true)
+	if few, ok := c.get("a"); !ok || !few {
+		t.Fatal("entry not kept")
+	}
+	now = now.Add(presenceSplitStreamTTL)
+	if _, ok := c.get("a"); ok {
+		t.Fatal("expired entry answered")
+	}
+	for i := range presenceSplitStreamEntries + 1 {
+		c.put(fmt.Sprint(i), false)
+	}
+	if len(c.entries) > presenceSplitStreamEntries {
+		t.Fatalf("%d entries", len(c.entries))
+	}
+	var nilCache *presenceSplitStreamCache
+	nilCache.put("a", true)
+	if _, ok := nilCache.get("a"); ok {
+		t.Fatal("nil cache answered")
+	}
+}
+
+// TestPresenceScanSplitDecisions drives the split against a fake backend: a scan of the class over few streams is
+// read in parts that take no heavy-query slot of their own (the proxy has one, which the group holds) and partition
+// its buckets; many streams, a short window, another heavy call in flight, a failing stream listing and a scan of
+// another query keep one call.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+func TestPresenceScanSplitDecisions(t *testing.T) {
+	end := time.Unix(1700000000, 0).UTC().Truncate(time.Hour)
+	for _, tc := range []struct {
+		name      string
+		streams   int
+		window    time.Duration
+		listing   int
+		heavyBusy bool
+		stressed  bool
+		other     bool
+		wantCalls int
+	}{
+		{name: "few streams", streams: 2, window: 6 * time.Hour, wantCalls: 4},
+		{name: "many streams", streams: presenceSplitFewStreams, window: 6 * time.Hour, wantCalls: 1},
+		{name: "short window", streams: 2, window: 20 * time.Minute, wantCalls: 1},
+		{name: "listing fails", streams: 2, window: 6 * time.Hour, listing: http.StatusServiceUnavailable, wantCalls: 1},
+		{name: "heavy call in flight", streams: 2, window: 6 * time.Hour, heavyBusy: true, wantCalls: 1},
+		{name: "not the class", streams: 2, window: 6 * time.Hour, other: true, wantCalls: 1},
+		{name: "backend slow", streams: 2, window: 6 * time.Hour, stressed: true, wantCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				mu     sync.Mutex
+				ranges [][2]string
+				inFl   atomic.Int32
+				peak   atomic.Int32
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				switch r.URL.Path {
+				case "/select/logsql/streams":
+					if tc.listing != 0 {
+						http.Error(w, "busy", tc.listing)
+						return
+					}
+					var values []string
+					for i := range tc.streams {
+						values = append(values, fmt.Sprintf(`{"value":"{app=\"api\",pod=\"p%d\"}","hits":0}`, i))
+					}
+					fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
+				case statsQueryRangePath:
+					n := inFl.Add(1)
+					for {
+						old := peak.Load()
+						if n <= old || peak.CompareAndSwap(old, n) {
+							break
+						}
+					}
+					time.Sleep(20 * time.Millisecond)
+					inFl.Add(-1)
+					mu.Lock()
+					ranges = append(ranges, [2]string{r.FormValue("start"), r.FormValue("end")})
+					mu.Unlock()
+					fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+				default:
+					w.WriteHeader(http.StatusOK)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			p, err := New(presenceSplitConfig(srv.URL, 4))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			if tc.heavyBusy {
+				release, err := p.heavyQueryLimiter.acquire(context.Background(), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(release)
+				p.heavyQueryLimiter.mu.Lock()
+				p.heavyQueryLimiter.capacity++ // the request's own scan still gets a slot
+				p.heavyQueryLimiter.mu.Unlock()
+			}
+			if tc.stressed {
+				p.queryRangeAdaptiveMu.Lock()
+				p.queryRangeAdaptiveParallel = true
+				p.queryRangeLatencyEWMA = p.queryRangeLatencyBackoff
+				p.queryRangeAdaptiveMu.Unlock()
+			}
+			ctx := context.WithValue(context.Background(), statsExtentRequestKey{}, true)
+			if !tc.other {
+				ctx = withPresenceSplit(ctx, `{app="api"}`)
+			}
+			start := end.Add(-tc.window)
+			params := url.Values{}
+			params.Set("query", `{app="api"} | stats count() as c`)
+			setSlidingStatsRangeParams(params, start, end, time.Minute)
+			resp, err := p.vlPost(ctx, statsQueryRangePath, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if len(ranges) != tc.wantCalls {
+				t.Fatalf("%d stats calls %v, want %d", len(ranges), ranges, tc.wantCalls)
+			}
+			if tc.wantCalls > 1 && peak.Load() < 2 {
+				t.Errorf("parts ran one at a time (peak %d)", peak.Load())
+			}
+		})
+	}
+}

@@ -339,7 +339,7 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 		return nil, false, nil
 	}
 	fetchStart := start.Add(-plan.window)
-	series, err := p.collectRangeMetricHits(guardStatsGroups(ctx), query, []string{mixedStatsGroupField}, []string{mixedStatsGroupField}, false, agg, fetchStart, end, bucket)
+	series, err := p.collectRangeMetricHits(withPresenceSplit(guardStatsGroups(ctx), base), query, []string{mixedStatsGroupField}, []string{mixedStatsGroupField}, false, agg, fetchStart, end, bucket)
 	if err != nil {
 		return nil, true, err
 	}

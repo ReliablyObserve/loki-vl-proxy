@@ -432,6 +432,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	)
 	inventoryScan := ctx.Value(inventoryScanKey{}) != nil
 	switch {
+	case statsSplitPart(ctx):
+		// A part of a split scan: the scan holds one heavy-query slot for all its parts (statsSplitFetch).
+		return noAdmission, nil
 	case isInventoryCount(ctx):
 		// A bucket row count reads less than the listing it stands in for
 		// (metadata_inventory.go).
