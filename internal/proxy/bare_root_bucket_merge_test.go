@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -171,8 +172,11 @@ func TestRootStoredFieldsHeld(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var seen []string
+			var seenMu sync.Mutex
 			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				seenMu.Lock()
 				seen = append(seen, r.URL.Path)
+				seenMu.Unlock()
 				names := tc.fields
 				if r.URL.Path == "/select/logsql/stream_field_names" {
 					names = tc.sfn
