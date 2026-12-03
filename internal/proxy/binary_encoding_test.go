@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -44,7 +45,7 @@ func TestBinaryEncoderCancellationAndSampleLimit(t *testing.T) {
 	}
 	ctx = binaryEvaluationContext(context.Background())
 	w := &binaryOperandResponse{header: make(http.Header), ctx: ctx, budget: ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget, limit: 4096}
-	e := binaryJSONEncoder{w: w, samples: 1000000}
+	e := binaryJSONEncoder{w: w, samples: DefaultBinaryMetricMaxOutputSamples, maxSamples: DefaultBinaryMetricMaxOutputSamples}
 	e.point([]any{float64(1), "1"})
 	if w.err == nil || w.body.Len() != 0 {
 		t.Fatal("sample cap checked after allocation")
@@ -52,7 +53,7 @@ func TestBinaryEncoderCancellationAndSampleLimit(t *testing.T) {
 	ctx = binaryEvaluationContext(context.Background())
 	ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget.outputSamples = 1
 	body := binaryTestBody([]map[string]string{{"app": "a"}}, [][]any{{1, "1"}, {2, "2"}})
-	if result, err := matchBinaryMetricResultsContext(ctx, body, body, "+", "matrix", nil, false); err == nil || !strings.Contains(err.Error(), "output sample budget") || result != nil {
+	if result, err := matchBinaryMetricResultsContext(ctx, body, body, "+", "matrix", nil, false); !boundIs(err, limitspec.BinaryOutputSamples) || result != nil {
 		t.Fatalf("sample construction bypassed cap: %s %v", result, err)
 	}
 }

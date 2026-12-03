@@ -59,7 +59,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
 		ctx = clientprofile.With(ctx, grafanaProfile)
 		p.caps.ObserveClient(grafanaProfile.client)
-		ctx = withExecutionLimits(ctx, p.execLimits)
+		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
 		if p.debugVLCallsHeader {
@@ -1610,7 +1610,10 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			vlEntryPool.Put(entry)
 			continue
 		}
-		jsonCheck.takeRawRowEntry(entry, tsNanos)
+		if err := p.takeMarkedEntry(ctx, jsonCheck, entry, tsNanos); err != nil {
+			vlEntryPool.Put(entry)
+			return nil, err
+		}
 		unwrapCheckFrom(ctx).takeNumericErrorEntry(logsqlQuery, tsNanos, entry)
 		weight, ok := bareParserRawSampleWeight(entry, spec)
 		if !ok {

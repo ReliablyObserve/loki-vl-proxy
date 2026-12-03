@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
 // Compute encoding/json's quoted size without allocating its escaped copy.
@@ -68,8 +70,9 @@ func checkBinaryOutputLabels(ctx context.Context, labels map[string]string) erro
 }
 
 type binaryJSONEncoder struct {
-	w       *binaryOperandResponse
-	samples int
+	w          *binaryOperandResponse
+	samples    int
+	maxSamples int // -binary-metric-max-output-samples
 }
 
 func (e *binaryJSONEncoder) raw(text string) { _, _ = e.w.Write([]byte(text)) }
@@ -123,8 +126,12 @@ func (e *binaryJSONEncoder) point(point []any) {
 	if e.w.err != nil {
 		return
 	}
-	if len(point) != 2 || e.samples >= 1000000 {
+	if len(point) != 2 {
 		e.w.err = fmt.Errorf("invalid or excessive binary output samples")
+		return
+	}
+	if e.samples >= e.maxSamples {
+		e.w.err = limitExceeded(limitspec.BinaryOutputSamples, int64(e.maxSamples), int64(e.samples)+1)
 		return
 	}
 	e.samples++
@@ -157,7 +164,7 @@ func encodeBinarySeriesContext(ctx context.Context, series map[string]*binaryMat
 	ctx = binaryEvaluationContext(ctx)
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	w := &binaryOperandResponse{header: make(http.Header), ctx: ctx, budget: state.budget, limit: limit}
-	e := binaryJSONEncoder{w: w}
+	e := binaryJSONEncoder{w: w, maxSamples: executionLimitsFrom(ctx).BinaryOutputSamples}
 	keys := make([]string, 0, len(series))
 	for key := range series {
 		keys = append(keys, key)

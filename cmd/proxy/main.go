@@ -299,6 +299,11 @@ type proxyRuntimeConfig struct {
 	backendMaxDecodedResponseBytes      int
 	binaryMetricMaxOperandBytes         int
 	binaryMetricMaxArrays               int
+	binaryMetricMaxEvaluations          int
+	binaryMetricMaxDepth                int
+	binaryMetricMaxOperandSamples       int
+	binaryMetricMaxOutputSamples        int
+	metricEvalMaxPoints                 int
 	multiTenantMaxFanout                int
 	multiTenantMaxMergedResponseBytes   int
 	maxEntriesLimitPerQuery             int
@@ -316,6 +321,7 @@ type proxyRuntimeConfig struct {
 	maxQueryNestingDepth                int
 	maxQueryPlanTime                    time.Duration
 	labelValuesMaxResponseBytes         int
+	seriesMaxResponseBytes              int
 	backendHeavyQueryQueueWait          time.Duration
 	backendHeavyQueryMinRange           time.Duration
 	backendMaxConcurrentMetadataScans   int
@@ -692,7 +698,7 @@ func run(
 	orderedJSONMetricMaxBytes := fs.Int64("ordered-json-metric-max-bytes", 1<<30, "Safety cap on the VictoriaLogs raw rows response read, and the response built, by the proxy-side ordered JSON metric evaluator (0 = default 1 GiB, no upper bound). Exceeding it rejects the query instead of returning partial results. Grafana logs volume shapes are computed from VictoriaLogs stats buckets and do not read raw rows.")
 	orderedJSONMetricMaxSamples := fs.Int64("ordered-json-metric-max-samples", 10_000_000, "Safety cap on the samples (points of all series) a proxy-evaluated metric answer holds (0 = default 10,000,000). The effective cap is also bounded by a quarter of GOMEMLIMIT at about 96 bytes per sample, and is never below 1,000,000. Exceeding it rejects the query with Loki's response-too-large answer instead of returning partial results; the request error log line names this flag.")
 	labelFilterRefillMaxPages := fs.Int("label-filter-refill-max-pages", proxy.DefaultLabelFilterRefillMaxPages, "Loki-compatible profile: more pages of at most limit rows a log query reads when a Loki label filter on a log line key no earlier stage exposes dropped rows VictoriaLogs matched, so the page still holds limit lines. A response reads at most (1 + N) x limit rows; 0 reads no further page, and such a page can return fewer lines than the limit.")
-	rangeMetricRowLimit := fs.Int("manual-range-metric-row-limit", 1_000_000, "Maximum log rows fetched per manual range-metric compatibility call (rate, count_over_time, etc.). Lower values bound memory at the cost of result truncation for high-cardinality queries.")
+	rangeMetricRowLimit := fs.Int("manual-range-metric-row-limit", proxy.DefaultManualRangeMetricRowLimit, "Maximum log rows fetched per manual range-metric compatibility call (rate, count_over_time, etc.). Lower values bound memory at the cost of result truncation for high-cardinality queries.")
 	backendTimeout := fs.Duration("backend-timeout", 120*time.Second, "Timeout for non-streaming requests to the VictoriaLogs backend. The remaining budget is also passed to VictoriaLogs as its per-query timeout argument, so VictoriaLogs stops work the proxy has given up on")
 	backendMaxConcurrentHeavyQueries := fs.Int("backend-max-concurrent-heavy-queries", proxy.DefaultBackendMaxConcurrentHeavyQueries, "Maximum concurrent heavy VictoriaLogs calls per replica: raw-row metric fetches (any /select/logsql/query bound above 10000 rows, which includes a log query whose limit is higher), and stats or hits calls spanning at least -backend-heavy-query-min-range or finer than 11000 buckets. Further heavy calls queue for -backend-heavy-query-queue-wait, then fail with 429 \"too many outstanding requests\". VictoriaLogs lets each stats pipe use up to 40% of its allowed memory, so the default of 2 keeps concurrent stats state within its memory budget. 0 disables the limiter")
 	backendStatsSplitMaxParts := fs.Int("backend-stats-split-max-parts", proxy.DefaultBackendStatsSplitMaxParts, "Most parallel parts the native scan of an ungrouped `| json | logfmt` presence sum (the presence class) over at least 1h is read in: its stats_query_range call is cut on its bucket grid and the parts run side by side under one -backend-max-concurrent-heavy-queries slot (the one a heavy scan holds; a shorter scan splits only when a slot is free at once). A request splits only while this replica runs no other heavy call, VictoriaLogs runs no select for other clients, the selector holds fewer than 64 streams over the window (VictoriaLogs already spreads a many-stream scan over its cores) and the adaptive query_range parallelism allows it. 0 or 1 reads every scan as one call.")
@@ -701,6 +707,11 @@ func run(
 	backendMaxDecodedResponseBytes := fs.Int("backend-max-decoded-response-bytes", proxy.DefaultBackendMaxDecodedResponseBytes, "Least decoded size of one gzip or zstd VictoriaLogs response, whichever route reads it (a raw rows read of a proxy-evaluated metric, a listing, a log query). The decoded limit is the larger of this value and -backend-max-buffered-response-bytes; a response above it fails with Loki's message-size error (HTTP 500) instead of a truncated result. Proxy memory grows with this value times the concurrent requests that read a large response, and a raw rows read is also bounded by -ordered-json-metric-max-bytes and -manual-range-metric-row-limit. 0 uses the built-in default of 256 MiB")
 	binaryMetricMaxOperandBytes := fs.Int("binary-metric-max-operand-bytes", proxy.DefaultBinaryMetricMaxOperandBytes, "Maximum bytes of operand responses one binary metric expression may capture. 0 uses the built-in default of 256 MiB")
 	binaryMetricMaxArrays := fs.Int("binary-metric-max-arrays", proxy.DefaultBinaryMetricMaxArrays, "Maximum JSON arrays one binary metric expression may allocate while joining operands. 0 uses the built-in default of 2000000")
+	binaryMetricMaxEvaluations := fs.Int("binary-metric-max-evaluations", proxy.DefaultBinaryMetricMaxEvaluations, "Maximum operand evaluations of the binary metric expressions of one request; more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 1024")
+	binaryMetricMaxDepth := fs.Int("binary-metric-max-depth", proxy.DefaultBinaryMetricMaxDepth, "Maximum nesting depth of the binary metric expressions of one request; deeper returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 64")
+	binaryMetricMaxOperandSamples := fs.Int("binary-metric-max-operand-samples", proxy.DefaultBinaryMetricMaxOperandSamples, "Maximum samples of one binary metric operand the join reads. An operand over it is read again keeping only the series the join matches; still over it returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
+	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
+	metricEvalMaxPoints := fs.Int("metric-eval-max-points", proxy.DefaultMetricEvalMaxPoints, "Maximum evaluation points of one metric window the proxy evaluates itself (a scalar operand, a range metric over raw rows); more returns HTTP 400 \"limit reached while evaluating the query\". The request validation (Loki's 11,000 points per series) rejects every client request above it first unless it is set below 11001. Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
 	multiTenantMaxFanout := fs.Int("multi-tenant-max-fanout", proxy.DefaultMultiTenantMaxFanout, "Maximum tenants one multi-tenant request may fan out to; more returns HTTP 400 naming this flag. 0 uses the built-in default of 64")
 	multiTenantMaxMergedResponseBytes := fs.Int("multi-tenant-max-merged-response-bytes", proxy.DefaultMultiTenantMaxMergedResponseBytes, "Maximum bytes of a merged multi-tenant response; more returns HTTP 413 naming this flag. 0 uses the built-in default of 32 MiB")
 	maxEntriesLimitPerQuery := fs.Int("max-entries-limit-per-query", proxy.DefaultMaxEntriesLimitPerQuery, "Loki's max_entries_limit_per_query: a log query asking for more lines fails with Loki's 400 (see -max-entries-limit-per-query-cap); label values requests above it are capped. Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 10000")
@@ -714,6 +725,7 @@ func run(
 	drilldownMaxStatsBuckets := fs.Int("drilldown-max-stats-buckets", proxy.DefaultDrilldownMaxStatsBuckets, "Deprecated, no effect: Logs Drilldown breakdowns are answered on the requested step, as Loki answers them. Accepted so existing command lines keep working")
 	maxZeroFillBuckets := fs.Int("max-zero-fill-buckets", proxy.DefaultMaxZeroFillBuckets, "Maximum buckets the proxy zero-fills in a metric response. 0 uses the built-in default of 32768")
 	labelValuesMaxResponseBytes := fs.Int("label-values-max-response-bytes", proxy.DefaultLabelValuesMaxResponseBytes, "Maximum bytes of the VictoriaLogs answer to a /loki/api/v1/label/{name}/values request: one response, or the size the merged listing would have as one response when the metadata inventory lists it from time buckets. Above it the request fails like Loki's querier above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (N vs. LIMIT)` naming this flag, and nothing is cached. Per tenant as label_values_max_response_bytes in -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 64 MiB")
+	seriesMaxResponseBytes := fs.Int("series-max-response-bytes", proxy.DefaultSeriesMaxResponseBytes, "Maximum bytes of a /loki/api/v1/series answer, the union of every match[] selector. Above it the request fails like Loki's ingester path above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)`, and nothing is cached. Loki bounds the answer by series count (about 4.8 bytes per series per byte of its limit), so 1 GiB is where Loki with a 64 MiB message limit stops; set it lower to protect replica memory. 0 uses the built-in default of 1 GiB")
 	maxQueryLengthBytes := fs.Int("max-query-length-bytes", proxy.DefaultMaxQueryLengthBytes, "Maximum LogQL query string length in bytes. The default matches Loki's syntax.maxInputSize (131072), so the proxy rejects only what Loki rejects; lower it to reject long queries earlier. 0 uses the built-in default")
 	maxQueryASTNodes := fs.Int("max-query-ast-nodes", 0, "Maximum number of nodes a parsed LogQL query may have: every expression node, pipeline stage and stream selector matcher. A longer query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: too many nodes`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes: a query never has more nodes than bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse complex queries")
 	maxQueryNestingDepth := fs.Int("max-query-nesting-depth", 0, "Maximum nesting depth of a parsed LogQL query: the longest chain of nested expressions (parentheses add none). A deeper query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: nesting too deep`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse deeply nested queries")
@@ -1322,6 +1334,11 @@ func run(
 			backendMaxDecodedResponseBytes:      *backendMaxDecodedResponseBytes,
 			binaryMetricMaxOperandBytes:         *binaryMetricMaxOperandBytes,
 			binaryMetricMaxArrays:               *binaryMetricMaxArrays,
+			binaryMetricMaxEvaluations:          *binaryMetricMaxEvaluations,
+			binaryMetricMaxDepth:                *binaryMetricMaxDepth,
+			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
+			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
+			metricEvalMaxPoints:                 *metricEvalMaxPoints,
 			multiTenantMaxFanout:                *multiTenantMaxFanout,
 			multiTenantMaxMergedResponseBytes:   *multiTenantMaxMergedResponseBytes,
 			maxEntriesLimitPerQuery:             *maxEntriesLimitPerQuery,
@@ -1339,6 +1356,7 @@ func run(
 			maxQueryNestingDepth:                *maxQueryNestingDepth,
 			maxQueryPlanTime:                    *maxQueryPlanTime,
 			labelValuesMaxResponseBytes:         *labelValuesMaxResponseBytes,
+			seriesMaxResponseBytes:              *seriesMaxResponseBytes,
 			backendHeavyQueryQueueWait:          *backendHeavyQueryQueueWait,
 			backendHeavyQueryMinRange:           *backendHeavyQueryMinRange,
 			backendMaxConcurrentMetadataScans:   *backendMaxConcurrentMetadataScans,
@@ -2853,6 +2871,12 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			MaxQueryNestingDepth:              cfg.maxQueryNestingDepth,
 			MaxQueryPlanTime:                  explicitDuration(cfg.maxQueryPlanTime),
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
+			BinaryMetricMaxEvaluations:        cfg.binaryMetricMaxEvaluations,
+			BinaryMetricMaxDepth:              cfg.binaryMetricMaxDepth,
+			BinaryMetricMaxOperandSamples:     cfg.binaryMetricMaxOperandSamples,
+			BinaryMetricMaxOutputSamples:      cfg.binaryMetricMaxOutputSamples,
+			MetricEvalMaxPoints:               cfg.metricEvalMaxPoints,
+			SeriesMaxResponseBytes:            cfg.seriesMaxResponseBytes,
 		},
 		BackendHeavyQueryQueueWait:          cfg.backendHeavyQueryQueueWait,
 		BackendHeavyQueryMinRange:           cfg.backendHeavyQueryMinRange,
@@ -2923,6 +2947,11 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-backend-max-decoded-response-bytes", cfg.backendMaxDecodedResponseBytes},
 		{"-binary-metric-max-operand-bytes", cfg.binaryMetricMaxOperandBytes},
 		{"-binary-metric-max-arrays", cfg.binaryMetricMaxArrays},
+		{"-binary-metric-max-evaluations", cfg.binaryMetricMaxEvaluations},
+		{"-binary-metric-max-depth", cfg.binaryMetricMaxDepth},
+		{"-binary-metric-max-operand-samples", cfg.binaryMetricMaxOperandSamples},
+		{"-binary-metric-max-output-samples", cfg.binaryMetricMaxOutputSamples},
+		{"-metric-eval-max-points", cfg.metricEvalMaxPoints},
 		{"-multi-tenant-max-fanout", cfg.multiTenantMaxFanout},
 		{"-multi-tenant-max-merged-response-bytes", cfg.multiTenantMaxMergedResponseBytes},
 		{"-max-entries-limit-per-query", cfg.maxEntriesLimitPerQuery},
@@ -2938,6 +2967,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-max-query-ast-nodes", cfg.maxQueryASTNodes},
 		{"-max-query-nesting-depth", cfg.maxQueryNestingDepth},
 		{"-label-values-max-response-bytes", cfg.labelValuesMaxResponseBytes},
+		{"-series-max-response-bytes", cfg.seriesMaxResponseBytes},
 		{"-error-cache-max-entries", cfg.errorCacheMaxEntries},
 		{"-error-cache-max-bytes", cfg.errorCacheMaxBytes},
 	} {

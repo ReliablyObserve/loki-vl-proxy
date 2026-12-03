@@ -54,7 +54,7 @@ func seriesBackend(t *testing.T) (*httptest.Server, *atomic.Int64, int) {
 	t.Helper()
 	const body = `{"values":[{"value":"{app=\"api\"}","hits":1}]}`
 	calls := new(atomic.Int64)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/streams" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -62,9 +62,10 @@ func seriesBackend(t *testing.T) (*httptest.Server, *atomic.Int64, int) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(body))
-	}))
+	})))
 	t.Cleanup(srv.Close)
-	return srv, calls, len(body)
+	// The proxy reads the JSON-lines listing (| uniq by (_stream)): one line per stream.
+	return srv, calls, len(`{"_stream":"{app=\"api\"}"}` + "\n")
 }
 
 func seriesTarget(app string) string {
@@ -472,7 +473,7 @@ func TestRequestFlightFollowersCountTheLeadersWork(t *testing.T) {
 	repeatUntilShared(t, func(t *testing.T) float64 {
 		release := make(chan struct{})
 		var calls atomic.Int64
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/select/logsql/streams" {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -480,7 +481,7 @@ func TestRequestFlightFollowersCountTheLeadersWork(t *testing.T) {
 			calls.Add(1)
 			<-release
 			_, _ = w.Write([]byte(`{"values":[{"value":"{app=\"api\"}","hits":1}]}`))
-		}))
+		})))
 		t.Cleanup(srv.Close)
 		// No response cache: identical requests still share one run (error_flights.go).
 		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error"})
@@ -647,7 +648,7 @@ func TestStoredAnswerFollowersAreServedAsShared(t *testing.T) {
 	repeatUntilShared(t, func(t *testing.T) float64 {
 		release := make(chan struct{})
 		var calls atomic.Int64
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(seriesListingShim(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/select/logsql/streams" {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -655,7 +656,7 @@ func TestStoredAnswerFollowersAreServedAsShared(t *testing.T) {
 			calls.Add(1)
 			<-release
 			_, _ = w.Write([]byte(`{"values":[{"value":"{app=\"api\"}","hits":1}]}`))
-		}))
+		})))
 		t.Cleanup(srv.Close)
 		p := newCompatTestProxy(t, srv.URL)
 		const n = 3

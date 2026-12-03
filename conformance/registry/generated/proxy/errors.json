@@ -253,16 +253,16 @@
       "writer": "writeErr"
     },
     {
-      "dynamic": true,
-      "error_text": true,
-      "error_type": "bad_data",
-      "expression": "err.Error()",
-      "kind": "dynamic",
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r.Context(), err",
+      "kind": "layer",
       "message": null,
-      "status": 400,
-      "status_token": "http.StatusBadRequest",
+      "status": null,
+      "status_token": null,
       "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperandFiltered",
-      "writer": "writeError"
+      "writer": "writeErr"
     },
     {
       "dynamic": false,
@@ -772,25 +772,13 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "r.Context(), status, body",
+      "expression": "r.Context(), status, answer.body",
       "kind": "layer",
       "message": null,
       "status": null,
       "status_token": null,
       "where": "internal/proxy/label_handlers.go handleSeries",
       "writer": "writeBackendError"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
-      "expression": "r.Context(), errVLBodyNotJSON",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
-      "where": "internal/proxy/label_handlers.go handleSeries",
-      "writer": "writeErr"
     },
     {
       "dynamic": false,
@@ -2776,9 +2764,9 @@
   "summary": {
     "by_status": {
       "400": {
-        "count": 16,
-        "dynamic_sites": 14,
-        "error_text_sites": 7,
+        "count": 15,
+        "dynamic_sites": 13,
+        "error_text_sites": 6,
         "error_type": "bad_data",
         "layer_sites": 0,
         "literal_sites": 2,
@@ -2877,6 +2865,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 231
+    "call_sites": 230
   }
 }

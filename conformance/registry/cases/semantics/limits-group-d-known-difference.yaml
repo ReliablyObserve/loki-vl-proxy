@@ -1,0 +1,57 @@
+id: semantics/limits-group-d-known-difference
+title: The bounds of binary metric expressions and proxy-evaluated windows are flags behind the limit resolver; over one, Loki's limit text where Loki answers 200
+pending: true
+proves:
+  - operator-configurable-limits
+  - status-400
+consumer: any
+why: |
+  Five bounds were hard-coded and answered an untyped 500 (`Internal Server Error`; measured for an operand of 1,020,000
+  samples joined to a small one) or a 400 with the proxy's own text (`binary expression evaluation limit exceeded`,
+  measured for 65 nested binary operators and for 514 distinct operands): the operand evaluations (1024) and nesting depth (64) of the binary metric expressions of one request, the
+  samples of one binary operand (1,000,000), the samples of the answers the proxy evaluates for one request and of one
+  encoded binary answer (1,000,000), and the evaluation points of one proxy-evaluated window (1,000,000). They are
+  now registry limits with flags, Helm values and (for the sample and point bounds) per-tenant overrides:
+  -binary-metric-max-evaluations, -binary-metric-max-depth, -binary-metric-max-operand-samples,
+  -binary-metric-max-output-samples, -metric-eval-max-points. Each is checked through the limit resolver
+  (internal/proxy/limit_resolver.go) and the defaults are the values the proxy held, so an answer below a bound is
+  unchanged.
+
+  Loki has none of these bounds: its engine answers every query that reaches them 200 (recorded:
+  TestGroupDBoundsLokiAnswers). The proxy serves a request over the operand sample bound through the lower-memory read
+  it already had for an operand over its byte bound (the operand is read again keeping only the series the join
+  matches, binary_operand_filter.go). Where no lower-memory strategy exists, or the request is still over after it, the
+  last-resort answer is Loki's 400 `limit reached while evaluating the query` (the class of Loki's query limits), the
+  flag and value in the request error log line only: a documented difference that holds only while an operator-set
+  bound is below what the query needs. With the defaults the evaluation-point bound is never reached by a client
+  request (the request validation answers Loki's 11,000-point text first), and the others need a query of about 500
+  distinct operands (two evaluations per binary operator), 65 nested binary operators, or about 90 series at 11,000
+  points; TestGroupDDefaultBoundsAnswer pins the first two at the defaults, and Loki's 200 for them is recorded.
+request:
+  scope: internal
+  entry: limitExceeded and requestBounds.Check (internal/proxy/limit_resolver.go); nextBinaryEvaluation, binarySamplesByTime, checkBinaryOutputSample, binaryJSONEncoder.point, binaryConstantResponse, encodeWindowMatrix, buildBoundedBareParserMetric
+  setup: |
+    TestLimitResolver_GroupDBoundsAnswerLokiLimitText drives query_range requests over each bound set tight through
+    the shipped handler chain (400 with Loki's limit text, counted in loki_vl_proxy_limit_hits_total) and one step
+    looser (200). TestLimitResolver_OperandSamplesReadAgainThroughTheJoinKeys serves an operand over its sample bound
+    through the matched-only read (the answer of an unbounded proxy, counted as a fallback).
+    TestLimitResolver_EvalPointsUnreachableAtDefaults and TestLimitResolver_EvalPointsBoundEveryWindow pin the point
+    bound; TestLimitResolver_CheckAtUnderAndOverEveryBound the defaults and the at/under/over edges;
+    TestLimitResolver_TenantBounds the per-tenant resolution and TestLimitResolver_TenantBoundsAreNeverPublished that
+    the keys are never published; TestGroupDDefaultBoundsAnswer the depth and evaluation bounds at their defaults; TestGroupDBoundsLokiAnswers Loki's 200 answers and the
+    evaluator's Loki-equal join at the default bounds.
+compare:
+  mode: exact
+  fields: [status, body]
+  expect: |
+    Within every bound the answer is Loki's (unchanged from before). Over -binary-metric-max-operand-samples with an
+    operand the join's keys bring under it, Loki's answer. Otherwise over a bound: 400 `limit reached while evaluating
+    the query`, no flag in the body; the log line names limit_flag and limit_value.
+gap:
+  status: documented
+  impact: api-only
+  effort: M
+  area: 'internal/proxy/limit_resolver.go (group D bounds)'
+  loki: '200: Loki has no bound on binary evaluations, nesting, operand or answer samples, or evaluation points below its 11,000-point resolution limit'
+  proxy: 'served within the default bounds and through the matched-only operand read; 400 limit reached while evaluating the query once an operator-set bound is below what the query needs'
+  planned_test: 'TestLimitResolver_GroupDBoundsAnswerLokiLimitText, TestGroupDBoundsLokiAnswers (internal/proxy)'
