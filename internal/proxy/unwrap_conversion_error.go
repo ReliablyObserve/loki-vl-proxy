@@ -81,6 +81,16 @@ func unwrapErrorProbes(expr logqlpkg.Expr) []unwrapErrorProbe {
 	return out
 }
 
+// dropsErrorLabel reports a bare drop of __error__ in stages.
+func dropsErrorLabel(stages []logqlpkg.Stage) bool {
+	for _, st := range stages {
+		if d, ok := st.(*logqlpkg.DropStage); ok && slices.Contains(d.Labels, errorLabel) {
+			return true
+		}
+	}
+	return false
+}
+
 // unwrapErrorProbeFor is the probe of ra under the vector aggregation parent (nil: none), and whether Loki fails
 // the query on its conversion errors in a way the detection evaluates.
 func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAggregation) (unwrapErrorProbe, bool) {
@@ -95,7 +105,9 @@ func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 		}
 	}
 	if at < 0 {
-		if !numericEqualityPipeline(lq.Pipeline) {
+		if !numericEqualityPipeline(lq.Pipeline) || dropsErrorLabel(lq.Pipeline) {
+			// A drop of __error__ after the comparison takes the mark off every line before Loki extracts a sample,
+			// so Loki answers the counts and there is no conversion error to confirm.
 			return unwrapErrorProbe{}, false
 		}
 		return unwrapErrorProbe{numeric: true, numericSource: lq.String(), label: errorLabel, conv: numericFilterConversion,
