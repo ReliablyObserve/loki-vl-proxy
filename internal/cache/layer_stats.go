@@ -46,7 +46,7 @@ func LayerForKey(key string) Layer {
 	case "query_range", "query_range_window", "query", "series", "labels", "label_values", "index_stats", "volume", "volume_range", "detected_fields", "detected_labels", "detected_field_values", "detect_fields", "detect_labels", "patterns", "patterns_window", "compat", "mt", "label_inventory", "qs-totals":
 		return LayerLoki
 	case "__patterns_snapshot", "__label_values_index_snapshot":
-		if key == prefix+":v1" {
+		if key == prefix+":v1" || (prefix == "__patterns_snapshot" && key == prefix+":v2") {
 			return LayerLoki
 		}
 	}

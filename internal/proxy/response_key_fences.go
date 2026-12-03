@@ -136,6 +136,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		appendOrderedMetricFences(&b, query, logfmtWord)
 	}
 	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
+	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	return b.String()
 }
 

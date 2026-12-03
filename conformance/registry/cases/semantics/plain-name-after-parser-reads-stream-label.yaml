@@ -61,7 +61,10 @@ gap:
     line_format the proxy renders from the entry's labels, over the buffered, streamed and windowed paths
     in both encodings. The tenant's stream label names are the last known ones from a background refresh
     that never delays a query: a query runs the plain translation until the first refresh has finished,
-    and a new stream label is picked up within a minute. Not changed: a stream label no listing of the
+    and a new stream label is picked up within a minute. The names are kept per tenant and routing configuration:
+    a tenant-map reload drops them, so a remapped org lists them again under its new tenant, and a refresh or a
+    request routed before a reload never stores names a request routed after it reads
+    (TestPlainStreamLabel_TenantMapReloadForgetsNames). Not changed: a stream label no listing of the
     last hour has, a label VictoriaLogs stores under another name (dotted OTel attributes), service_name,
     structured metadata named like the parsed key, a json extraction-list expression that targets the
     name (`| json level="a.b"`), a second parser in a log query (semantics/two-parsers-keep-one), and

@@ -54,7 +54,7 @@ func TestPatternsRestoreFromDisk_AndWarmStartup(t *testing.T) {
 	cacheKey := patternsCacheKeyPrefix + "org:query=%7Bapp%3D%22web%22%7D"
 	savedAt := time.Now().UTC().UnixNano()
 	snapshot := patternsSnapshot{
-		Version:         1,
+		Version:         patternsSnapshotVersion,
 		SavedAtUnixNano: savedAt,
 		EntriesByKey: map[string]patternSnapshotEntry{
 			cacheKey: {
@@ -95,7 +95,7 @@ func TestPatternsRestoreFromDisk_AndWarmStartup(t *testing.T) {
 
 	// Invalid snapshot version should fail fast.
 	badSnapshot := snapshot
-	badSnapshot.Version = 2
+	badSnapshot.Version = patternsSnapshotVersion + 1
 	if err := os.WriteFile(persistPath, mustMarshalJSON(t, badSnapshot), 0o644); err != nil {
 		t.Fatalf("write invalid snapshot: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestPatternsRestoreFromPeers_MergesSnapshot(t *testing.T) {
 		},
 	})
 	peerSnapshot := patternsSnapshot{
-		Version:         1,
+		Version:         patternsSnapshotVersion,
 		SavedAtUnixNano: peerSavedAt,
 		EntriesByKey: map[string]patternSnapshotEntry{
 			peerCacheKey: {
@@ -634,7 +634,7 @@ func TestPatternSnapshotDedup_PeerMerge_RemovesExactDuplicates(t *testing.T) {
 	})
 
 	snapshot := patternsSnapshot{
-		Version:         1,
+		Version:         patternsSnapshotVersion,
 		SavedAtUnixNano: time.Now().UTC().UnixNano(),
 		EntriesByKey: map[string]patternSnapshotEntry{
 			keyA: {Value: payload, UpdatedAtUnixNano: time.Unix(1710000000, 0).UTC().UnixNano(), PatternCount: 1},

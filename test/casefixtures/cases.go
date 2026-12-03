@@ -61,6 +61,7 @@ var EmptyCases = []string{
 var OwnStreamCases = []string{
 	"semantics/ip-filter-keeps-parser-error-lines",
 	"semantics/logfmt-malformed-lines",
+	"semantics/ordered-logfmt-escaped-quote",
 	"semantics/stream-level-shadowed-by-ingest-json-key",
 	"semantics/unwrap-sum-without-extracted-label-collision",
 	"semantics/ungrouped-mixed-parser-sum-filter",

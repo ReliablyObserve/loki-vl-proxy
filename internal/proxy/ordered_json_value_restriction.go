@@ -110,7 +110,7 @@ func parsedValueFilterOf(condition translate.DropCondition) (parsedValueFilter, 
 // with decoded character d is safe when d is not in value and value does not hold both c and a backslash. The
 // evaluator's decoders either decode such an escape to d (a quoted logfmt value, lokiLogfmtUnquote; a JSON string,
 // orderedJSONScalar), so the label holds d and is not value, or keep its text as written (an unquoted logfmt value,
-// parseLogfmtFields), so the label is text of the line and the line holds value if the label is value (and the label
+// lokiLogfmtValue), so the label is text of the line and the line holds value if the label is value (and the label
 // holds both the backslash and c); none drops the backslash and keeps c alone. A JSON log line with a stack trace
 // holds \n and \t: a value with an n or a t but no backslash (a service name) no longer keeps every such line. The
 // letters stay out of the wide class (two regexps, which VictoriaLogs cannot merge back into one wide class holding

@@ -780,6 +780,17 @@ that remain, but loses access to values written in the new format. The disk tier
 is disposable: bbolt uses asynchronous syncing, so a crash can lose recent
 cache writes. A miss recomputes the answer from the backend.
 
+Cache keys also carry the routing namespace, a digest of the configuration that
+decides answers. With `-label-style=underscores` (the default) it ends with a
+version that builds before it lack: earlier builds kept learned field aliases in
+one map for all tenants, so the answers they cached are not read by this build.
+After that upgrade each cached answer is rebuilt once from VictoriaLogs, in the
+memory, disk and peer tiers. During a rolling upgrade, replicas of earlier
+builds and of this build do not serve each other's cached answers; entries a
+peer pushes or a peer bulk restore copies from the other build are never read
+and expire with their TTL. `-label-style=passthrough` keeps its keys. The
+pattern snapshot has its own version ([patterns](patterns.md#persistence-model)).
+
 `POST /admin/cache/flush` purges local memory and disk caches. Add `?peers=1` to
 purge the fleet; inspect each peer’s result and retry failures. Purge is ordered
 with pending writes so a captured pre-purge batch cannot restore deleted data.
