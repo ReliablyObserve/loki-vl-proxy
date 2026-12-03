@@ -1,0 +1,49 @@
+id: semantics/otel-label-grouping-after-parser
+title: 'An OpenTelemetry-named label after a parser: a grouping splits one value into several series, and a dotted line key replaces the stored field (open)'
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: drilldown
+why: |
+  Two differences remain for a label the translation reads from a stored field
+  spelled with dots (host_id is host.id), after `| logfmt` or `| json`:
+
+  - `sum by (host_id) (count_over_time({...} | logfmt [1m]))` is sent as
+    `stats by (host.id, host_id)`, and each VictoriaLogs group is answered
+    under the label host_id without merging: entries whose line holds
+    `host.id=h-1` and entries whose line holds `host_id=h-1` (or that store
+    host.id and hold another host_id key) answer two or more series
+    `{host_id="h-1"}`. Loki answers one. Measured on main 1239e9abe over
+    VictoriaLogs v1.54.0 (test/oracle/vl serve) with the data of
+    TestOTelParsedLabelFilterMatchesLoki.
+  - An entry that stores host.id and whose line holds the key `host.id`:
+    VictoriaLogs' unpack_logfmt writes the line's value over the stored field,
+    so `host_id="stored-9"` matches nothing and `host_id="h-dot"` matches the
+    entry, where Loki keeps the stored value as host_id and names the line's
+    key host_id_extracted (recorded with the engine oracle).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (host_id) (count_over_time({app="otel-parsed-label-mixed"} | logfmt | drop __error__, __error_details__ [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series_labels, values]
+  expect: |
+    Loki answers one series per host_id value; the proxy answers one per
+    VictoriaLogs group when the window holds both spellings.
+gap:
+  status: open
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/query_translation.go translateStatsResponseLabelsWithContext (series merge), internal/queryplan/lower parser unpack'
+  loki: 'one series per label value; a stored label keeps its value and the parsed key is name_extracted'
+  proxy: 'one series per VictoriaLogs group; the unpack writes a dotted line key over the stored field'
+  planned_test: 'TestOTelParsedLabelFilterMatchesLoki: the grouped shapes over the mixed streams'
+  clusters: []

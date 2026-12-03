@@ -178,6 +178,7 @@
       "internal/proxy/ordered_json_logfmt_loki_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
+      "internal/proxy/otel_parsed_label_filter_loki_test.go",
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/rank_binary_range_test.go",
@@ -774,6 +775,7 @@
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
       "test/e2e-compat/ordered_logfmt_escape_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_capture_identity_test.go",
@@ -950,6 +952,7 @@
       "test/e2e-compat/ordered_json_result_cache_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/ordered_logfmt_escape_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go",
       "test/e2e-compat/parenthesized_range_or_filters_test.go",
       "test/e2e-compat/parsed_surface_answers_test.go",
       "test/e2e-compat/parser_probe_drop_test.go",
@@ -2546,7 +2549,11 @@
       "test/e2e-compat/ordered_logfmt_escape_test.go"
     ],
     "semantics/otel-name-label-filter-after-parser": [
-      "internal/querycorpus/plan_loki_vl_diff_test.go"
+      "internal/proxy/otel_parsed_label_filter_loki_test.go",
+      "internal/querycorpus/plan_loki_vl_diff_test.go",
+      "internal/queryplan/lower/label_filter_parsed_test.go",
+      "internal/translate/stored_dotted_spelling_test.go",
+      "test/e2e-compat/otel_parsed_label_filter_test.go"
     ],
     "semantics/parenthesized-log-range": [
       "internal/logql/log_range_alternatives_test.go",
@@ -3753,7 +3760,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 821,
+  "registry_items": 822,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5616,6 +5623,10 @@
     "internal/proxy/ordered_json_vector_test.go": [
       "semantics/pipeline-error-text-parity"
     ],
+    "internal/proxy/otel_parsed_label_filter_loki_test.go": [
+      "cache-response-key-versions",
+      "semantics/otel-name-label-filter-after-parser"
+    ],
     "internal/proxy/outbound_guard_test.go": [
       "semantics/reserved-field-name-case-outbound"
     ],
@@ -7130,7 +7141,8 @@
       "semantics/label-filter-numeric-equality"
     ],
     "internal/queryplan/lower/label_filter_parsed_test.go": [
-      "architecture-syntax-package-layering"
+      "architecture-syntax-package-layering",
+      "semantics/otel-name-label-filter-after-parser"
     ],
     "internal/queryplan/lower/label_filter_test.go": [
       "architecture-syntax-package-layering"
@@ -7368,6 +7380,9 @@
     ],
     "internal/translate/service_name_stream_filter_test.go": [
       "semantics/service-name-stream-filter"
+    ],
+    "internal/translate/stored_dotted_spelling_test.go": [
+      "semantics/otel-name-label-filter-after-parser"
     ],
     "internal/translate/stream_alias_test.go": [
       "field-mapping-label-names"
@@ -7995,6 +8010,11 @@
       "loki_api_v1_query_range",
       "semantics/ordered-logfmt-escaped-quote"
     ],
+    "test/e2e-compat/otel_parsed_label_filter_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/otel-name-label-filter-after-parser"
+    ],
     "test/e2e-compat/parenthesized_range_or_filters_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8486,7 +8506,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1041,
+  "tests_with_markers": 1044,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8593,6 +8613,7 @@
     "semantics/mixed-parser-log-level-collision",
     "semantics/nested-aggregation-query-length",
     "semantics/ordered-capture-target-reuse-residual",
+    "semantics/otel-label-grouping-after-parser",
     "semantics/outer-by-over-without-reads-level-as-label",
     "semantics/parse-error-labels-on-log-lines",
     "semantics/parsed-unwrap-vector-fold-values-residual",

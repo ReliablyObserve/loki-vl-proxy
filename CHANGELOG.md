@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A label filter after `| logfmt` or `| json` on a label named like an OpenTelemetry attribute (`host_id`, `k8s_pod_name`, `service_version` and the other names `-translate-otel-attributes` maps under the default `-label-style=underscores`, and learned aliases spelled with dots) dropped every line whose entry did not store the dotted field. The Logs Drilldown Fields breakdown `sum by (host_id) (count_over_time({cluster="cy"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))` answered no series where Loki answered one per host, and `{cluster="cy"} | logfmt | host_id="h-1"` returned no lines. The query plan wrote the filter on the stored field `host.id` alone; it now reads the stored field where the entry holds it and the parsed key otherwise, as Loki's label of that name reads. Held to Loki's recorded answers over VictoriaLogs v1.49.0 and v1.54.0 for 22 metric and 10 log queries (semantics/otel-name-label-filter-after-parser). A grouping by such a label over entries holding both spellings still answers one series per spelling (semantics/otel-label-grouping-after-parser, open).
+
 ## [2.434.1] - 2026-12-03
 
 ### Performance

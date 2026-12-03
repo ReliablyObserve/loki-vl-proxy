@@ -122,7 +122,13 @@ var servedDivergences = map[string]string{
 	"semantics/keep-names-and-matchers":       "TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	"semantics/label-filter-numeric-equality": "TestNumericEqualityAfterParserMatchesLoki (internal/queryplan/lower), TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	knownLevelAfterStage:                      "TestLevelFilterAfterStageMatchesLoki (internal/queryplan/lower)",
+	knownStoredDottedLabel:                    "TestOTelParsedLabelFilterMatchesLoki (internal/proxy)",
 }
+
+// knownStoredDottedLabel is the recorded known divergence of a label filter after a json or logfmt parser on a label
+// the translation reads from a stored field spelled with dots (host_id is host.id): the plan reads the stored field or
+// the parsed key, the translator the stored field alone.
+const knownStoredDottedLabel = "semantics/otel-name-label-filter-after-parser"
 
 // knownLevelAfterStage is the recorded known divergence of a filter on detected_level after a stage, which the
 // translator reads from the field the stage leaves.
@@ -310,6 +316,11 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 				// A filter on detected_level after a stage: the plan reads Loki's ingest value (or no label, after a
 				// drop), the translator the field the stage leaves.
 				caseID, ok = knownLevelAfterStage, true
+			}
+			if !ok && lower.WritesStoredDottedLabel(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
+				// A filter after a parser on a label read from a stored field spelled with dots: the plan reads the
+				// stored field where the entry holds it and the parsed key otherwise, the translator the field alone.
+				caseID, ok = knownStoredDottedLabel, true
 			}
 			if !ok && lower.WritesKeepStreamValue(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
 				// A keep behind a parser over a stream label the query reads: the plan keeps its stored value.
