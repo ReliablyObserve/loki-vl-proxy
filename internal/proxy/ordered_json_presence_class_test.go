@@ -35,7 +35,6 @@ func presenceGuardParts(key string) (names []string, parts []logsql.FilterExpr) 
 // would still pass the agreement check on a table without its line.
 var presenceGuardTargets = map[string][]string{
 	"whitespace":     {` {"caller":"a"}`, "\t{\"caller\":\"a\"}", "\r\ncaller=x", `  caller=x`},
-	"backslash":      {`a="b\"c" caller=x`, `{"a\"b":1,"caller":"a"}`, `caller=x\y`},
 	"alias word":     {`k8s.pod.name=x`, `{"k8s":{"pod_name":"x"}}`, `{"k8s.pod":{"name":"y"},"k8s_pod_name":"x"}`},
 	"empty value":    {`caller=`, `{"caller":"","x":"y"}`, `{"x":"caller=b"}`},
 	"value text":     {`caller=x=y`, `caller=x"y`, `{"caller":[1]}`, "caller=x\ty"},

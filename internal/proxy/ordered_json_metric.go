@@ -206,6 +206,15 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 	if inner := stripLabelTransforms(query); inner != query {
 		return p.handleOrderedJSONMetricUnderTransform(w, r, requestStart, query, inner, isRange)
 	}
+	if isRange {
+		// The presence class counts the ungrouped json-and-logfmt sum natively (ordered_json_presence_class.go), ahead of
+		// the stream-grouped cut, whose per-stream sums the class does not take.
+		if plan, ok := compileOrderedMetric(query, true); ok && plan.split == jsonSplitNone {
+			if _, class := plan.presenceStatsClass(); class {
+				return p.serveOrderedJSONMetric(w, r, requestStart, query, isRange, plan, true)
+			}
+		}
+	}
 	if p.serveStreamGroupedParsers(w, r, query, isRange) {
 		return true
 	}

@@ -78,6 +78,10 @@ var mixedForwardOrderLines = []string{
 	`{"_":{"error":{"_":1}},"caller":"a"}`, `{"..error..":"x","caller":"a"}`, `{" __error__ ":"x","caller":"a"}`,
 	"\t{\"caller\":\"a\"}", "\r\ncaller=x", `{"caller":1.0}`, `{"caller":1e5}`, `{"caller":1E5}`, `{"caller":-0}`, `{"caller":0.10}`, `{"caller":-1}`, `{"caller":1.5e-7}`,
 	`{"caller":12345678901234567890}`, `{"caller":"x","caller2":"y"}`, `caller=1.0`, `caller=-0`, `caller=card`, `{"caller":"card"}`,
+	`{"caller":"x"}`, `{"caller":"x"}`, `{"caller":"a"b"}`, `{"caller":"x\\y"}`, `{"caller":"x\ny"}`, `{"caller":"\x"}`,
+	`{"caller":"x","ID":"ab\"cd"}`, `caller=x ID="ab\"cd"`, `ID="ab\"cd" caller=x`, `caller="x\\y"`, `caller="a\"b"`, `caller="x\ty"`,
+	`caller="é"`, `msg="a \"caller=y\" b" caller=x`, `msg="a \"b" caller=x`, `{"msg":"a \"caller\":\"y\" b","caller":"x"}`,
+	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
 }
 

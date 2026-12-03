@@ -18,16 +18,22 @@ import (
 // evaluator for the buckets that hold one. The answer is the native count of the clean rows plus the evaluator's count
 // of the dirty ones.
 //
-// A row is dirty when (presenceDirtyFilter):
+// A row is dirty when (presenceDirtyGuards):
 //   - the line opens with whitespace (Loki's JSON parser skips it, the class's JSON test does not);
-//   - the line holds a backslash (escapes: a `\u` key spelling in JSON, an escaped quote in logfmt);
-//   - the line holds the key as a word (or, for an underscored key, a word its sanitized spelling starts with:
-//     `k8s` for k8s_pod_name, which `k8s-pod-name=` and `{"k8s":{"pod_name":...}}` write) and one of:
-//   - the unpacked value is empty, holds a quote, `=` or a backslash, or opens an object or an array;
+//   - the key is underscored and the line holds a word its sanitized spelling starts with (`k8s` for k8s_pod_name:
+//     `k8s.pod.name=`, `k8s-pod-name=` and `{"k8s":{"pod_name":...}}` write the label in Loki, not in the unpack);
+//   - the line holds the key as a word and one of:
+//   - the unpacked value is empty, holds a quote, an apostrophe, `=`, a backslash or a control character, or opens
+//     an object or an array;
+//   - the line holds an apostrophe (VictoriaLogs' logfmt unquotes 'x', Loki's does not);
 //   - the key's word appears twice (a duplicate key: Loki's logfmt keeps the first non-empty value, VictoriaLogs the
 //     last);
 //   - the line is JSON and holds NaN or Inf in any case, or a number that opens with `+` or `.` (Loki's JSON parser
 //     stops there).
+//
+// A backslash alone does not make a row dirty: escapes in keys and values read the same in both (the table's escaped
+// keys, values and quotes), and an escape that leaves the value different leaves a backslash, a quote or a control
+// character in it, or no value.
 //
 // The guards are held to Loki's recorded answers for every line of the forward-order table over VictoriaLogs v1.49
 // and v1.54 (TestPresenceClassGuardsMatchRecordedLoki): every line the class calls clean has Loki's keep and value.
@@ -135,7 +141,6 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 			presenceMsg(logsql.FieldOpExactPrefix, "\n"),
 			presenceMsg(logsql.FieldOpExactPrefix, "\r"),
 		}},
-		{"backslash", presenceMsg(logsql.FieldOpPhrase, `\`)},
 	}
 	// An underscored key has other spellings both parsers sanitize to it (k8s.pod.name, k8s-pod-name, a nested
 	// {"k8s":{"pod_name":...}}); VictoriaLogs' unpack reads only the key itself. Each starts with a word the key's
