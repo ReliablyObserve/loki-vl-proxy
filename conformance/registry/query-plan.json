@@ -990,9 +990,9 @@
   "shadow": {
     "rows": 26922,
     "profiles": 12,
-    "native": 24635,
+    "native": 24827,
     "native_proxy_evaluated": 4662,
-    "native_loki_held": 1748,
+    "native_loki_held": 1928,
     "mismatches": 0,
     "rejected": 345,
     "delegated_by_construct": {
@@ -1034,12 +1034,11 @@
       "VectorAgg without empty": 18,
       "VectorLit": 9,
       "known divergence semantics/keep-drop-blank-name-prints-back": 9,
-      "known divergence semantics/keep-names-and-matchers": 21,
+      "known divergence semantics/keep-names-and-matchers": 9,
       "known divergence semantics/label-filter-numeric-equality": 12,
       "known divergence semantics/level-filter-after-stage": 18,
       "known divergence semantics/pattern-capture-before-bracket-text": 12,
       "known divergence semantics/stddev-stdvar-nested-or-binary": 90,
-      "known divergence semantics/ungrouped-sum-skips-parsers": 180,
       "known divergence semantics/unwrap-per-series-identity-raw-rows": 360
     },
     "flipped": [
