@@ -100,7 +100,33 @@ const (
 
 var patternsForwardFailureNames = [patternsForwardFailureCount]string{"timeout", "canceled", "status", "too_large", "error"}
 
+// SettledAnswerEndpoints are the Loki answer classes that can have a settled
+// TTL (-cache-answer-settled-ttl-<class>): the endpoint label of
+// loki_vl_proxy_cache_settled_answers_total.
+var SettledAnswerEndpoints = [...]string{
+	"query_range", "query", "labels", "label_values", "series", "detected_fields",
+	"detected_field_values", "detected_labels", "index_stats", "volume", "volume_range",
+}
+
+// SettledAnswerResult is what the Loki answer cache did with a request of a
+// class that has a settled TTL.
+type SettledAnswerResult uint8
+
+const (
+	// SettledAnswerHit: the request was settled and its answer came from the cache.
+	SettledAnswerHit SettledAnswerResult = iota
+	// SettledAnswerMissSettled: the request was settled and the cache held no answer.
+	SettledAnswerMissSettled
+	// SettledAnswerNotSettled: the request was near-now (or its tenant was in
+	// the delete quiet period), so the near-now TTL applied.
+	SettledAnswerNotSettled
+	settledAnswerResultCount
+)
+
+var settledAnswerResultNames = [settledAnswerResultCount]string{"hit", "miss_settled", "not_settled"}
+
 type requestSignals struct {
+	settledAnswers   [len(SettledAnswerEndpoints)][settledAnswerResultCount]atomic.Int64
 	timeShape        [len(TimeShapeEndpoints)][timeShapeEndCount][timeShapeStartCount]atomic.Int64
 	freshnessBypass  [len(TimeShapeEndpoints)]atomic.Int64
 	heavyWaitCounts  [heavyQueueOutcomeCount][16]atomic.Int64 // len(heavyQueueWaitBounds)+1
@@ -131,6 +157,21 @@ func (m *Metrics) RecordFreshnessBypass(endpoint string) {
 	}
 	if i, ok := TimeShapeEndpointIndex(endpoint); ok {
 		m.requestSignals.freshnessBypass[i].Add(1)
+	}
+}
+
+// RecordSettledAnswer counts one request of a class with a settled TTL by
+// what the Loki answer cache did with it. An endpoint outside
+// SettledAnswerEndpoints or a result outside the fixed set is not counted.
+func (m *Metrics) RecordSettledAnswer(endpoint string, result SettledAnswerResult) {
+	if m == nil || result >= settledAnswerResultCount {
+		return
+	}
+	for i, e := range SettledAnswerEndpoints {
+		if e == endpoint {
+			m.requestSignals.settledAnswers[i][result].Add(1)
+			return
+		}
 	}
 }
 
@@ -215,6 +256,20 @@ func (m *Metrics) requestSignalMetrics() []signalMetric {
 		wait.points = append(wait.points, signalPoint{labels: []signalLabel{{"outcome", heavyQueueOutcomeNames[o]}}, hist: h})
 	}
 	out := []signalMetric{shape, bypass, wait}
+	// Only the series counted at least once: nothing before a settled TTL is
+	// set and used, at most 33 series after.
+	settled := signalMetric{name: "loki_vl_proxy_cache_settled_answers_total", kind: "counter",
+		help: "Requests of a Loki answer class with a settled TTL (-cache-answer-settled-ttl-<class>), by what the Loki answer cache did: hit (a settled request answered from the cache), miss_settled (a settled request the cache could not answer), not_settled (a near-now request, or one of a tenant in the delete quiet period, which keeps the near-now TTL). By endpoint."}
+	for e, endpoint := range SettledAnswerEndpoints {
+		for r := range settledAnswerResultCount {
+			if v := s.settledAnswers[e][r].Load(); v > 0 {
+				settled.points = append(settled.points, signalPoint{labels: []signalLabel{{"endpoint", endpoint}, {"result", settledAnswerResultNames[r]}}, value: v})
+			}
+		}
+	}
+	if len(settled.points) > 0 {
+		out = append(out, settled)
+	}
 	if fn := s.heavyStats.Load(); fn != nil {
 		inUse, queued := (*fn)()
 		out = append(out,
