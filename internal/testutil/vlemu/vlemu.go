@@ -167,6 +167,10 @@ func (e *Emulator) Handler() http.Handler {
 				e.serveSeriesFold(w, r)
 				return
 			}
+			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") {
+				e.serveSeriesCount(w, r)
+				return
+			}
 			e.serveRaw(w, r)
 		default:
 			_, _ = w.Write([]byte(`{"values":[]}`))
@@ -953,4 +957,36 @@ func (e *Emulator) answerCapabilityProbe(w http.ResponseWriter, r *http.Request)
 		return true
 	}
 	return false
+}
+
+// serveSeriesCount answers the bare root merge's count of the canonical series and their rows
+// (`<base> [| limit N] | stats count_uniq_hash(__lvp_sid) as u, count() as n`) as VictoriaLogs' one row. A limit pipe
+// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way).
+func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
+	pipes := strings.Split(r.FormValue("query"), " | ")
+	first := firstStatsPipe(pipes)
+	if first < 0 {
+		e.T.Fatalf("emulator: no stats pipe in %s", r.FormValue("query"))
+	}
+	limit := -1
+	before := make([]string, 0, first)
+	for _, pipe := range pipes[:first] {
+		if n, ok := strings.CutPrefix(pipe, "limit "); ok {
+			if v, err := strconv.Atoi(n); err == nil {
+				limit = v
+				continue
+			}
+		}
+		before = append(before, pipe)
+	}
+	recs := e.statsRecs(r, before)
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].t < recs[j].t })
+	if limit >= 0 && len(recs) > limit {
+		recs = recs[:limit]
+	}
+	seen := make(map[string]bool, len(recs))
+	for _, rec := range recs {
+		seen[rec.f[seriesHashField]] = true
+	}
+	_, _ = fmt.Fprintf(w, `{"u":"%d","n":"%d"}`+"\n", len(seen), len(recs))
 }

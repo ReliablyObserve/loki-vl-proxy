@@ -411,3 +411,257 @@ func TestBareRootBucketMergeRaceKeepsTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The series limit is checked at the merge's first step, through the limit resolver (QuerySeries): a count of the
+// series among the first twice-the-limit rows over the limit sends the request to the raw evaluator before any other
+// read; a count within it, a count that cannot be read, a Logs Drilldown request (it keeps its first series on the
+// raw route) and a limit the count would read too many rows for keep the merge.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestRootOverSeriesLimit(t *testing.T) {
+	from := time.Unix(1_800_000_000, 0)
+	to := from.Add(time.Hour)
+	serve := func(u string, status int) (*httptest.Server, *[]string) {
+		var queries []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			queries = append(queries, r.Form.Get("query"))
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"u":"` + u + `","n":"1002"}` + "\n"))
+		}))
+		t.Cleanup(srv.Close)
+		return srv, &queries
+	}
+	const base = `app:="a" | unpack_json`
+	for name, tc := range map[string]struct {
+		u      string
+		status int
+		limit  int
+		ctx    context.Context
+		over   bool
+		calls  int
+	}{
+		"more series than the limit":       {"501", 200, 500, context.Background(), true, 1},
+		"within the limit":                 {"500", 200, 500, context.Background(), false, 1},
+		"a count that cannot be read":      {"", 500, 500, context.Background(), false, 1},
+		"a Logs Drilldown request":         {"501", 200, 500, context.WithValue(context.Background(), seriesLimitScopeKey{}, &seriesLimitScope{drilldown: true}), false, 0},
+		"a limit too large to count under": {"20001", 200, rootFirstCountRows, context.Background(), false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, queries := serve(tc.u, tc.status)
+			p := newTestProxy(t, srv.URL)
+			p.maxStatsQuerySeries = tc.limit
+			if over := p.rootOverSeriesLimit(tc.ctx, base, from, to); over != tc.over || len(*queries) != tc.calls {
+				t.Fatalf("over %v after %d counts, want %v after %d", over, len(*queries), tc.over, tc.calls)
+			}
+			if tc.calls == 1 && !strings.Contains((*queries)[0], base+" | limit "+strconv.Itoa(2*tc.limit+2)+" | stats count_uniq_hash(__lvp_sid) as u, count() as n") {
+				t.Fatalf("count query %q", (*queries)[0])
+			}
+		})
+	}
+}
+
+// rootRun is one request through a proxy over the emulator: the status, the decoded answer (series in label order)
+// and the request's lowering-shadow counts ("result construct" -> n).
+func rootRun(t *testing.T, rows []vlemu.Row, lowering bool, seriesLimit int, wrap func(http.Handler) http.Handler, target string) (int, any, map[string]int) {
+	t.Helper()
+	return rootRunWith(t, rows, lowering, seriesLimit, wrap, target, nil)
+}
+
+// rootRunWith is rootRun with edit applied to the proxy's configuration.
+func rootRunWith(t *testing.T, rows []vlemu.Row, lowering bool, seriesLimit int, wrap func(http.Handler) http.Handler, target string, edit func(*Config)) (int, any, map[string]int) {
+	t.Helper()
+	emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
+	backend := httptest.NewServer(wrap(emu.Handler()))
+	defer backend.Close()
+	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: seriesLimit}
+	cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
+	cfg.DisableQueryPlanLowering = !lowering
+	if edit != nil {
+		edit(&cfg)
+	}
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	res := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "0"})
+	var decoded any
+	_ = stdjson.Unmarshal(res.Body.Bytes(), &decoded)
+	sortMatrix(decoded)
+	return res.Code, decoded, shadowCounts(t, p)
+}
+
+// Every request the merge gives back answers what the raw evaluator answers with the merge off, and counts why: a
+// grid over Loki's 11,000 points, a label filter after the parser, a stats read that fails, a window over the series
+// limit (at the first step, query_range and instant alike, and with two keys Loki names alike: the raw evaluator counts
+// Loki's series); an instant query is served from one bucket.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
+	rnd := rand.New(rand.NewSource(23))
+	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
+	s.bare = true
+	plain := func(h http.Handler) http.Handler { return h }
+	failStats := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), dynamicSeriesHashLabel) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	}
+	rangeTarget := func(q string, step time.Duration, end int64) string {
+		return "/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+			"end": {strconv.FormatInt(end/1e9, 10)}, "step": {strconv.FormatInt(int64(step/time.Second), 10)}}.Encode()
+	}
+	instant := "/loki/api/v1/query?" + url.Values{"query": {s.query()}, "time": {strconv.FormatInt(s.end/1e9, 10)}}.Encode()
+	// Many series (a request id on every line) for the series-limit rows.
+	var many []vlemu.Row
+	for i := 0; i < 40; i++ {
+		ts := s.start - int64(time.Minute) + int64(i)*int64(time.Second)
+		many = append(many, dynWindowRow(ts, "a", "json", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i)))
+	}
+	// Two keys Loki names alike, on lines of one stream.
+	var colliding []vlemu.Row
+	for i := 0; i < 6; i++ {
+		key := []string{"a.b", "a_b"}[i%2]
+		colliding = append(colliding, vlemu.Row{TS: s.start - int64(time.Minute) + int64(i)*int64(5*time.Second), Stream: `{app="dw",pod="a"}`,
+			Labels: map[string]string{key: "x"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"` + key + `":"x"}`})
+	}
+	collideTarget := rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [5m])`, time.Minute, s.start+int64(time.Minute))
+	for _, tc := range []struct {
+		name        string
+		rows        []vlemu.Row
+		limit       int
+		wrap        func(http.Handler) http.Handler
+		target      string
+		wantCounted string
+	}{
+		// A 61 s window at a 60 s step reads 1 s buckets: over 4 h that is more than Loki's 11,000 points per series,
+		// though the request's own points (240) are well within Loki's resolution check.
+		{"a bucket grid over Loki's points", s.rows, 0, plain, rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [61s])`, time.Minute, s.start+int64(4*time.Hour)), "not_lowered " + rootWindowShort},
+		{"a label filter after the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| json | route="/x" |`, 1), s.step, s.end), "not_lowered " + rootExposure},
+		{"a stats read that fails", s.rows, 0, failStats, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootReadFailed},
+		{"an instant query", s.rows, 0, plain, instant, "flipped " + rootServed},
+		{"over the series limit", many, 20, plain, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootSeriesLimit},
+		{"over the series limit, instant", many, 20, plain, "/loki/api/v1/query?" + url.Values{"query": {s.query()}, "time": {strconv.FormatInt(s.start/1e9, 10)}}.Encode(), "not_lowered " + rootSeriesLimit},
+		// Keys Loki names alike (a.b and a_b are both a_b): two canonical values, one Loki series. At a limit of one the
+		// count is over it, and the raw evaluator answers the one series, as Loki does, not the series-limit error.
+		{"two keys Loki names alike, at a limit of one", colliding, 1, plain, collideTarget, "not_lowered " + rootSeriesLimit},
+		// Under the limit, the stats read returns the two canonical values: their labels are one Loki series, so the
+		// merge gives the request back and the raw evaluator answers the one series.
+		{"two keys Loki names alike, under the limit", colliding, 0, plain, collideTarget, "not_lowered " + rootLabelsUnproven},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantCode, want, _ := rootRun(t, tc.rows, false, tc.limit, plain, tc.target)
+			gotCode, got, counts := rootRun(t, tc.rows, true, tc.limit, tc.wrap, tc.target)
+			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
+				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
+			}
+			if counts[tc.wantCounted] == 0 {
+				t.Fatalf("not counted as %q: %v", tc.wantCounted, counts)
+			}
+		})
+	}
+}
+
+// The probe stages name their outcomes from the verdicts.
+func TestRootStageOutcome(t *testing.T) {
+	for verdict, want := range map[string]string{"": "proceed", rootTooLarge: "too_large", rootLabelsUnproven: "stored_fields", rootNotRoot: "other"} {
+		if got := rootStageOutcome(verdict); got != want {
+			t.Errorf("rootStageOutcome(%q) = %q, want %q", verdict, got, want)
+		}
+	}
+}
+
+// listing answers the field listings of the merge's first probe with names of hits each (the emulator lists none):
+// the stream labels app and pod, VictoriaLogs' own fields and any extra stored field.
+func listing(hits int, extra ...string) func(http.Handler) http.Handler {
+	return func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/select/logsql/field_names":
+				names := append([]string{"_msg", "_stream", "_time", "app", "pod", "level"}, extra...)
+				var b strings.Builder
+				b.WriteString(`{"values":[`)
+				for i, n := range names {
+					if i > 0 {
+						b.WriteByte(',')
+					}
+					fmt.Fprintf(&b, `{"value":%q,"hits":%d}`, n, hits)
+				}
+				b.WriteString(`]}`)
+				_, _ = w.Write([]byte(b.String()))
+			case "/select/logsql/stream_field_names":
+				_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1},{"value":"pod","hits":1}]}`))
+			default:
+				h.ServeHTTP(w, r)
+			}
+		})
+	}
+}
+
+// A window of 1,000 rows and more races the raw read against the series probe: a probe that refuses the window (one
+// series per line, a stats answer slower than the raw read) takes the raw read's answer; a raw read the size bound
+// stops leaves the merge to serve a window of few series, and is stopped with the request: its answer is the raw
+// evaluator's when that evaluator can hold the window (where it cannot, the merge answers and the raw evaluator would
+// fail). A stored field the series value cannot hold sends the request to the raw evaluator at the first probe. Every
+// other answer is the one the raw evaluator gives with the merge off.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
+	rnd := rand.New(rand.NewSource(29))
+	s := generateDynWindowScenario(rnd, "", "", "stddev_over_time", "json")
+	s.bare = true
+	s.step, s.window = 20*time.Second, 40*time.Second
+	s.start -= s.start % int64(s.step)
+	s.end = s.start + int64(time.Hour)
+	spread := func(n int, labels func(i int) map[string]string) []vlemu.Row {
+		var rows []vlemu.Row
+		from, span := s.start-int64(s.window), s.end-s.start+int64(s.window)
+		for i := 0; i < n; i++ {
+			rows = append(rows, dynWindowRow(from+int64(i)*span/int64(n)+1, "a", "json", labels(i), float64(i%7)))
+		}
+		return rows
+	}
+	perLine := spread(1200, func(i int) map[string]string { return map[string]string{"req": "r" + strconv.Itoa(i)} })
+	few := spread(1200, func(i int) map[string]string { return map[string]string{"route": []string{"/x", "/y"}[i%2]} })
+	target := "/loki/api/v1/query_range?" + url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+		"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
+	smallRawBound := func(c *Config) { c.ExecutionLimits.BackendMaxBufferedResponseBytes = 64 << 10 }
+	for _, tc := range []struct {
+		name     string
+		rows     []vlemu.Row
+		wrap     func(http.Handler) http.Handler
+		edit     func(*Config)
+		wantEdit func(*Config) // the raw evaluator's configuration the answer is held to (edit when nil)
+		count    []string
+	}{
+		{"one series per line: the raw read answers", perLine, listing(1200), nil, nil, []string{"speculative_started " + rootRawRead, "not_lowered " + rootTooLarge}},
+		{"few series, the raw read over its bound: the merge serves", few, listing(1200), smallRawBound, func(*Config) {}, []string{"speculative_started " + rootRawRead, "flipped " + rootServed}},
+		{"a stored field the series value cannot hold", few, listing(1200, "trace_id"), nil, nil, []string{"not_lowered " + rootLabelsUnproven}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantEdit := tc.wantEdit
+			if wantEdit == nil {
+				wantEdit = tc.edit
+			}
+			wantCode, want, _ := rootRunWith(t, tc.rows, false, 1_000_000, func(h http.Handler) http.Handler { return h }, target, wantEdit)
+			gotCode, got, counts := rootRunWith(t, tc.rows, true, 1_000_000, tc.wrap, target, tc.edit)
+			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
+				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
+			}
+			for _, c := range tc.count {
+				if counts[c] == 0 {
+					t.Fatalf("not counted as %q: %v", c, counts)
+				}
+			}
+		})
+	}
+}
