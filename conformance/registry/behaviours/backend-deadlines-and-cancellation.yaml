@@ -86,8 +86,11 @@ decisions:
       (patternTenantState.building): it is answered from the counts at once, as
       the configuration documents. Before, such a request waited for the
       build's window read and could get the state's answer when the build ended
-      during that wait. Other complete requests get the same answer and make
-      the same calls.
+      during that wait. A request whose context ended stores no answer in the
+      patterns cache and no snapshot (handlePatterns), so a client that left
+      while the full-range history was counted does not leave the state's
+      samples without the history for the next request. Other complete
+      requests get the same answer and make the same calls.
     over: [checking the context between the handler's tiers (more branches in a handler over the complexity bound), a timed wait for the state lock (a bound that cuts complete answers)]
     why: |
       Logs Drilldown often cancels a /patterns request, and a cancelled request

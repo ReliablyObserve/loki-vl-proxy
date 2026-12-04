@@ -21,7 +21,8 @@ request:
     Three runs. First, cancel the request during its first count. Second,
     cancel a request that waits for the selector's state while another request
     reads it. Third, ask for the selector while a background build reads its
-    first window.
+    first window. Fourth, with the full range on, cancel a request while the
+    history is counted, then send the same request again.
 compare:
   mode: exact
   expect: |
@@ -30,4 +31,6 @@ compare:
     answers 499 within its client's wait (51 ms, where it waited until the
     other read ended, 2 s in the test) and sends nothing. The request during
     the build is answered at once (21 ms, where it waited until the window read
-    ended) with the patterns a proxy without a state answers.
+    ended) with the patterns a proxy without a state answers. The request after
+    the cancelled one counts the history again and answers 3100 lines (where it
+    answered the state's 100 lines from the cache, with no VictoriaLogs call).
