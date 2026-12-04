@@ -117,6 +117,9 @@ type metricQuery struct {
 	reqs  []metricRequest
 	// routes are, per profile and request kind, the plan's route (nil when the rule delegates the request).
 	routes map[string]map[string]*lower.QueryRoute
+	// streamNames, when set, are the tenant's stream label names: the requests are also recorded as a proxy that
+	// has listed them answers them (metricFront.streamNames).
+	streamNames []string
 }
 
 // metricRequests are a query's requests: instant at metricEnd, and query_range over metricWindow before it, both
@@ -423,6 +426,9 @@ func (mq metricQuery) inputsHash() string {
 	for _, r := range mq.reqs {
 		b.WriteString("\x00" + r.kind + "\x00" + r.form.Encode())
 	}
+	if len(mq.streamNames) > 0 {
+		b.WriteString("\x00streams\x00" + strings.Join(mq.streamNames, ","))
+	}
 	return shortHash(b.String())
 }
 
@@ -557,6 +563,12 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if len(mq.streamNames) > 0 {
+						front.streamNames = mq.streamNames
+						runMetricHandler(t, prof, r, front)
+						runMetricHandler(t, prof, r, front)
+						front.streamNames = nil
+					}
 				}
 			}
 			recs[i].VL[version] = front.recorded

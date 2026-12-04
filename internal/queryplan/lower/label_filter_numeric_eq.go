@@ -344,24 +344,34 @@ func numericErrorPipelineUnder(stages []logql.Stage, detailsSummedAway bool) boo
 	return numericErrorPrefix(stages, detailsSummedAway).Holds(len(stages))
 }
 
-// SummedNumericErrorDrop reports a plan whose root is a sum of errorDetailsSummedAway's shape over a log query that
-// ends in a drop of the error labels after a numeric filter the lowering writes in the guarded form: VictoriaLogs'
-// stats over the lowered text answer Loki's sum, the instant one included (every line Loki fails to convert is kept
-// and counted in its group).
-func SummedNumericErrorDrop(p *queryplan.Plan) bool {
+// SummedNumericFilter reports a plan whose root is a sum of errorDetailsSummedAway's shape over a log query whose
+// numeric filters the lowering writes in the guarded form, with or without a drop of the error labels after them:
+// VictoriaLogs' stats over the lowered text answer Loki's sum, the instant one included. After a drop every line Loki
+// fails to convert is kept and counted in its group. Without one such a line is marked, and the conversion check of
+// the stats read answers Loki's error on the instant read as on the range read. The sum is read under the rankings
+// and label_replace calls at the root: an instant ranking hands the sum to the stats routes with the whole query.
+func SummedNumericFilter(p *queryplan.Plan) bool {
 	if p == nil {
 		return false
 	}
-	va, ok := p.Root.(*queryplan.VectorAgg)
+	root := p.Root
+	for {
+		switch n := root.(type) {
+		case *queryplan.Rank:
+			root = n.In
+			continue
+		case *queryplan.LabelReplace:
+			root = n.In
+			continue
+		}
+		break
+	}
+	va, ok := root.(*queryplan.VectorAgg)
 	if !ok || !errorDetailsSummedAway(va) {
 		return false
 	}
 	sel := va.In.(*queryplan.RangeAgg).In
-	if sel == nil || len(sel.Stages) == 0 {
-		return false
-	}
-	d, ok := sel.Stages[len(sel.Stages)-1].(*logql.DropStage)
-	return ok && dropsErrorLabel(d) && numericErrorPipelineUnder(sel.Stages, true)
+	return sel != nil && len(sel.Stages) > 0 && numericErrorPipelineUnder(sel.Stages, true)
 }
 
 // errorDetailsSummedAway reports a sum, with no clause or a by clause without __error_details__, of an additive count

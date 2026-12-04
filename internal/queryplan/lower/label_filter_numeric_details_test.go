@@ -55,3 +55,49 @@ func TestNumericDropOfErrorAloneUnderSum(t *testing.T) {
 		}
 	}
 }
+
+// A sum of a count, a rate or bytes over a numeric filter the lowering writes in the guarded form, with or without a
+// drop of the error labels, and under a ranking or label_replace, is answered by VictoriaLogs' stats on an instant
+// request too (SummedNumericFilter); every other root and select keeps the earlier instant route.
+//
+// conformance: semantics/json-number-filter-instant-sum
+func TestSummedNumericFilter(t *testing.T) {
+	const sel = `{app="a"} | json | status >= 500`
+	for _, tc := range []struct {
+		q    string
+		want bool
+	}{
+		{`sum(rate(` + sel + ` [5m]))`, true},
+		{`sum(count_over_time(` + sel + ` [5m]))`, true},
+		{`sum by (method) (count_over_time(` + sel + ` [5m]))`, true},
+		{`sum by (status) (bytes_over_time(` + sel + ` [5m]))`, true},
+		{`sum(bytes_rate({app="a"} | logfmt | size > 1KB [5m]))`, true},
+		{`sum(count_over_time(` + sel + ` | drop __error__ [5m]))`, true},
+		{`sum(count_over_time(` + sel + ` | drop __error__, __error_details__ [5m]))`, true},
+		{`sort(sum(rate(` + sel + ` [5m])))`, true},
+		{`topk(1, sum by (method) (rate(` + sel + ` [5m])))`, true},
+		{`label_replace(sum(rate(` + sel + ` [5m])), "x", "y", "", "")`, true},
+		{`sort_desc(label_replace(sum(rate(` + sel + ` [5m])), "x", "y", "", ""))`, true},
+		{`sum by (__error_details__) (count_over_time(` + sel + ` [5m]))`, false},
+		{`sum without (app) (count_over_time(` + sel + ` [5m]))`, false},
+		{`count(count_over_time(` + sel + ` [5m]))`, false},
+		{`max(rate(` + sel + ` [5m]))`, false},
+		{`rate(` + sel + ` [5m])`, false},
+		{`sum(sum_over_time({app="a"} | json | status >= 500 | unwrap latency [5m]))`, false},
+		{`sum(count_over_time({app="a"} | json [5m]))`, false},
+		{`sum(count_over_time({app="a"} | json | status = "500" [5m]))`, false},
+		{`sum(rate(` + sel + ` [5m])) * 2`, false},
+		{`{app="a"} | json | status >= 500`, false},
+	} {
+		p := rangeAggPlan(tc.q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", tc.q)
+		}
+		if got := SummedNumericFilter(p); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.q, got, tc.want)
+		}
+	}
+	if SummedNumericFilter(nil) {
+		t.Error("a nil plan answers true")
+	}
+}

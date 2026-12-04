@@ -588,14 +588,16 @@ func (p *Proxy) extractionListNeedsRawLevelRows(baseQuery string, groupBy []stri
 //   - Parser stages with an explicit drop of the error labels right after them. VL correctly evaluates
 //     [time-range, time] for instant queries; the drop-error opt-in means parse-failed lines are intentionally
 //     excluded, so count-all semantics are acceptable.
-//   - A sum of a count over a numeric filter's guarded text ending in a drop of the error labels: VictoriaLogs'
-//     stats answer it as they answer the range query (lower.SummedNumericErrorDrop); the row evaluator reads the
-//     rows again and derives their level otherwise (semantics/label-filter-numeric-error-label).
+//   - A sum of a count over a numeric filter's guarded text, with or without a drop of the error labels: VictoriaLogs'
+//     stats answer it as they answer the range query (lower.SummedNumericFilter). The row evaluator reads the rows
+//     again: it derives their level otherwise (semantics/label-filter-numeric-error-label), keeps a series per stream
+//     under an ungrouped sum of a rate, and compares a parsed empty key where Loki compares the stream label of its
+//     name (semantics/json-number-filter-instant-sum).
 func instantDropAnsweredByStats(baseQuery, originalLogql string) bool {
 	if queryUsesParserStages(baseQuery) && queryDropsOnlyErrorAfterParser(originalLogql) {
 		return true
 	}
-	return lower.SummedNumericErrorDrop(resolvedPlan(originalLogql))
+	return lower.SummedNumericFilter(resolvedPlan(originalLogql))
 }
 
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
