@@ -223,6 +223,7 @@
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/json_line_keys.go",
         "internal/proxy/numeric_label_filter_error.go",
+        "internal/proxy/numeric_unpack_projection.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_presence_class.go",
@@ -333,6 +334,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/numeric_unpack_projection.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/unwrap_conversion_error.go",
         "internal/proxy/unwrap_samples.go",
@@ -692,6 +694,7 @@
         "internal/proxy/metadata_inventory_count_batch.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/nested_vector_fold.go",
+        "internal/proxy/numeric_unpack_projection.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/parsed_key_parsers.go",

@@ -1128,10 +1128,11 @@ func (c *unwrapCheck) addHit(h unwrapHit) {
 }
 
 // countingStatsQuery rewrites a stats request of the check's request into its counting form; strip reads the
-// answer (the flags out, the hits remembered). ok is false when the request is not rewritten.
-func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (url.Values, func([]byte) ([]byte, error), bool) {
+// answer (the flags out, the hits remembered). ok is false when the request is not rewritten. projection is the
+// outcome of a numeric filter's range read (stats_unpack_projection), "" for any other read.
+func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.Values, _ func([]byte) ([]byte, error), projection string, _ bool) {
 	if c == nil || (path != "/select/logsql/stats_query_range" && path != "/select/logsql/stats_query") {
-		return params, nil, false
+		return params, nil, "", false
 	}
 	query := params.Get("query")
 	rewritten, base, field, conv, errors, ok := unwrapCountingRewrite(query, func(field, conv string) (bool, bool) {
@@ -1139,11 +1140,18 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (url.Va
 		return errors, errors || conv == ""
 	})
 	if !ok && c.accepts(errorLabel, numericFilterConversion) {
-		rewritten, base, ok = numericFilterCountingQuery(query)
 		field, conv, errors = errorLabel, numericFilterConversion, true
+		// The range read unpacks only the fields it reads when a route admitted its text (numeric_unpack_projection.go).
+		// The lookup of the rows it flags reads the same projected base: the whole unpack would read a json or logfmt
+		// _time key as the row's time and miss the row the read flagged at its stored time.
+		if e, _ := numericProjectionMemo.counting(query); e.ok && path == "/select/logsql/stats_query_range" && c.singleNumericProbe() {
+			rewritten, base, ok, projection = e.text, e.text[:e.base], true, projectionProjected
+		} else if rewritten, base, ok = numericFilterCountingQuery(query); ok && path == "/select/logsql/stats_query_range" {
+			projection = projectionWhole
+		}
 	}
 	if !ok {
-		return params, nil, false
+		return params, nil, "", false
 	}
 	out := make(url.Values, len(params))
 	for k, v := range params {
@@ -1178,7 +1186,7 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (url.Va
 		}
 		return stripped, nil
 	}
-	return out, strip, true
+	return out, strip, projection, true
 }
 
 // unwrapParamTime reads a VictoriaLogs time parameter (RFC 3339 or Unix time); zero when it is neither.

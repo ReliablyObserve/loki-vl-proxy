@@ -1780,6 +1780,7 @@
     "internal/logsql/series_metadata_test.go | metric-identity/structured-metadata-splits-series",
     "internal/logsql/stream_filter_any_test.go | semantics/service-name-stream-filter",
     "internal/logsql/stream_group_test.go | semantics/detected-level-stream-stats-without-level",
+    "internal/logsql/unpack_projection_test.go | semantics/label-filter-numeric-error-label",
     "internal/lokierr/lokierr_test.go | architecture-syntax-package-layering",
     "internal/lokierr/lokierr_test.go | semantics/error-layer-backend-failure-status",
     "internal/lokierr/lokierr_test.go | semantics/error-layer-backend-text",
@@ -2522,6 +2523,7 @@
     "internal/proxy/numeric_label_filter_error_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/numeric_stored_rows_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/proxy/numeric_unpack_projection_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_volume_drop_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/offset_integration_test.go | semantics/offset-different-per-range-vector",
     "internal/proxy/ordered_json_conditional_unpack_test.go | parsed-label-series-identity",
@@ -3340,6 +3342,8 @@
     "internal/querycorpus/metric_stages_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/numeric_equality_vlcost_test.go | semantics/label-filter-numeric-equality",
     "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/label-filter-numeric-error-label",
+    "internal/querycorpus/numeric_unpack_projection_cost_test.go | semantics/label-filter-numeric-error-label",
+    "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go | semantics/label-filter-numeric-error-label",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/parser-reads-unicode-blank-as-white-space",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-signed-number-with-blank",
@@ -3508,6 +3512,7 @@
     "internal/queryplan/lower/series_fold_test.go | semantics/unwrap-conversion-error",
     "internal/queryplan/lower/series_fold_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/spelling_test.go | architecture-syntax-package-layering",
+    "internal/queryplan/lower/stats_read_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/stream_grouping_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/queryplan/lower/unpack_test.go | semantics/translator-writes-unpack-as-unpack-json",
     "internal/queryplan/lower/unpack_test.go | semantics/ungrouped-sum-skips-unpack",
@@ -4264,7 +4269,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1042,
+      "go": 1047,
       "playwright": 3
     },
     "page_kinds": {
