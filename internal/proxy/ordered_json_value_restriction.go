@@ -32,7 +32,8 @@ import (
 //     the value itself, so the line holds v (`~"v"`, the translator's |= filter). An escape \c the restriction does
 //     not let through (escapeHazardFilters) decodes to a character that is not in v, so a value holding one is not v.
 //     A logfmt value is the value of a key written in the line before '=' (logfmt keys have no escapes), so a line
-//     whose escape can decode to v also holds that key and '=' (logfmtKeyPattern). A line with an escape and without
+//     whose escape can decode to v also holds that key, any Unicode spaces the label name trims, and '='
+//     (logfmtKeyPattern). A line with an escape and without
 //     the key gives no such value: a selector whose lines hold escapes elsewhere (a \u001b colour code, a \x
 //     sequence) reads only the lines that also hold the key.
 //     A JSON string or a Loki logfmt value turns an invalid UTF-8 byte or U+FFFD into a space or U+FFFD
@@ -148,19 +149,29 @@ func escapeHazardFilters(value string) []logsql.FilterExpr {
 	}
 }
 
-// logfmtOnly reports a plan whose every parser is `| logfmt`.
+// logfmtOnly reports a plan with at least one parser, every one of them `| logfmt`.
 func (plan *orderedJSONMetricPlan) logfmtOnly() bool {
+	parsers := 0
 	for _, stage := range plan.stages {
 		if stage.parser && !stage.logfmt {
 			return false
 		}
+		if stage.parser {
+			parsers++
+		}
 	}
-	return true
+	return parsers > 0
 }
+
+// logfmtKeyTrimmed is the text between a logfmt key and its '=' that the key's label name drops: U+0085 and the
+// Unicode space classes, as Loki trims them (recorded, parsed_value_restriction_logfmt_key_ends) and as
+// orderedJSONLabelName does (strings.TrimSpace). The ASCII spaces and controls end the key in the scanner.
+const logfmtKeyTrimmed = `[\x{85}\p{Z}]*=`
 
 // logfmtKeyPattern returns the regexp of the text `key=` for every logfmt key that can give label: the label with
 // any character in place of each underscore (a decoder that sanitizes a key writes an underscore for each character
-// a label name cannot hold), and for a name_extracted label, the key of name too.
+// a label name cannot hold), then any trimmed spaces (logfmtKeyTrimmed), and for a name_extracted label, the key of
+// name too.
 func logfmtKeyPattern(label string) string {
 	keys := []string{label}
 	if base, ok := strings.CutSuffix(label, extractedSuffix); ok && base != "" {
@@ -174,9 +185,9 @@ func logfmtKeyPattern(label string) string {
 		keys[i] = strings.Join(parts, ".")
 	}
 	if len(keys) == 1 {
-		return keys[0] + "="
+		return keys[0] + logfmtKeyTrimmed
 	}
-	return "(?:" + strings.Join(keys, "|") + ")="
+	return "(?:" + strings.Join(keys, "|") + ")" + logfmtKeyTrimmed
 }
 
 // parsedValueStoredNames returns the stored field names that expose label on the read path: the label itself, its
@@ -314,8 +325,10 @@ func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *ordered
 			clear(reader.series)
 			return nil, false, nil
 		}
-		if ctx.Err() == nil {
-			p.noteRestriction(ctx, "failed") // the restricted read itself failed (a limit, a backend error)
+		// The restricted read itself failed (a limit, a transport or backend error). Loki's pipeline error answer
+		// (JSONParserErr and the other __error__ answers) is an answer, not a failed read: it counts no outcome.
+		if ctx.Err() == nil && !isOrderedJSONPipelineError(err) {
+			p.noteRestriction(ctx, "failed")
 		}
 		return nil, true, err
 	}
@@ -340,8 +353,8 @@ func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *ordered
 // restricted read), uncovered (the window's field names did not prove it, or could not be listed), refused
 // (VictoriaLogs refused the restricted text), too_long (longer than VictoriaLogs' query length limit),
 // unproven_cached (a restriction remembered as not proven) or failed (the restricted read failed, for example at the
-// decoded-body limit, and the request answers that error): every outcome but restricted and failed reads the full
-// rows.
+// decoded-body limit or on a backend error, and the request answers that error; a Loki pipeline error answer and a
+// cancelled request count no outcome): every outcome but restricted and failed reads the full rows.
 func (p *Proxy) noteRestriction(ctx context.Context, outcome string) {
 	traceStep(ctx, slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/restriction_" + outcome})
 	p.observeInternalOperation(ctx, "parsed_value_restriction", outcome, 0)

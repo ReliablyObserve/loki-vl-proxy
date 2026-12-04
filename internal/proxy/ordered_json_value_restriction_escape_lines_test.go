@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
 // The parsed value restriction over a selector whose lines hold backslash escapes outside the filtered key
@@ -24,7 +25,7 @@ import (
 // escapeLinesID is an invented value of the shape of a 32-byte hex identifier: 66 characters, 0x first.
 const escapeLinesID = "0x5a17c0de4b9e2f8137a6d0c4e95b28f7a3c1d6e04f9b72a8c5d3e1f60b4a9c27"
 
-// escapeLinesShapes are the logs volume queries Grafana Explore sends for a `| logfmt | ID = `v“ query (a backtick
+// escapeLinesShapes are the logs volume queries Grafana Explore sends for a `| logfmt | ID = `v` query (a backtick
 // string, spaces around =, the range equal to the step), with and without the error label dropped.
 func escapeLinesShapes(step time.Duration) []string {
 	r := strconv.Itoa(int(step.Seconds())) + "s"
@@ -155,7 +156,7 @@ func TestParsedValueRestrictionEscapeLinesLargeSelector(t *testing.T) {
 				b.fake.mu.Lock()
 				raws := append([]fakeRawQuery(nil), b.fake.rawQueries...)
 				b.fake.mu.Unlock()
-				wantText := `"k8s.cluster.name":="cluster-a" | filter ~"` + escapeLinesID + `" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:* | limit 1000001`
+				wantText := `"k8s.cluster.name":="cluster-a" | filter ~"` + escapeLinesID + `" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:* | limit 1000001`
 				if len(raws) != 1 || raws[0].query != wantText {
 					t.Fatalf("raw reads %d: %v; want one read\n%s", len(raws), raws, wantText)
 				}
@@ -171,21 +172,24 @@ func TestParsedValueRestrictionEscapeLinesLargeSelector(t *testing.T) {
 // the key of name too.
 func TestParsedValueRestrictionLogfmtKeyPattern(t *testing.T) {
 	for label, want := range map[string]string{
-		"ID":                 `ID=`,
-		"k8s_cluster":        `k8s.cluster=`,
-		"a__b":               `a..b=`,
-		"ID_extracted":       `(?:ID.extracted|ID)=`,
-		"trace_id_extracted": `(?:trace.id.extracted|trace.id)=`,
-		"x1":                 `x1=`,
+		"ID":                 `ID[\x{85}\p{Z}]*=`,
+		"k8s_cluster":        `k8s.cluster[\x{85}\p{Z}]*=`,
+		"a__b":               `a..b[\x{85}\p{Z}]*=`,
+		"ID_extracted":       `(?:ID.extracted|ID)[\x{85}\p{Z}]*=`,
+		"trace_id_extracted": `(?:trace.id.extracted|trace.id)[\x{85}\p{Z}]*=`,
+		"x1":                 `x1[\x{85}\p{Z}]*=`,
 	} {
 		if got := logfmtKeyPattern(label); got != want {
 			t.Fatalf("%s: %s, want %s", label, got, want)
 		}
 	}
+	if (&orderedJSONMetricPlan{}).logfmtOnly() {
+		t.Fatal("a plan without a parser is not logfmt only")
+	}
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`)
 	jp := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	r := jp.parsedValueRestriction(jp.labelTranslator, plan)
-	if r == nil || strings.Contains(r.pipe, `~"ID="`) {
+	if r == nil || strings.Contains(r.pipe, `~"ID[`) {
 		t.Fatalf("a json plan's escapes must not need the key (a JSON key can be written with \\u escapes): %+v", r)
 	}
 }
@@ -278,6 +282,154 @@ func TestParsedValueRestrictionFailedReadCountsOutcome(t *testing.T) {
 	defer rt.mu.Unlock()
 	if n := rt.internalOpsByType[internalOperationBreakdownKey("parsed_value_restriction", "failed")]; n != 0 {
 		t.Fatalf("a cancelled request counted %d failed outcomes", n)
+	}
+}
+
+// logfmtKeyEnds are characters a logfmt key can end in right before '=': Unicode spaces (U+0085 and the Z classes,
+// one and two of them), format characters that are not spaces (U+200B, U+FEFF), and the ASCII characters the logfmt
+// scanner splits a key on.
+var logfmtKeyEnds = []string{
+	"\u00a0", "\u2003", "\u3000", "\u0085", "\u1680", "\u2000", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f",
+	"\u00a0\u2003", "\u200b", "\ufeff", "\t", "\v", " ",
+}
+
+// logfmtKeyEndLines are logfmt lines whose key ID ends in one of logfmtKeyEnds before '=', with the value vvv
+// written as an escape (only the escape branch of the restriction can keep such a line) and as plain text, and a
+// line whose key starts with U+00A0.
+func logfmtKeyEndLines() []string {
+	var lines []string
+	for _, end := range logfmtKeyEnds {
+		lines = append(lines,
+			`level=info ID`+end+`="\u0076vv" msg="\"q\""`,
+			`level=info ID`+end+`=vvv msg="\"q\""`,
+		)
+	}
+	return append(lines, "level=info \u00a0ID=\"\\u0076vv\" msg=\"\\\"q\\\"\"")
+}
+
+// A logfmt key that ends in a Unicode space before '=': Loki's answer for each line (recorded, the Loki pipeline
+// oracle), the evaluator's answer and the restriction. Every line Loki keeps for ID="vvv" passes the evaluator and the
+// restricted read, and every line Loki drops is dropped by the evaluator.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionLogfmtKeyEndsMatchRecordedLoki(t *testing.T) {
+	stream := map[string]string{"app": "a"}
+	var cases []oraclerun.ProcessCase
+	for i, line := range logfmtKeyEndLines() {
+		cases = append(cases,
+			oraclerun.ProcessCase{ID: fmt.Sprintf("labels/%d", i), Query: `{app="a"} | logfmt`, Labels: stream, Line: line},
+			oraclerun.ProcessCase{ID: fmt.Sprintf("filter/%d", i), Query: `{app="a"} | logfmt | ID="vvv"`, Labels: stream, Line: line},
+		)
+	}
+	answers := lokiProcessAnswers(t, "parsed_value_restriction_logfmt_key_ends", cases)
+	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
+	plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
+	if !ok {
+		t.Fatal("not an ordered metric plan")
+	}
+	r := p.parsedValueRestriction(p.labelTranslator, plan)
+	if r == nil {
+		t.Fatal("no restriction")
+	}
+	filter := strings.TrimPrefix(r.pipe, " | filter ")
+	fake := &pushdownFakeVL{}
+	kept := 0
+	for i := 0; i < len(cases); i += 2 {
+		line, labels, filtered := cases[i].Line, answers[i], answers[i+1]
+		if labels.Error != "" || filtered.Error != "" {
+			t.Fatalf("%q: Loki refused the query: %s %s", line, labels.Error, filtered.Error)
+		}
+		if lokiKeeps := labels.Labels["ID"] == "vvv"; lokiKeeps != filtered.Keep {
+			t.Fatalf("%q: Loki's labels %v and its ID=\"vvv\" filter (keep %v) disagree", line, labels.Labels, filtered.Keep)
+		}
+		row := pushdownRow{stream: stream, msg: line}
+		base := cloneStringMap(stream)
+		referenceDerivedLevel(base, row)
+		_, keep, err := plan.processWithStreamLabels(line, base, stream)
+		if evaluator := keep && err == nil; evaluator != filtered.Keep {
+			t.Fatalf("%q: the evaluator keeps it %v (err %v), Loki %v (Loki's labels %v)", line, evaluator, err, filtered.Keep, labels.Labels)
+		}
+		if !filtered.Keep {
+			continue
+		}
+		kept++
+		if !fakeLogsQLMatch(t, filter, fake.values(row)) {
+			t.Fatalf("%q: Loki keeps it for ID=\"vvv\", the restriction %s leaves it out", line, r.pipe)
+		}
+	}
+	if kept == 0 {
+		t.Fatal("Loki kept no line")
+	}
+}
+
+// The logs volume over lines whose key ID ends in a Unicode space, among lines that hold an escape and no key: the
+// request is restricted and answers what Loki answers (recorded).
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionLogfmtKeyEndsVolumeMatchesRecordedLoki(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	edge := logfmtKeyEndLines()
+	var rows, lokiRows []pushdownRow
+	for i := 0; i < 360; i++ {
+		msg := `level=info msg="colour \u001b[0m \"q\"" other=1`
+		if i%3 == 0 {
+			msg = edge[(i/3)%len(edge)]
+		}
+		row := pushdownRow{ts: s0.Add(time.Duration(i) * time.Second), stream: map[string]string{"app": "a"}, msg: msg}
+		rows = append(rows, row)
+		row.loki = map[string]string{"detected_level": "info"}
+		lokiRows = append(lokiRows, row)
+	}
+	query := "sum by (level, detected_level) (count_over_time({app=\"a\"} | logfmt | ID = `vvv` [1m]))"
+	want := lokiPushdownMatrix(t, "parsed_value_restriction_logfmt_key_ends_volume", lokiRows, query, start, end, time.Minute)
+	if len(want) == 0 {
+		t.Fatal("Loki's answer is empty")
+	}
+	b := newRestrictionBackend(t, rows)
+	p := newRestrictionProxy(t, b.url, 0)
+	b.fake.stored = p.labelTranslator.ToVL
+	code, got, body, outcome := runEscapeLinesQuery(t, p, query, start, end, time.Minute)
+	if code != http.StatusOK {
+		t.Fatalf("status %d: %s (restriction outcome %q)", code, body, outcome)
+	}
+	if outcome != "restricted" {
+		t.Fatalf("restriction outcome %q, want restricted", outcome)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("answer differs from Loki's\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// A restricted read that answers Loki's pipeline error (a JSONParserErr 400 from a line that is not JSON) answers
+// what the full read answers and counts no failed outcome: the read did not fail, the error is Loki's answer.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionPipelineErrorCountsNoFailure(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
+	rows := restrictionRows(s0, 2000, "json")
+	rows[1000].msg = `{"level":"info","ID":"vvv","msg":"not \"q\" closed`
+	b := newRestrictionBackend(t, rows)
+	p := newRestrictionProxy(t, b.url, 0)
+	plan, ok := compileOrderedJSONMetric(`sum by (level, detected_level) (count_over_time({app="a"} | json | ID="vvv" [1m]))`)
+	if !ok {
+		t.Fatal("not an ordered metric plan")
+	}
+	want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
+	b.reset()
+	got, outcome, err := collectRestricted(t, p, plan, start, end)
+	if err == nil || !isOrderedJSONPipelineError(err) {
+		t.Fatalf("err %v, want Loki's pipeline error", err)
+	}
+	if status, _, text := lokiClientError(context.Background(), err); status != http.StatusBadRequest || !strings.Contains(text, "JSONParserErr") {
+		t.Fatalf("answer %d %s, want Loki's 400 JSONParserErr", status, text)
+	}
+	if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, wantErr, start, end, time.Minute); g != w {
+		t.Fatalf("restricted read differs from the full read\n got: %s\nwant: %s", g, w)
+	}
+	if outcome == "failed" {
+		t.Fatal("a pipeline error answer counted the failed outcome")
+	}
+	if b.rawReads == 0 {
+		t.Fatal("the restricted read did not run")
 	}
 }
 

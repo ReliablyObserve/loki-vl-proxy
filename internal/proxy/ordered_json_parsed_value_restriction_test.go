@@ -245,7 +245,7 @@ func TestParsedValueRestrictionAnswersLargeSelector(t *testing.T) {
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
 	const limit = 32 << 10
 	wantRaw := map[string]string{
-		"logfmt": `app:="a" | filter ~"vvv" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:* | limit 1000001`,
+		"logfmt": `app:="a" | filter ~"vvv" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:* | limit 1000001`,
 	}
 	for _, parser := range []string{"logfmt", "json"} {
 		rows := restrictionRows(s0, 2000, parser)
@@ -361,6 +361,10 @@ func restrictionGridLines(parser, v string) []string {
 	)
 	for _, e := range escapes {
 		out = append(out, `ID="`+v+e+`"`, `ID="`+e+v+`"`, `x="`+e+`" ID=`+v)
+	}
+	// A key that ends in a Unicode space (logfmtKeyTrimmed) or a format character before '=', the value escaped.
+	for _, end := range []string{" ", " ", "　", "\u0085", " ", "  ", "​"} {
+		out = append(out, `ID`+end+`="`+u(v)+`"`)
 	}
 	return out
 }
@@ -610,16 +614,16 @@ func mustLabelFilterCondition(t *testing.T, field, op, value string) translator.
 func TestParsedValueRestrictionPipeText(t *testing.T) {
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	for _, tc := range []struct{ value, want string }{
-		{"vvv", ` | filter ~"vvv" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
-		{`a"b`, ` | filter ~"a\"b" OR ~"ID=" AND (~"\\\\[^\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
+		{"vvv", ` | filter ~"vvv" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
+		{`a"b`, ` | filter ~"a\"b" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
 		// A letter of an escape in the value without a backslash: the escape decodes to a character the value does
 		// not hold, or keeps its backslash (escapeHazardFilters), so the stack trace escapes \n and \t are no hazard.
-		{"payment-service", ` | filter ~"payment-service" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
+		{"payment-service", ` | filter ~"payment-service" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
 		// With a backslash in the value, the escape of a letter the value holds stays a hazard.
-		{`a\nb`, ` | filter ~"a\\\\nb" OR ~"ID=" AND (~"\\\\[^\"/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdeghijklmnopqsuvwxyz]") OR ID:*`},
-		{"tenant", ` | filter ~"tenant" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
+		{`a\nb`, ` | filter ~"a\\\\nb" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdeghijklmnopqsuvwxyz]") OR ID:*`},
+		{"tenant", ` | filter ~"tenant" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
 		{"x | delete _msg", ""}, // a space: no restriction
-		{"x|delete`_msg`)OR(*", ` | filter ~"x\\|delete` + "`" + `_msg` + "`" + `\\)OR\\(\\*" OR ~"ID=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
+		{"x|delete`_msg`)OR(*", ` | filter ~"x\\|delete` + "`" + `_msg` + "`" + `\\)OR\\(\\*" OR ~"ID[\\x{85}\\p{Z}]*=" AND (~"\\\\[^\"\\\\/A-Za-z]" OR ~"\\\\[ABCDEFGHIJKLMNOPQRSTUVWXYZacdeghijklmopqsuvwxyz]") OR ID:*`},
 	} {
 		plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=` + strconv.Quote(tc.value) + ` [1m]))`)
 		if !ok {
@@ -667,6 +671,10 @@ func FuzzParsedValueRestriction(f *testing.F) {
 		// An escape outside the key (logfmtKeyPattern): the line needs the key, and an escape under the key keeps it.
 		{"vvv", `msg="a\u001b" other=1`, "logfmt"}, {"0x5a", `ID="\u0030x5a"`, "logfmt"}, {"a<b", `ID="a\u003cb"`, "logfmt"},
 		{"vvv", "x=1\tID=\"\\u0076vv\"", "logfmt"}, {"vvv", `I.D="\u0076vv"`, "logfmt"}, {"vvv", `msg="\x1b" ID="v\u0076v"`, "logfmt"},
+		// A key that ends in a space the label name trims (U+0085, the Z classes), and one it keeps (U+200B).
+		{"vvv", "ID\u00a0=\"\\u0076vv\"", "logfmt"}, {"vvv", "ID\u2003=\"v\\u0076v\" x=1", "logfmt"},
+		{"vvv", "ID\u0085=\"\\u0076vv\"", "logfmt"}, {"vvv", "ID\u3000\u00a0=\"\\u0076vv\"", "logfmt"},
+		{"vvv", "ID\u200b=\"\\u0076vv\"", "logfmt"},
 	} {
 		f.Add(seed[0], seed[1], seed[2] == "json")
 	}

@@ -27,15 +27,19 @@ why: |
   logfmt value, whose text is then in the line), and none keeps the letter
   alone. So a service name with an `n` or a `t` no longer keeps every line of
   a JSON stack trace. After `| logfmt` the escape regexps also need the key
-  (`~"ID="`: the label with any character in place of an underscore, and for
-  a `name_extracted` label the key `name=` too): a logfmt key has no
-  escapes, so a line whose escape can give the value holds the key. On a
-  production deployment the volume of a `| logfmt | ID = `0x...`` query over
-  3h of a selector whose lines mostly held an escape elsewhere (a colour code
-  `\u001b`, a `\x1b`) kept those lines, the restricted read passed the
-  decoded-body cap and answered the 500 ResourceExhausted with no outcome
-  counted. After `| json` a key can be written with a `\u` escape, so the
-  regexps keep every such line. A stored field supplies the label otherwise, so the read
+  (`~"ID[\\x{85}\\p{Z}]*="`: the label with any character in place of an
+  underscore, then any U+0085 or Unicode space before `=`, and for a
+  `name_extracted` label the key `name` too): a logfmt key has no escapes,
+  so a line whose escape can give the value holds the key. Loki trims
+  U+0085 and the Unicode spaces from a key (`ID<U+00A0>=` gives the label
+  ID, recorded), keeps U+200B and U+FEFF as part of it (`ID_`), and ends a
+  key at an ASCII space or control. Before, the volume of a
+  `| logfmt | ID = `0x...`` query over 3h of a selector whose lines mostly
+  held an escape elsewhere (a colour code `\u001b`, a `\x1b`) kept those
+  lines, the restricted read passed the decoded-body cap and answered the
+  500 ResourceExhausted with no outcome counted. After `| json` a key can be
+  written with a `\u` escape, so the regexps keep every such line. This
+  change does not narrow a `| json` read. A stored field supplies the label otherwise, so the read
   keeps every row the filter can let through and the evaluator still applies
   every stage. With a translated label style the window's field names are
   listed after the read: one field_names call per window (never split into
@@ -47,8 +51,9 @@ why: |
   listing that fails or holds no `_time`, a refusal) is remembered for the
   same selector and labels for the field names cache's TTL, so those
   requests read the full rows at once. A restricted read that itself fails
-  (the decoded-body cap, a backend error) answers that error and counts the
-  outcome `failed`. A restricted text longer than
+  (the decoded-body cap, a transport or backend error) answers that error
+  and counts the outcome `failed`. A Loki pipeline error answer (such as a
+  `JSONParserErr` 400) and a cancelled request count no outcome. A restricted text longer than
   VictoriaLogs' -search.maxQueryLen (its default or the value its last
   refusal named), or one VictoriaLogs refuses, is read as without the
   restriction. The restricted read and a full read after it share one row
@@ -109,8 +114,14 @@ compare:
     shape over a selector whose lines hold escapes outside the key: 500 with
     no outcome on the base build, restricted under the cap after),
     TestParsedValueRestrictionEscapeLinesMatchFullRead,
-    TestParsedValueRestrictionLogfmtKeyPattern and
-    TestParsedValueRestrictionFailedReadCountsOutcome. Against Loki:
+    TestParsedValueRestrictionLogfmtKeyPattern,
+    TestParsedValueRestrictionFailedReadCountsOutcome and
+    TestParsedValueRestrictionPipelineErrorCountsNoFailure. Against Loki:
+    TestParsedValueRestrictionLogfmtKeyEndsMatchRecordedLoki (a key that ends
+    in U+0085, a Unicode space, U+200B, U+FEFF or an ASCII space before `=`:
+    the evaluator keeps a line exactly when recorded Loki keeps it, and the
+    restriction keeps every such line),
+    TestParsedValueRestrictionLogfmtKeyEndsVolumeMatchesRecordedLoki,
     TestParsedValueRestrictionKeepsRecordedLokiLabels (every label recorded
     Loki gives a line, with a value a restriction covers, is kept by that
     label's restriction) and
