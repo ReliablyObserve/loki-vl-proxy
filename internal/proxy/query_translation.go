@@ -2312,14 +2312,17 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
-	if p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
-		return
-	}
-
 	// Loki's first evaluation includes the complete preceding range window.
 	fetchStart := time.Unix(0, startNanos).Add(-spec.rangeWindow).UTC().Format(time.RFC3339Nano)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, fetchStart, r.FormValue("end"))
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, fetchStart, r.FormValue("end"))
+	}
+	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
+	served, raw := p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
@@ -2464,12 +2467,16 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		evalNanos = time.Now().UnixNano()
 	}
-	if p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos) {
-		return
-	}
 	startWindow := strconv.FormatInt(evalNanos-int64(spec.rangeWindow), 10)
 	endWindow := strconv.FormatInt(evalNanos, 10)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, startWindow, endWindow)
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, startWindow, endWindow)
+	}
+	served, raw := p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), status), time.Since(start))

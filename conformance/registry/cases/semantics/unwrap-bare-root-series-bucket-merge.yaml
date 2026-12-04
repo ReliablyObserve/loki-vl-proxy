@@ -27,6 +27,16 @@ why: |
   list, regexp, label_format, label filter other than __error__, keep), two series that
   one label set names, and a response above the byte budget.
 
+  The raw read races the probes: it starts beside them (at once for a window of 3 h and
+  more, after the field listing for a window of 10,000 rows and more), stops when the
+  probes let the stats read through, and is the answer when they refuse the window or
+  when it answers first with an answer (an error of it waits for the probes). A first series
+  count over the window's tail proves a window of one series per line too large, and a
+  stats answer above about 160 points (series x buckets x partial values) per row of the
+  window stays on the raw read, which is faster there. So a window the merge cannot serve
+  costs the raw read's time, as before the merge; the trade-off is one raw read that
+  VictoriaLogs starts and the proxy stops on a window the merge serves.
+
   Equal timestamps within a series: Loki and VictoriaLogs each pick among them in an
   order of their own for first and last (semantics/unwrap-first-last-under-aggregation);
   the differential accepts a different value there and nothing else.
@@ -56,6 +66,6 @@ gap:
   area: 'internal/proxy/bare_root_bucket_merge.go and internal/queryplan/lower/unwrap_dynamic.go (Profile RootIdentity)'
   loki: 'one series per stream and parsed label set, 200 at any answer size'
   proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one, a response over the series limit, and quantile_over_time and rate_counter'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
   note: 'census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
   clusters: []

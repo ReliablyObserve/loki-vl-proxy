@@ -98,63 +98,104 @@ func bareRootQuery(originalQuery string, spec bareParserMetricCompatSpec) string
 }
 
 // tryBareRootBucketMerge answers a bare range function over a parser from the buckets of its series, and reports
-// whether it wrote the answer. false, with nothing written, sends the request on to the raw evaluator.
-func (p *Proxy) tryBareRootBucketMerge(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64) bool {
-	return p.serveBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, false)
+// whether it wrote the answer. false, with nothing written, sends the request on to the raw evaluator: rawRead is
+// that evaluator's read, and the returned read, when not nil, is the one already started beside the probes, whose
+// answer the caller takes instead of reading again (rawBareRead.result).
+func (p *Proxy) tryBareRootBucketMerge(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	return p.serveBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, false, rawRead)
 }
 
 // tryBareRootBucketMergeInstant is tryBareRootBucketMerge for an instant query at evalNanos: the one window
 // (evalNanos-range, evalNanos], read as a single bucket, answered as a vector.
-func (p *Proxy) tryBareRootBucketMergeInstant(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, evalNanos int64) bool {
-	return p.serveBareRootBucketMerge(w, r, start, originalQuery, spec, evalNanos, evalNanos, int64(spec.rangeWindow), true)
+func (p *Proxy) tryBareRootBucketMergeInstant(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, evalNanos int64, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	return p.serveBareRootBucketMerge(w, r, start, originalQuery, spec, evalNanos, evalNanos, int64(spec.rangeWindow), true, rawRead)
 }
 
-func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, instant bool) bool {
+func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, instant bool, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	served, raw := p.serveBareRootBucketMergeRace(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, instant, rawRead)
+	if served && raw != nil {
+		raw.stop() // a read still running when the stats answer was written
+	}
+	return served, raw
+}
+
+func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, instant bool, rawRead rawBareReadFunc) (bool, *rawBareRead) {
 	manualFunc := bareRootMergeFunc(spec.funcName)
 	if manualFunc == "" || spec.unwrapField == "" || !p.queryPlanLowering || !p.lokiCompatibleProfile() {
 		// The differential holds the Loki-compatible profile (label style and metadata mode); any other labels the
 		// series as its own settings say, which only the raw evaluator reads.
-		return false
+		return false, nil
 	}
 	step, window := time.Duration(stepNanos), spec.rangeWindow
+	// A long window's raw read starts before any work of the merge (rootSpeculateSpan): a request the merge then gives
+	// back, whatever the reason, has lost no time to it.
+	var raw *rawBareRead
+	if rawRead != nil && time.Duration(endNanos-startNanos)+window >= rootSpeculateSpan {
+		raw = p.startRawBareRead(r.Context(), rawRead)
+	}
 	if window < step {
-		return p.rootVerdict(rootWindowShort) // the windows are disjoint: the raw evaluator reads the lines of each window only
+		return p.rootVerdict(rootWindowShort), raw // the windows are disjoint: the raw evaluator reads the lines of each window only
 	}
 	bucket, ok := slidingStatsBucket(step, window)
 	if !ok {
-		return p.rootVerdict(rootWindowShort)
+		return p.rootVerdict(rootWindowShort), raw
 	}
 	startT, endT := time.Unix(0, startNanos), time.Unix(0, endNanos)
 	if requestBoundsFrom(r.Context()).Check(limitspec.LokiPointsPerSeries, readGridBuckets(startT, endT, window, bucket)) != nil {
 		// More buckets than Loki's 11,000 points: the evaluators read raw rows past it (range_metric_compat.go).
-		return p.rootVerdict(rootWindowShort)
+		return p.rootVerdict(rootWindowShort), raw
 	}
 	query := bareRootQuery(originalQuery, spec)
 	plan := resolvedPlan(query)
 	if plan == nil || !lower.RootDynamicUnwrapIdentity(plan) {
-		return p.rootVerdict(rootNotRoot)
+		return p.rootVerdict(rootNotRoot), raw
 	}
 	exposure := p.bareParserMetricExposure(originalQuery, spec.baseQuery)
 	if !plainParserExposure(exposure) {
 		// A profile that hides or renames labels by the line reads each row: the canonical value does not carry it.
-		return p.rootVerdict(rootExposure)
+		return p.rootVerdict(rootExposure), raw
 	}
 	ctx := context.WithValue(r.Context(), rootIdentityKey{}, true)
 	text, err := p.translateQueryOpts(ctx, logqlpkg.CanonicalizeLogRanges(query), false)
 	if err != nil {
-		return p.rootVerdict(rootNotRoot)
+		return p.rootVerdict(rootNotRoot), raw
 	}
 	base, ok := rootIdentityBase(text)
 	if !ok {
-		return p.rootVerdict(rootNotRoot)
+		return p.rootVerdict(rootNotRoot), raw
 	}
 	statsAggFunc := unwrapBucketAgg(manualFunc)
 	fetchStart := startT.Add(-window)
-	// The probes go first: a request they send to the raw evaluator has paid for no stats read.
-	if verdict := p.rootProbe(ctx, base, fetchStart, endT, spec.unwrapField, readGridBuckets(startT, endT, window, bucket)+1, statsAggFunc); verdict != "" {
-		return p.rootVerdict(verdict)
+	buckets := readGridBuckets(startT, endT, window, bucket)
+	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, statsAggFunc)
+	if verdict != "" {
+		return p.rootVerdict(verdict), raw
 	}
-	noteReadGrid(ctx, "root-buckets", step, window, bucket, readGridBuckets(startT, endT, window, bucket))
+	// A shorter window's raw read starts beside the series probe once the window holds enough rows (rootSpeculates): a
+	// window the probe sends to it, or one its read answers first, costs the raw read's time and not the probe's on top.
+	if raw == nil && rawRead != nil && rootSpeculates(rows) {
+		raw = p.startRawBareRead(r.Context(), rawRead)
+	}
+	verdict, rawDecides := p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
+		return p.rootSeriesProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, statsAggFunc, rows)
+	})
+	if rawDecides {
+		// The raw read answered first: main's answer, at main's time.
+		return p.rootVerdict(rootRawFirst), raw
+	}
+	if verdict != "" {
+		return p.rootVerdict(verdict), raw
+	}
+	if raw != nil && raw.finished() && raw.rawReadDecides() {
+		return p.rootVerdict(rootRawFirst), raw // it ended with its answer just as the probe let the stats read through
+	}
+	if raw != nil && !raw.finished() {
+		// The probes let the stats read through: the raw read stops before it, so the two never load VictoriaLogs together.
+		raw.stop()
+		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
+		raw = nil
+	}
+	noteReadGrid(ctx, "root-buckets", step, window, bucket, buckets)
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
 	read, err := p.collectRangeMetricHits(ctx, base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, statsAggFunc, fetchStart, endT, bucket)
@@ -163,11 +204,11 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 	// status and text stay the ones main answers.
 	if err != nil {
 		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
-		return p.rootVerdict(rootReadFailed)
+		return p.rootVerdict(rootReadFailed), raw
 	}
 	series, ok := p.rootSeriesLabels(ctx, read, exposure, spec)
 	if !ok {
-		return p.rootVerdict(rootLabelsUnproven)
+		return p.rootVerdict(rootLabelsUnproven), raw
 	}
 	endpoint := "query_range"
 	var status int
@@ -181,7 +222,7 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
 	p.recordLoweringShadow(shadowFlipped, rootServed)
-	return true
+	return true, raw
 }
 
 // The verdicts of the bucket merge, counted in loki_vl_proxy_lowering_shadow_total: rootServed is a request it
@@ -194,6 +235,10 @@ const (
 	rootReadFailed     = "RangeAgg root read"
 	rootTooLarge       = "RangeAgg root size"
 	rootLabelsUnproven = "RangeAgg root labels"
+	// rootRawFirst is a request whose raw read, started beside the probes, answered first (rawReadDecides).
+	rootRawFirst = "RangeAgg root raw first"
+	// rootRawRead is the construct of the speculative raw read's own counts (shadowSpeculative*).
+	rootRawRead = "RangeAgg root raw read"
 )
 
 // rootVerdict counts a request the bucket merge leaves to the raw evaluator and answers false for the caller.
@@ -318,12 +363,14 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 }
 
 // rootProbeVerdict is what the probes of a window found when they sent it to the raw evaluator: the stored fields the
-// canonical value cannot hold, or the distinct series whose stats answer cannot fit the read. Only these are kept: the
-// raw evaluator is the exact answer for both, so a stale entry costs a faster answer at most, where a kept "proceed"
-// could hide a stored field that appeared since.
+// canonical value cannot hold, or the distinct series (at least: a count over the window's tail is a lower bound) and
+// the rows that make the stats answer too large or slower than the raw read. Only these are kept: the raw evaluator is
+// the exact answer for both, so a stale entry costs a faster answer at most, where a kept "proceed" could hide a stored
+// field that appeared since.
 type rootProbeVerdict struct {
 	Labels bool  `json:"labels,omitempty"`
 	Series int64 `json:"series,omitempty"`
+	Rows   int64 `json:"rows,omitempty"`
 }
 
 // rootProbeTTL is how long a verdict is kept; rootProbeRound the grid the window ends are rounded to, so the refreshes
@@ -345,19 +392,29 @@ func (p *Proxy) rootProbeKey(ctx context.Context, base string, from, to time.Tim
 	return p.metadataFieldNamesCacheKey(ctx, "rootv:", params)
 }
 
-// rootProbe is the verdict string of the probes ("" = the stats read may go on): the cached verdict of the window, or
-// the stored fields of the rows, then the size of the stats answer.
+// rootProbe is the verdict string of the probes ("" = the stats read may go on), one stage after the other:
+// rootFieldsProbe, then rootSeriesProbe.
 func (p *Proxy) rootProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string) string {
+	verdict, rows := p.rootFieldsProbe(ctx, base, from, to, unwrapField, buckets, statsAggFunc)
+	if verdict != "" {
+		return verdict
+	}
+	return p.rootSeriesProbe(ctx, base, from, to, unwrapField, buckets, statsAggFunc, rows)
+}
+
+// rootFieldsProbe is the first stage of the probes: the cached verdict of the window, or the stored fields of the rows
+// (field_names and stream_field_names, read at once), and the rows of the window (the most hits of a field, 0 when
+// unknown).
+func (p *Proxy) rootFieldsProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string) (string, int64) {
 	key := p.rootProbeKey(ctx, base, from, to, unwrapField)
-	funcs, funcsOK := statsFunctions(statsAggFunc)
 	if cached, ok := p.cacheGet(ctx, p.streamFieldNamesCache, key); ok {
 		var v rootProbeVerdict
 		if stdjson.Unmarshal(cached, &v) == nil {
 			if v.Labels {
-				return rootLabelsUnproven
+				return rootLabelsUnproven, 0
 			}
-			if funcsOK && !rootAnswerFits(v.Series, buckets, len(funcs)) {
-				return rootTooLarge
+			if funcs, ok := statsFunctions(statsAggFunc); ok && v.Series > rootMaxSeries(rootCostRows(v.Rows), buckets, len(funcs)) {
+				return rootTooLarge, 0
 			}
 		}
 	}
@@ -366,17 +423,91 @@ func (p *Proxy) rootProbe(ctx context.Context, base string, from, to time.Time, 
 		if known {
 			p.storeRootVerdict(key, rootProbeVerdict{Labels: true})
 		}
-		return rootLabelsUnproven
+		return rootLabelsUnproven, 0
 	}
-	if !funcsOK || rootAnswerFits(rows, buckets, len(funcs)) {
-		return "" // even one series per row fits
-	}
-	series, ok := p.rootSeriesCountOf(ctx, base, from, to)
-	if !ok || rootAnswerFits(series, buckets, len(funcs)) {
+	return "", rows
+}
+
+// rootSeriesProbe is the second stage: the series the stats answer holds against the most it may hold
+// (rootMaxSeries), first over the window's tail (rootTailShare), which proves a window too large or too slow at a
+// fraction of a count over the whole window, then, only when the tail leaves it open, over the whole window.
+func (p *Proxy) rootSeriesProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string, rows int64) string {
+	funcs, funcsOK := statsFunctions(statsAggFunc)
+	if !funcsOK {
 		return ""
 	}
-	p.storeRootVerdict(key, rootProbeVerdict{Series: series})
+	most := rootMaxSeries(rootCostRows(rows), buckets, len(funcs))
+	if rows <= most {
+		return "" // even one series per row fits (and, over rootRaceRows rows, is cheaper than the raw read)
+	}
+	key := p.rootProbeKey(ctx, base, from, to, unwrapField)
+	share := rootTailShare(most, rows)
+	tailFrom := from
+	if share < 1 {
+		tailFrom = to.Add(-time.Duration(float64(to.Sub(from)) * share))
+	}
+	tail, tailRows, ok := p.rootSeriesCountOf(ctx, base, tailFrom, to)
+	if !ok {
+		return "" // no verdict: the read goes on and falls back by itself
+	}
+	if tail > most {
+		p.storeRootVerdict(key, rootProbeVerdict{Series: tail, Rows: rows})
+		return rootTooLarge
+	}
+	if !tailFrom.After(from) || 4*tail <= most || (tailRows > 0 && tail*rows/tailRows <= most) {
+		// The whole window was counted; or the tail holds a quarter of the series the answer may hold at most, so the
+		// series do not grow with the rows (a window of few series, the one the merge is for: a whole count would cost
+		// the scan the stats read makes, and the read is bounded by its body limit anyway); or the tail's series per row,
+		// over every row of the window, still fit.
+		return ""
+	}
+	series, _, ok := p.rootSeriesCountOf(ctx, base, from, to)
+	if !ok || series <= most {
+		return ""
+	}
+	p.storeRootVerdict(key, rootProbeVerdict{Series: series, Rows: rows})
 	return rootTooLarge
+}
+
+// rootRaceRows is the fewest rows of a window whose raw read starts beside the series probe (rootSpeculates) and whose
+// stats answer must be cheaper than that read (rootRawRowCells). Below it both reads take a few hundred milliseconds
+// at most, and the merge keeps the stats read whenever its answer fits.
+const rootRaceRows = 10_000
+
+// rootCostRows is the rows the cost bound of rootMaxSeries weighs: the window's rows from rootRaceRows on, 0 (no
+// cost bound) below.
+func rootCostRows(rows int64) int64 {
+	if rows < rootRaceRows {
+		return 0
+	}
+	return rows
+}
+
+// rootRawRowCells is how many points of a stats answer (series x buckets x partial values) cost what one raw row
+// costs: a measured 0.18 us per point against 30 to 50 us per raw row (VictoriaLogs v1.54.0, proxy and VictoriaLogs
+// time together, one service of JSON lines with a key of its own on every line). A stats answer above rows x this many
+// points is slower than the raw read, even where it fits the body limit: the raw evaluator answers it.
+var rootRawRowCells int64 = 160
+
+// rootMaxSeries is the most series a stats answer of buckets x results points per series may hold: under the stats
+// read's body limit (VictoriaLogs answers every series at every bucket, whatever the lines) and, with the rows of the window known (rows > 0), no slower than the raw read.
+func rootMaxSeries(rows, buckets int64, results int) int64 {
+	perSeries := max(buckets, 1) * int64(max(results, 1))
+	most := maxStatsBucketResponseBytes / (perSeries * rootStatsBytesPerPoint)
+	if cost := rows * rootRawRowCells / perSeries; rows > 0 && cost < most {
+		most = cost
+	}
+	return most
+}
+
+// rootTailShare is the share of the window the first series count reads, at its end: twice the rows the window may
+// have series, so that a window of one series per row (a request id on every line) is proved too large by the tail
+// alone. A count over a part of the window is a lower bound of the whole window's series.
+func rootTailShare(most, rows int64) float64 {
+	if rows <= 0 || 2*most+1 >= rows {
+		return 1
+	}
+	return float64(2*most+1) / float64(rows)
 }
 
 func (p *Proxy) storeRootVerdict(key string, v rootProbeVerdict) {
@@ -468,32 +599,151 @@ func rootIdentityCacheKey(ctx context.Context, other bool, cacheKey string) (str
 	return "\x00root-identity\x00" + cacheKey, true
 }
 
-// rootSeriesCount counts the distinct series of the canonical value.
-var rootSeriesCount = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u"}}}
+// rootSeriesCount counts the distinct series of the canonical value and the rows that hold them.
+var rootSeriesCount = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{
+	{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u"},
+	{Func: logsql.Count{}, Alias: "n"},
+}}
 
 // rootStatsBytesPerPoint is what one point of a stats_query_range answer takes (a measured 11 bytes on dense answers of
 // 54,000 series); the estimate rounds up so that a read it lets through fits: a read over the body limit is paid in
 // full (the limit is read, then the raw evaluator starts), which cost the 1h D11 shape most of a second.
 const rootStatsBytesPerPoint = 12
 
-// rootAnswerFits tells whether the stats answer of series x buckets x results points fits the stats read's body limit:
-// VictoriaLogs answers every series at every bucket, whatever the lines. A count of 0 is unknown and fits.
-func rootAnswerFits(series, buckets int64, results int) bool {
-	ceiling := maxStatsBucketResponseBytes // the size this estimate guards; the read itself answers over it
-	return series*buckets*int64(results)*rootStatsBytesPerPoint <= ceiling
-}
-
-// rootSeriesCountOf counts the distinct series of the canonical value in the window with one small query, the work a
-// stats read would otherwise pay up to the limit before the raw evaluator answers. A count that cannot be read is no
-// verdict: the read goes on and falls back by itself.
-func (p *Proxy) rootSeriesCountOf(ctx context.Context, base string, from, to time.Time) (int64, bool) {
+// rootSeriesCountOf counts the distinct series of the canonical value in [from, to], and the rows that hold them, with
+// one small query: the work a stats read would otherwise pay up to the limit before the raw evaluator answers. A count
+// that cannot be read is no verdict: the read goes on and falls back by itself.
+func (p *Proxy) rootSeriesCountOf(ctx context.Context, base string, from, to time.Time) (series, rows int64, ok bool) {
 	row, ok := p.rateCounterStatsRow(ctx, base+" "+rootSeriesCount.String(), from, to)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	series, err := strconv.ParseInt(row["u"], 10, 64)
 	if err != nil {
-		return 0, false
+		return 0, 0, false
 	}
-	return series, true
+	rows, _ = strconv.ParseInt(row["n"], 10, 64)
+	return series, rows, true
+}
+
+// rawBareReadFunc is the raw evaluator's read of a bare range function over the request's window
+// (fetchBareParserMetricSeries).
+type rawBareReadFunc func(ctx context.Context) ([]bareParserMetricSeries, error)
+
+// rootSpeculates reports whether the raw read of a window of rows starts beside the series probe. The probe (a count
+// of the window's series, over its tail and at times over all of it) costs time that grows with the rows, and a window
+// whose stats answer cannot fit, or would be slower than the raw read, goes to the raw read afterwards: started
+// together, such a request costs the raw read's time, as on a build without the merge, and a read that ends at once
+// (over the series limit) answers at once. rootSpeculateRows is a variable for the tests that hold the stats route.
+func rootSpeculates(rows int64) bool {
+	return rows >= rootSpeculateRows
+}
+
+// rootSpeculateRows is the fewest rows whose raw read races the series probe (rootRaceRows).
+var rootSpeculateRows int64 = rootRaceRows
+
+// rootSpeculateSpan is the shortest read window (the range before the first step included) whose raw read starts
+// before the merge's own work (the translation of the series value and the field listings, which grow with the
+// window): a window this long, of rows with a key of their own, is above the stats answer's bounds, so the raw read
+// is its answer, at the raw read's time.
+var rootSpeculateSpan = 3 * time.Hour
+
+// rawBareRead is a raw read started beside the probes. Its answer is the raw evaluator's, unchanged: the request
+// takes it when the probes send the window to the raw evaluator or the read answers first (rawReadDecides), and stops
+// it when the probes let the stats read through.
+type rawBareRead struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	series   []bareParserMetricSeries
+	err      error
+	panicked any
+}
+
+// startRawBareRead starts read on a context of its own under the request's, so the request can stop it alone.
+func (p *Proxy) startRawBareRead(ctx context.Context, read rawBareReadFunc) *rawBareRead {
+	rctx, cancel := context.WithCancel(ctx)
+	raw := &rawBareRead{cancel: cancel, done: make(chan struct{})}
+	p.recordLoweringShadow(shadowSpeculativeStarted, rootRawRead)
+	go func() {
+		defer close(raw.done)
+		defer func() {
+			// A panic of the read is the request's, as it would be without the race: result raises it again on the
+			// request's goroutine. A read that is not used drops it.
+			if v := recover(); v != nil {
+				raw.panicked = v
+			}
+		}()
+		raw.series, raw.err = read(rctx)
+	}()
+	return raw
+}
+
+// finished reports whether the read has ended.
+func (r *rawBareRead) finished() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// stop cancels the read and waits for it to end, so nothing it records into the request's checks arrives after the
+// request moved on.
+func (r *rawBareRead) stop() {
+	r.cancel()
+	<-r.done
+}
+
+// result is the raw evaluator's answer: the speculative read's when r is not nil, a read made now otherwise.
+func (p *Proxy) rawBareResult(ctx context.Context, r *rawBareRead, read rawBareReadFunc) ([]bareParserMetricSeries, error) {
+	if r == nil {
+		return read(ctx)
+	}
+	<-r.done
+	r.cancel()
+	p.recordLoweringShadow(shadowSpeculativeUsed, rootRawRead)
+	if r.panicked != nil {
+		panic(r.panicked)
+	}
+	return r.series, r.err
+}
+
+// rawReadDecides reports whether a finished raw read is the request's answer whatever the probes find: an answer
+// (the raw evaluator's, which the merge would only equal), or a panic, raised again where the answer is taken. Any error
+// waits for the probes: the stats read may still answer a window the raw read could not hold, and when it cannot, the
+// raw read's error is the request's answer, as without the merge. (Telling a series limit apart from a size bound here
+// would be a local decision on a limit answer, which the limit resolver owns.)
+func (r *rawBareRead) rawReadDecides() bool {
+	return r.panicked != nil || r.err == nil
+}
+
+// rootProbeRace runs probe beside the raw read (nil: probe alone) and returns the probe's verdict, or rawDecides when
+// the raw read answered first with an answer that decides the request; the probe is then stopped.
+func (p *Proxy) rootProbeRace(ctx context.Context, raw *rawBareRead, probe func(context.Context) string) (verdict string, rawDecides bool) {
+	if raw == nil {
+		return probe(ctx), false
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	verdicts := make(chan string, 1)
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				verdicts <- rootNotRoot // the raw evaluator answers; the panic value can hold query text, so it is not logged
+			}
+		}()
+		verdicts <- probe(pctx)
+	}()
+	select {
+	case v := <-verdicts:
+		return v, false
+	case <-raw.done:
+		if raw.rawReadDecides() {
+			cancel()
+			<-verdicts
+			return "", true
+		}
+		return <-verdicts, false
+	}
 }
