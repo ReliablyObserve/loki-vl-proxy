@@ -864,5 +864,91 @@ services:
       retries: 20
       start_period: 5s
 
+  # The settled answer ring (compose profile "settled";
+  # TestFleet_SettledAnswersReachPeersWithTheirTTL): two replicas in a peer
+  # ring of their own over the shared VictoriaLogs, with settled TTLs on for
+  # index stats and volume (-cache-answer-settled-ttl-<class>).
+  proxy-settled-a:
+    profiles: ["settled"]
+    image: ${PROXY_IMAGE:-loki-vl-proxy:fleet-local}
+    container_name: ${FLEET_NAME_PREFIX:-fleet}-proxy-settled-a
+    user: root
+    ports:
+      - "${FLEET_PROXY_SETTLED_A_PORT:-3125}:3100"
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      - "-cache-ttl=30s"
+      - "-cache-max=20000"
+      - "-disk-cache-path=/cache/proxy-settled-a.db"
+      - "-disk-cache-flush-size=10"
+      - "-disk-cache-flush-interval=1s"
+      - "-peer-self=proxy-settled-a:3100"
+      - "-peer-write-through=true"
+      - "-peer-discovery=static"
+      - "-peer-static=proxy-settled-a:3100,proxy-settled-b:3100"
+      - "-peer-auth-token=e2e-test-token"
+      - "-server.register-instrumentation=true"
+      - "-labels-cache-warm=false"
+      - "-metadata-inventory-warm-horizon=0"
+      - "-rate-limit-per-second=0"
+      - "-rate-limit-burst=0"
+      - "-debug-vl-calls-header=true"
+      - "-cache-answer-settled-ttl-index-stats=1h"
+      - "-cache-answer-settled-ttl-volume=1h"
+      - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
+    volumes:
+      - /cache
+    depends_on:
+      victorialogs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
+  proxy-settled-b:
+    profiles: ["settled"]
+    image: ${PROXY_IMAGE:-loki-vl-proxy:fleet-local}
+    container_name: ${FLEET_NAME_PREFIX:-fleet}-proxy-settled-b
+    user: root
+    ports:
+      - "${FLEET_PROXY_SETTLED_B_PORT:-3126}:3100"
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      - "-cache-ttl=30s"
+      - "-cache-max=20000"
+      - "-disk-cache-path=/cache/proxy-settled-b.db"
+      - "-disk-cache-flush-size=10"
+      - "-disk-cache-flush-interval=1s"
+      - "-peer-self=proxy-settled-b:3100"
+      - "-peer-write-through=true"
+      - "-peer-discovery=static"
+      - "-peer-static=proxy-settled-a:3100,proxy-settled-b:3100"
+      - "-peer-auth-token=e2e-test-token"
+      - "-server.register-instrumentation=true"
+      - "-labels-cache-warm=false"
+      - "-metadata-inventory-warm-horizon=0"
+      - "-rate-limit-per-second=0"
+      - "-rate-limit-burst=0"
+      - "-debug-vl-calls-header=true"
+      - "-cache-answer-settled-ttl-index-stats=1h"
+      - "-cache-answer-settled-ttl-volume=1h"
+      - "${FLEET_PROXY_EXTRA_ARG:--log-level=info}"
+    volumes:
+      - /cache
+    depends_on:
+      victorialogs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
 volumes:
   vl-data:

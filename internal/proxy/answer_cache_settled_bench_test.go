@@ -116,3 +116,38 @@ func BenchmarkSettledAnswerFor(b *testing.B) {
 		_ = p.Shutdown(context.Background())
 	}
 }
+
+// BenchmarkSettledEpochRead is the tenant epoch read of a settled request
+// (answerEpochs.epoch): a memo hit, a recheck that reads the stored epoch,
+// and a recheck that finds the entry lost and writes a new generation.
+func BenchmarkSettledEpochRead(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		setup func(e *answerEpochs)
+	}{
+		{"memo_hit", func(*answerEpochs) {}},
+		{"recheck_stored", func(e *answerEpochs) {
+			e.mu.Lock()
+			e.m = map[string]answerEpoch{}
+			e.mu.Unlock()
+		}},
+		{"recheck_lost", func(e *answerEpochs) {
+			e.mu.Lock()
+			e.m = map[string]answerEpoch{}
+			e.mu.Unlock()
+			e.c.Invalidate(answerEpochKey("team-a"))
+		}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			c := cache.New(time.Minute, 1000)
+			defer c.Close()
+			e := newAnswerEpochs(c)
+			e.epoch("team-a")
+			b.ReportAllocs()
+			for b.Loop() {
+				tc.setup(e)
+				_ = e.epoch("team-a")
+			}
+		})
+	}
+}

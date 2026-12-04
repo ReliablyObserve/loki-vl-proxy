@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -45,11 +46,13 @@ const answerSettledEpochTTL = 2 * AnswerCacheSettledTTLCeiling
 // epoch again, so a delete on another replica reaches it.
 const answerSettledEpochRecheck = time.Minute
 
-// answerSettledEpochMemoMax bounds the tenants whose epoch a replica keeps in
-// memory. Past it, the tenants with no delete are dropped (they are read again).
+// answerSettledEpochMemoMax is the size of the per-tenant memo of epochs a
+// replica keeps. Past it, the tenants with no delete are dropped (they are
+// read again). No client answer depends on it.
 const answerSettledEpochMemoMax = 4096
 
-const answerSettledEpochKeyPrefix = "settled-epoch:v1:"
+// answerSettledEpochKeyPrefix keys a tenant's epoch: "<gen>,<deleted>".
+const answerSettledEpochKeyPrefix = "settled-epoch:v2:"
 
 // The delete quiet period (-cache-answer-settled-delete-quiet-period) is how
 // long after a delete request a tenant's answers are cached as near-now
@@ -246,14 +249,22 @@ func (p *Proxy) settleAnswerClasses(ttls map[string]time.Duration) map[string]an
 // entry may be served: the settled TTL, the boundary and the delete quiet
 // period (prefix: a replica with another setting never serves the entry past
 // its own TTL, one read before its own boundary, or one read inside its own
-// quiet period), the delete epoch of each tenant of the request (a delete
-// through the proxy makes the tenant's settled entries unreachable), and a
-// digest of the routing scope (a tenant map, field mapping or backend change
-// does the same). '@' never appears in an encoded query string. It reports
-// false when a tenant of the request had a delete request within the delete
-// quiet period.
+// quiet period), the key generation of each tenant of the request (a delete
+// through the proxy, or a lost epoch entry, makes the tenant's settled entries
+// unreachable; answerEpochs), and a digest of the routing scope (a tenant map,
+// field mapping or backend change does the same). '@' never appears in an
+// encoded query string. It reports false when a tenant of the request had a
+// delete request within the delete quiet period, and when the request names
+// more tenants than -multi-tenant-max-fanout.
 func (p *Proxy) settledAnswerFence(r *http.Request, prefix string, now int64) (string, bool) {
 	org := r.Header.Get("X-Scope-OrgID")
+	// The handler refuses a request with more tenants than
+	// -multi-tenant-max-fanout (handleMultiTenantFanout). Such a request is
+	// not settled, so a crafted header reads no epoch: one cache lookup per
+	// member would come before that refusal.
+	if strings.Count(org, "|") >= p.limitsRef().MultiTenantFanout {
+		return "", false
+	}
 	var buf [128]byte
 	b := append(buf[:0], prefix...)
 	b = append(b, ",e"...)
@@ -261,10 +272,12 @@ func (p *Proxy) settledAnswerFence(r *http.Request, prefix string, now int64) (s
 		var tenant string
 		tenant, rest, more = strings.Cut(rest, "|")
 		epoch := p.answerEpochs.epoch(tenant)
-		if now-epoch < int64(p.answerSettledDeleteQuiet) {
+		// Only a delete starts the quiet period: a tenant with no delete, or
+		// one whose epoch entry was lost, is never inside it.
+		if epoch.deleted != 0 && now-epoch.deleted < int64(p.answerSettledDeleteQuiet) {
 			return "", false
 		}
-		b = strconv.AppendInt(b, epoch, 36)
+		b = strconv.AppendInt(b, epoch.gen, 36)
 		if more {
 			b = append(b, '.')
 		}
@@ -316,12 +329,80 @@ func (p *Proxy) settledReadCache(endpoint string, r *http.Request, key string, t
 	return key + settled.fence, max(ttl, settled.ttl), true
 }
 
-// answerEpochs holds each tenant's delete epoch: the time of the newest delete
-// request for the tenant that this replica knows of, 0 for none. The epoch is
-// an entry of the primary cache (memory, disk and, with peer write-through,
-// the key's owner), read again every answerSettledEpochRecheck. It never goes
-// back on a replica: when the cache lost a newer epoch this replica knows of
-// (evicted, purged), the replica writes it again.
+// Only a complete answer is kept for a settled TTL. A degraded answer stays
+// in each cache layer for that layer's near-now TTL, as on a proxy without
+// the setting, so a repeat after it asks VictoriaLogs again:
+//   - a partial query_range answer (partialResponseHeader,
+//     -query-range-partial-responses);
+//   - a Drilldown answer built after its scan ran out of
+//     -drilldown-scan-timeout (detected fields and field values);
+//   - a detected labels answer whose level and service_name scan failed.
+//
+// A handler marks such an answer with keepAnswerNearNow. The Loki answer
+// cache (compatCacheMiss) and the read caches of the Drilldown handlers each
+// put a mark in the request context (withAnswerNearNowMark) and read it
+// before they store.
+
+// partialResponseHeader marks a query_range answer that lacks the windows
+// VictoriaLogs failed to answer (query_range_windowing.go).
+const partialResponseHeader = "X-Loki-VL-Partial-Response"
+
+// answerNearNowMark is set when the answer of a request is degraded. A mark
+// set through a context also sets the marks of the contexts it was made
+// under.
+type answerNearNowMark struct {
+	set    atomic.Bool
+	parent *answerNearNowMark
+}
+
+type answerNearNowCtxKey struct{}
+
+// withAnswerNearNowMark returns ctx with a new mark under the mark ctx
+// carries.
+func withAnswerNearNowMark(ctx context.Context) (context.Context, *answerNearNowMark) {
+	parent, _ := ctx.Value(answerNearNowCtxKey{}).(*answerNearNowMark)
+	m := &answerNearNowMark{parent: parent}
+	return context.WithValue(ctx, answerNearNowCtxKey{}, m), m
+}
+
+// keepAnswerNearNow marks the answer of the request ctx belongs to as
+// degraded: no cache layer keeps it for a settled TTL. Without a mark in ctx
+// (no settled request) it does nothing.
+func keepAnswerNearNow(ctx context.Context) {
+	m, _ := ctx.Value(answerNearNowCtxKey{}).(*answerNearNowMark)
+	for ; m != nil; m = m.parent {
+		m.set.Store(true)
+	}
+}
+
+// marked reports whether the answer was marked as degraded.
+func (m *answerNearNowMark) marked() bool { return m != nil && m.set.Load() }
+
+// settledStoreTTL is the TTL a read cache stores an answer for: ttl, or
+// nearNow when the answer was marked as degraded.
+func settledStoreTTL(ttl, nearNow time.Duration, m *answerNearNowMark) time.Duration {
+	if m.marked() && nearNow < ttl {
+		return nearNow
+	}
+	return ttl
+}
+
+// answerEpochs holds each tenant's settled epoch. The epoch has two values:
+//   - gen, the key generation: a value that is never 0, set at the tenant's
+//     first settled request. Each delete request sets a new one, and so does
+//     a lost entry. The settled keys carry it.
+//   - deleted, the time of the newest delete request for the tenant that this
+//     replica knows of (0 for none). Only a delete request sets it, and only it
+//     starts the delete quiet period.
+//
+// The epoch is an entry of the primary cache (memory, disk and, with peer
+// write-through, the key's owner), read again every answerSettledEpochRecheck.
+// A lost entry (evicted, purged, a restart without disk) gets a new gen, never
+// an old one: the tenant's settled entries are then cold misses, never answers
+// from before a delete, and no quiet period starts. Of two epochs, the one
+// with the later delete wins and gen breaks a tie (newerThan). So an epoch
+// never goes back on a replica: when the cache holds an older epoch than the
+// replica knows of, the replica writes its own again.
 type answerEpochs struct {
 	c  *cache.Cache
 	mu sync.Mutex
@@ -329,8 +410,38 @@ type answerEpochs struct {
 }
 
 type answerEpoch struct {
-	value  int64
-	readAt int64
+	gen, deleted int64
+	readAt       int64
+}
+
+// newerThan reports whether e is a later epoch than o: a later delete, or the
+// same delete under a larger generation.
+func (e answerEpoch) newerThan(o answerEpoch) bool {
+	if e.deleted != o.deleted {
+		return e.deleted > o.deleted
+	}
+	return e.gen > o.gen
+}
+
+func (e answerEpoch) encode() []byte {
+	b := strconv.AppendInt(nil, e.gen, 10)
+	b = append(b, ',')
+	return strconv.AppendInt(b, e.deleted, 10)
+}
+
+// decodeAnswerEpoch reads a stored epoch. An entry with no valid generation is
+// a lost entry.
+func decodeAnswerEpoch(raw []byte) (answerEpoch, bool) {
+	genRaw, deletedRaw, ok := strings.Cut(string(raw), ",")
+	if !ok {
+		return answerEpoch{}, false
+	}
+	gen, err1 := strconv.ParseInt(genRaw, 10, 64)
+	deleted, err2 := strconv.ParseInt(deletedRaw, 10, 64)
+	if err1 != nil || err2 != nil || gen <= 0 || deleted < 0 {
+		return answerEpoch{}, false
+	}
+	return answerEpoch{gen: gen, deleted: deleted}, true
 }
 
 func newAnswerEpochs(c *cache.Cache) *answerEpochs {
@@ -339,54 +450,77 @@ func newAnswerEpochs(c *cache.Cache) *answerEpochs {
 
 func answerEpochKey(org string) string { return answerSettledEpochKeyPrefix + org }
 
-// epoch is the tenant's delete epoch, read from the cache at most once per
+// stored reads the tenant's epoch from the cache.
+func (e *answerEpochs) stored(org string) (answerEpoch, bool) {
+	raw, found := e.c.Get(answerEpochKey(org))
+	if !found {
+		return answerEpoch{}, false
+	}
+	return decodeAnswerEpoch(raw)
+}
+
+// epoch is the tenant's epoch, read from the cache at most once per
 // answerSettledEpochRecheck.
-func (e *answerEpochs) epoch(org string) int64 {
+func (e *answerEpochs) epoch(org string) answerEpoch {
 	if e == nil {
-		return 0
+		return answerEpoch{}
 	}
 	now := cache.Now().UnixNano()
 	e.mu.Lock()
 	cur, ok := e.m[org]
 	e.mu.Unlock()
 	if ok && now-cur.readAt < int64(answerSettledEpochRecheck) {
-		return cur.value
+		return cur
 	}
-	var stored int64
-	if raw, found := e.c.Get(answerEpochKey(org)); found {
-		stored, _ = strconv.ParseInt(string(raw), 10, 64)
-	}
+	stored, found := e.stored(org)
 	e.mu.Lock()
-	cur = e.m[org] // a delete may have bumped it meanwhile
-	value := max(cur.value, stored)
+	cur = e.m[org] // a delete may have moved it meanwhile
+	next := cur
+	switch {
+	case !found:
+		// A lost entry: a new generation. The memo's own generation may be one
+		// from before a delete made on another replica, so it is never written
+		// back. The delete time the memo knows of is kept.
+		next.gen = max(now, cur.gen+1)
+	case stored.newerThan(cur):
+		next = stored
+	}
+	next.readAt = now
 	if len(e.m) >= answerSettledEpochMemoMax {
 		for tenant, known := range e.m {
-			if known.value == 0 {
+			if known.deleted == 0 {
 				delete(e.m, tenant)
 			}
 		}
 	}
-	e.m[org] = answerEpoch{value: value, readAt: now}
+	e.m[org] = next
 	e.mu.Unlock()
-	if value > stored {
-		e.c.SetWithTTL(answerEpochKey(org), []byte(strconv.FormatInt(value, 10)), answerSettledEpochTTL)
+	if !found || next.newerThan(stored) {
+		e.c.SetWithTTL(answerEpochKey(org), next.encode(), answerSettledEpochTTL)
 	}
-	return value
+	return next
 }
 
-// bump starts a new epoch for each tenant of org (a delete request): the
-// tenants' settled answers are not read again. The new epoch is stored like
-// any entry: in memory, on disk, and on its owner with peer write-through.
+// bump starts a new epoch for each tenant of org (a delete request): a new
+// generation, so the tenants' settled answers are not read again, and the
+// delete time, which starts the quiet period. Both are later than any epoch
+// the replica knows of or the cache holds. The new epoch is stored like any
+// entry: in memory, on disk, and on its owner with peer write-through.
 func (e *answerEpochs) bump(org string) {
 	if e == nil {
 		return
 	}
 	now := cache.Now().UnixNano()
 	for _, tenant := range strings.Split(org, "|") {
+		stored, _ := e.stored(tenant)
 		e.mu.Lock()
-		value := max(now, e.m[tenant].value+1)
-		e.m[tenant] = answerEpoch{value: value, readAt: now}
+		known := e.m[tenant]
+		if stored.newerThan(known) {
+			known = stored
+		}
+		next := answerEpoch{gen: max(now, known.gen+1), deleted: max(now, known.deleted+1), readAt: now}
+		e.m[tenant] = next
 		e.mu.Unlock()
-		e.c.SetWithTTL(answerEpochKey(tenant), []byte(strconv.FormatInt(value, 10)), answerSettledEpochTTL)
+		e.c.SetWithTTL(answerEpochKey(tenant), next.encode(), answerSettledEpochTTL)
 	}
 }

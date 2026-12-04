@@ -161,8 +161,8 @@ What remains:
   serving the deleted rows until they expire (a per-tenant cache fence on a
   delete is planned follow-up work). Settled answers kept with
   `-cache-answer-settled-ttl-<class>` are the exception. Their keys carry the
-  tenant's delete epoch, so a delete through the proxy makes them unreachable,
-  and the tenant's answers are cached as near-now answers for
+  tenant's key generation, so a delete through the proxy, or a lost epoch
+  entry, makes them unreachable, and after a delete the tenant's answers are cached as near-now answers for
   `-cache-answer-settled-delete-quiet-period` (1h by default) after it.
   Run `POST /admin/cache/flush?peers=1` after a delete that must take effect at
   once on every replica and tier

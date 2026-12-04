@@ -1828,6 +1828,7 @@
     "internal/proxy/alerting_tenant_label_test.go | prometheus_api_v1_rules",
     "internal/proxy/alerting_tenant_label_test.go | semantics/tenant-label-default-aliases",
     "internal/proxy/alerting_tenant_label_test.go | tenant-label-isolation",
+    "internal/proxy/answer_cache_settled_admission_test.go | cache-answer-settled-ttl",
     "internal/proxy/answer_cache_settled_test.go | cache-answer-settled-ttl",
     "internal/proxy/answer_cache_settled_test.go | quality/answer-cache-settled-ttl",
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
@@ -4197,6 +4198,7 @@
     "test/e2e-fleet/query_range_window_moved_reuse_test.go | semantics/query-range-window-full-limit-reads",
     "test/e2e-fleet/restart_handover_test.go | cache-restart-handover",
     "test/e2e-fleet/service_name_route_test.go | semantics/service-name-stream-route",
+    "test/e2e-fleet/settled_answers_test.go | cache-answer-settled-ttl",
     "test/e2e-fleet/settled_steps_test.go | quality/query-range-settled-steps",
     "test/e2e-fleet/stats_extent_large_answer_test.go | quality/query-range-extent-cache",
     "test/e2e-fleet/stats_extent_large_answer_test.go | quality/query-range-extent-cache-large-answer",
@@ -4225,7 +4227,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1024,
+      "go": 1026,
       "playwright": 3
     },
     "page_kinds": {

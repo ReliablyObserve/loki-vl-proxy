@@ -48,20 +48,36 @@ proxy: |
   the settled TTL to them). The label handler cache (-labels-cache-ttl) and
   the query_range windows and extents keep their own TTLs.
 
+  Only a complete answer is kept for a settled TTL. A partial query_range
+  answer (X-Loki-VL-Partial-Response), a detected fields or detected field
+  values answer built after its scan ran out of -drilldown-scan-timeout, and
+  a detected labels answer whose level and service_name scan failed are kept
+  for the near-now TTL only, in every cache layer, as on a proxy without the
+  setting. A stale or step-adjusted answer and an error are never stored.
+
   The keys of a settled entry carry
-  @settled=<ttl>,<boundary>,q<quiet period>,e<epochs>,s<scope>: the settled
-  TTL, the boundary and the delete quiet period (replicas or restarts with
-  another setting never serve the entry), the delete epoch of every tenant of the request (a
-  delete request through the proxy makes the tenant's settled entries
-  unreachable, and a multi-tenant request that names the tenant too), and a
-  digest of the routing scope (a tenant map, field mapping or backend change
-  does the same). For -cache-answer-settled-delete-quiet-period (env
+  @settled=<ttl>,<boundary>,q<quiet period>,e<generations>,s<scope>: the
+  settled TTL, the boundary and the delete quiet period (replicas or restarts
+  with another setting never serve the entry), the key generation of every
+  tenant of the request (a delete request through the proxy makes the
+  tenant's settled entries unreachable, and a multi-tenant request that names
+  the tenant too), and a digest of the routing scope (a tenant map, field
+  mapping or backend change does the same). For
+  -cache-answer-settled-delete-quiet-period (env
   CACHE_ANSWER_SETTLED_DELETE_QUIET_PERIOD, 1h by default, from 1m to 168h)
   after a delete request a tenant's answers are cached as near-now answers,
   because the VictoriaLogs task may still be running. The period must cover
-  the time a delete task runs. A tenant's epoch is an entry of the primary cache (memory, disk,
-  and the owner with peer write-through), read again every minute, and never
-  goes back on a replica that knows a newer one.
+  the time a delete task runs. A tenant's epoch is an entry of the primary
+  cache (memory, disk, and the owner with peer write-through), read again
+  every minute. It holds two values: the key generation (never 0, set at the
+  tenant's first settled request, new on each delete and whenever the entry
+  is lost) and the time of the last delete (set only by a delete, the only
+  start of a quiet period). A lost entry (evicted, purged, a restart without
+  disk) costs a cold miss, never an answer from before a delete, and starts
+  no quiet period. Of two epochs the later delete wins, so an epoch never
+  goes back on a replica that knows a newer one. A request that names more
+  tenants than -multi-tenant-max-fanout is not settled and reads no epoch
+  (its handler refuses it).
   loki_vl_proxy_cache_ttl_seconds{class="<class>_settled"} states each
   setting. loki_vl_proxy_cache_settled_answers_total{endpoint,result}
   (result hit, miss_settled or not_settled, at most 33 series, only for a
@@ -75,6 +91,8 @@ implementation:
   - internal/proxy/middleware.go
   - internal/proxy/label_handlers.go
   - internal/proxy/patterns.go
+  - internal/proxy/drilldown.go
+  - internal/proxy/cache_keys.go
   - internal/proxy/volume.go
   - internal/proxy/delete_api.go
   - internal/proxy/label_metadata.go
@@ -131,8 +149,13 @@ decisions:
     tests: [TestSettledAnswersCounter, TestAnswerCacheSettledAnswersCounterThroughHandlers]
     quality: 'Without a settled TTL nothing is counted or exported, and the default path does not change (benchstat in the pull request).'
   - id: settled-key-fence
-    chosen: 'Settled entries carry @settled=<ttl>,<boundary>,q<delete quiet period>,e<tenant epochs>,s<routing scope digest> in every tier. A delete request bumps the tenant epoch and caches the tenant as near-now for the configurable delete quiet period'
+    chosen: 'Settled entries carry @settled=<ttl>,<boundary>,q<delete quiet period>,e<tenant key generations>,s<routing scope digest> in every tier. A tenant epoch holds a key generation (never 0, new on a delete and whenever the entry is lost) and the last delete time (set only by a delete, the only start of the quiet period). A delete request sets both and caches the tenant as near-now for the configurable delete quiet period'
     over:
+      - 'the last delete time as the only epoch value, 0 before any delete (a lost epoch entry read as 0 again, so after an eviction or a restart without the memo the keys written before a delete were served again: review probe of 2026-12-04)'
+      - 'the creation time of the entry as the epoch (every tenant would sit in the quiet period for an hour after its first settled request and after each lost entry)'
+      - 'writing the replica''s own generation back when the entry is lost (that generation may be from before a delete made on another replica)'
+      - 'the larger generation wins (a replica with a fast clock could keep a generation from before a later delete. The later delete wins, the generation breaks a tie)'
+
       - 'storing the write time with every entry and checking the age on read (changes the disk record and peer formats and the restart hand-over)'
       - 'purging the caches on a delete (a purge reaches one replica, the epoch reaches every replica that shares the owner through peer write-through)'
       - 'reusing the index store epoch (it exists only with a disk cache path, it falls back to 0 when its entry is lost, which would expose the keys written before the delete, and its keys are served by the index store''s own peer route)'
@@ -142,12 +165,26 @@ decisions:
       delete of personal data, or a tenant map change must not keep serving
       it. Keys that carry each of these facts keep every rule without a new
       record format or protocol, and cost only reuse while settings differ.
-    evidence: 'internal/proxy (2026-12-02): TestAnswerCacheSettledTTLKeysFenceTheSharedTiers (index stats read cache and query_range shared reply on one disk tier: no setting and another settled TTL never read the settled entry, the same setting does), TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL (TTL, boundary, tenant, tenant map at start and on reload, multi-tenant epochs), TestAnswerCacheSettledTTLDeleteInvalidates (a delete through the route: the tenant and a multi-tenant request naming it miss, the other tenant keeps its hit, near-now caching for the quiet hour, settled again under the new epoch), TestAnswerCacheSettledTTLEpochNeverGoesBack (a second replica on the same disk reads the epoch after its recheck, a purge is written back, the memo stays bounded), TestAnswerCacheSettledTTLTenantIsolation (every route, one replica and a second on the same disk)'
+    evidence: 'internal/proxy (2026-12-02): TestAnswerCacheSettledTTLKeysFenceTheSharedTiers (index stats read cache and query_range shared reply on one disk tier: no setting and another settled TTL never read the settled entry, the same setting does), TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL (TTL, boundary, tenant, tenant map at start and on reload, multi-tenant epochs), TestAnswerCacheSettledTTLDeleteInvalidates (a delete through the route: the tenant and a multi-tenant request naming it miss, the other tenant keeps its hit, near-now caching for the quiet hour, settled again under the new epoch), TestAnswerCacheSettledTTLEpochNeverGoesBack (replicas on one disk share the first generation, a restarted replica reads a delete, a purge gives a new generation and keeps the delete time, the later delete wins over a larger generation, the memo stays bounded), TestAnswerCacheSettledTTLLostEpochNeverServesPreDeleteAnswers (2026-12-04: a lost epoch entry and a restart after a delete is a cold miss), TestAnswerCacheSettledTTLLostEpochStartsNoQuietPeriod, TestAnswerCacheSettledTTLTenantsBeyondTheFanoutReadNoEpoch (5000 members: Loki''s limit answer, no epoch read), TestAnswerCacheSettledTTLTenantIsolation (every route, one replica and a second on the same disk), TestFleet_SettledAnswersReachPeersWithTheirTTL (e2e-fleet, profile settled: a settled index stats answer written on replica a is answered by replica b after the near-now TTL with 0 VictoriaLogs calls and the same bytes; a near-now one asks VictoriaLogs)'
     code: [internal/proxy/answer_cache_settled.go, internal/proxy/delete_api.go]
-    tests: [TestAnswerCacheSettledTTLKeysFenceTheSharedTiers, TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL, TestAnswerCacheSettledTTLDeleteInvalidates, TestAnswerCacheSettledDeleteQuietValidation, TestAnswerCacheSettledDeleteQuietFlagAndEnv, TestAnswerCacheSettledTTLEpochNeverGoesBack, TestAnswerCacheSettledTTLTenantIsolation, TestAnswerCacheSettledTTLChangesTheHandoverScope]
-    quality: 'No settled entry is served by a replica with another settled TTL or boundary, to another tenant, after a delete request for its tenant reached the replica, or after a routing change. Deletes made directly in VictoriaLogs are not seen.'
+    tests: [TestAnswerCacheSettledTTLKeysFenceTheSharedTiers, TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL, TestAnswerCacheSettledTTLDeleteInvalidates, TestAnswerCacheSettledDeleteQuietValidation, TestAnswerCacheSettledDeleteQuietFlagAndEnv, TestAnswerCacheSettledTTLEpochNeverGoesBack, TestAnswerCacheSettledTTLLostEpochNeverServesPreDeleteAnswers, TestAnswerCacheSettledTTLLostEpochStartsNoQuietPeriod, TestAnswerCacheSettledTTLTenantsBeyondTheFanoutReadNoEpoch, TestAnswerCacheSettledTTLTenantIsolation, TestAnswerCacheSettledTTLChangesTheHandoverScope, TestFleet_SettledAnswersReachPeersWithTheirTTL]
+    quality: 'No settled entry is served by a replica with another settled TTL or boundary, to another tenant, after a delete request for its tenant reached the replica, after its epoch entry was lost, or after a routing change. Deletes made directly in VictoriaLogs are not seen. Two replicas that meet a new tenant at the same moment use their own generations until the next recheck (one minute): they share no settled entry of it until then.'
     performance:
       tracked: ['the settled decision and fence (BenchmarkSettledAnswerFor)', 'a Loki answer cache and read cache hit through the routes (BenchmarkAnswerCacheHitPath, BenchmarkAnswerCacheSettledHitPath)']
       bound: 'unset: one map length check per request, no allocation. A class without a setting: one map lookup. Settled: about 0.3 us and 2 allocations for the fence, on requests that then skip VictoriaLogs'
       measured: 'see the pull request benchstat tables'
       benchmarks: [BenchmarkSettledAnswerFor, BenchmarkAnswerCacheHitPath, BenchmarkAnswerCacheSettledHitPath]
+  - id: settled-ttl-complete-answers-only
+    chosen: 'A partial or degraded answer of a settled request is stored for the near-now TTL of each cache layer, as on a proxy without the setting: the request marks it (keepAnswerNearNow) and each layer reads the mark before it stores'
+    over:
+      - 'storing no partial answer at all (it changes what a proxy without the setting does, which keeps a partial query_range answer for the 5m near-now TTL)'
+      - 'one guard per layer that reads the answer body (an empty list can be complete, and a cut scan can return part of a list)'
+    why: |
+      A settled TTL can keep an answer for days. An answer shaped by a short
+      VictoriaLogs failure or slowness (a missing window, no fields after the
+      scan budget ran out) must not stay that long. The near-now TTL keeps the
+      behaviour of a proxy without the setting.
+    evidence: 'internal/proxy (2026-12-04): TestAnswerCacheSettledTTLKeepsPartialAnswersNearNow (a partial query_range answer: a near-now hit 2 minutes later, a miss with the whole answer 20 minutes later, with and without a settled TTL), TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow (detected fields and field values after the scan budget ran out, detected labels after a failed level scan: the same steps with and without a settled TTL). Each fails with the mark ignored'
+    code: [internal/proxy/answer_cache_settled.go, internal/proxy/middleware.go, internal/proxy/label_handlers.go, internal/proxy/cache_keys.go, internal/proxy/drilldown.go, internal/proxy/patterns.go]
+    tests: [TestAnswerCacheSettledTTLKeepsPartialAnswersNearNow, TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow]
+    quality: 'No partial or degraded answer is served after the near-now TTL of its layer.'

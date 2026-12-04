@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -356,7 +357,7 @@ func TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL(t *testing.T) {
 	day := func(c *Config) { c.MetadataCacheFreshness = 24 * time.Hour }
 	base := newAnswerTTLProxy(t, nil, day, func(c *Config) { c.AnswerCacheSettledTTLs = hour })
 	want := fence(base, "team-a")
-	if !strings.HasPrefix(want, "@settled=1h0m0s,24h0m0s,q1h0m0s,e0,s") {
+	if !regexp.MustCompile(`^@settled=1h0m0s,24h0m0s,q1h0m0s,e[0-9a-z]+,s[0-9a-f]{16}$`).MatchString(want) {
 		t.Fatalf("fence %q", want)
 	}
 	if fence(base, "team-a") != want {
@@ -384,8 +385,8 @@ func TestAnswerCacheSettledTTLFenceCarriesWhatDecidesTheTTL(t *testing.T) {
 	if fence(base, "team-a") == want {
 		t.Fatal("a tenant map reload kept the fence")
 	}
-	// A multi-tenant request carries each member's epoch.
-	if got := fence(base, "team-a|team-b"); !strings.Contains(got, ",e0.0,") {
+	// A multi-tenant request carries each member's key generation.
+	if got := fence(base, "team-a|team-b"); !regexp.MustCompile(`,e[0-9a-z]+\.[0-9a-z]+,s`).MatchString(got) {
 		t.Fatalf("multi-tenant fence %q", got)
 	}
 }
@@ -501,10 +502,17 @@ func TestAnswerCacheSettledDeleteQuietValidation(t *testing.T) {
 	}
 }
 
-// The epoch never goes back on a replica: a purge (admin flush) or an
-// eviction of its entry is written back from the replica's memory, and a
-// replica sharing the disk tier reads a delete made on another one within the
-// recheck interval.
+// The epoch never goes back on a replica, and a lost entry never brings an
+// old key generation back:
+//   - replicas that share the disk tier share the generation of a tenant's
+//     first settled request, a replica keeps its epoch until its recheck,
+//     and a replica that restarts on the disk reads a delete made on another;
+//   - a lost entry (a purge) gets a new generation, never the replica's own
+//     (that one may be from before a delete made elsewhere), and keeps the
+//     delete time the replica knows of;
+//   - of two epochs the later delete wins, so a replica whose generation came
+//     from a fast clock still takes a later delete;
+//   - the memo stays bounded and keeps the tenants with a delete.
 //
 // conformance: cache-answer-settled-ttl
 func TestAnswerCacheSettledTTLEpochNeverGoesBack(t *testing.T) {
@@ -520,48 +528,71 @@ func TestAnswerCacheSettledTTLEpochNeverGoesBack(t *testing.T) {
 		return c
 	}
 	a, b := newAnswerEpochs(shared()), newAnswerEpochs(shared())
-	if a.epoch("team-a") != 0 || b.epoch("team-a") != 0 {
-		t.Fatal("epoch before any delete")
+	first := a.epoch("team-a")
+	if first.gen == 0 || first.deleted != 0 {
+		t.Fatalf("first epoch %+v, want a generation and no delete", first)
+	}
+	disk.Flush()
+	if got := b.epoch("team-a"); got.gen != first.gen || got.deleted != 0 {
+		t.Fatalf("the other replica's first epoch %+v, want the shared generation %d", got, first.gen)
 	}
 	a.bump("team-a")
 	disk.Flush()
 	bumped := a.epoch("team-a")
-	if bumped == 0 {
-		t.Fatal("the delete did not bump the epoch")
+	if bumped.gen <= first.gen || bumped.deleted == 0 {
+		t.Fatalf("the delete gave %+v after %+v", bumped, first)
 	}
-	if b.epoch("team-a") != 0 {
-		t.Fatal("the other replica read the epoch before its recheck")
+	if got := b.epoch("team-a"); got.gen != first.gen {
+		t.Fatalf("the other replica read the epoch before its recheck: %+v", got)
+	}
+	// A replica that restarts on the disk reads the delete.
+	if got := newAnswerEpochs(shared()).epoch("team-a"); got.gen != bumped.gen || got.deleted != bumped.deleted {
+		t.Fatalf("a restarted replica: %+v, want %+v", got, bumped)
 	}
 	restore := cache.AdvanceClockForTesting(answerSettledEpochRecheck + time.Second)
 	defer restore()
-	if got := b.epoch("team-a"); got != bumped {
-		t.Fatalf("the other replica after its recheck: %d, want %d", got, bumped)
-	}
-	// The cache loses the entry (a purge): the replica keeps its epoch and
-	// writes it back.
+	// The cache loses the entry (a purge): a new generation, the delete time
+	// kept, and written back.
 	a.c.PurgeAll()
 	restore2 := cache.AdvanceClockForTesting(answerSettledEpochRecheck + time.Second)
 	defer restore2()
-	if got := a.epoch("team-a"); got != bumped {
-		t.Fatalf("after a purge: %d, want %d", got, bumped)
+	lost := a.epoch("team-a")
+	if lost.gen == bumped.gen || lost.gen == first.gen || lost.deleted != bumped.deleted {
+		t.Fatalf("after a purge: %+v, want a new generation and the delete time of %+v", lost, bumped)
 	}
-	if raw, ok := a.c.Get(answerEpochKey("team-a")); !ok || string(raw) != strconv.FormatInt(bumped, 10) {
+	if raw, ok := a.c.Get(answerEpochKey("team-a")); !ok || string(raw) != string(lost.encode()) {
 		t.Fatalf("the epoch was not written back: %q %v", raw, ok)
 	}
 	// A second delete moves it forward again, never back.
 	a.bump("team-a")
-	if a.epoch("team-a") <= bumped {
-		t.Fatal("a second delete did not move the epoch forward")
+	second := a.epoch("team-a")
+	if !second.newerThan(lost) || second.deleted <= bumped.deleted {
+		t.Fatalf("a second delete gave %+v after %+v", second, lost)
+	}
+	// A replica whose generation is larger than any other (a fast clock)
+	// still takes a delete made on another replica.
+	c := newAnswerEpochs(shared())
+	c.m["team-z"] = answerEpoch{gen: 1 << 62}
+	a.bump("team-z")
+	disk.Flush()
+	if got, want := c.epoch("team-z"), a.epoch("team-z"); got.gen != want.gen || got.deleted != want.deleted {
+		t.Fatalf("the replica with a large generation kept %+v, want the delete %+v", got, want)
+	}
+	// A stored entry that is no epoch is a lost one.
+	for _, raw := range []string{"", "0", "0,0", "x,1", "1,-1", "12"} {
+		if _, ok := decodeAnswerEpoch([]byte(raw)); ok {
+			t.Fatalf("%q read as an epoch", raw)
+		}
 	}
 	// The memo stays bounded: tenants with no delete are dropped past the bound.
 	for i := 0; i < answerSettledEpochMemoMax+10; i++ {
 		a.epoch("t" + strconv.Itoa(i))
 	}
 	a.mu.Lock()
-	n, kept := len(a.m), a.m["team-a"].value
+	n, kept := len(a.m), a.m["team-a"]
 	a.mu.Unlock()
-	if n > answerSettledEpochMemoMax+1 || kept <= bumped {
-		t.Fatalf("memo holds %d tenants, team-a %d", n, kept)
+	if n > answerSettledEpochMemoMax+2 || kept.deleted != second.deleted {
+		t.Fatalf("memo holds %d tenants, team-a %+v", n, kept)
 	}
 }
 

@@ -48,6 +48,9 @@ request:
     The proxy runs with -cache-answer-settled-ttl-query-range=1h and
     -debug-vl-calls-header. The request is asked, then asked again more than
     5 minutes later.
+  verify:
+    blocked_by: proxy_only
+    reason: "counts the proxy's own cache result and VictoriaLogs calls on a repeat with a settled TTL; Loki has no such header or counter"
 compare:
   mode: observed
   fields: [data.result]

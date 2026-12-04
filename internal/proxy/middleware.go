@@ -1064,8 +1064,18 @@ func (p *Proxy) compatCacheMiss(endpoint string, w http.ResponseWriter, r *http.
 	// metric query are read next to it (query_stats_loki.go).
 	p.startExactMetricBytesFor(w, r)
 	noStore := new(atomic.Bool)
-	rWithFlag := r.WithContext(context.WithValue(context.WithValue(r.Context(), compatCacheActiveCtxKey{}, true), compatNoStoreCtxKey{}, noStore))
-	next(capture, rWithFlag)
+	ctx := context.WithValue(context.WithValue(r.Context(), compatCacheActiveCtxKey{}, true), compatNoStoreCtxKey{}, noStore)
+	// A settled answer (a TTL longer than the near-now one) that is partial
+	// or degraded is kept for the near-now TTL only (answer_cache_settled.go).
+	nearNowTTL := p.compatAnswerTTL(endpoint)
+	var nearNow *answerNearNowMark
+	if ttl > nearNowTTL {
+		ctx, nearNow = withAnswerNearNowMark(ctx)
+	}
+	next(capture, r.WithContext(ctx))
+	if ttl > nearNowTTL && (nearNow.marked() || w.Header().Get(partialResponseHeader) != "") {
+		ttl = nearNowTTL
+	}
 	p.deriveQueryStatsTotalsFromCapture(r, endpoint, capture)
 	if compatCacheCaptureAllowed(capture.code, capture.flushed, w.Header()) && !noStore.Load() {
 		body := capture.CapturedBody()
