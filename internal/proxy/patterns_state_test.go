@@ -37,6 +37,9 @@ type fakeStateVL struct {
 
 var stateDigits = regexp.MustCompile(`[0-9]+`)
 
+// stateLimitPipe reads a counts query's trailing limit pipe.
+var stateLimitPipe = regexp.MustCompile(`\| limit (\d+)$`)
+
 // writeStateCounts answers the counts flow's groups query (each group of lines equal once numbers are collapsed,
 // with its smallest and largest line and earliest time) or its timeline query (each group's lines per step), as
 // VictoriaLogs answers them.
@@ -77,7 +80,15 @@ func writeStateCounts(w http.ResponseWriter, q string, rows []stateRow) {
 			g.first = row.at
 		}
 	}
-	for _, k := range order {
+	// The query's trailing limit pipe caps the rows, as VictoriaLogs caps them.
+	limit := len(order)
+	if m := stateLimitPipe.FindStringSubmatch(q); m != nil {
+		limit, _ = strconv.Atoi(m[1])
+	}
+	for n, k := range order {
+		if n >= limit {
+			break
+		}
 		g := groups[k]
 		out := map[string]string{"level": g.level, patternCountsGroupHash: g.key, "c": strconv.Itoa(g.n)}
 		if step > 0 {

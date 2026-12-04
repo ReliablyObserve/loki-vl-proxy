@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -357,4 +359,64 @@ func FuzzLabelFilterAfterParserLowering(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A label filter after a json or logfmt parser on a label the translation reads from a stored field spelled with dots
+// (an OpenTelemetry attribute: host_id is host.id) reads the stored field where the entry holds it and the parser's key
+// otherwise, as Loki's label of that name reads (semantics/otel-name-label-filter-after-parser; the answers are held to
+// Loki by TestOTelParsedLabelFilterMatchesLoki in internal/proxy). A label whose translation is not a dotted spelling
+// of it, service_name, a filter before the parser and an untranslated label keep their filters.
+//
+// conformance: semantics/otel-name-label-filter-after-parser
+func TestStoredDottedLabelAfterParser(t *testing.T) {
+	otel := func(s string) string {
+		switch s {
+		case "host_id":
+			return "host.id"
+		case "k8s_pod_name":
+			return "k8s.pod.name"
+		case "service_name":
+			return "service.name"
+		case "detected_level":
+			return "level"
+		case "trace_id":
+			return "traceID"
+		}
+		return s
+	}
+	for _, tc := range []struct{ q, want string }{
+		{`{app="a"} | logfmt | host_id!=""`, `app:="a" | unpack_logfmt | filter ((host.id:* "host.id":!"") OR (NOT host.id:* host_id:!""))`},
+		{`{app="a"} | json | host_id="h-1"`, `app:="a" | unpack_json | filter ((host.id:* "host.id":="h-1") OR (NOT host.id:* (host_id:="h-1" OR "host-id":="h-1")))`},
+		{`{app="a"} | logfmt | host_id=""`, `app:="a" | unpack_logfmt | filter ((host.id:* "host.id":="") OR (NOT host.id:* (host_id:="" "host-id":="")))`},
+		{`{app="a"} | logfmt | host_id!="h-1"`, `app:="a" | unpack_logfmt | filter ((host.id:* -"host.id":="h-1") OR (NOT host.id:* (-host_id:="h-1" -"host-id":="h-1")))`},
+		{`{app="a"} | logfmt | k8s_pod_name=~"pod-.*"`, `app:="a" | unpack_logfmt | filter ((k8s.pod.name:* "k8s.pod.name":~"pod-") OR (NOT k8s.pod.name:* (k8s_pod_name:~"pod-" OR "k8s.pod_name":~"pod-" OR "k8s_pod.name":~"pod-" OR "k8s-pod-name":~"pod-")))`},
+		// Not one: a filter before the parser, a label the translation does not spell with dots, an untranslated one.
+		{`{app="a"} | host_id="h-1" | logfmt`, `app:="a" "host.id":="h-1" | unpack_logfmt`},
+		{`{app="a"} | logfmt | trace_id="t"`, `app:="a" | unpack_logfmt | filter traceID:="t"`},
+		{`{app="a"} | logfmt | caller="c"`, `app:="a" | unpack_logfmt | filter caller:="c"`},
+	} {
+		expr, err := logql.Parse(tc.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := queryplan.Build(expr, queryplan.Inputs{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		queryplan.Resolve(p)
+		op, err := Plan(p, Profile{Label: otel, Caps: logsql.CapabilitiesFor("v1.54.0")})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.q, err)
+		}
+		if got := op.(physical.VLQuery).Text; got != tc.want {
+			t.Errorf("%s:\n got  %s\n want %s", tc.q, got, tc.want)
+		}
+		if _, err := logsql.Parse(op.(physical.VLQuery).Text); err != nil {
+			t.Errorf("%s: does not parse: %v", tc.q, err)
+		}
+		dotted := strings.Contains(tc.want, "NOT ")
+		if WritesStoredDottedLabel(p, Profile{Label: otel}) != dotted {
+			t.Errorf("%s: WritesStoredDottedLabel %v, want %v", tc.q, !dotted, dotted)
+		}
+	}
 }

@@ -313,3 +313,26 @@ func TestListedWindowChunksEdges(t *testing.T) {
 		}
 	})
 }
+
+// TestListedChunkShrinkAlwaysShrinks pins the cut of a chunk whose read passed its bound: by its rows when only they
+// passed theirs, else by listedChunkShrink, so a read over the body whose rows fit their bound (a fold read in chunks
+// by rows, matrixFold.chunkRows, noting a small row load) is still cut and the chunks end.
+//
+// conformance: metric-series-identity
+func TestListedChunkShrinkAlwaysShrinks(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		m    statsReadMeter
+		want int64
+	}{
+		{"over the body, rows within their bound", statsReadMeter{over: true, overBytes: true, rowsLoad: 0.01}, listedChunkShrink},
+		{"over the series, rows within their bound", statsReadMeter{over: true, overSeries: true, rowsLoad: 0.5}, listedChunkShrink},
+		{"over the body, no rows counted", statsReadMeter{over: true, overBytes: true}, listedChunkShrink},
+		{"over the rows, three times", statsReadMeter{over: true, rowsLoad: 3}, 5},
+		{"over the rows, just", statsReadMeter{over: true, rowsLoad: 1.01}, 2},
+	} {
+		if got := listedChunkShrinkFor(c.m); got != c.want {
+			t.Errorf("%s: shrink %d, want %d", c.name, got, c.want)
+		}
+	}
+}

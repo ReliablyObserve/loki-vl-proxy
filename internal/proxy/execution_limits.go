@@ -104,6 +104,8 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
+	MetadataSeriesReadRows int
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -182,6 +184,7 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxEntries:   DefaultJSONErrorCheckMemoMaxEntries,
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
+		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
 	}
 }
 

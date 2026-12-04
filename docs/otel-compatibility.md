@@ -129,6 +129,8 @@ LogQL:  {service_name="auth-svc", k8s_namespace_name="prod"}
 LogsQL: {service.name="auth-svc", k8s.namespace.name="prod"}
 ```
 
+After a `| json` or `| logfmt` parser, Loki's label of such a name is the stored attribute where the entry holds it and the parser's key otherwise (a key of the same name on the line is then `name_extracted`). A label filter there reads both: `| logfmt | host_id!=""` is written `filter ((host.id:* "host.id":!"") OR (NOT host.id:* host_id:!""))`, so lines that hold the key while the entry stores no `host.id` field are kept, as Loki keeps them. `service_name` is the exception (the proxy derives it for every entry). Registry case `semantics/otel-name-label-filter-after-parser`; a grouping by such a label over entries that hold both spellings is still open (`semantics/otel-label-grouping-after-parser`).
+
 ### Metadata Field Modes
 
 The proxy supports three metadata field exposure modes:

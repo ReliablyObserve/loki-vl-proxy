@@ -184,12 +184,11 @@ why: |
 
   Remaining differences: the same filters on a stored field or a stream
   label (held to their recorded difference by the metric differential);
-  Grafana's log volume, a grouping by detected_level over a drop of
-  __error__ alone (with both labels dropped the query carries no
-  conversion check and answers Loki's series), which
-  the ordered-JSON level evaluator (internal/proxy/ordered_json_metric.go, a
-  stats pushdown grouped by the stored level copies) answers outside the
-  plan; a
+  a drop of __error__ alone that leaves __error_details__ on the answer's
+  series: the series themselves (count_over_time(... | drop __error__ [r])),
+  and a count, avg, min or max of them, a without clause or a by clause
+  naming __error_details__, which tell apart the series Loki splits by it
+  (held by the metric differential); a
   line holding two spellings of an underscore name with disagreeing values
   (Loki reads the first); a label name with . or -, a leading underscore,
   and an extracted name
@@ -252,20 +251,43 @@ why: |
   The Explore visual page explore-numeric-equality-error-logs now records
   another concrete extra-stage axis on the shared generated data: status=1s
   after json retains the same 1000 log entries and conversion-error metadata
-  as Loki. Grafana adds | drop __error__ to its automatic count histogram;
-  that pipeline remains outside NumericEqualityErrorPipeline and answers
-  no series where Loki answers three. Raw Grafana answers and the remaining
-  difference are retained in
-  bench/numeric-equality/results/2026-11-20/visual-error-retention-comparison.json.
-  This histogram axis is open; the visual page is partial evidence, not a
-  strict matrix contract closing it.
+  as Loki. Grafana adds | drop __error__ to its automatic count histogram,
+  sum by (level, detected_level) (count_over_time(... | drop __error__
+  [$__auto])), which answered no series where Loki answers three (raw
+  Grafana answers retained in
+  bench/numeric-equality/results/2026-11-20/visual-error-retention-comparison.json).
+
+  Fixed 2026-12-03 (Grafana's log volume over a drop of __error__ alone):
+  a sum with no clause or a by clause without __error_details__ of
+  count_over_time, rate, bytes_over_time or bytes_rate adds up the series
+  Loki splits by __error_details__, so it answers as the drop of both
+  error labels; the lowering writes that select in the guarded form
+  (lower.errorDetailsSummedAway), and the response fence reads the same
+  decision. An instant request of such a sum is answered from VictoriaLogs'
+  stats over that text, as the range request is (lower.SummedNumericErrorDrop
+  in handleStatsCompatInstant): the row evaluator it took before counted
+  the lines but derived detected_level as unknown, and for an ungrouped
+  sum(rate(... | json | status>=500 | drop __error__ [1m])) answered one
+  series per stream instead of Loki's one (the stack A/B of 2026-12-03:
+  10 series on main). The visual page explore-numeric-ordering-error-logs (method>=1)
+  answered 0 volume series where Loki answers 3, on base and on the PR
+  before this fix. Proof: TestNumericDropOfErrorAloneUnderSum (the text and
+  the fence of each wrapper), TestNumericVolumeOverDropOfErrorAlone
+  (Grafana's spelling: the fence, and range and instant requests sent
+  to stats with no probe or raw read), and TestNumericFilterErrorMetricMatchLoki
+  (the level-grouped volume with one and with both labels dropped, a
+  grouping by detected_level alone, a sum by of rate and a sum of
+  bytes_over_time, closed against the Loki engine on every request kind,
+  VictoriaLogs v1.49.0 and v1.54.0; the series themselves and a count of
+  them still held).
 
   This does not close overflow, present-empty, sanitized/extracted-key,
   adjacent-filter or general malformed-parser gaps. The 81-query storage
   oracle still counts 126/7286 differences (semantics/label-filter-numeric-equality).
 
-  The historical Grafana ds_query cluster d5264820 binds the already-open automatic
-  histogram axis above: status=1s after JSON followed by drop __error__, grouped by
+  The historical Grafana ds_query cluster d5264820 binds the automatic
+  histogram axis above (now written in the guarded form; the cluster is
+  re-read by the next parity refresh): status=1s after JSON followed by drop __error__, grouped by
   level and detected_level. Both datasource requests return 200; the complete retained
   facets show three Loki series versus an empty proxy answer and the missing
   level/detected_level labels. Its origin is explore-numeric-equality-error-logs at 15m.
@@ -301,8 +323,8 @@ gap:
   effort: M
   area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go, internal/queryplan/lower/label_filter_numeric_syntax.go, printed through internal/logsql/template.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
-  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, the detected_level-grouped log volume, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
-  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
+  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, a drop of __error__ alone outside a sum that adds the series up, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
+  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericDropOfErrorAloneUnderSum; TestNumericVolumeOverDropOfErrorAlone; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"
     - "09c0093e"
