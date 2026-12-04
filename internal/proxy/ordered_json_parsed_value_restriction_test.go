@@ -588,17 +588,43 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 	if _, ok := parsedValueFilterOf(mustLabelFilterCondition(t, "ID", "=", "\xff")); ok {
 		t.Fatal("an invalid UTF-8 value restricts the read")
 	}
-	// A placeholder line built from fields (-json-line-fields-as-line-keys) restricts the read, and the restriction
-	// keeps every placeholder row (TestParsedValueRestrictionLineKeysMatchesFullRead).
+	// A placeholder line built from fields (-json-line-fields-as-line-keys) restricts the read. After `| json` only,
+	// the restriction keeps the placeholder rows a listed name gives the value; after `| logfmt`, or for a label
+	// named name_extracted, it keeps every placeholder row (TestParsedValueRestrictionLineKeysMatchesFullRead).
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
 	p.metadataFieldMode = MetadataFieldModeTranslated
 	p.jsonLineFieldsAsLineKeys = true
-	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`)
 	if !p.jsonLineKeysActive() {
 		t.Fatal("line keys are not active")
 	}
-	if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || !strings.HasSuffix(r.pipe, ` OR _msg:="`+vlDefaultMsgValue+`"`) {
-		t.Fatalf("restriction %+v with the flag on does not keep the placeholder rows", r)
+	placeholder := `_msg:="` + vlDefaultMsgValue + `"`
+	for _, c := range []struct {
+		query string
+		keeps bool
+		text  string
+	}{
+		{`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`, false, placeholder + ` AND ID:="v"`},
+		{`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" | json | n="1" [1m]))`, false, placeholder + ` AND n:="1"`},
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="v" [1m]))`, true, ` OR ` + placeholder},
+		{`sum by (detected_level) (count_over_time({app="a"} | json | ID_extracted="v" [1m]))`, true, ` OR ` + placeholder},
+	} {
+		plan, ok := compileOrderedJSONMetric(c.query)
+		if !ok {
+			t.Fatalf("%s: not an ordered metric plan", c.query)
+		}
+		r := p.parsedValueRestriction(p.labelTranslator, plan)
+		if r == nil || r.keepsPlaceholders != c.keeps || !strings.Contains(r.pipe, c.text) {
+			t.Fatalf("%s: restriction %+v, want keepsPlaceholders %v and %q in the pipe", c.query, r, c.keeps, c.text)
+		}
+		if _, err := logsql.ParseFilter(strings.TrimPrefix(r.pipe, " | filter ")); err != nil {
+			t.Fatalf("%s: restriction %q does not parse: %v", c.query, r.pipe, err)
+		}
+	}
+	// Without the flag nothing about placeholder rows is added.
+	p.jsonLineFieldsAsLineKeys = false
+	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" [1m]))`)
+	if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || r.keepsPlaceholders || r.placeholderKeys != nil || strings.Contains(r.pipe, "_msg:=") {
+		t.Fatalf("restriction %+v without the flag reads placeholder rows apart", r)
 	}
 }
 
@@ -1028,6 +1054,9 @@ func TestParsedValueRestrictionRefusalReadsFullRows(t *testing.T) {
 	}
 }
 
+// restrictionOutcomes are the outcomes noteRestriction records.
+var restrictionOutcomes = []string{"restricted", "placeholders_kept", "uncovered", "refused", "too_long", "unproven_cached"}
+
 // collectRestricted runs collectOrderedJSONMetric with a request telemetry and returns its series, the outcome its
 // parsed value restriction recorded (noteRestriction; "" when none) and its error.
 func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, start, end time.Time) (map[string]manualSeriesSamples, string, error) {
@@ -1038,7 +1067,7 @@ func collectRestricted(t *testing.T, p *Proxy, plan *orderedJSONMetricPlan, star
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	outcome := ""
-	for _, o := range []string{"restricted", "uncovered", "refused", "too_long", "unproven_cached"} {
+	for _, o := range restrictionOutcomes {
 		if n := rt.internalOpsByType[internalOperationBreakdownKey("parsed_value_restriction", o)]; n > 0 {
 			if outcome != "" || n != 1 {
 				t.Fatalf("more than one restriction outcome: %s, %s x%d", outcome, o, n)

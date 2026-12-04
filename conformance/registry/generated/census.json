@@ -4235,7 +4235,7 @@
       "detected_field_sample": 2,
       "expect:client_error": 12,
       "log_entries": 51,
-      "metric_points": 169,
+      "metric_points": 170,
       "pipeline_error": 7,
       "ranked_values": 2
     },
@@ -4654,6 +4654,7 @@
     "invalid_sort_on_log_query",
     "invalid_topk_on_log_query",
     "json_detected_level_volume_exact_filter",
+    "json_detected_level_volume_placeholder_filter",
     "json_error_filter_rate_outer_sum",
     "json_extraction_list_metric_projected_level",
     "json_extraction_list_projected_level",

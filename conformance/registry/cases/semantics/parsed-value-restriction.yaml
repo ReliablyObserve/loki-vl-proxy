@@ -47,18 +47,32 @@ why: |
 
   With -json-line-fields-as-line-keys (the Loki-compatible profile), the
   evaluator reads a row whose _msg is VictoriaLogs' placeholder against a
-  line rebuilt from the row's fields, so the value can be in that line and
-  not in _msg. The restriction first did not apply with the flag on: on a
-  production deployment the logs volume of a `| logfmt | ID = `v`` query
-  over a 3h range of a large selector read every row of the selector and
-  answered the 500 ResourceExhausted, with no parsed_value_restriction
-  outcome counted. The pipe now also keeps every placeholder row
-  (`_msg:="<placeholder>"`, the built-in value and a custom
-  -defaultMsgValue): the evaluator reads them as the full read does, and
-  every other row has its stored _msg as its line, so the proof above holds
-  for it. A request whose query reads a label no stage can give a
-  placeholder line already leaves those rows out (extra_filters), so for
-  such a query the clause reads no extra row.
+  JSON line rebuilt from the row's fields. Before, the restriction did not
+  apply with the flag on: a logs volume over a selector larger than the
+  decoded-body limit read every row and answered the 500 ResourceExhausted,
+  with no parsed_value_restriction outcome counted. Now every row whose _msg
+  is not the placeholder is restricted as above. After `| json` only, the
+  rebuilt line is a flat object of the row's stored fields, so a placeholder
+  row can give L the value only through a field named for L: the pipe keeps
+  the placeholder rows where one of the names it lists equals v
+  (`_msg:="<placeholder>" AND L:="v"`, the built-in value and a custom
+  -defaultMsgValue), outcome restricted. A listed field name whose key the
+  json parser reads as L and that the pipe does not list sends the request
+  to the full read. After `| logfmt`, or for a label named name_extracted,
+  the pipe keeps every placeholder row, outcome placeholders_kept. A request
+  whose query reads a label no stage can give a placeholder line already
+  leaves those rows out (extra_filters).
+
+  Decision (accepted trade-off of the shared budget): when the full read
+  follows the restricted read (an uncovered name), the request makes one
+  more VictoriaLogs read than a read without the restriction (+2.5% bytes in
+  the unit measurement: 2,151,475 against 2,098,816), and both reads share
+  one byte limit. A request whose full read alone fits just under
+  -ordered-json-metric-max-bytes (2,110,000 and 2,130,000 in that
+  measurement) then answers the ResourceExhausted error where the read
+  without the restriction answered 200. The unproven memo makes the next
+  request within its 30 s TTL read once. The remedy is a higher
+  -ordered-json-metric-max-bytes.
 
   Error answers: a row the restriction leaves out is one the filter drops,
   so a selector whose full read held a line over the evaluator's own bounds
@@ -108,11 +122,17 @@ compare:
     TestParsedValueRestrictionListingCalls,
     TestParsedValueRestrictionRefusalReadsFullRows, FuzzParsedValueRestriction
     (every line the evaluator keeps matches the restriction),
-    TestParsedValueRestrictionLineKeysLargeSelector (the volume shape with
-    -json-line-fields-as-line-keys over a capped body: 500 on the base build,
-    restricted and equal to the full read after) and
+    TestParsedValueRestrictionLineKeysLargeSelector (the logfmt volume shape
+    with -json-line-fields-as-line-keys over a capped body: 500 on the base
+    build, after it the read lets through only the rows that hold the value
+    and every placeholder row, outcome placeholders_kept, answer equal to the
+    full read), TestParsedValueRestrictionLineKeysPlaceholderVolume (the
+    `| json` volume shape over all placeholder rows and over nine in ten: 500
+    on the base build, after it only the placeholder rows whose field holds
+    the value are read, outcome restricted, answer equal to the full read) and
     TestParsedValueRestrictionLineKeysMatchesFullRead (the escape grid and
-    placeholder rows with the flag on, built-in and custom placeholder).
+    placeholder rows with the flag on, built-in and custom placeholder, keys
+    the json parser sanitizes, stream labels, empty and padded values).
     Against Loki: TestParsedValueRestrictionKeepsRecordedLokiLabels (every
     label recorded Loki gives a line, with a value a restriction covers, is
     kept by that label's restriction) and
