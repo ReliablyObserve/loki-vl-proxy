@@ -550,6 +550,13 @@ func TestNestedValueGuardRace(t *testing.T) {
 				func(ctx context.Context) ([]byte, error) {
 					if h, ok := ctx.Value(rawReadHedgeKey{}).(*rawReadHedge); ok && c.raw.large {
 						h.once.Do(func() { close(h.large) })
+						// The guarded goroutine chooses at random between the closed hedge and its own cancelled context
+						// when both are ready, so the raw side answers only after the guarded side started: the test
+						// then sees the guarded side cancelled (a slow scheduler, as under -race, made it flaky).
+						deadline := time.Now().Add(5 * time.Second)
+						for !guardStarted.Load() && time.Now().Before(deadline) {
+							time.Sleep(time.Millisecond)
+						}
 					}
 					if err := wait(ctx, c.raw.delay, &rawCancelled); err != nil {
 						return nil, err
