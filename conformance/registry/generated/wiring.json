@@ -693,6 +693,7 @@
       "internal/proxy/pattern_miner_answers_test.go",
       "internal/proxy/pattern_tie_order_test.go",
       "internal/proxy/pattern_tokenizer_test.go",
+      "internal/proxy/patterns_cancel_test.go",
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
@@ -1261,6 +1262,7 @@
       "internal/proxy/pattern_cluster_test.go",
       "internal/proxy/pattern_loki_answers_test.go",
       "internal/proxy/pattern_tie_order_test.go",
+      "internal/proxy/patterns_cancel_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
@@ -2576,6 +2578,7 @@
     ],
     "semantics/parsed-value-restriction": [
       "internal/proxy/ordered_json_parsed_value_restriction_test.go",
+      "internal/proxy/ordered_json_value_restriction_escape_lines_test.go",
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/ordered_json_value_restriction_oracle_test.go"
     ],
@@ -2628,6 +2631,9 @@
     "semantics/patterns-history-window-row-bound": [
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_history_vl_test.go"
+    ],
+    "semantics/patterns-stop-when-the-client-leaves": [
+      "internal/proxy/patterns_cancel_test.go"
     ],
     "semantics/pipeline-error-text-parity": [
       "internal/proxy/json_parser_error_check_handler_test.go",
@@ -3761,7 +3767,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 822,
+  "registry_items": 823,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5612,6 +5618,9 @@
       "semantics/json-error-filter-metric-split-pushdown",
       "semantics/pipeline-error-text-parity"
     ],
+    "internal/proxy/ordered_json_value_restriction_escape_lines_test.go": [
+      "semantics/parsed-value-restriction"
+    ],
     "internal/proxy/ordered_json_value_restriction_line_keys_test.go": [
       "semantics/parsed-value-restriction"
     ],
@@ -5705,6 +5714,11 @@
     ],
     "internal/proxy/patterns_backend_failure_test.go": [
       "semantics/error-layer-silent-success"
+    ],
+    "internal/proxy/patterns_cancel_test.go": [
+      "loki_api_v1_patterns",
+      "patterns-loki-mining",
+      "semantics/patterns-stop-when-the-client-leaves"
     ],
     "internal/proxy/patterns_counts_test.go": [
       "drilldown/patterns-full-range-counts",
@@ -8510,7 +8524,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1045,
+  "tests_with_markers": 1047,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8669,5 +8683,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 552
+  "wired_items": 553
 }

@@ -1128,6 +1128,17 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 			`{"level":"info","msg":"request done"}`,
 		},
 	}, tenant)
+	// The restriction over lines that hold a \u escape outside the filtered key: the read keeps only the line with
+	// the value and the lines with an escape and the key ID (logfmtKeyPattern), not every line with an escape.
+	pushStreamForTenant(t, ingestionAnchor, streamDef{
+		Labels: map[string]string{"app": "matrix-restriction-escapes", "query_semantics_run_id": tenant},
+		Lines: []string{
+			`level=error ID=0x5a17c0de4b9e2f8137a6d0c4e95b28f7a3c1d6e04f9b72a8c5d3e1f60b4a9c27 msg="db \"pool\" exhausted"`,
+			`level=info caller=main.go:12 msg="colour \u001b[0m done"`,
+			`level=warn caller=main.go:40 msg="colour \u001b[1m bold"`,
+			`level=info ID=0x1111 msg="colour \u001b[0m done"`,
+		},
+	}, tenant)
 	// Raw-complement queries retain their recorded one-minute window. Seed
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
@@ -1143,6 +1154,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-json",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-placeholder",query_semantics_run_id=%q}`, tenant), tenant)
+	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-escapes",query_semantics_run_id=%q}`, tenant), tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		selector := fmt.Sprintf(`{app=%q,query_semantics_run_id=%q}`, witness.Stream.Labels["app"], tenant)
 		waitForLokiMetricDataSelectorForTenant(t, selector, tenant)
