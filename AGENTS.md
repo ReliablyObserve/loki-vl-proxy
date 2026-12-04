@@ -513,6 +513,34 @@ description before it relies on CI. CI confirms the evidence; it is not the firs
 - Release, documentation, CI and test-only pull requests keep their exemption from product visuals and show their own
   local check results.
 
+## Compare with the right baselines in every PR (hard rule)
+
+Every pull request names which baselines it compares with, and shows the comparison as tables with versions and the
+base SHA. The baselines depend on what the change touches.
+
+- **The change touches a Loki component:** compare with real Loki, next to the base and the PR. A Loki component is
+  anything a client sees as Loki: LogQL parsing, validation and planning, the `query` and `query_range` routes and
+  every other Loki route, response shapes, error answers, labels, series, patterns, volume, detected fields and
+  levels, tail, Explore, Logs Drilldown and the Grafana Loki data source. Show Loki, base and PR for the answers
+  (data and errors) and for the timing (cold, repeat and refresh), with the VictoriaLogs calls of each. Use recorded
+  Loki answers or a live Loki of the pinned version.
+- **The change touches only the proxy-to-VictoriaLogs side:** compare with VictoriaLogs and the base. This covers the
+  VictoriaLogs read path, the LogsQL text the proxy sends, VictoriaLogs caching and coalescing, connections, and
+  limits on that side. Show the direct VictoriaLogs answer and timing, the base and the PR. Prove that no
+  client-visible answer changes: a differential of the client answers of the PR against the base, and against
+  recorded Loki where the shape has a Loki answer.
+- **Codes are verified like answers (hard rule).** Every status code, errorType, error text and header that Loki
+  sets, for every shape the change touches, is verified against Loki exactly like query correctness, data answers and
+  performance. The Error answers section shows Loki, base and PR rows (recorded Loki answers or a live Loki of the
+  pinned version). Where the base differs from Loki, the PR answers Loki's. Limits and refusals are decided in one
+  place, the limit resolver (`internal/proxy/limit_resolver.go`, the limits registry and `TestLimitSites`), so similar
+  queries get the same code. A query Loki rejects fast is rejected at the first step, with Loki's text and as fast as
+  the base. No inline bound, no free-text limit error, and no VictoriaLogs status or text reaches a client.
+- When it is unclear which class the change is in, it touches a Loki component: compare with Loki.
+- State the class and the reason in the body, in the Local proof section. Name the baselines in the table headings:
+  Loki version, VictoriaLogs version and the base SHA. A comparison with a baseline that does not apply is not
+  evidence. A missing baseline that applies is a blocker, like a missing visual.
+
 ## AST/planner changes require runtime API and Grafana proof
 
 A microbenchmark alone does not prove an AST/planner optimization. Every

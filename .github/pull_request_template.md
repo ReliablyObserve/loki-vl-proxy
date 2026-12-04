@@ -15,6 +15,7 @@
 
 - date, head SHA, versions and data set of the run on your own isolated stack
 - the data this change moves, as tables: metrics scraped with the actions that produced them, or main vs PR vs Loki answers, VictoriaLogs calls, timings and load
+- the comparison class and its baselines: a Loki component touched means Loki + base + PR (answers, errors, timing); only the proxy-to-VictoriaLogs side touched means VictoriaLogs + base + PR, with proof that no client-visible answer changes and its status codes, errorTypes and texts checked against Loki like the answers (AGENTS.md, "Compare with the right baselines in every PR")
 - screenshots of the panels or Explore/Logs Drilldown scenes that show the change, plus controls (images under `pr-<number>-local/` on `pr-visuals`); release, CI, documentation and test-only PRs show their local check results instead
 - what was not verified, and later commits the run does not cover
 
