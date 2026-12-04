@@ -83,6 +83,15 @@ func parserLowering(t testing.TB, q string, prof parserProfile) (lowered, legacy
 		return "", "", "", false, false, false
 	}
 	lowered = op.(physical.VLQuery).Text
+	if WritesStoredDottedLabel(p, Profile{Label: prof.label}) {
+		// A filter after a parser on a label read from a stored field spelled with dots: the lowering reads the stored
+		// field or the parsed key, the translator the stored field alone (semantics/otel-name-label-filter-after-parser,
+		// TestStoredDottedLabelAfterParser and TestOTelParsedLabelFilterMatchesLoki): not compared. The text must parse.
+		if _, err := logsql.Parse(lowered); err != nil {
+			t.Fatalf("%s: the lowered %s does not parse: %v", q, lowered, err)
+		}
+		return "", "", "", false, false, false
+	}
 	legacy = QuoteKeywordFieldText(legacy)
 	want, err := logsql.Parse(legacy)
 	if translatorMangledByKeywordKey(q) {

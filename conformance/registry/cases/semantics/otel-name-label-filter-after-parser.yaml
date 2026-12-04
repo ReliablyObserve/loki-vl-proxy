@@ -1,9 +1,10 @@
 id: semantics/otel-name-label-filter-after-parser
-title: Under the default label style, a label filter after a parser on a known OpenTelemetry name reads the dotted field, not the line's key (open)
+title: Under the default label style, a label filter after a parser on a known OpenTelemetry name read the dotted field, not the line's key (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
+  - parser-error-and-label-collision
 consumer: explore
 why: |
   Recorded 2026-11-12 by TestPlanMatchesLokiOnLogQueries (internal/querycorpus): Loki's pipeline through the Loki oracle (test/oracle/loki process, Loki's exported packages), VictoriaLogs v1.53.0 and v1.49.0 through the store oracle (rows as the Loki push API hands them over), the rows through the proxy's query_range handler (default label style and metadata mode).
@@ -13,31 +14,98 @@ why: |
   | `{service_name="otel-collector"} \| json \| service_version!=""` | `{"msg":"harvested","service_version":"z"}` | keeps it | drops it |
   | `{env="production"} \| json \| pipeline=...\| k8s_namespace_name=...` (the values in back quotes) | `{"pipeline":"metrics/prometheus","k8s_namespace_name":"monitoring"}` | keeps it | drops it |
 
-  With -label-style=underscores (the default) the plan writes the label as
+  With -label-style=underscores (the default) the plan wrote the label as
   VictoriaLogs' OpenTelemetry name (`filter "service.version":!""`), right for
   the stored attribute but not for the key the parser read from the line, which
   keeps its underscores.
+
+  Under the default `-label-style=underscores`, the label translation reads a
+  known OpenTelemetry attribute from its dotted field (host_id is host.id,
+  k8s_pod_name k8s.pod.name, service_version service.version) and a learned
+  alias from the field it was learned from. A label filter after a json or
+  logfmt parser on such a name was written as a filter on that stored field
+  alone: `| logfmt | host_id!=""` became `filter "host.id":!""`, so a line
+  that holds the key host_id while the entry stores no host.id field was
+  dropped. The Logs Drilldown Fields breakdown `sum by (host_id)
+  (count_over_time({...} | logfmt | drop __error__, __error_details__ |
+  host_id!="" [1m]))` answered no series where Loki answered one per host
+  (measured on Loki 3.7.10 and VictoriaLogs v1.54.0 and v1.49.0: 0 series,
+  Loki 50), and so did the log query `{...} | logfmt | host_id="h-1"`. With
+  `-translate-otel-attributes=false` the proxy answered like Loki.
+
+  Loki's label of that name is the stored value where the entry holds it
+  (structured metadata or a stream label; the parser's key is then
+  name_extracted) and the parser's key otherwise. The query plan now writes
+  `((host.id:* <filter on host.id>) OR (NOT host.id:* <filter on the parsed
+  keys>))`, the construction it already used for a -field-mapping alias. The
+  string translator, frozen, still writes the stored field alone; the shadows
+  count those rows as this case's known divergence.
+
+  Answers cached before the fix are not served: the response keys of such a
+  filter on a built-in OpenTelemetry name carry the fence
+  `@otel-label-after-parser-v1:` (TestOTelLabelAfterParserFence); an answer
+  over a learned alias expires with its cache entry.
+
+  Scope: a translation whose field spells the label with dots
+  (translate.StoredDottedSpelling): the built-in OpenTelemetry names, learned
+  aliases of that form and a -field-mapping whose field is such a spelling.
+  service_name is not one (the proxy derives it for every entry). A mapping
+  to a field that is not a dotted spelling (trace_id to traceID) still filters
+  the stored field alone. The grouping of such a label and a stored field
+  overwritten by a dotted key on the line are open
+  (semantics/otel-label-grouping-after-parser). A query whose label filter the
+  lowering leaves to the string translator (a construct it does not write, such
+  as a json extraction list naming the label, or a service_name filter under the
+  stream-labels profile) still filters the stored field alone.
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: '{service_name="otel-collector"} | json | service_version!=""'
-    start: 'now-1h'
-    end: 'now'
-    limit: '100'
+    query: 'sum by (host_id) (count_over_time({app="otel-parsed-label"} | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
   headers:
     X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+corpus:
+  dimensions:
+    shapes:
+      - query: '{service_name="otel-collector"} | json | service_version!=""'
+      - query: '{app="otel-parsed-label"} | logfmt | host_id="h-1"'
+      - query: 'sum by (k8s_pod_name) (count_over_time({app="otel-parsed-label"} | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))'
 compare:
-  mode: observed
-  fields: [status, streams.values]
+  mode: exact
+  fields: [status, series_labels, values]
   expect: |
-    Loki's lines: a label filter after a parser reads the key as the line spells it.
+    HTTP 200 with Loki's series and values: one series per host_id the lines
+    hold. A label filter after a parser reads the stored attribute where the
+    entry holds it and the key as the line spells it otherwise. Unit proof: TestStoredDottedLabelAfterParser (internal/queryplan/lower:
+    the filter's text and the cases left as they were). Against Loki:
+    TestOTelParsedLabelFilterMatchesLoki (internal/proxy, LVP_RUN_ORACLES=1:
+    22 metric queries and 10 log queries over logfmt and json lines with the
+    keys on the line, spelled with dots, missing, and stored as structured
+    metadata, equal to Loki's recorded engine and pipeline answers on
+    VictoriaLogs v1.49.0 and v1.54.0). Live:
+    TestCompat_OTelNamedLabelFilterAfterParserLikeLoki (test/e2e-compat, group
+    core: six metric shapes at an instant and over a range and three log
+    queries over logfmt and JSON lines against real Loki).
 gap:
-  status: open
+  status: fixed
   impact: explore-visible
   effort: M
-  area: 'internal/queryplan/lower (label names after a parser under the underscores label style)'
-  loki: 'the recorded answers above (Loki oracle, 2026-11-12)'
-  proxy: 'drops the line'
-  planned_test: 'TestPlanMatchesLokiOnLogQueries (internal/querycorpus), listed in testdata/loki-differential-known.json'
+  area: 'internal/queryplan/lower/label_filter_parsed.go parsedLeaf, internal/translate/label_filter_parsed.go StoredDottedSpelling'
+  loki: 'after a parser, a label is the stored value where the entry holds it and the parsed key otherwise (Loki oracle 2026-11-12 above; recorded engine answers, otel_parsed_label_filter)'
+  proxy: 'the filter read the stored OpenTelemetry field alone'
+  planned_test: 'TestOTelParsedLabelFilterMatchesLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries (internal/querycorpus), TestCompat_OTelNamedLabelFilterAfterParserLikeLoki (test/e2e-compat, group core)'
+  fixed_by: "this change"
   clusters: []
+  visual: none
+  visual_reason: 'the visual stack''s log generator writes OpenTelemetry-named keys only on entries that also store the dotted field (otel-collector stores service.version), so no Grafana page over its data shows the difference; the scenes explore-A and explore-F run the changed filter over the stored field (their answers must not change). The difference is shown by the recorded differential, the e2e test and the case stream of test/casefixtures'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -203,13 +203,6 @@
     },
     "q": "{service_name=\"api-gateway\"} | json | ip=ip(\"10.1.0.0/16\")"
   },
-  "q-4e652fcef172": {
-    "classes": {
-      "categorized: drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser",
-      "drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser"
-    },
-    "q": "{service_name=\"otel-collector\"} | json | service_version!=\"\""
-  },
   "q-53b248ab4c5a": {
     "classes": {
       "adds a label Loki does not have": "semantics/logfmt-malformed-lines",
@@ -220,13 +213,6 @@
       "misses __error_details__": "semantics/parse-error-labels-on-log-lines"
     },
     "q": "{service_name=\"cache-redis\"} | logfmt --strict"
-  },
-  "q-5b55bd0b1be0": {
-    "classes": {
-      "categorized: drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser",
-      "drops a line Loki keeps": "semantics/otel-name-label-filter-after-parser"
-    },
-    "q": "{env=\"production\"} | json | pipeline=`metrics/prometheus` | k8s_namespace_name=`monitoring`"
   },
   "q-6193dc2233fb": {
     "classes": {

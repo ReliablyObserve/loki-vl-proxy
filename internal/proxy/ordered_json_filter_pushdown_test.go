@@ -420,7 +420,13 @@ func (f *fakeLogsQLFilter) fieldFilter() bool {
 		return value != ""
 	case strings.HasPrefix(f.src[f.pos:], "="):
 		f.pos++
-		return value == f.quoted()
+		exact := f.quoted()
+		if strings.HasPrefix(f.src[f.pos:], "*") {
+			// An exact-prefix filter, field:="text"*.
+			f.pos++
+			return strings.HasPrefix(value, exact)
+		}
+		return value == exact
 	case strings.HasPrefix(f.src[f.pos:], "~"):
 		f.pos++
 		pattern := f.quoted()
@@ -866,7 +872,7 @@ func (f *pushdownFakeVL) applyPipes(t testing.TB, query string, row pushdownRow)
 				}
 			}
 			values = kept
-		case strings.HasPrefix(pipe, "stats "), strings.HasPrefix(pipe, "limit "), strings.HasPrefix(pipe, "sort "):
+		case strings.HasPrefix(pipe, "stats "), strings.HasPrefix(pipe, "limit "), strings.HasPrefix(pipe, "sort "), strings.HasPrefix(pipe, "first "):
 		default:
 			t.Errorf("fake VL: unsupported pipe %q", pipe)
 			return nil, false
@@ -1063,7 +1069,9 @@ func newPushdownFakeVL(t testing.TB, rows []pushdownRow, stored func(string) str
 				_, _ = w.Write([]byte(line))
 				return
 			}
-			guard := strings.HasSuffix(query, " | limit 1")
+			// A `| first 1 by (_time)` lookup is a guard answering its earliest row.
+			earliest := strings.HasSuffix(query, " | first 1 by (_time)")
+			guard := strings.HasSuffix(query, " | limit 1") || earliest
 			fake.mu.Lock()
 			switch {
 			case guard && isLogfmtCandidateProbe(query):
@@ -1076,7 +1084,20 @@ func newPushdownFakeVL(t testing.TB, rows []pushdownRow, stored func(string) str
 			}
 			fake.mu.Unlock()
 			w.Header().Set("Content-Type", "application/x-ndjson")
-			for _, row := range fake.rows {
+			rows := fake.rows
+			if earliest {
+				var first []pushdownRow
+				for _, row := range fake.rows {
+					if ts := row.ts.UnixNano(); ts < start || ts >= end || !fakeLogsQLMatch(t, splitLogsQLPipes(query)[0], fake.values(row)) || !fake.guardMatches(t, query, row) {
+						continue
+					}
+					if first == nil || row.ts.Before(first[0].ts) {
+						first = []pushdownRow{row}
+					}
+				}
+				rows = first
+			}
+			for _, row := range rows {
 				ts := row.ts.UnixNano()
 				if ts < start || ts >= end {
 					continue
