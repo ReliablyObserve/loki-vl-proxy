@@ -39,6 +39,34 @@ why: |
   - the hazard filter: 0.07 ms.
   The lines each probe selects are the same on both versions (VictoriaLogs'
   store, adversarial lines) and in Go's regexp (edge table, fuzz).
+
+  The `| logfmt` parse-risk probe (logfmtParseRisk, #2004) held the same kind
+  of class in its line-shape regexps: `[^\x00-\x20="]` four times per token
+  pattern, twice per line, `[^"\\\x00-\x1f]`, and `[^ ]` and `.` in the
+  repeated-key test. Its runs are now written with vlNotInRun too
+  (newLogfmtRiskPatterns). A one-or-more run is a branch that starts with a
+  non-letter and a branch that starts with a letter, so the parser cannot
+  merge two single classes back into the wide one. Measured on 2026-12-04
+  with VictoriaLogs v1.54.0 and v1.49.0 run in process (test/oracle/vl
+  serve), on the A/B generator's payment-service lines (21,600 rows in 1h,
+  129,600 in 6h, `level` a stream label), J =
+  `sum by (level, detected_level) (count_over_time({app="payment-service",env="production"} | logfmt | provider="stripe" | drop __error__, __error_details__ [1m]))`
+  and K = `sum by (detected_level) (count_over_time({app="payment-service",env="production"} | logfmt | currency="EUR" [1m]))`:
+  - the probe alone over a window with no row (VictoriaLogs' fixed cost):
+    J 148 -> 1.4 ms, K 71 -> 0.9 ms (v1.54.0);
+  - the probe text build in the proxy: 5.0 -> 3.7 µs, 61 -> 57 allocs,
+    6.3 -> 7.9 KiB (the text is longer);
+  - the per-line match in Go's regexp: 4.2 -> 5.7 µs per 3 lines (+35%).
+  The new text is longer (about 830 bytes per key against 460). A probe
+  that would pass VictoriaLogs' default -search.maxQueryLen (20 or more
+  keys), or that VictoriaLogs refuses as too long, is sent in the [^set]
+  spelling (shortLogfmtRiskPatterns, through gatedRiskExists), so such a
+  query keeps the base's call and verdict
+  (TestLogfmtParseRiskShortSpellingWhenTooLong). The cold and refresh
+  request times are in the pull request (in process, not the A/B stack). The probe selects the same lines: Go's regexp over the
+  restriction grid's lines and the edge lines, a fuzz target, and
+  VictoriaLogs' store on v1.49.0 and v1.54.0; and the J and K grid answers
+  are the base's, byte for byte, on both versions.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -70,10 +98,10 @@ gap:
   visual: none
   visual_reason: 'a latency change: the probes select the same lines, so every answer and every panel is the base''s'
   effort: S
-  area: 'internal/proxy/vl_regexp_class.go vlNotInRun; internal/proxy/ordered_json_metric.go orderedJSONEscapedKey, detectedLevelEscapedValue, detectedLevelKeysQuery; internal/proxy/ordered_json_valid_split.go jsonLokiRejectHazard'
+  area: 'internal/proxy/vl_regexp_class.go vlNotInRun; internal/proxy/ordered_json_metric.go orderedJSONEscapedKey, detectedLevelEscapedValue, detectedLevelKeysQuery, newLogfmtRiskPatterns; internal/proxy/ordered_json_valid_split.go jsonLokiRejectHazard'
   loki: 'none: Loki runs no probes'
-  proxy: 'a [^"]-style class in three probe regexps costs VictoriaLogs 7-24 ms of query parse per probe round (v1.49.0, v1.53.0)'
-  planned_test: 'proxy TestVLNotInMatchesTheNegatedClass, TestVLNotInPatternsHoldNoWideLetterClass, TestVLNotInPrintsCheaply, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1, v1.49.0 and v1.53.0), FuzzVLNotInMatchesTheNegatedClass, BenchmarkVLNotInMatch; bench/ab sets keep-series-grouping, extracted-pushdown, extracted-suffix, level-filter-stored, json-filter-pushdown, metric-latency-gap'
+  proxy: 'a [^"]-style class in three probe regexps costs VictoriaLogs 7-24 ms of query parse per probe round (v1.49.0, v1.53.0); the logfmt parse-risk probe''s classes cost it 71-148 ms per request (v1.49.0, v1.54.0)'
+  planned_test: 'proxy TestVLNotInMatchesTheNegatedClass, TestVLNotInPatternsHoldNoWideLetterClass, TestVLNotInPrintsCheaply, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1, v1.49.0 and v1.53.0), FuzzVLNotInMatchesTheNegatedClass, BenchmarkVLNotInMatch; TestLogfmtRiskPatternsMatchTheNegatedClassSpelling, TestLogfmtParseRiskShortSpellingWhenTooLong, TestLogfmtRiskPatternsHoldNoWideLetterClass, TestLogfmtRiskPatternsPrintCheaply, TestLogfmtRiskPatternsVictoriaLogsSelectTheSameLines (LVP_RUN_ORACLES=1, v1.49.0 and v1.54.0), FuzzLogfmtRiskPatternsMatchTheNegatedClass, BenchmarkLogfmtParseRiskQueries, BenchmarkLogfmtRiskPatternsPrint, BenchmarkLogfmtRiskPatternsMatch; bench/ab sets keep-series-grouping, extracted-pushdown, extracted-suffix, level-filter-stored, json-filter-pushdown, metric-latency-gap'
   clusters: []
 perf:
   max_ratio: 2.0
