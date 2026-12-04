@@ -294,6 +294,8 @@
     "profiles/volume-detected-level-extension | compare:observed",
     "profiles/volume-detected-level-extension | gap:documented",
     "profiles/volume-detected-level-extension | query",
+    "quality/answer-cache-settled-ttl | compare:observed",
+    "quality/answer-cache-settled-ttl | query",
     "quality/bare-parser-fold-projection-unverified | compare:observed",
     "quality/bare-parser-fold-projection-unverified | gap:open",
     "quality/bare-parser-fold-projection-unverified | query",
@@ -1599,6 +1601,7 @@
     "versions/stats-bucket-label-v1.45 | query"
   ],
   "claim_cells": [
+    "cmd/proxy/answer_cache_ttl_test.go | cache-answer-settled-ttl",
     "cmd/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "cmd/proxy/answer_cache_ttl_test.go | cache-restart-handover",
     "cmd/proxy/cache_handover_scope_test.go | cache-restart-handover",
@@ -1809,6 +1812,7 @@
     "internal/metrics/request_flow_test.go | observability-query-flow",
     "internal/metrics/request_signals_test.go | observability-cache-reuse-signals",
     "internal/metrics/scrape_assets_test.go | observability-metrics-histograms-and-labels",
+    "internal/metrics/settled_answers_test.go | cache-answer-settled-ttl",
     "internal/metrics/vl_savings_test.go | observability-vl-savings",
     "internal/middleware/coalescer_body_limit_test.go | limits/label-values-response-cap",
     "internal/middleware/coalescer_cancel_test.go | backend-deadlines-and-cancellation",
@@ -1838,6 +1842,9 @@
     "internal/proxy/alerting_tenant_label_test.go | prometheus_api_v1_rules",
     "internal/proxy/alerting_tenant_label_test.go | semantics/tenant-label-default-aliases",
     "internal/proxy/alerting_tenant_label_test.go | tenant-label-isolation",
+    "internal/proxy/answer_cache_settled_admission_test.go | cache-answer-settled-ttl",
+    "internal/proxy/answer_cache_settled_test.go | cache-answer-settled-ttl",
+    "internal/proxy/answer_cache_settled_test.go | quality/answer-cache-settled-ttl",
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "internal/proxy/answer_stream_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/answer_stream_unix_test.go | metric-identity/structured-metadata-splits-series",
@@ -4247,6 +4254,7 @@
     "test/e2e-fleet/query_range_window_moved_reuse_test.go | semantics/query-range-window-full-limit-reads",
     "test/e2e-fleet/restart_handover_test.go | cache-restart-handover",
     "test/e2e-fleet/service_name_route_test.go | semantics/service-name-stream-route",
+    "test/e2e-fleet/settled_answers_test.go | cache-answer-settled-ttl",
     "test/e2e-fleet/settled_steps_test.go | quality/query-range-settled-steps",
     "test/e2e-fleet/stats_extent_large_answer_test.go | quality/query-range-extent-cache",
     "test/e2e-fleet/stats_extent_large_answer_test.go | quality/query-range-extent-cache-large-answer",
@@ -4270,12 +4278,12 @@
       "any": 53,
       "api": 128,
       "drilldown": 78,
-      "explore": 295,
+      "explore": 296,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1047,
+      "go": 1051,
       "playwright": 3
     },
     "page_kinds": {
@@ -4297,7 +4305,7 @@
     "shape_covers_distinct": 136,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 554
+    "wired_items": 556
   },
   "gates": [
     "A/B shape selection",

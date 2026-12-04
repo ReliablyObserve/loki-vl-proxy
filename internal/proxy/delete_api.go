@@ -258,6 +258,9 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	p.log.Warn("DELETE started", "tenant", tenant, "task_id", task.TaskID)
 	// The tenant's index segments are not read again (index_store.go).
 	p.indexStore.dropTenantScopes(getOrgID(r.Context()))
+	// Nor are its settled answers (answer_cache_settled.go): their keys carry
+	// the tenant's delete epoch.
+	p.answerEpochs.bump(tenant)
 	return nil
 }
 
