@@ -273,3 +273,26 @@ func TestLogBodyKeysAreInTheDocs(t *testing.T) {
 		}
 	}
 }
+
+// A backend_body_read line turns elapsed_seconds into milliseconds in its body. A value of another type leaves the
+// pair out of the body instead of panicking.
+//
+// conformance: observability-slow-query-log
+func TestLogBodyElapsedSecondsOfBodyRead(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(newBodyHandler(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}), logBodyLogfmt))
+	log.Info("backend_body_read", "backend.route", "/select/logsql/query", "outcome", "eof", "elapsed_seconds", 0.25)
+	log.Info("backend_body_read", "backend.route", "/select/logsql/query", "outcome", "eof", "elapsed_seconds", "not a number")
+	lines := allLines(t, &buf)
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2", len(lines))
+	}
+	first, _ := lines[0]["msg"].(string)
+	if !strings.Contains(first, "loki_vl_proxy.duration_ms=250.000") {
+		t.Errorf("a float elapsed_seconds is not in the body in milliseconds: %q", first)
+	}
+	second, _ := lines[1]["msg"].(string)
+	if strings.Contains(second, "not a number") || !strings.HasPrefix(second, "backend_body_read ") {
+		t.Errorf("a value of another type must leave its pair out of the body: %q", second)
+	}
+}

@@ -288,10 +288,10 @@ func (p *Proxy) tenantMiddleware(next http.Handler) http.Handler {
 					p.writeLokiTenantRefusal(w, r.URL.Path, rpe)
 					return
 				}
-				p.writeError(w, rpe.status, rpe.msg)
+				p.writeErrorCtx(r.Context(), w, rpe.status, rpe.msg)
 				return
 			}
-			p.writeError(w, http.StatusBadRequest, err.Error())
+			p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, err.Error())
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -314,7 +314,7 @@ func (p *Proxy) adminMiddleware(next http.Handler) http.Handler {
 			// of a guessed token matched. A missing or empty header never
 			// equals a configured (non-empty) token.
 			if subtle.ConstantTimeCompare([]byte(got), []byte(p.adminAuthToken)) != 1 {
-				p.writeError(w, http.StatusUnauthorized, "admin authentication required")
+				p.writeErrorCtx(r.Context(), w, http.StatusUnauthorized, "admin authentication required")
 				return
 			}
 		}
@@ -413,7 +413,7 @@ func (p *Proxy) peerCacheMiddleware(next http.Handler) http.Handler {
 			got := r.Header.Get("X-Peer-Token")
 			if subtle.ConstantTimeEq(int32(len(got)), int32(len(p.peerAuthToken))) != 1 ||
 				subtle.ConstantTimeCompare([]byte(got), []byte(p.peerAuthToken)) != 1 {
-				p.writeError(w, http.StatusUnauthorized, "peer authentication required")
+				p.writeErrorCtx(r.Context(), w, http.StatusUnauthorized, "peer authentication required")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -426,12 +426,12 @@ func (p *Proxy) peerCacheMiddleware(next http.Handler) http.Handler {
 		// fallback is only engaged when the operator explicitly opted in via
 		// --peer-insecure-ip-allowlist=true.
 		if !p.peerInsecureIPAllowlist {
-			p.writeError(w, http.StatusUnauthorized, "peer authentication required")
+			p.writeErrorCtx(r.Context(), w, http.StatusUnauthorized, "peer authentication required")
 			return
 		}
 
 		if !p.isKnownPeerHost(hostOnly(r.RemoteAddr)) {
-			p.writeError(w, http.StatusForbidden, "peer cache endpoint is restricted to configured peers")
+			p.writeErrorCtx(r.Context(), w, http.StatusForbidden, "peer cache endpoint is restricted to configured peers")
 			return
 		}
 		next.ServeHTTP(w, r)

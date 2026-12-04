@@ -228,6 +228,7 @@ func logSiteDirs() []string {
 }
 
 // Every line body a log site writes is in docs/logging.md, as a backticked table cell.
+// conformance: observability-slow-query-log
 func TestLogSitesLineBodiesAreInTheDocs(t *testing.T) {
 	doc := logDocCells(t)
 	sites := scanLogSites(t, logSiteDirs()...)
@@ -246,6 +247,7 @@ func TestLogSitesLineBodiesAreInTheDocs(t *testing.T) {
 // Every key a log site writes is in docs/logging.md (the key index) and has a flat, lower-case, dotted or
 // snake_case name. A key is a scalar: a value that is a slice, a map or a struct is flattened first (the one
 // exception, proxy.steps, is the documented trace of a slow request).
+// conformance: observability-slow-query-log
 func TestLogSitesKeysAreInTheDocsAndFlat(t *testing.T) {
 	doc := logDocCells(t)
 	sites := scanLogSites(t, logSiteDirs()...)
@@ -267,6 +269,7 @@ func TestLogSitesKeysAreInTheDocsAndFlat(t *testing.T) {
 }
 
 // A query is logged through a redaction helper, or at a site this test lists: no new line writes a raw query.
+// conformance: observability-slow-query-log
 func TestLogSitesWriteNoRawQuery(t *testing.T) {
 	sites := scanLogSites(t, logSiteDirs()...)
 	var bad []string
@@ -288,6 +291,7 @@ func TestLogSitesWriteNoRawQuery(t *testing.T) {
 
 // The scanner reads the sites it must: a literal message and keys of a call, of a Log call, of an append to an
 // attribute list and of an attribute list literal; a helper call makes a query safe.
+// conformance: observability-slow-query-log
 func TestLogSiteScannerReadsTheForms(t *testing.T) {
 	dir := t.TempDir()
 	src := `package x

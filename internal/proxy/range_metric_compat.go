@@ -1073,7 +1073,7 @@ func (p *Proxy) writeHitsRangeMetricMatrix(w http.ResponseWriter, manualFunc str
 func (p *Proxy) writeHitsRangeMetricMatrixFolded(w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, fold *matrixFold) int {
 	result, err := buildHitsRangeMetricMatrixFolded(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold)
 	if err != nil {
-		return p.writeErr(w, context.Background(), err)
+		return p.writeErr(w, correlationOnly(requestLogContext(w)), err)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON

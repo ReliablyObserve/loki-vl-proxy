@@ -173,7 +173,7 @@ The key index below lists the keys by source file.
 | `query_range window prefilter unavailable; using full window set` | DEBUG | `internal/proxy/query_range_windowing.go` | none: an application event |
 | `query_range windowed batch backoff` | WARN | `internal/proxy/query_range_windowing.go` | none: an application event |
 | `query_range windowed fetch failed` | WARN | `internal/proxy/query_range_windowing.go` | none: an application event |
-| `request error` | WARN | `internal/proxy/tenant_header.go` | none: an application event |
+| `request error` | varies: INFO below 400, WARN for 4xx, ERROR for 5xx | `internal/proxy/http_utils.go`, `internal/proxy/tenant_header.go` | none: an application event |
 | `response cache hand-over flush failed` | WARN | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache hand-over flushed` | INFO | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache restore from peers started` | INFO | `internal/proxy/cache_handover.go` | none: an application event |
@@ -185,6 +185,7 @@ The key index below lists the keys by source file.
 | `series response exceeds -series-max-response-bytes` | WARN | `internal/proxy/series_union.go` | none: an application event |
 | `serving stale cached response after backend failure` | WARN | `internal/proxy/cache_keys.go` | none: an application event |
 | `stream label names refresh failed; queries keep the last known names` | WARN | `internal/proxy/plain_stream_labels.go` | none: an application event |
+| `streamed answer aborted after the response started` | varies | `internal/proxy/answer_stream.go` | none: an application event |
 | `streamed log query aborted after the response started` | varies | `internal/proxy/stream_processing.go` | none: an application event |
 | `tail backend call failed, retrying` | DEBUG | `internal/proxy/tail_retry.go` | none: an application event |
 | `tail backend poll failed, retrying` | DEBUG | `internal/proxy/tail.go` | none: an application event |
@@ -232,7 +233,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `budget_bytes` | `cache_handover.go` | scalar | none |
 | `buffered_bytes` | `peer_push_buffer.go` | scalar | none |
 | `buffered_entries` | `peer_push_buffer.go` | scalar | none |
-| `bytes` | `label_index.go`, `patterns_persistence.go` | scalar | none |
+| `bytes` | `answer_stream.go`, `label_index.go`, `patterns_persistence.go` | scalar | none |
 | `bytes_per_second` | `peer_bulk_governor.go` | scalar | none |
 | `bytes_read` | `backend_response_guard.go`, `metadata_inventory.go`, `series_union.go` | scalar | none |
 | `cache.result` | `query_translation.go`, `slow_query_log.go` | scalar | none |
@@ -397,6 +398,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `route_operand` | `lowering_shadow_evaluated.go` | scalar | none |
 | `saved_at` | `label_index.go`, `patterns_persistence.go` | scalar | none |
 | `self` | `peer.go` | scalar | none |
+| `series` | `answer_stream.go` | scalar | none |
 | `server.address` | `backend.go` | scalar | follows |
 | `server.port` | `backend.go` | scalar | follows |
 | `service_name.derivation` | `backend_capabilities.go` | scalar | none |
@@ -425,7 +427,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `upstream.duration_types` | `query_translation.go` | scalar | none |
 | `upstream.error` | `query_translation.go` | scalar | none |
 | `upstream.status_code` | `query_translation.go` | scalar | none |
-| `upstream_error` | `backend_retry.go`, `http_utils.go`, `stream_processing.go` | scalar | none |
+| `upstream_error` | `answer_stream.go`, `backend_retry.go`, `http_utils.go`, `stream_processing.go` | scalar | none |
 | `url` | `backend.go` | scalar | partial: OTel names it url.full |
 | `url.path` | `backend.go`, `query_translation.go` | scalar | follows |
 | `user_agent.original` | `query_translation.go` | scalar | follows |
@@ -497,16 +499,13 @@ not copy every key.
 | `loki_vl_proxy.background` | `upstream_request`, `slow_upstream_request` of a background call | companion of `proxy.background` | none |
 
 Lines written without a request context (a start-up line, or a line of work that no request started) carry no
-request id. The trace context is the caller's: the proxy reads `traceparent`, it does not start a span.
+request id. A `request error` line of a client request carries the id, because it is written with the request's
+context. A refusal that the proxy writes before a request reaches the request logger carries none. The trace context is the caller's: the proxy reads `traceparent`, it does not start a span.
 
-Size in `both` mode, an estimate from the design of the key set (not a measurement of a production line): about 70
-bytes for the standard keys on every line, about 100 bytes more on a failed request line, and about 840 bytes on a
-`request` line for the prefixed companions (a `request` line is about 2 KB, so about 40% more). The other lines are
-smaller. The `legacy` mode costs nothing. Measured in the tests of this change (one request with a `traceparent` header, each line re-encoded as JSON, a short
-tenant and LogQL): a `request` line grows from 1133 to 1761 bytes in `both` (+628 bytes, +55%) and to 1493 in `otel`,
-an `upstream_request` line from 568 to 853 bytes, a `slow_request` line from 1259 to 1938 bytes and a
-`slow_upstream_request` line from 557 to 960 bytes. A real line with a user, a Grafana source and a long query is
-larger, so the share is smaller.
+The `both` and `otel` modes add keys to every line, so a line grows. The size depends on the line: a real line with a
+user, a Grafana source and a long query is larger than a test line, so the share is smaller. The `legacy` mode costs
+nothing. `BenchmarkRequestLogger` in `internal/proxy` reports the bytes of a written line as `line-bytes` for each
+mode.
 
 The schema adds no second severity key: every line already has a severity object (text and number). A key with no
 OpenTelemetry convention starts with `loki_vl_proxy.` and uses snake_case inside.
@@ -520,16 +519,22 @@ change the JSON keys of the line: the body is the only difference, and the flag 
 | Value | Body | Default |
 |---|---|---|
 | `event` | The event name, for example `request`. Exactly the body of earlier releases. | yes |
-| `logfmt` | The event name, then the operational keys as logfmt `key=value` pairs: `request http.route=/loki/api/v1/query_range http.response.status_code=500 error.type=500 loki_vl_proxy.duration_ms=41.200 loki_vl_proxy.request_id=3f9a0c7e12b4d856`. The event name comes first, so a word filter on it still matches. | no |
+| `logfmt` | The event name, then the operational keys as logfmt `key=value` pairs: `request http.route=/loki/api/v1/query_range http.response.status_code=500 error.type=500 loki_vl_proxy.duration_ms=41.200 loki_vl_proxy.request_id=3f9a0c7e12b4d856`. The event name comes first, so a filter that anchors on it (`^request `) still matches. | no |
 
 The lines that change are `request`, `slow_request`, `slow_upstream_request`, `upstream_request`,
 `backend_body_read` and `request error`. The other lines keep their body.
 
 The pairs follow the same redaction rule as the JSON keys: no query text, no client address, no user agent, no
-end-user id, no tenant and no credential. A value is quoted and escaped when it holds a space, a quote, `=` or a
+end-user id, no tenant and no credential. One exception: with `-debug-log-raw-queries` the `exception.message` pair
+of a failed call can hold the start of the request URL, because `error.message` holds it then. A value is quoted and escaped when it holds a space, a quote, `=` or a
 backslash, and its control characters are removed. A value is cut to 160 bytes on a rune boundary, with `...` at
 the end. The whole body is at most 1 KiB. A body that is still too large drops its last pairs and ends with
-`loki_vl_proxy.truncated=true`.
+`loki_vl_proxy.truncated=true`. The three caps (1 KiB for the body, 160 bytes for a value, 1 KiB for
+`exception.message`) bound the size of the output. They are not bounds on work.
+
+With `-log-body-format=logfmt` and `-log-field-schema=legacy` the body is no longer the event name, and the line has
+no `event.name` key. A consumer that matches the body exactly then loses the line. Combine `logfmt` with
+`-log-field-schema=both`, so that `event.name` stays on the line.
 
 | Key | Written on | Value | OTel convention |
 |---|---|---|---|
@@ -543,9 +548,9 @@ The other keys of a `logfmt` body are keys that exist already: `http.request.met
 `loki_vl_proxy.background` and `loki_vl_proxy.request_id`. A body carries the request id (the same id as the JSON
 key) whenever the mode is not `event`, even with `-log-field-schema=legacy`.
 
-Size, measured in the tests of this change (one request, JSON re-encoded lines): a `request` line grows from 1186 to
-1515 bytes (+329, about +28%), an `upstream_request` line from 613 to 774 (+161) and a `slow_request` line from 1270
-to 1547 (+277). The `event` mode costs nothing.
+The `logfmt` body is bounded to 1 KiB. `BenchmarkRequestLogger` in `internal/proxy` reports the bytes of a written
+line as `line-bytes` for each mode. Run `go test -run '^$' -bench RequestLogger ./internal/proxy` to read the size on
+your build. The `event` mode costs nothing.
 
 ## Find a failed request
 
@@ -566,8 +571,7 @@ to 1547 (+277). The `event` mode costs nothing.
    below.
 6. The metrics give the rates: `loki_vl_proxy_requests_total`, `loki_vl_proxy_client_errors_total`,
    `loki_vl_proxy_upstream_requests_total`, `loki_vl_proxy_slow_requests_total`,
-   `loki_vl_proxy_plan_defects_total` and `loki_vl_proxy_circuit_breaker_state`. A counter of limit hits
-   (`limit_hits_total`) and an error class label are planned, in a separate change. They are not in this release.
+   `loki_vl_proxy_plan_defects_total`, `loki_vl_proxy_limit_hits_total` and `loki_vl_proxy_circuit_breaker_state`.
 
 ## Find a failed request at query time
 
@@ -578,13 +582,13 @@ parse: parsing is the costly step.
 LogsQL (the body is the `_msg` field):
 
 ```
-_stream:{app="loki-vl-proxy"} _time:15m request | unpack_logfmt | filter "http.response.status_code":=500
+_stream:{app="loki-vl-proxy"} _time:15m _msg:~"^request " | unpack_logfmt | filter "http.response.status_code":=500
 ```
 
 LogQL (Loki replaces a dot in a label name with `_`):
 
 ```
-{app="loki-vl-proxy"} |= "request" | logfmt | http_response_status_code="500"
+{app="loki-vl-proxy"} |~ "^request " | logfmt | http_response_status_code="500"
 ```
 
 On a terminal, from the container log (one JSON object per line; the body is the field `body`):

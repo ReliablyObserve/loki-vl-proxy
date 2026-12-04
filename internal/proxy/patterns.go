@@ -1593,7 +1593,7 @@ func (p *Proxy) handleTenantLimitsConfig(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		// Loki answers its encoder's error text with http.Error; the proxy keeps the
 		// shape and answers Loki's fixed text, the error goes to the log.
-		p.writeErrorShaped(w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
+		p.writeErrorShapedCtx(r.Context(), w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
 		return
 	}
 	_, _ = w.Write(data)

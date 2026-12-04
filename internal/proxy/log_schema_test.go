@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
 const testTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
@@ -87,6 +90,7 @@ func TestLogFieldSchemaLegacyAddsNothing(t *testing.T) {
 	}
 }
 
+// conformance: observability-slow-query-log
 func TestParseLogFieldSchema(t *testing.T) {
 	for in, want := range map[string]logSchema{"": logSchemaLegacy, "legacy": logSchemaLegacy, "BOTH": logSchemaBoth, " otel ": logSchemaOTel} {
 		if got, err := ParseLogFieldSchema(in); err != nil || got != want {
@@ -356,6 +360,7 @@ func TestParseTraceparent(t *testing.T) {
 	}
 }
 
+// conformance: observability-slow-query-log
 func FuzzParseTraceparent(f *testing.F) {
 	f.Add(testTraceparent)
 	f.Add("ff-00-00-00")
@@ -371,6 +376,7 @@ func FuzzParseTraceparent(f *testing.F) {
 	})
 }
 
+// conformance: observability-slow-query-log
 func TestSchemaHelpers(t *testing.T) {
 	// The bound includes the marker, and the cut is on a rune boundary: never inside a 2, 3 or 4 byte rune.
 	if capUTF8("abc", 5) != "abc" || capUTF8("abcdefgh", 6) != "abc..." || capUTF8("abcdefgh", 2) != "..." {
@@ -418,5 +424,96 @@ func TestLogSchemaKeysAreInTheDocsAndFlat(t *testing.T) {
 		if !doc[k] {
 			t.Errorf("schema key %q is not in docs/logging.md", k)
 		}
+	}
+}
+
+// A `request error` line of a client request carries the request id of the request's other lines, whichever
+// helper wrote it: writeError and writeTenantRefusal (they hold only the response writer), writeErr (it holds
+// the context) and a writer that a handler wrapped again. A line written outside a request has no id.
+//
+// conformance: observability-slow-query-log
+func TestRequestErrorLineCarriesTheRequestID(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(backend.Close)
+	p := newTestProxy(t, backend.URL)
+	var buf bytes.Buffer
+	p.logSchema = logSchemaBoth
+	p.log = slog.New(newSchemaHandler(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}), logSchemaBoth))
+
+	writers := map[string]func(w http.ResponseWriter, r *http.Request){
+		"writeError": func(w http.ResponseWriter, _ *http.Request) { p.writeError(w, http.StatusBadRequest, "bad") },
+		"writeErrorCause": func(w http.ResponseWriter, _ *http.Request) {
+			p.writeErrorCause(w, http.StatusInternalServerError, "failed", errors.New("cause"))
+		},
+		"writeErr": func(w http.ResponseWriter, r *http.Request) {
+			p.writeErr(w, r.Context(), lokierr.InstantLogQuery())
+		},
+		"writeTenantRefusal": func(w http.ResponseWriter, _ *http.Request) {
+			p.writeTenantRefusal(w, http.StatusBadRequest, "bad tenant", writeLokiHTTPError)
+		},
+		"wrapped writer": func(w http.ResponseWriter, _ *http.Request) {
+			p.writeError(&statusCapture{ResponseWriter: w, code: http.StatusOK}, http.StatusBadRequest, "bad")
+		},
+	}
+	for name, write := range writers {
+		buf.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query=x", nil)
+		req.RemoteAddr = "192.0.2.7:51000"
+		p.requestLogger("query_range", "/loki/api/v1/query_range", write).ServeHTTP(httptest.NewRecorder(), req)
+		var errID, reqID string
+		for _, l := range allLines(t, &buf) {
+			id, _ := l["loki_vl_proxy.request_id"].(string)
+			switch l["msg"] {
+			case "request error":
+				errID = id
+			case "request":
+				reqID = id
+			}
+		}
+		if reqID == "" || errID != reqID {
+			t.Errorf("%s: request error line has request id %q, the request line has %q", name, errID, reqID)
+		}
+	}
+
+	// Through the real routes: the step layer and the answer cache run the handler against a recorder, so the
+	// writer of the handler holds no request. A refused query on query_range still logs the request's id.
+	mux := http.NewServeMux()
+	p.RegisterProxyRoutes(mux)
+	for name, rawQuery := range map[string]string{
+		"parse error": "{app=\"bad\"} |= `x` |",
+		"empty query": "",
+	} {
+		buf.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1796367600000000000&end=1796371200000000000&limit=10&query="+url.QueryEscape(rawQuery), nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status %d, want 400", name, rec.Code)
+		}
+		var errID, reqID string
+		for _, l := range allLines(t, &buf) {
+			id, _ := l["loki_vl_proxy.request_id"].(string)
+			switch l["msg"] {
+			case "request error":
+				errID = id
+			case "request":
+				reqID = id
+			}
+		}
+		if reqID == "" || errID != reqID {
+			t.Errorf("%s: request error line has request id %q, the request line has %q", name, errID, reqID)
+		}
+	}
+
+	buf.Reset()
+	p.writeError(httptest.NewRecorder(), http.StatusBadRequest, "bad")
+	for _, l := range allLines(t, &buf) {
+		if _, has := l["loki_vl_proxy.request_id"]; has {
+			t.Errorf("a line written outside a request has a request id: %v", l)
+		}
+	}
+
+	if got := requestLogContext(nil); got != context.Background() {
+		t.Errorf("requestLogContext(nil) = %v, want the background context", got)
 	}
 }

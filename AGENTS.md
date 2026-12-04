@@ -727,7 +727,7 @@ red: update the branch and check the entries are still under `[Unreleased]`.
 
 The proxy's logs have consumers the repository does not see: dashboards, alert rules, log queries and people who
 search them. [docs/logging.md](docs/logging.md) is the one page for every line, key, limit and flag.
-Each rule below has a check.
+Rules 1, 3, 4 and 5 name a check. Rules 2, 6 and 7 are review rules: the reviewer reads the diff against them.
 
 1. **Evolution, not revolution.** The default output of a line stays compatible. A default change never renames or
    removes a line body or a key, and never changes the meaning, unit or type of a key or the severity of a line.
@@ -738,8 +738,8 @@ Each rule below has a check.
 2. **Standard names and types.** Keys follow the OpenTelemetry semantic conventions (`http.*`, `url.*`, `server.*`,
    `client.*`, `error.type`, `exception.*`, `event.name`) and the logs data model (severity, body, `trace_id`,
    `span_id`).
-3. **Plain shape where no standard exists.** One JSON object per line. Flat keys. Scalar values only (no array, no
-   map, no nested object). Stable snake_case names, or dotted names that follow the existing group. A key with no
+3. **Plain shape where no standard exists.** One JSON object per line. Flat keys. Scalar values only for a new key (no array, no
+   map, no nested object; the existing `proxy.steps`, `upstream.calls_by_type` and `severity` stay as they are). Stable snake_case names, or dotted names that follow the existing group. A key with no
    convention starts with `loki_vl_proxy.`. One unit for each kind of value, in the key name (`_ms`, `_bytes`,
    `_seconds`); a new duration is a float in milliseconds. A short human message as the body. Bounded values.
    A request id is for the logs only: it is not sent to a backend, not part of a cache key and not a metric label.
@@ -763,7 +763,7 @@ Each rule below has a check.
 This repository is public. Code, tests, docs, `AGENTS.md`, the CHANGELOG, commit messages and pull request text
 carry no deployment-specific name, address, identifier or internal tool name: no company or team name, no cluster,
 pod, tenant, host, datasource or dashboard name, no IP address and no name of an internal pipeline or tool.
-Production evidence appears only in neutral words and numbers (for example "one request made 58 calls").
+Production evidence appears only in neutral words and numbers (for example "one request made N calls").
 Check: grep the diff and the pull request text for such names before the review.
 
 ## Production investigations

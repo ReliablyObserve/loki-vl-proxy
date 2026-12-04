@@ -194,6 +194,9 @@ func (h *bodyHandler) Handle(ctx context.Context, r slog.Record) error {
 				n, _ := attrInt64(v)
 				v = slog.Float64Value(float64(n) / 1e6)
 			case "elapsed_seconds":
+				if v.Kind() != slog.KindFloat64 {
+					continue
+				}
 				v = slog.Float64Value(v.Float64() * 1000)
 			}
 			add(f.key, logfmtValue(bodyValue(v, f.kind), logBodyValueMax))

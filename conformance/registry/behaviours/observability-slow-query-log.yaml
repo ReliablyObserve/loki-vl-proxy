@@ -166,23 +166,22 @@ decisions:
     chosen: 'A VictoriaLogs call outside a client request (the background inventory lane, no request, or a request that already ended) carries proxy.background=true on its upstream_request line when -log-compact is set or -log-field-schema is not legacy (the default output does not change). With -log-compact one that ends by cancel or timeout (the 10 s background deadline, a shutdown) is logged at WARN, not ERROR, and when it is also at or over -slow-upstream-threshold that one line carries the slow fields and no slow_upstream_request line is written (the slow count is kept). A user-facing call that fails stays ERROR with its slow line. A real HTTP error status from VictoriaLogs keeps its level (4xx WARN, 5xx ERROR). quietUpstreamFailuresKey still lowers a failure to DEBUG. Without the flag the two lines and the ERROR level stay'
     over: ['a default change (the logging rules: evolution, not revolution)', 'dropping upstream_request for the background call (bench/parity/run.py counts upstream_request lines by status)', 'dropping the slow_upstream_request fields (the LogsQL of the stalled call is what an operator needs)', 'WARN for every background failure (a 5xx or a refused connection is still an error)']
     why: |
-      Production 2026-12 (v2.416.0): one VictoriaLogs stall of 60 s wrote 3
-      ERROR upstream_request lines and 3 WARN slow_upstream_request lines for
-      the background metadata calls, which time out after 10 s. A 10 s
-      background timeout is a signal about the backend, not an error of the
-      proxy.
+      A VictoriaLogs stall writes one ERROR upstream_request line and one WARN
+      slow_upstream_request line for each background metadata call, which
+      times out after 10 s. A 10 s background timeout is a signal about the
+      backend, not an error of the proxy.
     evidence: 'TestCompactBackgroundCallEndedByCancelOrTimeoutIsOneWarnLine (deadline 504, cancel 499, no request context), TestCompactBackgroundTimeoutUnderTheSlowThresholdHasNoSlowFields, TestCompactUserFacingFailureAndBackendStatusKeepTheirLevel, TestQuietUpstreamFailureStaysDebug, TestDefaultLogLinesAreUnchanged (ERROR plus slow_upstream_request without the flag)'
     code: [internal/proxy/backend.go, internal/proxy/slow_query_log.go]
     tests: [TestCompactBackgroundCallEndedByCancelOrTimeoutIsOneWarnLine, TestCompactBackgroundTimeoutUnderTheSlowThresholdHasNoSlowFields, TestCompactUserFacingFailureAndBackendStatusKeepTheirLevel, TestQuietUpstreamFailureStaysDebug, TestBackgroundTimeoutsDoNotOpenTheBreaker, TestDefaultLogLinesAreUnchanged]
     quality: 'One line per failed background call with the flag; user-facing failures and VictoriaLogs error statuses keep their level.'
   - id: log-compact-routine-upstream-call-debug
     chosen: 'With -log-compact the upstream_request line of a call VictoriaLogs answered below 400 is written at DEBUG, not INFO. -log-level debug writes it again (with the other DEBUG lines) and so does leaving -log-compact off. A slow call has its slow_upstream_request line and its place in the slow request''s proxy.steps; every request line carries flow.vl.calls, flow.vl.ms and flow.vl.bytes. 4xx stays WARN, 5xx and transport failures stay ERROR'
-    over: ['a default change (the logging rules: evolution, not revolution)', 'sampling upstream_request through the request sampler (its rate and digest count client requests, not calls)', 'skipping only /health and background success lines (a request of 58 calls still wrote 58 INFO lines)']
+    over: ['a default change (the logging rules: evolution, not revolution)', 'sampling upstream_request through the request sampler (its rate and digest count client requests, not calls)', 'skipping only /health and background success lines (a request of N calls still writes N INFO lines)']
     why: |
-      Owner 2026-12-02: logs should have rate limits already. The request
+      Logs should have rate limits already. The request
       line is limited by the adaptive sampler and the slow lines by their
-      thresholds. upstream_request has no limit: one request of 58 calls
-      writes 58 INFO lines, and the backend /health probe writes one per
+      thresholds. upstream_request has no limit: one request of N calls
+      writes N INFO lines, and the backend /health probe writes one per
       probe. backend_body_read already logs a routine call at DEBUG.
     evidence: 'TestCompactRoutineUpstreamCallsAreDebug (level table; INFO logger writes no line, DEBUG logger writes it; the request line holds flow.vl.calls either way)'
     code: [internal/proxy/backend.go]
@@ -199,21 +198,24 @@ decisions:
       consumer can parse at query time (unpack_logfmt in LogsQL, logfmt in
       LogQL), so the facts of a line are in its body as well as in its JSON
       keys.
-    evidence: 'TestLogBodyEventIsUnchanged (the handler is not installed; no body changes; json is refused), TestLogBodyLogfmtCarriesTheOperationalFacts (a strict decoder reads every pair; no query, address, agent, user or tenant text; the JSON keys equal those of event mode), TestLogfmtValueRoundTrip (spaces, quotes, =, backslash, control characters, runes, long values), TestLogBodyLogfmtIsBounded, TestLogBodyAndSchemaAreIndependent, TestLogBodyKeysAreInTheDocs. Measured: a request line 1186 to 1515 bytes'
+    evidence: 'TestLogBodyEventIsUnchanged (the handler is not installed; no body changes; json is refused), TestLogBodyLogfmtCarriesTheOperationalFacts (a strict decoder reads every pair; no query, address, agent, user or tenant text; the JSON keys equal those of event mode), TestLogfmtValueRoundTrip (spaces, quotes, =, backslash, control characters, runes, long values), TestLogBodyLogfmtIsBounded, TestLogBodyAndSchemaAreIndependent, TestLogBodyKeysAreInTheDocs, TestLogBodyElapsedSecondsOfBodyRead (a body read line, a value of another type). The size of a line in each mode is the line-bytes metric of BenchmarkRequestLoggerModes'
     code: [internal/proxy/log_body.go, internal/proxy/proxy.go, internal/proxy/log_schema.go, cmd/proxy/main.go]
-    tests: [TestLogBodyEventIsUnchanged, TestLogBodyLogfmtCarriesTheOperationalFacts, TestLogfmtValueRoundTrip, TestLogBodyLogfmtIsBounded, TestLogBodyAndSchemaAreIndependent, TestLogBodyKeysAreInTheDocs]
+    tests: [TestLogBodyEventIsUnchanged, TestLogBodyLogfmtCarriesTheOperationalFacts, TestLogfmtValueRoundTrip, TestLogBodyLogfmtIsBounded, TestLogBodyAndSchemaAreIndependent, TestLogBodyKeysAreInTheDocs, TestLogBodyElapsedSecondsOfBodyRead]
     quality: 'Default output unchanged. The logfmt body carries the redacted operational keys and is bounded.'
+    performance:
+      tracked: ['BenchmarkRequestLoggerModes mode=body_logfmt against mode=default (internal/proxy) ns/op, B/op, allocs/op, line-bytes']
+      bound: 'event mode has no added work on the request path: the handler is not installed'
   - id: log-field-schema
     chosen: '-log-field-schema legacy (default: no handler, nothing generated, the output of earlier releases) | both (the old keys plus the operational set of new keys: event.name for a line whose body is an identifier, error.type and exception.message on a failure (a copy of error.message at most 1024 bytes in all, cut on a rune boundary with ... at the end, written only in both and otel; error.message itself is unchanged), trace_id and span_id from a valid incoming W3C traceparent, loki_vl_proxy.request_id, and loki_vl_proxy.* companions of 18 operational keys and a flat summary of proxy.steps, durations as float milliseconds) | otel (experimental: both, and an old key whose companion carries the same information is left out). The handler sits between the redacting handler and the level filter, so a copied value is already redacted. The request id and the trace context travel in the request context only when the schema is not legacy; they are not sent to VictoriaLogs, not part of a cache key and not a metric label'
-    over: ['renaming or retyping a key by default (the logging rules: evolution, not revolution)', 'a prefixed copy of every scalar key (about 2.2 KB more per request line)', 'a request id in the request telemetry struct (it would move its allocation size class and cost every request in legacy mode)', 'a request id as a metric label (unbounded cardinality)']
+    over: ['renaming or retyping a key by default (the logging rules: evolution, not revolution)', 'a prefixed copy of every scalar key (a much larger line)', 'a request id in the request telemetry struct (it would move its allocation size class and cost every request in legacy mode)', 'a request id as a metric label (unbounded cardinality)']
     why: |
       Owner 2026-12-02: the logs follow the OpenTelemetry conventions and
       default agents read them with no rules, without breaking a consumer of
       the existing keys. The lines of one failed request must join on one key.
-    evidence: 'TestLogFieldSchemaLegacyAddsNothing (the handler is not installed; no schema key on a line), TestLogFieldSchemaBothAddsKeysBesideTheOldOnes (every legacy key stays; companions equal their old key; one request id and the trace context on every line; no map, list or empty value), TestLogFieldSchemaOTelLeavesOutTheKeysItReplaces, TestLogFieldSchemaNamesTheFailure, TestLogFieldSchemaRequestIDAndTraceContext (not sent to VictoriaLogs, not in a metric), TestParseTraceparent, FuzzParseTraceparent, TestLogSchemaKeysAreInTheDocsAndFlat, TestLogSites* (every line body and key is a row of docs/logging.md). Measured in the tests: a request line 1133 to 1761 bytes in both'
+    evidence: 'TestLogFieldSchemaLegacyAddsNothing (the handler is not installed; no schema key on a line), TestLogFieldSchemaBothAddsKeysBesideTheOldOnes (every legacy key stays; companions equal their old key; one request id and the trace context on every line; no map, list or empty value), TestLogFieldSchemaOTelLeavesOutTheKeysItReplaces, TestLogFieldSchemaNamesTheFailure, TestLogFieldSchemaRequestIDAndTraceContext (not sent to VictoriaLogs, not in a metric), TestParseTraceparent, FuzzParseTraceparent, TestLogSchemaKeysAreInTheDocsAndFlat, TestRequestErrorLineCarriesTheRequestID (the request error line carries the request id), TestLogSites* (every line body and key is a row of docs/logging.md). The size of a line in each mode is the line-bytes metric of BenchmarkRequestLoggerModes'
     code: [internal/proxy/log_schema.go, internal/proxy/proxy.go, internal/proxy/query_translation.go, cmd/proxy/main.go]
-    tests: [TestLogFieldSchemaLegacyAddsNothing, TestLogFieldSchemaBothAddsKeysBesideTheOldOnes, TestLogFieldSchemaOTelLeavesOutTheKeysItReplaces, TestLogFieldSchemaNamesTheFailure, TestLogFieldSchemaRequestIDAndTraceContext, TestParseTraceparent, FuzzParseTraceparent, TestLogSchemaKeysAreInTheDocsAndFlat, TestLogSitesLineBodiesAreInTheDocs, TestLogSitesKeysAreInTheDocsAndFlat, TestLogSitesWriteNoRawQuery]
+    tests: [TestLogFieldSchemaLegacyAddsNothing, TestLogFieldSchemaBothAddsKeysBesideTheOldOnes, TestLogFieldSchemaOTelLeavesOutTheKeysItReplaces, TestLogFieldSchemaNamesTheFailure, TestLogFieldSchemaRequestIDAndTraceContext, TestParseTraceparent, FuzzParseTraceparent, TestLogSchemaKeysAreInTheDocsAndFlat, TestLogSitesLineBodiesAreInTheDocs, TestLogSitesKeysAreInTheDocsAndFlat, TestLogSitesWriteNoRawQuery, TestRequestErrorLineCarriesTheRequestID]
     quality: 'Default output unchanged. both only adds keys; otel is experimental.'
     performance:
-      tracked: ['legacy: none (no handler, no id)', 'both and otel: one record copy per line']
+      tracked: ['legacy: none (no handler, no id)', 'both and otel: one record copy per line', 'BenchmarkRequestLoggerModes mode=schema_both and mode=schema_otel against mode=default (internal/proxy) ns/op, B/op, allocs/op, line-bytes']
       bound: 'legacy mode has no added work on the request path'

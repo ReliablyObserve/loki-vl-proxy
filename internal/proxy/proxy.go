@@ -3172,7 +3172,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// sees the step Loki uses.
 	if wholeMs, subMs := lokiWholeMillisecondStep(r); subMs {
 		if wholeMs == 0 {
-			p.writeError(w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
+			p.writeErrorCtx(r.Context(), w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
 			p.recordRangeRequest(r.Context(), "query_range", http.StatusInternalServerError, time.Since(start))
 			return
 		}
@@ -3350,7 +3350,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if startNs, okS := parseLokiTimeToUnixNano(r.FormValue("start")); okS && !requestStepAligned(r) {
 		if endNs, okE := parseLokiTimeToUnixNano(r.FormValue("end")); okE {
 			if errMsg := p.checkQueryRangeLength(r.Context(), startNs, endNs); errMsg != "" {
-				p.writeError(w, http.StatusBadRequest, errMsg)
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, errMsg)
 				p.recordRangeRequest(r.Context(), "query_range", http.StatusBadRequest, time.Since(start))
 				return
 			}

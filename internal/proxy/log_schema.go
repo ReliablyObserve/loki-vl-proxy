@@ -131,6 +131,18 @@ func withLogCorrelation(ctx context.Context, h http.Header) context.Context {
 	return context.WithValue(ctx, logCorrelationKey{}, c)
 }
 
+// correlationOnly is a context that carries nothing of ctx but its log correlation (the request id and trace context).
+// A site that logs with context.Background so that the line keeps the keys it has always had uses it to add the id,
+// and only when the schema is not legacy. Without a correlation it is context.Background.
+func correlationOnly(ctx context.Context) context.Context {
+	if ctx != nil {
+		if c, _ := ctx.Value(logCorrelationKey{}).(*logCorrelation); c != nil {
+			return context.WithValue(context.Background(), logCorrelationKey{}, c)
+		}
+	}
+	return context.Background()
+}
+
 // newRequestID is 16 lower-case hex digits: short, unique enough to join the lines of a request (it is not a
 // security token).
 func newRequestID() string {
