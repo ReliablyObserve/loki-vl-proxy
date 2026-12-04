@@ -536,6 +536,19 @@ base SHA. The baselines depend on what the change touches.
   place, the limit resolver (`internal/proxy/limit_resolver.go`, the limits registry and `TestLimitSites`), so similar
   queries get the same code. A query Loki rejects fast is rejected at the first step, with Loki's text and as fast as
   the base. No inline bound, no free-text limit error, and no VictoriaLogs status or text reaches a client.
+- **No row may differ from Loki (hard rule).** Full Loki compatibility is the goal on every level: status codes,
+  errorTypes, error texts, content types, data and performance. A PR body does not keep a row where Loki answers and
+  the proxy answers differently, for example `500 ResourceExhausted` where Loki answers 200. "The same as the base",
+  "main's route" and "a follow-up slice" are not reasons to keep it. Fix the row in the PR. If the owner decides to
+  leave it, name the row and the decision under "Not covered here" and keep the PR in draft. Check every route a
+  query can take, not only the optimised one: the regexp twin of an exact filter, the raw-row evaluator, the small
+  limit e2e variants, adversarial data where the sources disagree, and the production default limit with more data
+  than the limit. A buffering cap is never an answer. Memory stays bounded by chunking and streaming, and the answer
+  is Loki's.
+- **Reuse and centralise (hard rule).** Look for the existing mechanism and extend it before you write a new one:
+  the limit resolver for every limit, refusal and code, the one error layer, one shared time-chunked bounded reader,
+  answer streaming, the backend call budget and the registry. A second copy of a mechanism in another PR is a review
+  finding. Extract the shared helper and let both PRs use it.
 - When it is unclear which class the change is in, it touches a Loki component: compare with Loki.
 - State the class and the reason in the body, in the Local proof section. Name the baselines in the table headings:
   Loki version, VictoriaLogs version and the base SHA. A comparison with a baseline that does not apply is not
