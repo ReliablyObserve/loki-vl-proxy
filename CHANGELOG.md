@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The logs volume of a `| logfmt` query with an exact label filter (Grafana Explore's ``sum by (level, detected_level) (count_over_time({...} | logfmt | ID = `v` [step]))``) no longer fails on a large selector whose lines hold backslash escapes outside the filtered key. The restricted read of 2.416.0 kept every line with an escape such as a `\u001b` colour code. On such a selector it read about every row, passed `-backend-max-decoded-response-bytes` and answered `500 rpc error: code = ResourceExhausted`. After `| logfmt`, a line with an escape is now read only when it also holds the key (`ID=`, or `ID` and U+0085 or Unicode spaces before `=`, which Loki trims from a key). The answer stays the full read's answer. A `| json` read does not change: a JSON key can be written with a `\u` escape, so the read keeps every line with such an escape.
+- A restricted read that fails (the decoded-body limit, a transport or backend error) now counts `loki_vl_proxy_internal_operation_total{operation="parsed_value_restriction",outcome="failed"}`. Before, such a request counted no outcome, so the restricted path looked unused. Loki's pipeline error answer, such as a `JSONParserErr` 400, and a cancelled request count no outcome.
+
 ## [2.436.0] - 2026-12-04
 
 ### Performance
