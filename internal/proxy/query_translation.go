@@ -62,7 +62,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
-		if endpoint == "query_range" && p.structuredMetadataSeries {
+		if endpoint == "query_range" {
 			rt.answerRoot = sc // the writer a streamed answer goes to (answer_stream.go)
 		}
 		if p.debugVLCallsHeader {
@@ -2308,7 +2308,9 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// Stats fast path for unwrap aggregations that compose correctly from
 	// buckets: sum, max, min. The bucket query converts the value itself
 	// (translator.UnwrapGateFor), duration() and bytes() included.
-	if p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+	// max and min over time at the root of a parser of every key name Loki's series (the bucket merge below); the stats
+	// fast path names a series per stream.
+	if !p.rootIdentityAnswer(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		return
 	}
 

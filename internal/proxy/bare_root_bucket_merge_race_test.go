@@ -635,6 +635,9 @@ func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
 	target := "/loki/api/v1/query_range?" + url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)},
 		"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
 	smallRawBound := func(c *Config) { c.ExecutionLimits.BackendMaxBufferedResponseBytes = 64 << 10 }
+	// Under the raw rows of a series per line (and under the rows at a stats row's size), over the answer: the raw read
+	// fails or stops, and the chunks answer.
+	rawRowsBound := func(c *Config) { c.ExecutionLimits.BackendMaxBufferedResponseBytes = rootRawRowsBoundForTest }
 	for _, tc := range []struct {
 		name     string
 		rows     []vlemu.Row
@@ -646,6 +649,9 @@ func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
 		{"one series per line: the raw read answers", perLine, listing(1200), nil, nil, []string{"speculative_started " + rootRawRead, "not_lowered " + rootTooLarge}},
 		{"few series, the raw read over its bound: the merge serves", few, listing(1200), smallRawBound, func(*Config) {}, []string{"speculative_started " + rootRawRead, "flipped " + rootServed}},
 		{"a stored field the series value cannot hold", few, listing(1200, "trace_id"), nil, nil, []string{"not_lowered " + rootLabelsUnproven}},
+		// The raw read cannot hold a window of a series per line: its buckets are read in time chunks and merged per
+		// series (bare_root_chunks.go), the answer of a raw read with room for every row.
+		{"one series per line, the raw read over its bound: time chunks", perLine, listing(1200), rawRowsBound, func(*Config) {}, []string{"speculative_started " + rootRawRead, "flipped " + rootChunked}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantEdit := tc.wantEdit
@@ -663,5 +669,209 @@ func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A window of a series per line whose stats answer passes the read's body bound is read in time chunks, several at a
+// time, a chunk over the bound read again in smaller ones; the chunks hold the series limit as they are merged (Loki's
+// series-limit error once the series named by their Loki labels pass it), and every answer is the raw evaluator's
+// with room for every row. Root max and min over time name Loki's series too.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootChunks(t *testing.T) {
+	rnd := rand.New(rand.NewSource(31))
+	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
+	s.bare = true
+	s.step, s.window = 20*time.Second, 40*time.Second
+	s.start -= s.start % int64(s.step)
+	s.end = s.start + int64(time.Hour)
+	spread := func(n int) []vlemu.Row {
+		var rows []vlemu.Row
+		from, span := s.start-int64(s.window), s.end-s.start+int64(s.window)
+		for i := 0; i < n; i++ {
+			rows = append(rows, dynWindowRow(from+int64(i)*span/int64(n)+1, "a", "json", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i%7)))
+		}
+		return rows
+	}
+	target := func(fn string) string {
+		q := strings.Replace(s.query(), "avg_over_time", fn, 1)
+		return "/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+			"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
+	}
+	perLine := spread(1200)
+	for _, tc := range []struct {
+		name       string
+		rows       []vlemu.Row
+		fn, ref    string // ref: the function whose raw answer the answer equals (one line a series: max = min = avg)
+		limit      int
+		bodyBound  int64
+		count      string
+		underCount bool
+	}{
+		{"chunks over a small body bound", perLine, "avg_over_time", "avg_over_time", 1_000_000, 24 << 10, "flipped " + rootChunked, false},
+		{"stddev in chunks", perLine, "stddev_over_time", "stddev_over_time", 1_000_000, 24 << 10, "flipped " + rootChunked, false},
+		{"max in chunks", perLine, "max_over_time", "avg_over_time", 1_000_000, 24 << 10, "flipped " + rootChunked, false},
+		{"min in chunks", perLine, "min_over_time", "avg_over_time", 1_000_000, 64 << 10, "flipped " + rootChunked, false},
+		{"over the series limit", spread(10_200), "avg_over_time", "avg_over_time", 10_000, 256 << 10, "flipped " + rootChunked, false},
+		{"rows under-counted: chunks read again smaller", perLine, "avg_over_time", "avg_over_time", 1_000_000, 24 << 10, "flipped " + rootChunked, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.bodyBound > 0 {
+				old := maxStatsBucketResponseBytes
+				maxStatsBucketResponseBytes = tc.bodyBound
+				t.Cleanup(func() { maxStatsBucketResponseBytes = old })
+			}
+			wantCode, want, _ := rootRunWith(t, tc.rows, false, tc.limit, func(h http.Handler) http.Handler { return h }, target(tc.ref), nil)
+			hits := len(tc.rows)
+			if tc.underCount {
+				hits /= 12 // the field listing under-counts the rows: the first chunk passes its bound and is read again
+			}
+			gotCode, got, counts := rootRunWith(t, tc.rows, true, tc.limit, listing(hits), target(tc.fn), nil)
+			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
+				t.Fatalf("answer %d, want (merge off, room for every row) %d: %s", gotCode, wantCode, diff)
+			}
+			if counts[tc.count] == 0 {
+				t.Fatalf("not counted as %q: %v", tc.count, counts)
+			}
+		})
+	}
+}
+
+// The first chunk fills half the body bound at a stats row's size; the bound is the lower of the stats body bound and
+// the decoded body bound.
+func TestRootFirstChunk(t *testing.T) {
+	for _, tc := range []struct{ n, bucketSteps, rows, bound, want int64 }{
+		{360, 1000, 0, 64 << 20, 360},
+		{360, 100, 0, 64 << 20, 100},
+		{360, 1000, 100, 64 << 20, 360},
+		{360, 1000, 1_000_000, 40 << 20, 18},
+		{360, 1000, 1 << 40, 1 << 20, 1},
+	} {
+		if got := rootFirstChunk(tc.n, tc.bucketSteps, tc.rows, tc.bound); got != tc.want {
+			t.Errorf("rootFirstChunk(%d, %d, %d, %d) = %d, want %d", tc.n, tc.bucketSteps, tc.rows, tc.bound, got, tc.want)
+		}
+	}
+}
+
+// rootRawRowsBoundForTest is a buffered bound under the raw rows of TestBareRootBucketMergeRacesLargeWindows' window of a
+// series per line and over its answer.
+const rootRawRowsBoundForTest = 200 << 10
+
+// The chunks leave a window to the raw evaluator, whose answer the request then gets, when a chunk read fails, when
+// one step's window passes the body bound, when two keys Loki names alike name one series, and for an instant query or
+// a Logs Drilldown request.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
+	rnd := rand.New(rand.NewSource(37))
+	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
+	s.bare = true
+	s.step, s.window = 20*time.Second, 40*time.Second
+	s.start -= s.start % int64(s.step)
+	s.end = s.start + int64(time.Hour)
+	from, span := s.start-int64(s.window), s.end-s.start+int64(s.window)
+	var perLine, colliding []vlemu.Row
+	for i := 0; i < 1200; i++ {
+		perLine = append(perLine, dynWindowRow(from+int64(i)*span/1200+1, "a", "json", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i%7)))
+	}
+	for i := 0; i < 1200; i++ {
+		key := []string{"a.b", "a_b"}[i%2]
+		colliding = append(colliding, vlemu.Row{TS: from + int64(i)*span/1200 + 1, Stream: `{app="dw",pod="a"}`,
+			Labels: map[string]string{key: "x"}, Value: float64(i % 5), Msg: `{"amount":` + strconv.Itoa(i%5) + `,"` + key + `":"x"}`})
+	}
+	rangeQ := "/loki/api/v1/query_range?" + url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+		"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
+	instantQ := "/loki/api/v1/query?" + url.Values{"query": {s.query()}, "time": {strconv.FormatInt(s.end/1e9, 10)}}.Encode()
+	failChunks := func(h http.Handler) http.Handler {
+		list := listing(1200)(h)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), dynamicSeriesHashLabel) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			list.ServeHTTP(w, r)
+		})
+	}
+	// The first chunk read answers, a later one fails.
+	failLater := func(h http.Handler) http.Handler {
+		list := listing(1200)(h)
+		var reads atomic.Int64
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), dynamicSeriesHashLabel) && reads.Add(1) > 1 {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			list.ServeHTTP(w, r)
+		})
+	}
+	for _, tc := range []struct {
+		name      string
+		rows      []vlemu.Row
+		wrap      func(http.Handler) http.Handler
+		target    string
+		bodyBound int64
+		count     string
+	}{
+		{"a chunk read that fails", perLine, failChunks, rangeQ, 24 << 10, "not_lowered " + rootReadFailed},
+		{"a later chunk read that fails", perLine, failLater, rangeQ, 24 << 10, "not_lowered " + rootReadFailed},
+		{"one step past the body bound", perLine, listing(1200), rangeQ, 64, "not_lowered " + rootReadFailed},
+		{"two keys Loki names alike", colliding, listing(1200), rangeQ, 24 << 10, "not_lowered " + rootLabelsUnproven},
+		{"an instant query", perLine, listing(1200), instantQ, 24 << 10, "speculative_started " + rootRawRead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := maxStatsBucketResponseBytes
+			maxStatsBucketResponseBytes = tc.bodyBound
+			t.Cleanup(func() { maxStatsBucketResponseBytes = old })
+			wantCode, want, _ := rootRunWith(t, tc.rows, false, 1_000_000, func(h http.Handler) http.Handler { return h }, tc.target, nil)
+			gotCode, got, counts := rootRunWith(t, tc.rows, true, 1_000_000, tc.wrap, tc.target, nil)
+			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
+				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
+			}
+			if counts[tc.count] == 0 {
+				t.Fatalf("not counted as %q: %v", tc.count, counts)
+			}
+		})
+	}
+}
+
+// The chunk bound is the lower of the stats body bound and the decoded body bound; the merge's answer may stream only
+// for the functions it serves, with the lowering on and the Loki-compatible profile.
+func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
+	cfg := Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	old := maxStatsBucketResponseBytes
+	t.Cleanup(func() { maxStatsBucketResponseBytes = old })
+	maxStatsBucketResponseBytes = 1 << 50
+	if got := p.rootChunkBound(); got != p.decodedBodyLimit() {
+		t.Errorf("rootChunkBound = %d, want the decoded body bound %d", got, p.decodedBodyLimit())
+	}
+	maxStatsBucketResponseBytes = 1 << 10
+	if got := p.rootChunkBound(); got != 1<<10 {
+		t.Errorf("rootChunkBound = %d, want the stats body bound 1024", got)
+	}
+	for q, want := range map[string]bool{
+		`max_over_time({app="a"} | json | unwrap n [5m])`:     true,
+		`sum_over_time({app="a"} | json | unwrap n [5m])`:     false,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`: false,
+		`count_over_time({app="a"} | json [5m])`:              false,
+	} {
+		if got := p.rootIdentityAnswer(q); got != want {
+			t.Errorf("rootIdentityAnswer(%s) = %v, want %v", q, got, want)
+		}
+	}
+	cfg.DisableQueryPlanLowering = true
+	off, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(off)
+	if off.rootIdentityAnswer(`avg_over_time({app="a"} | json | unwrap n [5m])`) {
+		t.Error("rootIdentityAnswer is true with the lowering off")
 	}
 }

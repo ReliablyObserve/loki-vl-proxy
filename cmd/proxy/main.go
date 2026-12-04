@@ -689,7 +689,7 @@ func run(
 	// HTTP server hardening
 	readTimeout := fs.Duration("http-read-timeout", 30*time.Second, "HTTP server read timeout")
 	readHeaderTimeout := fs.Duration("http-read-header-timeout", 10*time.Second, "HTTP server read header timeout")
-	writeTimeout := fs.Duration("http-write-timeout", 120*time.Second, "HTTP server write timeout; with -structured-metadata-series-identity it is also the lifetime of a streamed answer (a range metric answer past -backend-max-buffered-response-bytes): written by this long after the request started, at a minimum pace of -backend-max-buffered-response-bytes per this duration with an eighth of it as slack, or cut off; 0 (with no request deadline) streams no answer")
+	writeTimeout := fs.Duration("http-write-timeout", 120*time.Second, "HTTP server write timeout; with -structured-metadata-series-identity, and for the bare range functions the bucket merge serves, it is also the lifetime of a streamed answer (a range metric answer past -backend-max-buffered-response-bytes): written by this long after the request started, at a minimum pace of -backend-max-buffered-response-bytes per this duration with an eighth of it as slack, or cut off; 0 (with no request deadline) streams no answer")
 	idleTimeout := fs.Duration("http-idle-timeout", 120*time.Second, "HTTP server idle timeout")
 	maxHeaderBytes := fs.Int("http-max-header-bytes", 1<<20, "HTTP max header size (default: 1MB)")
 	maxBodyBytes := fs.Int64("http-max-body-bytes", 10<<20, "HTTP max request body size (default: 10MB)")

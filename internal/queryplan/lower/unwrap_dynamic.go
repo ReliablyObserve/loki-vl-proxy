@@ -169,9 +169,9 @@ func dynamicRangeIdentity(ra *queryplan.RangeAgg) (parser *queryplan.Parse, ok b
 
 // RootDynamicUnwrapIdentity reports a range function at the root of the plan (no vector aggregation, no range
 // grouping) whose series are the dynamic identity of a parser of every key (dynamicRangeIdentity) and whose function
-// keeps a partial aggregate per bucket the proxy merges into Loki's windows: avg, stddev, stdvar, first and last over
-// time. An extraction list's identity and the additive and extreme functions are not named: they keep the series the
-// proxy reads for them today. The lowering writes the identity as Profile RootIdentity asks.
+// keeps a partial aggregate per bucket the proxy merges into Loki's windows: avg, stddev, stdvar, first, last, max and
+// min over time. An extraction list's identity and the additive function (sum over time) are not named: they keep the
+// series the proxy reads for them today. The lowering writes the identity as Profile RootIdentity asks.
 func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
 	ra, ok := p.Root.(*queryplan.RangeAgg)
 	if !ok {
@@ -184,7 +184,8 @@ func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
 // rootIdentityParser is the parser of a range aggregation whose series are a root dynamic identity.
 func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 	switch ra.Op {
-	case logql.RangeAvgOverTime, logql.RangeStddevOverTime, logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime:
+	case logql.RangeAvgOverTime, logql.RangeStddevOverTime, logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime,
+		logql.RangeMaxOverTime, logql.RangeMinOverTime:
 	default:
 		return nil, false
 	}

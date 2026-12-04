@@ -226,11 +226,13 @@ func answerStreamHoldOf(ctx context.Context) *answerStreamHold {
 }
 
 // armAnswerStream makes a top-level query_range request one whose answer may stream: the identity is declared and
-// marks the request, it names one tenant, and w reaches the request's root writer through links only. The handler
-// arms only a query whose routed expression holds no binary expression (its operands are answers read back). It
-// returns the function the handler defers, or nil.
-func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tenant string) func() {
-	if !p.structuredMetadataSeries || metadataSeriesOf(ctx) == nil || strings.Contains(tenant, "|") {
+// marks the request, or query is a range function at the root whose series are a parser's dynamic identity (the bare
+// root bucket merge, bare_root_chunks.go), it names one tenant, and w reaches the request's root writer through links
+// only. The handler arms only a query whose routed expression holds no binary expression (its operands are answers
+// read back). It returns the function the handler defers, or nil.
+func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tenant, query string) func() {
+	declared := p.structuredMetadataSeries && metadataSeriesOf(ctx) != nil
+	if !declared && !p.rootIdentityAnswer(query) || strings.Contains(tenant, "|") {
 		// A multi-tenant request merges its tenants' answers.
 		return nil
 	}
@@ -334,9 +336,10 @@ func (p *Proxy) answerStreamForFold(ctx context.Context, w http.ResponseWriter) 
 }
 
 func (p *Proxy) answerStreamWith(ctx context.Context, w http.ResponseWriter, folded bool) *answerStream {
-	if !p.structuredMetadataSeries || ctx == nil || w == nil {
+	if ctx == nil || w == nil {
 		return nil
 	}
+	// Only an armed request (armAnswerStream) has a hold or an unbounded root.
 	hold := answerStreamHoldOf(ctx)
 	if hold == nil {
 		if root := answerStreamUnboundedRoot(ctx); root != nil && answerStreamWalks(w, root, folded) {
@@ -704,6 +707,10 @@ func (w *compatCacheCaptureWriter) answerStreamed() {
 }
 
 func (t *queryStepsTee) answerStreamParent() http.ResponseWriter { return t.ResponseWriter }
+
+// The JSON parser error and unwrap conversion check decides before the first byte of an answer goes out (Write and
+// WriteHeader decide first) and then passes every byte unchanged, or writes Loki's error and drops the answer.
+func (l *unwrapLookupWriter) answerStreamParent() http.ResponseWriter { return l.out }
 
 // answerStreamed: the settled steps of a streamed answer are not kept.
 func (t *queryStepsTee) answerStreamed() { t.over, t.buf = true, bytes.Buffer{} }

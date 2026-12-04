@@ -11,8 +11,8 @@ import (
 
 // The root dynamic identity: a range function at the root over an unwrapped label after a json or logfmt parser whose
 // series are the stream, its level fields and every parsed label less the unwrapped one. It is named for the
-// functions whose partial aggregate a bucket keeps (avg, stddev, stdvar, first, last over time), never for a vector
-// aggregation's operand (DynamicUnwrapIdentity keeps its own table), an extraction list, an extreme or a sum.
+// functions whose partial aggregate a bucket keeps (avg, stddev, stdvar, first, last, max and min over time), never for
+// a vector aggregation's operand (DynamicUnwrapIdentity keeps its own table), an extraction list or a sum.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
 func TestRootDynamicUnwrapIdentity(t *testing.T) {
@@ -30,9 +30,10 @@ func TestRootDynamicUnwrapIdentity(t *testing.T) {
 		{`last_over_time({app="a"} | json | unwrap n | __error__="" [5m])`, true},
 		{`first_over_time({app="a"} | json | unwrap duration(n) [5m])`, true},
 		{`avg_over_time(` + j + ` offset 5m)`, true},
-		// Extremes and sums keep the stream's series on the bare route, as before.
-		{`max_over_time(` + j + `)`, false},
-		{`min_over_time(` + j + `)`, false},
+		// The extremes keep a partial per bucket too (Loki's series, as the other functions); a sum keeps the stream's
+		// series on the bare route, as before.
+		{`max_over_time(` + j + `)`, true},
+		{`min_over_time(` + j + `)`, true},
 		{`sum_over_time(` + j + `)`, false},
 		{`rate(` + j + `)`, false},
 		{`quantile_over_time(0.9, ` + j + `)`, false},
@@ -80,6 +81,8 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 		`last_over_time({app="a"} | json | unwrap n [5m])`:   `| unpack_json ` + key + ` | stats by (__lvp_sid) row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats by (__lvp_sid) max(__lvp_inner)`,
 		`avg_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) avg(__lvp_v)`,
 		`stddev_over_time({app="a"} | json | unwrap n [5m])`: `| unpack_json ` + key + ` | stats by (__lvp_sid) stddev(__lvp_v)`,
+		`max_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) max(__lvp_v)`,
+		`min_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) min(__lvp_v)`,
 	} {
 		got := unwrapText(t, q, Profile{RootIdentity: true})
 		if !strings.Contains(got, want) || !strings.Contains(got, "<chain>") || strings.Contains(got, "hash(") {
@@ -103,7 +106,7 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 	}
 	// A query the flag does not name keeps the translator's text.
 	for _, q := range []string{
-		`max_over_time({app="a"} | json | unwrap n [5m])`,
+		`sum_over_time({app="a"} | json | unwrap n [5m])`,
 		`first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`,
 		`avg_over_time({app="a"} | json | unwrap n [5m]) by (app)`,
 		`avg_over_time({app="a"} | json n | unwrap n [5m])`,

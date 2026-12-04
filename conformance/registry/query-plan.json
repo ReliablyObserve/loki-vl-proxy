@@ -312,7 +312,7 @@
       "the plan does not route it: RangeAgg route spelling": 2,
       "the plan does not route it: RangeAgg route unwrap absent": 9,
       "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 168,
+      "the plan does not route it: RangeAgg route unwrap pipeline": 169,
       "the plan does not route it: RangeAgg route unwrap quantile": 68,
       "the plan does not route it: RangeAgg route unwrap rate": 2,
       "the plan does not route it: RangeAgg route unwrap rate_counter": 7,
@@ -988,9 +988,9 @@
     }
   },
   "shadow": {
-    "rows": 26922,
+    "rows": 26931,
     "profiles": 12,
-    "native": 24635,
+    "native": 24644,
     "native_proxy_evaluated": 4662,
     "native_loki_held": 1748,
     "mismatches": 0,

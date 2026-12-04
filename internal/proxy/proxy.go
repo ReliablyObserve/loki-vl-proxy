@@ -3394,6 +3394,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	unwrapLookup.setQuery(logqlQuery)
 
 	if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok {
+		// The bucket merge's answer of a window of a series per line streams past the buffered bound
+		// (bare_root_chunks.go): armed here, before the route writes it.
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
+			defer finish()
+		}
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
@@ -3478,7 +3483,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// A top-level answer past the buffered bound streams (answer_stream.go); a binary expression's operands are
 	// answers read back.
 	if _, _, aggregated := binaryAggregationChain(parsedForRouting); !isBinary && !aggregated {
-		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
 			defer finish()
 		}
 	}

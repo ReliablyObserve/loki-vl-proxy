@@ -58,6 +58,10 @@ func bareRootMergeFunc(funcName string) string {
 		return "stddev"
 	case "stdvar_over_time":
 		return "stdvar"
+	case "max_over_time":
+		return "max"
+	case "min_over_time":
+		return "min"
 	}
 	return ""
 }
@@ -179,6 +183,16 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	stage = time.Now()
 	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
+	chunks := func(rows int64) rootChunkRead {
+		return rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
+			statsAggFunc: statsAggFunc, base: base, exposure: exposure, startT: startT, endT: endT, step: step,
+			window: window, bucket: bucket, rows: rows}
+	}
+	if verdict == rootTooLarge { // the window's verdict, cached
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, chunks(rows)); handled {
+			return served, raw
+		}
+	}
 	if verdict != "" {
 		return p.rootVerdict(verdict), raw
 	}
@@ -197,6 +211,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		return p.rootVerdict(rootRawFirst), raw
 	}
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
+	if verdict == rootTooLarge {
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, chunks(rows)); handled {
+			return served, raw
+		}
+	}
 	if verdict != "" {
 		return p.rootVerdict(verdict), raw
 	}
@@ -234,7 +253,8 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		endpoint = "query"
 		status = p.writeHitsInstantVector(w, manualFunc, series, endT, window)
 	} else {
-		status = p.writeHitsRangeMetricMatrix(w, manualFunc, series, startT, endT, step, window)
+		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
+		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, manualFunc, series, startT, endT, step, window, nil)
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(start)
@@ -459,7 +479,7 @@ func (p *Proxy) rootFieldsProbe(ctx context.Context, base string, from, to time.
 				return rootLabelsUnproven, 0
 			}
 			if funcs, ok := statsFunctions(statsAggFunc); ok && v.Series > rootMaxSeries(rootCostRows(v.Rows), buckets, len(funcs)) {
-				return rootTooLarge, 0
+				return rootTooLarge, v.Rows
 			}
 		}
 	}
