@@ -1117,18 +1117,25 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	// JSON lines VictoriaLogs stores without their line (its _msg placeholder): the proxy with
 	// -json-line-fields-as-line-keys reads them as JSON lines of their fields, and the restriction keeps only the
-	// placeholder rows whose field code holds the value. The env label is not "production": the proxy shows such a
-	// stream with its JSON keys as labels and its line with sorted keys, which the selector-only cases over every
-	// production stream compare line by line with Loki.
+	// placeholder rows whose field upstream_service holds the value. The env label is not "production": the proxy
+	// shows such a stream with its JSON keys as labels and its line with sorted keys, which the selector-only cases
+	// over every production stream compare line by line with Loki. The second stream of the selector holds one
+	// stored line whose nested key spells the filtered label (upstream.service), as in matrix-restriction-json: the
+	// parse-risk probes read stored lines only (the placeholder rows are left out), find it, and send the metric to
+	// the raw-row evaluator. Without such a line the stats buckets answer and no read is restricted.
 	pushStreamForTenant(t, ingestionAnchor, streamDef{
 		Labels:         map[string]string{"app": "matrix-restriction-placeholder", "env": "placeholder", "query_semantics_run_id": tenant},
 		PlaceholderMsg: true,
 		Lines: []string{
-			`{"level":"error","msg":"request failed","code":"E42"}`,
-			`{"level":"info","msg":"request done","code":"E00"}`,
-			`{"level":"warn","msg":"request slow","code":"E42"}`,
+			`{"level":"error","msg":"request failed","upstream_service":"payment-service"}`,
+			`{"level":"info","msg":"request done","upstream_service":"auth-service"}`,
+			`{"level":"warn","msg":"request slow","upstream_service":"payment-service"}`,
 			`{"level":"info","msg":"request done"}`,
 		},
+	}, tenant)
+	pushStreamForTenant(t, ingestionAnchor, streamDef{
+		Labels: map[string]string{"app": "matrix-restriction-placeholder", "env": "placeholder", "line": "stored", "query_semantics_run_id": tenant},
+		Lines:  []string{`{"level":"error","msg":"busy","upstream":{"service":"payment-service"}}`},
 	}, tenant)
 	// The restriction over lines that hold a \u escape outside the filtered key: the read keeps only the line with
 	// the value and the lines with an escape and the key ID (logfmtKeyPattern), not every line with an escape.
