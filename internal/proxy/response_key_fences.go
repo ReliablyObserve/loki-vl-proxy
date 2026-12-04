@@ -59,7 +59,9 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		b.add(markerBytesFence(query, words.markerQuoted))
 		b.add(numericEqualityResponseKeyVersion(query))
 		b.add(levelAfterStageResponseKeyVersion(query))
-		b.add(jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query))))
+		jsonWord := containsWord(query, "json", spelledOtherwise(query))
+		b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
+		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, containsWord(query, "logfmt", spelledOtherwise(query))))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -136,6 +138,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		appendOrderedMetricFences(&b, query, logfmtWord)
 	}
 	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
+	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	return b.String()
 }

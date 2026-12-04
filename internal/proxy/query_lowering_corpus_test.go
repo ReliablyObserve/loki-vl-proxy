@@ -122,7 +122,11 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 				// keep removes, held to Loki by TestPlanMatchesLokiOnLogQueries and TestKeepMatchersMetricMatchLoki
 				// (semantics/keep-names-and-matchers). A filter on detected_level after a stage: the plan writes it ahead
 				// of the stages, held to Loki by TestLevelFilterAfterStageMatchesLoki (semantics/level-filter-after-stage).
-				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan)) && gotErr == nil && got != want {
+				// A filter after a parser on a label read from a stored field spelled with dots: the plan reads the stored
+				// field or the parsed key, held to Loki by TestOTelParsedLabelFilterMatchesLoki
+				// (semantics/otel-name-label-filter-after-parser).
+				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
+					writesStoredDottedLabel(on, plan)) && gotErr == nil && got != want {
 					continue
 				}
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.ReadsReservedField(plan, lower.Profile{}) && gotErr == nil {
@@ -307,6 +311,11 @@ func FuzzMetricFlipGate(f *testing.F) {
 		}
 		// A filter on detected_level after a stage (semantics/level-filter-after-stage) is held to Loki too.
 		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.WritesLevelAfterStage(plan) {
+			return
+		}
+		// So is a filter after a parser on a label read from a stored field spelled with dots
+		// (semantics/otel-name-label-filter-after-parser).
+		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && writesStoredDottedLabel(on, plan) {
 			return
 		}
 		// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).

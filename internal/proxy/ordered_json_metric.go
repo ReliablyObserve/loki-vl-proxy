@@ -2412,8 +2412,10 @@ func logfmtParseRiskQueries(base string, fields []string, stored map[string]stri
 		re := newLogfmtRiskPatterns(field)
 		absent[i] = "(" + storedFieldsAbsent(field, stored) + ")"
 		keyed[i] = "(" + storedFieldsAbsent(field, stored) + " _msg:~" + strconv.Quote(re.key) + ")"
+		// The repeated and key-assignment tests are written in the cheaper exact spellings (see logfmtRepeatedKeyFilter and
+		// logfmtKeyAssignmentFilter): same lines as the regexps of re, which stay the reference of the tests.
 		conditions = append(conditions, "("+storedFieldsAbsent(field, stored)+" _msg:~"+strconv.Quote(re.key)+" (-_msg:~"+strconv.Quote(re.wellFormed)+
-			" or _msg:~"+strconv.Quote(re.repeated)+" or (_msg:~"+strconv.Quote(re.keyAssignment)+" -_msg:~"+strconv.Quote(re.safeValue)+")))")
+			" or "+logfmtRepeatedKeyFilter(field, re.repeated)+" or ("+logfmtKeyAssignmentFilter(field)+" -_msg:~"+strconv.Quote(re.safeValue)+")))")
 	}
 	// Loki sanitizes logfmt keys like JSON keys, so a label holding an
 	// underscore may come from a key unpack_logfmt spells differently.
@@ -2423,6 +2425,24 @@ func logfmtParseRiskQueries(base string, fields []string, stored map[string]stri
 	}
 	return base + " | filter " + strings.Join(conditions, " or ") + " | limit 1",
 		base + " | filter " + strings.Join(keyed, " or ") + " | limit 1"
+}
+
+// logfmtRepeatedKeyFilter is the repeated-key test of logfmtRiskPatterns: the regexp, behind the phrase of the key
+// twice (logsqlTwiceFilter). Every line the regexp matches holds the key twice as a word-bounded phrase (each
+// occurrence starts the line or follows a space and ends at `=`, a space or the line's end), so the filter passes the
+// same lines and the regexp runs only on the few that hold the key twice, not on every line holding it once.
+func logfmtRepeatedKeyFilter(field, repeated string) string {
+	return "(" + logsqlTwiceFilter([]string{field}) + " _msg:~" + strconv.Quote(repeated) + ")"
+}
+
+// logfmtKeyAssignmentFilter is `(?:^| )key=` (logfmtRiskPatterns.keyAssignment) as the two literal tests it is: a line
+// that starts with `key=` (an exact-prefix filter) or holds ` key=` (a substring search), instead of a regexp
+// VictoriaLogs runs through Go's engine on every line.
+func logfmtKeyAssignmentFilter(field string) string {
+	return logsql.Group{Expr: logsql.AnyOfLower{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExactPrefix, Value: field + "="},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: " " + field + "="},
+	}}.String()
 }
 
 // storedFieldsAbsent renders the LogsQL condition that a line carries the
@@ -3504,6 +3524,14 @@ func (plan *orderedJSONMetricPlan) failsOnUnparsedLine() bool {
 // start+step, ... up to end (the last may fall before end), and runs only
 // when the step is not wider than the window, so no line falls between two
 // windows.
+//
+// Loki fails at the first step whose window holds such a line and names a
+// series of that step (quality/pipeline-error-series-chosen-at-random). The
+// lookup's `limit 1` row is any row of the window, so when it would answer the
+// error and lies after the first step's window, a row of the first step's
+// window, or else the earliest row of the window, is looked up and named
+// instead: either lies in the window of the first step that holds one (each
+// step's window reaches back at least one step).
 func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSONMetricPlan, query string, start, end time.Time, step time.Duration) (error, error) {
 	if !plan.failsOnUnparsedLine() || step > plan.window || step <= 0 {
 		return nil, nil
@@ -3511,10 +3539,26 @@ func (p *Proxy) unparsedLinePipelineError(ctx context.Context, plan *orderedJSON
 	// The strict split's risk check may have read this row already
 	// (ordered_json_unparsed_row.go).
 	from, to := unparsedLineWindow(start, end, step, plan.window)
-	line, err := p.unparsedLineRowFor(ctx, unparsedLineLookup(query), from, to)
-	if err != nil || line == nil {
+	found, err := p.unparsedLineRowFor(ctx, unparsedLineLookup(query), from, to)
+	if err != nil || found.Row == nil {
 		return nil, err
 	}
+	pipelineErr, err := p.unparsedRowPipelineError(ctx, plan, found.Row)
+	if err != nil || pipelineErr == nil || found.E || found.timed && found.T <= start.UnixNano() {
+		return pipelineErr, err
+	}
+	row, err := p.firstStepUnparsedLineRow(ctx, query, from, start, to, found)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	// nil when the row is one a level filter rejects: the row evaluator then
+	// finds the first failing line itself.
+	return p.unparsedRowPipelineError(ctx, plan, row)
+}
+
+// unparsedRowPipelineError returns Loki's pipeline error for one row the
+// unparsed-line lookup found, nil when Loki's pipeline does not fail on it.
+func (p *Proxy) unparsedRowPipelineError(ctx context.Context, plan *orderedJSONMetricPlan, line []byte) (error, error) {
 	var row map[string]string
 	if err := json.Unmarshal(line, &row); err != nil {
 		return nil, fmt.Errorf("invalid backend metric row: %w", err)

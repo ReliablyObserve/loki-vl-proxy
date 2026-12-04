@@ -167,14 +167,23 @@ func TestFieldMappingLabelMode_ParsedAliasCollisionLogsQL(t *testing.T) {
 		`{service_name="s"} | logfmt | k8s_pod_name="x"`:                                      {`(k8s.pod.name:* "k8s.pod.name":="x") OR (NOT k8s.pod.name:* __lxsv_k8s_pod_name:="x")`},
 		`sum by (k8s_pod_name_extracted) (count_over_time({service_name="s"} | logfmt [5m]))`: {`[{,](?:k8s[._]pod[._]name|k8s\\.pod\\.name)=\"`},
 	}
+	unsetProxy := newMappingProxy(t, "http://127.0.0.1:1", nil, Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
+		FieldMappings: collisionMappings()})
 	for q, wants := range queries {
 		original := translate(FieldMappingLabelModeUnset, q)
 		unset := translate("", q)
 		if original != unset {
 			t.Errorf("%s: original and unset differ:\n%s\n%s", q, original, unset)
 		}
+		// A filter after the parser on k8s_pod_name, which the default mode reads from the stored k8s.pod.name: Loki's
+		// label is that field where the entry holds it and the parsed key otherwise, in every mode
+		// (semantics/otel-name-label-filter-after-parser).
+		storedDotted := false
+		if plan := resolvedPlan(q); plan != nil {
+			storedDotted = writesStoredDottedLabel(unsetProxy, plan)
+		}
 		for _, artifact := range []string{"(?:pod|", "(?:namespace|", "format if (NOT k8s.", "OR (NOT k8s."} {
-			if strings.Contains(original, artifact) {
+			if strings.Contains(original, artifact) && (!storedDotted || artifact != "OR (NOT k8s.") {
 				t.Errorf("%s: the default mode writes %q: %s", q, artifact, original)
 			}
 		}

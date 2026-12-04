@@ -298,6 +298,17 @@ type Config struct {
 	// a positive service_name selector matcher then also sends the stream filter of the streams that can hold its
 	// rows (translate.ServiceNameStreamFilter). Zero value: the derivation's filter alone.
 	ServiceNameStreamLabelOnly bool
+	// StructuredMetadataSeriesIdentity is the operator's statement that every stored field of a row that is not a
+	// stream field is its structured metadata: a metric query's series are then Loki's, a series per stream and
+	// structured-metadata set (metadata_series.go). Zero value: a series per stream.
+	StructuredMetadataSeriesIdentity bool
+	// StreamedAnswerWriteTimeout is the lifetime of a streamed answer from the request's start, and with
+	// -backend-max-buffered-response-bytes its minimum pace (answer_stream.go); the binary sets it to
+	// -http-write-timeout. Zero, with no request deadline: no answer streams.
+	StreamedAnswerWriteTimeout time.Duration
+	// MetadataSeriesMaxReadRows bounds the rows of one VictoriaLogs read that takes the identity: a read
+	// over it is sent in slices of its buckets (metadata_series.go). Zero: the default, 250000; negative: no slices.
+	MetadataSeriesMaxReadRows int
 	// ServiceNameStreamRoute turns on the automatic service_name stream filter (service_name_route.go): a log query
 	// read narrowed to the streams that can hold its service, kept only when a VictoriaLogs read beside it finds no
 	// row the narrowing leaves out. -service-name-stream-route, off by default (as the zero value).
@@ -1014,6 +1025,9 @@ type Proxy struct {
 	jsonLineFieldsAsLineKeys          bool
 	detectedLevelBodyScan             bool
 	serviceNameStreamLabelOnly        bool
+	structuredMetadataSeries          bool
+	streamedAnswerWriteTimeout        time.Duration
+	seriesSpecs                       seriesSpecCache
 	serviceNameStreamRoute            bool
 	serviceNameRouteMinWindow         time.Duration
 	serviceNameRouteViolationTTL      time.Duration
@@ -1853,7 +1867,7 @@ func New(cfg Config) (*Proxy, error) {
 		statsSplitMaxParts:                    cfg.BackendStatsSplitMaxParts,
 		statsSplitStreams:                     newPresenceSplitStreamCache(),
 		labelWarmBackoff:                      newLabelWarmBackoff(),
-		execLimits:                            resolveExecutionLimits(cfg.ExecutionLimits),
+		execLimits:                            withMetadataSeriesReadRows(resolveExecutionLimits(cfg.ExecutionLimits), cfg.MetadataSeriesMaxReadRows),
 		backendHeavyQueryMinRange:             resolveHeavyQueryMinRange(cfg.BackendHeavyQueryMinRange),
 		statsQueryRangeInterQueryDelay:        time.Duration(cfg.StatsQueryRangeInterQueryDelayMs) * time.Millisecond,
 		drilldownCoalescer:                    makeDrilldownBurstCoalescer(cfg.DrilldownBurstWindowMs, cfg.DrilldownBurstMaxFields),
@@ -1877,6 +1891,8 @@ func New(cfg Config) (*Proxy, error) {
 		jsonLineFieldsAsLineKeys:              cfg.JSONLineFieldsAsLineKeys,
 		detectedLevelBodyScan:                 !cfg.DisableDetectedLevelBodyScan,
 		serviceNameStreamLabelOnly:            cfg.ServiceNameStreamLabelOnly,
+		structuredMetadataSeries:              cfg.StructuredMetadataSeriesIdentity,
+		streamedAnswerWriteTimeout:            cfg.StreamedAnswerWriteTimeout,
 		serviceNameStreamRoute:                cfg.ServiceNameStreamRoute,
 		serviceNameRouteMinWindow:             cfg.ServiceNameStreamRouteMinWindow,
 		serviceNameRouteViolationTTL:          cfg.ServiceNameStreamRouteViolationTTL,
@@ -3193,6 +3209,8 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	}
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
 	r = p.withPlaceholderExclusion(r, logqlQuery)
+	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
+	r = r.WithContext(p.withMetadataSeries(r.Context(), logqlQuery))
 	// The window evaluator notes the step and bucket grid it reads, for the error log line (read_budget.go).
 	r = r.WithContext(withReadGridNote(r.Context()))
 
@@ -3480,6 +3498,13 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		labelReplaceSpecs = nil
 	}
 	binOp, isBinary := parsedForRouting.(*logqlpkg.BinOpExpr)
+	// A top-level answer past the buffered bound streams (answer_stream.go); a binary expression's operands are
+	// answers read back.
+	if _, _, aggregated := binaryAggregationChain(parsedForRouting); !isBinary && !aggregated {
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+			defer finish()
+		}
+	}
 	if isBinary {
 		// A binary expression evaluates its operands through this handler, which
 		// folds each by its own `without` and applies the series limit to it; what
@@ -3492,14 +3517,25 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if foldWithout {
 		r = p.withWithoutFold(r)
 	}
+	// With Loki's structured-metadata series, the bucket matrix builder folds the `without` (matrix_fold_sink.go).
+	var builtWithout *matrixFold
+	if foldWithout && !isBinary && len(labelReplaceSpecs) == 0 {
+		r, builtWithout = p.withWithoutBuilderFold(r, logqlQuery, withoutLabels, withoutOp)
+	}
 	var (
-		sc       = &statusCapture{ResponseWriter: w, code: 200}
-		capture  *bufferedResponseWriter
-		cacheTap *compatCacheCaptureWriter
+		sc          = &statusCapture{ResponseWriter: w, code: 200}
+		capture     *bufferedResponseWriter
+		foldCapture *foldStreamCapture
+		cacheTap    *compatCacheCaptureWriter
 	)
 	if needsCapture {
 		capture = &bufferedResponseWriter{header: make(http.Header)}
 		sc = &statusCapture{ResponseWriter: capture, code: 200}
+		if builtWithout != nil {
+			// A folded answer past the buffered bound streams through the capture; any other answer is read back.
+			foldCapture = &foldStreamCapture{buffered: capture, parent: w}
+			sc = &statusCapture{ResponseWriter: foldCapture, code: 200}
+		}
 	} else if cacheable {
 		cacheTap = newCompatCacheCaptureWriter(w, p.cache.MaxEntrySizeBytes())
 		sc = &statusCapture{ResponseWriter: cacheTap, code: 200}
@@ -3546,9 +3582,13 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if unwrapAnswerFailed(r.Context(), unwrapLookup) || unwrapAnswerUncertain(r.Context(), unwrapLookup) {
 		cacheable = false // the answer sent is Loki's error, not this body, or its marks were not all confirmed
 	}
-	if capture != nil {
+	if foldCapture != nil && foldCapture.streamed {
+		// The folded answer streamed to the client (its series limit was decided before the headers); nothing of it
+		// is kept.
+		cacheable = false
+	} else if capture != nil {
 		cacheOut := capture.body
-		if len(withoutLabels) > 0 {
+		if len(withoutLabels) > 0 && (builtWithout == nil || !builtWithout.folded) {
 			cacheOut = applyWithoutChain(cacheOut, withoutLabels, logqlQuery, withoutOp)
 		}
 		for _, spec := range labelReplaceSpecs {
@@ -3677,6 +3717,14 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 	if p.serviceNameStreamLabelOnly && strings.Contains(r.FormValue("query"), "service_name") {
 		dst = append(dst, "/sn-stream"...)
 	}
+	// A metric answer read with Loki's structured-metadata series (-structured-metadata-series-identity) is kept apart
+	// from one read without it; every key stays as it was while the flag is off, and for the queries the split cannot
+	// change (metadataSplitChanges), which read as without it. Version 2: a build before it answered a request whose
+	// answer the evaluator of rows built with a series per stream (reads of rows did not take the identity), so no
+	// answer kept by such a build on disk or on a peer is served.
+	if p.structuredMetadataSeries && query && metadataSplitChanges(r.FormValue("query")) {
+		dst = append(dst, metadataSeriesKeyPart...)
+	}
 	return dst
 }
 
@@ -3723,6 +3771,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, false)
 	r = p.withPlaceholderExclusion(r, logqlQuery)
+	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
+	r = r.WithContext(p.withMetadataSeries(r.Context(), logqlQuery))
 	if p.log.Enabled(r.Context(), slog.LevelDebug) {
 		p.log.Debug("query request", "logql", redactQuery(logqlQuery, p.debugLogRawQueries))
 	}

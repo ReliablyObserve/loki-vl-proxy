@@ -277,6 +277,12 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				delegated["known divergence "+knownLevelAfterStage]++
 				continue
 			}
+			if lower.WritesStoredDottedLabel(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
+				// A filter after a parser on a label read from a stored field spelled with dots: the plan reads the
+				// stored field or the parsed key, as Loki's label reads (TestOTelParsedLabelFilterMatchesLoki).
+				delegated["known divergence "+knownStoredDottedLabel]++
+				continue
+			}
 			if lower.WritesKeepStreamValue(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
 				// A keep behind a parser over a stream label the query reads: the plan keeps its stored value
 				// (semantics/keep-names-and-matchers).

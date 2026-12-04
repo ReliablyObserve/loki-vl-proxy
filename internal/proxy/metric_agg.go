@@ -188,6 +188,26 @@ func foldAcrossSeries(r *http.Request, postAgg instantMetricPostAgg) *http.Reque
 	return r.WithContext(context.WithValue(ctx, foldedGroupsKey{}, true))
 }
 
+// withDeviationBuilderFold marks the operand request of a stddev or stdvar of Loki's structured-metadata series
+// (-structured-metadata-series-identity) over one range aggregation, whose series the bucket matrix builder folds
+// into the groups as it builds them (matrixFold.deviation, applyMatrixStddevAgg's fold): the operand holds a series
+// per line, whose matrix passed the buffered bound before the fold of the encoded answer could run. The answer is the
+// groups', which capFoldedGroups holds to the tenant's series limit. Without the flag, r is unchanged and fold nil.
+// An operand whose answer is read back otherwise (a `without` fold, a binary operand, a label_replace) stays a series
+// per stream.
+func withDeviationBuilderFold(r *http.Request, postAgg instantMetricPostAgg, operand logqlpkg.Expr, without []string, binaryOperand bool, replaces []physical.LabelReplace) (*http.Request, *matrixFold) {
+	readBack := len(without) > 0 || binaryOperand || len(replaces) > 0
+	if postAgg.name != "stddev" && postAgg.name != "stdvar" || postAgg.outer != nil || readBack || metadataSeriesOf(r.Context()) == nil {
+		return r, nil
+	}
+	if ra, ok := operand.(*logqlpkg.RangeAggregation); !ok || ra.Grouping != nil {
+		return r, nil
+	}
+	ctx, fold := withMatrixFold(r.Context(), nil)
+	fold.deviation, fold.grouping = postAgg.name, postAgg.grouping
+	return r.WithContext(ctx), fold
+}
+
 // capFoldedGroups applies the tenant's series limit to the groups a stddev or
 // stdvar answers, Loki's error for a plain client and the busiest series with
 // its warning for Logs Drilldown. It reports false after writing the error.
@@ -824,6 +844,7 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 	}
 	seriesLimit := p.resolvedMaxStatsQuerySeries(r.Context())
 	r = foldAcrossSeries(r, postAgg)
+	r, builtDeviation := withDeviationBuilderFold(r, postAgg, parsedInner, withoutLabels, binaryOperand, replaces)
 
 	// proxyStatsQueryRange reads r.FormValue("query") as originalLogql for the stats
 	// compat layer. If the outer sort/topk wrapper is still in r.Form, parseOriginalRangeMetricSpec
@@ -889,7 +910,7 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 		return
 	}
 
-	result, mixedSort := postAgg.rankRangeOperand(bw.body, parsedInner, binaryOperand, rankFirst, transforms)
+	result, mixedSort := postAgg.rankUnfoldedOperand(bw.body, builtDeviation, parsedInner, binaryOperand, rankFirst, transforms)
 	if foldWithout {
 		var capErr error
 		if result, capErr = p.capWithoutFold(r.Context(), result); capErr != nil {
@@ -926,6 +947,15 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 		p.recordRangeRequest(r.Context(), "query_range", code, elapsed)
 		p.queryTracker.Record("query_range", originalQuery, elapsed, false)
 	}
+}
+
+// rankUnfoldedOperand is rankRangeOperand, unless the bucket matrix builder folded the operand already
+// (withDeviationBuilderFold): its answer is the stddev's or stdvar's.
+func (postAgg instantMetricPostAgg) rankUnfoldedOperand(body []byte, built *matrixFold, parsedInner logqlpkg.Expr, binaryOperand, rankFirst bool, transforms labelTransforms) ([]byte, bool) {
+	if built != nil && built.folded {
+		return body, false
+	}
+	return postAgg.rankRangeOperand(body, parsedInner, binaryOperand, rankFirst, transforms)
 }
 
 // rankRangeOperand applies the per-step aggregation and deferred label transforms.
@@ -1203,16 +1233,41 @@ func newStddevGroups(g *logqlpkg.Grouping) *stddevGroups {
 }
 
 func (g *stddevGroups) add(metric map[string]string, ts, v float64) {
+	group := g.group(metric)
+	group[ts] = g.cell(group, ts, v)
+}
+
+// addSeries adds every point of one series to its group, in time order, as add does point by point: the group is
+// found once (the bucket matrix builder's fold, matrix_fold_sink.go).
+func (g *stddevGroups) addSeries(metric map[string]string, points []typedPoint) {
+	if len(points) == 0 {
+		return
+	}
+	group := g.group(metric)
+	for _, point := range points {
+		group[point.ts] = g.cell(group, point.ts, point.v)
+	}
+}
+
+// group is the accumulators of the group metric falls into, created empty.
+func (g *stddevGroups) group(metric map[string]string) map[float64]*stddevAccumulator {
 	labels := stddevGroupLabels(metric, g.grouping)
 	key := binaryLabelKey(labels)
 	if g.acc[key] == nil {
 		g.labels[key] = labels
 		g.acc[key] = map[float64]*stddevAccumulator{}
 	}
-	if g.acc[key][ts] == nil {
-		g.acc[key][ts] = &stddevAccumulator{}
+	return g.acc[key]
+}
+
+// cell adds v to the group's accumulator at ts.
+func (g *stddevGroups) cell(group map[float64]*stddevAccumulator, ts, v float64) *stddevAccumulator {
+	acc := group[ts]
+	if acc == nil {
+		acc = &stddevAccumulator{}
 	}
-	g.acc[key][ts].add(v)
+	acc.add(v)
+	return acc
 }
 
 type stddevSeries struct {
@@ -1274,15 +1329,20 @@ func applyMatrixStddevAgg(body []byte, funcName string, grouping *logqlpkg.Group
 			}
 		}
 	}
-	result := make([]map[string]any, 0)
-	for _, g := range groups.series(funcName) {
-		result = append(result, map[string]any{"metric": g.labels, "values": g.points})
-	}
-	out, err := json.Marshal(map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": result}})
+	out, err := groups.encode(funcName)
 	if err != nil {
 		return body
 	}
 	return out
+}
+
+// encode is the matrix answer of the groups: one series per group, in the order of their label sets.
+func (g *stddevGroups) encode(funcName string) ([]byte, error) {
+	result := make([]map[string]any, 0)
+	for _, s := range g.series(funcName) {
+		result = append(result, map[string]any{"metric": s.labels, "values": s.points})
+	}
+	return json.Marshal(map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": result}})
 }
 
 // applyMatrixSortTopkAgg applies topk/bottomk/sort to a matrix (query_range) result.

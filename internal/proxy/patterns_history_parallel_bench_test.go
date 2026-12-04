@@ -49,7 +49,7 @@ func BenchmarkPatternHistoryCachedWindows(b *testing.B) {
 			b.Fatal(err)
 		}
 		size += len(encoded)
-		p.cache.SetWithTTL(p.patternWindowInputsKey(r, scope.filter, scope.step, w), encoded, time.Hour)
+		p.cache.SetWithTTL(p.patternHistoryWindowKey(r, scope.filter, scope.step, w), encoded, time.Hour)
 	}
 	b.ReportMetric(float64(size)/float64(len(windows))/1e6, "MB/window")
 	b.ResetTimer()

@@ -177,6 +177,7 @@
     "MetadataInventoryWarmLabelValues": 8,
     "MetadataInventoryWarmTenants": 100,
     "MetadataMaxStaleness": 10000000000,
+    "MetadataSeriesMaxReadRows": 250000,
     "MetricsDurationBuckets": [
       0.001,
       0.005,
@@ -286,7 +287,9 @@
     "StatsQueryRangeInterQueryDelayMs": 200,
     "StreamFields": null,
     "StreamResponse": false,
+    "StreamedAnswerWriteTimeout": 120000000000,
     "StrictTenantRouting": true,
+    "StructuredMetadataSeriesIdentity": false,
     "TailAllowedOrigins": null,
     "TailBackendRetryWindow": 30000000000,
     "TailMode": "auto",
