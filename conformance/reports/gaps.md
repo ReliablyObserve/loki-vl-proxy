@@ -67,13 +67,13 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 |---|---|---:|---:|---|
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 3 | 108 | unknown |
 | limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 9 | proven |
-| resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 11 | 11 | proven |
+| resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 13 | 11 | proven |
 | semantics | `backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | 6 | 1 | unknown |
 | semantics | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | 3 | 2 | unknown |
 | resource_control | `cache-answer-ttl-shorten-only` — An operator can shorten the cache TTL of each Loki answer class, never lengthen it, and replicas or restarts with other settings never serve each other's entries | 11 | 2 | partial |
 | observability | `cache-eviction-signals` — The cache says why entries leave a tier or never enter it, how old and how reused they were, and which TTL each answer class has | 8 | 4 | partial |
 | semantics | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | 13 | 5 | unknown |
-| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 17 | unknown |
+| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 18 | unknown |
 | resource_control | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | 12 | 19 | partial |
 | performance | `cache-reuse-retention` — Under capacity pressure the memory cache keeps entries that are read again, and can hand evicted reused entries to the disk cache, without changing a TTL or an answer | 7 | 3 | partial |
 | observability | `cache-sizing-signals` — The cache says whether a larger budget or a longer TTL would answer more, how large the working set is, how long until a key is asked again, and its byte hit ratio per answer class | 7 | 3 | partial |
@@ -87,7 +87,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
 | limits | `heavy-metric-fetch-bounds` — Metric evaluation reads bounded work from VictoriaLogs, or refuses early | 13 | 7 | partial |
 | semantics | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | 2 | 2 | proven |
-| resource_control | `json-metric-unparsed-line-lookup-once` — A `| json` metric looks up a line Loki's parser rejects once, and one spelling sends one set of VictoriaLogs requests | 3 | 1 | partial |
+| resource_control | `json-metric-unparsed-line-lookup-once` — A `| json` metric looks up a line Loki's parser rejects once, and one spelling sends one set of VictoriaLogs requests | 3 | 2 | partial |
 | semantics | `label-aliases-per-tenant` — Learned field aliases are kept per VictoriaLogs tenant | 7 | 4 | proven |
 | semantics | `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | 12 | 6 | unknown |
 | semantics | `loki-compatible-profile` — The Loki-compatible profile holds requests and responses to Loki's contract | 14 | 7 | partial |
@@ -102,7 +102,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 17 | proven |
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 15 | partial |
-| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 10 | partial |
+| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 11 | partial |
 | resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
@@ -187,3 +187,4 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/json-filter-pushdown-translated-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
 | `semantics/json-filter-pushdown-underscore-label` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |
 | `semantics/keep-leaves-labels-loki-drops` | 1 | 0.20s (K6 count by kept key, json, 6h) | 0.13s | 0.01s | 0.01s | — |
+| `semantics/otel-name-label-filter-after-parser` | 1 | 0.27s (A explore volume, 2 filters, drop, 1h) | 0.20s | 0.01s | 0.09s | — |

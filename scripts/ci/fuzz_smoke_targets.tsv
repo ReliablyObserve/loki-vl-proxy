@@ -263,3 +263,4 @@ smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunk
 smoke	internal/proxy	FuzzSpliceDrilldownChart	12s	-	a Drilldown chart splice of any two bodies is a matrix answer whose added points lie after the cut and not after the previous answer's end
 smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage exposure taken from the running walk equals the recursive prefix walk, snapshots kept apart
 smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure with shared snapshot state equals the copying prefix walk on longer queries, row answers included
+smoke	internal/proxy	FuzzUnparsedLineErrorNamesFirstStepSeries	12s	-	a `| json` metric's pipeline error names a series of the first step that reads a line the parser rejects, whichever row the `limit 1` lookup returns

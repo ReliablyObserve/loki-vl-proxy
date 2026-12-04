@@ -157,7 +157,7 @@ func (f *fakePatternCounts) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func newPatternCountsProxy(t *testing.T, backendURL string, maxRows int) *Proxy {
+func newPatternCountsProxy(t testing.TB, backendURL string, maxRows int) *Proxy {
 	t.Helper()
 	p, err := New(Config{
 		BackendURL:      backendURL,
