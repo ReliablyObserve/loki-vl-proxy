@@ -106,6 +106,7 @@
      "name": "A explore volume, 2 filters, drop",
      "query": "sum by (level, detected_level) (count_over_time({env=\"production\"} | json | service_version=`0.96.0` | pipeline=`logs/loki` | drop __error__ [1m]))",
      "covers": [
+      "semantics/otel-name-label-filter-after-parser",
       "semantics/json-filter-pushdown-underscore-label",
       "semantics/json-filter-pushdown-translated-label",
       "explore-logs-volume-json",
@@ -154,6 +155,7 @@
      "name": "F field breakdown service_version (explore)",
      "query": "sum by (service_version) (count_over_time({env=\"production\"} | json | drop __error__ | service_version!=\"\" [1m]))",
      "covers": [
+      "semantics/otel-name-label-filter-after-parser",
       "semantics/json-filter-pushdown-underscore-label",
       "semantics/json-label-spelling-probe",
       "parsed-label-series-identity",
@@ -179,6 +181,7 @@
       "X-Query-Tags": "Source=grafana-lokiexplore-app"
      },
      "covers": [
+      "semantics/otel-name-label-filter-after-parser",
       "semantics/json-filter-pushdown-underscore-label",
       "semantics/json-label-spelling-probe",
       "parsed-label-series-identity",
@@ -540,7 +543,8 @@
      "covers": [
       "loki_api_v1_patterns",
       "drilldown/patterns-full-range-counts",
-      "drilldown/patterns-one-series-per-level"
+      "drilldown/patterns-one-series-per-level",
+      "semantics/patterns-history-window-row-bound"
      ]
     }
    ]
