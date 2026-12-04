@@ -923,6 +923,10 @@ services:
       - "-metadata-field-mode=translated"
       - "-json-line-fields-as-line-keys=true"
       - "-emit-structured-metadata=true"
+      # The matrix sends an isolated numeric tenant; without this the proxy
+      # ignores X-Scope-OrgID and reads the default tenant, as Loki's
+      # single-tenant mode does.
+      - "-tenant.numeric-passthrough=true"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
       - "-max-concurrent=0"

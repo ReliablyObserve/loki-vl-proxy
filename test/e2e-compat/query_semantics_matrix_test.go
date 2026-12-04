@@ -1117,9 +1117,11 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	// JSON lines VictoriaLogs stores without their line (its _msg placeholder): the proxy with
 	// -json-line-fields-as-line-keys reads them as JSON lines of their fields, and the restriction keeps only the
-	// placeholder rows whose field code holds the value.
+	// placeholder rows whose field code holds the value. The env label is not "production": the proxy shows such a
+	// stream with its JSON keys as labels and its line with sorted keys, which the selector-only cases over every
+	// production stream compare line by line with Loki.
 	pushStreamForTenant(t, ingestionAnchor, streamDef{
-		Labels:         map[string]string{"app": "matrix-restriction-placeholder", "env": "production", "query_semantics_run_id": tenant},
+		Labels:         map[string]string{"app": "matrix-restriction-placeholder", "env": "placeholder", "query_semantics_run_id": tenant},
 		PlaceholderMsg: true,
 		Lines: []string{
 			`{"level":"error","msg":"request failed","code":"E42"}`,
