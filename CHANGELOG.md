@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An instant `sum` of `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over a number or size comparison after a parser, such as `sum(rate({app="w"} | json | status < 600 [5m]))`, answered one series per stream where Loki answers one `{}` series. The instant request read every line of the window into the proxy's row evaluator. It now reads VictoriaLogs' stats over the same text as the range request, with no clause or a `by` clause without `__error_details__`, with or without a later `| drop __error__`, and under `sort`, `sort_desc`, `topk`, `bottomk` and `label_replace`. A line Loki fails to convert still answers Loki's 400. Instant answers cached before the change carry another numeric fence (`@numeric-equality-v4:`) and are not served. Still different (#2009): before the proxy has listed the tenant's stream label names, a JSON key present with an empty value over a stream label of its name is compared where Loki compares the stream label, on every request kind.
+
 ## [2.438.0] - 2026-12-04
 
 ### Performance

@@ -675,6 +675,8 @@
     "semantics/json-metric-step-wider-than-range | gap:fixed",
     "semantics/json-metric-step-wider-than-range | perf",
     "semantics/json-metric-step-wider-than-range | query",
+    "semantics/json-number-filter-instant-sum | compare:exact",
+    "semantics/json-number-filter-instant-sum | gap:fixed",
     "semantics/json-parser-error-fail-fast | compare:exact",
     "semantics/json-parser-error-fail-fast | gap:fixed",
     "semantics/json-parser-error-fail-fast | perf",
@@ -984,6 +986,10 @@
     "semantics/parse-error-text-parity | compare:observed",
     "semantics/parse-error-text-parity | gap:open",
     "semantics/parse-error-text-parity | query",
+    "semantics/parsed-empty-key-before-stream-label-listing | compare:exact",
+    "semantics/parsed-empty-key-before-stream-label-listing | gap:open",
+    "semantics/parsed-empty-key-extracted-series-label | compare:exact",
+    "semantics/parsed-empty-key-extracted-series-label | gap:open",
     "semantics/parsed-key-sum-skips-logfmt | compare:exact",
     "semantics/parsed-key-sum-skips-logfmt | gap:fixed",
     "semantics/parsed-key-sum-skips-logfmt | perf",
@@ -3317,6 +3323,9 @@
     "internal/querycorpus/ip_line_filter_precedence_test.go | semantics/ip-line-filter-ipv4-like-loki",
     "internal/querycorpus/json_line_errors_test.go | semantics/json-error-labels-on-log-rows",
     "internal/querycorpus/json_line_fields_loki_diff_test.go | profiles/json-line-stored-without-line",
+    "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/json-number-filter-instant-sum",
+    "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/parsed-empty-key-before-stream-label-listing",
+    "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/parsed-empty-key-extracted-series-label",
     "internal/querycorpus/keep_matchers_metric_loki_diff_test.go | semantics/keep-names-and-matchers",
     "internal/querycorpus/keep_unwrap_identity_loki_diff_test.go | semantics/drop-before-unwrap-stream-label",
     "internal/querycorpus/keep_unwrap_identity_loki_diff_test.go | semantics/keep-before-parser-unwrap-identity",
@@ -3468,6 +3477,7 @@
     "internal/queryplan/lower/format_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/keep_blank_test.go | semantics/keep-names-and-matchers",
     "internal/queryplan/lower/keyword_field_names_test.go | semantics/translator-writes-keyword-field-names-bare",
+    "internal/queryplan/lower/label_filter_numeric_details_test.go | semantics/json-number-filter-instant-sum",
     "internal/queryplan/lower/label_filter_numeric_details_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-equality",
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go | semantics/label-filter-numeric-error-label",
@@ -4262,12 +4272,12 @@
       "any": 53,
       "api": 128,
       "drilldown": 78,
-      "explore": 294,
+      "explore": 297,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1044,
+      "go": 1045,
       "playwright": 3
     },
     "page_kinds": {
@@ -4289,7 +4299,7 @@
     "shape_covers_distinct": 135,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 553
+    "wired_items": 556
   },
   "gates": [
     "A/B shape selection",
