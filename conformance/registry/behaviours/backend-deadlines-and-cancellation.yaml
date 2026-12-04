@@ -40,12 +40,14 @@ implementation:
   - internal/proxy/backend_heavy.go
   - internal/proxy/backend_response_guard.go
   - internal/proxy/backend_budget.go
+  - internal/proxy/patterns_state.go
 
 cases:
   - semantics/backend-timeout-argument
   - semantics/client-cancellation-propagates
   - semantics/backend-aborted-response
   - semantics/live-request-not-cancelled-by-sibling
+  - semantics/patterns-stop-when-the-client-leaves
 
 decisions:
   - id: shared-calls-stop-with-their-last-waiter
@@ -74,3 +76,31 @@ decisions:
         fixed_by: 'fix/vl-work-stops-with-clients'
         after: 'the shared call stops when its last waiter leaves; waiting clients get the answer; a cancelled call is not a breaker failure (shouldRecordBreakerFailure skips a done context)'
     quality: 'No shared call outlives all of its waiters; no waiter fails because another left; no goroutine is left behind (synctest).'
+  - id: patterns-stop-at-the-client
+    chosen: |
+      A /patterns request sends no VictoriaLogs read once its context ended
+      (readPatternRows, readPatternAnswer, the counts tier), so a cancelled
+      request stops in the tier it was in and answers 499. It waits for the
+      selector's pattern state only while its client waits
+      (patternStateLock.lockCtx), and is not held at all by a background build
+      (patternTenantState.building): it is answered from the counts at once, as
+      the configuration documents. Before, such a request waited for the
+      build's window read and could get the state's answer when the build ended
+      during that wait. A request whose context ended stores no answer in the
+      patterns cache and no snapshot (handlePatterns), so a client that left
+      while the full-range history was counted does not leave the state's
+      samples without the history for the next request. Other complete
+      requests get the same answer and make the same calls.
+    over: [checking the context between the handler's tiers (more branches in a handler over the complexity bound), a timed wait for the state lock (a bound that cuts complete answers)]
+    why: |
+      Logs Drilldown often cancels a /patterns request, and a cancelled request
+      walked on through the tiers. The failed calls of a cancelled request are
+      counted by recordUpstreamObservation, which feeds the calls-per-request
+      histogram. On a fake VictoriaLogs a 24 h request cancelled during its
+      first read recorded 31 to 34 VictoriaLogs calls (1 sent). A request
+      waited until another request's state read, or a background build's
+      window read, ended (2 s in the test).
+    evidence: 'go test, fake VictoriaLogs (fakeStateVL). Cancelled 24 h request: 34.0 → 1.0 recorded calls (1 sent), 807 µs → 635 µs, 4989 → 1050 allocs. Waiting request: 2.0 s (the time the fake held the other read) → 51 ms. Request during a build: 2.0 s → 21 ms. Complete 24 h request: unchanged (28 calls, 3.39 ms → 3.34 ms, p=0.70).'
+    code: [internal/proxy/patterns.go, internal/proxy/patterns_counts.go, internal/proxy/patterns_exact.go, internal/proxy/patterns_state.go]
+    tests: [TestPatternsStopWhenTheClientCancels, TestPatternsWaitForTheStateStopsWhenTheClientCancels, TestPatternsAreNotHeldByABackgroundBuild, TestPatternStateLockStopsWaitingWithItsContext, BenchmarkPatternsCancelledRequest]
+    quality: 'A /patterns request sends and records no VictoriaLogs call after its context ended, and waits for the state no longer than its client.'
