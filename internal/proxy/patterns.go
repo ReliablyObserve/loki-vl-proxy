@@ -473,8 +473,9 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	// Avoid sticky empty results: first-call empty probes should not poison long-lived pattern cache entries. An
 	// answer empty because no pattern holds enough lines is an answer, cached like any other: a quiet service
 	// is not read from VictoriaLogs on every refresh.
-	if diag.reduced {
-		// Mined from fewer rows than the read asked for: answered, not kept for a repeat.
+	if diag.reduced || r.Context().Err() != nil {
+		// Mined from fewer rows than the read asked for, or the client left while the answer was built (the
+		// history count and the later windows fail at once then): answered, not kept for a repeat.
 		skipCompatStore(r.Context())
 	} else if len(entries) > 0 || minedBeforeFilter > 0 || exactRead {
 		now := time.Now().UTC()
@@ -1728,6 +1729,11 @@ const (
 // *upstreamStatusError for an answer with a failure status).
 func (p *Proxy) readPatternRows(ctx context.Context, endpoint string, params url.Values) (*http.Response, int, error) {
 	limit, _ := strconv.Atoi(strings.TrimSpace(params.Get("limit")))
+	if err := ctx.Err(); err != nil {
+		// The request ended (its client went away, or a forward's budget ran out): nothing is sent. The call would
+		// fail at once and still count as a VictoriaLogs call of the request, with an error line.
+		return nil, limit, err
+	}
 	for attempt := 0; ; attempt++ {
 		start := time.Now()
 		resp, err := p.vlPost(ctx, endpoint, params)

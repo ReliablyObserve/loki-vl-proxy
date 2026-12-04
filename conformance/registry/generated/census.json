@@ -1027,6 +1027,7 @@
     "semantics/patterns-history-window-row-bound | gap:fixed",
     "semantics/patterns-history-window-row-bound | perf",
     "semantics/patterns-history-window-row-bound | query",
+    "semantics/patterns-stop-when-the-client-leaves | compare:exact",
     "semantics/pipeline-error-text-parity | compare:exact",
     "semantics/pipeline-error-text-parity | perf",
     "semantics/pipeline-error-text-parity | query",
@@ -2667,6 +2668,9 @@
     "internal/proxy/pattern_tie_order_test.go | patterns-loki-mining",
     "internal/proxy/pattern_tokenizer_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_backend_failure_test.go | semantics/error-layer-silent-success",
+    "internal/proxy/patterns_cancel_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_cancel_test.go | patterns-loki-mining",
+    "internal/proxy/patterns_cancel_test.go | semantics/patterns-stop-when-the-client-leaves",
     "internal/proxy/patterns_counts_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_counts_test.go | drilldown/patterns-mined-differently",
     "internal/proxy/patterns_counts_test.go | drilldown/patterns-one-series-per-level",
@@ -4257,7 +4261,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 52,
+      "any": 53,
       "api": 128,
       "drilldown": 78,
       "explore": 294,
@@ -4265,7 +4269,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1046,
+      "go": 1047,
       "playwright": 3
     },
     "page_kinds": {
@@ -4287,7 +4291,7 @@
     "shape_covers_distinct": 135,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 552
+    "wired_items": 553
   },
   "gates": [
     "A/B shape selection",
