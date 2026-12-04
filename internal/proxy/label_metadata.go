@@ -822,15 +822,7 @@ func requestEndsWithin(r *http.Request, endpoint string, window time.Duration) b
 	if r == nil || window <= 0 {
 		return false
 	}
-	var endRaw string
-	if endpoint == "query" {
-		endRaw = strings.TrimSpace(r.FormValue("time"))
-	} else {
-		endRaw = strings.TrimSpace(firstNonEmpty(r.FormValue("end"), r.FormValue("to")))
-	}
-	if raw, aligned := stepAlignedRawEnd(r); aligned {
-		endRaw = raw
-	}
+	endRaw := requestEndRaw(r, endpoint)
 	if endRaw == "" {
 		return true
 	}

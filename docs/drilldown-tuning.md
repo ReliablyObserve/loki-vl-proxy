@@ -243,6 +243,31 @@ landing page of many services sends dozens of requests together.
 **VictoriaLogs cost.** Bounds what one replica can send; the other limits on this page bound VictoriaLogs work more
 precisely.
 
+### Answers of past windows expire after a few minutes
+
+**What you see.** A view of a fixed past range (yesterday, an incident window, Explore with absolute times) asks
+VictoriaLogs again a few minutes after the last visit. The detected fields and labels expire after 90s, the volume and
+index stats after 10s, and the series after 30s.
+
+**Settings.** `-cache-answer-settled-ttl-<class>` keeps the answers of settled windows longer: windows that ended more
+than the class's freshness boundary before now (10m for the detected, volume, index stats and query classes, 24h for
+labels, label values and series). For example `-cache-answer-settled-ttl-detected-fields=1h`,
+`-cache-answer-settled-ttl-volume=1h` and `-cache-answer-settled-ttl-query-range=6h`. Keep each value at or below the
+retention of VictoriaLogs ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer)).
+
+**What it does not change.** Drilldown asks for windows that end at now. Those requests are near-now, keep the near-now
+TTLs and gain nothing from a settled TTL. For them the levers are `-drilldown-max-staleness` (answers within the budget,
+above) and the freshness flags (`-query-range-freshness`, `-max-stats-cache-freshness`,
+`-max-metadata-cache-freshness`). Lowering a freshness flag makes more windows settled and cached, and the newest data
+of those windows may then be missing until the TTL ends: that is the staleness trade-off.
+
+**VictoriaLogs cost.** Fewer reads: a repeat of a settled request inside its TTL makes no VictoriaLogs call.
+
+**Trade-off.** A row written into a settled window after its boundary appears only after the settled TTL. A delete
+through the proxy makes the tenant's settled answers unreachable, and the tenant's answers are near-now ones for
+`-cache-answer-settled-delete-quiet-period` (1h by default) after it. A delete made directly in VictoriaLogs is not seen.
+Memory and disk hold more entries, within their byte budgets.
+
 ## Fleet sizing
 
 - Every per-replica limit multiplies by the replica count: heavy queries, inventory reads, background refreshes and
@@ -297,4 +322,5 @@ A chart-managed value is set through its own chart key, not `extraArgs`.
 | `-cache-startup-warm-bytes` | `0` | `134217728` | `cacheHandover.startupWarmBytes (chart-managed)` | bytes warmed before ready (chart: with `cacheHandover.enabled`) | none |
 | `-cache-startup-warm-timeout` | `2m0s` | `120` | `cacheHandover.startupWarmTimeoutSeconds (chart-managed)` | longest `/ready` waits for the warm-up (chart: seconds, with `cacheHandover.enabled`) | none |
 | `-cache-startup-peer-restore` | `true` | `true` | `cacheHandover.peerRestore (chart-managed)` | restore from peers when the disk is empty (chart: with `cacheHandover.enabled`) | none |
+| `-cache-answer-settled-ttl-detected-fields` | `0` | — | `extraArgs.cache-answer-settled-ttl-detected-fields` | how long a settled `detected_fields` answer is kept (`0`: the near-now 90s); the other classes have the same flag | fewer reads of past windows |
 | `-patterns-persist-path` | (empty) | — | `extraArgs.patterns-persist-path` | patterns kept across restarts | fewer pattern reads after a restart |

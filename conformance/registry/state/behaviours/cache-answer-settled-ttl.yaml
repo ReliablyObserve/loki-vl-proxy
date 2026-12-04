@@ -1,0 +1,13 @@
+id: cache-answer-settled-ttl
+state: partial
+pending: true
+reason: |
+  Unit-proven in internal/proxy and cmd/proxy, and the real binary refuses
+  and accepts the values at start: validation, per-class settled hits with no
+  VictoriaLogs call through the real handlers, unchanged near-now steps, key
+  fences across processes on one disk tier, tenant isolation, delete
+  invalidation and the epoch that never goes back. Not yet proven on a running
+  fleet (compose stack, e2e-fleet with mixed settings and peers, real Grafana)
+  or in production.
+owner_decision: null
+waiver: null

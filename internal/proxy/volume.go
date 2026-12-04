@@ -222,14 +222,16 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 		return
 	}
 	req.labels = p.labelsFor(r.Context())
-	cacheKey := p.canonicalReadCacheKey(endpoint, orgID, r)
+	// A settled answer is kept longer under a fenced key and never refreshed
+	// in the background: its window no longer changes.
+	cacheKey, volumeTTL, settled := p.settledReadCache(endpoint, r, p.canonicalReadCacheKey(endpoint, orgID, r), p.endpointTTL(endpoint))
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), endpoint, cacheKey); ok {
-		if !p.shouldBypassRecentTailCache(endpoint, p.endpointTTL(endpoint), remaining, r) {
+		if !p.shouldBypassRecentTailCache(endpoint, volumeTTL, remaining, r) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(cached)
 			p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
 			p.metrics.RecordCacheHit()
-			if p.shouldRefreshLabelsInBackground(remaining, p.endpointTTL(endpoint)) {
+			if !settled && p.shouldRefreshLabelsInBackground(remaining, volumeTTL) {
 				p.refreshVolumeCacheAsync(endpoint, orgID, cacheKey, req, p.snapshotForwardedAuth(r))
 			}
 			return
@@ -257,7 +259,7 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 			if err != nil {
 				return nil, err
 			}
-			p.setEndpointReadCacheWithTTL(endpoint, cacheKey, body, p.endpointTTL(endpoint))
+			p.setEndpointReadCacheWithTTL(endpoint, cacheKey, body, volumeTTL)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
 			return body, nil
 		})
@@ -279,7 +281,7 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 		return
 	}
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.storeAndWriteJSONAnswer(w, lastAnswer, start, endpoint, cacheKey, p.endpointTTL(endpoint), result)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, endpoint, cacheKey, volumeTTL, result)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
 }
 

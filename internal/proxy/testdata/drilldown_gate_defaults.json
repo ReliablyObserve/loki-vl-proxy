@@ -10,6 +10,8 @@
     "AlertsBackendURL": "",
     "AlignQueriesWithStep": true,
     "AllowGlobalTenant": false,
+    "AnswerCacheSettledDeleteQuiet": 3600000000000,
+    "AnswerCacheSettledTTLs": null,
     "AnswerCacheTTLs": null,
     "AuthEnabled": false,
     "BackendAllowUnsupportedVersion": false,
