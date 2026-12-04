@@ -21,50 +21,58 @@ import (
 // _stream_id, of a wildcard, or of a name that is not letters, digits and underscores. VictoriaLogs refuses a field list that
 // names _time.
 func ProjectUnpack(base Query, tail []string) (Query, bool) {
+	unpack, at, ok := UnpackProjection(base, tail, nil)
+	if !ok {
+		return Query{}, false
+	}
+	pipes := slices.Clone(base.Pipes)
+	pipes[at] = unpack
+	return Query{Filter: base.Filter, Pipes: pipes}, true
+}
+
+// UnpackProjection is ProjectUnpack's narrowed unpack pipe and its index in base.Pipes, for a caller that writes the
+// query itself: base is not copied. The fields read after base are tail and more.
+func UnpackProjection(base Query, tail, more []string) (Pipe, int, bool) {
 	at := -1
 	for i, p := range base.Pipes {
 		switch u := p.(type) {
 		case PipeUnpackJSON:
 			if at >= 0 || !wholeUnpackJSON(u) {
-				return Query{}, false
+				return nil, 0, false
 			}
 			at = i
 		case PipeUnpackLogfmt:
 			if at >= 0 || !wholeUnpackLogfmt(u) {
-				return Query{}, false
+				return nil, 0, false
 			}
 			at = i
 		}
 	}
 	if at < 0 {
-		return Query{}, false
+		return nil, 0, false
 	}
-	reads := make([]string, 0, 8+len(tail))
+	reads := make([]string, 0, 8+len(tail)+len(more))
 	for _, p := range base.Pipes[at+1:] {
 		var ok bool
 		if reads, ok = pipeReads(reads, p); !ok {
-			return Query{}, false
+			return nil, 0, false
 		}
 	}
-	reads = append(reads, tail...)
+	reads = append(append(reads, tail...), more...)
 	slices.Sort(reads)
 	reads = slices.Compact(reads)
 	if len(reads) == 0 {
-		return Query{}, false
+		return nil, 0, false
 	}
 	for _, f := range reads {
 		if !projectableField(f) {
-			return Query{}, false
+			return nil, 0, false
 		}
 	}
-	pipes := slices.Clone(base.Pipes)
-	switch pipes[at].(type) {
-	case PipeUnpackJSON:
-		pipes[at] = PipeUnpackJSON{Fields: reads, SkipEmptyResults: true}
-	default:
-		pipes[at] = PipeUnpackLogfmt{Fields: reads, SkipEmptyResults: true}
+	if _, ok := base.Pipes[at].(PipeUnpackJSON); ok {
+		return PipeUnpackJSON{Fields: reads, SkipEmptyResults: true}, at, true
 	}
-	return Query{Filter: base.Filter, Pipes: pipes}, true
+	return PipeUnpackLogfmt{Fields: reads, SkipEmptyResults: true}, at, true
 }
 
 // StatsReads are the fields a stats pipe reads: its grouping fields, the fields of its functions and of their

@@ -49,3 +49,30 @@ func TestStatsReadPrintsTheLoweredText(t *testing.T) {
 		}
 	}
 }
+
+// PlanQueryRead writes PlanQuery's operator and StatsRead's read from one build.
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestPlanQueryReadMatchesPlanQueryAndStatsRead(t *testing.T) {
+	prof := Profile{StreamIdentity: true}
+	for _, q := range []string{
+		`sum by (method) (count_over_time({app="a"} | json | status >= 400 [5m]))`,
+		`sum by (method) (rate({app="a"} | json | status >= 400 [5m]))`,
+		`sum without (pod) (count_over_time({app="a"} | json | status > 300 [5m]))`,
+		`sum by (detected_level) (count_over_time({app="a"} | json | status > 3 [5m]))`,
+		`count_over_time({app="a"} | json | status > 300 [5m])`,
+		`sum by (method) (avg_over_time({app="a"} | json | unwrap status [5m]))`,
+		`topk(1, sum by (method) (count_over_time({app="a"} | json | status > 3 [5m])))`,
+	} {
+		p := planOf(t, q)
+		op, read, err := PlanQueryRead(q, p, prof)
+		want, werr := PlanQuery(q, p, prof)
+		if (err != nil) != (werr != nil) || err == nil && physical.Encode(op) != physical.Encode(want) {
+			t.Fatalf("%s: %v %v, want %v %v", q, op, err, want, werr)
+		}
+		base, stats, ok := StatsRead(p, prof)
+		if read.OK != ok || ok && (read.Base.String() != base.String() || logsql.Query{Pipes: read.Stats}.String() != logsql.Query{Pipes: stats}.String()) {
+			t.Fatalf("%s: read %+v, want %v", q, read, ok)
+		}
+	}
+}

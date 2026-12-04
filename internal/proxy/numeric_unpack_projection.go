@@ -2,7 +2,7 @@ package proxy
 
 import (
 	"context"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,11 +19,14 @@ import (
 // skip_empty_results` in place of `| unpack_json`, which writes every key of every line.
 //
 // The projection is built on a LogsQL tree, never on the outgoing text:
-//   - at translation, the lowering's typed stats read of the query (lower.StatsRead), with the deletion of the
-//     source error keys numericQuery writes, must print the base of the translated text byte for byte; the check
-//     then holds that tree beside the base, which stays whole (the raw-row routes and the first-slice probe read it);
-//   - the window phase filter of a step longer than the range (withWindowPhaseFilter) derives the tree of its base
-//     with the filter's pipes at the head, again only when it prints the derived text byte for byte;
+//   - the translation's lowering keeps the typed stats read of the query from the same build (lower.PlanQueryRead);
+//     with the deletion of the source error keys numericQuery writes, it must print the translated text byte for
+//     byte, once per text; the memo then holds that tree beside the base, which stays whole (the raw-row routes and
+//     the first-slice probe read it), with where its unpack pipe stands in the text;
+//   - the window phase filter of a step longer than the range (withWindowPhaseFilter) is noted on the check when it
+//     stands right after the base's filters, where the projected text then holds it too;
+//   - the projected text is the admitted text with only its unpack pipe replaced (logsql.UnpackProjection), so a
+//     request writes it with one copy, and a text seen before costs a lookup;
 //   - each route that writes a stats read over such a base from typed parts admits the exact text it sends, with the
 //     fields its stats pipe reads: the translated text itself (the lowering's stats pipes, a step equal to the range),
 //     and the bucket read of the range metric (collectRangeMetricHitsAux: its grouping and a count, a step shorter or
@@ -42,60 +45,105 @@ const (
 	projectionWhole = "whole"
 )
 
-// numericCountingTyped are numericErrorCountingPipes as a tree: the pipes the counting read inserts before its stats.
-var numericCountingTyped = []logsql.Pipe{
-	logsql.PipeFormat{Template: "0", ResultField: unwrapBadField},
-	logsql.PipeFormat{Template: "1", ResultField: unwrapBadField, If: numericErrorCondition},
-}
+// numericCountingReads are the fields numericErrorCountingPipes, the pipes the counting read inserts before its
+// stats, read (numericErrorCondition); TestNumericCountingReadsMatchTheFlagPipes holds them to the pipes' tree.
+var numericCountingReads = []string{errorLabel, "__preserve_error__"}
 
 // countRowsAgg is the stats function of a count's bucket read (collectRangeMetricHitsAux): it reads no field.
 const countRowsAgg = "count() as c"
 
-// noteNumericStatsTree holds, on the request's check, the typed base of the counting read of translated (the text of
-// logql), when the lowering writes it; it admits translated itself with the reads of the lowering's stats pipes.
-func (p *Proxy) noteNumericStatsTree(ctx context.Context, check *unwrapCheck, logql, translated string) {
-	if check == nil || !p.queryPlanLowering {
-		return
-	}
-	var probes []unwrapErrorProbe
-	for _, probe := range check.probes {
-		if probe.numeric {
-			probes = append(probes, probe)
-		}
-	}
-	if len(probes) != 1 {
+// noteNumericStatsTree holds the typed base of the counting read of translated (the text of logql; lowered is the
+// translation before numericQuery's deletion of source error keys), when the lowering wrote it, and admits translated
+// itself with the reads of the lowering's stats pipes. The tree comes from the translation's own lowering
+// (lower.PlanQueryRead, kept by lowerMetric), so it costs no second lowering; it is lowered again only when that one
+// is gone (a full memo emptied it, or the translation was cached before).
+func (p *Proxy) noteNumericStatsTree(ctx context.Context, check *unwrapCheck, logql, lowered, translated string) {
+	if !p.queryPlanLowering || !check.singleNumericProbe() {
 		return
 	}
 	read, ok := numericProjectionMemo.read(translated, func() (numericRead, bool) {
-		_, base, ok := numericFilterCountingQuery(translated)
+		r, ok := numericProjectionMemo.loweredRead(lowered)
+		if !ok {
+			if r.Base, r.Stats, ok = p.numericStatsTree(ctx, logql); !ok {
+				return numericRead{}, false
+			}
+		}
+		first, ok := firstStats(r.Stats)
 		if !ok {
 			return numericRead{}, false
 		}
-		tree, stats, ok := p.numericStatsTree(ctx, logql)
-		if !ok {
+		mask := 0
+		for _, probe := range check.probes {
+			if probe.numeric {
+				mask = numericDeletedMask(probe)
+			}
+		}
+		// The base with numericQuery's deletion after its unpack, and the stats pipes, print translated byte for
+		// byte: the base is the prefix they print, and the unpack's place in it is where the projection writes.
+		bp := numericPrintBuf.Get().(*[]byte)
+		defer numericPrintBuf.Put(bp)
+		buf := logsql.AppendFilter((*bp)[:0], r.Base.Filter)
+		e := numericRead{head: len(buf), unpackStart: -1}
+		for _, pipe := range r.Base.Pipes {
+			buf = append(buf, ' ')
+			start := len(buf)
+			buf = logsql.AppendPipe(buf, pipe)
+			switch pipe.(type) {
+			case logsql.PipeUnpackJSON, logsql.PipeUnpackLogfmt:
+				if e.unpackStart < 0 {
+					e.unpackStart, e.unpackEnd = start, len(buf)
+					if mask != 0 {
+						buf = logsql.AppendPipe(append(buf, ' '), numericDeletePipes[mask])
+					}
+				}
+			}
+		}
+		baseLen := len(buf)
+		for _, st := range r.Stats {
+			buf = logsql.AppendPipe(append(buf, ' '), st)
+		}
+		*bp = buf[:0]
+		if e.unpackStart < 0 || string(buf) != translated {
 			return numericRead{}, false
 		}
-		if deleted := numericDeleted(probes); len(deleted) > 0 {
-			tree = withDeleteAfterUnpack(tree, deleted)
-		}
-		first, ok := firstStats(stats)
-		if !ok || tree.String() != base {
-			return numericRead{}, false
-		}
-		// The whole text, stats pipes included, is the tree's print: a grouping the lowering writes otherwise than the
-		// translation (another label function) is never read from the tree's stats.
-		whole := logsql.Query{Filter: tree.Filter, Pipes: append(append(make([]logsql.Pipe, 0, len(tree.Pipes)+len(stats)), tree.Pipes...), stats...)}
-		if whole.String() != translated {
-			return numericRead{}, false
-		}
-		reads, ok := logsql.StatsReads(nil, first)
-		return numericRead{base: base, tree: tree, reads: reads}, ok
+		e.base, e.tree = translated[:baseLen], r.Base
+		e.reads, ok = logsql.StatsReads(nil, first)
+		return e, ok
 	})
 	if !ok {
 		return
 	}
-	numericProjectionMemo.storeTree(read.base, read.tree)
+	numericProjectionMemo.storeTree(read)
 	check.admitStatsRead(read.base, translated, read.reads)
+}
+
+// numericPrintBuf holds the buffers a translated text is printed into to be checked.
+var numericPrintBuf = sync.Pool{New: func() any { b := make([]byte, 0, 4096); return &b }}
+
+// numericDeletePipes are the deletions numericQuery writes after the unpack, by the mask of numericDeletedMask.
+var numericDeletePipes = func() (out [8]logsql.Pipe) {
+	names := [3]string{errorLabel, errorDetailsLabel, "__preserve_error__"}
+	for mask := 1; mask < 8; mask++ {
+		var labels []string
+		for i, n := range names {
+			if mask&(1<<i) != 0 {
+				labels = append(labels, n)
+			}
+		}
+		out[mask] = logsql.PipeDelete{Labels: labels}
+	}
+	return out
+}()
+
+// numericDeletedMask is numericDeleted for one probe, as a mask of numericDeletePipes' names.
+func numericDeletedMask(probe unwrapErrorProbe) int {
+	mask := 0
+	for i, name := range [3]string{errorLabel, errorDetailsLabel, "__preserve_error__"} {
+		if probe.hints != nil && !probe.hints[name] {
+			mask |= 1 << i
+		}
+	}
+	return mask
 }
 
 // numericStatsTree is the lowering's typed stats read of logql under the request's profile (lower.StatsRead).
@@ -121,90 +169,130 @@ func (p *Proxy) numericStatsTree(ctx context.Context, logql string) (logsql.Quer
 	return lower.StatsRead(plan, prof)
 }
 
-// numericRead is the typed base of a translated counting read and the fields its first stats pipe reads.
+// numericRead is the typed base of a translated counting read: its text (a prefix of the translated text), its tree,
+// where its filter ends, and the fields its first stats pipe reads.
 type numericRead struct {
-	base  string
-	tree  logsql.Query
-	reads []string
+	base                         string
+	tree                         logsql.Query
+	head, unpackStart, unpackEnd int
+	reads                        []string
 }
 
-// admitStatsRead admits text, a stats read over base whose first stats pipe reads the fields reads, for the
-// projected unpack: when base has a tree and the tree's projection holds, the transport sends text's counting read
-// projected. The decision is a function of text alone (base and reads are printed in it), so it is remembered for
-// every request that sends the same text.
+// admitStatsRead admits text, base followed by stats pipes whose first reads the fields reads, for the projected
+// unpack: when base (or the window phase base it derives from) has a tree and the projection holds, the transport
+// sends text's counting read projected. A text over a translated base is remembered for every request (base and
+// reads are printed in it); one over a window phase base, which holds the request's start, only on the check.
 func (c *unwrapCheck) admitStatsRead(base, text string, reads []string) {
-	if !c.singleNumericProbe() {
+	if !c.singleNumericProbe() || len(text) <= len(base) || text[:len(base)] != base {
 		return
 	}
 	if _, known := numericProjectionMemo.counting(text); known {
 		return
 	}
-	tree, derived, ok := numericProjectionMemo.treeOf(base)
+	parent, shift := base, 0
+	c.mu.Lock()
+	d := c.phased
+	c.mu.Unlock()
+	if d.text != "" && d.text == base {
+		parent, shift = d.parent, d.phase
+	}
+	t, unpack, ok := numericProjectionMemo.projectedUnpack(parent, reads)
 	if !ok {
+		if shift == 0 {
+			numericProjectionMemo.storeCounting(text, projectedCounting{})
+		}
 		return
 	}
-	read := logsql.Query{Filter: tree.Filter, Pipes: append(append(make([]logsql.Pipe, 0, len(tree.Pipes)+len(numericCountingTyped)), tree.Pipes...), numericCountingTyped...)}
-	var e projectedCounting
-	if narrowed, ok := logsql.ProjectUnpack(read, reads); ok {
-		if rewritten, whole, ok := numericFilterCountingQuery(text); ok && whole == base {
-			projected := logsql.Query{Filter: narrowed.Filter, Pipes: narrowed.Pipes[:len(tree.Pipes)]}.String()
-			e = projectedCounting{text: projected + rewritten[len(whole):], base: len(projected), ok: true}
-		}
+	rest, grouped := unwrapGroupStatsByFlag(text[len(base):])
+	if !grouped {
+		return
 	}
-	numericProjectionMemo.storeCounting(text, e, derived)
+	start, end := t.unpackStart+shift, t.unpackEnd+shift
+	var b strings.Builder
+	b.Grow(len(base) - (end - start) + len(unpack) + 1 + len(numericErrorCountingPipes) + len(rest))
+	b.WriteString(base[:start])
+	b.WriteString(unpack)
+	b.WriteString(base[end:])
+	baseLen := b.Len()
+	b.WriteByte(' ')
+	b.WriteString(numericErrorCountingPipes)
+	b.WriteString(rest)
+	// The nan groups apply as the stats pipes say: rest holds them all.
+	e := projectedCounting{text: b.String(), base: baseLen, nan: unwrapNaNFor(rest), ok: true}
+	if shift == 0 {
+		numericProjectionMemo.storeCounting(text, e)
+		return
+	}
+	c.mu.Lock()
+	c.phasedRead, c.phasedCounting = text, e
+	c.mu.Unlock()
 }
 
-// deriveStatsTree holds the tree of derived, base with the window phase filter at the head of its pipes
-// (withWindowPhaseFilter), when base has a tree and the derived tree prints derived byte for byte (a filter written
-// after the derived detected_level chain does not).
+// deriveStatsTree notes derived, base with the window phase filter written after its filters (withWindowPhaseFilter),
+// on the check when base has a tree: the projected base of derived is the parent's with the same filter in the same
+// place. A filter written elsewhere (after the derived detected_level chain) is not noted.
 func (c *unwrapCheck) deriveStatsTree(base, derived string, start time.Time, step, window time.Duration) {
 	if !c.singleNumericProbe() {
 		return
 	}
-	if _, _, known := numericProjectionMemo.treeOf(derived); known {
+	head, ok := numericProjectionMemo.treeHead(base)
+	if !ok || len(derived) <= len(base) {
 		return
 	}
-	tree, ok := numericProjectionMemo.tree(base)
-	if !ok {
+	var fb [windowPhaseFilterMaxLen]byte
+	phase := appendWindowPhaseFilter(fb[:0], start, step, window)
+	n := len(phase)
+	if len(derived) != len(base)+n || derived[:head] != base[:head] || derived[head:head+n] != string(phase) || derived[head+n:] != base[head:] {
 		return
 	}
-	anchor, lower, upper := windowPhaseBounds(start, step, window)
-	phase := []logsql.Pipe{
-		logsql.PipeMath{Expr: "((_time - " + strconv.FormatInt(anchor, 10) + ") % " + strconv.FormatInt(int64(step), 10) + ")", Alias: windowPhaseField},
-		logsql.PipeFilter{Expr: logsql.AllOf{
-			logsql.FieldFilter{Field: windowPhaseField, Op: logsql.FieldOpGT, Value: strconv.FormatInt(lower, 10)},
-			logsql.FieldFilter{Field: windowPhaseField, Op: logsql.FieldOpLTE, Value: strconv.FormatInt(upper, 10)},
-		}},
-	}
-	t := logsql.Query{Filter: tree.Filter, Pipes: append(append(make([]logsql.Pipe, 0, len(phase)+len(tree.Pipes)), phase...), tree.Pipes...)}
-	if t.String() == derived {
-		numericProjectionMemo.storeDerivedTree(derived, t)
-	}
+	c.mu.Lock()
+	c.phased = phasedBase{text: derived, parent: base, head: head, phase: n}
+	c.mu.Unlock()
 }
 
-// numericProjectionMemo remembers, for the whole process, what is built from a text: the tree of a translated read,
-// the tree of a base, and the projected counting read of an admitted stats read. Each is a function of the text
-// alone (a tree is kept only when it prints that text), so every request and tenant reuses it. Each map holds at
-// most numericProjectionMemoMax entries; a full map is emptied and fills again, so the texts in use now are the ones
-// remembered.
-//
-// The window phase of a step longer than the range writes the request's start into the text: its trees and countings
-// are kept in maps of their own, so requests whose start is not on the step's grid, each a new text, never empty the
-// maps of the texts that repeat.
-var numericProjectionMemo = projectionMemo{reads: map[string]memoRead{}, trees: map[string]logsql.Query{}, countings: map[string]projectedCounting{},
-	derivedTrees: map[string]logsql.Query{}, derivedCountings: map[string]projectedCounting{}}
+// phasedBase is a window phase base the check derived: its text, the base it derives from, where the parent's filter
+// ends and the length of the phase filter written there.
+type phasedBase struct {
+	text, parent string
+	head, phase  int
+}
+
+// phasedCountingOf is the projected counting read of text when the check admitted it over its window phase base.
+func (c *unwrapCheck) phasedCountingOf(text string) (projectedCounting, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.phasedCounting, c.phasedRead != "" && c.phasedRead == text && c.phasedCounting.ok
+}
+
+// projectedCountingOf is the projected counting read of text for this check: remembered for the process, or admitted
+// on the check over its window phase base.
+func (c *unwrapCheck) projectedCountingOf(text string) (projectedCounting, bool) {
+	if !c.singleNumericProbe() {
+		return projectedCounting{}, false
+	}
+	if e, _ := numericProjectionMemo.counting(text); e.ok {
+		return e, true
+	}
+	return c.phasedCountingOf(text)
+}
+
+// numericProjectionMemo remembers, for the whole process, what is built from a text: the typed read of a lowered
+// translation (lowerMetric), the tree of a translated read, the tree and projected bases of a base, and the projected
+// counting read of an admitted stats read. Each is a function of the text alone (a tree is kept only when it prints
+// that text), so every request and tenant reuses it. Each map holds at most numericProjectionMemoMax entries; a full
+// map is emptied and fills again, so the texts in use now are the ones remembered.
+var numericProjectionMemo = projectionMemo{lowered: map[string]lower.Read{}, reads: map[string]memoRead{}, trees: map[string]*baseTree{},
+	countings: map[string]projectedCounting{}}
 
 // numericProjectionMemoMax bounds each map of numericProjectionMemo.
 const numericProjectionMemoMax = 1024
 
 type projectionMemo struct {
 	mu        sync.RWMutex
+	lowered   map[string]lower.Read
 	reads     map[string]memoRead
-	trees     map[string]logsql.Query
+	trees     map[string]*baseTree
 	countings map[string]projectedCounting
-	// derivedTrees and derivedCountings are trees and countings over a window phase base (deriveStatsTree).
-	derivedTrees     map[string]logsql.Query
-	derivedCountings map[string]projectedCounting
 }
 
 type memoRead struct {
@@ -212,12 +300,48 @@ type memoRead struct {
 	ok   bool
 }
 
+// baseTree is the tree of a base text, where its filter ends and where its unpack pipe stands in the text, and the
+// projected unpack pipes it took, by the reads of a stats tail.
+type baseTree struct {
+	tree                         logsql.Query
+	head, unpackStart, unpackEnd int
+	mu                           sync.Mutex
+	proj                         []baseProjection
+}
+
+// baseProjection is the projected unpack pipe of a base for the fields reads, as text; ok is false when the
+// projection does not hold.
+type baseProjection struct {
+	reads  []string
+	unpack string
+	ok     bool
+}
+
 // projectedCounting is the projected counting read of a stats read text: text, whose first base bytes are the
-// projected base; ok is false for a text whose projection does not hold.
+// projected base, and how its nan groups apply; ok is false for a text whose projection does not hold.
 type projectedCounting struct {
 	text string
 	base int
+	nan  *unwrapNaN
 	ok   bool
+}
+
+// storeLowered keeps the typed read of a lowered translation text.
+func (m *projectionMemo) storeLowered(text string, r lower.Read) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.lowered) >= numericProjectionMemoMax {
+		m.lowered = make(map[string]lower.Read, numericProjectionMemoMax)
+	}
+	m.lowered[text] = r
+}
+
+// loweredRead is the typed read of a lowered translation text.
+func (m *projectionMemo) loweredRead(text string) (lower.Read, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	r, ok := m.lowered[text]
+	return r, ok && r.OK
 }
 
 // read is the tree of a translated text, built by build on a miss.
@@ -238,69 +362,74 @@ func (m *projectionMemo) read(text string, build func() (numericRead, bool)) (nu
 	return r, ok
 }
 
-// tree is the tree of a base text.
-func (m *projectionMemo) tree(base string) (logsql.Query, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	t, ok := m.trees[base]
-	return t, ok
-}
-
-func (m *projectionMemo) storeTree(base string, t logsql.Query) {
+// storeTree keeps the tree of a translated read's base text.
+func (m *projectionMemo) storeTree(r numericRead) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.trees[base]; ok {
+	if _, ok := m.trees[r.base]; ok {
 		return
 	}
 	if len(m.trees) >= numericProjectionMemoMax {
-		m.trees = make(map[string]logsql.Query, numericProjectionMemoMax)
+		m.trees = make(map[string]*baseTree, numericProjectionMemoMax)
 	}
-	m.trees[base] = t
+	m.trees[r.base] = &baseTree{tree: r.tree, head: r.head, unpackStart: r.unpackStart, unpackEnd: r.unpackEnd}
 }
 
-// treeOf is the tree of a base text, of a translated read or of a window phase (derived).
-func (m *projectionMemo) treeOf(base string) (t logsql.Query, derived, ok bool) {
+// treeHead reports whether base has a tree, and where its filter ends.
+func (m *projectionMemo) treeHead(base string) (int, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if t, ok = m.trees[base]; ok {
-		return t, false, true
+	t, ok := m.trees[base]
+	if !ok {
+		return 0, false
 	}
-	t, ok = m.derivedTrees[base]
-	return t, ok, ok
+	return t.head, true
 }
 
-func (m *projectionMemo) storeDerivedTree(base string, t logsql.Query) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.derivedTrees) >= numericProjectionMemoMax {
-		m.derivedTrees = make(map[string]logsql.Query, numericProjectionMemoMax)
+// projectedUnpack is the projected unpack pipe of base for the fields reads (logsql.UnpackProjection over the base
+// and the flag pipes), as text, built once per base and reads.
+func (m *projectionMemo) projectedUnpack(base string, reads []string) (*baseTree, string, bool) {
+	m.mu.RLock()
+	t, ok := m.trees[base]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, "", false
 	}
-	m.derivedTrees[base] = t
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, p := range t.proj {
+		if slices.Equal(p.reads, reads) {
+			return t, p.unpack, p.ok
+		}
+	}
+	p := baseProjection{reads: slices.Clone(reads)}
+	if unpack, _, ok := logsql.UnpackProjection(t.tree, reads, numericCountingReads); ok {
+		p.unpack, p.ok = string(logsql.AppendPipe(nil, unpack)), true
+	}
+	if len(t.proj) < numericProjectionsPerBase {
+		t.proj = append(t.proj, p)
+	}
+	return t, p.unpack, p.ok
 }
+
+// numericProjectionsPerBase bounds the projected bases one base keeps (one per stats tail that reads other fields).
+const numericProjectionsPerBase = 8
 
 // counting is the projected counting read of an admitted stats read text; known reports a text already decided.
 func (m *projectionMemo) counting(text string) (projectedCounting, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if e, ok := m.countings[text]; ok {
-		return e, true
-	}
-	e, ok := m.derivedCountings[text]
+	e, ok := m.countings[text]
 	return e, ok
 }
 
-// storeCounting remembers the counting read of text, over a window phase base when derived.
-func (m *projectionMemo) storeCounting(text string, e projectedCounting, derived bool) {
+func (m *projectionMemo) storeCounting(text string, e projectedCounting) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	target := &m.countings
-	if derived {
-		target = &m.derivedCountings
+	if len(m.countings) >= numericProjectionMemoMax {
+		m.countings = make(map[string]projectedCounting, numericProjectionMemoMax)
 	}
-	if len(*target) >= numericProjectionMemoMax {
-		*target = make(map[string]projectedCounting, numericProjectionMemoMax)
-	}
-	(*target)[text] = e
+	m.countings[text] = e
 }
 
 // singleNumericProbe reports a request with exactly one numeric filter probe: the only kind whose counting read is
@@ -318,9 +447,6 @@ func (c *unwrapCheck) singleNumericProbe() bool {
 	return n == 1
 }
 
-// windowPhaseField is the field the window phase filter computes (appendWindowPhaseFilter).
-const windowPhaseField = "__lvp_window_phase"
-
 // firstStats is the first stats pipe of pipes.
 func firstStats(pipes []logsql.Pipe) (logsql.PipeStats, bool) {
 	for _, p := range pipes {
@@ -331,16 +457,15 @@ func firstStats(pipes []logsql.Pipe) (logsql.PipeStats, bool) {
 	return logsql.PipeStats{}, false
 }
 
-// withDeleteAfterUnpack is q with the deletion of names after its first json or logfmt unpack, as numericQuery
-// writes it.
-func withDeleteAfterUnpack(q logsql.Query, names []string) logsql.Query {
-	for i, p := range q.Pipes {
-		switch p.(type) {
-		case logsql.PipeUnpackJSON, logsql.PipeUnpackLogfmt:
-			pipes := make([]logsql.Pipe, 0, len(q.Pipes)+1)
-			pipes = append(append(append(pipes, q.Pipes[:i+1]...), logsql.PipeDelete{Labels: names}), q.Pipes[i+1:]...)
-			return logsql.Query{Filter: q.Filter, Pipes: pipes}
-		}
+// reset empties the memo: every map when lowered, the decisions only (not the lowering's reads) otherwise. Tests and
+// benchmarks use it.
+func (m *projectionMemo) reset(lowered bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if lowered {
+		m.lowered = make(map[string]lower.Read, numericProjectionMemoMax)
 	}
-	return q
+	m.reads = make(map[string]memoRead, numericProjectionMemoMax)
+	m.trees = make(map[string]*baseTree, numericProjectionMemoMax)
+	m.countings = make(map[string]projectedCounting, numericProjectionMemoMax)
 }

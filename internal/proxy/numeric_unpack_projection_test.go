@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // projectionBackend answers every VictoriaLogs read with no rows and records the stats_query_range and query texts.
@@ -138,6 +141,12 @@ func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The tree came from the translation's own lowering, not from a second one.
+	if lowered, err := p.translateQueryOpts(ctx, query, false); err != nil {
+		t.Fatal(err)
+	} else if _, ok := numericProjectionMemo.loweredRead(lowered); !ok {
+		t.Fatal("the translation's lowering kept no typed read")
+	}
 	if _, _, outcome, _ := check.countingStatsQuery("/select/logsql/stats_query_range", url.Values{"query": {translated}}); outcome != projectionProjected {
 		t.Fatalf("the translated text is not projected: %q", outcome)
 	}
@@ -157,19 +166,24 @@ func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 	if _, known := numericProjectionMemo.counting("y"); known {
 		t.Fatal("two probes admitted a read")
 	}
-	// The window phase keeps its trees and countings apart from the texts that repeat.
+	// The window phase read is admitted on the check only, with the filter in the projected base where it stands in
+	// the whole one.
 	_, base0, _ := numericFilterCountingQuery(translated)
 	phased := withWindowPhaseFilter(ctx, base0, time.Unix(1700000017, 0), 15*time.Minute, 5*time.Minute)
-	if _, derived, ok := numericProjectionMemo.treeOf(phased); !ok || !derived {
-		t.Fatalf("no derived tree for %s", phased)
-	}
 	phasedRead := phased + " | stats by (method) " + countRowsAgg
 	check.admitStatsRead(phased, phasedRead, []string{"method"})
-	numericProjectionMemo.mu.RLock()
-	e, inDerived := numericProjectionMemo.derivedCountings[phasedRead]
-	numericProjectionMemo.mu.RUnlock()
-	if !inDerived || !e.ok {
-		t.Fatal("the window phase read is not kept with the derived texts")
+	if _, known := numericProjectionMemo.counting(phasedRead); known {
+		t.Fatal("a window phase read was remembered for the process")
+	}
+	out, _, outcome, _ = check.countingStatsQuery("/select/logsql/stats_query_range", url.Values{"query": {phasedRead}})
+	if outcome != projectionProjected || !strings.Contains(out.Get("query"), " | math ((_time - ") || !strings.Contains(out.Get("query"), "fields (__error__, __lvp_nc1, __preserve_error__, method, status) skip_empty_results") {
+		t.Fatalf("window phase read: %q %s", outcome, out.Get("query"))
+	}
+	// A phased text the check did not note (written without the check) is not admitted.
+	other3 := withWindowPhaseFilter(context.Background(), base0, time.Unix(1700000043, 0), 15*time.Minute, 5*time.Minute)
+	check.admitStatsRead(other3, other3+" | stats count() as c", nil)
+	if _, ok := check.phasedCountingOf(other3 + " | stats count() as c"); ok {
+		t.Fatal("a phased text the check did not note was admitted")
 	}
 	// A text no route admitted (another stats tail over the same base).
 	other := strings.Replace(translated, "count()", "count() as other", 1)
@@ -202,13 +216,13 @@ func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 		t.Fatal("the grouping was not replaced")
 	}
 	fresh := &unwrapCheck{probes: check.probes}
-	p.noteNumericStatsTree(ctx, fresh, query, other2)
+	p.noteNumericStatsTree(ctx, fresh, query, other2, other2)
 	if e, _ := numericProjectionMemo.counting(other2); e.ok {
 		t.Fatal("a text whose stats differ from the tree's was admitted")
 	}
 	// The tree of a second translation of the same base is reused.
-	p.noteNumericStatsTree(ctx, check, query, translated)
-	if _, ok := numericProjectionMemo.tree(base); !ok {
+	p.noteNumericStatsTree(ctx, check, query, translated, translated)
+	if _, ok := numericProjectionMemo.treeHead(base); !ok {
 		t.Fatal("the base has no tree")
 	}
 	// A full memo map is emptied and fills again.
@@ -216,9 +230,49 @@ func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 	numericProjectionMemo.countings = map[string]projectedCounting{}
 	numericProjectionMemo.mu.Unlock()
 	for i := 0; i <= numericProjectionMemoMax; i++ {
-		numericProjectionMemo.storeCounting(strconv.Itoa(i), projectedCounting{}, false)
+		numericProjectionMemo.storeCounting(strconv.Itoa(i), projectedCounting{})
 	}
 	if e, _ := numericProjectionMemo.counting("0"); e.ok || len(numericProjectionMemo.countings) != 1 {
 		t.Fatalf("the full map was not emptied: %d", len(numericProjectionMemo.countings))
+	}
+}
+
+// The fields the counting read's flag pipes read are numericCountingReads: the projection lists them.
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestNumericCountingReadsMatchTheFlagPipes(t *testing.T) {
+	flag := logsql.Query{Pipes: []logsql.Pipe{logsql.PipeUnpackJSON{},
+		logsql.PipeFormat{Template: "0", ResultField: unwrapBadField},
+		logsql.PipeFormat{Template: "1", ResultField: unwrapBadField, If: numericErrorCondition}}}
+	if got := flag.String()[len("* | unpack_json "):]; got != numericErrorCountingPipes {
+		t.Fatalf("the flag pipes print %q, want %q", got, numericErrorCountingPipes)
+	}
+	unpack, _, ok := logsql.UnpackProjection(flag, nil, nil)
+	if !ok {
+		t.Fatal("the flag pipes are not read")
+	}
+	want := slices.Clone(numericCountingReads)
+	slices.Sort(want)
+	if got := unpack.(logsql.PipeUnpackJSON).Fields; !slices.Equal(got, want) {
+		t.Fatalf("the flag pipes read %v, want %v", got, want)
+	}
+}
+
+// Emptying the memo keeps the lowering's reads unless asked; a text built again after it answers the same.
+//
+// conformance: semantics/label-filter-numeric-error-label
+func TestNumericProjectionMemoReset(t *testing.T) {
+	numericProjectionMemo.storeLowered("lowered-text", lower.Read{OK: true})
+	numericProjectionMemo.storeCounting("counting-text", projectedCounting{ok: true})
+	numericProjectionMemo.reset(false)
+	if _, ok := numericProjectionMemo.loweredRead("lowered-text"); !ok {
+		t.Fatal("the lowering's read was emptied")
+	}
+	if _, known := numericProjectionMemo.counting("counting-text"); known {
+		t.Fatal("a decision was kept")
+	}
+	numericProjectionMemo.reset(true)
+	if _, ok := numericProjectionMemo.loweredRead("lowered-text"); ok {
+		t.Fatal("the lowering's read was kept")
 	}
 }
