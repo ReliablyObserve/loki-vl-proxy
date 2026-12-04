@@ -282,6 +282,8 @@ The evaluator still applies every stage, so the answer does not change. With a t
 
 The evaluator reads a `| logfmt` line as Loki's logfmt parser does: a quoted value's escapes (`\"`, `\\`, `\uXXXX`) are decoded and every key after it is read, keys are sanitized into label names (`host.id` is `host_id`), an empty value sets no label, the first of duplicate keys wins and a key named like a stream label or structured metadata is `name_extracted`. Registry case `semantics/ordered-logfmt-escaped-quote`.
 
+Before a `| logfmt` metric is answered from VictoriaLogs stats, the logfmt parse-risk probe (`| limit 1`) looks for a selected line that Loki's logfmt parser and VictoriaLogs' `unpack_logfmt` may read differently: a line that is not made of single-space separated `key`, `key=value` and `key="value"` tokens, a repeated key, or a value outside printable ASCII. One such line sends the request to the raw-row evaluator. The probe's regexps hold no negated character class that also holds the ASCII letters (`[^\x00-\x20="]*` is written as `(?:[^\x00-\x20="A-Za-z]*[A-Za-z]*)*`): VictoriaLogs prints a regexp several times while it simplifies it on every query parse, and printing such a class takes about a millisecond each time. The two spellings select the same lines on VictoriaLogs v1.49.0 and v1.54.0. The class spelling is the shorter text, so a probe longer than VictoriaLogs' default `-search.maxQueryLen` (many keys), or one VictoriaLogs refuses as too long, is sent in it. Registry case `quality/probe-regexp-parse-cost`.
+
 ### Formatting and Normalization
 
 | LogQL feature | Proxy behavior |

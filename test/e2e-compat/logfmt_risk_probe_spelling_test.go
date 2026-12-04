@@ -33,7 +33,9 @@ var logfmtProbeCorpus = []string{
 }
 
 // The logfmt parse-risk probe sends its repeated-key and key-assignment tests as a seq-gated regexp and as two literal
-// filters. On every VictoriaLogs version of the matrix they pass the same lines as the regexps they stand for.
+// filters, and writes the runs of its regexps without a negated class that holds the ASCII letters (a run of
+// non-letters and a run of letters, repeated). On every VictoriaLogs version of the matrix the probe as sent passes the
+// same lines as the probe written with the regexps it stands for, in their [^set] spelling.
 //
 // conformance: quality/logfmt-parse-risk-candidates, parser-logfmt
 func TestVLLogfmtRiskProbeSpellingsMatchTheRegexps(t *testing.T) {
@@ -66,20 +68,31 @@ func TestVLLogfmtRiskProbeSpellingsMatchTheRegexps(t *testing.T) {
 		}
 		return got
 	}
+	// The line-shape regexp of a well-formed line, in the [^set] spelling and in the spelling the probe sends.
+	const pairBefore = `[^\x00-\x20="]+(?:=(?:(?:[^\x00-\x20="'\x60][^\x00-\x20="]*)?|"[^"\\\x00-\x1f]*"))?`
+	const tokenRun = `(?:[^\x00-\x20="A-Za-z]*[A-Za-z]*)*`
+	const pairSent = `(?:[^\x00-\x20="A-Za-z]+[A-Za-z]*|[A-Za-z]+)` + tokenRun + `(?:=(?:(?:[^\x00-\x20="'\x60A-Za-z]` + tokenRun +
+		`|[A-Za-z]` + tokenRun + `)?|"(?:[^"\\\x00-\x1fA-Za-z]*[A-Za-z]*)*"))?`
+	wellFormedBefore := `^` + pairBefore + `(?: ` + pairBefore + `)*$`
+	wellFormedSent := `^` + pairSent + `(?: ` + pairSent + `)*$`
 	for _, key := range []string{"level", "status", "é", "a", "a.b", "k"} {
 		name := regexp.QuoteMeta(key)
 		repeated := `(?:^| )` + name + `(?:=[^ ]*)?(?: .*)? ` + name + `(?:[= ]|$)`
+		repeatedSent := `(?:^| )` + name + `(?:=(?:[^ A-Za-z]*[A-Za-z]*)*)?(?: (?:[^\nA-Za-z]*[A-Za-z]*)*)? ` + name + `(?:[= ]|$)`
 		assignment := `(?:^| )` + name + `=`
-		// The probe as sent, and the same probe with the two tests as the regexps (the text before the change).
+		// The probe as sent, and the same probe with the tests as the regexps in their [^set] spelling (the text before
+		// the cheaper spellings).
 		full, _ := proxy.LogfmtParseRiskQueries("service_name:="+strconv.Quote(service), []string{key}, nil)
 		after := strings.TrimSuffix(strings.TrimPrefix(full, "service_name:="+strconv.Quote(service)+" | filter "), " | limit 1")
 		q := strconv.Quote(key)
-		newRepeated := "((_msg:seq(" + q + "," + q + ")) _msg:~" + strconv.Quote(repeated) + ")"
+		newRepeated := "((_msg:seq(" + q + "," + q + ")) _msg:~" + strconv.Quote(repeatedSent) + ")"
 		newAssignment := "(_msg:=" + strconv.Quote(key+"=") + "* or _msg:" + strconv.Quote(" "+key+"=") + ")"
-		if !strings.Contains(after, newRepeated) || !strings.Contains(after, newAssignment) {
+		newWellFormed := "-_msg:~" + strconv.Quote(wellFormedSent)
+		if !strings.Contains(after, newRepeated) || !strings.Contains(after, newAssignment) || !strings.Contains(after, newWellFormed) {
 			t.Fatalf("key %q: the probe does not hold the spellings:\n%s", key, after)
 		}
 		before := strings.Replace(strings.Replace(after, newRepeated, "_msg:~"+strconv.Quote(repeated), 1), newAssignment, "_msg:~"+strconv.Quote(assignment), 1)
+		before = strings.Replace(before, newWellFormed, "-_msg:~"+strconv.Quote(wellFormedBefore), 1)
 		for _, pair := range [][2]string{{before, after}} {
 			want, got := ids(pair[0]), ids(pair[1])
 			if !slices.Equal(want, got) {
