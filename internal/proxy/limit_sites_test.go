@@ -55,6 +55,9 @@ var limitInternalCapacities = map[string]string{
 	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
 	// a filter missing from it is built again, so no request is refused and no answer changes.
 	"seriesSpecCacheMax": "memo size of rebuilt series filters",
+	// The memo of projected unpack trees and texts (numeric_unpack_projection.go): a text past it is built again from
+	// its tree, so no request is refused and no answer changes.
+	"numericProjectionMemoMax": "memo size of projected unpack trees and texts",
 }
 
 // limitSiteCategories are the ratchet's categories:

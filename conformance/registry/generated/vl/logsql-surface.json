@@ -692,6 +692,7 @@
         "internal/proxy/metadata_inventory_count_batch.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/nested_vector_fold.go",
+        "internal/proxy/numeric_unpack_projection.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/parsed_key_parsers.go",

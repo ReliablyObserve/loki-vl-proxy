@@ -302,6 +302,33 @@ why: |
   retained. The case remains OPEN; these assignments grant no waiver, owner-kept
   projection, current runtime pass or fixed status.
 
+  Decision (#2010, 2026-12-04): the marked range read (stats_query_range) of a
+  metric over one json or logfmt parser unpacks only the fields its pipes read:
+  `| unpack_json fields (...) skip_empty_results`. Chosen over re-reading the
+  outgoing stats text (it raised the query-text-site ratchet): the lowering
+  gives the typed stats read (lower.StatsRead), kept only when it prints the
+  translated text; the window phase derives it; the routes that build the
+  stats from typed parts admit their exact text; the transport swaps only an
+  admitted text, and only for a request with one numeric probe
+  (internal/proxy/numeric_unpack_projection.go; read analysis
+  logsql.ProjectUnpack and logsql.UnpackProjection in
+  internal/logsql/unpack_projection.go, default deny, names of letters,
+  digits and underscores only; the typed read from the translation's own
+  lowering, lower.PlanQueryRead and lower.StatsRead in
+  internal/queryplan/lower/stats_read.go). The raw-row routes and the first-slice probe read the
+  whole base; the lookup of the rows a projected read flags reads the
+  projected base, because the whole unpack reads a `_time` key in the line as
+  the row's time and missed the flagged row (500 where Loki answers 400).
+  Three range answers change, each to Loki's: an empty key over a stream label
+  of its name, a `_time` key, and a `_time` key on a line Loki fails to
+  convert (400 where main answered 200) (TestNumericUnpackProjectionMatchesLoki,
+  Loki engine 3.7.10 and VictoriaLogs v1.49.0 and v1.54.0, recorded). The
+  instant requests read rows and keep the earlier answer (#2009). Window-phase
+  texts hold the request's start and are memoized apart from repeating texts.
+  Counted in loki_vl_proxy_internal_operation_total{operation="stats_unpack_projection"}.
+  Performance: BenchmarkNumericCountingRead, BenchmarkNumericCountingReadMemoMiss,
+  BenchmarkNumericCountingReadWindowPhase, TestNumericUnpackProjectionVLCost.
+
 request:
   method: GET
   path: /loki/api/v1/query_range
