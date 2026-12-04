@@ -223,6 +223,18 @@
       "semantics/parsed-value-restriction",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "M explore volume, json filter on a label with a nested spelling",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
+     "query": "sum by (level, detected_level) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | error_name=\"ErrX\" | drop __error__, __error_details__ [1m]))",
+     "covers": [
+      "semantics/nested-value-guard",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },

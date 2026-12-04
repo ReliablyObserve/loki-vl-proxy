@@ -122504,6 +122504,7 @@
       "warm_p50": 0.008
     }
   ],
+  "semantics/nested-value-guard": [],
   "semantics/ordered-logfmt-escaped-quote": [
     {
       "baseline": "main",

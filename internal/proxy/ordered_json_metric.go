@@ -285,10 +285,8 @@ func (p *Proxy) serveOrderedJSONMetric(w http.ResponseWriter, r *http.Request, r
 		readAt := time.Now().UnixNano()
 		p.metrics.RecordParserMetricEvaluator(rangeMetricEvaluatorRawRows, reason)
 		traceStep(r.Context(), slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/" + reason})
-		var series map[string]manualSeriesSamples
-		series, err = p.collectOrderedJSONMetric(r.Context(), plan, start, end, step)
-		if err == nil {
-			body, err = buildOrderedJSONMetric(withMetricSampleLimit(r.Context(), p.maxMetricSamples()), plan, series, start, end, step, isRange, p.orderedJSONMetricMaxBytes())
+		if body == nil { // a body here is the raw rows' answer, read already (nestedValueGuardRace)
+			body, err = p.orderedJSONRawAnswer(r.Context(), plan, start, end, step, isRange)
 		}
 		if err == nil && isRange {
 			route := "ordered-json-raw"
@@ -1660,6 +1658,8 @@ func (p *Proxy) orderedJSONStatsBucketsWithReason(ctx context.Context, plan *ord
 		if !errors.Is(err, errLevelNotStored) && !errors.Is(err, errStatsGroupGuard) {
 			return body, served, parseDisagreement, err
 		}
+		// A nested-name guard race whose raw rows failed: the next attempt reuses their error (nestedValueGuardRetry).
+		ctx = withNestedValueGuardRawErr(ctx, err)
 	}
 	return p.orderedJSONStatsBuckets(ctx, plan, start, end, step, false, instant)
 }
@@ -1691,7 +1691,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	windowStart := start.Add(-plan.window)
 	statsCtx, cancelStats := context.WithCancel(ctx)
 	defer cancelStats()
-	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored)
+	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, nil)
 	if pipes.shared != nil {
 		statsCtx = withLevelSharedUnpack(statsCtx, pipes.shared)
 	}
@@ -1740,7 +1740,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	riskDone := make(chan riskResult, 1)
 	running.Go(func() {
 		// A line no filter on detected_level can let through is none the probes need to read.
-		risky, err := p.pushdownParseRisk(riskCtx, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end)
+		risky, err := p.pushdownParseRisk(riskCtx, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
 		riskDone <- riskResult{risky, err}
 	})
 	// A split plan's stored level is only Loki's when no other stored level
@@ -1775,7 +1775,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	} else {
 		unparsedDone <- riskResult{}
 	}
-	runStats := func(ctx context.Context, hazard bool) orderedJSONStatsResult {
+	runStats := func(ctx context.Context, hazard bool, query string) orderedJSONStatsResult {
 		q, agg, aux := query, statsAggFunc, ""
 		if plan.validOnly {
 			q, agg = plan.splitStatsQuery(query, bytesMetric, hazard, groupBy)
@@ -1796,7 +1796,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		return orderedJSONStatsResult{shiftSeriesSamples(series, sampleShift), rowEdges, err}
 	}
 	statsDone := make(chan orderedJSONStatsResult, 1)
-	running.Go(func() { statsDone <- runStats(statsCtx, false) })
+	running.Go(func() { statsDone <- runStats(statsCtx, false, query) })
 	if deterministicProbes(ctx) {
 		// Every check and the stats reach VictoriaLogs before a verdict cancels them.
 		running.Wait()
@@ -1809,6 +1809,29 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		return nil, false, false, unparsed.err
 	}
 	risk := <-riskDone
+	if risk.err == nil && risk.risky {
+		if guards := p.nestedValueGuards(plan, stored); len(guards) > 0 {
+			// A line the key-spelling probe flags may be a nested-name line whose sources agree: race the raw rows the
+			// flag leads to against the guarded probe and stats (nestedValueGuardRace).
+			cancelStats()
+			guarded := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, guards)
+			return p.nestedValueGuardRace(ctx,
+				func(ctx context.Context) ([]byte, error) {
+					return p.orderedJSONRawAnswer(ctx, plan, start, end, step, !instant)
+				},
+				func(ctx context.Context) (bool, error) {
+					return p.pushdownParseRisk(ctx, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, guards)
+				},
+				func(ctx context.Context) ([]byte, bool, bool, error) {
+					sctx := ctx
+					if guarded.shared != nil {
+						sctx = withLevelSharedUnpack(ctx, guarded.shared)
+					}
+					stats := runStats(sctx, false, guarded.query)
+					return p.finishOrderedJSONStats(ctx, plan, stats, base, guarded.query, storedLevel, false, bucket, start, end, step, instant)
+				})
+		}
+	}
 	if risk.err != nil || risk.risky {
 		cancelStats()
 		return nil, false, risk.risky, risk.err
@@ -1835,7 +1858,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		// for the scan that would be discarded.
 		cancelStats()
 		<-statsDone
-		stats = runStats(ctx, true)
+		stats = runStats(ctx, true, query)
 	} else {
 		stats = <-statsDone
 	}
@@ -1867,7 +1890,7 @@ type orderedJSONStatsPipes struct {
 
 // orderedJSONStatsPipeline builds the pipes of one attempt of the stats
 // pushdown (see orderedJSONStatsBuckets).
-func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base string, storedLevel bool, allKeys, extracted []string, stored map[string]string) orderedJSONStatsPipes {
+func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base string, storedLevel bool, allKeys, extracted []string, stored map[string]string, guards []nestedValueGuard) orderedJSONStatsPipes {
 	groupBy := plan.statsGroupBy(storedLevel)
 	lokiGroupBy := groupBy
 	if plan.groupServiceName {
@@ -1914,7 +1937,10 @@ func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base strin
 			query += serviceNameFromStreamPipes()
 		}
 	}
-	query += remember + orderedJSONUnpackPipesShared(plan.parser, allKeys, stored, required, beforeUnpack, shared != nil) + compute
+	query += remember + orderedJSONUnpackPipesGuarded(plan.parser, allKeys, stored, required, beforeUnpack, shared != nil, guards) + compute
+	for _, g := range guards {
+		query += g.texts().mapPipes
+	}
 	// A filter on detected_level compares the derived value: after the chain in
 	// VictoriaLogs, or on the stored spellings (levelPipes) and again on the
 	// normalised series below. A split plan puts its filters into the counted
@@ -2245,7 +2271,7 @@ func splitPushdownKeys(unpack []string) (plain, allKeys, extracted, extractedKey
 // lines), and for the name_extracted labels over both keys with the stored
 // value of name deleted, because the scratch unpack reads the body whatever
 // the stream holds.
-func (p *Proxy) pushdownParseRisk(ctx context.Context, plan *orderedJSONMetricPlan, base string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, start, end time.Time) (bool, error) {
+func (p *Proxy) pushdownParseRisk(ctx context.Context, plan *orderedJSONMetricPlan, base string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, start, end time.Time, guards []nestedValueGuard) (bool, error) {
 	if plan.validOnly {
 		ctx = withRiskRestriction(ctx, jsonSplitRiskRestriction(plan.split))
 	}
@@ -2280,7 +2306,10 @@ func (p *Proxy) pushdownParseRisk(ctx context.Context, plan *orderedJSONMetricPl
 	if len(plain) > 0 || plan.derivesLevel && !storedLevel {
 		// A plan without a parser has no raw evaluator to fall back to. The
 		// level probes are for the lines only the chain reads.
-		out.risky, out.err = p.cachedStatsPushdownRisk(ctx, plan.parser, base, plain, stored, errorFilters, plan.derivesLevel && !storedLevel && plan.parser != "", start, end)
+		// The stats read a guarded label's nested spelling (orderedJSONStatsPipeline): the probe flags only the lines
+		// whose sources of it can disagree.
+		guarded := withNestedValueGuards(ctx, guards)
+		out.risky, out.err = p.cachedStatsPushdownRisk(guarded, plan.parser, base, plain, stored, errorFilters, plan.derivesLevel && !storedLevel && plan.parser != "", start, end)
 	}
 	if extractedRisk != nil {
 		if second := <-extractedRisk; out.err == nil && !out.risky {
@@ -2312,10 +2341,8 @@ func (p *Proxy) serveLevelVolumeStatsBuckets(w http.ResponseWriter, r *http.Requ
 		// Evaluate the pipeline over the rows instead, as the JSON plans do.
 		p.metrics.RecordParserMetricEvaluator(rangeMetricEvaluatorRawRows, rangeMetricReasonProbe)
 		traceStep(r.Context(), slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/" + rangeMetricReasonProbe})
-		var series map[string]manualSeriesSamples
-		series, err = p.collectOrderedJSONMetric(r.Context(), plan, start, end, step)
-		if err == nil {
-			body, err = buildOrderedJSONMetric(withMetricSampleLimit(r.Context(), p.maxMetricSamples()), plan, series, start, end, step, true, p.orderedJSONMetricMaxBytes())
+		if body == nil { // a body here is the raw rows' answer, read already (nestedValueGuardRace)
+			body, err = p.orderedJSONRawAnswer(r.Context(), plan, start, end, step, true)
 		}
 	}
 	status := http.StatusOK
@@ -2498,9 +2525,19 @@ func orderedJSONUnpackPipesAfter(parser string, unpack []string, stored map[stri
 // labels already (a detected_level chain built with translator.SharedUnpack),
 // and only the stored aliases are left to apply.
 func orderedJSONUnpackPipesShared(parser string, unpack []string, stored map[string]string, required []string, beforeUnpack string, unpacked bool) string {
+	return orderedJSONUnpackPipesGuarded(parser, unpack, stored, required, beforeUnpack, unpacked, nil)
+}
+
+// orderedJSONUnpackPipesGuarded is orderedJSONUnpackPipesShared whose prefilter of a guarded label also keeps the
+// lines holding its nested spelling (nestedValueGuard.prefilter).
+func orderedJSONUnpackPipesGuarded(parser string, unpack []string, stored map[string]string, required []string, beforeUnpack string, unpacked bool, guards []nestedValueGuard) string {
 	var sb strings.Builder
 	if parser != "" {
 		for _, field := range required {
+			if g, ok := nestedValueGuardOfLabel(guards, field); ok {
+				sb.WriteString(g.texts().prefilter)
+				continue
+			}
 			var alias []string
 			if vl, ok := stored[field]; ok {
 				alias = append(alias, vl)
@@ -2721,6 +2758,9 @@ func (p *Proxy) orderedJSONKeySpellingRisk(ctx context.Context, base string, fie
 	if !slices.ContainsFunc(fields, func(field string) bool { return strings.Contains(field, "_") }) {
 		return false, nil
 	}
+	if len(nestedValueGuardsFrom(ctx)) > 0 {
+		return p.nestedValueGuardedSpellingRisk(ctx, base, fields, stored, start, end)
+	}
 	return p.gatedRiskExists(ctx, func(gated bool) string { return orderedJSONKeySpellingQuery(ctx, base, fields, stored, gated) }, start, end)
 }
 
@@ -2754,12 +2794,24 @@ func orderedJSONKeySpellingQuery(ctx context.Context, base string, fields []stri
 	if len(dotted) > 0 {
 		risky := []string{"_msg:~" + strconv.Quote(alias), "-__vlp:*"}
 		quoted := make([]string, len(dotted))
+		guards := nestedValueGuardsFrom(ctx)
 		for i, name := range dotted {
 			quoted[i] = quoteLogsQLIdent(name)
+			if g, ok := nestedValueGuardFor(guards, name); ok {
+				// The nested name is read by the stats (nestedValueGuard): only sources that can disagree are a risk.
+				risky = append(risky, g.texts().risk)
+				continue
+			}
 			risky = append(risky, quoted[i]+":*")
 		}
-		query += " | replace_regexp (" + strconv.Quote(`^(\s*)\{`) + ", " + strconv.Quote(`${1}{"__vlp":1,`) + ") at _msg" +
-			" | unpack_json from _msg fields (__vlp, " + strings.Join(quoted, ", ") + ") | filter " + strings.Join(risky, " or ")
+		stores, marks := "", ""
+		for _, g := range guards {
+			t := g.texts()
+			stores += t.stores
+			marks += t.marks
+		}
+		query += stores + " | replace_regexp (" + strconv.Quote(`^(\s*)\{`) + ", " + strconv.Quote(`${1}{"__vlp":1,`) + ") at _msg" +
+			" | unpack_json from _msg fields (__vlp, " + strings.Join(quoted, ", ") + ")" + marks + " | filter " + strings.Join(risky, " or ")
 	}
 	query += " | limit 1"
 	// The same lines read through _msg alone, ahead of a delete of the labels.
@@ -3015,7 +3067,7 @@ func (p *Proxy) cachedStatsPushdownRisk(ctx context.Context, parser, base string
 		}
 	}
 	labels := func(ctx context.Context) (bool, error) {
-		key := "stats-pushdown-risk:v5:" + getOrgID(ctx) + ":" + parser + ":" + strings.Join(spelled, ",") + ":" + strings.Join(errorFilters, ",") + ":" + base + riskRestriction(ctx)
+		key := "stats-pushdown-risk:v5:" + getOrgID(ctx) + ":" + parser + ":" + strings.Join(spelled, ",") + ":" + strings.Join(errorFilters, ",") + ":" + base + riskRestriction(ctx) + nestedValueGuardsVerdictKey(ctx)
 		return p.rememberedRisk(ctx, key, start, end, func(from, to time.Time, seen *logfmtCandidatesState) []func(context.Context) (bool, error) {
 			probes := []func(context.Context) (bool, error){
 				func(ctx context.Context) (bool, error) {
@@ -4214,7 +4266,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	if readLimit < math.MaxInt64 {
 		readLimit++ // one byte past the cap detects overflow
 	}
-	limited := &io.LimitedReader{R: resp.Body, N: readLimit}
+	limited := &io.LimitedReader{R: hedgedRawBody(ctx, resp.Body, reader.read), N: readLimit}
 	defer func() { reader.read += readLimit - limited.N }()
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)

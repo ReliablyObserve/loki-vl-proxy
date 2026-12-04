@@ -142,6 +142,8 @@ func TestPinnedCompatibilityMatrixMatchesCompose(t *testing.T) {
 		`- "-metadata-field-mode=native"`,
 		"loki-vl-proxy-no-metadata:",
 		`- "-emit-structured-metadata=false"`,
+		"loki-vl-proxy-raw-limit:",
+		`- "-ordered-json-metric-max-bytes=262144"`,
 	}
 	for _, expected := range profileExpectations {
 		if !strings.Contains(compose, expected) {

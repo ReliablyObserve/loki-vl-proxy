@@ -27,6 +27,7 @@ smoke	internal/proxy	FuzzMayHoldDropStage	12s	-	the precheck in front of the det
 smoke	internal/proxy	FuzzStreamLevelSeriesFenceSpelling	12s	-	the stream level fence covers every case and blank spelling the parser reads
 smoke	internal/proxy	FuzzStreamGroupedCut	12s	-	the cut query of a sum grouped by stream labels over json and logfmt keeps the selector, filters, range, offset, grouping and ranking
 smoke	internal/proxy	FuzzParsedValueRestriction	12s	-	a line an exact filter after json or logfmt lets through matches the raw-read restriction, which stays one LogsQL filter pipe
+smoke	internal/proxy	FuzzNestedValueGuard	12s	-	a JSON line no guard clause flags is counted by the guarded stats exactly when Loki's first source of the label is the value
 smoke	internal/proxy	FuzzEnsureStreamDetectedLevel	12s	-	a series built from one stream takes the stream's level field, else the row's level field, normalised; the level label and a present detected_level never change
 smoke	internal/proxy	FuzzDetectedLevelMatchesReference	12s	-	the byte-level detected_level derivation equals the reference held to recorded Loki answers on any line, stream label and stored field
 smoke	internal/proxy	FuzzScalarStatsBinaryOf	12s	-	a stats query joined to a number is read back to the same operator and number
