@@ -317,9 +317,10 @@ func TestPatternsCancelledMidHistoryAnswerIsNotCached(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var once sync.Once
+	// The hook stays set: the cancelled request's workers can still reach the fake after the request returns, so
+	// clearing the field would race with their read. once.Do keeps a second call harmless.
 	vl.beforeCollapse = func() { once.Do(cancel) } // the client leaves while the history is counted
 	patternsWithFlow(ctx, p, `{app="api"}`, now.Add(-12*time.Hour), now)
-	vl.beforeCollapse = nil
 
 	before := vl.received.Load()
 	got, _ := statePatterns(t, p, "", `{app="api"}`, now.Add(-12*time.Hour), now)
