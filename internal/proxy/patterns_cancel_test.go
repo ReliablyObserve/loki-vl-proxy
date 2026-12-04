@@ -285,7 +285,12 @@ func TestPatternStateLockStopsWaitingWithItsContext(t *testing.T) {
 	if err := l.lockCtx(ended); err != context.Canceled {
 		t.Fatalf("an ended context took the free lock (%v)", err)
 	}
-	l.Lock()
+	// A wait that ended must leave the lock free: a bounded take succeeds at once.
+	free, release := context.WithTimeout(context.Background(), 5*time.Second)
+	defer release()
+	if err := l.lockCtx(free); err != nil {
+		t.Fatalf("the lock stayed held after a refused wait: %v", err)
+	}
 	l.Unlock()
 	defer func() {
 		if recover() == nil {
@@ -293,4 +298,35 @@ func TestPatternStateLockStopsWaitingWithItsContext(t *testing.T) {
 		}
 	}()
 	l.Unlock()
+}
+
+// A client that leaves while the full-range history is counted gets a request that mined its answer from the
+// state's retention only. That answer must not be kept: the next complete request has to count the history.
+// conformance: semantics/patterns-stop-when-the-client-leaves, loki_api_v1_patterns
+func TestPatternsCancelledMidHistoryAnswerIsNotCached(t *testing.T) {
+	vl := &fakeStateVL{}
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-10*time.Hour), 3000)...)
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-90*time.Minute), 100)...)
+	now := stateNow
+	p := newStateProxy(t, vl, &now, 1<<30)
+	p.patternsFullRange = true
+	p.queryRangeHistoryCacheTTL = time.Hour
+	ranges := patternHistoryRanges
+	patternHistoryRanges = nil
+	t.Cleanup(func() { patternHistoryRanges = ranges })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var once sync.Once
+	vl.beforeCollapse = func() { once.Do(cancel) } // the client leaves while the history is counted
+	patternsWithFlow(ctx, p, `{app="api"}`, now.Add(-12*time.Hour), now)
+	vl.beforeCollapse = nil
+
+	before := vl.received.Load()
+	got, _ := statePatterns(t, p, "", `{app="api"}`, now.Add(-12*time.Hour), now)
+	if want := "info order <_> shipped to berlin=3100"; got != want {
+		t.Fatalf("a complete request after a cancelled one answers %q, want %q: the cancelled request's answer was cached", got, want)
+	}
+	if vl.received.Load() == before {
+		t.Fatal("the complete request made no VictoriaLogs call: it was served from the cache")
+	}
 }

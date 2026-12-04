@@ -36,6 +36,8 @@ type fakeStateVL struct {
 	beforeCount func()
 	// beforeLines, when set, runs before a lines query is answered (outside the lock).
 	beforeLines func()
+	// beforeCollapse, when set, runs before a counts query that collapses numbers is answered (outside the lock).
+	beforeCollapse func()
 	// received counts every request the fake answers.
 	received atomic.Int32
 }
@@ -114,6 +116,9 @@ func (f *fakeStateVL) server(t testing.TB) *httptest.Server {
 		}
 		if f.beforeLines != nil && strings.Contains(q, "| sort by (_stream_id, _time, _msg)") {
 			f.beforeLines()
+		}
+		if f.beforeCollapse != nil && strings.Contains(q, "collapse_nums at _lvp_collapsed") {
+			f.beforeCollapse()
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
