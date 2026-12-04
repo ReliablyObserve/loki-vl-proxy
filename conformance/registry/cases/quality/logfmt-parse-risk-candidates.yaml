@@ -50,6 +50,11 @@ why: |
   with emptied proxy caches), and so did a selector whose lines hold their
   level only in the body (refresh 46 vs 48 ms and 45 vs 45 ms, first request
   78 vs 79 ms and 302 vs 303 ms).
+
+  Since #2004 the line-shape expression's runs are written with vlNotInRun
+  (quality/probe-regexp-parse-cost), so its fixed parse cost is about a
+  millisecond. The probe still reads every candidate line of the window it
+  checks, so the candidate probe keeps its place.
 request:
   method: GET
   path: /loki/api/v1/query_range
