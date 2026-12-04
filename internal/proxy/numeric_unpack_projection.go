@@ -52,6 +52,20 @@ var numericCountingReads = []string{errorLabel, "__preserve_error__"}
 // countRowsAgg is the stats function of a count's bucket read (collectRangeMetricHitsAux): it reads no field.
 const countRowsAgg = "count() as c"
 
+// admitCountingRead admits the bucket read statsQuery of collectRangeMetricHitsAux (baseQuery, then the stats of
+// statsAggFunc grouped by groupBy, or by nothing when byExplicit, and the row pick pick) for the projected unpack: a
+// count with no pick reads only its grouping.
+func admitCountingRead(ctx context.Context, statsAggFunc, pick, baseQuery, statsQuery string, groupBy []string, byExplicit bool) {
+	if statsAggFunc != countRowsAgg || pick != "" {
+		return
+	}
+	var reads []string
+	if len(groupBy) > 0 && !byExplicit {
+		reads = groupBy
+	}
+	unwrapCheckFrom(ctx).admitStatsRead(baseQuery, statsQuery, reads)
+}
+
 // noteNumericStatsTree holds the typed base of the counting read of translated (the text of logql; lowered is the
 // translation before numericQuery's deletion of source error keys), when the lowering wrote it, and admits translated
 // itself with the reads of the lowering's stats pipes. The tree comes from the translation's own lowering

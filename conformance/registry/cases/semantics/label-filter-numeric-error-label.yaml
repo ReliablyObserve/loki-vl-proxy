@@ -311,8 +311,11 @@ why: |
   stats from typed parts admit their exact text; the transport swaps only an
   admitted text, and only for a request with one numeric probe
   (internal/proxy/numeric_unpack_projection.go; read analysis
-  logsql.ProjectUnpack, default deny, names of letters, digits and
-  underscores only). The raw-row routes and the first-slice probe read the
+  logsql.ProjectUnpack and logsql.UnpackProjection in
+  internal/logsql/unpack_projection.go, default deny, names of letters,
+  digits and underscores only; the typed read from the translation's own
+  lowering, lower.PlanQueryRead and lower.StatsRead in
+  internal/queryplan/lower/stats_read.go). The raw-row routes and the first-slice probe read the
   whole base; the lookup of the rows a projected read flags reads the
   projected base, because the whole unpack reads a `_time` key in the line as
   the row's time and missed the flagged row (500 where Loki answers 400).

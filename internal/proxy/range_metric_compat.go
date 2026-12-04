@@ -1845,15 +1845,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// same groups (rowBucketPick).
 	pick := rowBucketPick(statsAggFunc, by)
 	statsQuery := baseQuery + by + statsAggFunc + pick
-	if statsAggFunc == countRowsAgg && pick == "" {
-		// A count reads only its grouping: the counting read of a numeric filter may unpack only the fields read
-		// (numeric_unpack_projection.go).
-		var reads []string
-		if len(groupBy) > 0 && !byExplicit {
-			reads = groupBy
-		}
-		unwrapCheckFrom(ctx).admitStatsRead(baseQuery, statsQuery, reads)
-	}
+	admitCountingRead(ctx, statsAggFunc, pick, baseQuery, statsQuery, groupBy, byExplicit)
 	// A parser's series identity folds the series that lie in one bucket (series_fold_read.go).
 	ctx, statsQuery, fold := seriesFoldFrom(ctx).foldedQuery(ctx, statsQuery, baseQuery, groupBy, statsAggFunc, start, hitStep)
 
