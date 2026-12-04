@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
@@ -24,6 +25,8 @@ type matrixFoldCase struct {
 	start, end        time.Time
 	step, window      time.Duration
 	levels            []foldLevel
+	deviation         string
+	grouping          *logqlpkg.Grouping
 	levelText, source string
 }
 
@@ -108,6 +111,20 @@ func generateMatrixFoldCase(rnd *rand.Rand) matrixFoldCase {
 		}
 		c.series[fmt.Sprintf("%s|%d", canonicalLabelsKey(metric), i)] = entry
 	}
+	if rnd.Intn(5) == 0 {
+		// A stddev or stdvar of the series by labels, without labels or none (applyMatrixStddevAgg's fold).
+		c.deviation = []string{"stddev", "stdvar"}[rnd.Intn(2)]
+		switch rnd.Intn(4) {
+		case 0:
+		case 1:
+			c.grouping = &logqlpkg.Grouping{Without: true, Labels: []string{"pod"}}
+		default:
+			c.grouping = &logqlpkg.Grouping{Labels: matrixFoldBy[rnd.Intn(len(matrixFoldBy))]}
+		}
+		c.levelText = fmt.Sprintf("%s %+v", c.deviation, c.grouping)
+		c.source = fmt.Sprintf("%s step=%v window=%v range=%v..%v series=%d", c.fn, c.step, c.window, c.start.Unix(), c.end.Unix(), len(c.series))
+		return c
+	}
 	depth := 1 + rnd.Intn(3)
 	var text []string
 	for i := 0; i < depth; i++ {
@@ -137,10 +154,13 @@ func (c matrixFoldCase) check(t testing.TB) (matrixBytes, foldedBytes int) {
 		t.Fatalf("%s: %v", c.source, err)
 	}
 	want, ok := foldLevels(matrix, c.levels...)
+	if c.deviation != "" {
+		want, ok = applyMatrixStddevAgg(matrix, c.deviation, c.grouping), true
+	}
 	if !ok {
 		t.Fatalf("%s: the typed fold does not read the matrix", c.source)
 	}
-	fold := &matrixFold{levels: c.levels}
+	fold := &matrixFold{levels: c.levels, deviation: c.deviation, grouping: c.grouping}
 	got, err := buildHitsRangeMetricMatrixFolded(c.fn, c.series, c.start, c.end, c.step, c.window, 1<<30, fold)
 	if err != nil {
 		t.Fatalf("%s: %v", c.source, err)

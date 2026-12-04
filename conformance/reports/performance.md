@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 133 items are locked; 6 carry an effort exception.
+30 of 135 items are locked; 6 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -129,11 +129,11 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | shape | range | proxy cold | Loki cold | proxy warm | Loki warm | registry items |
 |---|---|---|---|---|---|---|
 | DP1 patterns of a plain-text service | 1h | 0.20s | 0.02s | 0.01s | 0.01s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
-| DP2 patterns of an environment | 1h | 0.85s | 0.17s | 0.04s | 0.18s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
+| DP2 patterns of an environment | 1h | 0.85s | 0.17s | 0.04s | 0.18s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-row-bound` |
 | FA2 breakdown of a renamed key, json rate | 6h | 0.25s | 0.12s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
 | IP4 count, json ip=ip(CIDR) | 24h | 0.58s | 0.43s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
 | IP5 count, json ip=ip(range) | 24h | 0.27s | 0.17s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
-| A explore volume, 2 filters, drop | 1h | 0.27s | 0.20s | 0.01s | 0.09s | `explore-logs-volume-json`, `parser-error-and-label-collision`, `quality/probe-regexp-parse-cost`, `semantics/json-filter-pushdown-translated-label`, `semantics/json-filter-pushdown-underscore-label` |
+| A explore volume, 2 filters, drop | 1h | 0.27s | 0.20s | 0.01s | 0.09s | `explore-logs-volume-json`, `parser-error-and-label-collision`, `quality/probe-regexp-parse-cost`, `semantics/json-filter-pushdown-translated-label`, `semantics/json-filter-pushdown-underscore-label`, `semantics/otel-name-label-filter-after-parser` |
 | K6 count by kept key, json | 6h | 0.20s | 0.13s | 0.01s | 0.01s | `operator-keep`, `quality/probe-regexp-parse-cost`, `semantics/keep-leaves-labels-loki-drops` |
 | LS8 json count by level_extracted, collision | 6h | 0.25s | 0.12s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | explicit JSON then logfmt grouped count | 24h | 1.46s | 0.76s | 0.01s | 0.02s | `semantics/two-parsers-keep-one` |
@@ -288,12 +288,14 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.03s / 0.01s (24h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.43s / 0.01s (6h) | 1.08s / 0.08s | same | not locked |
 | `semantics/ordered-logfmt-escaped-quote` | 2 × 1 ranges | 2 same | worst 0.10s / 0.11s (1h, 2026-12-02 ‡) | 0.05s / 0.01s | same | not locked |
+| `semantics/otel-name-label-filter-after-parser` | 3 × 4 ranges | 12 same | worst 3.79s / 0.01s (24h) | 3.28s / 0.10s | same; 1 slower than Loki cold | not locked |
 | `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 0.78s / 0.01s (24h) | 3.35s / 0.05s | same | locked 2026-10-27 |
 | `semantics/parsed-key-sum-skips-logfmt` | 1 × 3 ranges | 3 same | worst 2.21s / 0.01s (24h) | 0.40s / 0.01s | same; 3 slower than Loki cold | not locked |
 | `semantics/parsed-value-restriction` | 3 × 1 ranges | 3 same | worst 0.10s / 0.11s (1h, 2026-12-02 ‡) | 0.05s / 0.01s | same | not locked |
 | `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.03s | same | not locked |
 | `semantics/pattern-line-filter` | 4 × 1 ranges | 4 same | worst 0.02s / 0.02s (1h) | 0.02s / 0.02s | same | locked 2026-10-27 |
 | `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.13s / 0.01s (24h) | 0.10s / 0.01s | same | not locked |
+| `semantics/patterns-history-window-row-bound` | 1 × 3 ranges | 3 same | worst 0.85s / 0.04s (1h) | 0.17s / 0.18s | differs; 1 slower than Loki cold | not locked |
 | `semantics/pipeline-error-text-parity` | 2 × 4 ranges | 4 same | worst 0.54s / 0.01s (24h) | 0.81s / 0.02s | same | not locked |
 | `semantics/plain-name-after-parser-reads-stream-label` | 12 × 5 ranges | 26 same | worst 0.08s / 0.01s (24h) | 0.18s † / 0.25s | same | locked 2026-10-27 |
 | `semantics/query-range-window-full-limit-reads` | 2 × 4 ranges | 8 same | worst 0.11s / 0.02s (24h) | 3.05s † / 2.94s | same | locked 2026-11-04 |

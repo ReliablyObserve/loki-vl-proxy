@@ -34,6 +34,16 @@ type statePeers struct {
 // newStatePeers starts n peers; peerTimeout, when given, is their peer request timeout.
 func newStatePeers(t *testing.T, vl *fakeStateVL, now *time.Time, n int, peerTimeout ...time.Duration) *statePeers {
 	t.Helper()
+	return newStatePeersWith(t, vl, now, n, func(cfg *cache.PeerConfig) {
+		if len(peerTimeout) > 0 {
+			cfg.Timeout = peerTimeout[0]
+		}
+	})
+}
+
+// newStatePeersWith starts n peers whose peer configuration configure sets further.
+func newStatePeersWith(t *testing.T, vl *fakeStateVL, now *time.Time, n int, configure func(*cache.PeerConfig)) *statePeers {
+	t.Helper()
 	backend := vl.server(t)
 	listeners := make([]net.Listener, n)
 	sp := &statePeers{frozen: make([]atomic.Bool, n), forwarded: make([]atomic.Int32, n), slowForward: make([]atomic.Bool, n)}
@@ -47,9 +57,7 @@ func newStatePeers(t *testing.T, vl *fakeStateVL, now *time.Time, n int, peerTim
 	}
 	for i, l := range listeners {
 		cfg := cache.PeerConfig{SelfAddr: sp.addrs[i], DiscoveryType: "static", StaticPeers: strings.Join(sp.addrs, ","), AuthToken: "peer-secret", ReplicationFactor: 2}
-		if len(peerTimeout) > 0 {
-			cfg.Timeout = peerTimeout[0]
-		}
+		configure(&cfg)
 		pc := cache.NewPeerCache(cfg)
 		t.Cleanup(pc.Close)
 		p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", PeerCache: pc, PeerAuthToken: "peer-secret", PatternsCounts: true})

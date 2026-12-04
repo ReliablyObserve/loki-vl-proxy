@@ -51,7 +51,11 @@ var statusName = regexp.MustCompile(`(?i)status|code`)
 
 // limitInternalCapacities are constants a comparison may use without a registry entry, each with the reason it never
 // changes a client answer (memo sizes, log gates, probe depths, batch sizes). Review every addition.
-var limitInternalCapacities = map[string]string{}
+var limitInternalCapacities = map[string]string{
+	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
+	// a filter missing from it is built again, so no request is refused and no answer changes.
+	"seriesSpecCacheMax": "memo size of rebuilt series filters",
+}
 
 // limitSiteCategories are the ratchet's categories:
 //   - constructor_calls: limit answers built outside the resolver;
@@ -281,6 +285,7 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoEntries:   "JSONErrorMemoEntries",
 		limitspec.JSONErrorMemoBytes:     "JSONErrorMemoBytes",
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
+		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
 	}
 	name, ok := names[id]
 	if !ok {

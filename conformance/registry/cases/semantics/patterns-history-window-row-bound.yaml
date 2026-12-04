@@ -1,0 +1,99 @@
+id: semantics/patterns-history-window-row-bound
+title: A 24h patterns range counts its history within the counts row bound, splitting a read only when it does not fit (fixed)
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+pending: true
+why: |
+  Decision (2026-12-02). With -patterns-full-range (the default) a Logs
+  Drilldown patterns request longer than Loki's pattern retention (3h) counts
+  the part of the range before the pattern state's samples from VictoriaLogs
+  (patternHistoryInputs, internal/proxy/patterns_history.go). The windows
+  missing from the cache were counted together, one groups and one timeline
+  query over their whole span. The timeline holds a row per group and step,
+  so its rows grow with the span: for {env="production"} over 24h (A/B seed,
+  7.45M lines over 26h, 2,147 groups, 345 s step) the 21h timeline held more
+  than -patterns-max-counts-rows (250,000; a 2h window holds about 35,000).
+  The read failed, the history was dropped (the answer held the retention's
+  samples alone: 186,015 lines against 1,416,203 counted), nothing was cached,
+  and every request, the background prewarm too, read the 21h again: two
+  VictoriaLogs queries of about 2 s each per request. Measured 2026-12-02 on
+  a local A/B stack (Loki 3.7.10, VictoriaLogs v1.54.0, 8 CPU), main
+  5a94f990f: DP2 at 24h 1.86-3.68 s on every run against Loki's 0.36-0.53 s;
+  the pull request smoke of #1844 (2026-11-28) measured 6.4 s warm (13x).
+
+  Chosen:
+  - The missing windows of a run are still read together, one groups and
+    one timeline query over the run's span, so a history that fits the
+    bound costs one round of VictoriaLogs calls whatever its length. A read
+    that has more rows than -patterns-max-counts-rows is split in halves
+    until it fits, down to one window (readPatternHistoryChunks); the size
+    that fit is remembered per tenant, selector and step for an hour
+    (patternHistoryChunkKey, in the cache and so shared with the peers), so
+    later reads of the selector (the next request, the prewarm, another
+    replica) go straight to it. The bound is not raised.
+  - The history keeps its windows under its own key
+    (patternHistoryWindowKey, each step whole in the window it starts in);
+    the counts flow's windows, each counted over its own lines, move to the
+    "counts2" key. Both had shared one key, so a history reading a window
+    the counts flow cached lost or doubled the lines of a step crossing a
+    window's edge; records of the earlier form are not read.
+  Over:
+  - Raising -patterns-max-counts-rows: a hard cap is not the fix, and the
+    answer would still grow with the range.
+  - One read per window always: measured 2026-12-02 on the A/B data
+    VictoriaLogs counts the same lines either way (one 24h pair 2.3 s, 24
+    window queries 2.4-2.6 s at 2 or 16 at once), but with a slow
+    VictoriaLogs every call costs its latency: the Drilldown request budget
+    gate (drilldown/page-request-budgets, 4 s a call) measured the 24h
+    patterns request at 6 serial rounds (24 s) instead of 1 and the history
+    never finished within the page's request, so no window was cached and
+    every repeat read it again.
+  - Counting the run in one groups query bucketed by window: the same
+    VictoriaLogs work, with up to all windows' stats state held at once.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{env="production"}'
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  verify:
+    blocked_by: proxy_only
+    reason: "the proxy's own history counts (Loki answers the retention's samples alone); pinned by unit tests against the lines and by the drilldown-patterns A/B shapes"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The state's patterns with every line of the range counted (each step's
+    count equals the lines of the range in that step, whichever windows were
+    cached and however the reads were split), each history read within
+    -patterns-max-counts-rows, a history that fits read in one round, and a
+    refresh answered with no VictoriaLogs call (TestPatternHistoryCountsEachWindowWithinTheRowBound,
+    TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached,
+    internal/proxy), on VictoriaLogs v1.49.0 and v1.54.0 too
+    (TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs), and a replica
+    without the windows reads them from the peers, asking VictoriaLogs
+    nothing (TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers).
+gap:
+  status: fixed
+  fixed_by: 'this change'
+  impact: drilldown-visible
+  visual: none
+  visual_reason: 'the overflow needs a selector whose 21h timeline holds more rows than -patterns-max-counts-rows; the visual-smoke data set does not reach it, so its pages answer alike on main and the change. Shown in a local Logs Drilldown capture (env=production over 24h on the A/B data: the change charts the whole day, main its last three hours) and pinned by the unit, VictoriaLogs-oracle and peer tests'
+  effort: S
+  area: 'internal/proxy/patterns_history.go (readPatternHistoryChunks, readPatternHistoryRun, patternHistoryWindowKey, patternHistoryChunkKey), patterns_counts.go (countPatternWindowInputs, patternWindowInputsKey)'
+  loki: 'the retention''s samples (3h) of the patterns its pattern ingester holds'
+  proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, in as few reads as the row bound allows, the windows cached'
+  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryFailureCachesNothing, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
