@@ -1507,6 +1507,7 @@
     ],
     "quality/logfmt-parse-risk-candidates": [
       "internal/proxy/logfmt_risk_candidates_test.go",
+      "internal/proxy/logfmt_risk_patterns_test.go",
       "internal/proxy/logfmt_risk_spelling_test.go",
       "test/e2e-compat/logfmt_risk_candidates_test.go",
       "test/e2e-compat/logfmt_risk_probe_spelling_test.go"
@@ -1521,6 +1522,7 @@
       "internal/querycorpus/pipeline_error_series_random_test.go"
     ],
     "quality/probe-regexp-parse-cost": [
+      "internal/proxy/logfmt_risk_patterns_test.go",
       "internal/proxy/vl_regexp_class_oracle_test.go",
       "internal/proxy/vl_regexp_class_test.go"
     ],
@@ -5256,6 +5258,10 @@
       "quality/logfmt-parse-risk-candidates",
       "severity-detected-level-derivation"
     ],
+    "internal/proxy/logfmt_risk_patterns_test.go": [
+      "quality/logfmt-parse-risk-candidates",
+      "quality/probe-regexp-parse-cost"
+    ],
     "internal/proxy/logfmt_risk_spelling_test.go": [
       "parser-logfmt",
       "quality/logfmt-parse-risk-candidates"
@@ -8540,7 +8546,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1051,
+  "tests_with_markers": 1052,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

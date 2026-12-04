@@ -2340,9 +2340,9 @@ func (p *Proxy) serveLevelVolumeStatsBuckets(w http.ResponseWriter, r *http.Requ
 // malformed tokens and keeps the first duplicate, while VictoriaLogs splits on
 // spaces only and stops after a malformed quoted value.
 //
-// The probe's line-shape expression, whose classes admit every rune but a few,
-// costs VictoriaLogs' regexp simplifier a fixed 40-80 ms per request, more
-// than reading a refreshed window's lines. A candidate probe without it finds
+// The probe's line-shape expression reads every candidate line of the window
+// (its runs are written with vlNotInRun, so VictoriaLogs parses it in about a
+// millisecond, quality/probe-regexp-parse-cost). A candidate probe without it finds
 // a line that lacks a label as a stored field and holds its key; every risky
 // line is one, so a window without one is clean. What the parts of the window
 // checked before found (seen) decides how the two run:
@@ -2361,15 +2361,26 @@ func (p *Proxy) serveLevelVolumeStatsBuckets(w http.ResponseWriter, r *http.Requ
 // window only changes which probes are sent, never the verdict.
 func (p *Proxy) logfmtParseRisk(ctx context.Context, base string, fields []string, stored map[string]string, start, end time.Time, seen string) (risky bool, held string, err error) {
 	full, candidateQuery := logfmtParseRiskQueries(base, fields, stored)
+	// The probe written with vlNotInRun is longer than the [^set] spelling: one too long for VictoriaLogs'
+	// -search.maxQueryLen (many keys) is sent in the shorter spelling, which selects the same lines.
+	probe := func(ctx context.Context, start, end time.Time) (bool, error) {
+		return p.gatedRiskExists(ctx, func(cheap bool) string {
+			if cheap {
+				return full
+			}
+			short, _ := logfmtParseRiskQueriesSpelled(base, fields, stored, true)
+			return short
+		}, start, end)
+	}
 	switch seen {
 	case logfmtCandidatesSeen:
-		risky, err = p.statsPushdownRiskExists(ctx, full, start, end)
+		risky, err = probe(ctx, start, end)
 		return risky, logfmtCandidatesSeen, err
 	case logfmtCandidatesClean:
 		if found, err := p.statsPushdownRiskExists(ctx, candidateQuery, start, end); err == nil && !found {
 			return false, logfmtCandidatesClean, nil
 		}
-		risky, err = p.statsPushdownRiskExists(ctx, full, start, end)
+		risky, err = probe(ctx, start, end)
 		return risky, logfmtCandidatesSeen, err
 	}
 	var found bool
@@ -2383,7 +2394,7 @@ func (p *Proxy) logfmtParseRisk(ctx context.Context, base string, fields []strin
 		defer close(done)
 		found, foundErr = p.statsPushdownRiskExists(ctx, candidateQuery, newest, end)
 	}()
-	risky, err = p.statsPushdownRiskExists(ctx, full, start, end)
+	risky, err = probe(ctx, start, end)
 	if risky || err != nil {
 		if deterministicProbes(ctx) {
 			<-done // the candidate probe reaches VictoriaLogs too
@@ -2404,17 +2415,27 @@ func (p *Proxy) logfmtParseRisk(ctx context.Context, base string, fields []strin
 // Every clause of the probe requires a candidate line, so a window without one
 // holds no risky line.
 func logfmtParseRiskQueries(base string, fields []string, stored map[string]string) (full, candidates string) {
+	return logfmtParseRiskQueriesSpelled(base, fields, stored, false)
+}
+
+// logfmtParseRiskQueriesSpelled is logfmtParseRiskQueries; short writes the probe's runs as [^set] classes
+// (shortLogfmtRiskPatterns): the same lines, a shorter text that costs VictoriaLogs more to parse.
+func logfmtParseRiskQueriesSpelled(base string, fields []string, stored map[string]string, short bool) (full, candidates string) {
+	patterns, wellFormed := newLogfmtRiskPatterns, logfmtWellFormedQuoted
+	if short {
+		patterns, wellFormed = shortLogfmtRiskPatterns, strconv.Quote(shortLogfmtWellFormed)
+	}
 	conditions := make([]string, 0, len(fields)+1)
 	alias := logfmtKeyAliasPattern(fields)
 	absent := make([]string, len(fields))
 	keyed := make([]string, len(fields))
 	for i, field := range fields {
-		re := newLogfmtRiskPatterns(field)
+		re := patterns(field)
 		absent[i] = "(" + storedFieldsAbsent(field, stored) + ")"
 		keyed[i] = "(" + storedFieldsAbsent(field, stored) + " _msg:~" + strconv.Quote(re.key) + ")"
 		// The repeated and key-assignment tests are written in the cheaper exact spellings (see logfmtRepeatedKeyFilter and
 		// logfmtKeyAssignmentFilter): same lines as the regexps of re, which stay the reference of the tests.
-		conditions = append(conditions, "("+storedFieldsAbsent(field, stored)+" _msg:~"+strconv.Quote(re.key)+" (-_msg:~"+strconv.Quote(re.wellFormed)+
+		conditions = append(conditions, "("+storedFieldsAbsent(field, stored)+" _msg:~"+strconv.Quote(re.key)+" (-_msg:~"+wellFormed+
 			" or "+logfmtRepeatedKeyFilter(field, re.repeated)+" or ("+logfmtKeyAssignmentFilter(field)+" -_msg:~"+strconv.Quote(re.safeValue)+")))")
 	}
 	// Loki sanitizes logfmt keys like JSON keys, so a label holding an
@@ -2592,14 +2613,55 @@ type logfmtRiskPatterns struct {
 	key, wellFormed, repeated, keyAssignment, safeValue string
 }
 
-func newLogfmtRiskPatterns(field string) logfmtRiskPatterns {
-	// A value starting with ' or a backtick is unquoted by unpack_logfmt only.
-	const pairPattern = `[^\x00-\x20="]+(?:=(?:(?:[^\x00-\x20="'\x60][^\x00-\x20="]*)?|"[^"\\\x00-\x1f]*"))?`
+// logfmtTokenRun is [^\x00-\x20="]* (a run of a key's or an unquoted value's bytes) written with vlNotInRun.
+var logfmtTokenRun = vlNotInRun(`\x00-\x20="`)
+
+// logfmtPairPattern is one well-formed token: a key, then `=` and an unquoted value or a quoted value without an
+// escape. A value starting with ' or a backtick is unquoted by unpack_logfmt only. Every run is written with
+// vlNotInRun (TestLogfmtRiskPatternsMatchTheNegatedClassSpelling holds it to the [^set] spelling): a negated class
+// that holds the ASCII letters costs VictoriaLogs milliseconds to print each time it simplifies the regexp, on every
+// query parse. A one-or-more run starts with a non-letter or a letter, as two branches: an alternation of the two
+// single classes would be merged back into the wide one.
+var logfmtPairPattern = `(?:[^\x00-\x20="A-Za-z]+[A-Za-z]*|[A-Za-z]+)` + logfmtTokenRun +
+	`(?:=(?:(?:[^\x00-\x20="'\x60A-Za-z]` + logfmtTokenRun + `|[A-Za-z]` + logfmtTokenRun + `)?|"` + vlNotInRun(`"\\\x00-\x1f`) + `"))?`
+
+// logfmtWellFormed is a line made of well-formed tokens separated by single spaces, for any key. The probe sends it
+// quoted (logfmtWellFormedQuoted). Both are built once.
+var (
+	logfmtWellFormed       = `^` + logfmtPairPattern + `(?: ` + logfmtPairPattern + `)*$`
+	logfmtWellFormedQuoted = strconv.Quote(logfmtWellFormed)
+)
+
+// logfmtValueRun and logfmtRestRun are [^ ]* and .* of the repeated-key pattern, written with vlNotInRun.
+var (
+	logfmtValueRun = vlNotInRun(` `)
+	logfmtRestRun  = vlNotInRun(`\n`)
+)
+
+// shortLogfmtWellFormed and shortLogfmtRiskPatterns are logfmtWellFormed and newLogfmtRiskPatterns with every run a
+// [^set] class: the same lines, in a text about 45% shorter, which VictoriaLogs parses in tens of milliseconds per
+// key. The probe uses them only when the vlNotInRun text is too long for VictoriaLogs (logfmtParseRisk).
+const shortLogfmtWellFormed = `^` + shortLogfmtPairPattern + `(?: ` + shortLogfmtPairPattern + `)*$`
+
+const shortLogfmtPairPattern = `[^\x00-\x20="]+(?:=(?:(?:[^\x00-\x20="'\x60][^\x00-\x20="]*)?|"[^"\\\x00-\x1f]*"))?`
+
+func shortLogfmtRiskPatterns(field string) logfmtRiskPatterns {
 	name := regexp.QuoteMeta(field)
 	return logfmtRiskPatterns{
 		key:           name + "=",
-		wellFormed:    `^` + pairPattern + `(?: ` + pairPattern + `)*$`,
+		wellFormed:    shortLogfmtWellFormed,
 		repeated:      `(?:^| )` + name + `(?:=[^ ]*)?(?: .*)? ` + name + `(?:[= ]|$)`,
+		keyAssignment: `(?:^| )` + name + `=`,
+		safeValue:     `(?:^| )` + name + `=(?:(?:[!#-&(-<>-_a-~][!#-<>-~]*)?|"[ !#-\[\]-~]*")(?: |$)`,
+	}
+}
+
+func newLogfmtRiskPatterns(field string) logfmtRiskPatterns {
+	name := regexp.QuoteMeta(field)
+	return logfmtRiskPatterns{
+		key:           name + "=",
+		wellFormed:    logfmtWellFormed,
+		repeated:      `(?:^| )` + name + `(?:=` + logfmtValueRun + `)?(?: ` + logfmtRestRun + `)? ` + name + `(?:[= ]|$)`,
 		keyAssignment: `(?:^| )` + name + `=`,
 		safeValue:     `(?:^| )` + name + `=(?:(?:[!#-&(-<>-_a-~][!#-<>-~]*)?|"[ !#-\[\]-~]*")(?: |$)`,
 	}

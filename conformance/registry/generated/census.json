@@ -2394,6 +2394,8 @@
     "internal/proxy/logfmt_risk_candidates_test.go | parser-logfmt",
     "internal/proxy/logfmt_risk_candidates_test.go | quality/logfmt-parse-risk-candidates",
     "internal/proxy/logfmt_risk_candidates_test.go | severity-detected-level-derivation",
+    "internal/proxy/logfmt_risk_patterns_test.go | quality/logfmt-parse-risk-candidates",
+    "internal/proxy/logfmt_risk_patterns_test.go | quality/probe-regexp-parse-cost",
     "internal/proxy/logfmt_risk_spelling_test.go | parser-logfmt",
     "internal/proxy/logfmt_risk_spelling_test.go | quality/logfmt-parse-risk-candidates",
     "internal/proxy/logql_grammar_rejects_test.go | semantics/binary-on-without-label-list-accepted",
@@ -4270,7 +4272,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1048,
+      "go": 1049,
       "playwright": 3
     },
     "page_kinds": {
