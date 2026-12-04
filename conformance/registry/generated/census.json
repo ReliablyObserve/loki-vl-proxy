@@ -2616,6 +2616,7 @@
     "internal/proxy/ordered_json_unparsed_row_test.go | json-metric-unparsed-line-lookup-once",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/json-error-filter-metric-split-pushdown",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/pipeline-error-text-parity",
+    "internal/proxy/ordered_json_value_restriction_escape_lines_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_value_restriction_oracle_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_vector_cache_test.go | cache-response-key-versions",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/logfmt-existence-filter-ungrouped-sum",
@@ -4269,7 +4270,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1047,
+      "go": 1048,
       "playwright": 3
     },
     "page_kinds": {
@@ -4284,7 +4285,7 @@
       "detected_field_sample": 2,
       "expect:client_error": 12,
       "log_entries": 51,
-      "metric_points": 168,
+      "metric_points": 169,
       "pipeline_error": 7,
       "ranked_values": 2
     },
@@ -4728,6 +4729,7 @@
     "line_filters_chained",
     "line_filters_negative_regex",
     "logfmt_detected_level_exact_filter",
+    "logfmt_detected_level_volume_escape_lines_filter",
     "logfmt_detected_level_volume_exact_filter",
     "logfmt_extraction_list_metric_projected_level",
     "logfmt_extraction_list_projected_level",
