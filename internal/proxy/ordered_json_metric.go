@@ -1664,6 +1664,54 @@ func (p *Proxy) orderedJSONStatsBucketsWithReason(ctx context.Context, plan *ord
 	return p.orderedJSONStatsBuckets(ctx, plan, start, end, step, false, instant)
 }
 
+// orderedJSONRiskResult is the verdict of one check that runs beside the
+// stats of orderedJSONStatsBuckets.
+type orderedJSONRiskResult struct {
+	risky bool
+	err   error
+}
+
+// startOrderedJSONSideChecks starts the checks that run beside the stats of
+// orderedJSONStatsBuckets and beside its parse-risk probe: the foreign stored
+// level field check, the Loki reject hazard check and the strict split's
+// unparsed-line check. A check the plan does not need answers at once with no
+// risk. Each check runs on running and stops with ctx.
+func (p *Proxy) startOrderedJSONSideChecks(ctx context.Context, running *sync.WaitGroup, plan *orderedJSONMetricPlan, storedLevel bool, probeBase string, windowStart, start, end time.Time, step time.Duration) (foreignDone, hazardDone, unparsedDone chan orderedJSONRiskResult) {
+	// A split plan's stored level is only Loki's when no other stored level
+	// field can outrank it (storedLevelForeignFieldRisk).
+	foreignDone = make(chan orderedJSONRiskResult, 1)
+	if (plan.validOnly || plan.mixedParsers) && storedLevel {
+		running.Go(func() {
+			foreign, err := p.storedLevelForeignFieldRisk(ctx, probeBase, windowStart, end)
+			foreignDone <- orderedJSONRiskResult{foreign, err}
+		})
+	} else {
+		foreignDone <- orderedJSONRiskResult{}
+	}
+	hazardDone = make(chan orderedJSONRiskResult, 1)
+	if plan.validOnly {
+		running.Go(func() {
+			hazard, err := p.jsonLokiRejectHazardRisk(ctx, probeBase, windowStart, end)
+			hazardDone <- orderedJSONRiskResult{hazard, err}
+		})
+	} else {
+		hazardDone <- orderedJSONRiskResult{}
+	}
+	// A strict split answers only while no evaluated line fails Loki's parser
+	// for not opening with a brace; such a line leaves the query to the row
+	// evaluator, which answers Loki's error for it.
+	unparsedDone = make(chan orderedJSONRiskResult, 1)
+	if plan.split == jsonSplitStrict {
+		running.Go(func() {
+			unparsed, err := p.jsonUnparsedLineRisk(ctx, probeBase, start, end, step, plan.window)
+			unparsedDone <- orderedJSONRiskResult{unparsed, err}
+		})
+	} else {
+		unparsedDone <- orderedJSONRiskResult{}
+	}
+	return foreignDone, hazardDone, unparsedDone
+}
+
 // orderedJSONStatsBuckets is one attempt of orderedJSONStatsBucketsWithReason:
 // storedLevel reads detected_level from the stored fields (and returns
 // errLevelNotStored when they do not decide every row), otherwise the chain
@@ -1733,48 +1781,13 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		cancelStats()
 		running.Wait()
 	}()
-	type riskResult struct {
-		risky bool
-		err   error
-	}
-	riskDone := make(chan riskResult, 1)
+	riskDone := make(chan orderedJSONRiskResult, 1)
 	running.Go(func() {
 		// A line no filter on detected_level can let through is none the probes need to read.
 		risky, err := p.pushdownParseRisk(riskCtx, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
-		riskDone <- riskResult{risky, err}
+		riskDone <- orderedJSONRiskResult{risky, err}
 	})
-	// A split plan's stored level is only Loki's when no other stored level
-	// field can outrank it (storedLevelForeignFieldRisk).
-	foreignDone := make(chan riskResult, 1)
-	if (plan.validOnly || plan.mixedParsers) && storedLevel {
-		running.Go(func() {
-			foreign, err := p.storedLevelForeignFieldRisk(riskCtx, probeBase, windowStart, end)
-			foreignDone <- riskResult{foreign, err}
-		})
-	} else {
-		foreignDone <- riskResult{}
-	}
-	hazardDone := make(chan riskResult, 1)
-	if plan.validOnly {
-		running.Go(func() {
-			hazard, err := p.jsonLokiRejectHazardRisk(riskCtx, probeBase, windowStart, end)
-			hazardDone <- riskResult{hazard, err}
-		})
-	} else {
-		hazardDone <- riskResult{}
-	}
-	// A strict split answers only while no evaluated line fails Loki's parser
-	// for not opening with a brace; such a line leaves the query to the row
-	// evaluator, which answers Loki's error for it.
-	unparsedDone := make(chan riskResult, 1)
-	if plan.split == jsonSplitStrict {
-		running.Go(func() {
-			unparsed, err := p.jsonUnparsedLineRisk(riskCtx, probeBase, start, end, step, plan.window)
-			unparsedDone <- riskResult{unparsed, err}
-		})
-	} else {
-		unparsedDone <- riskResult{}
-	}
+	foreignDone, hazardDone, unparsedDone := p.startOrderedJSONSideChecks(riskCtx, &running, plan, storedLevel, probeBase, windowStart, start, end, step)
 	runStats := func(ctx context.Context, hazard bool, query string) orderedJSONStatsResult {
 		q, agg, aux := query, statsAggFunc, ""
 		if plan.validOnly {
