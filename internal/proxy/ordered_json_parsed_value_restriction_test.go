@@ -363,7 +363,7 @@ func restrictionGridLines(parser, v string) []string {
 		out = append(out, `ID="`+v+e+`"`, `ID="`+e+v+`"`, `x="`+e+`" ID=`+v)
 	}
 	// A key that ends in a Unicode space (logfmtKeyTrimmed) or a format character before '=', the value escaped.
-	for _, end := range []string{" ", " ", "　", "\u0085", " ", "  ", "​"} {
+	for _, end := range []string{" ", " ", "　", "\u0085", " ", "  ", "\u200b"} {
 		out = append(out, `ID`+end+`="`+u(v)+`"`)
 	}
 	return out
