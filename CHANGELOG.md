@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-log-field-schema` (default `legacy`: the log output of earlier releases, byte for byte) adds keys beside the existing ones. `both` adds the standard keys `event.name`, `error.type` and `exception.message` on a failure, `trace_id` and `span_id` (from an incoming W3C `traceparent` header), a per-request id `loki_vl_proxy.request_id` on every line of a client request, and `loki_vl_proxy.*` companions of the operational keys with durations in milliseconds. `otel` is experimental and leaves out an old key whose companion carries the same information. The request id is for the logs only: it is not sent to VictoriaLogs, not part of a cache key and not a metric label
+- `-log-body-format` (default `event`: the body is the event name, as before) with the value `logfmt`: the body of the `request`, `slow_request`, `slow_upstream_request`, `upstream_request`, `backend_body_read` and `request error` lines is the event name followed by the operational keys as logfmt `key=value` pairs (`http.route`, `http.response.status_code`, `error.type`, durations in milliseconds, `loki_vl_proxy.request_id`), for consumers that parse logfmt at query time. The pairs carry no query text, client address, user agent, user, tenant or credential, and the body is at most 1 KiB. The JSON keys of the line are unchanged. The flag is independent of `-log-field-schema`
+- `-log-compact` (default `false`: every line as before) writes fewer lines for the same facts: one `slow_request` line, holding every field of its `request` line, for a slow request that succeeds; `WARN` instead of `ERROR` on its one `upstream_request` line for a background VictoriaLogs call that ends by cancel or timeout, with the slow fields and no `slow_upstream_request` line; `DEBUG` instead of `INFO` for the `upstream_request` line of a call VictoriaLogs answered below 400
+- With `-log-compact`, or with `-log-field-schema` set to `both` or `otel`, the `upstream_request` line of a call that does not belong to a client request (a background refresh, a start-up probe, work that outlives its request) carries `proxy.background=true`, as `slow_upstream_request` already did. The default output does not change
+- `docs/logging.md`: every log line with its level, limits, flag, keys and OpenTelemetry convention status, the existing rate limits, how to find a failed request, and the migration notes. Three tests keep it complete: a line body or a key that a log site writes and the page lacks fails `TestLogSitesLineBodiesAreInTheDocs` or `TestLogSitesKeysAreInTheDocsAndFlat`, and `TestLogSitesWriteNoRawQuery` fails for a new site that logs a query without a redaction helper
+- `AGENTS.md` gains the "Logging rules" (evolution, not revolution; OpenTelemetry names; flat scalar keys; no query text by default; every line and key in the docs) and the "Public repository hygiene" rule
+
 ## [2.438.0] - 2026-12-04
 
 ### Performance

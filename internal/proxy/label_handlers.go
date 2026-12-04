@@ -1173,7 +1173,7 @@ func (p *Proxy) lokiQueryParamValidation(endpoint string, next http.HandlerFunc)
 				return
 			}
 			if msg := lokiQueryParamError(rule, r, p.limits().QueryLengthBytes, p.lokiNameCheck()); msg != "" {
-				p.writeError(w, http.StatusBadRequest, truncateQueryError(msg))
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, truncateQueryError(msg))
 				p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 				return
 			}
