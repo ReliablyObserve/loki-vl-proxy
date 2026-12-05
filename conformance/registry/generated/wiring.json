@@ -3152,6 +3152,7 @@
       "internal/proxy/bare_root_bucket_merge_race_test.go",
       "internal/proxy/bare_root_bucket_merge_test.go",
       "internal/proxy/memory_body_test.go",
+      "internal/proxy/root_memory_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go"
@@ -6130,6 +6131,9 @@
       "cache-response-key-versions",
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
+    "internal/proxy/root_memory_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "internal/proxy/route_gate_test.go": [
       "semantics/format-query-parse-like-loki",
       "semantics/push-route-read-only-answer",
@@ -8584,7 +8588,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1058,
+  "tests_with_markers": 1059,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

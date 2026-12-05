@@ -151,7 +151,8 @@ type rootChunks struct {
 	reads          int
 	readers        int
 	limitErr       error
-	checkedAt      int
+	// named holds the Loki keys of the merged series once they passed the series limit.
+	named map[string]struct{}
 }
 
 // rootChunkResult is one chunk's read.
@@ -188,21 +189,36 @@ func (ch *rootChunks) read(ctx context.Context, first, last int64) rootChunkResu
 func (ch *rootChunks) add(res rootChunkResult) string {
 	c := ch.c
 	ch.merge.addChunk(res.read, res.fetchFrom, c.startT.Add(time.Duration(res.last)*c.step), c.step, c.window, 0, res.first == 0, res.last == ch.n-1)
-	if ch.limit <= 0 || int64(len(ch.merge.series)) <= ch.limit || len(ch.merge.series) <= ch.checkedAt {
+	if ch.limit <= 0 || int64(len(ch.merge.series)) <= ch.limit {
 		return ""
 	}
 	// The canonical values met so far pass the bound: named by their Loki labels, they decide the error. Two values of
-	// one Loki series (keys Loki names alike) leave fewer series than values: counted again only when more values came.
-	named, ok := ch.p.rootSeriesLabels(ch.ctx, ch.merge.series, c.exposure, c.spec)
-	if !ok {
-		return rootLabelsUnproven
+	// one Loki series (keys Loki names alike) leave fewer series than values, which the merge does not prove: the raw
+	// evaluator answers then. Every other count passes the bound too, so the first check ends the request. Only the Loki
+	// keys are kept, each named once: the names of a million series, kept whole, held gigabytes.
+	n := ch.p.newRootNamer(ch.ctx, c.exposure, c.spec)
+	defer n.close()
+	ch.named = make(map[string]struct{}, len(ch.merge.series))
+	for key, entry := range ch.merge.series {
+		if !ch.name(n, rootCanonicalValue(key, entry)) {
+			return rootLabelsUnproven
+		}
 	}
-	ch.checkedAt = len(ch.merge.series)
-	if err := ch.bounds.Check(limitspec.QuerySeries, int64(len(named))); err != nil {
+	if err := ch.bounds.Check(limitspec.QuerySeries, int64(len(ch.named))); err != nil {
 		ch.limitErr = err
 		return rootChunkedLimit
 	}
 	return ""
+}
+
+// name counts the Loki series of a merged canonical value; false when another value already names it.
+func (ch *rootChunks) name(n *rootNamer, canonical string) bool {
+	key := canonicalLabelsKey(n.metric(canonical))
+	if _, dup := ch.named[key]; dup {
+		return false
+	}
+	ch.named[key] = struct{}{}
+	return true
 }
 
 // readInTurn reads the steps [first, last] one chunk after another from size steps, each sized by the read before;

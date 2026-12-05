@@ -208,7 +208,7 @@ func TestWriteRawChunksStreams(t *testing.T) {
 	merged := map[string]*rawChunkSeries{}
 	for i := 0; i < 3000; i++ {
 		m := map[string]string{"app": "a", "trace_id": "t" + strconv.Itoa(i)}
-		merged[canonicalLabelsKey(m)] = &rawChunkSeries{metric: m, points: []rawChunkPoint{{tNS: int64(1_700_000_000+60*i) * 1e9, value: float64(i) / 7}}}
+		merged[rawMetricJSON(m)] = &rawChunkSeries{points: []rawChunkPoint{{tNS: int64(1_700_000_000+60*i) * 1e9, value: float64(i) / 7}}}
 	}
 	want, err := rawChunksMatrix(context.Background(), merged, math.MaxInt, nil)
 	if err != nil {
@@ -223,7 +223,7 @@ func TestWriteRawChunksStreams(t *testing.T) {
 	if status != http.StatusOK || answerStreamsStarted.Load() != before+1 || rec.Body.String() != string(want) {
 		t.Fatalf("status %d, streamed %d, %d bytes against %d", status, answerStreamsStarted.Load()-before, rec.Body.Len(), len(want))
 	}
-	small := map[string]*rawChunkSeries{"{}": {metric: map[string]string{}, points: []rawChunkPoint{{tNS: 1e9, value: 1}}}}
+	small := map[string]*rawChunkSeries{"{}": {points: []rawChunkPoint{{tNS: 1e9, value: 1}}}}
 	rec = httptest.NewRecorder()
 	if status := p.writeRawChunks(context.Background(), rec, small); status != http.StatusOK || !strings.Contains(rec.Body.String(), `"1"`) {
 		t.Fatalf("small answer: %d %s", status, rec.Body.String())

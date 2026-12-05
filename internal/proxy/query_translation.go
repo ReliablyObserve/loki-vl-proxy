@@ -1699,17 +1699,27 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		seriesByKey = busiestBareParserSeries(ctx, seriesByKey, limit)
 	}
 
+	return sortedBareParserSeries(ctx, seriesByKey)
+}
+
+// sortedBareParserSeries is the series of the raw evaluator's read in the order of their keys (canonicalLabelsKey of
+// each series' labels), each with its samples in time order. The keys are sorted once: a key written per comparison
+// was the read's largest allocation on a window of a series per line.
+func sortedBareParserSeries(ctx context.Context, seriesByKey map[string]*bareParserMetricSeries) ([]bareParserMetricSeries, error) {
+	keys := make([]string, 0, len(seriesByKey))
+	for key := range seriesByKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	result := make([]bareParserMetricSeries, 0, len(seriesByKey))
-	for _, series := range seriesByKey {
+	for _, key := range keys {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		series := seriesByKey[key]
 		sort.Slice(series.samples, func(i, j int) bool { return series.samples[i].tsNanos < series.samples[j].tsNanos })
 		result = append(result, *series)
 	}
-	sort.Slice(result, func(i, j int) bool {
-		return canonicalLabelsKey(result[i].metric) < canonicalLabelsKey(result[j].metric)
-	})
 	return result, nil
 }
 

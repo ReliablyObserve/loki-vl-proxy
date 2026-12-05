@@ -410,7 +410,7 @@ func (b *answerBudget) over(results *[]map[string]interface{}) error {
 
 // keep is a finished series of the builder (nil points: no point, not in the answer): written when the answer
 // streams, else kept in results.
-func (s *answerStream) keep(results []map[string]interface{}, metric map[string]string, points []byte) ([]map[string]interface{}, error) {
+func (s *answerStream) keep(results []map[string]interface{}, metric any, points []byte) ([]map[string]interface{}, error) {
 	if points == nil {
 		return results, nil
 	}
@@ -491,7 +491,7 @@ func (s *answerStream) addEncoded(item []byte) error {
 }
 
 // add writes one series of the answer.
-func (s *answerStream) add(metric map[string]string, values []byte) error {
+func (s *answerStream) add(metric any, values []byte) error {
 	s.appendItem(map[string]interface{}{"metric": metric, "values": json.RawMessage(values)})
 	return s.flushFull()
 }

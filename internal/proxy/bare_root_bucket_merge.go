@@ -4,6 +4,7 @@ import (
 	"context"
 	stdjson "encoding/json"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	fj "github.com/valyala/fastjson"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -371,51 +372,110 @@ var rootStoredFields = map[string]bool{"_time": true, "_msg": true, "_stream": t
 // rootSeriesLabels turns the series the bucket stats read, named by the canonical value of their labels, into the
 // series of the answer, named by their Loki labels exactly as the raw evaluator names them (stream labels, the level
 // fields, the parsed labels under addBareParserMetricFields). ok is false when that cannot be proved: two values that
-// name one series, or a stored field of the selected rows the canonical value does not hold.
+// name one series, or a stored field of the selected rows the canonical value does not hold. read is consumed: each
+// series leaves it as it is named, so its canonical key and value are garbage before the next is named (a day of a
+// series per line held both sets of names at once otherwise).
 func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) (map[string]manualSeriesSamples, bool) {
-	lt := p.labelsFor(ctx)
-	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
-	streamLabelCache := make(map[string]map[string]string, 16)
-	streamDescriptorCache := make(map[string]cachedLogQueryStreamDescriptor, 16)
-	exposureCache := make(map[string][]metadataFieldExposure, 16)
-	smBuf := metadataMapPool.Get().(map[string]string)
-	pfBuf := metadataMapPool.Get().(map[string]string)
-	defer func() {
-		clear(smBuf)
-		clear(pfBuf)
-		metadataMapPool.Put(smBuf)
-		metadataMapPool.Put(pfBuf)
-	}()
+	n := p.newRootNamer(ctx, exposure, spec)
+	defer n.close()
 	out := make(map[string]manualSeriesSamples, len(read))
-	for _, entry := range read {
-		fields := parseStreamLabelsUncached(entry.Metric[dynamicSeriesHashLabel])
-		rawStream := fields["_stream"]
-		row := make(map[string]interface{}, len(fields))
-		row["_stream"] = rawStream
-		if v := fields["level"]; v != "" {
-			row["level"] = v
-		}
-		for name, value := range fields {
-			if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
-				row[key] = value
-			}
-		}
-		desc := p.logQueryStreamDescriptor(lt, rawStream, fields["level"], streamLabelCache, streamDescriptorCache)
-		metric := cloneStringMap(desc.translatedLabels)
-		if metric[detectedLevelLabel] == "" {
-			if v := fields[detectedLevelLabel]; v != "" {
-				metric[detectedLevelLabel] = v
-			}
-		}
-		p.addBareParserMetricFields(metric, row, desc, spec.unwrapField, exposure, captureLabels, true, exposureCache, smBuf, pfBuf)
-		key := canonicalLabelsKey(metric)
+	for canonical, entry := range read {
+		delete(read, canonical)
+		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
+		key := rawMetricJSON(n.metric(rootCanonicalValue(canonical, entry)))
 		if _, dup := out[key]; dup {
 			return nil, false
 		}
-		entry.Metric = metric
+		entry.Metric, entry.MetricKey = nil, true
 		out[key] = entry
 	}
 	return out, true
+}
+
+// rootIdentitySeriesKey is the series key of a stats result of a root identity read (on): its canonical value, when
+// the group holds no other label (the proxy's own __lvp_ fields and the result's name aside), as statsGroupMetric
+// would read it. ok is false for any other group, which keeps its label map.
+func rootIdentitySeriesKey(on bool, metric *fj.Object) (string, bool) {
+	if !on || metric == nil {
+		return "", false
+	}
+	var value []byte
+	other := false
+	metric.Visit(func(k []byte, v *fj.Value) {
+		switch key := string(k); {
+		case key == dynamicSeriesHashLabel:
+			value = v.GetStringBytes()
+		case key == "__name__" || strings.HasPrefix(key, "__lvp_"):
+		default:
+			other = other || len(v.GetStringBytes()) > 0
+		}
+	})
+	if other || len(value) == 0 {
+		return "", false
+	}
+	return string(value), true
+}
+
+// rootCanonicalValue is the canonical value of a merged series: its key when the read kept no label map
+// (rootIdentitySeriesKey), else its one label.
+func rootCanonicalValue(key string, entry manualSeriesSamples) string {
+	if entry.Metric == nil {
+		return key
+	}
+	return entry.Metric[dynamicSeriesHashLabel]
+}
+
+// rootNamer names the series of the bucket merge by their Loki labels (rootSeriesLabels), with the caches of one
+// request's naming.
+type rootNamer struct {
+	p                     *Proxy
+	lt                    *LabelTranslator
+	spec                  bareParserMetricCompatSpec
+	exposure              *lineFieldExposure
+	captureLabels         []string
+	streamLabelCache      map[string]map[string]string
+	streamDescriptorCache map[string]cachedLogQueryStreamDescriptor
+	exposureCache         map[string][]metadataFieldExposure
+	smBuf, pfBuf          map[string]string
+}
+
+func (p *Proxy) newRootNamer(ctx context.Context, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) *rootNamer {
+	return &rootNamer{p: p, lt: p.labelsFor(ctx), spec: spec, exposure: exposure, captureLabels: logqlpkg.ParserCaptureLabels(spec.baseQuery),
+		streamLabelCache: make(map[string]map[string]string, 16), streamDescriptorCache: make(map[string]cachedLogQueryStreamDescriptor, 16),
+		exposureCache: make(map[string][]metadataFieldExposure, 16),
+		smBuf:         metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
+}
+
+func (n *rootNamer) close() {
+	clear(n.smBuf)
+	clear(n.pfBuf)
+	metadataMapPool.Put(n.smBuf)
+	metadataMapPool.Put(n.pfBuf)
+}
+
+// metric is the Loki labels of the series of the canonical value.
+func (n *rootNamer) metric(value string) map[string]string {
+	fields := parseStreamLabelsUncached(value)
+	rawStream := fields["_stream"]
+	row := make(map[string]interface{}, len(fields))
+	row["_stream"] = rawStream
+	if v := fields["level"]; v != "" {
+		row["level"] = v
+	}
+	for name, value := range fields {
+		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
+			row[key] = value
+		}
+	}
+	desc := n.p.logQueryStreamDescriptor(n.lt, rawStream, fields["level"], n.streamLabelCache, n.streamDescriptorCache)
+	metric := cloneStringMap(desc.translatedLabels)
+	if metric[detectedLevelLabel] == "" {
+		if v := fields[detectedLevelLabel]; v != "" {
+			metric[detectedLevelLabel] = v
+		}
+	}
+	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
+	return metric
 }
 
 // rootStoredFieldsHeld reports whether every field VictoriaLogs stores for the selected rows is one the canonical value

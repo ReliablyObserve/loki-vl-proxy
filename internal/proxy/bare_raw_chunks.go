@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	stdjson "encoding/json"
 	"io"
 	"net/http"
 	"sort"
@@ -75,10 +76,20 @@ type rawChunkPoint struct {
 	value float64
 }
 
-// rawChunkSeries is a series of the merged chunks.
+// rawChunkSeries is a series of the merged chunks; its key in the merged map is its labels as the answer writes them
+// (rawMetricJSON), so no label map is kept per series.
 type rawChunkSeries struct {
-	metric map[string]string
 	points []rawChunkPoint
+}
+
+// rawMetricJSON is a series' labels as the answer's encoder writes its metric (sorted names, encoding/json's
+// escaping): the key of the series in the merged chunks and the bytes the answer writes for it.
+func rawMetricJSON(metric map[string]string) string {
+	if b, ok := appendManualJSONValue(nil, metric); ok {
+		return string(b)
+	}
+	b, _ := stdjson.Marshal(metric)
+	return string(b)
 }
 
 // rawChunkResult is one chunk's read and evaluation.
@@ -188,7 +199,7 @@ func (ch *rawChunks) read(ctx context.Context, first, last int64) rawChunkResult
 			}
 		}
 		if len(points) > 0 {
-			res.series[canonicalLabelsKey(s.metric)] = &rawChunkSeries{metric: s.metric, points: points}
+			res.series[rawMetricJSON(s.metric)] = &rawChunkSeries{points: points}
 		}
 	}
 	return res
@@ -354,7 +365,7 @@ func rawChunksMatrix(ctx context.Context, merged map[string]*rawChunkSeries, max
 			return nil, err
 		}
 		s := merged[key]
-		budget.used += hitsSeriesLabelBytes(s.metric)
+		budget.used += len(key)
 		var points []byte
 		for _, point := range s.points {
 			var formatted int
@@ -364,7 +375,7 @@ func rawChunksMatrix(ctx context.Context, merged map[string]*rawChunkSeries, max
 			}
 		}
 		var err error
-		if results, err = stream.keep(results, s.metric, points); err != nil {
+		if results, err = stream.keep(results, stdjson.RawMessage(key), points); err != nil {
 			return nil, err
 		}
 	}

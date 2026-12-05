@@ -2881,6 +2881,7 @@
     "internal/proxy/response_key_fence_parser_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/response_key_fences_test.go | cache-response-key-versions",
     "internal/proxy/response_key_fences_test.go | semantics/ip-filter-ipv4-after-hex-colon",
+    "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/route_gate_test.go | semantics/format-query-parse-like-loki",
     "internal/proxy/route_gate_test.go | semantics/push-route-read-only-answer",
     "internal/proxy/route_gate_test.go | semantics/request-form-decode-like-loki",
@@ -4287,7 +4288,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1055,
+      "go": 1056,
       "playwright": 3
     },
     "page_kinds": {
