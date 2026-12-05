@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -32,7 +34,15 @@ func TestNestedValueGuardEligibility(t *testing.T) {
 		{`sum by (level) (count_over_time({app="a"} | json | code="ErrX"` + tail, ""},
 		{`sum by (level) (count_over_time({app="a"} | json | error_type_name="ErrX"` + tail, ""},
 		{`sum by (level) (count_over_time({app="a"} | json | error_name!="ErrX"` + tail, ""},
-		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"ErrX"` + tail, ""},
+		// A regexp that spells only a literal is the exact filter (Loki anchors it). A regexp is guarded too, unless it
+		// accepts the empty value, holds an anchor, or spells a quote or a backslash; a negated regexp is not.
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"ErrX"` + tail, "error_name=ErrX"},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"Err.*"` + tail, "error_name=~Err.*"},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"(?i)errx"` + tail, "error_name=~(?i)errx"},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~".*"` + tail, ""},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"^Err"` + tail, ""},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name=~"a\\\"b"` + tail, ""},
+		{`sum by (level) (count_over_time({app="a"} | json | error_name!~"ErrX"` + tail, ""},
 		{`sum by (level) (count_over_time({app="a"} | logfmt | error_name="ErrX"` + tail, ""},
 		// Values whose spelling a JSON scalar of another type or VictoriaLogs' number reading shares.
 		{`sum by (level) (count_over_time({app="a"} | json | error_name="5"` + tail, ""},
@@ -515,7 +525,6 @@ func TestNestedValueGuardRace(t *testing.T) {
 		body  string
 		risky bool
 		err   error
-		large bool // the raw read passes the hedge threshold at once
 	}
 	for _, c := range []struct {
 		name          string
@@ -525,9 +534,7 @@ func TestNestedValueGuardRace(t *testing.T) {
 		outcome       string
 		cancelledSide string
 	}{
-		{"small raw read answers alone", side{delay: 20 * time.Millisecond, body: "raw"}, side{delay: 0, body: "stats"}, "raw", nil, "raw_first", ""},
-		{"large raw read, raw first", side{delay: 0, body: "raw", large: true}, side{delay: 200 * time.Millisecond, body: "stats"}, "raw", nil, "raw_first", "guard"},
-		{"large raw read, stats first", side{delay: 200 * time.Millisecond, body: "raw", large: true}, side{delay: 0, body: "stats"}, "stats", nil, "stats_first", "raw"},
+		{"raw read answers alone", side{delay: 20 * time.Millisecond, body: "raw"}, side{delay: 0, body: "stats"}, "raw", nil, "raw_first", ""},
 		{"raw over the limit, stats answer", side{err: errRaw}, side{delay: 20 * time.Millisecond, body: "stats"}, "stats", nil, "stats_first", ""},
 		{"guard flags, raw answers late", side{delay: 50 * time.Millisecond, body: "raw"}, side{risky: true}, "raw", nil, "raw_first", ""},
 		{"guard flags, raw fails", side{delay: 20 * time.Millisecond, err: errRaw}, side{risky: true}, "", errRaw, "risky", ""},
@@ -548,16 +555,6 @@ func TestNestedValueGuardRace(t *testing.T) {
 			}
 			body, served, disagreement, err := (&Proxy{}).nestedValueGuardRace(ctx,
 				func(ctx context.Context) ([]byte, error) {
-					if h, ok := ctx.Value(rawReadHedgeKey{}).(*rawReadHedge); ok && c.raw.large {
-						h.once.Do(func() { close(h.large) })
-						// The guarded goroutine chooses at random between the closed hedge and its own cancelled context
-						// when both are ready, so the raw side answers only after the guarded side started: the test
-						// then sees the guarded side cancelled (a slow scheduler, as under -race, made it flaky).
-						deadline := time.Now().Add(5 * time.Second)
-						for !guardStarted.Load() && time.Now().Before(deadline) {
-							time.Sleep(time.Millisecond)
-						}
-					}
 					if err := wait(ctx, c.raw.delay, &rawCancelled); err != nil {
 						return nil, err
 					}
@@ -584,8 +581,8 @@ func TestNestedValueGuardRace(t *testing.T) {
 			if n != 1 {
 				t.Errorf("outcome %s counted %d times", c.outcome, n)
 			}
-			if c.name == "small raw read answers alone" && guardStarted.Load() {
-				t.Error("the guarded side started beside a small raw read")
+			if c.want == "raw" && guardStarted.Load() {
+				t.Error("the guarded side started beside a raw read that answered")
 			}
 			switch c.cancelledSide {
 			case "raw":
@@ -644,5 +641,112 @@ func TestNestedValueGuardRaceNextAttempt(t *testing.T) {
 		if n := rt.internalOpsByType[internalOperationBreakdownKey("nested_value_guard", outcome)]; n != want {
 			t.Errorf("outcome %s counted %d times, want %d", outcome, n, want)
 		}
+	}
+}
+
+// Every text of the per-line split and the regexp guard parses, fits VictoriaLogs' default query length, keeps _msg
+// as it is, and deletes its scratch fields; the regexp guard's string pattern cannot run past a closing quote.
+// conformance: semantics/nested-value-guard
+func TestNestedValueGuardSplitTexts(t *testing.T) {
+	texts := nestedValueGuardAllTexts(t)
+	for _, text := range texts {
+		if _, err := logsql.Parse(text); err != nil {
+			t.Errorf("does not parse: %v\n%s", err, text)
+		}
+		if len(text) > vlDefaultMaxQueryLen {
+			t.Errorf("%d bytes, over VictoriaLogs' default -search.maxQueryLen:\n%s", len(text), text)
+		}
+	}
+	g := nestedValueGuard{label: "error_name", parent: "error", key: "name", value: "ErrX"}
+	for _, rows := range []bool{false, true} {
+		text := appendPipes("", g.splitPipes(rows)...)
+		if strings.Contains(text, "at _msg") || !strings.Contains(text, "| delete "+g.storedField()+", "+g.splitField()+", "+g.markField()) {
+			t.Errorf("split pipes rewrite _msg or keep a scratch field: %s", text)
+		}
+	}
+	for _, c := range []struct {
+		re, pattern string
+		ok          bool
+	}{
+		{`Err.*`, `[^\n"\\]*Err[^\n"\\]*`, true},
+		{`Err.*|7`, ``, true},
+		{`(?i)errx`, ``, true},
+		{`.*`, ``, false},
+		{`a|`, ``, true},
+		{`^Err`, ``, false},
+		{`a\"b`, ``, false},
+		{`a\\b`, ``, false},
+		{`[^a]+`, ``, true},
+		{`(`, ``, false},
+	} {
+		lokiPattern, pattern, ok := nestedValueGuardRegexp(c.re)
+		if ok != c.ok || c.pattern != "" && pattern != c.pattern {
+			t.Errorf("%q: %q %q %v, want %q %v", c.re, lokiPattern, pattern, ok, c.pattern, c.ok)
+		}
+		if !ok {
+			continue
+		}
+		narrowed := regexp.MustCompile(`^"(?:` + pattern + `)"`)
+		for _, s := range []string{`"ErrX"`, `"ErrX","x":"y"`, `"a\"ErrX"`, "\"Err\nX\""} {
+			if m := narrowed.FindString(s); m != "" && strings.ContainsAny(m[1:len(m)-1], "\"\\\n") {
+				t.Errorf("%q: the string pattern runs past a string: %q in %q", c.re, m, s)
+			}
+		}
+	}
+	if !reflect.DeepEqual(guardClass([]rune{0, unicode.MaxRune}), []rune{0, '\n' - 1, '\n' + 1, '"' - 1, '"' + 1, '\\' - 1, '\\' + 1, unicode.MaxRune}) {
+		t.Errorf("guardClass: %v", guardClass([]rune{0, unicode.MaxRune}))
+	}
+	plan, _ := compileOrderedJSONMetric(nestedValueGuardQuery)
+	guards := []nestedValueGuard{g}
+	if !nestedValueGuardSplits(plan, guards, false) || nestedValueGuardSplits(plan, guards, true) || nestedValueGuardSplits(plan, append(guards, g), false) {
+		t.Error("a range sum over one guard splits; an instant query or two guards do not")
+	}
+	merged := map[string]manualSeriesSamples{"x": {}}
+	if out, err := (&Proxy{}).addNestedValueGuardRows(context.Background(), plan, merged, `{app="a"}`, time.Unix(0, 0), time.Unix(60, 0), time.Minute); err != nil || len(out) != 1 {
+		t.Errorf("no split in ctx: %v %v", out, err)
+	}
+}
+
+// A split's raw rows are read with the guard's row pipes and added to the stats' series.
+// conformance: semantics/nested-value-guard
+func TestNestedValueGuardSplitRowsMerge(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	var queries []string
+	var mu sync.Mutex
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		queries = append(queries, r.FormValue("query"))
+		mu.Unlock()
+		if r.URL.Path != "/select/logsql/query" || strings.HasSuffix(r.FormValue("query"), " | limit 1") {
+			_, _ = w.Write([]byte("{}\n"))
+			return
+		}
+		for _, ts := range []time.Duration{30 * time.Second, 90 * time.Second} {
+			_ = json.NewEncoder(w).Encode(map[string]string{"_time": s0.Add(ts).Format(time.RFC3339Nano), "_stream": `{app="a"}`, "level": "error",
+				"_msg": `{"level":"error","error":{"name":"ErrX"},"error_name":"Other"}`})
+		}
+	}))
+	defer backend.Close()
+	p := newTestProxy(t, backend.URL)
+	plan, _ := compileOrderedJSONMetric(`sum by (level) (count_over_time({app="a"} | json | error_name="ErrX" | drop __error__, __error_details__ [1m]))`)
+	g := nestedValueGuard{label: "error_name", parent: "error", key: "name", value: "ErrX"}
+	merged, err := p.addNestedValueGuardRows(withNestedValueGuardRows(context.Background(), g), plan, map[string]manualSeriesSamples{}, `{app="a"}`, s0.Add(time.Minute), s0.Add(2*time.Minute), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged) != 1 {
+		t.Fatalf("series %v", merged)
+	}
+	for _, s := range merged {
+		// Loki's error_name is ErrX for the line (the nested name comes first): both rows count.
+		if s.Metric["level"] != "error" || len(s.Samples) != 2 {
+			t.Fatalf("series %+v", s)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) == 0 || !strings.Contains(queries[len(queries)-1], g.texts().splitRows) {
+		t.Fatalf("the raw rows were not read with the split's row pipes: %v", queries)
 	}
 }

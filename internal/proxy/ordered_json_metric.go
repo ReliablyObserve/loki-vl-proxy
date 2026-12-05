@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"sort"
 	"strconv"
@@ -1827,15 +1828,26 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 			// A line the key-spelling probe flags may be a nested-name line whose sources agree: race the raw rows the
 			// flag leads to against the guarded probe and stats (nestedValueGuardRace).
 			cancelStats()
-			guarded := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, guards)
+			guardedBase, split := base, nestedValueGuardSplits(plan, guards, instant)
+			if split {
+				// The lines whose sources disagree are read as raw rows, the others counted by the stats.
+				guardedBase = base + guards[0].texts().splitStats
+			}
+			guarded := p.orderedJSONStatsPipeline(plan, guardedBase, storedLevel, allKeys, extracted, stored, guards)
 			return p.nestedValueGuardRace(ctx,
 				func(ctx context.Context) ([]byte, error) {
 					return p.orderedJSONRawAnswer(ctx, plan, start, end, step, !instant)
 				},
 				func(ctx context.Context) (bool, error) {
+					if split {
+						ctx = withNestedValueGuardSplit(ctx)
+					}
 					return p.pushdownParseRisk(ctx, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, guards)
 				},
 				func(ctx context.Context) ([]byte, bool, bool, error) {
+					if split {
+						ctx = withNestedValueGuardRows(ctx, guards[0])
+					}
 					sctx := ctx
 					if guarded.shared != nil {
 						sctx = withLevelSharedUnpack(ctx, guarded.shared)
@@ -2022,6 +2034,12 @@ func (p *Proxy) finishOrderedJSONStats(ctx context.Context, plan *orderedJSONMet
 		}
 	}
 	merged := plan.mergeGroups(series)
+	if !plan.validOnly {
+		// The raw rows of a nested value guard's per-line split (ordered_json_nested_value_split.go).
+		if merged, err = p.addNestedValueGuardRows(ctx, plan, merged, base, start, end, step); err != nil {
+			return nil, false, false, err
+		}
+	}
 	switch {
 	case plan.validOnly:
 		// The series limit applies to the answer: the series with a point,
@@ -2873,8 +2891,11 @@ func orderedJSONKeySpellingQuery(ctx context.Context, base string, fields []stri
 		for i, name := range dotted {
 			quoted[i] = quoteLogsQLIdent(name)
 			if g, ok := nestedValueGuardFor(guards, name); ok {
-				// The nested name is read by the stats (nestedValueGuard): only sources that can disagree are a risk.
-				risky = append(risky, g.texts().risk)
+				// The nested name is read by the stats (nestedValueGuard): only sources that can disagree are a risk,
+				// and none in a per-line split, which reads those lines as raw rows (nestedValueGuardSplits).
+				if !nestedValueGuardSplitFrom(ctx) {
+					risky = append(risky, g.texts().risk)
+				}
 				continue
 			}
 			risky = append(risky, quoted[i]+":*")
@@ -3372,9 +3393,28 @@ func compileOrderedJSONLabelFilter(stage *logqlpkg.LabelFilterStage) (condition 
 	if expr.Kind == logqlpkg.LabelFilterValueIP {
 		condition, err = translator.NewIPLabelFilterCondition(expr.Name, expr.Value, expr.Cmp == "!=")
 	} else {
-		condition, err = translator.NewLabelFilterCondition(expr.Name, expr.Cmp, expr.Value)
+		cmp, value := literalRegexpMatcher(expr.Cmp, expr.Value)
+		condition, err = translator.NewLabelFilterCondition(expr.Name, cmp, value)
 	}
 	return condition, err == nil
+}
+
+// literalRegexpMatcher is a label matcher with a regexp that only spells a literal string, written as the exact
+// matcher it is: Loki anchors a label regexp at both ends (`=~"ErrX"` matches the value ErrX and nothing else), so the
+// plan's stats pushdown, value restriction and nested value guard take it as `="ErrX"`. Any other matcher is
+// returned as it is: a meta character, a case-insensitive flag, an empty pattern.
+func literalRegexpMatcher(cmp, value string) (string, string) {
+	if cmp != "=~" && cmp != "!~" || value == "" {
+		return cmp, value
+	}
+	re, err := syntax.Parse(value, syntax.Perl)
+	if err != nil || re.Op != syntax.OpLiteral || re.Flags&syntax.FoldCase != 0 {
+		return cmp, value
+	}
+	if cmp == "=~" {
+		return "=", string(re.Rune)
+	}
+	return "!=", string(re.Rune)
 }
 
 func orderedLabelFilterExpr(stage *logqlpkg.LabelFilterStage) (*logqlpkg.LabelFilterExpr, bool) {
@@ -4172,6 +4212,11 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 	if err != nil {
 		return nil, err
 	}
+	// The answer is built on this grid (orderedJSONRawAnswer): the rows are read in time chunks (time_chunks_rows.go).
+	// A mixed-parser plan keeps one read: its series order and error answers are not proven over chunks.
+	if !plan.mixedParsers {
+		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
 		// a fallback reads the full rows into the same reader, its budget already charged.
@@ -4205,6 +4250,9 @@ type orderedJSONRowReader struct {
 	// per-row class complement. Decoding an envelope alone proves no query
 	// invariance and must not enable retries for arbitrary reverse pipelines.
 	staticClassTransport bool
+	// grid is the evaluation grid of a reader whose answer is built on it (collectOrderedJSONMetric): its rows are
+	// read in time chunks and kept as one sample per grid interval (time_chunks_rows.go). Nil keeps a sample a row.
+	grid *orderedJSONSampleGrid
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4230,8 +4278,14 @@ func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 // inclusive) and adds the samples of the evaluations at start, start+step, ...
 // up to end to reader.
 func (p *Proxy) readOrderedJSONMetricRows(ctx context.Context, plan *orderedJSONMetricPlan, reader *orderedJSONRowReader, query string, from, to, start, end time.Time, step time.Duration) error {
-	if plan.projectedLabel == "" && !reader.staticClassTransport || to.Before(from) || !time.Unix(0, from.UnixNano()).Equal(from) ||
+	if to.Before(from) || !time.Unix(0, from.UnixNano()).Equal(from) ||
 		!time.Unix(0, to.UnixNano()).Equal(to) || uint64(to.UnixNano())-uint64(from.UnixNano()) > math.MaxInt64 {
+		return p.readOrderedJSONMetricSpan(ctx, plan, reader, query, from, to, start, end, step)
+	}
+	if reader.grid != nil {
+		return p.readOrderedJSONGridRows(ctx, plan, reader, query, from, to, start, end, step)
+	}
+	if plan.projectedLabel == "" && !reader.staticClassTransport {
 		return p.readOrderedJSONMetricSpan(ctx, plan, reader, query, from, to, start, end, step)
 	}
 	// Upper-level/frontend splits already determine this requested span.
@@ -4341,7 +4395,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	if readLimit < math.MaxInt64 {
 		readLimit++ // one byte past the cap detects overflow
 	}
-	limited := &io.LimitedReader{R: hedgedRawBody(ctx, resp.Body, reader.read), N: readLimit}
+	limited := &io.LimitedReader{R: resp.Body, N: readLimit}
 	defer func() { reader.read += readLimit - limited.N }()
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
@@ -4437,7 +4491,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 				value = float64(len(unpackedLine(row["_msg"])))
 			}
 		}
-		entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
+		if reader.grid != nil {
+			entry.Samples = appendGridSample(entry.Samples, rangeMetricSample{ts: reader.grid.canonical(ts), value: value})
+		} else {
+			entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
+		}
 		reader.series[key] = entry
 	}
 	if err := scanner.Err(); err != nil {

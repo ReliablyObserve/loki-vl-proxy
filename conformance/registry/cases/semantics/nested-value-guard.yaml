@@ -44,12 +44,41 @@ why: |
   No regression against the base: the first probe round sends the probe without the
   guard, as before. Only a window that round flags uses the guard, as a race: the
   raw-row read starts first, and the guarded probe and stats start only when that
-  read passes a quarter of the decoded-body limit (at most 64 MiB) or fails. The
+  read ends without an answer. The raw read (in time chunks past its read bounds)
+  runs alone, as on main: started beside it, the guarded side made a 6 h window at a
+  16 MiB limit 1.20x main, and a 24 h raw read of 1.1 GiB of value lines 4.4 s
+  instead of 3.1 s, because its per-line proof costs VictoriaLogs more than the
+  raw read. The
   first exact answer wins and cancels the other side (outcomes `raw_first`,
   `stats_first`, `raw_error`; `next_attempt` when the raw rows failed and the
   guarded stats need the level chain, whose attempt reuses the raw rows' error). The guard texts are built once per guard and
   memoised; a plan without a guard builds the same texts with the same allocations
   as before.
+
+  A label regexp that spells only a literal (`error_name=~"ErrX"`) is the exact
+  filter Loki anchors it to, and the plan reads it as one (literalRegexpMatcher), so
+  the guard takes it; a regexp with a meta character or a flag is not guarded.
+
+  A regexp filter (`error_name=~"Err.*"`) is guarded too: the filter is read as Loki
+  reads a label filter's regexp (translate.LokiLabelFilterPattern: `Err.*` is a substring
+  check), and the marks and clauses use that pattern narrowed to JSON string contents (no
+  quote, backslash or newline), so a string holding an escape is "another value". A source
+  holding a number, boolean, null, object or array is a risk for a regexp guard. Not
+  guarded: a pattern accepting the empty value, an anchor or word boundary, a quote or
+  backslash, a negated regexp.
+
+  Per-line split (a range query of a sum over one guard; it runs only when the raw rows
+  end without an answer, see the race below): when the guarded probe finds lines whose
+  sources disagree, those lines are read as raw rows (the guard's risk filter, on a
+  scratch unpack and a marked copy, candidate lines only) and added to the stats' series
+  (mergeOrderedJSONRowSeries), and the stats count the other lines. The guarded probe of a
+  split leaves the guard's own clause out; every other clause and probe still reads every
+  line. Measured cost on VictoriaLogs v1.54.0: 24 h of the adversarial set, probe 0.91 s,
+  split stats 1.04 s, split rows 1.0 s, against guarded stats without the split 0.29 s and
+  raw rows of the exact filter 0.49 s; 6 h of the above-1 GiB set, probe 3.6 s against a
+  1.0 s raw read. So it is
+  kept as the fallback of a failed raw read, not started beside one. Its proof is the
+  recorded oracle and the unit tests; no e2e reaches it.
 
   Layer: proxy stats pushdown and key-spelling parse-risk probe (typed LogsQL nodes).
 request:
@@ -80,16 +109,22 @@ compare:
     TestNestedValueGuardMatchesLokiOnVictoriaLogs (every line no probe flags is counted
     by the guarded stats, on the stored level and on the level chain, exactly when
     Loki's error_name is the value; a row with a stored error.name is flagged; 39 edge
-    lines and 300 generated lines). Unit: TestNestedValueGuardEligibility,
+    lines and 300 generated lines; the exact and the regexp guard's per-line splits: a line
+    that is no raw row is counted exactly when Loki's own filter keeps it, a raw row is never
+    counted and carries its line byte for byte; the regexp guard without a split, against
+    Loki's recorded answer of the regexp filter per line). Unit: TestNestedValueGuardEligibility,
     TestNestedValueGuardValueSpellings, TestNestedValueGuardMarkPipes,
     TestNestedValueGuardEdgeLines, TestNestedValueGuardModelsMatchRecordedOracles,
-    TestNestedValueGuardTextsParse, TestNestedValueGuardVerdictKey,
+    TestNestedValueGuardTextsParse, TestNestedValueGuardSplitTexts, TestNestedValueGuardVerdictKey,
     TestNestedValueGuardProbeOutcomes, TestNestedValueGuardRace,
     FuzzNestedValueGuard. Against a real Loki (e2e-compat, semantics group):
     TestCompat_NestedValueGuardLikeLoki (raw-route parity at the default limits) and
     TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki (on loki-vl-proxy-raw-limit,
-    256 KiB raw-read limits: the regexp twin answers ResourceExhausted, the exact
-    filter answers Loki's series and values from the stats, outcome stats_first).
+    256 KiB raw-read limits: the regexp twin, which the guard does not take, and the
+    exact filter answer Loki's status, series and values, the twin from the raw rows
+    read in time chunks (semantics/bounded-raw-row-evaluator), the exact filter from
+    the race, which counts raw_first: the raw rows, read in time chunks, answer; no e2e
+    reaches the guarded stats or the per-line split).
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

@@ -233,6 +233,7 @@
      "query": "sum by (level, detected_level) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | error_name=\"ErrX\" | drop __error__, __error_details__ [1m]))",
      "covers": [
       "semantics/nested-value-guard",
+      "semantics/bounded-raw-row-evaluator",
       "loki_api_v1_query_range"
      ]
     }

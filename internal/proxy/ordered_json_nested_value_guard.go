@@ -3,13 +3,13 @@ package proxy
 import (
 	"context"
 	"errors"
-	"io"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // Loki's `| json` flattens a nested object into one label per path: {"error":{"name":"v"}} gives error_name=v, and
@@ -36,16 +36,42 @@ import (
 // a stored field of the same name.
 const nestedValueGuardPrefix = "__vlng_"
 
-// nestedValueGuard is one exact filter label="value" whose nested spelling parent.key the stats read.
+// nestedValueGuard is one filter on label whose nested spelling parent.key the stats read: an exact filter
+// label="value", or (re set) a regexp filter label=~"re", whose value pattern is pattern (nestedValueGuardRegexp).
 type nestedValueGuard struct {
 	label, parent, key, value string
+	// re is the regexp as written, lokiPattern the whole-value pattern Loki's filter matches, pattern the string
+	// contents it accepts (nestedValueGuardRegexp).
+	re, lokiPattern, pattern string
 }
 
 // dotted is the field unpack_json gives the nested value (and a literal dotted key) of the label.
 func (g nestedValueGuard) dotted() string { return g.parent + "." + g.key }
 
 // String identifies the guard in a probe verdict key: a verdict found with one value is no verdict for another.
-func (g nestedValueGuard) String() string { return g.label + "=" + g.value }
+func (g nestedValueGuard) String() string {
+	if g.re != "" {
+		return g.label + "=~" + g.re
+	}
+	return g.label + "=" + g.value
+}
+
+// valuePattern matches the text of a JSON string's content the filter accepts: the value, or a regexp guard's
+// pattern, which matches no quote, backslash or newline.
+func (g nestedValueGuard) valuePattern() string {
+	if g.re != "" {
+		return "(?:" + g.pattern + ")"
+	}
+	return regexp.QuoteMeta(g.value)
+}
+
+// valueFilter is the filter on field: the value, or the regexp anchored as Loki anchors a label regexp.
+func (g nestedValueGuard) valueFilter(field string) logsql.FilterExpr {
+	if g.re != "" {
+		return translate.WholeValueRegexpFilterExpr(field, g.lokiPattern, false, false)
+	}
+	return logsql.FieldFilter{Field: field, Op: logsql.FieldOpExact, Value: g.value}
+}
 
 var (
 	nestedValueGuardPart = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -67,18 +93,25 @@ func nestedValueGuardValueOK(v string) bool {
 	return true
 }
 
-// nestedValueGuards returns the guards of a plan: one per exact filter after `| json` on a label a_b that the plan
-// does not group by, has no stored spelling for, and filters only once. Nil for any other plan, and with
+// nestedValueGuards returns the guards of a plan: one per exact or regexp filter after `| json` on a label a_b that
+// the plan does not group by, has no stored spelling for, and filters only once. Nil for any other plan, and with
 // -json-line-fields-as-line-keys, whose placeholder lines the guard was not proven for.
 func (p *Proxy) nestedValueGuards(plan *orderedJSONMetricPlan, stored map[string]string) []nestedValueGuard {
 	if p.jsonLineKeysActive() || plan.parser != "json" || plan.validOnly || plan.mixedParsers || plan.projectedLabel != "" || !plan.nestedValueGuardStages() {
 		return nil
 	}
-	filters := plan.parsedValueFilters()
 	var guards []nestedValueGuard
-	for _, f := range filters {
+	for _, f := range plan.nestedValueGuardFilters() {
 		parent, key, ok := strings.Cut(f.label, "_")
-		if !ok || !nestedValueGuardPart.MatchString(parent) || !nestedValueGuardPart.MatchString(key) || !nestedValueGuardValueOK(f.value) {
+		if !ok || !nestedValueGuardPart.MatchString(parent) || !nestedValueGuardPart.MatchString(key) {
+			continue
+		}
+		lokiPattern, pattern := "", ""
+		if f.re != "" {
+			if lokiPattern, pattern, ok = nestedValueGuardRegexp(f.re); !ok {
+				continue
+			}
+		} else if !nestedValueGuardValueOK(f.value) {
 			continue
 		}
 		if _, ok := stored[f.label]; ok || containsString(plan.unpackFields, f.label) ||
@@ -94,7 +127,7 @@ func (p *Proxy) nestedValueGuards(plan *orderedJSONMetricPlan, stored map[string
 		if count != 1 {
 			continue
 		}
-		guards = append(guards, nestedValueGuard{label: f.label, parent: parent, key: key, value: f.value})
+		guards = append(guards, nestedValueGuard{label: f.label, parent: parent, key: key, value: f.value, re: f.re, lokiPattern: lokiPattern, pattern: pattern})
 	}
 	return guards
 }
@@ -148,6 +181,9 @@ func nestedValueGuardsVerdictKey(ctx context.Context) string {
 	for i, g := range guards {
 		parts[i] = g.String()
 	}
+	if nestedValueGuardSplitFrom(ctx) {
+		return ":nvg1s:" + strings.Join(parts, ",")
+	}
 	return ":nvg1:" + strings.Join(parts, ",")
 }
 
@@ -179,7 +215,7 @@ func (g nestedValueGuard) sourcePattern() string {
 
 // holdsValuePattern is the rest of a source holding the value, or a string with an escape (which may spell it).
 func (g nestedValueGuard) holdsValuePattern() string {
-	return `"(?:` + regexp.QuoteMeta(g.value) + `"|` + vlNotInRun(`"\\`) + `\\)`
+	return `"(?:` + g.valuePattern() + `"|` + vlNotInRun(`"\\`) + `\\)`
 }
 
 // storedField holds a copy, taken before the probe's unpack, of a stored field named like the nested name (structured
@@ -201,7 +237,7 @@ func (g nestedValueGuard) markField() string { return nestedValueGuardPrefix + "
 func (g nestedValueGuard) markPipes() []logsql.Pipe {
 	return []logsql.Pipe{
 		logsql.PipeCopy{Pairs: [][2]string{{"_msg", g.markField()}}},
-		logsql.PipeReplaceRegexp{Field: g.markField(), Regex: `(` + g.sourcePattern() + `)"` + regexp.QuoteMeta(g.value) + `"`, Replacement: "${1}@"},
+		logsql.PipeReplaceRegexp{Field: g.markField(), Regex: `(` + g.sourcePattern() + `)"` + g.valuePattern() + `"`, Replacement: "${1}@"},
 	}
 }
 
@@ -225,11 +261,14 @@ func (g nestedValueGuard) risk(field string) logsql.FilterExpr {
 	msg := func(pattern string) logsql.FilterExpr {
 		return logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}
 	}
-	value := logsql.FieldFilter{Field: field, Op: logsql.FieldOpExact, Value: g.value}
+	value := g.valueFilter(field)
 	present := logsql.FieldFilter{Field: field, Op: logsql.FieldOpAny}
 	holdsValue := msg(regexp.QuoteMeta(g.value) + `|\\`)
+	if g.re != "" {
+		holdsValue = msg(`"` + g.valuePattern() + `"|\\`)
+	}
 	holdsV := g.holdsValuePattern()
-	return logsql.Group{Expr: logsql.AnyOfLower{
+	clauses := logsql.AnyOfLower{
 		logsql.Group{Expr: logsql.AllOf{
 			present,
 			logsql.Group{Expr: logsql.AnyOfLower{
@@ -244,7 +283,13 @@ func (g nestedValueGuard) risk(field string) logsql.FilterExpr {
 		logsql.Group{Expr: logsql.AllOf{logsql.Exclude{Expr: present}, msg(g.nestedSourcePattern() + `"(?:"|` + holdsV[1:] + `)`)}},
 		// A stored field of the nested name: the probe's unpack overwrote it, the stats do not read it.
 		logsql.FieldFilter{Field: g.storedField(), Op: logsql.FieldOpAny},
-	}}
+	}
+	if g.re != "" {
+		// A regexp may accept a number, boolean or null, which the two sides print differently: a source holding one
+		// (or an object or array) is a risk wherever it sits.
+		clauses = append(clauses, msg(src+`[\-0-9tfn{\[]`))
+	}
+	return logsql.Group{Expr: clauses}
 }
 
 // nestedSourcePattern is sourcePattern without the top-level key "parent_key": the nested and dotted sources only.
@@ -257,7 +302,12 @@ func (g nestedValueGuard) nestedSourcePattern() string {
 // prefilter is the stats' filter ahead of the unpack for a guarded label: parsedFieldPrefilter's lines (the label
 // stored, its word in the line, a \u escape), and the lines holding the words of the nested name.
 func (g nestedValueGuard) prefilter() logsql.Pipe {
-	return logsql.PipeFilter{Expr: logsql.Group{Expr: logsql.AnyOfLower{
+	return logsql.PipeFilter{Expr: g.prefilterExpr()}
+}
+
+// prefilterExpr is prefilter's filter.
+func (g nestedValueGuard) prefilterExpr() logsql.FilterExpr {
+	return logsql.Group{Expr: logsql.AnyOfLower{
 		logsql.FieldFilter{Field: quoteLogsQLIdent(g.label), Op: logsql.FieldOpAny},
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: g.label},
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `\\u`},
@@ -265,7 +315,7 @@ func (g nestedValueGuard) prefilter() logsql.Pipe {
 			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: g.parent},
 			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: g.key},
 		}},
-	}}}
+	}}
 }
 
 // mapPipes give the label the body's nested value where the line holds no value of its own (stored or top-level):
@@ -362,9 +412,11 @@ func withoutNestedValueGuards(ctx context.Context) context.Context {
 // nestedValueGuardRace answers a window the key-spelling probe flagged, for a plan with guards. The flag may come
 // from nested-name lines whose sources agree, which the guarded stats answer exactly, or from a line they cannot
 // answer. Proving the first needs the guarded probe to read every candidate line, while the raw rows the flag leads
-// to are cheap on a small window and pass the decoded-body limit on a large one. So the raw rows are read first, as
-// without the guard; once their read passes nestedValueGuardHedgeBytes (or ends without an answer) the guarded side
-// starts beside it, and the first exact answer wins:
+// to are read in time chunks past their read bounds (time_chunks_rows.go) and cost VictoriaLogs less than that proof
+// (measured on VictoriaLogs v1.54.0: over 6 h of 1.1 GiB of value lines the guarded probe took 3.6 s where the raw read
+// took 1.0 s; started beside a 24 h raw read of that data it slowed the read from 3.1 s to 4.4 s). So the raw rows are
+// read first and alone, as without the guard; only when they end without an answer does the guarded side start, and
+// then:
 //   - the raw rows (collectOrderedJSONMetric, the answer without the guard) answer: the guarded side is cancelled, and
 //     the body comes back not served with parseDisagreement set (the raw route's answer, which the caller records
 //     and keeps as it does without the guard);
@@ -390,25 +442,24 @@ func (p *Proxy) nestedValueGuardRace(ctx context.Context, rawAnswer func(context
 		running.Wait()
 	}()
 	rawDone, guardDone := make(chan answer, 1), make(chan answer, 1)
-	hedge := &rawReadHedge{threshold: p.nestedValueGuardHedgeBytes(), large: make(chan struct{}), ended: make(chan struct{})}
+	rawFailed := make(chan struct{}) // closed when the raw rows end without an answer
 	running.Go(func() {
 		var body []byte
 		err, failed := ctx.Value(nestedValueGuardRawErrKey{}).(error)
 		if !failed || err == nil {
 			// The raw rows, unless an earlier attempt of this request read them and failed (nestedValueGuardRetry).
-			body, err = rawAnswer(withRawReadHedge(rawCtx, hedge))
+			body, err = rawAnswer(rawCtx)
 		}
 		if err != nil {
-			close(hedge.ended) // no answer: the guarded side starts now if it has not
+			close(rawFailed) // no answer: the guarded side starts now
 		}
 		rawDone <- answer{body: body, served: err == nil, err: err}
 	})
 	running.Go(func() {
-		// The guarded side starts only once the raw read is large (or has ended without an answer): a window whose raw
-		// rows are small is answered by them alone, with no other VictoriaLogs work beside them.
+		// The guarded side starts only once the raw rows have ended without an answer: a window they answer is answered
+		// by them alone, with no other VictoriaLogs work beside them.
 		select {
-		case <-hedge.large:
-		case <-hedge.ended:
+		case <-rawFailed:
 		case <-guardCtx.Done():
 			guardDone <- answer{err: guardCtx.Err()}
 			return
@@ -490,6 +541,8 @@ func (p *Proxy) orderedJSONRawAnswer(ctx context.Context, plan *orderedJSONMetri
 // immutable and depend only on the label and the value): each pipe text leads with a space.
 type nestedValueGuardTexts struct {
 	prefilter, mapPipes, stores, marks, risk string
+	// splitStats and splitRows are the per-line split's pipes (ordered_json_nested_value_split.go).
+	splitStats, splitRows string
 }
 
 // nestedValueGuardTextMemo holds the texts of the guards seen, keyed by the guard (label and value), tenant-independent,
@@ -502,75 +555,14 @@ func (g nestedValueGuard) texts() *nestedValueGuardTexts {
 		return t.(*nestedValueGuardTexts)
 	}
 	t := &nestedValueGuardTexts{
-		prefilter: appendPipes("", g.prefilter()),
-		mapPipes:  appendPipes("", g.mapPipes()...),
-		stores:    appendPipes("", g.storedPipes()...),
-		marks:     appendPipes("", g.markPipes()...),
-		risk:      g.risk(quoteLogsQLIdent(g.dotted())).String(),
+		prefilter:  appendPipes("", g.prefilter()),
+		mapPipes:   appendPipes("", g.mapPipes()...),
+		stores:     appendPipes("", g.storedPipes()...),
+		marks:      appendPipes("", g.markPipes()...),
+		risk:       g.risk(quoteLogsQLIdent(g.dotted())).String(),
+		splitStats: appendPipes("", g.splitPipes(false)...),
+		splitRows:  appendPipes("", g.splitPipes(true)...),
 	}
-	nestedValueGuardTextMemo.store(g, int64(len(t.prefilter)+len(t.mapPipes)+len(t.stores)+len(t.marks)+len(t.risk)), t, false)
+	nestedValueGuardTextMemo.store(g, int64(len(t.prefilter)+len(t.mapPipes)+len(t.stores)+len(t.marks)+len(t.risk)+len(t.splitStats)+len(t.splitRows)), t, false)
 	return t
-}
-
-// rawReadHedge tells the race that the raw read has passed threshold bytes (large is closed) or has ended without an
-// answer (ended is closed).
-type rawReadHedge struct {
-	threshold    int64
-	once         sync.Once
-	large, ended chan struct{}
-}
-
-type rawReadHedgeKey struct{}
-
-func withRawReadHedge(ctx context.Context, h *rawReadHedge) context.Context {
-	return context.WithValue(ctx, rawReadHedgeKey{}, h)
-}
-
-// hedgedRawBody is body, counting the bytes a raw read of ctx's race reads (from read, the bytes earlier spans read)
-// and closing the hedge's large channel once they pass its threshold. Without a race it is body itself.
-func hedgedRawBody(ctx context.Context, body io.Reader, read int64) io.Reader {
-	h, _ := ctx.Value(rawReadHedgeKey{}).(*rawReadHedge)
-	if h == nil {
-		return body
-	}
-	return &hedgedReader{r: body, h: h, read: read}
-}
-
-type hedgedReader struct {
-	r    io.Reader
-	h    *rawReadHedge
-	read int64
-}
-
-func (r *hedgedReader) Read(b []byte) (int, error) {
-	n, err := r.r.Read(b)
-	if r.read += int64(n); r.read > r.h.threshold {
-		r.h.once.Do(func() { close(r.h.large) })
-	}
-	return n, err
-}
-
-// nestedValueGuardHedgeBytes is the raw read after which the race starts the guarded side: a quarter of the read the
-// raw rows may take (the smaller of the decoded-body limit and -ordered-json-metric-max-bytes), and at most 64 MiB,
-// so a raw read that fits well under its limit is never raced and a large one is raced early.
-func (p *Proxy) nestedValueGuardHedgeBytes() int64 {
-	limits := p.limits()
-	budget := int64(limits.DecodedBackendBodyBytes)
-	if buffered := int64(limits.BufferedBackendBodyBytes); buffered > budget {
-		budget = buffered
-	}
-	if raw := p.orderedJSONMetricMaxBytes(); raw < budget {
-		budget = raw
-	}
-	return int64Min(budget/4, nestedValueGuardHedgeCeiling)
-}
-
-// nestedValueGuardHedgeCeiling is the largest raw read the race lets run alone (64 MiB).
-const nestedValueGuardHedgeCeiling int64 = 64 << 20
-
-func int64Min(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
 }

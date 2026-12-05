@@ -81,6 +81,63 @@ var nestedValueGuardEdgeLines = []string{
 // nestedValueGuardRandomLine builds a JSON line from r: members whose keys spell error_name in every way the edge
 // lines do, at one and two depths, repeated or not, with string, empty, escaped, array, object, number and null
 // values, sometimes cut short.
+// nestedValueGuardOracleRegexp is the regexp filter of the regexp guard's oracle: it accepts the value, a longer one
+// and the number 7, which the two sides may print differently (a risk wherever it sits).
+const nestedValueGuardOracleRegexp = `Err.*|7`
+
+// nestedValueGuardRegexpQuery is nestedValueGuardQuery with the regexp filter.
+const nestedValueGuardRegexpQuery = `sum by (level, detected_level) (count_over_time({app="ngv"} | json | error_name=~"` + nestedValueGuardOracleRegexp + `" | drop __error__, __error_details__ [1m]))`
+
+// nestedValueGuardSplitTexts are the texts of a guard's per-line split over base: the key-spelling probe of a split
+// (the lines it flags), the raw rows (row and _msg of the lines read raw) and the stats (the lines they count), on the
+// stored level and on the level chain.
+func nestedValueGuardSplitTexts(t testing.TB, query string) (probe, rows, stats, chain string) {
+	t.Helper()
+	plan, ok := compileOrderedJSONMetric(query)
+	if !ok || !plan.pushdown {
+		t.Fatalf("no stats plan for %s", query)
+	}
+	stored := map[string]string{}
+	guards := (&Proxy{}).nestedValueGuards(plan, stored)
+	if len(guards) != 1 || !nestedValueGuardSplits(plan, guards, false) {
+		t.Fatalf("guards %v, want one that splits", guards)
+	}
+	plain, allKeys, _, _ := splitPushdownKeys(plan.unpackKeys())
+	base := `{app="ngv"}`
+	probe, ok = strings.CutSuffix(orderedJSONKeySpellingQuery(withNestedValueGuardSplit(withNestedValueGuards(context.Background(), guards)), base, plain, stored, true), " | limit 1")
+	if !ok {
+		t.Fatal("not a probe")
+	}
+	split := base + guards[0].texts().splitStats
+	return probe + " | fields row", base + guards[0].texts().splitRows + " | fields row, _msg",
+		(&Proxy{}).orderedJSONStatsPipeline(plan, split, true, allKeys, nil, stored, guards).query + " | fields row",
+		(&Proxy{}).orderedJSONStatsPipeline(plan, split, false, allKeys, nil, stored, guards).query + " | fields row"
+}
+
+// nestedValueGuardRegexpTexts are the regexp guard's probe (the lines it flags) and stats on the stored level (the
+// lines they count), as a window that is not split reads them.
+func nestedValueGuardRegexpTexts(t testing.TB) (probe, stats string) {
+	t.Helper()
+	plan, _ := compileOrderedJSONMetric(nestedValueGuardRegexpQuery)
+	stored := map[string]string{}
+	guards := (&Proxy{}).nestedValueGuards(plan, stored)
+	if len(guards) != 1 || guards[0].re == "" {
+		t.Fatalf("guards %v, want the regexp guard", guards)
+	}
+	plain, allKeys, _, _ := splitPushdownKeys(plan.unpackKeys())
+	probe, _ = strings.CutSuffix(orderedJSONKeySpellingQuery(withNestedValueGuards(context.Background(), guards), `{app="ngv"}`, plain, stored, true), " | limit 1")
+	return probe + " | fields row", (&Proxy{}).orderedJSONStatsPipeline(plan, `{app="ngv"}`, true, allKeys, nil, stored, guards).query + " | fields row"
+}
+
+// nestedValueGuardAllTexts are every text the oracle runs, in the order of nestedValueGuardOracleVL's fields.
+func nestedValueGuardAllTexts(t testing.TB) []string {
+	guarded, old, partial, stats, chain := nestedValueGuardOracleTexts(t)
+	sp, sr, ss, sc := nestedValueGuardSplitTexts(t, nestedValueGuardQuery)
+	rp, rs := nestedValueGuardRegexpTexts(t)
+	xp, xr, xs, _ := nestedValueGuardSplitTexts(t, nestedValueGuardRegexpQuery)
+	return []string{guarded, old, partial, stats, chain, sp, sr, ss, sc, rp, rs, xp, xr, xs}
+}
+
 func nestedValueGuardRandomLine(r *rand.Rand) string {
 	values := []string{`"ErrX"`, `"Other"`, `""`, `"ErrX"`, `"ErrXY"`, `["ErrX"]`, `null`, `7`, `{"x":"ErrX"}`, `"a \"ErrX\""`}
 	value := func() string { return values[r.Intn(len(values))] }
@@ -195,19 +252,33 @@ type nestedValueGuardOracleVL struct {
 	Partial []int `json:"partial"`
 	Counted []int `json:"counted"`
 	Chain   []int `json:"chain"`
+	// The exact guard's per-line split: the lines its probe flags, the raw rows and the lines its stats count.
+	SplitProbe   []int `json:"split_probe"`
+	SplitRows    []int `json:"split_rows"`
+	SplitCounted []int `json:"split_counted"`
+	SplitChain   []int `json:"split_chain"`
+	// SplitMsgSame: every raw row of a split carries its line byte for byte.
+	SplitMsgSame bool `json:"split_msg_same"`
+	// The regexp guard without a split, and with one.
+	RegexpProbe        []int `json:"regexp_probe"`
+	RegexpCounted      []int `json:"regexp_counted"`
+	RegexpSplitProbe   []int `json:"regexp_split_probe"`
+	RegexpSplitRows    []int `json:"regexp_split_rows"`
+	RegexpSplitCounted []int `json:"regexp_split_counted"`
 }
 
 type nestedValueGuardOracleRecord struct {
 	Inputs string `json:"inputs"`
 	// Loki is error_name per line ("" for none, "!status" when Loki fails the request).
-	Loki []string                            `json:"loki"`
-	VL   map[string]nestedValueGuardOracleVL `json:"vl"`
+	Loki []string `json:"loki"`
+	// LokiRegexp is, per line, whether Loki's filter error_name=~nestedValueGuardOracleRegexp keeps it.
+	LokiRegexp []bool                              `json:"loki_regexp"`
+	VL         map[string]nestedValueGuardOracleVL `json:"vl"`
 }
 
 // nestedValueGuardOracleInputs hashes the lines and the texts, so a recording made for other texts is stale.
 func nestedValueGuardOracleInputs(t testing.TB, lines []string) string {
-	guarded, old, partial, stats, chain := nestedValueGuardOracleTexts(t)
-	parts := append(append([]string(nil), lines...), guarded, old, partial, stats, chain)
+	parts := append(append([]string(nil), lines...), nestedValueGuardAllTexts(t)...)
 	for _, row := range nestedValueGuardStoredRows {
 		parts = append(parts, row.stored)
 	}
@@ -229,6 +300,10 @@ func recordNestedValueGuardOracle(t *testing.T, lines []string) {
 		})
 		q := `sum by (error_name) (count_over_time({app="ngv", row="` + row + `"} | json | drop __error__, __error_details__ [1h]))`
 		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: row, Instant: true, Form: url.Values{"query": {q}, "time": {strconv.FormatInt(end, 10)}}.Encode()})
+		// Whether Loki's own regexp label filter keeps the line (Loki simplifies a label filter's regexp before it
+		// anchors it: translate.LokiLabelFilterPattern).
+		rq := `sum(count_over_time({app="ngv", row="` + row + `"} | json | error_name=~"` + nestedValueGuardOracleRegexp + `" | drop __error__, __error_details__ [1h]))`
+		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: "re" + row, Instant: true, Form: url.Values{"query": {rq}, "time": {strconv.FormatInt(end, 10)}}.Encode()})
 		rows[i] = oraclerun.StoreRow{Stream: [][2]string{{"app", "ngv"}, {"row", row}, {"level", "error"}}, Fields: [][2]string{{"detected_level", "error"}, {"_msg", line}}}
 		if k := i - nestedValueGuardStoredFrom(lines); k >= 0 {
 			rows[i].Fields = append(rows[i].Fields, [2]string{"error.name", nestedValueGuardStoredRows[k].stored})
@@ -260,10 +335,12 @@ func recordNestedValueGuardOracle(t *testing.T, lines []string) {
 			name = body.Data.Result[0].Metric["error_name"]
 		}
 		rec.Loki = append(rec.Loki, name)
+		r := loki["re"+strconv.Itoa(i)]
+		rec.LokiRegexp = append(rec.LokiRegexp, r.Status == 200 && strings.Contains(string(r.Body), `"value":[`))
 	}
-	guarded, old, partial, stats, chain := nestedValueGuardOracleTexts(t)
+	texts := nestedValueGuardAllTexts(t)
 	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
-		got, err := oraclerun.VLStore(filepath.Join(root, "test", "oracle", "vl"), v.modfile, rows, []string{guarded, old, partial, stats, chain})
+		got, err := oraclerun.VLStore(filepath.Join(root, "test", "oracle", "vl"), v.modfile, rows, texts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +358,22 @@ func recordNestedValueGuardOracle(t *testing.T, lines []string) {
 			sort.Ints(out)
 			return out
 		}
-		rec.VL[v.version] = nestedValueGuardOracleVL{Guarded: ints(got[0]), Old: ints(got[1]), Partial: ints(got[2]), Counted: ints(got[3]), Chain: ints(got[4])}
+		msgSame := true
+		for _, r := range got[6].Rows {
+			row, msg := -1, ""
+			for _, f := range r {
+				if v, ok := strings.CutPrefix(f, "row="); ok {
+					row, _ = strconv.Atoi(v)
+				}
+				if v, ok := strings.CutPrefix(f, "_msg="); ok {
+					msg = v
+				}
+			}
+			msgSame = msgSame && row >= 0 && row < len(lines) && msg == lines[row]
+		}
+		rec.VL[v.version] = nestedValueGuardOracleVL{Guarded: ints(got[0]), Old: ints(got[1]), Partial: ints(got[2]), Counted: ints(got[3]), Chain: ints(got[4]),
+			SplitProbe: ints(got[5]), SplitRows: ints(got[6]), SplitCounted: ints(got[7]), SplitChain: ints(got[8]), SplitMsgSame: msgSame,
+			RegexpProbe: ints(got[9]), RegexpCounted: ints(got[10]), RegexpSplitProbe: ints(got[11]), RegexpSplitRows: ints(got[12]), RegexpSplitCounted: ints(got[13])}
 	}
 	f, err := os.Create(nestedValueGuardOraclePath)
 	if err != nil {
@@ -378,5 +470,58 @@ func TestNestedValueGuardMatchesLokiOnVictoriaLogs(t *testing.T) {
 			}
 		}
 		t.Logf("%s: the old probe flags %d of %d lines, the guard clears %d of them and keeps %d", version, len(vl.Old), len(lines), cleared, still)
+		checkNestedValueGuardSplit(t, version, lines, rec.Loki, rec.LokiRegexp, vl)
+	}
+}
+
+// checkNestedValueGuardSplit holds the per-line splits and the regexp guard to the recorded answers: for every line
+// no split probe flags (and the partial-parse probe lets through), the line is a raw row of the split, or the split's
+// stats count it exactly when Loki's error_name passes the filter, never both; a stored error.name is always a raw row;
+// a raw row carries its line byte for byte. The regexp guard without a split counts every line its probe and the
+// partial-parse probe let through exactly when Loki's error_name matches the regexp, anchored as Loki anchors it.
+func checkNestedValueGuardSplit(t *testing.T, version string, lines, loki []string, lokiRegexp []bool, vl nestedValueGuardOracleVL) {
+	t.Helper()
+	if !vl.SplitMsgSame {
+		t.Errorf("%s: a raw row of the split does not carry its line byte for byte", version)
+	}
+	if len(lokiRegexp) != len(lines) {
+		t.Fatalf("no recorded Loki answers of the regexp filter: record again")
+	}
+	exact := func(i int) bool { return loki[i] == nestedValueGuardOracleValue }
+	byRegexp := func(i int) bool { return lokiRegexp[i] }
+	for _, c := range []struct {
+		name                 string
+		probe, rows, counted []int
+		want                 func(int) bool
+	}{
+		{"exact split", vl.SplitProbe, vl.SplitRows, vl.SplitCounted, exact},
+		{"exact split, level chain", vl.SplitProbe, vl.SplitRows, vl.SplitChain, exact},
+		{"regexp split", vl.RegexpSplitProbe, vl.RegexpSplitRows, vl.RegexpSplitCounted, byRegexp},
+		{"regexp, no split", vl.RegexpProbe, nil, vl.RegexpCounted, byRegexp},
+	} {
+		raw := 0
+		for i, line := range lines {
+			if slices.Contains(c.probe, i) || slices.Contains(vl.Partial, i) || strings.HasPrefix(loki[i], "!") {
+				continue
+			}
+			isRaw, counted := slices.Contains(c.rows, i), slices.Contains(c.counted, i)
+			if i >= nestedValueGuardStoredFrom(lines) && c.rows != nil && !isRaw {
+				t.Errorf("%s %s: line %d carries a stored error.name and is not a raw row: %s", version, c.name, i, line)
+			}
+			if isRaw {
+				raw++
+				if counted {
+					t.Errorf("%s %s: line %d is a raw row and counted by the stats: %s", version, c.name, i, line)
+				}
+				continue
+			}
+			if i >= nestedValueGuardStoredFrom(lines) {
+				continue
+			}
+			if want := c.want(i); counted != want {
+				t.Errorf("%s %s: line %d is counted %v where Loki's error_name is %q: %s", version, c.name, i, counted, loki[i], line)
+			}
+		}
+		t.Logf("%s %s: %d raw rows of %d lines", version, c.name, raw, len(lines))
 	}
 }

@@ -56,8 +56,11 @@ why: |
   `JSONParserErr` 400) and a cancelled request count no outcome. A restricted text longer than
   VictoriaLogs' -search.maxQueryLen (its default or the value its last
   refusal named), or one VictoriaLogs refuses, is read as without the
-  restriction. The restricted read and a full read after it share one row
-  limit and one byte limit. Values holding a space or U+FFFD, non-exact
+  restriction. The row limit and the byte limit bound each read, not the
+  evaluation: a restricted or full read past a bound is read again in time
+  chunks (semantics/bounded-raw-row-evaluator), so only a single nanosecond
+  past a bound answers its error. A label regexp that spells only a literal
+  (`ID=~"v"`) is the exact filter Loki anchors it to and is restricted like it. Values holding a space or U+FFFD, non-exact
   filters, mixed parsers, unpack, projected JSON keys, placeholder lines and
   the labels the read path derives (detected_level, level, service_name)
   keep the full read.
@@ -104,7 +107,8 @@ compare:
     TestParsedValueRestrictionMatchesFullRead (restricted read equals the full
     read on the escape grid; every row the plan keeps matches the
     restriction), TestParsedValueRestrictionStoredFields,
-    TestParsedValueRestrictionFallbackSharesReadBudget,
+    TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead,
+    TestParsedValueRestrictionOverCapReadsInChunks,
     TestParsedValueRestrictionRemembersUnproven,
     TestParsedValueRestrictionReusesCachedListing,
     TestParsedValueRestrictionListingCalls,

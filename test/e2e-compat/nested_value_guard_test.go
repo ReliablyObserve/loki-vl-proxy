@@ -18,12 +18,14 @@ var rawLimitProxyURL = envOr("PROXY_RAW_LIMIT_URL", "http://localhost:13113")
 
 // TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki is the production failure on a small scale: an Explore logs
 // volume of `| json | error_name="v"` over a window whose lines hold the name in agreeing `error` and `meta.error`
-// objects, and whose raw rows pass the proxy's raw-read limit. The raw-row route answers Loki's ResourceExhausted
-// there (the regexp filter below, which the guard does not take, shows it on the same window); the exact filter is
-// answered from VictoriaLogs stats (the race's stats_first outcome) with Loki's series and values, at an instant and
-// over a range.
+// objects, and whose raw rows pass the proxy's raw-read limits. Every query answers Loki's status, series and values,
+// at an instant and over a range:
+//   - a regexp filter the guard does not take (`=~"Err.*"`) is answered by the raw-row evaluator, which reads the
+//     window in time chunks under the limits (it answered ResourceExhausted before);
+//   - the exact filter, and the regexp that spells only the value (`=~"ErrX"`, Loki's exact filter), are answered by
+//     the guard's race (the stats, or the raw rows read in chunks), and the race counts its outcome.
 //
-// conformance: semantics/nested-value-guard, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/nested-value-guard, semantics/bounded-raw-row-evaluator, loki_api_v1_query_range, loki_api_v1_query
 func TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki(t *testing.T) {
 	waitForReady(t, rawLimitProxyURL+"/ready", 30*time.Second)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -74,21 +76,27 @@ func TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki(t *testing.T) {
 		status, body, payload := doJSONGET(t, base+"/loki/api/v1/"+endpoint+"?"+params.Encode(), headers)
 		return status, body, unpackSamples(payload)
 	}
-	// The raw-row route over the same window passes the limit: a regexp filter is not guarded.
-	witness := `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name=~"ErrX" | drop __error__, __error_details__ [1m]))`
-	if status, body, _ := ask(lokiURL, witness, "query_range"); status != http.StatusOK {
-		t.Fatalf("Loki answers %d for the regexp twin: %s", status, body)
+	outcomes := func() int64 {
+		var n int64
+		for _, outcome := range []string{"stats_first", "raw_first"} {
+			n += proxyMetricValue(t, rawLimitProxyURL, `loki_vl_proxy_internal_operation_total{operation="nested_value_guard",outcome="`+outcome+`"} `)
+		}
+		return n
 	}
-	if status, body, _ := ask(rawLimitProxyURL, witness, "query_range"); status == http.StatusOK || !strings.Contains(body, "ResourceExhausted") {
-		t.Fatalf("the raw-row route answers %d over the window, want the limit error: %.300s", status, body)
-	}
-	stats := `loki_vl_proxy_internal_operation_total{operation="nested_value_guard",outcome="stats_first"} `
-	for _, c := range []struct{ query, endpoint string }{
-		{`sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name="ErrX" | drop __error__, __error_details__ [1m]))`, "query_range"},
-		{`sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name="ErrX" | drop __error__, __error_details__ [45m]))`, "query"},
+	for _, c := range []struct {
+		name, query, endpoint string
+		guarded               bool
+	}{
+		// The raw-row route over the window: a regexp filter is not guarded.
+		{"regexp/query_range", `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name=~"Err.*" | drop __error__, __error_details__ [1m]))`, "query_range", false},
+		{"regexp/query", `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name=~"Err.*" | drop __error__, __error_details__ [45m]))`, "query", false},
+		{"query_range", `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name="ErrX" | drop __error__, __error_details__ [1m]))`, "query_range", true},
+		// A regexp that spells only the value is Loki's exact filter: the guard takes it.
+		{"literal-regexp/query_range", `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name=~"ErrX" | drop __error__, __error_details__ [1m]))`, "query_range", true},
+		{"query", `sum by (level, detected_level) (count_over_time(` + s + ` | json | error_name="ErrX" | drop __error__, __error_details__ [45m]))`, "query", true},
 	} {
-		t.Run(c.endpoint, func(t *testing.T) {
-			before := proxyMetricValue(t, rawLimitProxyURL, stats)
+		t.Run(c.name, func(t *testing.T) {
+			before := outcomes()
 			lokiStatus, lokiBody, want := ask(lokiURL, c.query, c.endpoint)
 			status, body, got := ask(rawLimitProxyURL, c.query, c.endpoint)
 			if lokiStatus != http.StatusOK || status != http.StatusOK {
@@ -105,8 +113,8 @@ func TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki(t *testing.T) {
 					t.Errorf("%s: proxy %v, Loki %v", k, g, v)
 				}
 			}
-			if after := proxyMetricValue(t, rawLimitProxyURL, stats); after <= before {
-				t.Errorf("the stats did not answer (nested_value_guard stats_first %d -> %d)", before, after)
+			if after := outcomes(); c.guarded && after <= before {
+				t.Errorf("the guard's race counted no answer (nested_value_guard stats_first and raw_first %d -> %d)", before, after)
 			}
 		})
 	}

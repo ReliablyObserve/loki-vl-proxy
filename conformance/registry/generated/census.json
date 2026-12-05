@@ -447,6 +447,9 @@
     "semantics/binary-step-grid | query",
     "semantics/blank-before-call-parenthesis-read-unlike-loki | compare:observed",
     "semantics/blank-before-call-parenthesis-read-unlike-loki | gap:open",
+    "semantics/bounded-raw-row-evaluator | compare:exact",
+    "semantics/bounded-raw-row-evaluator | perf",
+    "semantics/bounded-raw-row-evaluator | query",
     "semantics/client-cancellation-propagates | compare:exact",
     "semantics/comment-between-function-and-parenthesis-accepted | compare:observed",
     "semantics/comment-between-function-and-parenthesis-accepted | gap:open",
@@ -2590,6 +2593,7 @@
     "internal/proxy/ordered_json_mixed_stats_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_nested_value_guard_oracle_test.go | semantics/nested-value-guard",
     "internal/proxy/ordered_json_nested_value_guard_test.go | semantics/nested-value-guard",
+    "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_presence_class_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/ordered_json_raw_chunks_test.go | loki_api_v1_query_range",
@@ -2628,6 +2632,7 @@
     "internal/proxy/ordered_json_unparsed_row_test.go | json-metric-unparsed-line-lookup-once",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/json-error-filter-metric-split-pushdown",
     "internal/proxy/ordered_json_valid_split_test.go | semantics/pipeline-error-text-parity",
+    "internal/proxy/ordered_json_value_restriction_escape_lines_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/ordered_json_value_restriction_escape_lines_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_value_restriction_oracle_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_vector_cache_test.go | cache-response-key-versions",
@@ -3074,6 +3079,8 @@
     "internal/proxy/tenant_routing_test.go | tenant-numeric-routing",
     "internal/proxy/time_bounds_test.go | semantics/error-request-validation-parity",
     "internal/proxy/time_bounds_test.go | semantics/request-time-bounds",
+    "internal/proxy/time_chunks_test.go | semantics/bounded-raw-row-evaluator",
+    "internal/proxy/time_chunks_test.go | semantics/nested-value-guard",
     "internal/proxy/top_value_series_limit_test.go | limits/series-limit-error",
     "internal/proxy/top_value_series_limit_test.go | semantics/unwrap-sum-without-collapses",
     "internal/proxy/topk_fuzz_test.go | semantics/topk-bottomk-range-series",
@@ -3944,6 +3951,7 @@
     "test/e2e-compat/metric_range_extent_large_answer_test.go | quality/query-range-extent-cache-large-answer",
     "test/e2e-compat/nested_value_guard_test.go | loki_api_v1_query",
     "test/e2e-compat/nested_value_guard_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/nested_value_guard_test.go | semantics/bounded-raw-row-evaluator",
     "test/e2e-compat/nested_value_guard_test.go | semantics/nested-value-guard",
     "test/e2e-compat/nested_vector_aggregation_test.go | loki_api_v1_query",
     "test/e2e-compat/nested_vector_aggregation_test.go | loki_api_v1_query_range",
@@ -4278,12 +4286,12 @@
       "any": 53,
       "api": 128,
       "drilldown": 78,
-      "explore": 296,
+      "explore": 297,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1051,
+      "go": 1052,
       "playwright": 3
     },
     "page_kinds": {
@@ -4302,10 +4310,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 136,
+    "shape_covers_distinct": 137,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 556
+    "wired_items": 557
   },
   "gates": [
     "A/B shape selection",
