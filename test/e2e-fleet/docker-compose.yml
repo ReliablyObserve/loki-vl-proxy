@@ -100,6 +100,8 @@ services:
       # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
       # background reads are proven by its own ring (proxy-warm-a/b).
       - "-metadata-inventory-warm-horizon=0"
+      # The proof reads every /index/stats from segments (its fixture reads are fast).
+      - "-index-stats-segments-after=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -167,6 +169,8 @@ services:
       # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
       # background reads are proven by its own ring (proxy-warm-a/b).
       - "-metadata-inventory-warm-horizon=0"
+      # The proof reads every /index/stats from segments (its fixture reads are fast).
+      - "-index-stats-segments-after=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -234,6 +238,8 @@ services:
       # These replicas count the fleet's VictoriaLogs calls per request; the warm horizon's
       # background reads are proven by its own ring (proxy-warm-a/b).
       - "-metadata-inventory-warm-horizon=0"
+      # The proof reads every /index/stats from segments (its fixture reads are fast).
+      - "-index-stats-segments-after=0"
       # The proof scrapes /metrics many times a second from one client.
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"

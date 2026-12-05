@@ -138,6 +138,7 @@
     "ForwardCookies": null,
     "ForwardHeaders": null,
     "ForwardTenantHeader": true,
+    "IndexStatsSegmentsAfter": 1000000000,
     "IndexStoreTenantMaxBytes": 0,
     "IndexStoreUnavailable": false,
     "JSONLineFieldsAsLineKeys": false,

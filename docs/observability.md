@@ -1018,7 +1018,7 @@ leaves the L2 copy where it was.
 | `label_inventory` | label inventory | 5m fixed |
 | `metadata_negative` | empty label lists | max(30s, `-disk-cache-min-ttl`, `-peer-write-through-min-ttl`) |
 | `query_range_window_recent`, `query_range_window_history` | split `query_range` windows | `-query-range-recent-cache-ttl` (windows within `-query-range-freshness`), `-query-range-history-cache-ttl` |
-| `query_range_extent` | settled buckets and steps | `-query-range-extent-cache-ttl` |
+| `query_range_extent` | settled buckets and steps; the least TTL of sealed volume and index stats segments | `-query-range-extent-cache-ttl` |
 | `parse_risk_probe` | parse-risk and level-presence verdicts | `-parse-risk-probe-cache-ttl` |
 
 The label list, label value, detected field and detected label handler caches

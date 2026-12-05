@@ -419,11 +419,7 @@ func volumeStatsQuery(req volumeRequest, logsqlQuery string, plan volumePlan, op
 	if req.stepNs > 0 {
 		// stats_query_range aligns start/end to the step; Loki's first and last
 		// buckets cover only the requested range.
-		b.WriteString(" | filter _time:[")
-		b.WriteString(time.Unix(0, req.startNs).UTC().Format(time.RFC3339Nano))
-		b.WriteString(", ")
-		b.WriteString(time.Unix(0, req.endNs).UTC().Format(time.RFC3339Nano))
-		b.WriteString(")")
+		b.WriteString(statsWindowClip(req.startNs, req.endNs))
 	}
 	groupFields := []string{volumeStreamField}
 	if optimised {
@@ -469,6 +465,14 @@ func volumeStatsQuery(req volumeRequest, logsqlQuery string, plan volumePlan, op
 		b.WriteString(strconv.Itoa(req.limit))
 	}
 	return b.String()
+}
+
+// statsWindowClip is the filter pipe that keeps the rows of [startNs, endNs)
+// in a stats_query_range query, whose own range VictoriaLogs aligns to the
+// step.
+func statsWindowClip(startNs, endNs int64) string {
+	return " | filter _time:[" + time.Unix(0, startNs).UTC().Format(time.RFC3339Nano) + ", " +
+		time.Unix(0, endNs).UTC().Format(time.RFC3339Nano) + ")"
 }
 
 func (p *Proxy) computeVolume(ctx context.Context, req volumeRequest) (map[string]interface{}, error) {

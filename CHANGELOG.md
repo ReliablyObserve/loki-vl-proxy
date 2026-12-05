@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/loki/api/v1/index/stats` did not count a line exactly at the window's end, which Loki counts: VictoriaLogs reads `end` as exclusive since v1.36.0. The proxy now asks VictoriaLogs for one nanosecond more.
+
+### Performance
+
+- A `service_name` regexp that accepts every value, such as the Logs Drilldown landing page's `{service_name=~".+"}`, is no longer written as one anchored regexp per service name source field: every line derives a non-empty `service_name` (a source field, else `unknown_service`), so the matcher selects every line and is sent as no filter (`*`, and `-*` for its negation). Where `service_name` is not a stored field, VictoriaLogs ran up to 17 regexps on every line of the window for the landing volume. Answers are unchanged; VictoriaLogs v1.49.0 and v1.54.0 select the same lines with both forms.
+- `/loki/api/v1/index/stats` of a query whose whole-window read took `-index-stats-segments-after` (new, default `1s`) or more, or timed out, is read for an hour from the same UTC-aligned segments as an instant `/index/volume`: settled segments are kept in the read cache (memory, disk and the owner peer) and only the edges are read again, so Explore's refresh of a slow selector reads the moved start and the last `-max-stats-cache-freshness` instead of the whole window. A segment holds the lines and the stream hashes of its window, so the answer equals one whole-window count (streams are the union of the segments' streams, not a sum). A fast read, such as a selector of stream labels that VictoriaLogs counts from its stream index, keeps the one whole-window read. `0` reads every `/index/stats` of 10 minutes or more from segments; a negative value never does. Windows under 10 minutes, a rejected segment query and segment streams over `-backend-max-buffered-response-bytes` keep the whole-window read. New internal operation `index_stats_segments` (outcomes `cached`, `partial`, `scanned`, `whole_window`).
+- A segmented volume or index stats read whose fill times out (the request's deadline, VictoriaLogs' query deadline, a 504) now keeps every segment that finished: for an hour its later fills are one call per segment instead of one call per run of hours or days, so a retry reads only what is still missing. The failing request answers as before (Loki's 504, or the endpoint's stale answer), never a sum of the segments that finished. Reads that do not time out keep one call per run.
+- Sealed volume and index stats segments are kept for at least `-query-range-extent-cache-ttl` (1h by default, Loki's results cache validity) instead of 5 to 50 minutes for segments younger than a day. Segment keys now carry the tenant's delete epoch (`vlvolseg-v2`): a delete request through the proxy makes the tenant's segments unreachable, and within `-cache-answer-settled-delete-quiet-period` segments keep the shorter schedule. Volumes are read cold once after the upgrade.
+
 ## [2.440.0] - 2026-12-05
 
 ### Changed
