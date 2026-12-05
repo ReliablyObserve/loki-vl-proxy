@@ -472,6 +472,21 @@ type Config struct {
 	// an unknown class makes New fail. A shortened class's shared-tier keys
 	// carry its TTL (answerTTLKeyFence).
 	AnswerCacheTTLs map[string]time.Duration
+	// AnswerCacheSettledTTLs lengthens the TTL of a Loki answer class's
+	// settled answers: those of a request whose window ended more than the
+	// class's freshness boundary before now (answerSettledBoundary). 0, a
+	// missing class or a value equal to the near-now TTL keeps today's
+	// behaviour. A negative value, one shorter than the near-now TTL or one
+	// above AnswerCacheSettledTTLCeiling makes New fail. Settled entries are
+	// stored under keys that carry the TTL, the boundary, the delete quiet
+	// period, the tenant's delete epoch and the routing scope
+	// (settledAnswerFence).
+	AnswerCacheSettledTTLs map[string]time.Duration
+	// AnswerCacheSettledDeleteQuiet is how long after a delete request a
+	// tenant's answers are cached as near-now answers (0 uses
+	// DefaultAnswerSettledDeleteQuiet). A value outside
+	// AnswerSettledDeleteQuietMin to AnswerSettledDeleteQuietMax makes New fail.
+	AnswerCacheSettledDeleteQuiet time.Duration
 	// WarmupMaxJitter is the upper bound of the random delay added before the
 	// startup label cache warmup begins. Spreading the delay across a fleet of
 	// proxies (all restarting at once) prevents a thundering-herd of concurrent
@@ -1229,6 +1244,9 @@ type Proxy struct {
 	readCacheKeyMemoMu                 sync.RWMutex
 	readCacheKeyMemo                   map[canonicalReadCacheMemoKey]string
 	answerCacheTTLs                    map[string]time.Duration
+	answerSettledTTLs                  map[string]answerSettledClass
+	answerEpochs                       *answerEpochs
+	answerSettledDeleteQuiet           time.Duration
 	logSampleN                         uint64 // 0 = log all; N>1 = log 1 in N successful requests
 	logSampleCount                     atomic.Uint64
 	requestSampler                     *observability.RequestSampler
@@ -1749,6 +1767,17 @@ func New(cfg Config) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
+	answerSettledTTLs, err := newAnswerSettledTTLs(cfg.AnswerCacheSettledTTLs, cfg.AnswerCacheTTLs)
+	if err != nil {
+		return nil, err
+	}
+	answerSettledDeleteQuiet := cfg.AnswerCacheSettledDeleteQuiet
+	if answerSettledDeleteQuiet == 0 {
+		answerSettledDeleteQuiet = DefaultAnswerSettledDeleteQuiet
+	}
+	if err := ValidateAnswerCacheSettledDeleteQuiet(answerSettledDeleteQuiet); err != nil {
+		return nil, err
+	}
 	labelCacheTTL := CacheTTLs["labels"]
 	if cfg.LabelCacheTTL > 0 {
 		labelCacheTTL = cfg.LabelCacheTTL
@@ -2001,6 +2030,8 @@ func New(cfg Config) (*Proxy, error) {
 		cacheTTLLabels:                        labelCacheTTL,
 		cacheTTLLabelValues:                   labelCacheTTL,
 		answerCacheTTLs:                       answerCacheTTLs,
+		answerEpochs:                          newAnswerEpochs(cfg.Cache),
+		answerSettledDeleteQuiet:              answerSettledDeleteQuiet,
 		metadataNegativeCacheTTL:              effectiveMetadataNegativeTTL(cfg.Cache.DiskMinTTL(), cfg.PeerCache.WriteThroughMinTTL()),
 		debugLogRawQueries:                    cfg.DebugLogRawQueries,
 		debugVLCallsHeader:                    cfg.DebugVLCallsHeader,
@@ -2276,6 +2307,8 @@ func New(cfg Config) (*Proxy, error) {
 			p.log.Warn("auth users file pins tenants but tenancy is off (Loki's single-tenant mode): every user reads the backend default tenant; turn tenancy on to separate them")
 		}
 	}
+	// Each settled class's boundary reads the freshness settings set above.
+	p.answerSettledTTLs = p.settleAnswerClasses(answerSettledTTLs)
 	p.bindJSONMarkMemo()
 	return p, nil
 }

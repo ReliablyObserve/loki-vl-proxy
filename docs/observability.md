@@ -784,6 +784,7 @@ All rows below are exposed through Prometheus scrape and OTLP push unless noted 
 | `loki_vl_proxy_cache_misses_total` | counter | none | `Low` | global cache misses |
 | `loki_vl_proxy_cache_hits_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | client requests the Loki answer cache answered (the request line's `cache.result="hit"`, an identical request's answer in flight included), once per request; not part of `cache_hits_total` |
 | `loki_vl_proxy_cache_misses_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | `Low` | client requests the Loki answer cache looked up and missed (`cache.result="miss"`), once per request; requests that do not use it (`bypass`) count in neither |
+| `loki_vl_proxy_cache_settled_answers_total` | counter | `endpoint`, `result` | `Low` | requests of a Loki answer class with a settled TTL (`-cache-answer-settled-ttl-<class>`) by what the Loki answer cache did: `hit`, `miss_settled` or `not_settled`; at most 11 x 3 series, exported only once counted ([Settled answers](#settled-answers)) |
 | `loki_vl_proxy_cache_freshness_bypass_total` | counter | `endpoint` | `Low` | cached answers a request found but did not serve: the request ended within the near-now window (`-recent-tail-refresh-window`; `-max-metadata-cache-freshness` for labels, label values and series) and the answer was older than `-recent-tail-refresh-max-staleness`, so VictoriaLogs answered; once per lookup whichever tiers held it; Prometheus and OTLP |
 | `loki_vl_proxy_request_time_shape_total` | counter | `endpoint`, `end` (`near_now`, `fresh`, `settled`), `start_aligned` (`step`, `minute`, `none`) | `Low` | client requests with a time window, before step alignment: how near now the window ends (`near_now` within the endpoint's near-now window or no end, `fresh` within `-query-range-freshness`, `settled` older) and the grid the start lies on (a multiple of `step`, a whole minute, neither); an instant query's `time` stands for both bounds; 12 endpoints, 108 series; Prometheus and OTLP |
 | `loki_vl_proxy_cache_tier_hits_total` | counter | `tier` | `Low` | cache hits per tier (`l0`, `l1_memory`, `l2_disk`, `l3_peer`) |
@@ -1011,6 +1012,7 @@ leaves the L2 copy where it was.
 |---|---|---|
 | `query_range`, `query` | Loki answer cache | 5m, or shorter with `-cache-answer-ttl-query-range` / `-cache-answer-ttl-query` |
 | `labels`, `label_values`, `series`, `detected_fields`, `detected_field_values`, `detected_labels`, `index_stats`, `volume`, `volume_range` | Loki answer cache | per endpoint (5m, 5m, 30s, 90s, 90s, 90s, 10s, 10s, 10s), or shorter with `-cache-answer-ttl-<class>` (class with dashes) |
+| `query_range_settled`, `query_settled`, `labels_settled`, `label_values_settled`, `series_settled`, `detected_fields_settled`, `detected_field_values_settled`, `detected_labels_settled`, `index_stats_settled`, `volume_settled`, `volume_range_settled` | Loki answer cache (and the read cache of the detected, index stats and volume classes) for requests over settled windows | `-cache-answer-settled-ttl-<class>`. A row appears only while its class has a settled TTL longer than its near-now TTL |
 | `patterns` | Loki answer cache | kept until replaced (about 100 years) |
 | `labels_handler`, `label_values_handler` | label list and value caches | `-labels-cache-ttl` (5m when 0) |
 | `label_inventory` | label inventory | 5m fixed |
@@ -1025,6 +1027,29 @@ up to 7d, never above 1h, and 1h beyond 7d. The Loki answer cache keeps the
 unscaled TTL. A `-cache-answer-ttl-<class>` setting shortens the class's base
 TTL (the gauge shows it); the detected field and label handler caches scale
 the shortened base.
+
+### Settled answers
+
+These signals show the settled answer TTLs (`-cache-answer-settled-ttl-<class>`, [Keeping settled answers longer](configuration.md#keeping-settled-answers-longer)):
+
+| Signal | What it shows |
+|---|---|
+| `loki_vl_proxy_cache_settled_answers_total{endpoint,result}` | the requests of each class with a settled TTL, by what the Loki answer cache did: `hit` (a settled request answered from the cache), `miss_settled` (a settled request the cache could not answer), `not_settled` (a near-now request, or one of a tenant in the delete quiet period) |
+| `loki_vl_proxy_cache_ttl_seconds{class="<class>_settled"}` | the settled TTL of each class that has one (no row: the class keeps its near-now TTL) |
+| `loki_vl_proxy_request_time_shape_total{endpoint,end="settled"}` | requests that end more than `-query-range-freshness` before now: an upper bound of the requests a settled TTL can serve (labels, label values and series settle only after `-max-metadata-cache-freshness`) |
+| `loki_vl_proxy_cache_hit_bytes_total{class,tier}` / `loki_vl_proxy_cache_requested_bytes_total{class}` | the byte hit ratio of each class, with `-cache-sizing-signals`. Compare it before and after a change |
+| `cache.result` on the `request` log line | whether one request was a hit. The line does not carry the request's window, so it does not show whether the window was settled |
+
+`loki_vl_proxy_cache_settled_answers_total` is counted once per request, at the first lookup of the Loki answer cache, and only for a class with a settled TTL: a proxy without the setting exports nothing and does no extra work. `endpoint` is one of the eleven answer classes and `result` one of `hit`, `miss_settled` and `not_settled`, so the family has at most 33 series. A series appears when it is first counted. A settled request that joins an identical request in flight counts as `miss_settled`. The counter describes the Loki answer cache only: a settled miss there can still be answered by the read cache of the detected, index stats and volume classes without a VictoriaLogs call. Prometheus and OTLP carry the same name, labels and help text.
+
+```promql
+# Share of the requests of each class with a settled TTL that were settled.
+sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result=~"hit|miss_settled"}[1h]))
+  / sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total[1h]))
+# Hit ratio of the settled requests (the Loki answer cache).
+sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result="hit"}[1h]))
+  / sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result=~"hit|miss_settled"}[1h]))
+```
 
 ### Query-Range Windowing Metrics
 

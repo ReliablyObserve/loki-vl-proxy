@@ -98,11 +98,17 @@ func (p *Proxy) cacheSizingStats() []cache.SizingSnapshot {
 // cacheTTLs is the base TTL of each answer class as the proxy stores it: the
 // Loki answer cache by endpoint, then the inner caches with their own TTLs.
 // Every value is set in New and not changed afterwards; the Loki answer
-// classes include their -cache-answer-ttl-* setting.
+// classes include their -cache-answer-ttl-* setting, and a class with a
+// -cache-answer-settled-ttl-* setting adds a <class>_settled row.
 func (p *Proxy) cacheTTLs() []metrics.CacheTTL {
 	out := make([]metrics.CacheTTL, 0, len(metrics.CacheTTLClasses))
 	for _, endpoint := range [...]string{"query_range", "query", "labels", "label_values", "series", "detected_fields", "detected_field_values", "detected_labels", "patterns", "index_stats", "volume", "volume_range"} {
 		out = append(out, metrics.CacheTTL{Class: endpoint, TTL: p.compatAnswerTTL(endpoint)})
+	}
+	for _, class := range AnswerCacheTTLClasses {
+		if settled, ok := p.answerSettledTTLs[class]; ok {
+			out = append(out, metrics.CacheTTL{Class: class + "_settled", TTL: settled.ttl})
+		}
 	}
 	return append(out,
 		metrics.CacheTTL{Class: "labels_handler", TTL: p.cacheTTLLabels},

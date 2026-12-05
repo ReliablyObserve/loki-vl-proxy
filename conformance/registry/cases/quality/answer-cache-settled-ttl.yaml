@@ -1,0 +1,67 @@
+id: quality/answer-cache-settled-ttl
+title: With -cache-answer-settled-ttl-<class>, a repeat of a request over a settled window is answered from the cache for the settled TTL, asking VictoriaLogs nothing
+pending: true
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - loki_api_v1_labels
+  - loki_api_v1_series
+  - loki_api_v1_detected_fields
+  - loki_api_v1_index_volume
+consumer: explore
+why: |
+  The Loki answer classes keep their answers for fixed TTLs (5m for queries
+  and labels, 30s for series, 90s for detected fields and labels, 10s for
+  index stats and volume), and -cache-answer-ttl-<class> can only shorten
+  them. A dashboard over a fixed past range, an incident link or Explore with
+  absolute times asked VictoriaLogs again after each TTL, although the window
+  no longer changes. Loki keeps such results in its results cache for windows
+  older than its freshness limits (max_cache_freshness_per_query 10m,
+  max_metadata_cache_freshness 24h, max_stats_cache_freshness 10m,
+  https://grafana.com/docs/loki/latest/configure/).
+
+  -cache-answer-settled-ttl-<class> keeps the answers of settled windows
+  (ended more than the class's boundary, at least 10m, before now) for a
+  longer TTL, up to 168h. Near-now answers keep their TTLs. Settled keys
+  carry the TTL, the boundary, the delete quiet period
+  (-cache-answer-settled-delete-quiet-period, 1h by default), the tenants'
+  delete epochs and the routing scope (behaviour cache-answer-settled-ttl).
+
+  Loki computes detected labels and fields on every request, with no results
+  cache (quality/detected-metadata-proxy-cache): a settled TTL for those
+  classes is a proxy extension, with -query-range-freshness as its boundary
+  (owner decision 2026-12-02). A row written into a settled window after
+  the boundary appears after the settled TTL, where Loki shows it once its
+  results cache entry expires.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level) (count_over_time({env="production"}[5m]))'
+    start: 'now-26h'
+    end: 'now-25h'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The proxy runs with -cache-answer-settled-ttl-query-range=1h and
+    -debug-vl-calls-header. The request is asked, then asked again more than
+    5 minutes later.
+  verify:
+    blocked_by: proxy_only
+    reason: "counts the proxy's own cache result and VictoriaLogs calls on a repeat with a settled TTL; Loki has no such header or counter"
+compare:
+  mode: observed
+  fields: [data.result]
+  expect: |
+    The repeat answers the same bytes as the first request, with
+    X-Loki-VL-Cache-Result: hit and X-Loki-VL-Backend-Calls: 0. Without the
+    setting the repeat is a miss.
+    loki_vl_proxy_cache_settled_answers_total{endpoint="query_range"} grows by
+    1 with result="miss_settled" for the first request and by 1 with
+    result="hit" for the repeat. A request that ends near now grows it with
+    result="not_settled".
+    The multi-tenant merge and the field and label detection caches keep
+    their short TTLs. A later pull request can extend the settled TTL to
+    them.

@@ -580,9 +580,11 @@ Tier0 is a separate in-memory cache instance that reuses the same cache implemen
 | `query_range`, `query` | 5m final-response cache; requests ending within `-recent-tail-refresh-window` (default `2m`) of now are refetched once the cached entry is older than `-recent-tail-refresh-max-staleness` (default `2s`) |
 | `index_stats`, `volume`, `volume_range` | 10s |
 
+These are the near-now TTLs. A request over a settled window may keep its answer longer with `-cache-answer-settled-ttl-<class>` (see [Keeping settled answers longer](#keeping-settled-answers-longer)).
+
 ### Shortening the Loki answer TTLs
 
-The TTLs of the table above can be shortened per class, never lengthened: an answer can only become fresher than with the built-in TTLs. A value longer than the built-in TTL, or a negative one, stops the start with an error naming the flag, its variable and the built-in TTL. `0` (the default) keeps the built-in TTL, and so does a value equal to it: TTLs, cache keys and answers are then exactly those of a proxy without the setting. `patterns` is not settable (its TTL keeps mined patterns until they are replaced, it is no freshness bound), nor are the classes that already have their own flags (`-labels-cache-ttl`, `-query-range-*-cache-ttl`, `-parse-risk-probe-cache-ttl`). The flag wins over its variable.
+The TTLs of the table above can be shortened per class, never lengthened: an answer can only become fresher than with the built-in TTLs. A value longer than the built-in TTL, or a negative one, stops the start with an error naming the flag, its variable, the built-in TTL and the settled flag of the class. `0` (the default) keeps the built-in TTL, and so does a value equal to it: TTLs, cache keys and answers are then exactly those of a proxy without the setting. `patterns` is not settable (its TTL keeps mined patterns until they are replaced, it is no freshness bound), nor are the classes that already have their own flags (`-labels-cache-ttl`, `-query-range-*-cache-ttl`, `-parse-risk-probe-cache-ttl`). The flag wins over its variable.
 
 | Flag | Env | Default | Built-in TTL, the longest accepted | What it shortens |
 |---|---|---|---|---|
@@ -600,9 +602,102 @@ The TTLs of the table above can be shortened per class, never lengthened: an ans
 
 `loki_vl_proxy_cache_ttl_seconds{class}` shows the TTL each class is stored with, the setting included. A setting bounds the caches its row names and nothing else: a `query_range` answer computed again after its Loki answer cache entry expired can still be assembled from windows and extents kept under their own TTLs.
 
-**Replicas with different settings, disks and restarts.** A cache entry carries its expiry, not its age, so a copy written under a longer TTL (by a peer with another setting, or by this replica's disk tier before a restart with a shorter setting) could otherwise be served past the shorter TTL. Once a class is shortened, its keys in the shared tiers (memory, disk and peers) carry the TTL (`@ttl=<ttl>`): replicas with the same setting share entries as before, replicas with different settings never serve each other's entries, and after a restart with a new setting the entries the old setting wrote to disk are not read (they expire on their own). Unset, the keys are unchanged. During a rolling restart that changes a setting, the class is therefore cold on the replicas with the new setting until they have answered it once, and replicas on the old setting keep sharing among themselves; rolling back is safe the same way. The memory-only answers a graceful shutdown keeps for the next start (`-cache-shutdown-flush-timeout`) are restored only by a process with the same flag values, settings included. The Loki answer cache itself is memory only and is empty after a restart.
+**Replicas with different settings, disks and restarts.** A cache entry carries its expiry, not its age, so a copy written under a longer TTL (by a peer with another setting, or by this replica's disk tier before a restart with a shorter setting) could otherwise be served past the shorter TTL. Once a class is shortened, its keys in the shared tiers (memory, disk and peers) carry the TTL (`@ttl=<ttl>`), the Loki answer cache key included (the `query`, `query_range` and `series` replies are also kept in the shared tiers under a key derived from it): replicas with the same setting share entries as before, replicas with different settings never serve each other's entries, and after a restart with a new setting the entries the old setting wrote to disk are not read (they expire on their own). Unset, the keys are unchanged. During a rolling restart that changes a setting, the class is therefore cold on the replicas with the new setting until they have answered it once, and replicas on the old setting keep sharing among themselves; rolling back is safe the same way. The memory-only answers a graceful shutdown keeps for the next start (`-cache-shutdown-flush-timeout`) are restored only by a process with the same flag values, settings included. The Loki answer cache's own memory tier is empty after a restart.
 
 **Cost.** A shorter TTL means more VictoriaLogs reads for repeated requests: a repeat inside the TTL makes no VictoriaLogs call, a repeat after it makes the class's usual calls, on every replica that answers it, and a hit on the detected field and label or volume read caches starts a background refresh once a fifth of the shorter TTL has passed (as with the built-in TTL, so with a 2s TTL a hit 0.4s after the store starts one). A TTL under `-disk-cache-min-ttl` or `-peer-write-through-min-ttl` (30s by default) keeps the class's entries in memory only, as the built-in 10s classes already are. Empty label lists keep the negative TTL (max(30s, `-disk-cache-min-ttl`, `-peer-write-through-min-ttl`)) in the multi-tenant merge.
+
+### Keeping settled answers longer
+
+A request is **settled** when its window ended more than the class's boundary before now. Its data no longer changes, apart from rows that arrive late. Loki caches such results and reads only the newest part live. `-cache-answer-settled-ttl-<class>` keeps the answers of settled requests for a longer TTL than near-now answers. `-cache-answer-ttl-<class>` keeps its meaning: the TTL of near-now answers, which can only be shortened.
+
+| Classes | Settled when the window ended more than this before now | Loki's limit |
+|---|---|---|
+| `query_range`, `query` | `-query-range-freshness` (10m) | `max_cache_freshness_per_query` (10m) |
+| `labels`, `label_values`, `series` | `-max-metadata-cache-freshness` (24h) | `max_metadata_cache_freshness` (24h) |
+| `index_stats`, `volume`, `volume_range` | `-max-stats-cache-freshness` (10m) | `max_stats_cache_freshness` (10m) |
+| `detected_fields`, `detected_field_values`, `detected_labels` | `-query-range-freshness` (10m) | none: Loki computes these on every request, so a settled TTL for these classes is a **proxy extension** |
+
+- The boundary is never less than 10 minutes, and never less than the class's near-now window (`-recent-tail-refresh-window`, or `-max-metadata-cache-freshness` for the label and series classes). A request is never both near-now and settled.
+- An instant query is settled by its `time` parameter. A request without an end, or with one that does not parse, is near-now.
+- The flag is `-cache-answer-settled-ttl-<class with dashes>`, the variable `CACHE_ANSWER_SETTLED_TTL_<CLASS>`. The flag wins over its variable.
+- `0` (the default) keeps the near-now TTL. So does a value equal to the near-now TTL: TTLs, keys and answers are then those of a proxy without the setting.
+- The value must be at least the near-now TTL (the built-in TTL, or the shorter `-cache-answer-ttl-<class>`) and at most `168h`. Any other value, a negative one or one that does not parse stops the start with an error naming the flag, its variable and the bound. Go durations take `h`, not `d`: write `168h`.
+- **Keep the value at or below the retention of the VictoriaLogs the proxy reads.** 168h is VictoriaLogs' default `-retentionPeriod`. The proxy cannot read the retention, and a longer TTL can serve rows the retention dropped.
+- A value above the ceiling stops the start with: `invalid -cache-answer-settled-ttl-volume=169h0m0s (env CACHE_ANSWER_SETTLED_TTL_VOLUME): settled answer cache TTL of volume is 169h0m0s, longer than the ceiling 168h0m0s (VictoriaLogs' default retention): keep it at or below the retention of the VictoriaLogs the proxy reads`. A value below the near-now TTL stops it with: `settled answer cache TTL of series is 20s, shorter than its near-now TTL 30s: a settled answer is kept at least as long as a near-now one (-cache-answer-ttl-series shortens the near-now TTL)`.
+
+**With the near-now flags.** The two flags of a class work together. `-cache-answer-ttl-<class>` sets the TTL of near-now answers and can only shorten it. A longer value is still refused, and the error now names the settled flag of the class, for example: `answer cache TTL of series is 5m0s, longer than the built-in 30s: it can only be shortened, so answers never become staler. To keep answers of settled windows (ended more than -max-metadata-cache-freshness, at least 10m, before now) longer, set -cache-answer-settled-ttl-series (env CACHE_ANSWER_SETTLED_TTL_SERIES)`. `-cache-answer-settled-ttl-<class>` sets the TTL of settled answers and must be at least the near-now TTL, the shortened one included. With `-cache-answer-ttl-series=10s`, a settled series TTL from `10s` to `168h` is accepted.
+
+| Flag | Env | Default | Shortest accepted (built-in near-now TTL) | Longest accepted | Settled after | What it keeps |
+|---|---|---|---|---|---|---|
+| `-cache-answer-settled-ttl-query-range` | `CACHE_ANSWER_SETTLED_TTL_QUERY_RANGE` | `0` | 5m, or the shorter `-cache-answer-ttl-query-range` | `168h` | `-query-range-freshness` | `query_range` answers in the Loki answer cache (the windows and extents keep their own TTLs) |
+| `-cache-answer-settled-ttl-query` | `CACHE_ANSWER_SETTLED_TTL_QUERY` | `0` | 5m, or the shorter `-cache-answer-ttl-query` | `168h` | `-query-range-freshness` | instant `query` answers in the Loki answer cache |
+| `-cache-answer-settled-ttl-labels` | `CACHE_ANSWER_SETTLED_TTL_LABELS` | `0` | 5m, or the shorter `-cache-answer-ttl-labels` | `168h` | `-max-metadata-cache-freshness` | `labels` answers in the Loki answer cache (the label handler cache keeps `-labels-cache-ttl`) |
+| `-cache-answer-settled-ttl-label-values` | `CACHE_ANSWER_SETTLED_TTL_LABEL_VALUES` | `0` | 5m, or the shorter `-cache-answer-ttl-label-values` | `168h` | `-max-metadata-cache-freshness` | `label_values` answers in the Loki answer cache (the label handler cache keeps `-labels-cache-ttl`) |
+| `-cache-answer-settled-ttl-series` | `CACHE_ANSWER_SETTLED_TTL_SERIES` | `0` | 30s, or the shorter `-cache-answer-ttl-series` | `168h` | `-max-metadata-cache-freshness` | `series` answers in the Loki answer cache |
+| `-cache-answer-settled-ttl-detected-fields` | `CACHE_ANSWER_SETTLED_TTL_DETECTED_FIELDS` | `0` | 90s, or the shorter `-cache-answer-ttl-detected-fields` | `168h` | `-query-range-freshness` | `detected_fields` answers in the Loki answer cache and the read cache |
+| `-cache-answer-settled-ttl-detected-field-values` | `CACHE_ANSWER_SETTLED_TTL_DETECTED_FIELD_VALUES` | `0` | 90s, or the shorter `-cache-answer-ttl-detected-field-values` | `168h` | `-query-range-freshness` | `detected_field_values` answers in the Loki answer cache and the read cache |
+| `-cache-answer-settled-ttl-detected-labels` | `CACHE_ANSWER_SETTLED_TTL_DETECTED_LABELS` | `0` | 90s, or the shorter `-cache-answer-ttl-detected-labels` | `168h` | `-query-range-freshness` | `detected_labels` answers in the Loki answer cache and the read cache |
+| `-cache-answer-settled-ttl-index-stats` | `CACHE_ANSWER_SETTLED_TTL_INDEX_STATS` | `0` | 10s, or the shorter `-cache-answer-ttl-index-stats` | `168h` | `-max-stats-cache-freshness` | `index_stats` answers in the Loki answer cache and the read cache |
+| `-cache-answer-settled-ttl-volume` | `CACHE_ANSWER_SETTLED_TTL_VOLUME` | `0` | 10s, or the shorter `-cache-answer-ttl-volume` | `168h` | `-max-stats-cache-freshness` | `volume` answers in the Loki answer cache and the read cache |
+| `-cache-answer-settled-ttl-volume-range` | `CACHE_ANSWER_SETTLED_TTL_VOLUME_RANGE` | `0` | 10s, or the shorter `-cache-answer-ttl-volume-range` | `168h` | `-max-stats-cache-freshness` | `volume_range` answers in the Loki answer cache and the read cache |
+
+
+**Which caches.** A settled answer is kept for the settled TTL in the Loki answer cache (its `query`, `query_range` and `series` replies also on disk and peers), and in the read cache of the detected field, detected label, index stats and volume classes (the longer of the settled TTL and the window-scaled TTL). A hit on a settled read cache entry starts no background refresh. The multi-tenant merge, the field and label detection caches, the label handler cache (`-labels-cache-ttl`), the `query_range` windows and extents and the Drilldown last answers keep their own TTLs.
+
+**Only complete answers.** An answer shaped by a short VictoriaLogs failure or slowness is kept for the near-now TTL of each cache layer, as without the setting: a partial `query_range` answer (`X-Loki-VL-Partial-Response`, `-query-range-partial-responses`), a `detected_fields` or `detected_field_values` answer built after its scan ran out of `-drilldown-scan-timeout`, and a `detected_labels` answer whose `level` and `service_name` scan failed. Errors, stale answers and step-adjusted answers are never stored.
+
+**Staleness.** A row written into a settled window after its boundary appears only after the settled TTL. Such late rows are rare when the log sources ship their entries within the boundary. A source with a longer delay can hide rows for up to the settled TTL. Raise the boundary flag to keep more of the recent past live.
+
+**Keys.** A settled entry's keys in every tier carry `@settled=<ttl>,<boundary>,q<quiet period>,e<generations>,s<scope>`:
+
+- The settled TTL and the boundary. A replica, or a restart, with another setting never serves the entry.
+- The key generation of each tenant of the request (see below).
+- The delete quiet period (`-cache-answer-settled-delete-quiet-period`, see below).
+- A digest of the routing scope. A tenant map, field mapping, label style or backend change makes the tenant's settled entries unreachable.
+
+During a rolling restart that changes the setting, settled requests are cold on the new replicas until they have answered them once.
+
+**Deletes.** Each tenant has an epoch with two values: a key generation, which the settled keys carry, and the time of the last delete. A delete request through the proxy (`/loki/api/v1/delete`) sets a new generation and the delete time for its tenant. The tenant's settled entries, and those of every multi-tenant request that names it, are not read again. For the delete quiet period after the delete (1h by default), the tenant's answers are cached as near-now answers, because VictoriaLogs runs the delete task in the background. The epoch is an entry of the primary cache: on the replica's disk and, with peer write-through, on its owner, where the other replicas read it again within a minute. A replica never goes back to an older epoch it has seen. When the epoch entry is lost (evicted, purged, a restart without disk), the replica sets a new generation: the tenant's settled requests are cold once, never answered from before a delete, and no quiet period starts. A request that names more tenants than `-multi-tenant-max-fanout` is not settled and reads no epoch. What this does not cover:
+
+- Without peer write-through, other replicas do not learn of the delete. Their settled entries live until their TTL.
+- A delete made directly in VictoriaLogs is not seen.
+- A delete task that runs longer than the quiet period can leave an answer read during the task in the cache for the settled TTL.
+- An epoch entry lost during the quiet period, on a replica that restarts or never saw the delete, ends the quiet period early for that replica.
+
+After a delete that must take effect at once on every replica and tier, run `POST /admin/cache/flush?peers=1`.
+
+| Flag | Env | Default | Accepted | Description |
+|---|---|---|---|---|
+| `-cache-answer-settled-delete-quiet-period` | `CACHE_ANSWER_SETTLED_DELETE_QUIET_PERIOD` | `1h` | `1m` to `168h` | How long after a delete request through the proxy the tenant's answers are cached as near-now answers instead of settled ones. Set it to cover the time a VictoriaLogs delete task runs on your data: an answer read while the task runs can still hold rows the task removes later, and a period shorter than the task can keep such rows for a settled TTL. A longer period costs only reuse: the tenant's settled requests are cached with near-now TTLs for longer after each delete. The lower bound is the interval at which replicas read a tenant's delete epoch again (1m): a shorter period would end before the other replicas know of the delete. The upper bound is the settled TTL ceiling (168h). The period is part of the settled keys, so replicas with another value never serve each other's settled entries. A value outside the range, or one that does not parse, stops the start with an error naming the flag, its variable and the range. Used only while a `-cache-answer-settled-ttl-*` setting is on. |
+
+**Cost.** A settled repeat inside the settled TTL makes no VictoriaLogs call. `loki_vl_proxy_cache_settled_answers_total{endpoint,result}` shows the share of settled requests and their hit ratio ([observability](observability.md#settled-answers)). Classes whose near-now TTL kept them in memory only (under `-disk-cache-min-ttl`) now write settled entries to disk and peers too. Memory and disk stay within their byte budgets: entries leave by capacity when the budgets fill. While a settled TTL is set, a replica reads each active tenant's epoch from the cache once a minute, and writes it once at the tenant's first settled request. Two replicas that meet a new tenant at the same moment can each set a generation: they share none of its settled entries until their next read (one minute). `loki_vl_proxy_cache_ttl_seconds{class="<class>_settled"}` shows each setting. `loki_vl_proxy_request_time_shape_total{end="settled"}` counts the requests that end before `-query-range-freshness`: an upper bound of what a settled TTL can serve (labels and series settle only after `-max-metadata-cache-freshness`).
+
+**Who gains.** Fixed past ranges (dashboards over yesterday, incident links, Explore with absolute times) and repeated drill-downs into the past. Logs Drilldown asks for windows that end at now, so its requests are near-now and gain nothing from a settled TTL (see [Drilldown tuning](drilldown-tuning.md)).
+
+**Replicas, peers and upgrades.** Replicas with the same settings share settled entries through the disk tier and the peers. A replica with another settled TTL, boundary or delete quiet period never reads them: its keys differ. So after an upgrade, or after a change of a setting, settled requests are cold once on each replica that runs the new settings. Near-now keys do not change when only settled settings change. A replica with a shortened `-cache-answer-ttl-query-range`, `-cache-answer-ttl-query` or `-cache-answer-ttl-series` now also fences its Loki answer cache key with `@ttl=<ttl>`, so those classes are cold once after the upgrade on such replicas. To roll back, set the settled flags to `0` (or remove them): the settled entries are no longer read and expire on their own, and near-now answers keep their keys.
+
+**What is not covered.** These caches keep their own TTLs and ignore the settled settings: the multi-tenant merge and the field and label detection caches (they keep their short TTLs, and a later pull request can extend the settled TTL to them), the label handler cache (`-labels-cache-ttl`), the `query_range` windows and extents (`-query-range-history-cache-ttl`, `-query-range-extent-cache-ttl`) and the Drilldown last answers. A settled multi-tenant request is still kept for the settled TTL in the Loki answer cache in front of the merge.
+
+**Example: a dashboard-heavy fleet.** A fleet with a VictoriaLogs retention of 7 days, cache budgets that are mostly unused, and dashboards that show fixed past ranges and incident windows:
+
+```
+-cache-answer-settled-ttl-query-range=6h
+-cache-answer-settled-ttl-query=6h
+-cache-answer-settled-ttl-index-stats=1h
+-cache-answer-settled-ttl-volume=1h
+-cache-answer-settled-ttl-volume-range=1h
+-cache-answer-settled-ttl-series=6h
+-cache-answer-settled-ttl-labels=24h
+-cache-answer-settled-ttl-label-values=24h
+-cache-answer-settled-delete-quiet-period=1h
+```
+
+- A past range asked again within 6 hours (a dashboard opened by several people during a working day, an incident review) is answered from the cache with no VictoriaLogs call.
+- Labels, label values and series settle only 24 hours after their window ends, so their settled TTL helps only views of earlier days.
+- Every value is far below the 7-day retention.
+- Memory and disk stay within the budgets. As a rough size: settled entries held = distinct settled requests asked within the TTL x the average answer size. For example 10,000 distinct settled `query_range` answers of 20 KB each hold about 200 MB. This is an illustration, not a measurement. Check `loki_vl_proxy_cache_evictions_total{reason="capacity"}` after the change.
+- Keep `-cache-answer-settled-delete-quiet-period` longer than your longest delete task.
+- In the same fleet Logs Drilldown gains nothing: its windows end at now. Its byte hit ratios stay where they are. For Drilldown use `-drilldown-max-staleness` ([Drilldown tuning](drilldown-tuning.md)).
 
 ## Cache (L2 On-Disk)
 

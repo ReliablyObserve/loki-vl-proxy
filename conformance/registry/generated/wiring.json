@@ -151,6 +151,13 @@
       "internal/capability/version_source_test.go",
       "internal/proxy/backend_version_source_test.go"
     ],
+    "cache-answer-settled-ttl": [
+      "cmd/proxy/answer_cache_ttl_test.go",
+      "internal/metrics/settled_answers_test.go",
+      "internal/proxy/answer_cache_settled_admission_test.go",
+      "internal/proxy/answer_cache_settled_test.go",
+      "test/e2e-fleet/settled_answers_test.go"
+    ],
     "cache-answer-ttl-shorten-only": [
       "cmd/proxy/answer_cache_ttl_test.go",
       "internal/proxy/answer_cache_ttl_test.go"
@@ -1453,6 +1460,9 @@
     "prometheus_api_v1_rules": [
       "internal/proxy/alerting_tenant_label_test.go",
       "test/e2e-compat/tenant_label_isolation_test.go"
+    ],
+    "quality/answer-cache-settled-ttl": [
+      "internal/proxy/answer_cache_settled_test.go"
     ],
     "quality/drilldown-answer-budget": [
       "internal/proxy/drilldown_answer_budget_test.go",
@@ -3779,10 +3789,11 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 824,
+  "registry_items": 826,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
+      "cache-answer-settled-ttl",
       "cache-answer-ttl-shorten-only",
       "cache-restart-handover"
     ],
@@ -4252,6 +4263,9 @@
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels"
     ],
+    "internal/metrics/settled_answers_test.go": [
+      "cache-answer-settled-ttl"
+    ],
     "internal/metrics/vl_savings_test.go": [
       "observability-vl-savings"
     ],
@@ -4302,6 +4316,13 @@
       "prometheus_api_v1_rules",
       "semantics/tenant-label-default-aliases",
       "tenant-label-isolation"
+    ],
+    "internal/proxy/answer_cache_settled_admission_test.go": [
+      "cache-answer-settled-ttl"
+    ],
+    "internal/proxy/answer_cache_settled_test.go": [
+      "cache-answer-settled-ttl",
+      "quality/answer-cache-settled-ttl"
     ],
     "internal/proxy/answer_cache_ttl_test.go": [
       "cache-answer-ttl-shorten-only"
@@ -8518,6 +8539,9 @@
     "test/e2e-fleet/service_name_route_test.go": [
       "semantics/service-name-stream-route"
     ],
+    "test/e2e-fleet/settled_answers_test.go": [
+      "cache-answer-settled-ttl"
+    ],
     "test/e2e-fleet/settled_steps_test.go": [
       "quality/query-range-settled-steps"
     ],
@@ -8560,7 +8584,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1054,
+  "tests_with_markers": 1058,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8719,5 +8743,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 554
+  "wired_items": 556
 }
