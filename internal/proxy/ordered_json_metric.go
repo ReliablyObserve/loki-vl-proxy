@@ -1713,6 +1713,12 @@ func (p *Proxy) startOrderedJSONSideChecks(ctx context.Context, running *sync.Wa
 	return foreignDone, hazardDone, unparsedDone
 }
 
+// orderedJSONLevelNeedsChain reports whether a stored-level attempt cannot read detected_level from the stored fields
+// for this base or for its stats query: the attempt then returns errLevelNotStored and the chain computes the level.
+func (p *Proxy) orderedJSONLevelNeedsChain(ctx context.Context, storedLevel bool, base, query string) bool {
+	return storedLevel && (p.levelNeedsChain(ctx, base) || p.levelNeedsChain(ctx, base+levelShapeSeparator+query))
+}
+
 // orderedJSONStatsBuckets is one attempt of orderedJSONStatsBucketsWithReason:
 // storedLevel reads detected_level from the stored fields (and returns
 // errLevelNotStored when they do not decide every row), otherwise the chain
@@ -1760,7 +1766,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		probeBase = withWindowPhaseFilter(statsCtx, base, start, step, plan.window)
 	}
 	groupBy, lokiGroupBy, bytesMetric, statsAggFunc, query := pipes.groupBy, pipes.lokiGroupBy, pipes.bytesMetric, pipes.aggFunc, pipes.query
-	if storedLevel && (p.levelNeedsChain(ctx, base) || p.levelNeedsChain(ctx, base+levelShapeSeparator+query)) {
+	if p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
 		return nil, false, false, errLevelNotStored
 	}
 	if plan.split == jsonSplitStrict {
@@ -4374,6 +4380,18 @@ func (p *Proxy) mergeOrderedJSONMetricChunk(ctx context.Context, reader *ordered
 	return nil
 }
 
+// labelsHoldReplacementChar reports whether a final metric label value holds a replacement character. Recorded Loki
+// 3.7.10 drops a sample only when a replacement character survives in its final metric label values. A later drop or
+// grouping that removes the label must keep the row.
+func labelsHoldReplacementChar(labels map[string]string) bool {
+	for _, value := range labels {
+		if strings.ContainsRune(value, utf8.RuneError) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSONMetricPlan, reader *orderedJSONRowReader, query string, from, to, start, end time.Time, step time.Duration) error {
 	// The query argument limit asks VL to sort by timestamp. A final limit pipe
 	// bounds raw collection without that sort; local window evaluation sorts
@@ -4463,17 +4481,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			return err
 		}
 		labels = p.orderedJSONSpanSeriesLabels(lt, plan, reader.levels, row, labels, desc)
-		accepted := true
-		for _, value := range labels {
-			// Recorded Loki 3.7.10 drops a sample only when a replacement
-			// character survives in its final metric label values. A later
-			// drop or grouping that removes the label must keep the row.
-			if strings.ContainsRune(value, utf8.RuneError) {
-				accepted = false
-				break
-			}
-		}
-		if !accepted {
+		if labelsHoldReplacementChar(labels) {
 			continue
 		}
 		key := canonicalLabelsKey(labels)
