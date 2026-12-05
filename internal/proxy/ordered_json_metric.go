@@ -4109,7 +4109,7 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
-		// a fallback reads the full rows into the same reader, its budget already charged.
+		// a fallback reads the full rows into the same reader after discardReads: its budgets start over.
 		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
 			return series, err
 		}
@@ -4121,9 +4121,9 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 }
 
 // orderedJSONRowReader accumulates the samples of raw rows read by one
-// evaluation, possibly over several queries, under one row limit
-// (-manual-range-metric-row-limit) and one byte limit
-// (-ordered-json-metric-max-bytes).
+// evaluation, possibly over several queries that all answer it (time spans of one read), under one row limit
+// (-manual-range-metric-row-limit) and one byte limit (-ordered-json-metric-max-bytes). A read that does not answer
+// the request is discarded (discardReads) with its charge.
 type orderedJSONRowReader struct {
 	series       map[string]manualSeriesSamples
 	streamLabels map[string]map[string]string
@@ -4159,6 +4159,17 @@ func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 		limit:        limit,
 		maxBytes:     p.orderedJSONMetricMaxBytes(),
 	}, nil
+}
+
+// discardReads drops what a read that will not answer the request took: its series, and the rows and bytes it was
+// charged, so the read that answers the request has the whole row limit and byte limit, as without that read. The
+// bytes of a read are not kept (the scanner holds one row at a time), so only the series held memory, and clear
+// released them: the request's peak memory is that of its largest read, never the sum of two. A read that ends with
+// the limit error reports it before the series are dropped, so a discarded read never turns a window that fits the
+// limits into an error.
+func (r *orderedJSONRowReader) discardReads() {
+	clear(r.series)
+	r.rows, r.read = 0, 0
 }
 
 // readOrderedJSONMetricRows reads the rows query selects in [from, to] (both

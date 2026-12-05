@@ -897,11 +897,12 @@ func TestParsedValueRestrictionTooLongReadsFullRows(t *testing.T) {
 	}
 }
 
-// One evaluation has one row limit and one byte limit: when the restricted read is not proven (the window holds a
-// stored spelling of the label that it does not cover) and the request reads the full rows after it, the rows and
-// bytes the restricted read took stay charged to the request, so a request never reads up to twice its budget.
+// A restricted read that does not answer the request (the window holds a stored spelling of the label that it does
+// not cover) is discarded with its charge: the full read after it has the whole row limit and byte limit, so a window
+// whose full read fits the limits answers 200 as a read without a restriction does, and a window whose full read passes
+// a limit answers that limit's error, the same as the full read alone.
 // conformance: semantics/parsed-value-restriction
-func TestParsedValueRestrictionFallbackSharesReadBudget(t *testing.T) {
+func TestParsedValueRestrictionFallbackHasWholeReadBudget(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
@@ -912,30 +913,53 @@ func TestParsedValueRestrictionFallbackSharesReadBudget(t *testing.T) {
 	for _, budget := range []string{"rows", "bytes"} {
 		t.Run(budget, func(t *testing.T) {
 			b := newRestrictionBackend(t, rows)
-			p := newRestrictionProxy(t, b.url, 0)
-			if _, err := fullReadSeries(t, p, plan, start, end, time.Minute); err != nil || b.rawReads != 1 {
+			// proxy has a fresh unproven memo for each request: the restricted read is tried every time.
+			proxy := func(n int64) *Proxy {
+				p := newRestrictionProxy(t, b.url, 0)
+				switch budget {
+				case "rows":
+					p.rangeMetricRowLimit = int(n)
+				case "bytes":
+					p.orderedJSONMaxBytes = n
+				}
+				return p
+			}
+			want, err := fullReadSeries(t, proxy(0), plan, start, end, time.Minute)
+			if err != nil || b.rawReads != 1 {
 				t.Fatalf("full read: %v, reads %d", err, b.rawReads)
 			}
-			// The budget the full read alone takes: it answers within it.
-			switch budget {
-			case "rows":
-				p.rangeMetricRowLimit = len(rows)
-			case "bytes":
-				p.orderedJSONMaxBytes = b.rawBytes
-			}
-			if _, err := fullReadSeries(t, p, plan, start, end, time.Minute); err != nil {
+			fits := map[string]int64{"rows": int64(len(rows)), "bytes": b.rawBytes}[budget]
+			// The budget the full read alone takes: the request answers within it, after the restricted read.
+			if _, err := fullReadSeries(t, proxy(fits), plan, start, end, time.Minute); err != nil {
 				t.Fatalf("the full read alone must fit its budget: %v", err)
 			}
 			b.reset()
-			_, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
-			if b.rawReads != 2 {
-				t.Fatalf("raw reads %d, want the restricted read and then the full read", b.rawReads)
+			got, outcome, err := collectRestricted(t, proxy(fits), plan, start, end)
+			if b.rawReads != 2 || outcome != "uncovered" {
+				t.Fatalf("raw reads %d, outcome %q, want the restricted read and then the full read (uncovered)", b.rawReads, outcome)
 			}
+			if err != nil {
+				t.Fatalf("the full read fits the budget and the request answered %v", err)
+			}
+			if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, nil, start, end, time.Minute); g != w {
+				t.Fatalf("answer differs from the full read\n got: %s\nwant: %s", g, w)
+			}
+			// One under it: the full read alone passes the limit, and so does the request, with the same error.
+			_, wantErr := fullReadSeries(t, proxy(fits-1), plan, start, end, time.Minute)
+			if wantErr == nil {
+				t.Fatal("the full read alone must pass a budget one under its size")
+			}
+			b.reset()
+			_, outcome, err = collectRestricted(t, proxy(fits-1), plan, start, end)
 			if err == nil {
-				t.Fatal("the restricted read and the full read after it were charged to two budgets")
+				t.Fatal("a window over the budget answered 200")
 			}
-			if status, _, _ := lokiClientError(context.Background(), err); status == http.StatusOK {
-				t.Fatalf("err %v", err)
+			if b.rawReads != 2 || outcome != "uncovered" {
+				t.Fatalf("raw reads %d, outcome %q: the restricted read must run and fall back", b.rawReads, outcome)
+			}
+			wantStatus, wantType, wantText := lokiClientError(context.Background(), wantErr)
+			if status, errType, text := lokiClientError(context.Background(), err); status != wantStatus || errType != wantType || text != wantText {
+				t.Fatalf("over the budget the request answers %d %q %q, the full read alone %d %q %q", status, errType, text, wantStatus, wantType, wantText)
 			}
 		})
 	}

@@ -448,3 +448,68 @@ func TestParsedValueRestrictionVolumeMatchesRecordedLoki(t *testing.T) {
 		}
 	}
 }
+
+// A window that holds a stored field whose name can also give the label (error.name for error_name) sends the request
+// to the full read after the restricted read. With -json-line-fields-as-line-keys on, that request answers what the full
+// read alone answers at every -ordered-json-metric-max-bytes: 200 and the same series wherever the full read fits the
+// cap (including a cap smaller than the two reads together), the same error where it does not. Before, the restricted
+// read's bytes stayed charged and the request answered 500 ResourceExhausted for a cap between the two.
+// conformance: semantics/parsed-value-restriction
+func TestParsedValueRestrictionLineKeysUncoveredWindowAnswersAtEveryCap(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(10*time.Minute), s0.Add(10*time.Minute+3*time.Hour)
+	const value = "TimeoutError"
+	rows := placeholderVolumeRows(s0, value, 10)
+	for i := 3; i < len(rows); i += 100 {
+		if rows[i].vl != nil {
+			rows[i].vl["error.name"] = "stored"
+		}
+	}
+	query := `sum by (level, detected_level) (count_over_time({k8s_cluster_name="cluster-a"} | json | error_name="` + value + `" [60s]))`
+	b := newRestrictionBackend(t, rows)
+	// A listing that fails proves nothing: the restricted read is not proven (uncovered), the full read follows, and the
+	// memo of the unproven restriction makes a second request read the full rows alone.
+	b.fieldNames = func(w http.ResponseWriter) { http.Error(w, "unavailable", http.StatusServiceUnavailable) }
+	run := func(limit int64) (code int, series map[string]map[int64]string, body, outcome string, bytes int64) {
+		p := newVolumeProxy(t, b.url, 0, true)
+		p.orderedJSONMaxBytes = limit
+		b.reset()
+		code, series, body, outcome = runVolumeQuery(t, p, query, start, end, time.Minute)
+		bytes = b.rawBytes
+		b.reset()
+		code2, series2, body2, outcome2 := runVolumeQuery(t, p, query, start, end, time.Minute)
+		if outcome2 != "unproven_cached" {
+			t.Fatalf("second request outcome %q, want the memo (unproven_cached)", outcome2)
+		}
+		if code != code2 || body != body2 || !reflect.DeepEqual(series, series2) {
+			t.Fatalf("limit %d: the request answered %d %q, the full read alone %d %q", limit, code, body, code2, body2)
+		}
+		return code, series, body, outcome, bytes
+	}
+	code, want, body, outcome, total := run(0)
+	if code != http.StatusOK || outcome != "uncovered" {
+		t.Fatalf("uncapped: status %d (%s), outcome %q, want 200 and uncovered", code, body, outcome)
+	}
+	b.reset()
+	p := newVolumeProxy(t, b.url, 0, true)
+	runVolumeQuery(t, p, query, start, end, time.Minute)
+	b.reset()
+	runVolumeQuery(t, p, query, start, end, time.Minute) // the memo: the full read alone
+	full := b.rawBytes
+	if !(full > 0 && total > full) {
+		t.Fatalf("restricted plus full read %d bytes, full read alone %d: the shape does not fall back", total, full)
+	}
+	t.Logf("full read alone %d bytes, restricted read plus full read %d bytes", full, total)
+	for _, limit := range []int64{full, full + 1, (full + total) / 2, total - 1, total, 2 * total} {
+		code, got, body, _, _ := run(limit)
+		if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+			t.Fatalf("limit %d (full read %d, both reads %d): status %d %s, want 200 and the uncapped series", limit, full, total, code, body)
+		}
+	}
+	// A cap the full read passes: the request answers the error the full read alone answers.
+	if code, _, body, _, _ := run(full - 1); code == http.StatusOK {
+		t.Fatalf("limit %d, one under the full read: 200, want the limit error", full-1)
+	} else if !strings.Contains(body, "ResourceExhausted") {
+		t.Fatalf("limit %d: %d %s, want Loki's ResourceExhausted text", full-1, code, body)
+	}
+}
