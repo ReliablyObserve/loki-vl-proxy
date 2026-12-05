@@ -336,7 +336,6 @@ gap:
     - "6def276a"
     - "c48f928d"
     - "ef9bfaad"
-    - 'd5264820'
 perf:
   max_ratio: 2.0
   target_ratio: 1.0
