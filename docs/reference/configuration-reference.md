@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (389), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (391), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -285,6 +285,8 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-series-max-response-bytes` | int | `1073741824` | `extraArgs.series-max-response-bytes` | Maximum bytes of a /loki/api/v1/series answer, the union of every match[] selector. Above it the request fails like Loki's ingester path above grpc_server_max_send_msg_size: HTTP 500 `rpc error: code = ResourceExhausted desc = trying to send message larger than max (N vs. LIMIT)`, and nothing is cached. Loki bounds the answer by series count (about 4.8 bytes per series per byte of its limit), so 1 GiB is where Loki with a 64 MiB message limit stops; set it lower to protect replica memory. 0 uses the built-in default of 1 GiB |
 | `-stats-query-range-concurrency` | int | `0` | `extraArgs.stats-query-range-concurrency` | Maximum concurrent stats_query_range calls to VictoriaLogs. Drilldown Fields fires ~30 in parallel; capping prevents CPU storms. 0 = built-in default of 6. |
 | `-stats-query-range-inter-query-delay-ms` | int | `200` | `extraArgs.stats-query-range-inter-query-delay-ms` | minimum pause in ms between consecutive individual VL stats_query_range calls: the semaphore slot is held for this duration after each call completes, spreading the drilldown burst over time and reducing VL CPU spikes (0 disables) |
+| `-template-function-max-bytes` | int | `65536` | `extraArgs.template-function-max-bytes` | Maximum bytes one call of a line_format or label_format template function (repeat, indent, alignLeft, regexReplaceAll, b64enc, ...) may return; more returns HTTP 400 "limit reached while evaluating the query". 0 uses the built-in default of 65536 |
+| `-template-regexp-max-work` | int | `1073741824` | `extraArgs.template-regexp-max-work` | Maximum work of the regular-expression template functions (count, regexReplaceAll, regexReplaceAllLiteral) in one template run: pattern length on compile, and text length plus one times program size on each scan, charged before the scan; more returns HTTP 400 "limit reached while evaluating the query". 0 uses the built-in default of 1073741824 |
 
 ## observability
 

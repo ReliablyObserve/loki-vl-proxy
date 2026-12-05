@@ -38,6 +38,14 @@ const (
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
 	MetadataSeriesReadRows
+	// TemplateFunctionBytes bounds the bytes one call of a line_format or label_format template function may return
+	// (-template-function-max-bytes): repeat, indent, the align functions, the regular-expression replacements and the
+	// other functions whose value can outgrow their input.
+	TemplateFunctionBytes
+	// TemplateRegexpWork bounds the work the regular-expression template functions (count, regexReplaceAll,
+	// regexReplaceAllLiteral) may spend in one template run (-template-regexp-max-work): each pattern's length when it
+	// is compiled, and each scan's text length plus one times the pattern's program size, charged before the scan.
+	TemplateRegexpWork
 
 	// Count is the number of IDs, None included.
 	Count
@@ -58,6 +66,7 @@ const (
 	UnitRows
 	UnitEntries
 	UnitBytes
+	UnitSteps
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -90,6 +99,8 @@ var specs = [Count]struct {
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
+	TemplateFunctionBytes:  {"template_function_max_bytes", UnitBytes},
+	TemplateRegexpWork:     {"template_regexp_max_work", UnitSteps},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

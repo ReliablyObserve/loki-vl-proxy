@@ -418,14 +418,27 @@ func (p *Proxy) planHeldLevel(e *lineFieldExposure) {
 // line from structured metadata (lineFieldExposure). A line_format that stays
 // (a later stage reads its output, or there are several) rewrites the line,
 // so the query has VictoriaLogs copy the stored line aside first
-// (translator.TranslateLogQueryKeepingLine). Another profile, or a query that
-// is not a log query, is sent as is.
+// (translator.TranslateLogQueryKeepingLine). Another profile sends the query
+// as is, except a line_format no later stage reads whose template calls a
+// function (VictoriaLogs' format pipe has none): it is left out the same way
+// and rendered by the proxy from the stored line. A query that is not a log
+// query is sent as is.
 func (p *Proxy) backendLogQuery(query string) (string, bool) {
-	if !strings.Contains(query, "line_format") || !p.lokiCompatibleProfile() {
+	if !strings.Contains(query, "line_format") {
 		return query, false
 	}
 	lq, err := parsedLogQuery(query)
 	if err != nil {
+		return query, false
+	}
+	loki := p.lokiCompatibleProfile()
+	if !loki {
+		if !templateCalls(lq) {
+			return query, false
+		}
+		if stripped, ok := stripUnreadLineFormat(query, lq.Pipeline); ok {
+			return stripped, false
+		}
 		return query, false
 	}
 	formats := 0

@@ -3217,6 +3217,16 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if p.answerEmptyResult(w, r, "query_range", logqlQuery, start) {
 		return
 	}
+	// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
+	if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
+		status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
+		if !served {
+			status = p.fail(w, r, err)
+		}
+		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+		return
+	}
+	r = r.WithContext(withTemplatesChecked(r.Context()))
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
 	r = p.withPlaceholderExclusion(r, logqlQuery)
 	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).
@@ -3259,7 +3269,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	stepsRun := queryStepsRunFor(r)
 	// Skip inner p.cache when compatCacheMiddleware is active — it handles the
 	// outer response capture and store, making a nested inner cache redundant.
-	cacheable := !p.streamResponse && !compatCacheIsActive(r.Context()) && stepsRun == nil
+	cacheable := !p.streamResponse && !compatCacheIsActive(r.Context()) && stepsRun == nil && !queryCallsNow(logqlQuery)
 	if cacheable {
 		cacheKey = p.queryRangeCacheKey(r, logqlQuery)
 		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok {
@@ -3779,6 +3789,16 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if p.answerEmptyResult(w, r, "query", logqlQuery, start) {
 		return
 	}
+	// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
+	if err := p.templateRootRefusal(r.Context(), logqlQuery, true); err != nil {
+		status, served := p.serveTemplatePipeline(w, r, logqlQuery, true)
+		if !served {
+			status = p.fail(w, r, err)
+		}
+		p.metrics.RecordRequest("query", status, time.Since(start))
+		return
+	}
+	r = r.WithContext(withTemplatesChecked(r.Context()))
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, false)
 	r = p.withPlaceholderExclusion(r, logqlQuery)
 	// Loki's structured-metadata series for the stats reads of a series per stream (metadata_series.go).

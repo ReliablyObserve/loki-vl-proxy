@@ -40,6 +40,8 @@ const (
 	flagJSONErrorCheckMemoMaxTextBytes = "-json-error-check-memo-max-text-bytes"
 
 	flagMetadataSeriesMaxReadRows = "-structured-metadata-series-max-read-rows"
+	flagTemplateFunctionMaxBytes  = "-template-function-max-bytes"
+	flagTemplateRegexpMaxWork     = "-template-regexp-max-work"
 )
 
 var boundFlags = [limitspec.Count]string{
@@ -57,6 +59,8 @@ var boundFlags = [limitspec.Count]string{
 	limitspec.JSONErrorMemoBytes:     flagJSONErrorCheckMemoMaxBytes,
 	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
 	limitspec.MetadataSeriesReadRows: flagMetadataSeriesMaxReadRows,
+	limitspec.TemplateFunctionBytes:  flagTemplateFunctionMaxBytes,
+	limitspec.TemplateRegexpWork:     flagTemplateRegexpMaxWork,
 }
 
 // boundWhat names what each bound counts, for the request error log line.
@@ -75,6 +79,8 @@ var boundWhat = [limitspec.Count]string{
 	limitspec.JSONErrorMemoBytes:     "bytes of marked query texts remembered",
 	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
 	limitspec.MetadataSeriesReadRows: "rows of one VictoriaLogs read with the structured-metadata series identity",
+	limitspec.TemplateFunctionBytes:  "bytes one template function call returns",
+	limitspec.TemplateRegexpWork:     "regular-expression steps of one template run",
 }
 
 // requestBounds are the values of the resolver's bounds for one request.
@@ -98,6 +104,8 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.JSONErrorMemoBytes] = int64(l.JSONErrorCheckMemoMaxBytes)
 	b.values[limitspec.JSONErrorMemoTextBytes] = int64(l.JSONErrorCheckMemoMaxTextBytes)
 	b.values[limitspec.MetadataSeriesReadRows] = int64(l.MetadataSeriesReadRows)
+	b.values[limitspec.TemplateFunctionBytes] = int64(l.TemplateFunctionBytes)
+	b.values[limitspec.TemplateRegexpWork] = int64(l.TemplateRegexpWork)
 	return b
 }
 

@@ -341,6 +341,36 @@
       "require_non_empty": true
     },
     {
+      "id": "line_format_line_function",
+      "family": "formatting",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\",env=\"production\"} | line_format \"[{{.app}}] {{ __line__ }}\"",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
+      "id": "line_format_timestamp_function",
+      "family": "formatting",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\",env=\"production\"} | line_format \"{{ __timestamp__ | unixEpochNanos }} {{ __line__ | trunc 20 | upper }}\"",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
+      "id": "line_format_sprig_functions",
+      "family": "formatting",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\",env=\"production\"} | json | line_format \"{{ .method | lower }} {{ .path | trunc 12 | upper }} {{ add 1 (.status | int) }}\"",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
       "id": "count_over_time_by_level",
       "family": "metric_aggregation",
       "endpoint": "query_range",

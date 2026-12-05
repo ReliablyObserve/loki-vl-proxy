@@ -745,6 +745,7 @@
       "internal/proxy/series_limit_loki_cut_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/sum_without_differential_test.go",
+      "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/tenant_query_limits_test.go",
       "internal/proxy/topk_over_aggregation_differential_test.go",
       "internal/proxy/topk_over_aggregation_test.go",
@@ -889,6 +890,7 @@
       "internal/proxy/stream_metadata_test.go",
       "internal/proxy/stream_tag_restore_test.go",
       "internal/proxy/stream_window_chunks_test.go",
+      "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/tenant_query_limits_test.go",
       "internal/proxy/topk_over_aggregation_differential_test.go",
       "internal/proxy/topk_over_aggregation_test.go",
@@ -2443,6 +2445,16 @@
       "internal/proxy/line_format_error_test.go",
       "test/e2e-compat/line_format_error_test.go"
     ],
+    "semantics/line-format-template-functions": [
+      "internal/proxy/line_format_funcs_recorded_loki_test.go",
+      "internal/proxy/line_format_funcs_route_test.go",
+      "internal/proxy/line_format_funcs_test.go"
+    ],
+    "semantics/line-format-template-functions-on-victorialogs": [
+      "internal/proxy/line_format_funcs_route_test.go",
+      "internal/proxy/template_pipeline_loki_test.go",
+      "internal/proxy/template_pipeline_test.go"
+    ],
     "semantics/live-request-not-cancelled-by-sibling": [
       "internal/proxy/backend_stale_cancel_test.go"
     ],
@@ -3792,7 +3804,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 827,
+  "registry_items": 832,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5263,6 +5275,16 @@
       "profiles/tail-line-format-parse-error-status",
       "semantics/line-format-template-error-keeps-entry"
     ],
+    "internal/proxy/line_format_funcs_recorded_loki_test.go": [
+      "semantics/line-format-template-functions"
+    ],
+    "internal/proxy/line_format_funcs_route_test.go": [
+      "semantics/line-format-template-functions",
+      "semantics/line-format-template-functions-on-victorialogs"
+    ],
+    "internal/proxy/line_format_funcs_test.go": [
+      "semantics/line-format-template-functions"
+    ],
     "internal/proxy/listed_window_chunks_merge_test.go": [
       "metric-identity/structured-metadata-splits-series"
     ],
@@ -6410,6 +6432,14 @@
       "semantics/error-layer-internal-go-text",
       "semantics/tail-ends-on-vl-row-rate-limit",
       "vl-live-tail-row-rate-limit"
+    ],
+    "internal/proxy/template_pipeline_loki_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/line-format-template-functions-on-victorialogs"
+    ],
+    "internal/proxy/template_pipeline_test.go": [
+      "semantics/line-format-template-functions-on-victorialogs"
     ],
     "internal/proxy/tenant_auth_parity_test.go": [
       "semantics/tenant-header-loki-answers",
@@ -8582,7 +8612,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1055,
+  "tests_with_markers": 1060,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8612,6 +8642,7 @@
     "limits/series-limit-error-per-split",
     "limits/series-response-cap",
     "limits/sort-byte-metric-additional-series-cut",
+    "line-format-template-functions",
     "loki-error-phases",
     "loki_api_v1_cache_generation_numbers",
     "loki_api_v1_format_query",
@@ -8668,6 +8699,7 @@
     "semantics/keep-matcher-unwrap-series",
     "semantics/label-format-function-composition-content-selection",
     "semantics/label-format-function-literal-output",
+    "semantics/label-format-label-missing-from-metric-series",
     "semantics/label-replace-around-vector",
     "semantics/label-replace-json-count-evaluation-failure",
     "semantics/last-over-time-line-filter-offset-points",
@@ -8714,6 +8746,7 @@
     "semantics/stream-label-shadowed-after-json-parser",
     "semantics/stream-level-shadowed-by-ingest-json-key",
     "semantics/tail-history-limit-above-max-entries",
+    "semantics/template-function-stages-the-proxy-does-not-run",
     "semantics/translator-folds-binary-by-operand-without",
     "semantics/translator-reads-vector-operand-as-text",
     "semantics/typed-negative-filter-stage-composition-extra-entries",
@@ -8741,5 +8774,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 557
+  "wired_items": 559
 }

@@ -249,6 +249,8 @@ extraArgs:
   # binary-metric-max-operand-samples: "1000000"        # samples of one binary operand the join reads (read again matched-only first); HTTP 400 above it; per tenant
   # binary-metric-max-output-samples: "1000000"         # samples of the answers the proxy evaluates for one request; HTTP 400 above it; per tenant
   # metric-eval-max-points: "1000000"                   # evaluation points of one proxy-evaluated metric window; HTTP 400 above it; per tenant
+  # template-function-max-bytes: "65536"                # bytes one line_format/label_format template function call returns; HTTP 400 above it
+  # template-regexp-max-work: "1073741824"             # regexp steps (text bytes x program size) of one template run; HTTP 400 above it
   # json-error-check-max-probes: "16"                 # range aggregations of one metric query checked for JSON parser errors; later ones are not checked
   # json-error-check-max-probe-depth: "64"            # query depth the JSON parser error check walks
   # json-error-check-max-hits: "256"                  # spans one request records for JSON parser error confirmation

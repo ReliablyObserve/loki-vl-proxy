@@ -1,0 +1,101 @@
+id: semantics/line-format-template-functions-on-victorialogs
+pending: true
+title: A template that calls a function and whose output the answer reads runs on the proxy, with Loki's answers (fixed for the shapes the proxy runs)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  The proxy renders a line_format template itself
+  (semantics/line-format-template-functions) when no later stage reads its
+  output: backendLogQuery leaves it out of the VictoriaLogs query and the
+  proxy formats the stored line. Every other template went to VictoriaLogs'
+  `format` pipe, which knows `<field>` and no template function: it wrote the
+  text of a call into the line or the label. Where the answer reads that
+  output, the answer was wrong (the template's text as a label value, a line
+  filter or a byte count over the template's text, a grouping by it) or 400:
+
+  - a line_format followed by a line filter, a parser, decolorize, or a
+    template that calls __line__, in a log or a metric query;
+  - a line_format in bytes_over_time or bytes_rate;
+  - a label_format value that survives to the answer (a log query; a metric
+    query whose aggregation keeps the label: no aggregation, a `by` that names
+    it, topk, sort) or that a later stage reads (a label filter, a template).
+
+  The proxy now runs those stages itself (the template pipeline evaluator,
+  internal/proxy/template_pipeline.go). The query's pipeline is split before
+  its first template stage that calls a function. The stages before it (the
+  prefix) are answered as before: a log query through the proxy's own log
+  route (a nested query_range request, its labels categorized), paged until
+  the limit fills or the window ends, each page four times larger than the
+  last up to -max-entries-limit-per-query; a range aggregation whose stages
+  from the split read and write labels only (a label_format whose templates
+  read neither the line nor the entry time, label filters, drop, keep)
+  through the proxy's own metric routes, the count or the bytes of the prefix
+  per series (VictoriaLogs' stats, no raw rows), the stages run once per
+  series and the series that end with the same labels added up; any other
+  range aggregation as raw rows through the raw-row evaluator's reader (one streamed VictoriaLogs read,
+  split in time chunks past its bounds, a sample per grid interval) when the
+  prefix is a selector and line filters, else through the log route. The
+  stages from the split run over each entry as Loki's pipeline runs them:
+  line_format and label_format with every template function, the line
+  filters, the label filters (with and, or and parentheses), drop, keep,
+  decolorize and the json and logfmt parsers with no parameters, with Loki's
+  label categories (a template's value and a rename's target are parsed
+  labels), Loki's TemplateFormatErr and LabelFilterErr, and Loki's query
+  optimizer (a line_format no line filter or parser reads is left out of a
+  count or a rate). A range aggregation over them (count_over_time, rate,
+  bytes_over_time, bytes_rate, with an offset or none) is built on the
+  raw-row evaluator's grid, then
+  the vector aggregations around (sum, avg, min, max, count, topk, bottomk,
+  sort, sort_desc); an entry left with an error is Loki's pipeline error. A
+  binary operation whose join reads the label (the labels it matches on), on
+  an operand the evaluator runs, is answered by the binary evaluator over its
+  operands, each asked alone, so that operand carries every label of its
+  series; an operand the evaluator does not run keeps the decision of the
+  labels the aggregations around keep.
+
+  The entries read are bounded by -manual-range-metric-row-limit, the series
+  by the series limit, the samples by -ordered-json-metric-max-samples, the
+  template functions by -template-function-max-bytes and
+  -template-regexp-max-work, all through the limit resolver and the one error
+  layer. A shape the evaluator does not run keeps Loki's fixed 500, open in
+  semantics/template-function-stages-the-proxy-does-not-run.
+
+  A template whose output no answer reads (a line_format under
+  count_over_time, a label_format the aggregation drops or a later drop
+  removes) is sent as before: its text changes nothing, and the answer equals
+  Loki's.
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: '{app="api"} | line_format "{{ __line__ | upper }}" |= "API"'
+      - query: '{app="api"} | label_format x="{{ .env | upper }}" | x="API"'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api"} | line_format "{{ __line__ | upper }}" |= "API"'
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200; the lines in upper case that contain "API", newest first, up to
+    the limit, as Loki answers.
+gap:
+  status: fixed
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the answer is log lines or a metric; the answers are compared with Loki''s engine over the same lines (TestTemplatePipelineMatchesLoki) and on a stack'
+  effort: L
+  area: 'internal/proxy template_pipeline.go (the evaluator), templateRootRefusal (line_format_funcs.go) and the raw-row reader (ordered_json_metric.go, time_chunks_rows.go)'
+  loki: 'runs the template on every entry before the next stage, with the same function set for line_format and label_format'
+  proxy: 'answered the template''s text where the answer reads it (a wrong 200, or 400)'
+  planned_test: 'TestTemplatePipelineMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
+  fixed_by: "this change"
+  clusters: []

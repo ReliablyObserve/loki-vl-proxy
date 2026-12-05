@@ -288,6 +288,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoBytes:     "JSONErrorMemoBytes",
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
 		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
+		limitspec.TemplateFunctionBytes:  "TemplateFunctionBytes",
+		limitspec.TemplateRegexpWork:     "TemplateRegexpWork",
 	}
 	name, ok := names[id]
 	if !ok {

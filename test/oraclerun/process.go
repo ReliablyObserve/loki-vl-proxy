@@ -17,6 +17,9 @@ type ProcessCase struct {
 	// Metadata is the line's structured metadata; WithCategories asks for the categories of the labels of a kept line.
 	Metadata       map[string]string `json:"metadata,omitempty"`
 	WithCategories bool              `json:"categories,omitempty"`
+	// TimestampNs is the time of the line in nanoseconds since the Unix epoch, read by a template that calls
+	// __timestamp__. Zero keeps the answers recorded before the field existed under their keys.
+	TimestampNs int64 `json:"ts,omitempty"`
 }
 
 // ProcessAnswer is what Loki's pipeline of the query makes of the line (test/oracle/loki process): Keep is whether

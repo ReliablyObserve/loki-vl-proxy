@@ -1,0 +1,57 @@
+id: semantics/template-function-stages-the-proxy-does-not-run
+pending: true
+title: A template that calls a function and whose output the answer reads, in a shape the template pipeline evaluator does not run, answers Loki's fixed 500 (open)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+evidence: needs recording
+why: |
+  The template pipeline evaluator (semantics/line-format-template-functions-on-victorialogs)
+  runs on the proxy the stages from the first template that calls a function:
+  line_format, label_format, line filters, label filters, drop, keep,
+  decolorize and the json and logfmt parsers with no parameters, in a log
+  query or in count_over_time, rate, bytes_over_time or bytes_rate (with an
+  offset or none) under sum, avg, min, max, count, topk, bottomk, sort or
+  sort_desc. A query whose template output the answer reads in another shape
+  still answers Loki's fixed `500 Internal Server Error` (notServed, construct
+  template-function-on-victorialogs), where Loki answers 200:
+
+  - a regexp, pattern or unpack parser after the template, a json parser
+    with expressions, a logfmt parser with flags or keys;
+  - an unwrap range function (sum_over_time, avg_over_time, quantile_over_time
+    and the others) whose pipeline holds such a template;
+  - another range function or vector aggregation (absent_over_time,
+    stddev, quantile, count_values, label_replace around the metric);
+  - the log query of a live tail with a stage after such a template.
+
+  main answers these with the template's text as the line or the label (a
+  wrong 200) or 400. The refusal keeps the template's text out of the answer.
+  Closing the gap means running the other parsers and the unwrap conversion on
+  the proxy over the entries the evaluator already reads.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api"} | line_format "{{ __line__ | lower }}" | regexp "(?P<verb>[a-z]+)"'
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    Loki: HTTP 200, the lowered lines with the first word of each as the
+    parsed label verb. The proxy: HTTP 500 `Internal Server Error`.
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the answer is log lines or a metric; this is an open gap, held to a refusal'
+  effort: L
+  area: 'internal/proxy template_pipeline.go (templateStageRuns, templatePipelinePlanOf) and templateRootRefusal (line_format_funcs.go)'
+  loki: 'runs the template on every entry before the next stage, a parser and an unwrap included'
+  proxy: 'answers Loki''s fixed 500 where VictoriaLogs would print the template''s text into what the answer reads (main: that text, or 400)'
+  planned_test: 'TestTemplatePipelinePlanShapes and TestTemplateFunctionRefusedOnEveryRoute (internal/proxy) hold the refusal of these shapes; the Loki comparison comes with their evaluation'
+  clusters: []

@@ -1804,6 +1804,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/proxy.go handleQueryRange",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r, offsetRefusal(offsetErr)",
       "kind": "layer",
       "message": null,
@@ -1919,6 +1931,18 @@
       "status_token": null,
       "where": "internal/proxy/proxy.go handleQueryRange",
       "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/proxy.go handleQuery",
+      "writer": "fail"
     },
     {
       "dynamic": false,
@@ -2679,6 +2703,18 @@
     {
       "dynamic": false,
       "error_text": false,
+      "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/template_pipeline.go serveTemplatePipeline",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
       "error_type": "bad_data",
       "expression": "msg",
       "kind": "literal",
@@ -2865,11 +2901,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 199,
+        "count": 202,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 195,
+        "layer_sites": 198,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2877,6 +2913,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 231
+    "call_sites": 234
   }
 }

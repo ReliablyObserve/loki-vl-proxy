@@ -1,0 +1,47 @@
+id: semantics/label-format-label-missing-from-metric-series
+pending: true
+title: A label a label_format writes is missing from the series of a metric query, so a binary operation joins series Loki does not join (open)
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+evidence: needs recording
+why: |
+  `count_over_time({app="lf"} | label_format x="lit" [10m])` answers, on Loki
+  3.7.10, one series per stream with x="lit". The proxy answers the same
+  series without x, for a literal value and for a field reference
+  (`label_format x="{{ .env }}"`) alike: the label the format writes does not
+  reach the metric's series on this route. A binary operation then finds a
+  pair Loki does not find: `count_over_time({app="lf"} | label_format
+  x="lit" [10m]) / count_over_time({app="lf"} [10m])` and the same under
+  `sum by (env)` answer an empty vector on Loki and one series per env (value
+  1) on the proxy. The base commit answers the same. With a function in the
+  template the shape is answered as Loki answers it (the template pipeline
+  evaluator answers the operand with every label of its series,
+  semantics/line-format-template-functions-on-victorialogs); without one it
+  still differs.
+
+  Observed on a stack (Loki 3.7.10, VictoriaLogs v1.54.0 and v1.49.0, the same
+  lines pushed to both) during the template function change.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'count_over_time({app="api"} | label_format x="lit" [10m])'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    One series per stream with x="lit", as Loki answers; the binary operation
+    over it and a series without x answers an empty vector.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'the metric route of a label_format without a function (the translation of label_format into the VictoriaLogs stats query and the series labels it reads back)'
+  loki: 'a label_format label is a parsed label of every entry and a label of every metric series that keeps it'
+  proxy: 'the series carry the stream labels without the label_format label'
+  planned_test: 'a Loki engine comparison of count_over_time over label_format with a literal and a field reference, alone and under a binary operation'
+  clusters: []

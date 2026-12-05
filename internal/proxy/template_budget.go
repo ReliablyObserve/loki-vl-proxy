@@ -23,6 +23,16 @@ type templateOutput struct {
 	remaining int
 }
 
+// charge takes n bytes of the output's budget without writing them: the lines of an answer the template pipeline
+// evaluator keeps (templatePipelineLogs).
+func (b *templateOutput) charge(n int) error {
+	if n > b.remaining {
+		return templateLimitError("line_format output limit exceeded")
+	}
+	b.remaining -= n
+	return nil
+}
+
 func (b *templateOutput) Write(p []byte) (int, error) {
 	if len(p) > b.remaining {
 		return 0, templateLimitError("line_format output limit exceeded")
@@ -121,21 +131,6 @@ func boundedTemplateEscape(fn func(string) string) func(...any) (string, error) 
 		}
 		return boundedTemplateString(fn)(s)
 	}
-}
-
-func boundedTemplateReplace(s, old, replacement string, n int) (string, error) {
-	count := strings.Count(s, old)
-	if n >= 0 && n < count {
-		count = n
-	}
-	if growth := len(replacement) - len(old); growth > 0 && count > (maxFormattedLineBytes-len(s))/growth {
-		return "", templateLimitError("line_format replacement limit exceeded")
-	}
-	result := strings.Replace(s, old, replacement, n)
-	if len(result) > maxFormattedLineBytes {
-		return "", templateLimitError("line_format replacement limit exceeded")
-	}
-	return result, nil
 }
 
 func boundedTemplateString(fn func(string) string) func(string) (string, error) {

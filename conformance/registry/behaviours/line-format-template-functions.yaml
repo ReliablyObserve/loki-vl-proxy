@@ -1,0 +1,185 @@
+id: line-format-template-functions
+kind: semantics
+title: A line_format template runs every function the request validation accepts, from one list of names, with Loki's answers
+
+loki: |
+  line_format (and label_format) templates are Go text/template with the
+  builtins, a function map of Loki's own, a subset of the Sprig functions and
+  two functions that read the entry, __line__ and __timestamp__. The public
+  documentation lists them
+  (https://grafana.com/docs/loki/latest/query/template_functions/). The
+  answers of each, edge arguments included, are recorded from Loki's pipeline
+  (test/oracle/loki process): testdata/loki_engine/line_format_functions.jsonl.gz.
+
+victorialogs: |
+  Not used for a template with a function: VictoriaLogs' format pipe knows
+  `<field>` and no function. The line_format at the end of a pipeline is left
+  out of the VictoriaLogs query and rendered on the proxy from the stored line
+  (backendLogQuery).
+
+proxy: |
+  logql.TemplateFunctionNames is the one list of names. The request validation
+  parses a template with it, and line_format_funcs.go implements each name
+  with Loki's argument order, result type, values and error texts. The proxy
+  refuses to start, and TestLineFormatFunctionRegistry fails, when the list and
+  the implementation differ in either direction. The renderer binds __line__
+  and __timestamp__ to the entry it formats.
+
+implementation:
+  - internal/logql/stage_validate.go
+  - internal/proxy/line_format_funcs.go
+  - internal/proxy/postprocess.go
+  - internal/proxy/template_budget.go
+  - internal/proxy/loki_profile.go
+  - internal/proxy/query_translation.go
+  - internal/proxy/response_key_fences.go
+  - internal/proxy/middleware.go
+  - internal/proxy/proxy.go
+  - internal/proxy/multitenant.go
+  - internal/proxy/template_pipeline.go
+
+decisions:
+  - id: one-list-of-function-names
+    chosen: 'The validation and the renderer read one list of names, and the proxy refuses to start when a name has no implementation'
+    over: [a second list in the renderer (the cause of the bug: twenty names rendered, sixty accepted), implementations inside the validation package]
+    why: |
+      The validation accepted every name Loki accepts with a stub body, and
+      the renderer built its own small function map. A template passed
+      validation and failed at render with `function "__line__" not defined`.
+      The names stay in the validation package, which the renderer imports;
+      the implementations stay in internal/proxy.
+    evidence: 'TestLineFormatFunctionRegistry checks both directions and that the validation accepts every name; init panics when a name has no implementation'
+    code: [internal/logql/stage_validate.go, internal/proxy/line_format_funcs.go]
+    tests: [TestLineFormatFunctionRegistry]
+    quality: 'No name passes validation and fails to render.'
+    pending: false
+
+  - id: answers-held-to-recorded-loki
+    chosen: 'Each function is written from Loki''s recorded answers (values, printed types, error texts) and the public documentation, and replayed against them'
+    over: [the documentation alone (it leaves the failure mode, the printed type and the edge values open: 14 of the first 209 probed rows differed), importing the Sprig module (a new dependency tree for a part of the list; Loki's own functions would still be written here)]
+    why: |
+      The recording settled what the documentation leaves open: bytes returns
+      a float (1.5MB prints 1.5e+06), unixToTime reads only 5, 10, 13, 16 or
+      19 characters, a text becomes a whole number only from Go integer syntax
+      or decimal digits with a dropped fraction, the float functions other
+      than maxf and minf compute in decimal (0.1 plus 0.2 is 0.3, divf rounds
+      at 16 decimal places and fails on 0), toDate of a text the layout does
+      not read is the zero time, an unknown zone is UTC, fromJson of no JSON is
+      nothing, a negative align width keeps the text, default takes any type,
+      and a slice past the text, a division by zero or a negative repeat count
+      fail with Go's run-time text. `._line` is a label like any other.
+    evidence: 'TestLineFormatFunctionsMatchRecordedLoki: 344 templates, line, __error__ and __error_details__ equal to Loki v3.7.10 (pipeline oracle, recorded in UTC)'
+    code: [internal/proxy/line_format_funcs.go]
+    tests: [TestLineFormatFunctionsMatchRecordedLoki, TestLineFormatNumberConversions, TestLineFormatHasNoLineField]
+    quality: 'Every recorded row equal to Loki; a changed function fails the replay.'
+    pending: false
+
+  - id: local-zone-of-the-process
+    chosen: 'The template functions read the local zone of the proxy process for __timestamp__, date, toDate, now and unixToTime'
+    over: [UTC always (Loki answers in its own process zone: a probe recorded under Asia/Tokyo printed +0900 JST), a flag naming the zone]
+    why: |
+      Loki reads the local zone of its process; the proxy reads its own, so
+      the two agree when they run in the same zone, UTC in the published
+      images. The recording is made and replayed in UTC (the test sets the
+      zone; recording refuses another).
+    evidence: 'a probe recording under TZ=Asia/Tokyo differed from UTC exactly on __timestamp__, date, toDate and unixToTime rows; the committed recording is in UTC'
+    code: [internal/proxy/line_format_funcs.go]
+    tests: [TestLineFormatFunctionsMatchRecordedLoki]
+    quality: 'Same zone, same answer.'
+    pending: false
+
+  - id: functions-are-bounded-through-the-limit-resolver
+    chosen: 'Two resolver bounds: -template-function-max-bytes for every value a function can grow past its input (checked before the value is built where the size is known first), -template-regexp-max-work for the regular-expression functions of one run (pattern length on compile, text length plus one times program size before each scan)'
+    over: [inline bounds next to the template budgets (outside the resolver, uncounted by TestLimitSites), no bound (a crafted repeat count allocates without limit; a pattern of a large label over a large line scans for minutes inside one call that nothing can cancel)]
+    why: |
+      A template is client input. Loki has no such bound and answers 200; the
+      proxy answers Loki's 400 `limit reached while evaluating the query`
+      (registry semantics/limits-group-d-known-difference) through
+      limitExceeded, counted in loki_vl_proxy_limit_hits_total. The byte bound
+      defaults to the line budget (64 KiB), so a value that could still fit a
+      line is never refused. The work bound defaults to 2^30 steps, about one
+      to five seconds of one core. Go's regular expressions are RE2, linear in
+      the text and the program.
+    evidence: 'TestLineFormatFunctionBounds (a row per growing function, over and under the bound, 0 lifts it), TestLineFormatRegexpWorkIsBounded (a 140 KB pattern over a 500 KB text refused before the scan; a loop of scans stopped by one budget), FuzzLineFormatTemplateRender, TestLineFormatRandomTemplatesStayBounded'
+    code: [internal/proxy/line_format_funcs.go, internal/proxy/limit_resolver.go, internal/limitspec/limitspec.go, internal/config/limits.go]
+    tests: [TestLineFormatFunctionBounds, TestLineFormatRegexpWorkIsBounded, TestLimitSites, FuzzLineFormatTemplateRender]
+    benchmark: BenchmarkApplyLineFormatTemplate
+    quality: 'A client template cannot make a function hold more than the byte bound or a run spend more regular-expression work than the work bound.'
+    pending: false
+
+  - id: now-is-kept-out-of-the-answer-caches
+    chosen: 'A query whose template calls now bypasses the response caches (the compat cache, the inner query_range cache, the multi-tenant merge cache)'
+    over: [caching the answer with its stale now]
+    why: |
+      now reads the clock when the request runs. A cached answer would repeat
+      the time of the first request until it expires. The VictoriaLogs-facing
+      caches hold rows before the template runs and are unchanged. The screen
+      reads the memoised parsed query of the handler's text, behind a check
+      for `_format` in any letter case.
+    evidence: 'TestLineFormatNowIsNotCached: two requests read two clocks and ask VictoriaLogs twice; a template without now asks once for three requests. TestQueryCallsTemplateFunctionReadsEverySpelling'
+    code: [internal/proxy/line_format_funcs.go, internal/proxy/middleware.go, internal/proxy/proxy.go, internal/proxy/multitenant.go]
+    tests: [TestLineFormatNowIsNotCached, TestQueryCallsTemplateFunctionReadsEverySpelling]
+    quality: 'The lines of an answer that calls now carry the time of its own request.'
+    pending: false
+
+  - id: template-stages-run-on-the-proxy
+    chosen: 'The stages from the first template that calls a function run on the proxy over what the proxy''s own routes return for the stages before it (the prefix): a log query pages the prefix through the log route (a nested query_range, labels categorized, each page four times larger than the last up to -max-entries-limit-per-query); a range aggregation whose later stages read labels only takes the prefix''s count or bytes per series from the metric routes (VictoriaLogs'' stats) and runs the stages once per series; any other range aggregation reads the prefix as raw rows with the raw-row evaluator''s reader and grid when it is a selector and line filters, else through the log route'
+    over: [Loki''s fixed 500 for the class (the hand-back before: a kept difference is not an answer), the template''s text as the line or the label (main), reading raw rows for a log query too (the log route already gives the label categories and detected_level Loki gives; the raw rows would need them rebuilt), the label filter refill and its page cap (-label-filter-refill-max-pages answers fewer lines than the limit once the cap is spent), a nested log page per metric read (85 ms and 1.2 M allocations for an hour of 21600 lines in the benchmark; the raw reader takes one streamed read), raw rows for a metric whose later stages read labels only (2.0-3.6x Loki over an hour of lines; the per-series counts answer it from VictoriaLogs'' stats)]
+    why: |
+      VictoriaLogs' format pipe has no template functions, so no text sent to
+      VictoriaLogs can run them. The prefix keeps every route of before
+      (caches, windows, the stages the routes run on the proxy), so the
+      entries the stages read are the ones the proxy answers for the prefix,
+      which equal Loki's. The stages are run as Loki's pipeline runs them,
+      from Loki's code and recorded answers: a template's value and a rename's
+      target are parsed labels, the templates of one label_format read the
+      labels as they were at its first template, a template error and a
+      failed conversion keep the entry with Loki's error labels (a numeric
+      filter does not replace an error already set, an ip() filter keeps an
+      entry with an error), Loki's optimizer leaves out of a count or a rate a
+      line_format no line filter or parser reads, a json or logfmt parser
+      leaves a key a parsed label already holds, `and` and `or` label filters
+      run as Loki's BinaryLabelFilter, an offset moves each window back. Memory
+      is bounded by
+      construction: one page at a time, the limit's entries of a log query,
+      two samples a series and step of a metric. A binary operation whose join
+      reads the label of an operand the evaluator runs is answered by the
+      binary evaluator over its operands, each asked alone through the
+      handlers, so that operand carries every label of its series; any other
+      operand keeps the decision of before, so no query main answered as Loki
+      is refused for its join.
+    evidence: 'TestTemplatePipelineMatchesLoki: 72 log requests (18 shapes, each limit, direction and encoding) and 50 metric requests (25 shapes, range and instant, binary operations included) equal to Loki 3.7.10''s engine over the same lines, on VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle; the stack table of the change (every served row equal to Loki)'
+    code: [internal/proxy/template_pipeline.go, internal/proxy/line_format_funcs.go, internal/proxy/proxy.go, internal/proxy/ordered_json_metric.go, internal/proxy/time_chunks_rows.go, test/oracle/loki/engine/main.go]
+    tests: [TestTemplatePipelineMatchesLoki, TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestTemplatePipelineRequestFailures, TestTemplatePipelineDecodesThePrefix, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute]
+    benchmark: BenchmarkTemplatePipeline
+    quality: 'Every answer of the class equals Loki''s; the entries read are bounded by -manual-range-metric-row-limit through the limit resolver, and a refused shape answers Loki''s fixed 500, never the template''s text.'
+    pending: false
+
+  - id: template-output-refused-where-the-proxy-does-not-run-it
+    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route'
+    over: [answering the template''s text as a line or a label (main), deciding per translated operand (a binary side alone has no aggregation around it and was refused where main answered as Loki)]
+    why: |
+      See semantics/template-function-stages-the-proxy-does-not-run, kept
+      open: a regexp, pattern or unpack parser (or a json or logfmt parser
+      with parameters) or an unwrap after the template, another range
+      function or vector aggregation, a live tail with a later stage.
+    evidence: 'TestTemplatePipelinePlanShapes (the shapes the evaluator leaves to the refusal), TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer'
+    code: [internal/proxy/line_format_funcs.go, internal/proxy/query_translation.go]
+    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
+    quality: 'No answer carries a template''s text where Loki answers the formatted line or label; no answer main got right changes.'
+    pending: false
+
+  - id: changed-answers-are-fenced
+    chosen: 'A response key fence (@template-functions-v1:) for a query whose answer this change moves: a template that calls default or reads ._line, and the refused class'
+    over: [no fence (answers cached before, up to the settled TTL, would keep the earlier lines and labels), a fence on every template that calls a function (a key change and an allocation on queries whose answer did not move: main answered 400 to a function it lacked, never cached, or the same 200)]
+    why: |
+      default of a value that is no text, `._line`, and the refused shapes
+      answered 200 before with another answer. The fence reads the memoised
+      parsed tree behind the `_format` screen (a log query from its tree, as
+      backendLogQuery reads it), so every spelling the parser reads fires it,
+      and it ends the chains, so no other key changes.
+    evidence: 'TestResponseKeyFencesFireOnTheSpellingsTheParserReads, FuzzResponseKeyFencesMatchParsedTree, TestResponseKeyFencesByteIdentical'
+    code: [internal/proxy/response_key_fences.go]
+    tests: [TestResponseKeyFencesFireOnTheSpellingsTheParserReads, FuzzResponseKeyFencesMatchParsedTree, TestResponseKeyFencesByteIdentical]
+    quality: 'No answer cached before this change is served for a query whose answer it changes.'
+    pending: false

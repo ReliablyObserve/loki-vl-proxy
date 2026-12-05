@@ -525,6 +525,14 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		p.observeInternalOperation(ctx, "translate_query", "passthrough", time.Since(start))
 		return "*", nil
 	}
+	// A template function VictoriaLogs' format pipe would print as text where the answer reads it: Loki's fixed 500.
+	// A request whose handler decided it for the whole query (templateRootRefusal) is not decided again for one of its
+	// operands, which the aggregations around it may read differently.
+	if !templatesChecked(ctx) {
+		if err := templateFunctionOnVictoriaLogs(normalized); err != nil {
+			return "", err
+		}
+	}
 	cacheKey := normalized
 	if keepLine {
 		cacheKey = "\x00keep-line\x00" + normalized

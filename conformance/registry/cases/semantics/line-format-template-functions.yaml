@@ -1,0 +1,97 @@
+id: semantics/line-format-template-functions
+pending: true
+title: A line_format template runs every function Loki accepts, __line__ and __timestamp__ included, with Loki's answers (fixed for a line_format the proxy renders)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - loki_api_v1_tail
+consumer: explore
+why: |
+  Loki accepts, in a line_format template, the Go text/template builtins, the
+  functions of its own function map (ToLower, ToUpper, Replace, the Trim
+  family, regexReplaceAll, regexReplaceAllLiteral, count, urlencode, urldecode,
+  bytes, duration, duration_seconds, unixEpochMillis, unixEpochNanos,
+  toDateInZone, unixToTime, alignLeft, alignRight), a subset of the Sprig
+  functions (lower, upper, title, trunc, substr, repeat, indent, nindent,
+  replace, trim, add, sub, mul, div, mod, the float forms, max, min, ceil,
+  floor, round, int, float64, fromJson, date, toDate, now, unixEpoch, default,
+  b64enc, b64dec and the others), and two functions that read the entry:
+  __line__ (the line at that point of the pipeline) and __timestamp__ (the
+  entry time). The documentation lists them at
+  https://grafana.com/docs/loki/latest/query/template_functions/.
+
+  The request validation accepted every one of these names and the renderer
+  knew only about twenty. `| line_format "{{ __line__ | trunc 10 }}"` passed
+  validation and then failed with HTTP 400 `invalid line template: template:
+  line:1: function "__line__" not defined`, where Loki answers 200 with the
+  line; every other name failed the same way (`trunc`, `substr`, `date`, ...).
+
+  The validation and the renderer now read one list of names
+  (logql.TemplateFunctionNames); the proxy refuses to start, and a test fails,
+  when a name has no implementation or an implementation has no name. Each
+  function answers what Loki answers, recorded: its value and the type
+  text/template prints it as (bytes is a float, so 1.5MB prints 1.5e+06), the
+  error text Loki writes into __error_details__ for a call that fails (a slice
+  past the text, a division by zero and a negative repeat count are Go's own
+  run-time errors; unixToTime reads only 5, 10, 13, 16 or 19 characters), and
+  the values Loki gives where a call cannot do what it asks (a toDate of a text
+  the layout does not read is the zero time, an unknown zone is UTC, fromJson
+  of a text that is no JSON prints `<no value>`, a negative align width keeps
+  the text, the float functions other than maxf and minf compute in decimal,
+  so 0.1 plus 0.2 is 0.3). `default` takes a value of any type, and `._line`,
+  which the proxy once filled with the line, is a label like any other, as in
+  Loki.
+
+  Loki reads the local zone of its process for __timestamp__, date, toDate,
+  now and unixToTime; the proxy reads the local zone of its own process, so
+  both answer the same when they run in the same zone (UTC in the published
+  images).
+
+  A line_format no later stage reads (no line filter, parser, decolorize, or
+  template that calls __line__ after it) is rendered on the proxy from the
+  stored line and the entry time in every profile: backendLogQuery leaves it
+  out of the VictoriaLogs query. Live tail renders it the same way.
+
+  `now` is read when the request runs, so a query whose template calls it is
+  kept out of the answer caches. The screen reads the parsed query (every
+  spelling of the keywords, comments, escaped template text).
+
+  A function value larger than -template-function-max-bytes, or regular
+  expression work past -template-regexp-max-work in one run, answers 400
+  `limit reached while evaluating the query` through the limit resolver
+  (registry semantics/limits-group-d-known-difference: Loki has no such
+  bound). A response key fence keeps answers cached before this change from
+  being served where the answer moved: a template that calls default or reads
+  `._line`, and a refused template.
+
+  What is not covered, kept open in
+  semantics/line-format-template-functions-on-victorialogs: a template whose
+  output VictoriaLogs would print as text where the answer reads it answers
+  Loki's fixed 500.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api"} | line_format "[{{.app}}] {{ __line__ | upper | trunc 20 }}"'
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200; every entry's line is "[api] " followed by the first 20 bytes of
+    the stored line in upper case, and the entry time is unchanged.
+gap:
+  status: fixed
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the answer is log lines; no panel shape changes, the line text is compared through the log_entries comparison of the query matrix (line_format_line_function, line_format_timestamp_function, line_format_sprig_functions)'
+  effort: M
+  area: 'internal/proxy line_format_funcs.go and applyLineFormatTemplateWithContext (postprocess.go), backendLogQuery (loki_profile.go), internal/logql TemplateFunctionNames'
+  loki: 'accepts every function of the template function list and answers the formatted line (recorded: line_format_functions)'
+  proxy: 'answered 400 `function "__line__" not defined` (and the same for every name the renderer did not hold); `default` of a value that is no text failed the entry; `._line` was the line'
+  planned_test: 'TestLineFormatFunctionsMatchRecordedLoki, TestLineFormatFunctionRegistry, TestLineFormatFunctionBounds, TestLineFormatRegexpWorkIsBounded, TestLineFormatEntryFunctionsServeATrailingLineFormat, TestLineFormatFunctionsAreRefusedWhereVictoriaLogsFormats, TestLineFormatNowIsNotCached, TestQueryCallsTemplateFunctionReadsEverySpelling (internal/proxy); query matrix cases line_format_line_function, line_format_timestamp_function, line_format_sprig_functions (test/e2e-compat)'
+  fixed_by: "this change"
+  clusters: []

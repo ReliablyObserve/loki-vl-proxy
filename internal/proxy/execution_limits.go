@@ -35,6 +35,8 @@ const (
 	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
 	DefaultBinaryMetricMaxOutputSamples  = 1_000_000 // -binary-metric-max-output-samples
 	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
+	DefaultTemplateFunctionMaxBytes      = 64 << 10  // -template-function-max-bytes
+	DefaultTemplateRegexpMaxWork         = 1 << 30   // -template-regexp-max-work
 	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
 	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes
 	DefaultJSONErrorCheckMaxProbeDepth    = 64       // -json-error-check-max-probe-depth
@@ -106,6 +108,10 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxTextBytes int
 	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
 	MetadataSeriesReadRows int
+	// TemplateFunctionBytes is -template-function-max-bytes.
+	TemplateFunctionBytes int
+	// TemplateRegexpWork is -template-regexp-max-work.
+	TemplateRegexpWork int
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -138,6 +144,8 @@ type ExecutionLimitsConfig struct {
 	BinaryMetricMaxOperandSamples  int
 	BinaryMetricMaxOutputSamples   int
 	MetricEvalMaxPoints            int
+	TemplateFunctionMaxBytes       int
+	TemplateRegexpMaxWork          int
 	JSONErrorCheckMaxProbes        int
 	JSONErrorCheckMaxProbeDepth    int
 	JSONErrorCheckMaxHits          int
@@ -185,6 +193,8 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
+		TemplateFunctionBytes:          DefaultTemplateFunctionMaxBytes,
+		TemplateRegexpWork:             DefaultTemplateRegexpMaxWork,
 	}
 }
 
@@ -217,6 +227,8 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
 	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
+	set(&limits.TemplateFunctionBytes, cfg.TemplateFunctionMaxBytes)
+	set(&limits.TemplateRegexpWork, cfg.TemplateRegexpMaxWork)
 	set(&limits.JSONErrorCheckMaxProbes, cfg.JSONErrorCheckMaxProbes)
 	set(&limits.JSONErrorCheckMaxProbeDepth, cfg.JSONErrorCheckMaxProbeDepth)
 	set(&limits.JSONErrorCheckMaxHits, cfg.JSONErrorCheckMaxHits)

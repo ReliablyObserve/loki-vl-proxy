@@ -135,6 +135,7 @@ func (reader *orderedJSONRowReader) chunkReader(p *Proxy) *orderedJSONRowReader 
 		limit:        reader.limit,
 		maxBytes:     reader.maxBytes,
 		grid:         reader.grid,
+		rowSample:    reader.rowSample,
 	}
 }
 

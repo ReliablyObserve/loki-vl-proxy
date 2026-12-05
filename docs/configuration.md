@@ -1330,7 +1330,7 @@ These protective limits bound what one request may do. Rejections are errors, no
 
 | Area | Limit | When exceeded |
 |---|---|---|
-| `line_format` | 64 KiB output per line; 16 MiB per response; 1 MiB template input per line; bounded template execution work | `400` |
+| `line_format` | 64 KiB output per line; 16 MiB per response; 1 MiB template input per line; bounded template execution work; for the template functions: `-template-function-max-bytes` (default 65536) for the value of one call and `-template-regexp-max-work` (default 1073741824) for the regular-expression work of one run, through the limit resolver | `400` |
 | Binary metric expressions | nesting depth 64; 1,024 child evaluations per request; 256 MiB of captured operand bytes; 64 MiB per operand response and encoded result; 1,000,000 output samples | `400` for evaluation and operand limits; `500` for errors raised while joining operands (including implicit many-to-one matches) |
 | Manual range-metric rows | `-manual-range-metric-row-limit` (default 1,000,000 raw or stats rows); 64 MiB raw backend response; 64 MiB per stats bucket read (a `count`, `min`, `max` or `avg` over a range function longer than its step whose read over the whole range passes it is read again in time chunks, each under it, and folded as it is read); stats rows of at most 64 KiB each | `400` (`bad_data`) naming `-manual-range-metric-row-limit` for the row limit; `500` for the 64 MiB response, a single step whose window's stats pass 64 MiB, and the 64 KiB stats row |
 | Heavy VictoriaLogs calls | `-backend-max-concurrent-heavy-queries` (default 2) running, queued for `-backend-heavy-query-queue-wait` (default 20s) | `429` (`too many outstanding requests`) |
