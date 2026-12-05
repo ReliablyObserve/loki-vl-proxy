@@ -337,15 +337,58 @@ func statsGroupID(metric *fj.Object) string {
 	if metric == nil {
 		return ""
 	}
-	var parts []string
+	// The fields are gathered as byte slices of the parsed metric and written once: one allocation per result, where a
+	// string per field and their join cost one each.
+	var buf [8][2][]byte
+	fields := buf[:0]
+	size := 0
 	metric.Visit(func(key []byte, v *fj.Value) {
 		if string(key) == "__name__" {
 			return
 		}
-		parts = append(parts, string(key)+"="+string(v.GetStringBytes()))
+		value := v.GetStringBytes()
+		fields = append(fields, [2][]byte{key, value})
+		size += len(key) + len(value) + 2
 	})
-	sort.Strings(parts)
-	return strings.Join(parts, "\xff")
+	// Sorted as the joined "key=value" texts sort: by key, then by value after "=", so two equal keys order as before.
+	slices.SortFunc(fields, compareJoinedField)
+	out := make([]byte, 0, size)
+	for i, f := range fields {
+		if i > 0 {
+			out = append(out, '\xff')
+		}
+		out = append(append(append(out, f[0]...), '='), f[1]...)
+	}
+	return string(out)
+}
+
+// compareJoinedField compares two fields as their texts key+"="+value compare, without writing the texts.
+func compareJoinedField(a, b [2][]byte) int {
+	at := func(f [2][]byte, i int) (byte, bool) {
+		switch {
+		case i < len(f[0]):
+			return f[0][i], true
+		case i == len(f[0]):
+			return '=', true
+		case i-len(f[0])-1 < len(f[1]):
+			return f[1][i-len(f[0])-1], true
+		}
+		return 0, false
+	}
+	for i := 0; ; i++ {
+		x, okA := at(a, i)
+		y, okB := at(b, i)
+		switch {
+		case !okA && !okB:
+			return 0
+		case !okA:
+			return -1
+		case !okB:
+			return 1
+		case x != y:
+			return int(x) - int(y)
+		}
+	}
 }
 
 // unwrapWindowRoute decides how the window evaluator reads spec: windows merged from buckets (ok), and among them

@@ -62,7 +62,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
 		sc := &statusCapture{ResponseWriter: w, code: 200}
-		if endpoint == "query_range" && p.structuredMetadataSeries {
+		if endpoint == "query_range" {
 			rt.answerRoot = sc // the writer a streamed answer goes to (answer_stream.go)
 		}
 		if p.debugVLCallsHeader {
@@ -546,6 +546,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// the series hash before the unwrap gate, kept apart from the text of the instant and step-bucket requests.
 		cacheKey = "\x00identity-ahead\x00" + cacheKey
 	}
+	cacheKey, rootIdentity := rootIdentityCacheKey(ctx, baseIdentity || ahead, cacheKey)
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
@@ -592,6 +593,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
+			prof.RootIdentity = rootIdentity
 			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
 			prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
 			// The planning budget (query_budget.go) stops the lowering at a node; a stopped lowering must not fall back
@@ -1576,6 +1578,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	}
 
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	defer recordRawRead(ctx, int64(p.limits().BufferedBackendBodyBytes), limited)
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	seriesByKey := make(map[string]*bareParserMetricSeries, 16)
@@ -1696,17 +1699,27 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		seriesByKey = busiestBareParserSeries(ctx, seriesByKey, limit)
 	}
 
+	return sortedBareParserSeries(ctx, seriesByKey)
+}
+
+// sortedBareParserSeries is the series of the raw evaluator's read in the order of their keys (canonicalLabelsKey of
+// each series' labels), each with its samples in time order. The keys are sorted once: a key written per comparison
+// was the read's largest allocation on a window of a series per line.
+func sortedBareParserSeries(ctx context.Context, seriesByKey map[string]*bareParserMetricSeries) ([]bareParserMetricSeries, error) {
+	keys := make([]string, 0, len(seriesByKey))
+	for key := range seriesByKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	result := make([]bareParserMetricSeries, 0, len(seriesByKey))
-	for _, series := range seriesByKey {
+	for _, key := range keys {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		series := seriesByKey[key]
 		sort.Slice(series.samples, func(i, j int) bool { return series.samples[i].tsNanos < series.samples[j].tsNanos })
 		result = append(result, *series)
 	}
-	sort.Slice(result, func(i, j int) bool {
-		return canonicalLabelsKey(result[i].metric) < canonicalLabelsKey(result[j].metric)
-	})
 	return result, nil
 }
 
@@ -2306,13 +2319,28 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// Stats fast path for unwrap aggregations that compose correctly from
 	// buckets: sum, max, min. The bucket query converts the value itself
 	// (translator.UnwrapGateFor), duration() and bytes() included.
-	if p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+	// max and min over time at the root of a parser of every key name Loki's series (the bucket merge below); the stats
+	// fast path names a series per stream.
+	if !p.rootIdentityAnswer(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		return
 	}
 
 	// Loki's first evaluation includes the complete preceding range window.
 	fetchStart := time.Unix(0, startNanos).Add(-spec.rangeWindow).UTC().Format(time.RFC3339Nano)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, fetchStart, r.FormValue("end"))
+	rawMeter := &rawReadMeter{}
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(context.WithValue(ctx, rawReadMeterKey{}, rawMeter), originalQuery, spec, fetchStart, r.FormValue("end"))
+	}
+	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
+	served, raw := p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
+	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		// quantile_over_time and rate_counter of a window past the buffered bound, from time chunks (bare_raw_chunks.go).
+		return
+	}
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
@@ -2409,9 +2437,8 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "min_over_time":
 		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
 	}
-	// first_over_time and last_over_time have no VictoriaLogs stats function
-	// (lib/logstorage/stats_*.go has no first/last); VictoriaLogs rejects them as
-	// a query parse error, so they go straight to the exact raw evaluator.
+	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
+	// bare one over a parser is read by tryBareRootBucketMerge.
 	if statsAggFunc == "" {
 		return false
 	}
@@ -2460,7 +2487,14 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	}
 	startWindow := strconv.FormatInt(evalNanos-int64(spec.rangeWindow), 10)
 	endWindow := strconv.FormatInt(evalNanos, 10)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, startWindow, endWindow)
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, startWindow, endWindow)
+	}
+	served, raw := p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), status), time.Since(start))
