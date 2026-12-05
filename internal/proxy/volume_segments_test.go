@@ -439,7 +439,7 @@ func TestVolumeSegmentsRepeatWindowIsClockPhaseIndependent(t *testing.T) {
 					missing = append(missing, k)
 				}
 			}
-			jobs := volumeSegmentJobs(segs, missing)
+			jobs := volumeSegmentJobs(segs, missing, false)
 			var span time.Duration
 			for _, job := range jobs {
 				span += time.Duration(segs[job[len(job)-1]].end - segs[job[0]].start)

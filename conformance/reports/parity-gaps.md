@@ -269,6 +269,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `profiles/keep-structured-metadata-key` — `\| keep` retains a mapped structured-metadata key (fixed) | #971 | 0 | 0 |
 | `profiles/label-filter-regexp-anchoring` — A label-filter regexp after a parser matches what Loki's simplified, anchored filter matches (fixed) | TBD-PR | 0 | 0 |
 | `profiles/stream-selector-regexp-anchoring` — A stream-selector regexp matcher matches the whole label value, on every route and for __tenant_id__ (fixed) | TBD-PR | 0 | 0 |
+| `quality/index-stats-segments` — A slow /index/stats moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window count, its end include... | perf/volume-segments-and-index-stats | 0 | 0 |
 | `quality/json-label-probe-gates` — The parse-risk probes of a `\| json` metric run their key regexps only on lines that can hold the key they look for (fixed) | #1058 | 0 | 0 |
 | `quality/logfmt-parse-risk-candidates` — A `\| logfmt` metric refreshed over lines that carry the grouped label as a stored field is answered without the line-shape probe (fixed) | perf/logfmt-risk-candidate-gate | 0 | 0 |
 | `quality/probe-regexp-parse-cost` — The parse-risk probes and the JSON hazard filter hold no regexp class that costs VictoriaLogs milliseconds to parse | #1573 | 0 | 0 |
@@ -387,6 +388,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `drilldown/patterns-rows-fields` — The sampled /patterns read keeps only the fields mining reads, and a read VictoriaLogs refuses for memory is sent again with fewer rows (... | #1852 | 0 | 0 |
 | `limits/drilldown-series-limit-range-cut-at-trip-step` — A Logs Drilldown range answer over the series limit ends at the step where the limit trips, as on Loki (fixed; -drilldown-series-limit-mo... | #1672 | 0 | 0 |
 | `quality/index-volume-settled-segments` — An instant /index/volume moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window call (fixed) | perf/segmented-volume-cache | 0 | 0 |
+| `quality/stats-segments-timeout-split` — A segmented volume or index/stats read whose fill times out keeps every segment that finished, and the next request reads only the rest (... | perf/volume-segments-and-index-stats | 0 | 0 |
 | `semantics/detected-fields-empty-answer` — detected_fields of a query that matches no line answers Loki's empty body (fixed) | TBD-PR | 0 | 0 |
 | `semantics/detected-fields-index-outside-sample` — The Loki profile discovers fields from the sampled lines | TBD-PR | 0 | 0 |
 | `semantics/detected-fields-json-body-filter` — Field discovery preserves a JSON parser before a filter on a body field | TBD-PR | 0 | 0 |

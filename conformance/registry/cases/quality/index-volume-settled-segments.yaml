@@ -43,6 +43,16 @@ why: |
   Rows are summed as they are read (one row per group is kept) and cached
   segments are looked up side by side. volume_range is unchanged.
 
+  A sealed segment is kept for the metadata inventory's schedule over the
+  labels TTL, and at least for -query-range-extent-cache-ttl (Loki's results
+  cache validity, 1h by default), like the stats extents. Segment keys
+  (`vlvolseg-v2`) carry the tenant's delete epoch (answerEpochs): a delete
+  request through the proxy makes the tenant's segments unreachable, and
+  within the delete quiet period segments keep the shorter schedule. A fill
+  that times out turns the read's later fills into one call per segment
+  (quality/stats-segments-timeout-split). /index/stats reads the same
+  segments with one row per stream (quality/index-stats-segments).
+
   Measured with a recording fake VictoriaLogs (BenchmarkVolumeLandingRepeat,
   24h landing volume moved by a second per request): whole-window path 1
   call reading 86,400 s of range per request; segments 2 calls (the moved
@@ -78,10 +88,10 @@ gap:
   fixed_by: 'perf/segmented-volume-cache'
   impact: drilldown-visible
   effort: M
-  area: 'internal/proxy/volume_segments.go (computeVolumeSegmented, fillVolumeSegments, mergeVolumeSegments); internal/proxy/volume.go computeVolume'
+  area: 'internal/proxy/volume_segments.go (computeVolumeSegmented, readStatsSegments, fillVolumeSegments, statsSegmentTTL, mergeVolumeSegments); internal/proxy/volume.go computeVolume'
   loki: 'splits summed per series name, limit applied once, settled splits cached except within max_stats_cache_freshness (TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat)'
   proxy: 'every moved window one whole-window VictoriaLogs stats_query (0.30 s at 24h)'
-  planned_test: 'proxy TestVolumeSegmentsRepeatReadsOnlyTheEdges, TestVolumeSegmentsMatchWholeWindowOverRandomWindows, TestVolumeSegmentsEdgeTable, TestVolumeSegmentsFallBackToTheWholeWindow, FuzzVolumeSegmentsMergeLikeOneWindow, BenchmarkVolumeLandingRepeat; e2e TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat; fleet TestFleetPeerCacheProof volume layer'
+  planned_test: 'proxy TestVolumeSegmentsRepeatReadsOnlyTheEdges, TestVolumeSegmentsMatchWholeWindowOverRandomWindows, TestVolumeSegmentsEdgeTable, TestVolumeSegmentsFallBackToTheWholeWindow, TestStatsSegmentsSettledTTLAndDeleteEpoch, TestStatsSegmentsTimedOutFillIsSplitAndKept, FuzzVolumeSegmentsMergeLikeOneWindow, BenchmarkVolumeLandingRepeat; e2e TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat; fleet TestFleetPeerCacheProof volume layer'
   clusters: []
   visual: none
   visual_reason: 'a latency change: every answer is the whole-window call''s, proven by the segments-on/off differential over random windows, shapes and limits; the refresh time is measured by the A/B refresh pass of the drilldown landing volume shape'

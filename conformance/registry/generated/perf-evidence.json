@@ -11711,6 +11711,7 @@
       "warm_p50": 0.001
     }
   ],
+  "loki_api_v1_index_stats": [],
   "loki_api_v1_index_volume": [
     {
       "baseline": "release",
@@ -86439,6 +86440,7 @@
       "warm_p50": 0.004
     }
   ],
+  "quality/index-stats-segments": [],
   "quality/index-volume-settled-segments": [
     {
       "baseline": "release",
@@ -97879,6 +97881,7 @@
       "warm_p50": 4.266
     }
   ],
+  "quality/stats-segments-timeout-split": [],
   "quality/stats-tumbling-relabel-one-parse": [
     {
       "baseline": "release",
@@ -130510,6 +130513,7 @@
       "warm_p50": 0.021
     }
   ],
+  "semantics/service-name-matches-every-row": [],
   "semantics/stream-grouped-sum-skips-parsers": [
     {
       "baseline": "release",
