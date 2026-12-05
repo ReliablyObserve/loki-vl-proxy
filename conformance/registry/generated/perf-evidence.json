@@ -101315,6 +101315,7 @@
       "warm_p50": 0.015
     }
   ],
+  "semantics/bounded-raw-row-evaluator": [],
   "semantics/detected-fields-empty-answer": [
     {
       "baseline": "release",
@@ -122504,6 +122505,7 @@
       "warm_p50": 0.008
     }
   ],
+  "semantics/nested-value-guard": [],
   "semantics/ordered-logfmt-escaped-quote": [
     {
       "baseline": "main",
