@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -551,7 +552,7 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 	}
 }
 
-// Only exact, non-empty filters after a parser, on a label read from the row, restrict the read.
+// Only exact (or literal regexp), non-empty filters after a parser, on a label read from the row, restrict the read.
 func TestParsedValueRestrictionEligibility(t *testing.T) {
 	for _, tc := range []struct {
 		query string
@@ -561,7 +562,9 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 		{`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" | k="w" | ID="v" [1m]))`, []parsedValueFilter{{"ID", "v"}, {"k", "w"}}},
 		{`sum by (detected_level) (count_over_time({app="a"} | ID="v" | logfmt [1m]))`, nil}, // before the parser: already in the fetch query
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID!="v" [1m]))`, nil},
-		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=~"v" [1m]))`, nil},
+		// A regexp that spells a literal is the exact filter Loki anchors it to (literalRegexpMatcher); others are not.
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=~"v" [1m]))`, []parsedValueFilter{{"ID", "v"}}},
+		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=~"v.*" [1m]))`, nil},
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="" [1m]))`, nil},
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="a b" [1m]))`, nil},
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="a` + "\uFFFD" + `" [1m]))`, nil},
@@ -771,26 +774,34 @@ func TestParsedValueRestrictionListingFailureReadsFullRows(t *testing.T) {
 	}
 }
 
-// A restricted read that still passes the decoded-body cap answers what the full read answered: Loki's
-// ResourceExhausted 500, the limit flag in the request log line only.
-func TestParsedValueRestrictionOverCapKeepsLokiError(t *testing.T) {
+// A restricted read that passes the decoded-body cap is read again in time chunks (time_chunks_rows.go): the request
+// answers what an uncapped proxy answers, as Loki does, from restricted reads only.
+// conformance: semantics/parsed-value-restriction, semantics/bounded-raw-row-evaluator
+func TestParsedValueRestrictionOverCapReadsInChunks(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
 	rows := restrictionRows(s0, 2000, "logfmt")
 	query := `sum by (level, detected_level) (count_over_time({app="a"} | logfmt | pad="` + strings.Repeat("x", 120) + `" | drop __error__, __error_details__ [1m]))`
 	b := newRestrictionBackend(t, rows)
-	p := newRestrictionProxy(t, b.url, 32<<10)
-	code, _, body := runSplitQuery(t, p, query, start, end, time.Minute)
-	if code != http.StatusInternalServerError || !strings.HasPrefix(body, "rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max (32769 vs. 32768)") {
-		t.Fatalf("got %d %q, want Loki's ResourceExhausted", code, body)
+	wantCode, want, wantBody := runSplitQuery(t, newRestrictionProxy(t, b.url, 0), query, start, end, time.Minute)
+	if wantCode != http.StatusOK || len(want) == 0 {
+		t.Fatalf("uncapped: %d %s", wantCode, wantBody)
 	}
-	if len(b.listings) != 0 {
-		t.Fatalf("a failed read listed field names %d times", len(b.listings))
+	b.reset()
+	p := newRestrictionProxy(t, b.url, 32<<10)
+	code, got, body := runSplitQuery(t, p, query, start, end, time.Minute)
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %d %v %s, want the uncapped answer %v", code, got, body, want)
 	}
 	b.fake.mu.Lock()
 	defer b.fake.mu.Unlock()
-	if len(b.fake.rawQueries) != 1 || !strings.Contains(b.fake.rawQueries[0].query, " | filter ~\"") {
-		t.Fatalf("raw reads %v, want the one restricted read", b.fake.rawQueries)
+	if len(b.fake.rawQueries) < 3 {
+		t.Fatalf("raw reads %d, want the capped read and its chunks", len(b.fake.rawQueries))
+	}
+	for _, q := range b.fake.rawQueries {
+		if !strings.Contains(q.query, " | filter ~\"") {
+			t.Fatalf("an unrestricted raw read %q", q.query)
+		}
 	}
 }
 
@@ -897,12 +908,12 @@ func TestParsedValueRestrictionTooLongReadsFullRows(t *testing.T) {
 	}
 }
 
-// A restricted read that does not answer the request (the window holds a stored spelling of the label that it does
-// not cover) is discarded with its charge: the full read after it has the whole row limit and byte limit, so a window
-// whose full read fits the limits answers 200 as a read without a restriction does, and a window whose full read passes
-// a limit answers that limit's error, the same as the full read alone.
-// conformance: semantics/parsed-value-restriction
-func TestParsedValueRestrictionFallbackHasWholeReadBudget(t *testing.T) {
+// The row limit and the byte limit bound one read, not the evaluation (time_chunks_rows.go): when the restricted read
+// is not proven (the window holds a stored spelling of the label that it does not cover) the request reads the full
+// rows after it, each read within the budget, and answers what the full read alone answers. A budget below the full
+// read splits it into time chunks, with the same answer.
+// conformance: semantics/parsed-value-restriction, semantics/bounded-raw-row-evaluator
+func TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
 	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
@@ -910,58 +921,47 @@ func TestParsedValueRestrictionFallbackHasWholeReadBudget(t *testing.T) {
 	for i := 5; i < len(rows); i += 50 {
 		rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID": "vvv"}
 	}
+	answer := func(p *Proxy) []byte {
+		t.Helper()
+		series, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+		if err != nil {
+			t.Fatalf("collect: %v", err)
+		}
+		body, err := buildOrderedJSONMetric(context.Background(), plan, series, start, end, time.Minute, true, 1<<30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
 	for _, budget := range []string{"rows", "bytes"} {
-		t.Run(budget, func(t *testing.T) {
-			b := newRestrictionBackend(t, rows)
-			// proxy has a fresh unproven memo for each request: the restricted read is tried every time.
-			proxy := func(n int64) *Proxy {
+		for _, share := range []int{1, 3} {
+			t.Run(budget+"/"+strconv.Itoa(share), func(t *testing.T) {
+				b := newRestrictionBackend(t, rows)
 				p := newRestrictionProxy(t, b.url, 0)
+				full, err := fullReadSeries(t, p, plan, start, end, time.Minute)
+				if err != nil || b.rawReads != 1 {
+					t.Fatalf("full read: %v, reads %d", err, b.rawReads)
+				}
+				want, err := buildOrderedJSONMetric(context.Background(), plan, full, start, end, time.Minute, true, 1<<30)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The budget the full read alone takes, or a third of it.
 				switch budget {
 				case "rows":
-					p.rangeMetricRowLimit = int(n)
+					p.rangeMetricRowLimit = len(rows) / share
 				case "bytes":
-					p.orderedJSONMaxBytes = n
+					p.orderedJSONMaxBytes = b.rawBytes / int64(share)
 				}
-				return p
-			}
-			want, err := fullReadSeries(t, proxy(0), plan, start, end, time.Minute)
-			if err != nil || b.rawReads != 1 {
-				t.Fatalf("full read: %v, reads %d", err, b.rawReads)
-			}
-			fits := map[string]int64{"rows": int64(len(rows)), "bytes": b.rawBytes}[budget]
-			// The budget the full read alone takes: the request answers within it, after the restricted read.
-			if _, err := fullReadSeries(t, proxy(fits), plan, start, end, time.Minute); err != nil {
-				t.Fatalf("the full read alone must fit its budget: %v", err)
-			}
-			b.reset()
-			got, outcome, err := collectRestricted(t, proxy(fits), plan, start, end)
-			if b.rawReads != 2 || outcome != "uncovered" {
-				t.Fatalf("raw reads %d, outcome %q, want the restricted read and then the full read (uncovered)", b.rawReads, outcome)
-			}
-			if err != nil {
-				t.Fatalf("the full read fits the budget and the request answered %v", err)
-			}
-			if g, w := seriesBody(t, plan, got, err, start, end, time.Minute), seriesBody(t, plan, want, nil, start, end, time.Minute); g != w {
-				t.Fatalf("answer differs from the full read\n got: %s\nwant: %s", g, w)
-			}
-			// One under it: the full read alone passes the limit, and so does the request, with the same error.
-			_, wantErr := fullReadSeries(t, proxy(fits-1), plan, start, end, time.Minute)
-			if wantErr == nil {
-				t.Fatal("the full read alone must pass a budget one under its size")
-			}
-			b.reset()
-			_, outcome, err = collectRestricted(t, proxy(fits-1), plan, start, end)
-			if err == nil {
-				t.Fatal("a window over the budget answered 200")
-			}
-			if b.rawReads != 2 || outcome != "uncovered" {
-				t.Fatalf("raw reads %d, outcome %q: the restricted read must run and fall back", b.rawReads, outcome)
-			}
-			wantStatus, wantType, wantText := lokiClientError(context.Background(), wantErr)
-			if status, errType, text := lokiClientError(context.Background(), err); status != wantStatus || errType != wantType || text != wantText {
-				t.Fatalf("over the budget the request answers %d %q %q, the full read alone %d %q %q", status, errType, text, wantStatus, wantType, wantText)
-			}
-		})
+				b.reset()
+				if got := answer(p); !bytes.Equal(got, want) {
+					t.Fatalf("answer %s, want %s", got, want)
+				}
+				if b.rawReads < 2 || share > 1 && b.rawReads < 4 {
+					t.Fatalf("raw reads %d, want the restricted read, then the full read (in chunks below its budget)", b.rawReads)
+				}
+			})
+		}
 	}
 }
 

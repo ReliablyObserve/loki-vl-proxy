@@ -450,11 +450,12 @@ func TestParsedValueRestrictionVolumeMatchesRecordedLoki(t *testing.T) {
 }
 
 // A window that holds a stored field whose name can also give the label (error.name for error_name) sends the request
-// to the full read after the restricted read. With -json-line-fields-as-line-keys on, that request answers what the full
-// read alone answers at every -ordered-json-metric-max-bytes: 200 and the same series wherever the full read fits the
-// cap (including a cap smaller than the two reads together), the same error where it does not. Before, the restricted
-// read's bytes stayed charged and the request answered 500 ResourceExhausted for a cap between the two.
-// conformance: semantics/parsed-value-restriction
+// to the full read after the restricted read. With -json-line-fields-as-line-keys on, that request answers what the
+// full read alone answers at every -ordered-json-metric-max-bytes: 200 and the same series, including a cap smaller
+// than the two reads together and a cap below the full read, which the time-chunk reader splits (time_chunks_rows.go).
+// Before, the restricted read's bytes stayed charged and the request answered 500 ResourceExhausted for a cap between
+// the two.
+// conformance: semantics/parsed-value-restriction, semantics/bounded-raw-row-evaluator
 func TestParsedValueRestrictionLineKeysUncoveredWindowAnswersAtEveryCap(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(10*time.Minute), s0.Add(10*time.Minute+3*time.Hour)
@@ -500,16 +501,10 @@ func TestParsedValueRestrictionLineKeysUncoveredWindowAnswersAtEveryCap(t *testi
 		t.Fatalf("restricted plus full read %d bytes, full read alone %d: the shape does not fall back", total, full)
 	}
 	t.Logf("full read alone %d bytes, restricted read plus full read %d bytes", full, total)
-	for _, limit := range []int64{full, full + 1, (full + total) / 2, total - 1, total, 2 * total} {
+	for _, limit := range []int64{full / 3, full - 1, full, full + 1, (full + total) / 2, total - 1, total, 2 * total} {
 		code, got, body, _, _ := run(limit)
 		if code != http.StatusOK || !reflect.DeepEqual(got, want) {
 			t.Fatalf("limit %d (full read %d, both reads %d): status %d %s, want 200 and the uncapped series", limit, full, total, code, body)
 		}
-	}
-	// A cap the full read passes: the request answers the error the full read alone answers.
-	if code, _, body, _, _ := run(full - 1); code == http.StatusOK {
-		t.Fatalf("limit %d, one under the full read: 200, want the limit error", full-1)
-	} else if !strings.Contains(body, "ResourceExhausted") {
-		t.Fatalf("limit %d: %d %s, want Loki's ResourceExhausted text", full-1, code, body)
 	}
 }

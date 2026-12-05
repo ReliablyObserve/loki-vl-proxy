@@ -369,9 +369,10 @@ func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 // done is false when the restriction is not proven for the window: the window holds a stored field name the
 // restriction does not cover, its field names cannot be listed, or VictoriaLogs refuses the restricted text (or it is
 // longer than VictoriaLogs' query length limit). The caller then reads the full rows into the same reader, with the
-// restricted read discarded (discardReads): its series, rows and bytes are dropped, so the full read has the whole row
-// limit and byte limit and answers what a read without a restriction answers. The restricted rows are a subset of the
-// full rows, so a restricted read never passes a limit the full read stays under.
+// restricted read's series cleared. A read's bounds (the decoded body, the bytes of its rows and their count) are those of
+// the read, not of the request: the reader reads in time chunks, each with its own counts (readOrderedJSONGridRows),
+// so the restricted read leaves nothing charged to the full read, and no read holds the series of the other. The
+// restricted rows are a subset of the full rows, so a restricted read never passes a bound the full read stays under.
 // A request whose restriction was not proven for the same selector and labels within the field names cache's TTL
 // reads the full rows at once (restrictionUnprovenKey). The listing follows the read, so the part of the window the
 // cached listing does not hold (its unsealed edge, metadataInventorySealLag) is listed after the rows were read.
@@ -390,7 +391,7 @@ func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *ordered
 		if vlRefusalFailure(err, nil) && ctx.Err() == nil {
 			p.noteRestriction(ctx, "refused")
 			p.storeFieldNames(unproven, []string{"refused"})
-			reader.discardReads()
+			clear(reader.series)
 			return nil, false, nil
 		}
 		// The restricted read itself failed (a limit, a transport or backend error). Loki's pipeline error answer
@@ -407,7 +408,7 @@ func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *ordered
 			if ctx.Err() == nil {
 				p.storeFieldNames(unproven, []string{"uncovered"})
 			}
-			reader.discardReads()
+			clear(reader.series)
 			return nil, false, nil
 		}
 	}

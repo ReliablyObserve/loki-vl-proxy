@@ -885,6 +885,54 @@ services:
       retries: 10
       start_period: 5s
 
+  # Loki-VL-proxy in the Loki-compatible profile with a low raw-read limit:
+  # a raw-row read of a few hundred KiB passes it and answers Loki's
+  # ResourceExhausted, as a long window does at the default limits. The
+  # nested-name guard test (TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki)
+  # holds the stats answer of such a window to Loki here.
+  loki-vl-proxy-raw-limit:
+    image: ${PROXY_IMAGE:-loki-vl-proxy:e2e-local}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: e2e-proxy-raw-limit
+    ports:
+      - "13113:3100"
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      # Correctness variant: no interactive label picker is served from it
+      # (see loki-vl-proxy-translated-metadata).
+      - "-labels-cache-warm=false"
+      - "-max-stats-query-series=1000000"
+      - '-tenant-default-limits={"max_entries_limit_per_query":0,"max_query_length":"721h","query_timeout":"5m","retention_period":"3d"}'
+      - "-backend-timeout=5m"
+      - "-log-level=info"
+      - "-cache-ttl=5s"
+      - "-label-style=underscores"
+      - "-metadata-field-mode=translated"
+      - "-emit-structured-metadata=true"
+      - "-rate-limit-per-second=0"
+      - "-rate-limit-burst=0"
+      - "-max-concurrent=0"
+      - "-metadata-default-lookback=1h"
+      # 256 KiB for one backend body and for the raw rows of one metric
+      # answer (defaults 256 MiB, 1 GiB and 1 GiB).
+      - "-backend-max-decoded-response-bytes=262144"
+      - "-backend-max-buffered-response-bytes=262144"
+      - "-ordered-json-metric-max-bytes=262144"
+      - "-server.register-instrumentation=true"
+      - "-server.admin-auth-token=e2e-test-token"
+    depends_on:
+      victorialogs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+
   # Loki-VL-proxy in the Loki-compatible profile with
   # -json-line-fields-as-line-keys on: a row VictoriaLogs stored without its
   # line (the _msg placeholder) is read as a JSON line of its fields. The
