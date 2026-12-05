@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The parsed value restriction of 2.416.0 now also applies with `-json-line-fields-as-line-keys` (off by default). With that flag, a logs volume of a `| json` or `| logfmt` query with an exact label filter after the parser, such as Grafana Explore's `sum by (level, detected_level) (count_over_time({app="api"} | json | code="E42" [1m]))`, read every row of the selector and could fail on a large selector with `500 rpc error: code = ResourceExhausted desc = grpc: trying to send message larger than max`, with no `parsed_value_restriction` outcome counted. Rows whose `_msg` is stored are now restricted as without the flag. For a row whose `_msg` is VictoriaLogs' placeholder (a JSON line pushed without its line), the read keeps, after `| json`, only the rows where a field named for the label holds the value, and after `| logfmt` every such row, counted as the new outcome `placeholders_kept`. Deployments without the flag are not changed. A window that holds a stored field whose name can also give the label (for example `error.name`) still makes a second, full read. The restricted read is discarded with its row and byte charge, so that request answers 200 wherever a read without the restriction does.
+
 ## [2.439.0] - 2026-12-04
 
 ### Added
