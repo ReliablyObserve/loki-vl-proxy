@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.440.0] - 2026-12-05
+
 ### Changed
 
 - **Operator note, raw-row read limits:** `-ordered-json-metric-max-bytes` (default 1 GiB) and `-manual-range-metric-row-limit` (default 1,000,000) now bound one VictoriaLogs read of the raw-row evaluator, not the whole request, where that evaluator answers a `| json` or `| logfmt` metric on its own step grid. Before, a request whose raw rows passed either value answered `500 ResourceExhausted` (bytes) or `400 limit reached` (rows) where Loki answers 200. Now a read past either value, or past the decoded-body limit, is read again in time chunks, and only a single nanosecond whose rows pass a bound answers that error. A lower value no longer caps the VictoriaLogs work of a request on this route: it makes the reads smaller and more numerous. Other routes keep the old meaning.
