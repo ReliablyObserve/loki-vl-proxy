@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/logging.md`: every log line with its level, limits, flag, keys and OpenTelemetry convention status, the existing rate limits, how to find a failed request, and the migration notes. Three tests keep it complete: a line body or a key that a log site writes and the page lacks fails `TestLogSitesLineBodiesAreInTheDocs` or `TestLogSitesKeysAreInTheDocsAndFlat`, and `TestLogSitesWriteNoRawQuery` fails for a new site that logs a query without a redaction helper
 - `AGENTS.md` gains the "Logging rules" (evolution, not revolution; OpenTelemetry names; flat scalar keys; no query text by default; every line and key in the docs) and the "Public repository hygiene" rule
 
+## [2.440.0] - 2026-12-05
+
 ### Changed
 
 - **Operator note, raw-row read limits:** `-ordered-json-metric-max-bytes` (default 1 GiB) and `-manual-range-metric-row-limit` (default 1,000,000) now bound one VictoriaLogs read of the raw-row evaluator, not the whole request, where that evaluator answers a `| json` or `| logfmt` metric on its own step grid. Before, a request whose raw rows passed either value answered `500 ResourceExhausted` (bytes) or `400 limit reached` (rows) where Loki answers 200. Now a read past either value, or past the decoded-body limit, is read again in time chunks, and only a single nanosecond whose rows pass a bound answers that error. A lower value no longer caps the VictoriaLogs work of a request on this route: it makes the reads smaller and more numerous. Other routes keep the old meaning.

@@ -66,10 +66,6 @@ gap:
   planned_test: TestBinaryOperandFilterMatchesLoki (internal/querycorpus, with the premise that the wide operand passes the bound;
     recorded Loki engine and VictoriaLogs v1.49.0/v1.54.0 answers); TestOperandKeyFilter_* and FuzzOperandKeyFilter
     (internal/proxy, fuzz-smoke).
-  clusters:
-    - b4f9ee51
-    - cfd26b1b
-    - ca1b622a
-    - 1f565419
+  clusters: []
   visual: none
   visual_reason: 'the failure needs an operand whose encoded answer passes -backend-max-buffered-response-bytes (64 MiB by default, a JSON count with tens of thousands of series over an hour); the visual stack data and its default bound never reach it. The fix is proven on the API: the Loki differential at a 256 KiB bound against recorded Loki engine and VictoriaLogs answers'
