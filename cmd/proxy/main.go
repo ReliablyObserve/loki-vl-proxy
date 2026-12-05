@@ -146,6 +146,9 @@ type proxyRuntimeConfig struct {
 	patternsStateMaxBuildLines          int
 	patternsOwnerForwardTimeout         time.Duration
 	patternsOwnerForwardMargin          time.Duration
+	fleetFlight                         bool
+	fleetFlightOwnerTimeout             time.Duration
+	fleetFlightMaxJoiners               int
 	patternsFullRange                   bool
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
@@ -845,6 +848,9 @@ func run(
 	patternsStateMaxBuildLines := fs.Int("patterns-state-max-build-lines", proxy.DefaultPatternsStateMaxBuildLines, "Build the /loki/api/v1/patterns state in the background for a selector whose lines over Loki's pattern retention (3h) are more than -patterns-exact-max-lines and at most this many: an hour of lines at a time, sorted by stream and time, while the selector's requests are answered from VictoriaLogs' counts until the state is built; one build runs at a time. 0 builds none")
 	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. 0 uses the built-in default of 30s")
 	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout alone")
+	fleetFlight := fs.Bool("fleet-flight", true, "Fleet single flight for cold query and query_range keys: a replica whose request misses every cache tier asks the key's owner in the peer ring (-peer-self, -peer-discovery) to run or join the VictoriaLogs call, and stores and serves the owner's answer; the replica makes its own call when the owner is down, busy, slow to accept or has no answer to share. Needs the peer cache. false makes every replica read its cold keys itself")
+	fleetFlightOwnerTimeout := fs.Duration("fleet-flight-owner-timeout", proxy.DefaultFleetFlightOwnerTimeout, "Longest a replica waits for a key's owner to accept a fleet flight request (connect and send its acceptance, before any VictoriaLogs work), before it answers the request with its own call; once accepted, the replica waits for the owner's answer while the owner sends heartbeats. 0 uses the built-in default of 200ms")
+	fleetFlightMaxJoiners := fs.Int("fleet-flight-max-joiners", proxy.DefaultFleetFlightMaxJoiners, "Most peers' fleet flight requests one replica serves at once as the owner of their keys; a peer's request beyond it is turned away at once and answered by that peer with its own call. 0 uses the built-in default of 256")
 	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
@@ -1229,6 +1235,9 @@ func run(
 			patternsStateMaxBuildLines:          *patternsStateMaxBuildLines,
 			patternsOwnerForwardTimeout:         *patternsOwnerForwardTimeout,
 			patternsOwnerForwardMargin:          *patternsOwnerForwardMargin,
+			fleetFlight:                         *fleetFlight,
+			fleetFlightOwnerTimeout:             *fleetFlightOwnerTimeout,
+			fleetFlightMaxJoiners:               *fleetFlightMaxJoiners,
 			patternsFullRange:                   *patternsFullRange,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
@@ -2802,6 +2811,11 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsStateMaxBuildLines:         cfg.patternsStateMaxBuildLines,
 		PatternsOwnerForwardTimeout:        cfg.patternsOwnerForwardTimeout,
 		PatternsOwnerForwardMargin:         cfg.patternsOwnerForwardMargin,
+		FleetFlight: proxy.FleetFlightConfig{
+			Disabled:     !cfg.fleetFlight,
+			OwnerTimeout: cfg.fleetFlightOwnerTimeout,
+			MaxJoiners:   cfg.fleetFlightMaxJoiners,
+		},
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
@@ -3118,6 +3132,12 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.patternsOwnerForwardMargin < 0 {
 		return fmt.Errorf("invalid -patterns-owner-forward-margin: %s (must be >= 0)", cfg.patternsOwnerForwardMargin)
+	}
+	if cfg.fleetFlightOwnerTimeout < 0 {
+		return fmt.Errorf("invalid -fleet-flight-owner-timeout: %s (must be >= 0; 0 uses the default)", cfg.fleetFlightOwnerTimeout)
+	}
+	if cfg.fleetFlightMaxJoiners < 0 {
+		return fmt.Errorf("invalid -fleet-flight-max-joiners: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightMaxJoiners)
 	}
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)

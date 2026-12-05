@@ -265,3 +265,4 @@ smoke	internal/proxy	FuzzPipelineAddsLabelsMatchesMain	12s	-	log pipeline stage 
 smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure with shared snapshot state equals the copying prefix walk on longer queries, row answers included
 smoke	internal/proxy	FuzzValidateAnswerCacheSettledTTL	12s	-	the settled answer TTL validator accepts exactly 0 and the values from the near-now TTL to the ceiling, for any durations the flags parse
 smoke	internal/proxy	FuzzUnparsedLineErrorNamesFirstStepSeries	12s	-	a `| json` metric's pipeline error names a series of the first step that reads a line the parser rejects, whichever row the `limit 1` lookup returns
+smoke	internal/proxy	FuzzReadFleetAnswer	12s	-	the fleet flight answer reader ends on any bytes, never returns a value above its bound, and reads back every answer the owner writes

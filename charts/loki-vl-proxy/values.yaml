@@ -278,6 +278,9 @@ extraArgs:
   # patterns-state-max-build-lines: "2000000"            # selectors with more lines than -patterns-exact-max-lines over 3h get their /patterns state built in the background, up to this; "0" builds none
   # patterns-owner-forward-timeout: "30s"               # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
   # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally; only for requests with a deadline (client /patterns requests carry none today)
+  # fleet-flight: "true"                                # a replica that misses a query or query_range key in every cache tier asks the key's owner in the peer ring to run or join the VictoriaLogs call (needs the peer cache); false reads every cold key on its own replica
+  # fleet-flight-owner-timeout: "200ms"                 # longest a replica waits for the key's owner to accept (before any VictoriaLogs work); the answer is then awaited while the owner sends heartbeats
+  # fleet-flight-max-joiners: 256                       # peers' fleet flight requests one replica serves at once as their keys' owner; one beyond it is answered by that peer itself
   # patterns-full-range: "true"                          # /patterns ranges longer than Loki's 3h retention charted over all of the range (older samples counted onto Loki's patterns); "false" answers the last 3h alone, as Loki
   # patterns-scope: "stream"                             # selector: mine all a selector's streams together (not Loki's answer)
   # patterns-max-counts-rows: "250000"                  # rows the /patterns counts query reads before sampling instead

@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (389), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (392), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -326,6 +326,9 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 
 | Flag | Type | Default | Helm value | Description |
 |---|---|---|---|---|
+| `-fleet-flight` | bool | `true` | `extraArgs.fleet-flight` | Fleet single flight for cold query and query_range keys: a replica whose request misses every cache tier asks the key's owner in the peer ring (-peer-self, -peer-discovery) to run or join the VictoriaLogs call, and stores and serves the owner's answer; the replica makes its own call when the owner is down, busy, slow to accept or has no answer to share. Needs the peer cache. false makes every replica read its cold keys itself |
+| `-fleet-flight-max-joiners` | int | `256` | `extraArgs.fleet-flight-max-joiners` | Most peers' fleet flight requests one replica serves at once as the owner of their keys; a peer's request beyond it is turned away at once and answered by that peer with its own call. 0 uses the built-in default of 256 |
+| `-fleet-flight-owner-timeout` | duration | `200ms` | `extraArgs.fleet-flight-owner-timeout` | Longest a replica waits for a key's owner to accept a fleet flight request (connect and send its acceptance, before any VictoriaLogs work), before it answers the request with its own call; once accepted, the replica waits for the owner's answer while the owner sends heartbeats. 0 uses the built-in default of 200ms |
 | `-peer-auth-token` | string | (empty) | `extraArgs.peer-auth-token` | Shared token required on /_cache/get and /_cache/set peer-cache requests when set. When neither this flag nor -peer-auth-token-file is given, read from the PEER_AUTH_TOKEN environment variable. A flag value is readable in the process command line |
 | `-peer-auth-token-file` | string | (empty) | `extraArgs.peer-auth-token-file` | File holding the -peer-auth-token value, read once at startup |
 | `-peer-bulk-serve-max-bytes-per-second` | int64 | `cache.DefaultPeerBulkServeMaxBytesPerSecond` | `extraArgs.peer-bulk-serve-max-bytes-per-second` | Ceiling of the bytes per second all peer bulk restore streams this replica serves send together (records as stored, compressed when the disk cache compresses). The streams run at a lower priority than every query and peer read: they start at 2 MiB/s, grow while the replica shows no pressure (scheduler latency, CPU, GC, memory, query, peer and disk latency, network) and halve or pause when it does. 0 sets no ceiling |

@@ -135,6 +135,11 @@
     "FieldMappingLabelMode": "",
     "FieldMappings": null,
     "FieldValueTranslation": "",
+    "FleetFlight": {
+      "Disabled": false,
+      "OwnerTimeout": 200000000,
+      "MaxJoiners": 256
+    },
     "ForwardCookies": null,
     "ForwardHeaders": null,
     "ForwardTenantHeader": true,

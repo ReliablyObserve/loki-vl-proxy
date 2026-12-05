@@ -153,6 +153,46 @@ sequenceDiagram
     A-->>C: response
 ```
 
+### Cold query key: one VictoriaLogs call for the fleet (`-fleet-flight`)
+
+Identical `query` and `query_range` requests that reach several replicas at the same moment (each Grafana instance
+of an HA pair or trio evaluates every alert rule at the same instant) miss every tier on every replica, because no
+replica has stored the answer yet. With `-fleet-flight` (on by default) the replica that leads its own request flight
+for such a key asks the key's owner on the ring instead of calling VictoriaLogs:
+
+```mermaid
+sequenceDiagram
+    participant G1 as Grafana 1
+    participant G2 as Grafana 2
+    participant A as Proxy A (non-owner)
+    participant B as Proxy B (owner)
+    participant VL as VictoriaLogs
+
+    G1->>A: query (time=T)
+    G2->>B: query (time=T)
+    A->>A: L1 miss, L2 miss, L3 miss
+    A->>B: GET /_cache/flight (key digest, budget, X-Peer-Token)
+    B-->>A: 200 accepted (key equal), then a heartbeat every second
+    B->>VL: one call (B's own request and A's join one flight on B)
+    VL-->>B: response
+    B->>B: store in its response cache
+    B-->>G2: response
+    B-->>A: the stored value and its remaining TTL
+    A->>A: store in its own tiers, serve as a cache hit
+    A-->>G1: response
+```
+
+- The owner accepts as soon as it computed the request's key and found it equal to the asking replica's (a digest
+  of the key, the build, the VictoriaLogs gate set and the routing scope). `-fleet-flight-owner-timeout` (200ms)
+  bounds only that acceptance.
+- The asking replica makes its own call when the owner is down, does not accept in time, already serves
+  `-fleet-flight-max-joiners` peers' requests, stops sending heartbeats, computes another key, or has no stored answer
+  to share. A failure is relayed only when the owner's error layer recorded it in a class a local follower is handed
+  (backend, data, VictoriaLogs refusal, request); the owner's own cancellation, timeout or queue is never relayed.
+- Requests read with forwarded credentials never leave their replica, and a peer's request is never forwarded again.
+- Metrics: `loki_vl_proxy_fleet_flight_requests_total{role}`, `loki_vl_proxy_fleet_flight_fallbacks_total{reason}`,
+  `loki_vl_proxy_fleet_flight_owner_wait_seconds`, and `served="shared_fleet"` on the asking replica.
+
 ## TTL Preservation
 
 Shadow copies use the **owner's remaining TTL**, not a fresh default:
