@@ -57,6 +57,10 @@ var limitInternalCapacities = map[string]string{
 	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
 	// a filter missing from it is built again, so no request is refused and no answer changes.
 	"seriesSpecCacheMax": "memo size of rebuilt series filters",
+	// The largest failed answer a request flight holds or hands to a follower (error_flights.go); the fleet flight's
+	// owner relays a failure up to it (fleet_flight.go). A larger failure is not shared: the follower or the asking
+	// replica answers the request itself, with the same answer, so no client answer changes.
+	"errorFlightMaxAnswerBytes": "largest failed answer a flight shares; a larger one is answered by each request itself",
 }
 
 // limitSiteCategories are the ratchet's categories:
