@@ -1607,14 +1607,14 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
-	cacheKey := p.canonicalReadCacheKey("detected_labels", orgID, r)
-	detectedLabelsTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_labels"))
+	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_labels"))
+	cacheKey, detectedLabelsTTL, settled := p.settledReadCache("detected_labels", r, p.canonicalReadCacheKey("detected_labels", orgID, r), nearNowTTL)
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_labels", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if p.shouldRefreshLabelsInBackground(remaining, detectedLabelsTTL) {
+		if !settled && p.shouldRefreshLabelsInBackground(remaining, detectedLabelsTTL) {
 			p.refreshDetectedLabelsCacheAsync(orgID, cacheKey, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), parseDetectedLineLimit(r), p.snapshotForwardedAuth(r))
 		}
 		return
@@ -1624,6 +1624,16 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 	r = p.withRequestScope(r)
 	lineLimit := parseDetectedLineLimit(r)
 	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	// detectLabels marks a degraded answer: a settled one keeps the near-now
+	// TTL then. Each read gets a mark of its own.
+	detect := func(ctx context.Context) ([]map[string]interface{}, time.Duration, error) {
+		var degraded *answerNearNowMark
+		if settled {
+			ctx, degraded = withAnswerNearNowMark(ctx)
+		}
+		labels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+		return labels, settledStoreTTL(detectedLabelsTTL, nearNowTTL, degraded), err
+	}
 	detectedLabelsPayload := func(detectedLabels interface{}) map[string]interface{} {
 		return map[string]interface{}{
 			"status":         "success",
@@ -1638,7 +1648,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 	if lastAnswer.ok {
 		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
 			readStart := time.Now()
-			detectedLabels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+			detectedLabels, ttl, err := detect(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -1647,7 +1657,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			p.setEndpointReadCacheWithTTL("detected_labels", cacheKey, body, detectedLabelsTTL)
+			p.setEndpointReadCacheWithTTL("detected_labels", cacheKey, body, ttl)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
 			return body, nil
 		})
@@ -1656,9 +1666,10 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var detectedLabels []map[string]interface{}
+	storeTTL := detectedLabelsTTL
 	err := edge.err
 	if err == nil {
-		detectedLabels, _, err = p.detectLabels(r.Context(), query, startRaw, endRaw, lineLimit)
+		detectedLabels, storeTTL, err = detect(r.Context())
 	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_labels", cacheKey, start, err) {
@@ -1671,7 +1682,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 
 	payload := detectedLabelsPayload(detectedLabels)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_labels", cacheKey, detectedLabelsTTL, payload)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_labels", cacheKey, storeTTL, payload)
 	p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))
 }
 

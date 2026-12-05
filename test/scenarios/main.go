@@ -86,7 +86,7 @@ var recordNames = []string{
 	"label-values-warm-1875", "label-values-index-1880", "label-values-asks-1885", "pages-1885",
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "drilldown-chart-partial-1922", "issues-1795-1821",
-	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "labels-late-rows-1988",
+	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "bounded-raw-rows-2040", "labels-late-rows-1988",
 	"numeric-filter-errors", "patterns-history-24h",
 }
 
@@ -1204,6 +1204,27 @@ func parsedValueRestriction(r records) string {
 		rows = append(rows, []string{k[0], k[1], strconv.Itoa(main.Status), strconv.Itoa(change.Status), same(main) + " / " + same(change)})
 	}
 	table(&b, []string{"query", "ask", "main status", "change status", "same answer as Loki, main / change"}, rows)
+	if again, ok := r["bounded-raw-rows-2040"]; ok {
+		// The same asks after the raw-row evaluator reads a window past its read bounds in time chunks.
+		b.WriteString("\nThe same asks with the raw-row evaluator that reads a window past its read bounds in time chunks. " + provenance(again.Meta))
+		pick := func(phase, cell, ask, build string) row {
+			rows := again.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Ask == ask && x.Build == build })
+			if len(rows) == 0 {
+				return row{}
+			}
+			return rows[len(rows)-1]
+		}
+		rows = nil
+		for _, phase := range []string{"default limits", capped} {
+			for _, k := range order {
+				main, change, loki := pick(phase, k[0], k[1], "main"), pick(phase, k[0], k[1], "change"), pick("default limits", k[0], k[1], "loki")
+				rows = append(rows, []string{k[0], k[1], phase, strconv.Itoa(main.Status) + " / " + strconv.Itoa(change.Status),
+					seconds(main.Secs) + " / " + seconds(change.Secs) + " / " + seconds(loki.Secs) + " s", whole(main.VLCalls) + " / " + whole(change.VLCalls),
+					same(main) + " / " + same(change)})
+			}
+		}
+		table(&b, []string{"query", "ask", "limits", "status main / change", "main / change / Loki", "VL calls main / change", "same answer as Loki, main / change"}, rows)
+	}
 	b.WriteString("\nLoad, query J over distinct windows (no cache reuse), one round per line:\n\n")
 	rows = nil
 	for _, main := range rec.pick(func(x row) bool { return x.Phase == "load" && x.Build == "main" }) {

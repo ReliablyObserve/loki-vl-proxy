@@ -258,13 +258,18 @@ func TestParsedValueRestrictionEscapeLinesMatchFullRead(t *testing.T) {
 	}
 }
 
-// A restricted read that still fails (here at the decoded-body cap) counts the failed outcome, so an operator sees
-// that the restricted path ran: before, such a request counted no parsed_value_restriction outcome at all.
-// conformance: semantics/parsed-value-restriction
+// A restricted read that still fails counts the failed outcome, so an operator sees that the restricted path ran:
+// before, such a request counted no parsed_value_restriction outcome at all. Here the read fails at the decoded-body
+// cap with every row at one nanosecond, which no time chunk can split (time_chunks_rows.go).
+// conformance: semantics/parsed-value-restriction, semantics/bounded-raw-row-evaluator
 func TestParsedValueRestrictionFailedReadCountsOutcome(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
-	b := newRestrictionBackend(t, restrictionRows(s0, 2000, "logfmt"))
+	rows := restrictionRows(s0, 2000, "logfmt")
+	for i := range rows {
+		rows[i].ts = s0.Add(2 * time.Minute)
+	}
+	b := newRestrictionBackend(t, rows)
 	p := newRestrictionProxy(t, b.url, 32<<10)
 	plan, _ := compileOrderedJSONMetric(`sum by (level, detected_level) (count_over_time({app="a"} | logfmt | pad="` + strings.Repeat("x", 120) + `" [1m]))`)
 	_, outcome, err := collectRestricted(t, p, plan, start, end)

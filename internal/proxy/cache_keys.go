@@ -624,6 +624,7 @@ func (p *Proxy) resolveDetectedFieldValues(ctx context.Context, fieldName, query
 		}
 		if drilldownScanBudgetSpent(ctx, scanCtx, errVals) {
 			p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_field_values_native", 0)
+			keepAnswerNearNow(ctx)
 			return []string{}, nil
 		}
 	}
@@ -666,6 +667,11 @@ func (p *Proxy) resolveDetectedFieldValues(ctx context.Context, fieldName, query
 	if scanCtx.Err() != nil && len(values) == 0 {
 		p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_field_values_overall", 0)
 	}
+	if scanCtx.Err() != nil {
+		// A scan the budget cut may have read part of the lines: the answer
+		// is no settled one (answer_cache_settled.go).
+		keepAnswerNearNow(ctx)
+	}
 	if values == nil {
 		values = []string{}
 	}
@@ -677,6 +683,7 @@ func (p *Proxy) resolveDetectedFieldValues(ctx context.Context, fieldName, query
 func (p *Proxy) detectedValuesReadFailed(ctx, scanCtx context.Context, err error, op string) ([]string, error) {
 	if drilldownScanBudgetSpent(ctx, scanCtx, err) {
 		p.observeInternalOperation(ctx, "drilldown_scan_timeout", op, 0)
+		keepAnswerNearNow(ctx)
 		return []string{}, nil
 	}
 	return nil, err

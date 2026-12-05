@@ -453,3 +453,43 @@ func TestAnswerCacheTTLUnsetKeysMatchMain(t *testing.T) {
 		}
 	}
 }
+
+// The Loki answer cache's shared reply of query, query_range and series is
+// stored in the shared tiers (memory, disk, peers). A replica with a
+// shortened TTL never serves the copy a replica with the built-in TTL wrote
+// there (it is older than the shorter TTL here), and replicas with the same
+// setting share theirs.
+//
+// conformance: cache-answer-ttl-shorten-only
+func TestAnswerCacheTTLKeysFenceTheCompatSharedReply(t *testing.T) {
+	q := url.QueryEscape(`{app=~".+"}`)
+	for class, target := range map[string]string{
+		"query_range": "/loki/api/v1/query_range?query=" + url.QueryEscape(`sum by (app) (count_over_time({app=~".+"}[5m]))`) + "&start=1762000000&end=1762007200&step=300",
+		"query":       "/loki/api/v1/query?query=" + url.QueryEscape(`sum by (app) (count_over_time({app=~".+"}[1h]))`) + "&time=1762007200",
+		"series":      "/loki/api/v1/series?match%5B%5D=" + q + "&start=1762000000&end=1762007200",
+	} {
+		t.Run(class, func(t *testing.T) {
+			_, backend := settledTTLBackend(t)
+			disk, err := cache.NewDiskCache(cache.DiskCacheConfig{Path: filepath.Join(t.TempDir(), "l2.db"), MinTTL: time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = disk.Close() }()
+			shortened := func(c *Config) { c.AnswerCacheTTLs = map[string]time.Duration{class: 20 * time.Second} }
+			if s := settledGet(t, settledTTLProxy(t, backend, nil, disk), target, "team-a"); s.result != "miss" || s.calls == 0 {
+				t.Fatalf("built-in TTL writes: %+v", s)
+			}
+			disk.Flush()
+			// 25s later the built-in entry is still valid, and older than 20s.
+			restore := cache.AdvanceClockForTesting(25 * time.Second)
+			defer restore()
+			if s := settledGet(t, settledTTLProxy(t, backend, nil, disk, shortened), target, "team-a"); s.result != "miss" || s.calls == 0 {
+				t.Fatalf("20s TTL served the built-in replica's 25s old reply: %+v", s)
+			}
+			disk.Flush()
+			if s := settledGet(t, settledTTLProxy(t, backend, nil, disk, shortened), target, "team-a"); s.result != "hit" || s.calls != 0 {
+				t.Fatalf("the same 20s TTL does not share its reply: %+v", s)
+			}
+		})
+	}
+}

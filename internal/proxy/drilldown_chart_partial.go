@@ -206,8 +206,9 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 // miss nothing is written and the request returned carries the miss, so
 // compatCacheMiddleware does not read the memory, disk and peer tiers again.
 func (p *Proxy) serveDrilldownChartHit(w http.ResponseWriter, r *http.Request, endpoint, route string, next http.Handler) (bool, *http.Request) {
-	key, ok := p.compatCacheKey(endpoint, r)
-	ttl := p.compatAnswerTTL(endpoint)
+	// The key and TTL the response cache layer uses (compatAnswerKey), the TTL
+	// fence and the settled fence included.
+	key, ttl, ok, isSettled, countSettled := p.compatAnswerKey(endpoint, r)
 	if !ok || ttl <= 0 {
 		return false, r
 	}
@@ -215,6 +216,11 @@ func (p *Proxy) serveDrilldownChartHit(w http.ResponseWriter, r *http.Request, e
 	if !p.labelTranslator.answersBothNames() {
 		var served bool
 		if served, sharedKey = p.serveCompatHit(endpoint, route, w, r, key, ttl, time.Now()); served {
+			// A miss is counted by compatCacheMiddleware, which gets the
+			// request with the miss.
+			if countSettled {
+				p.recordSettledAnswer(endpoint, isSettled, true)
+			}
 			return true, r
 		}
 	} else {

@@ -517,7 +517,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
-	cacheKey := p.canonicalReadCacheKey("index_stats", orgID, r)
+	cacheKey, indexStatsTTL, _ := p.settledReadCache("index_stats", r, p.canonicalReadCacheKey("index_stats", orgID, r), p.endpointTTL("index_stats"))
 	if cached, _, _, ok := p.endpointReadCacheEntry(r.Context(), "index_stats", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
@@ -552,7 +552,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+			p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, indexStatsTTL)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, result)
 			return result, nil
 		})
@@ -573,7 +573,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 		p.metrics.RecordRequest("index_stats", status, time.Since(start))
 		return
 	}
-	p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, p.endpointTTL("index_stats"))
+	p.setEndpointReadCacheWithTTL("index_stats", cacheKey, result, indexStatsTTL)
 	p.storeDrilldownLastAnswer(lastAnswer, start, result)
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
 	w.Header().Set("Content-Type", "application/json")
@@ -749,14 +749,17 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
 	lineLimit := p.detectedFieldsLineLimit(r)
-	cacheKey := p.canonicalReadCacheKey("detected_fields", orgID, r)
-	detectedFieldsTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_fields"))
+	// A settled answer is kept longer under a fenced key and never refreshed
+	// in the background: its window no longer changes. An answer built after
+	// the scan budget ran out keeps the near-now TTL.
+	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_fields"))
+	cacheKey, detectedFieldsTTL, settled := p.settledReadCache("detected_fields", r, p.canonicalReadCacheKey("detected_fields", orgID, r), nearNowTTL)
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_fields", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if p.shouldRefreshLabelsInBackground(remaining, detectedFieldsTTL) {
+		if !settled && p.shouldRefreshLabelsInBackground(remaining, detectedFieldsTTL) {
 			p.refreshDetectedFieldsCacheAsync(orgID, cacheKey, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit, p.snapshotForwardedAuth(r))
 		}
 		return
@@ -772,7 +775,9 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	// the empty-cache guard prevents the empty result from sticking. A
 	// cancelled request, a call that hit -backend-timeout and any other failed
 	// call are errors, as on every other route.
-	detectedFieldsFor := func(ctx context.Context) (any, error) {
+	// It returns the answer and the TTL to keep it for: a scan cut by the
+	// budget gives a degraded answer, kept for the near-now TTL only.
+	detectedFieldsFor := func(ctx context.Context) (any, time.Duration, error) {
 		scanCtx, scanCancel := p.withDrilldownScanTimeout(ctx)
 		defer scanCancel()
 		fields, _, err := p.detectFields(scanCtx, query, startRaw, endRaw, lineLimit)
@@ -782,11 +787,16 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		scanTimedOut := errors.Is(scanCtx.Err(), context.DeadlineExceeded)
 		if err != nil {
 			if !drilldownScanBudgetSpent(ctx, scanCtx, err) {
-				return nil, err
+				return nil, 0, err
 			}
 			p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_fields_handler", 0)
 			fields = nil
 			scanTimedOut = true
+		}
+		ttl := detectedFieldsTTL
+		if scanTimedOut {
+			keepAnswerNearNow(ctx)
+			ttl = nearNowTTL
 		}
 		// Loki lists only the fields of the lines the query itself returns: a query that matches
 		// no line, or only lines without fields, has no fields. Only a scan that
@@ -799,14 +809,14 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		return detectedFieldsPayload(fields), nil
+		return detectedFieldsPayload(fields), ttl, nil
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_fields", orgID)
 	var edge metadataEdgeAnswer
 	if lastAnswer.ok {
 		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
 			readStart := time.Now()
-			payload, err := detectedFieldsFor(ctx)
+			payload, ttl, err := detectedFieldsFor(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -814,7 +824,7 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			p.setEndpointReadCacheWithTTL("detected_fields", cacheKey, body, detectedFieldsTTL)
+			p.setEndpointReadCacheWithTTL("detected_fields", cacheKey, body, ttl)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
 			return body, nil
 		})
@@ -823,9 +833,10 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload any
+	storeTTL := detectedFieldsTTL
 	err := edge.err
 	if err == nil {
-		payload, err = detectedFieldsFor(r.Context())
+		payload, storeTTL, err = detectedFieldsFor(r.Context())
 	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_fields", cacheKey, start, err) {
@@ -836,7 +847,7 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
-	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_fields", cacheKey, detectedFieldsTTL, payload)
+	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_fields", cacheKey, storeTTL, payload)
 	p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
 }
 
@@ -866,19 +877,27 @@ func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request
 	}
 
 	lineLimit := parseDetectedLineLimit(r)
-	cacheKey := p.canonicalReadCacheKey("detected_field_values", orgID, r, fieldName)
-	detectedFieldValuesTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_field_values"))
+	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_field_values"))
+	cacheKey, detectedFieldValuesTTL, settled := p.settledReadCache("detected_field_values", r, p.canonicalReadCacheKey("detected_field_values", orgID, r, fieldName), nearNowTTL)
 	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_field_values", cacheKey); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_field_values", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if p.shouldRefreshLabelsInBackground(remaining, detectedFieldValuesTTL) {
+		if !settled && p.shouldRefreshLabelsInBackground(remaining, detectedFieldValuesTTL) {
 			p.refreshDetectedFieldValuesCacheAsync(orgID, cacheKey, fieldName, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), lineLimit, p.snapshotForwardedAuth(r))
 		}
 		return
 	}
 	p.metrics.RecordCacheMiss()
+	// A settled answer built after the scan budget ran out keeps the
+	// near-now TTL (resolveDetectedFieldValues marks it).
+	var degraded *answerNearNowMark
+	if settled {
+		var ctx context.Context
+		ctx, degraded = withAnswerNearNowMark(r.Context())
+		r = r.WithContext(ctx)
+	}
 
 	if fieldName == "service_name" {
 		if values, err := p.serviceNameValues(r.Context(), r.FormValue("query"), r.FormValue("start"), r.FormValue("end")); err == nil && len(values) > 0 {
@@ -914,7 +933,7 @@ func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request
 	// Skip caching empty value lists — see setCachedDetectedFields rationale.
 	// Drilldown otherwise shows "No values" for the full TTL even after data appears.
 	if len(values) > 0 {
-		p.setEndpointJSONCacheWithTTL("detected_field_values", cacheKey, detectedFieldValuesTTL, payload)
+		p.setEndpointJSONCacheWithTTL("detected_field_values", cacheKey, settledStoreTTL(detectedFieldValuesTTL, nearNowTTL, degraded), payload)
 	}
 	p.writeJSON(w, payload)
 	p.metrics.RecordRequest("detected_field_values", http.StatusOK, time.Since(start))

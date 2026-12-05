@@ -85,6 +85,7 @@ func newMixedKeysProxy(t *testing.T, at time.Time, b *mixedKeysBackend) *Proxy {
 	if err != nil {
 		t.Fatal(err)
 	}
+	line := append(append([]byte(nil), outer...), '\n') // immutable: handlers may run concurrently
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case statsQueryRangePath:
@@ -105,7 +106,7 @@ func newMixedKeysProxy(t *testing.T, at time.Time, b *mixedKeysBackend) *Proxy {
 				fmt.Fprintf(w, "{\"name\":\"app\",\"hits\":\"1\"}\n") // a stored field is not a key
 				return
 			}
-			_, _ = w.Write(append(outer, '\n'))
+			_, _ = w.Write(line)
 		case "/select/logsql/field_names":
 			w.WriteHeader(http.StatusServiceUnavailable) // the stored-field certificate is not under test here
 		default:

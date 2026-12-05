@@ -1935,6 +1935,10 @@ func (p *Proxy) detectLabelsFor(ctx context.Context, query, start, end string, l
 			mergeDetectedLabelSupplements(summaries, scanned)
 		} else if supplementRequired {
 			return nil, nil, scanErr
+		} else {
+			// An answer without the two labels the failed scan supplies is no
+			// settled one (answer_cache_settled.go).
+			keepAnswerNearNow(ctx)
 		}
 	}
 	labels := formatDetectedLabelSummaries(summaries)
