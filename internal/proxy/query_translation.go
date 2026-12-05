@@ -1578,6 +1578,11 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	}
 
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	if m, ok := ctx.Value(rawReadMeterKey{}).(*rawReadMeter); ok {
+		// The bytes the read took, and whether it passed the buffered bound (bare_raw_chunks.go).
+		bound := int64(p.limits().BufferedBackendBodyBytes)
+		defer func() { m.bytes, m.over = bound+1-limited.N, limited.N <= 0 }()
+	}
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	seriesByKey := make(map[string]*bareParserMetricSeries, 16)
@@ -2316,8 +2321,9 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 
 	// Loki's first evaluation includes the complete preceding range window.
 	fetchStart := time.Unix(0, startNanos).Add(-spec.rangeWindow).UTC().Format(time.RFC3339Nano)
+	rawMeter := &rawReadMeter{}
 	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
-		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, fetchStart, r.FormValue("end"))
+		return p.fetchBareParserMetricSeries(context.WithValue(ctx, rawReadMeterKey{}, rawMeter), originalQuery, spec, fetchStart, r.FormValue("end"))
 	}
 	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
 	served, raw := p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, rawRead)
@@ -2325,6 +2331,10 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 		return
 	}
 	series, err := p.rawBareResult(r.Context(), raw, rawRead)
+	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		// quantile_over_time and rate_counter of a window past the buffered bound, from time chunks (bare_raw_chunks.go).
+		return
+	}
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))

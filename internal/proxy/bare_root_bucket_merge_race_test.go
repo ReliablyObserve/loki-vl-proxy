@@ -754,6 +754,57 @@ func TestRootFirstChunk(t *testing.T) {
 	}
 }
 
+// The first chunk counts a row once per result of the bucket stats: three for stddev, two for avg, one for first.
+func TestRootStatsResults(t *testing.T) {
+	for fn, want := range map[string]int64{"stddev": 3, "stdvar": 3, "avg": 2, "first": 1, "last": 1, "max": 1, "": 1} {
+		if got := rootStatsResults(unwrapBucketAgg(fn)); got != want {
+			t.Errorf("rootStatsResults(%q) = %d, want %d", fn, got, want)
+		}
+	}
+	// A stddev window of 1,000,000 rows fills half a 40 MiB bound in a third of the steps of a first-over-time window.
+	if one, three := rootFirstChunk(360, 1000, 1_000_000, 40<<20), rootFirstChunk(360, 1000, 3_000_000, 40<<20); one != 18 || three != 6 {
+		t.Errorf("first chunk %d steps (one result), %d (three), want 18 and 6", one, three)
+	}
+}
+
+// A window of more series than one stats read holds goes to the time chunks at once when its rows pass the bound at a
+// stats row's size, or when they are many enough that the chunks read them faster than the raw read.
+func TestRootChunksFirst(t *testing.T) {
+	for _, tc := range []struct {
+		rows, bound int64
+		want        bool
+	}{
+		{1_000, 64 << 20, false}, {rootChunkRows - 1, 64 << 20, false}, {rootChunkRows, 64 << 20, true},
+		{1_000, 1_000 * rootChunkRowBytes, false}, {1_001, 1_000 * rootChunkRowBytes, true}, {0, 64 << 20, false},
+	} {
+		if got := rootChunksFirst(tc.rows, tc.bound); got != tc.want {
+			t.Errorf("rootChunksFirst(%d, %d) = %v, want %v", tc.rows, tc.bound, got, tc.want)
+		}
+	}
+}
+
+// A long window's stats read takes no more parts than the stats read slots free now, so its parts run in one wave;
+// fewer than two free slots read it in one call.
+func TestRootReadPartsFor(t *testing.T) {
+	for _, tc := range []struct{ slots, taken, want int }{
+		{6, 0, 6}, {8, 0, 8}, {16, 0, rootReadParts}, {6, 4, 2}, {6, 5, 1}, {6, 6, 0},
+	} {
+		p := &Proxy{statsQueryRangeSem: makeStatsQueryRangeSem(tc.slots)}
+		for range tc.taken {
+			<-p.statsQueryRangeSem
+		}
+		if got := p.rootReadPartsFor(); got != tc.want {
+			t.Errorf("%d slots, %d taken: %d parts, want %d", tc.slots, tc.taken, got, tc.want)
+		}
+	}
+	if got := (&Proxy{}).rootReadPartsFor(); got != rootReadParts {
+		t.Errorf("no slots: %d parts, want %d", got, rootReadParts)
+	}
+	if _, verdict, _ := (&Proxy{}).rootPartsRead(context.Background(), rootChunkRead{}, 1); verdict != rootReadFailed {
+		t.Errorf("one part: verdict %q, want %q", verdict, rootReadFailed)
+	}
+}
+
 // rootRawRowsBoundForTest is a buffered bound under the raw rows of TestBareRootBucketMergeRacesLargeWindows' window of a
 // series per line and over its answer.
 const rootRawRowsBoundForTest = 200 << 10

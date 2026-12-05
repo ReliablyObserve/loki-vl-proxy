@@ -233,11 +233,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	noteReadRoute(ctx, "root-buckets")
 	stage = time.Now()
 	var read map[string]manualSeriesSamples
-	if rootSplitsRead(buckets) && !instant {
+	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets) && !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		var verdict string
 		var limitErr error
-		read, verdict, limitErr = p.rootPartsRead(ctx, chunks(rows))
+		read, verdict, limitErr = p.rootPartsRead(ctx, chunks(rows), parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
 		switch verdict {
 		case "":

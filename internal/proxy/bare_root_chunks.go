@@ -37,6 +37,18 @@ import (
 // (the canonical value and one bucket point) on 480,000 JSON lines with a key of their own, rounded up.
 const rootChunkRowBytes = 400
 
+// rootChunkRows is the fewest rows of a window of more series than one stats read holds that the time chunks read
+// even where the raw read holds them: the raw read cost about 34 us a row, the chunks about 17 us a row and 0.3 s more
+// (VictoriaLogs v1.54.0, cold proxy, windows of one series per line: 44,000 logfmt rows over 6 h 1.0 s against 1.6 s
+// raw, 42,000 JSON rows over 1 h 1.0 s against 1.4 s, 20,000 JSON rows over 1 h 0.76 s against 0.65 s).
+const rootChunkRows = 30_000
+
+// rootChunksFirst reports a window of rows that the time chunks read without waiting for the raw read: its rows pass
+// the read's body bound at the size of a stats row (as raw rows they pass it too), or they are rootChunkRows or more.
+func rootChunksFirst(rows, bound int64) bool {
+	return rows*rootChunkRowBytes > bound || rows >= rootChunkRows
+}
+
 // rootChunkRead is one chunked read of the bucket merge: the request and the stats read the probes let through.
 type rootChunkRead struct {
 	start                    time.Time
@@ -70,7 +82,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	next, size, verdict := ch.readInTurn(readCtx, 0, n-1, rootFirstChunk(n, bucketSteps, c.rows, ch.bound), true)
+	next, size, verdict := ch.readInTurn(readCtx, 0, n-1, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound), true)
 	if verdict == "" && next < n {
 		verdict = ch.readTogether(readCtx, next, size)
 	}
@@ -103,7 +115,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 // read slots (takeStatsQueryRangeSlot) bound the reads VictoriaLogs serves at once.
 const rootChunkReaders = 4
 
-// rootReadParts is how many time parts the stats read of a long window the merge serves is read in, side by side
+// rootReadParts is the most time parts the stats read of a long window the merge serves is read in, side by side
 // (rootPartsRead): a day of few series read in eight parts took a third of one read's time (0.27 s against 0.79 s,
 // VictoriaLogs v1.54.0). rootPartsBuckets is the fewest buckets a window is split at: a shorter read gains less than
 // the parts cost.
@@ -111,6 +123,18 @@ const (
 	rootReadParts    = 8
 	rootPartsBuckets = 360
 )
+
+// rootReadPartsFor is how many parts a long window's stats read is read in: rootReadParts, but no more than the stats
+// read slots free now (takeStatsQueryRangeSlot). Each part holds a slot, so the parts run in one wave: eight parts
+// over the six built-in slots ran as two waves (a day of few series: 0.38 to 0.44 s in the proxy against 0.23 s for
+// eight parts read direct, VictoriaLogs v1.54.0), and parts beyond the free slots only wait for slots other requests
+// hold. Fewer than two free slots read the window in one call.
+func (p *Proxy) rootReadPartsFor() int {
+	if p.statsQueryRangeSem == nil {
+		return rootReadParts
+	}
+	return min(rootReadParts, len(p.statsQueryRangeSem))
+}
 
 // rootChunkedLimit is the verdict of chunks whose merged series passed the series limit (rootChunks.limitErr).
 const rootChunkedLimit = "RangeAgg root chunks series limit"
@@ -275,8 +299,22 @@ func (p *Proxy) recordRootChunksAnswer(ctx context.Context, c rootChunkRead, sta
 	p.recordLoweringShadow(shadowFlipped, rootChunked)
 }
 
-// rootFirstChunk is the steps of the first chunk: the share of n whose read of rows rows fills half the body bound
-// (rootChunkRowBytes a row), at least one step and at most bucketSteps.
+// rootStatsResults is how many results the bucket stats of statsAggFunc answer per series (1 when unknown): each
+// result is a series of the stats answer that repeats the canonical value. A day of a series per line read about 360
+// bytes a row for first over time (one result) and about 1,030 for stddev over time (three), so the first chunk is
+// sized by the rows times the results: sized by the rows alone, a stddev window's first read passed the body bound,
+// was dropped and read again smaller.
+func rootStatsResults(statsAggFunc string) int64 {
+	funcs, ok := statsFunctions(statsAggFunc)
+	if !ok || len(funcs) == 0 {
+		return 1
+	}
+	return int64(len(funcs))
+}
+
+// rootFirstChunk is the steps of the first chunk: the share of n whose read of rows rows (each row counted once per
+// result, rootStatsResults) fills half the body bound (rootChunkRowBytes a row), at least one step and at most
+// bucketSteps.
 func rootFirstChunk(n, bucketSteps, rows, bound int64) int64 {
 	size := min64(n, bucketSteps)
 	if est := rows * rootChunkRowBytes; est > 0 && bound > 0 && est*2 > bound {
@@ -312,14 +350,15 @@ func (p *Proxy) rootIdentityAnswer(query string) bool {
 // rootTooLargeChunks follows a window the probes found too large for one stats read, or slower than the raw read: the
 // raw read answers when it can hold the window; otherwise the window is read in time chunks (serveBareRootChunks).
 // A window whose rows pass the read's body bound at the size of a stats row (rootChunkRowBytes) passes it as raw rows
-// too: a raw read still running stops and the chunks start at once. handled is false when the raw evaluator answers
-// (its own answer, or a request the chunks do not serve: an instant query, a Logs Drilldown request that keeps its
-// first series); out is the raw read the caller takes the answer from.
+// too, and a window of rootChunkRows rows or more reads faster in chunks than raw: a raw read still running stops and
+// the chunks start at once. handled is false when the raw evaluator answers (its own answer, or a request the chunks
+// do not serve: an instant query, a Logs Drilldown request that keeps its first series); out is the raw read the
+// caller takes the answer from.
 func (p *Proxy) rootTooLargeChunks(w http.ResponseWriter, r *http.Request, ctx context.Context, raw *rawBareRead, instant bool, c rootChunkRead) (served, handled bool, out *rawBareRead) {
 	if instant || requestKeepsPartialSeries(ctx) {
 		return false, false, raw
 	}
-	if c.rows*rootChunkRowBytes > p.rootChunkBound() && (raw == nil || !raw.finished()) {
+	if rootChunksFirst(c.rows, p.rootChunkBound()) && (raw == nil || !raw.finished()) {
 		if raw != nil {
 			raw.stop()
 			p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
@@ -348,14 +387,14 @@ func (p *Proxy) newRootChunks(ctx context.Context, c rootChunkRead, n, bucketSte
 // merges them per series: the buckets of the whole window's read. verdict is not empty when the parts do not answer:
 // rootReadFailed (a part VictoriaLogs did not answer, or past its bound), rootChunkedLimit with limitErr (the merged
 // series, named by their Loki labels, pass the series limit) or rootLabelsUnproven.
-func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead) (read map[string]manualSeriesSamples, verdict string, limitErr error) {
+func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead, parts int) (read map[string]manualSeriesSamples, verdict string, limitErr error) {
 	n := stepCount(c.startT.UnixNano(), c.endT.UnixNano(), c.step.Nanoseconds())
 	bucketSteps := listedChunkBucketSteps(c.step, c.window, c.bucket)
-	if n < rootReadParts || bucketSteps < 1 {
+	if parts < 2 || n < int64(parts) || bucketSteps < 1 {
 		return nil, rootReadFailed, nil
 	}
-	ch := p.newRootChunks(ctx, c, n, bucketSteps, time.Now(), rootReadParts)
-	size := min64(bucketSteps, (n+rootReadParts-1)/rootReadParts)
+	ch := p.newRootChunks(ctx, c, n, bucketSteps, time.Now(), parts)
+	size := min64(bucketSteps, (n+int64(parts)-1)/int64(parts))
 	if verdict = ch.readTogether(ctx, 0, size); verdict != "" {
 		return nil, verdict, ch.limitErr
 	}

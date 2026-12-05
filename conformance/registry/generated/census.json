@@ -1876,6 +1876,7 @@
     "internal/proxy/backend_version_source_test.go | backend-version-source",
     "internal/proxy/backend_version_source_test.go | vl-backend-version-source",
     "internal/proxy/bare_instant_detected_level_gap_test.go | semantics/instant-bare-range-detected-level-unknown",
+    "internal/proxy/bare_raw_chunks_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_bucket_merge_race_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_bucket_merge_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/binary_aggregation_differential_test.go | loki_api_v1_query",
@@ -2442,6 +2443,7 @@
     "internal/proxy/matrix_fold_sink_test.go | semantics/aggregation-over-binary-dropped",
     "internal/proxy/matrix_fold_sink_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/matrix_fold_sink_test.go | semantics/series-level-aggregation-bounded-memory",
+    "internal/proxy/memory_body_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/metadata_edge_refresh_test.go | loki_api_v1_label_name_values",
     "internal/proxy/metadata_edge_refresh_test.go | loki_api_v1_labels",
     "internal/proxy/metadata_edge_refresh_test.go | quality/label-cache-warm",
@@ -4277,7 +4279,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1049,
+      "go": 1051,
       "playwright": 3
     },
     "page_kinds": {

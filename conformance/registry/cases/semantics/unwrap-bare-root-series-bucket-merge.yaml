@@ -46,12 +46,21 @@ why: |
   a_b). A Logs Drilldown request keeps its first series on the raw read.
 
   A window of one series per line that neither one stats read nor the raw read holds
-  (past -backend-max-buffered-response-bytes) is read in time chunks, three at a time,
+  (past -backend-max-buffered-response-bytes) is read in time chunks, four at a time,
   merged per series and held to the series limit: the series met so far, named by their
   Loki labels, answer Loki's series-limit 400 once they pass it, at the count Loki
   answers it; otherwise the answer streams past the buffered bound. max and min over time
   keep a partial per bucket too and take the same identity (before, one series per
-  stream and level); sum over time keeps the stream's series.
+  stream and level); sum over time keeps the stream's series. A window of 360 buckets or
+  more that the merge lets through reads its stats in time parts side by side, up to
+  eight and no more than the stats read slots free at the time.
+
+  quantile_over_time and rate_counter need every sample of a series in its window, which
+  buckets do not keep: their raw read stays the answer, and a window whose raw read
+  passes the buffered bound is read in time chunks (the rows of each chunk's steps'
+  windows, four at a time), each chunk's steps evaluated as the raw evaluator does, the
+  points merged per series and held to the series limit, the answer streamed past the
+  bound. A step whose window alone passes the bound keeps the raw read's 500.
 
   Equal timestamps within a series: Loki and VictoriaLogs each pick among them in an
   order of their own for first and last (semantics/unwrap-first-last-under-aggregation);
@@ -81,7 +90,7 @@ gap:
   effort: M
   area: 'internal/proxy/bare_root_bucket_merge.go and internal/queryplan/lower/unwrap_dynamic.go (Profile RootIdentity)'
   loki: 'one series per stream and parsed label set, 200 at any answer size'
-  proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one, and quantile_over_time and rate_counter (still 500 past the buffered bound where Loki answers 200), and sum_over_time names a series per stream'
+  proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one, and sum_over_time names a series per stream; quantile_over_time and rate_counter answered 500 past the buffered bound where Loki answers 200 (now read in time chunks)'
   planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootOverSeriesLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator, TestBareRootBucketMergeRacesLargeWindows, TestBareRootChunks, TestBareRootChunksLeaveToTheRawEvaluator, TestRootFirstChunk, TestRootChunkBoundAndIdentityAnswer, TestBareRootPartsRead, TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
   note: 'census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
   clusters: []

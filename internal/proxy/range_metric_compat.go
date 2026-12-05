@@ -1706,7 +1706,23 @@ func (p *Proxy) readStatsBucketBody(ctx context.Context, body io.Reader, size in
 			counter.limit *= splitGroupSlack
 		}
 	}
-	out, err := readBodyKnownSize(counter, size, maxStatsBucketResponseBytes)
+	var out []byte
+	var err error
+	if held, ok := takeMemoryBody(body); ok {
+		// An answer the proxy rewrote in memory: counted in place, over the bytes the reader would have read (one past
+		// the bound), with the reader's verdicts.
+		read := held
+		if int64(len(read)) > maxStatsBucketResponseBytes+1 {
+			read = read[:maxStatsBucketResponseBytes+1]
+		}
+		if counter.limit > 0 && bytes.Count(read, statsResultMetricKey) > counter.limit {
+			err = errSeriesCountExceeded
+		} else {
+			out, err = limitedMemoryBody(held, maxStatsBucketResponseBytes)
+		}
+	} else {
+		out, err = readBodyKnownSize(counter, size, maxStatsBucketResponseBytes)
+	}
 	if errors.Is(err, errSeriesCountExceeded) {
 		if guarded {
 			return nil, errStatsGroupGuard
@@ -1724,6 +1740,9 @@ func (p *Proxy) readStatsBucketBody(ctx context.Context, body io.Reader, size in
 // when unknown): it reads into one buffer of that size instead of
 // readBodyLimited's 128 KiB start, and reads on past it if the body is longer.
 func readBodyKnownSize(r io.Reader, size, limit int64) ([]byte, error) {
+	if b, ok := takeMemoryBody(r); ok {
+		return limitedMemoryBody(b, limit)
+	}
 	if size < 0 || size > limit {
 		return readBodyLimited(r, limit)
 	}

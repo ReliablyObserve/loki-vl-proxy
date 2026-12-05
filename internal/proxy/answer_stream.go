@@ -227,12 +227,12 @@ func answerStreamHoldOf(ctx context.Context) *answerStreamHold {
 
 // armAnswerStream makes a top-level query_range request one whose answer may stream: the identity is declared and
 // marks the request, or query is a range function at the root whose series are a parser's dynamic identity (the bare
-// root bucket merge, bare_root_chunks.go), it names one tenant, and w reaches the request's root writer through links
-// only. The handler arms only a query whose routed expression holds no binary expression (its operands are answers
-// read back). It returns the function the handler defers, or nil.
+// root bucket merge, bare_root_chunks.go) or one the raw evaluator answers from time chunks (rawChunksAnswer,
+// bare_raw_chunks.go), it names one tenant, and w reaches the request's root writer through links only. The handler
+// arms only a query whose routed expression holds no binary expression (its operands are answers read back). It returns the function the handler defers, or nil.
 func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tenant, query string) func() {
 	declared := p.structuredMetadataSeries && metadataSeriesOf(ctx) != nil
-	if !declared && !p.rootIdentityAnswer(query) || strings.Contains(tenant, "|") {
+	if !declared && !p.rootIdentityAnswer(query) && !p.rawChunksAnswer(query) || strings.Contains(tenant, "|") {
 		// A multi-tenant request merges its tenants' answers.
 		return nil
 	}
