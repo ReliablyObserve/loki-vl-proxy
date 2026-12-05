@@ -496,7 +496,7 @@ func TestParsedValueRestrictionLineKeysUncoveredWindowAnswersAtEveryCap(t *testi
 	b.reset()
 	runVolumeQuery(t, p, query, start, end, time.Minute) // the memo: the full read alone
 	full := b.rawBytes
-	if !(full > 0 && total > full) {
+	if full <= 0 || total <= full {
 		t.Fatalf("restricted plus full read %d bytes, full read alone %d: the shape does not fall back", total, full)
 	}
 	t.Logf("full read alone %d bytes, restricted read plus full read %d bytes", full, total)
