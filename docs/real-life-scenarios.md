@@ -642,7 +642,9 @@ the change reads only the rows the filter `table="orders"` can let through (regi
 - The change adds one `field_names` call on a window it has not listed; another value or aggregation over a listed
   window reuses the listing.
 - With a lower raw-row byte limit, main answers Loki's `ResourceExhausted` error where the change answers Loki's
-  series. A value whose own rows pass the limit (the other value here) answers that error on both builds.
+  series. A value whose own rows pass the limit (the other value here) answered that error on both builds of #1964;
+  since #2040 the raw-row evaluator reads such a window in time chunks and answers Loki's series (the second set of
+  tables).
 - The cold request of both queries stays above twice Loki's time on the change; it is faster than main.
 - Loki answers a repeat and a refresh from its results cache; the proxies keep no answer for query J at this step.
 
@@ -673,6 +675,27 @@ With `-ordered-json-metric-max-bytes=2097152` on both builds:
 | K | repeat | 500 | 200 | no (500) / yes |
 | K | other value | 500 | 500 | no (500) / no (500) |
 | K | refresh +60s | 500 | 200 | no (500) / yes |
+
+The same asks with the raw-row evaluator that reads a window past its read bounds in time chunks. Measured 2026-12-05 for [#2040](https://github.com/ReliablyObserve/loki-vl-proxy/pull/2040). Main `748765a4`, change `6c7524d8`. Stack: local stack on one VM: VictoriaLogs v1.54.0, Loki 3.7.10, both builds as host processes with default flags and -debug-vl-calls-header (VictoriaLogs calls read from X-Loki-VL-Backend-Calls). Data: 120,000 logfmt lines over one hour in three streams, pushed alike to Loki and VictoriaLogs (counts checked equal): 1 line in 500 holds an escaped quote, which sends a metric with a filter after `| logfmt` to the raw-row evaluator, 1 in 40 has `table=orders`, 1 in 2 `table=payments` (the other value), 1 in 25 a stack trace with \n and \t; one sample per cell, on a host running other test suites.
+
+| query | ask | limits | status main / change | main / change / Loki | VL calls main / change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- | --- |
+| J | cold | default limits | 200 / 200 | 0.094 / 0.10 / 0.089 s | 21 / 21 | yes / yes |
+| J | repeat | default limits | 200 / 200 | 0.002 / 0.001 / 0.088 s | 0 / 0 | yes / yes |
+| J | other value | default limits | 200 / 200 | 0.32 / 0.32 / 0.11 s | 4 / 4 | yes / yes |
+| J | refresh +60s | default limits | 200 / 200 | 0.068 / 0.069 / 0.088 s | 5 / 5 | yes / yes |
+| K | cold | default limits | 200 / 200 | 0.071 / 0.071 / 0.076 s | 22 / 22 | yes / yes |
+| K | repeat | default limits | 200 / 200 | 0.001 / 0.002 / 0.075 s | 0 / 0 | yes / yes |
+| K | other value | default limits | 200 / 200 | 0.29 / 0.29 / 0.10 s | 5 / 5 | yes / yes |
+| K | refresh +60s | default limits | 200 / 200 | 0.056 / 0.057 / 0.077 s | 6 / 6 | yes / yes |
+| J | cold | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.085 / 0.095 / 0.089 s | 21 / 21 | yes / yes |
+| J | repeat | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.001 / 0.001 / 0.088 s | 0 / 0 | yes / yes |
+| J | other value | -ordered-json-metric-max-bytes=2097152 | 500 / 200 | 0.080 / 0.23 / 0.11 s | 4 / 37 | no (500) / yes |
+| J | refresh +60s | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.077 / 0.069 / 0.088 s | 5 / 5 | yes / yes |
+| K | cold | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.078 / 0.065 / 0.076 s | 22 / 22 | yes / yes |
+| K | repeat | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.002 / 0.002 / 0.075 s | 0 / 0 | yes / yes |
+| K | other value | -ordered-json-metric-max-bytes=2097152 | 500 / 200 | 0.048 / 0.21 / 0.10 s | 5 / 39 | no (500) / yes |
+| K | refresh +60s | -ordered-json-metric-max-bytes=2097152 | 200 / 200 | 0.062 / 0.051 / 0.077 s | 6 / 6 | yes / yes |
 
 Load, query J over distinct windows (no cache reuse), one round per line:
 

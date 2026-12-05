@@ -244,12 +244,12 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "ctx, limitErr",
+      "expression": "ctx, res.limitErr",
       "kind": "layer",
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/bare_root_bucket_merge.go rootReadBuckets",
+      "where": "internal/proxy/bare_root_bucket_merge.go rootFinishRead",
       "writer": "writeErr"
     },
     {

@@ -419,7 +419,8 @@ func TestRootProbeVerdicts(t *testing.T) {
 		if v := probe(p, avgBucketSum); v != "" {
 			t.Fatalf("verdict %q", v)
 		}
-		if v := probe(p, avgBucketSum); v != "" || calls.count != 2 {
+		// Each probe sends the small first count (rootFirstTail) and the tail count, and keeps neither.
+		if v := probe(p, avgBucketSum); v != "" || calls.count != 4 {
 			t.Fatalf("verdict %q after %d count calls", v, calls.count)
 		}
 	})

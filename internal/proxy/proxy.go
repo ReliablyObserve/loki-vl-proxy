@@ -947,6 +947,13 @@ var CacheTTLs = map[string]time.Duration{
 	"index_stats":           10 * time.Second,
 	"volume":                10 * time.Second,
 	"volume_range":          10 * time.Second,
+	// The bucket merge's verdicts of a window near now (bare_root_bucket_merge.go, rootVerdictSet), kept in one
+	// replica's memory: a probe verdict (a stored field the series value cannot hold, or too many series) for a minute,
+	// the refreshes of one panel, since rows still arrive in such a window; a selector's pass through the probes, which
+	// only starts the next window's stats read beside its probes, for ten minutes, a dashboard's session of moved
+	// windows. A settled window's verdicts take the history TTL of query_range windows instead.
+	"bare_root_probe":   time.Minute,
+	"bare_root_proceed": 10 * time.Minute,
 }
 
 type Proxy struct {

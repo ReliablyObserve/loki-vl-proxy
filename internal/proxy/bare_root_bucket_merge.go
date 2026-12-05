@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -153,41 +154,59 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
 		return p.rootVerdict(rootSeriesLimit), nil
 	}
-	// A long window's raw read starts now, before the merge's own probes (rootSpeculateSpan): a request the merge then
-	// gives back, whatever the reason, has lost no time to them.
-	if rawRead != nil && endT.Sub(fetchStart) >= rootSpeculateSpan {
+	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
+	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
+	// the time chunks cannot answer (an instant query, a Logs Drilldown request that keeps its first series) starts a
+	// long window's raw read now, before the merge's own probes (rootSpeculateSpan): a request the merge then gives
+	// back has lost no time to them.
+	ahead := p.startRootStatsAhead(ctx, c, buckets, instant)
+	defer ahead.stop()
+	chunksServe := !instant && !requestKeepsPartialSeries(ctx)
+	if ahead == nil && rawRead != nil && !chunksServe && endT.Sub(fetchStart) >= rootSpeculateSpan {
 		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
-	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
 	stage = time.Now()
 	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
+	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, c); handled {
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
 			return served, raw
 		}
 	}
 	if verdict != "" {
 		return p.rootVerdict(verdict), raw
 	}
-	// A shorter window's raw read starts beside the series probe once the window holds enough rows (rootSpeculates): a
-	// window the probe sends to it, or one its read answers first, costs the raw read's time and not the probe's on top.
-	if raw == nil && rawRead != nil && rootSpeculates(rows) {
-		raw = p.startRawBareRead(r.Context(), rawRead)
-	}
+	// With the window's rows known, the small first series count settles most windows alone, before any other read
+	// starts (rootFirstTail): a window of few series goes on to the stats read, a window of one series per line to the
+	// time chunks or the raw read. A window it leaves open starts its raw read beside the count over its tail when that
+	// read may be its answer (rootRawReadUseful), at once for a long window or once it holds rootSpeculateRows rows.
 	stage = time.Now()
-	verdict, rawDecides := p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
-		return p.rootSeriesProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc, rows)
-	})
+	verdict, rawDecides := "", false
+	most, counts := rootSeriesBound(c.statsAggFunc, rows, buckets+1)
+	decided := !counts
+	if counts {
+		verdict, decided = p.rootFirstTail(ctx, base, fetchStart, endT, most, rows)
+	}
+	if !decided {
+		if raw == nil && ahead == nil && rawRead != nil && p.rootRawReadUseful(chunksServe, rows) &&
+			(endT.Sub(fetchStart) >= rootSpeculateSpan || rootSpeculates(rows)) {
+			raw = p.startRawBareRead(r.Context(), rawRead)
+		}
+		verdict, rawDecides = p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
+			return p.rootTailProbe(ctx, base, fetchStart, endT, spec.unwrapField, most, rows)
+		})
+	}
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
 		return p.rootVerdict(rootRawFirst), raw
 	}
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
+	ahead.refused(p, ctx, c, verdict)
 	if verdict == rootTooLarge {
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, c); handled {
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
 			return served, raw
 		}
 	}
@@ -203,7 +222,8 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
 		raw = nil
 	}
-	read, done, served := p.rootReadBuckets(w, ctx, c, buckets, instant)
+	p.noteRootProceed(ctx, c, true)
+	read, done, served := p.rootFinishRead(w, ctx, c, buckets, ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) }))
 	if done {
 		return served, raw
 	}
@@ -250,40 +270,175 @@ func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery str
 	return c, query, "", true
 }
 
-// rootReadBuckets is the stats read of a window the probes let through: in time parts side by side for a long range
-// window (rootPartsRead), in one read otherwise. done is true when the request ended here: served is then the
-// caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
-func (p *Proxy) rootReadBuckets(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, instant bool) (read map[string]manualSeriesSamples, done, served bool) {
-	noteReadGrid(ctx, "root-buckets", c.step, c.window, c.bucket, buckets)
-	markQueryStepsRoute(ctx, "root-buckets")
-	noteReadRoute(ctx, "root-buckets")
+// rootRawReadUseful reports whether the raw read of a window of rows may be the request's answer when the probes send
+// it away from the stats read: always for a request the time chunks do not answer (chunksServe false), else only for a
+// window of fewer rows than rootChunksFirst sends to the time chunks at once. A window of rootChunkRows rows or more is
+// answered by the merge or the chunks, and its raw read was always stopped unused.
+func (p *Proxy) rootRawReadUseful(chunksServe bool, rows int64) bool {
+	return !chunksServe || !rootChunksFirst(rows, p.rootChunkBound())
+}
+
+// rootStatsAnswer is a stats read of the bucket merge: the series read, or the verdict (with the series-limit error
+// of rootChunkedLimit) that ends it.
+type rootStatsAnswer struct {
+	read     map[string]manualSeriesSamples
+	verdict  string
+	limitErr error
+}
+
+// rootStatsRead is the stats read of a window: in time parts side by side for a long range window (rootPartsRead), in
+// one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
+func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets) && !instant && parts >= 2 {
+	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
-		switch verdict {
-		case "":
-			return read, false, false
-		case rootChunkedLimit:
-			// The merged series, named by their Loki labels, pass the series limit: Loki's error, from the resolver.
-			status := p.writeErr(w, ctx, limitErr)
-			p.recordRootChunksAnswer(ctx, c, status)
-			return nil, true, true
-		default:
-			return nil, true, p.rootVerdict(verdict)
-		}
+		return rootStatsAnswer{read: read, verdict: verdict, limitErr: limitErr}
 	}
 	read, err := p.collectRangeMetricHits(ctx, c.base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
 	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
-	// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
-	// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
-	// series), so its status and text stay the ones main answers.
 	if err != nil {
+		// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
+		// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
+		// series), so its status and text stay the ones main answers.
 		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
-		return nil, true, p.rootVerdict(rootReadFailed)
+		return rootStatsAnswer{verdict: rootReadFailed}
 	}
-	return read, false, false
+	return rootStatsAnswer{read: read}
+}
+
+// rootFinishRead takes the stats read the probes let through: done is true when the request ended here, served is
+// then the caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
+func (p *Proxy) rootFinishRead(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, res rootStatsAnswer) (read map[string]manualSeriesSamples, done, served bool) {
+	noteReadGrid(ctx, "root-buckets", c.step, c.window, c.bucket, buckets)
+	markQueryStepsRoute(ctx, "root-buckets")
+	noteReadRoute(ctx, "root-buckets")
+	switch res.verdict {
+	case "":
+		return res.read, false, false
+	case rootChunkedLimit:
+		// The merged series, named by their Loki labels, pass the series limit: Loki's error, from the resolver.
+		status := p.writeErr(w, ctx, res.limitErr)
+		p.recordRootChunksAnswer(ctx, c, status)
+		return nil, true, true
+	}
+	return nil, true, p.rootVerdict(res.verdict)
+}
+
+// rootStatsAhead is a window's stats read started beside its probes: a window whose probes let the stats read through
+// in an earlier request of the same selector, pipeline and span (noteRootProceed) reads its stats while the probes
+// run, and costs the longer of the two instead of their sum. The probes still decide: a window they send elsewhere
+// stops the read and drops its answer. Nothing it reads is kept unless the probes let it through.
+type rootStatsAhead struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	res    rootStatsAnswer
+	taken  bool
+}
+
+// startRootStatsAhead starts the read ahead for a window an earlier request let through, nil otherwise (and for an
+// instant query, which reads one bucket).
+func (p *Proxy) startRootStatsAhead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) *rootStatsAhead {
+	if instant || !p.rootProceedNoted(ctx, c) {
+		return nil
+	}
+	p.rootStage("ahead", "started", time.Now())
+	return p.runRootStatsAhead(ctx, c, buckets)
+}
+
+// runRootStatsAhead runs the stats read of c on a context of its own under ctx.
+func (p *Proxy) runRootStatsAhead(ctx context.Context, c rootChunkRead, buckets int64) *rootStatsAhead {
+	actx, cancel := context.WithCancel(ctx)
+	a := &rootStatsAhead{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(a.done)
+		a.res = p.rootStatsRead(actx, c, buckets, false)
+	}()
+	return a
+}
+
+// take is the read ahead's answer, or read's when there is none.
+func (a *rootStatsAhead) take(read func() rootStatsAnswer) rootStatsAnswer {
+	if a == nil {
+		return read()
+	}
+	<-a.done
+	a.taken = true
+	return a.res
+}
+
+// stop ends a read ahead the request did not take and waits for it, so nothing it records comes after the request.
+func (a *rootStatsAhead) stop() {
+	if a == nil || a.taken {
+		return
+	}
+	a.cancel()
+	<-a.done
+}
+
+// refused forgets a selector's earlier pass through the probes when they sent this window elsewhere (verdict not
+// empty), so the next window does not read ahead again.
+func (a *rootStatsAhead) refused(p *Proxy, ctx context.Context, c rootChunkRead, verdict string) {
+	if a != nil && verdict != "" {
+		a.stop() // the read the window goes to (the raw read, the time chunks) does not share VictoriaLogs with it
+		p.noteRootProceed(ctx, c, false)
+	}
+}
+
+// rootProceedKey keys a selector's pass through the probes: the tenant and auth scope, the selector and pipeline, the
+// unwrapped label and the window's span rounded to rootProbeRound (a refresh or a moved window of one panel meets it).
+func (p *Proxy) rootProceedKey(ctx context.Context, c rootChunkRead) string {
+	params := url.Values{}
+	params.Set("query", c.base)
+	params.Set("field", c.spec.unwrapField)
+	params.Set("span", c.endT.Sub(c.startT).Round(rootProbeRound).String())
+	return p.metadataFieldNamesCacheKey(ctx, "rootp:", params)
+}
+
+// rootProceedNoted reports a selector whose window the probes let through in an earlier request, on this replica or,
+// for a settled window, on any replica (rootVerdictGet).
+func (p *Proxy) rootProceedNoted(ctx context.Context, c rootChunkRead) bool {
+	v, ok := p.rootVerdictGet(ctx, p.rootProceedKey(ctx, c), c.endT)
+	return ok && len(v) == 1 && v[0] == '1'
+}
+
+// noteRootProceed records whether the probes let a selector's window through (ok) or sent it elsewhere: a refusal is
+// stored as "0" in the place of a pass, never the other way.
+func (p *Proxy) noteRootProceed(ctx context.Context, c rootChunkRead, ok bool) {
+	v := []byte{'0'}
+	if ok {
+		v[0] = '1'
+	}
+	p.rootVerdictSet(p.rootProceedKey(ctx, c), v, c.endT, CacheTTLs["bare_root_proceed"])
+}
+
+// rootVerdictSettled reports a window that ended before the freshness boundary (-query-range-freshness): its rows no
+// longer change, so what the probes found in it holds for every replica. With the history TTL off (0), no window is
+// kept as settled.
+func (p *Proxy) rootVerdictSettled(end time.Time) bool {
+	return p.queryRangeHistoryCacheTTL > 0 && !end.After(cache.Now().Add(-p.queryRangeFreshness))
+}
+
+// rootVerdictGet reads a verdict of the bucket merge (a probe verdict or a pass): for a settled window from memory,
+// disk and the peers, for a window near now from this replica's memory only, where its verdicts are kept.
+func (p *Proxy) rootVerdictGet(ctx context.Context, key string, end time.Time) ([]byte, bool) {
+	if p.rootVerdictSettled(end) {
+		return p.cacheGet(ctx, p.cache, key)
+	}
+	return p.cachePeek(ctx, p.cache, key)
+}
+
+// rootVerdictSet keeps a verdict of the bucket merge. A settled window's verdict goes to memory, disk and its peer
+// owner with the history TTL of a settled query_range window (-query-range-history-cache-ttl): its rows do not change.
+// A window near now keeps its verdict in this replica's memory for fresh (its class in CacheTTLs), never on disk or at
+// a peer: such a verdict changes with the rows still arriving and would only add write-through pushes.
+func (p *Proxy) rootVerdictSet(key string, v []byte, end time.Time, fresh time.Duration) {
+	if p.rootVerdictSettled(end) {
+		p.cache.SetWithTTL(key, v, p.queryRangeHistoryCacheTTL)
+		return
+	}
+	p.cache.SetLocalOnlyWithTTL(key, v, fresh)
 }
 
 // rootWriteAnswer names the series read by their Loki labels and writes the answer; false (the verdict counted) when
@@ -497,13 +652,20 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 	params.Set("query", strings.TrimSpace(head))
 	params.Set("start", from.UTC().Format(time.RFC3339Nano))
 	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
 	type streamsRead struct {
 		names []string
 		err   error
 	}
 	streamsCh := make(chan streamsRead, 1)
 	go func() {
-		names, err := p.fetchStreamFieldNamesCached(ctx, params)
+		// One listing call of the window, cached like the stream listing of /series (seriesMetadataListing). The
+		// bucket inventory of fetchStreamFieldNamesCached reads a window it does not hold in one call per hour and per
+		// edge piece: 16 to 50 calls on the probe's path for a selector seen first.
+		names, err := p.seriesMetadataListing(ctx, "/select/logsql/stream_field_names", "smsfn:", params)
+		if err == nil {
+			p.labelsFor(ctx).LearnFieldAliases(names)
+		}
 		streamsCh <- streamsRead{names, err}
 	}()
 	body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("root_stored_fields", ctx, params), "/select/logsql/field_names", params)
@@ -534,6 +696,12 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 	return true, rows, true
 }
 
+// rootFieldListingKey marks the bucket merge's field listings of its selector (rootStoredFields): they read block
+// headers only, so they take no metadata-scan slot (admitBackendRequest).
+type rootFieldListingKey struct{}
+
+func isRootFieldListing(ctx context.Context) bool { return ctx.Value(rootFieldListingKey{}) != nil }
+
 // rootProbeVerdict is what the probes of a window found when they sent it to the raw evaluator: the stored fields the
 // canonical value cannot hold, or the distinct series (at least: a count over the window's tail is a lower bound) and
 // the rows that make the stats answer too large or slower than the raw read. Only these are kept: the raw evaluator is
@@ -545,12 +713,8 @@ type rootProbeVerdict struct {
 	Rows   int64 `json:"rows,omitempty"`
 }
 
-// rootProbeTTL is how long a verdict is kept; rootProbeRound the grid the window ends are rounded to, so the refreshes
-// of one panel meet the entry.
-const (
-	rootProbeTTL   = time.Minute
-	rootProbeRound = 5 * time.Minute
-)
+// rootProbeRound is the grid the window ends are rounded to, so the refreshes of one panel meet the entry.
+const rootProbeRound = 5 * time.Minute
 
 // rootProbeKey is the cache key of a window's verdict: the tenant and auth scope of the metadata listings, the selector
 // and pipeline, the unwrapped label, the stats limit and the window rounded to rootProbeRound.
@@ -579,7 +743,7 @@ func (p *Proxy) rootProbe(ctx context.Context, base string, from, to time.Time, 
 // unknown).
 func (p *Proxy) rootFieldsProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string) (string, int64) {
 	key := p.rootProbeKey(ctx, base, from, to, unwrapField)
-	if cached, ok := p.cacheGet(ctx, p.streamFieldNamesCache, key); ok {
+	if cached, ok := p.rootVerdictGet(ctx, key, to); ok {
 		var v rootProbeVerdict
 		if stdjson.Unmarshal(cached, &v) == nil {
 			if v.Labels {
@@ -593,7 +757,7 @@ func (p *Proxy) rootFieldsProbe(ctx context.Context, base string, from, to time.
 	held, rows, known := p.rootStoredFields(ctx, base, from, to, unwrapField)
 	if !held {
 		if known {
-			p.storeRootVerdict(key, rootProbeVerdict{Labels: true})
+			p.storeRootVerdict(key, to, rootProbeVerdict{Labels: true})
 		}
 		return rootLabelsUnproven, 0
 	}
@@ -604,14 +768,31 @@ func (p *Proxy) rootFieldsProbe(ctx context.Context, base string, from, to time.
 // (rootMaxSeries), first over the window's tail (rootTailShare), which proves a window too large or too slow at a
 // fraction of a count over the whole window, then, only when the tail leaves it open, over the whole window.
 func (p *Proxy) rootSeriesProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, buckets int64, statsAggFunc string, rows int64) string {
-	funcs, funcsOK := statsFunctions(statsAggFunc)
-	if !funcsOK {
+	most, counts := rootSeriesBound(statsAggFunc, rows, buckets)
+	if !counts {
 		return ""
 	}
-	most := rootMaxSeries(rootCostRows(rows), buckets, len(funcs))
-	if rows <= most {
-		return "" // even one series per row fits (and, over rootRaceRows rows, is cheaper than the raw read)
+	if verdict, decided := p.rootFirstTail(ctx, base, from, to, most, rows); decided {
+		return verdict
 	}
+	return p.rootTailProbe(ctx, base, from, to, unwrapField, most, rows)
+}
+
+// rootSeriesBound is the most series the stats answer of a window of rows over buckets may hold (rootMaxSeries), and
+// whether the window needs a series count at all: not when its stats functions are unknown, nor when even one series
+// per row fits (and, over rootRaceRows rows, is cheaper than the raw read).
+func rootSeriesBound(statsAggFunc string, rows, buckets int64) (most int64, counts bool) {
+	funcs, ok := statsFunctions(statsAggFunc)
+	if !ok {
+		return 0, false
+	}
+	most = rootMaxSeries(rootCostRows(rows), buckets, len(funcs))
+	return most, rows > most
+}
+
+// rootTailProbe is the count of rootSeriesProbe over the window's tail and, when the tail leaves it open, over the
+// whole window.
+func (p *Proxy) rootTailProbe(ctx context.Context, base string, from, to time.Time, unwrapField string, most, rows int64) string {
 	key := p.rootProbeKey(ctx, base, from, to, unwrapField)
 	share := rootTailShare(most, rows)
 	tailFrom := from
@@ -625,7 +806,7 @@ func (p *Proxy) rootSeriesProbe(ctx context.Context, base string, from, to time.
 		return "" // no verdict: the read goes on and falls back by itself
 	}
 	if tail > most {
-		p.storeRootVerdict(key, rootProbeVerdict{Series: tail, Rows: rows})
+		p.storeRootVerdict(key, to, rootProbeVerdict{Series: tail, Rows: rows})
 		return rootTooLarge
 	}
 	if !tailFrom.After(from) || 4*tail <= most || (tailRows > 0 && tail*rows/tailRows <= most) {
@@ -641,8 +822,47 @@ func (p *Proxy) rootSeriesProbe(ctx context.Context, base string, from, to time.
 	if !ok || series <= most {
 		return ""
 	}
-	p.storeRootVerdict(key, rootProbeVerdict{Series: series, Rows: rows})
+	p.storeRootVerdict(key, to, rootProbeVerdict{Series: series, Rows: rows})
 	return rootTooLarge
+}
+
+// rootFirstTailRows is the rows of the first, small series count of rootSeriesProbe (rootFirstTail).
+const rootFirstTailRows = 2_000
+
+// rootFirstTail is a series count over the last rootFirstTailRows rows of the window, made before the tail count of
+// rootSeriesProbe when that count reads more than twice as many rows: the tail of a stddev window of 66 buckets is the
+// whole window (2*most+1 rows or more), a second scan of every row before the stats read. decided is true when the
+// small count settles the window:
+//   - "" when its series, at the rate the count met them, fit over every row of the window (the window of few series
+//     the merge is for);
+//   - rootTooLarge when nearly every counted row is a series of its own (a request id on every line) and that rate
+//     passes the most the stats answer may hold.
+//
+// Any other count, or one that cannot be read, leaves the window to the tail count. The count only routes: a window
+// it lets through whose stats answer still passes the body bound goes to the raw evaluator as before, and its verdict
+// is not kept (a rate is no lower bound of the window's series).
+func (p *Proxy) rootFirstTail(ctx context.Context, base string, from, to time.Time, most, rows int64) (verdict string, decided bool) {
+	if rows <= 0 || min64(2*most+1, rows) <= 2*rootFirstTailRows {
+		return "", false
+	}
+	tailFrom := to.Add(-time.Duration(float64(to.Sub(from)) * float64(rootFirstTailRows) / float64(rows)))
+	counted := time.Now()
+	series, tailRows, ok := p.rootSeriesCountOf(ctx, base, tailFrom, to)
+	if !ok || tailRows <= 0 {
+		p.rootStage("series_count", "first_failed", counted)
+		return "", false
+	}
+	projected := series * rows / tailRows
+	switch {
+	case projected <= most && 4*series <= tailRows:
+		p.rootStage("series_count", "first_few", counted)
+		return "", true
+	case projected > most && 10*series >= 9*tailRows:
+		p.rootStage("series_count", "first_many", counted)
+		return rootTooLarge, true
+	}
+	p.rootStage("series_count", "first_open", counted)
+	return "", false
 }
 
 // rootRaceRows is the fewest rows of a window whose raw read starts beside the series probe (rootSpeculates) and whose
@@ -720,9 +940,10 @@ func rootTailShare(most, rows int64) float64 {
 	return float64(2*most+1) / float64(rows)
 }
 
-func (p *Proxy) storeRootVerdict(key string, v rootProbeVerdict) {
+// storeRootVerdict keeps the verdict of a window that ends at end (rootVerdictSet).
+func (p *Proxy) storeRootVerdict(key string, end time.Time, v rootProbeVerdict) {
 	if encoded, err := stdjson.Marshal(v); err == nil {
-		p.streamFieldNamesCache.SetWithTTL(key, encoded, rootProbeTTL)
+		p.rootVerdictSet(key, encoded, end, CacheTTLs["bare_root_probe"])
 	}
 }
 

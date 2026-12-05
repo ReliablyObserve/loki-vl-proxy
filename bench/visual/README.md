@@ -243,6 +243,17 @@ and seed, then waits for the pre-installed plugins to be listed before the warm-
 background after its API answers, which made the first page of a run wait for a download. The phases of the
 bring-up are in `meta.json` (`stack_up_phases_s`) and, per shard, in the merged `meta.json` (`shards`).
 
+Grafana runs with `GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false`. Grafana pre-installs its default plugins, the Loki
+data source among them, without a version. With auto-update on (Grafana's default), it replaces each of them with the
+newest catalog release a few seconds after start. The stock Loki client then changes with each catalog release,
+not with the pinned image. The two recorded client-error proofs (registry cases
+`profiles/grafana-uppercase-metric-log-volume` and `profiles/grafana-rejected-query-uncaught-error`, read by
+`compare.py client_error_evidence`) hold the client's console stack, and the stack names the Loki module version and
+its positions. A newer client moves those positions, and then the page error fails the page on main, PR and Loki
+alike ("Grafana JavaScript page error"). With auto-update off, the client is the one
+the pinned image bundles, and the plugins pinned in `GF_PLUGINS_PREINSTALL` still install at their versions. A
+Grafana image bump changes the bundled client, so it re-records both proofs.
+
 **Fix proof.** The regression tiers prove nothing broke elsewhere; a fix proof shows the exact
 case a PR fixes. A spec entry lists in `fixes` the registry case ids (`conformance/registry/cases/**`,
 the ones with a `gap:` block) whose behaviour its query reproduces. When a PR adds a case file, turns a

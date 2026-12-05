@@ -208,7 +208,8 @@ func FuzzRootSeriesBounds(f *testing.F) {
 }
 
 // The series probe proves a window of a series per row too large from the tail alone, keeps a window of few series
-// without a whole count, and counts the whole window only when the tail leaves it open.
+// without a whole count, and counts the whole window only when the tail leaves it open. A small count of the last
+// rootFirstTailRows rows comes first and settles the clear windows (rootFirstTail).
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
 func TestRootSeriesProbeTail(t *testing.T) {
@@ -218,50 +219,67 @@ func TestRootSeriesProbeTail(t *testing.T) {
 		u, n   string
 		status int
 	}
-	serve := func(tail, whole answer) (*httptest.Server, *int, *int) {
-		tails, wholes := new(int), new(int)
+	const rows = 300_000 // most = 42,366 (the body limit, 66 buckets x 2 results)
+	firstFrom := to.Add(-time.Duration(float64(to.Sub(from)) * float64(rootFirstTailRows) / float64(rows)))
+	serve := func(first, tail, whole answer) (*httptest.Server, *int, *int, *int) {
+		firsts, tails, wholes := new(int), new(int), new(int)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_ = r.ParseForm()
 			a := tail
-			if r.Form.Get("start") == formatVLTimestamp(from.UTC().Format(time.RFC3339Nano)) {
+			switch r.Form.Get("start") {
+			case formatVLTimestamp(from.UTC().Format(time.RFC3339Nano)):
 				a = whole
 				*wholes++
-			} else {
+			case formatVLTimestamp(firstFrom.UTC().Format(time.RFC3339Nano)):
+				a = first
+				*firsts++
+			default:
 				*tails++
 			}
 			w.WriteHeader(a.status)
 			_, _ = w.Write([]byte(`{"u":"` + a.u + `","n":"` + a.n + "\"}\n"))
 		}))
 		t.Cleanup(srv.Close)
-		return srv, tails, wholes
+		return srv, firsts, tails, wholes
 	}
-	const rows = 300_000 // most = 42,366 (the body limit, 66 buckets x 2 results)
+	open := answer{"700", "2000", 200} // 700 series in 2,000 rows: neither few nor one a row
 	for _, tc := range []struct {
-		name          string
-		tail, whole   answer
-		want          string
-		tails, wholes int
+		name                  string
+		first, tail, whole    answer
+		want                  string
+		firsts, tails, wholes int
 	}{
-		{"a series per row: the tail proves it", answer{"84000", "84000", 200}, answer{"300000", "300000", 200}, rootTooLarge, 1, 0},
-		{"few series: no whole count", answer{"18", "84000", 200}, answer{"18", "300000", 200}, "", 1, 0},
-		{"the tail leaves it open, the whole fits", answer{"20000", "84733", 200}, answer{"40000", "300000", 200}, "", 1, 1},
-		{"the tail leaves it open, the whole does not fit", answer{"20000", "84733", 200}, answer{"50000", "300000", 200}, rootTooLarge, 1, 1},
-		{"a count that cannot be read is no verdict", answer{"", "", 500}, answer{"", "", 500}, "", 1, 0},
+		{"a series per row: the first count proves it", answer{"2000", "2000", 200}, answer{"84000", "84000", 200}, answer{"300000", "300000", 200}, rootTooLarge, 1, 0, 0},
+		{"few series: the first count lets it through", answer{"18", "2000", 200}, answer{"18", "84000", 200}, answer{"18", "300000", 200}, "", 1, 0, 0},
+		{"open first count, a series per row: the tail proves it", open, answer{"84000", "84000", 200}, answer{"300000", "300000", 200}, rootTooLarge, 1, 1, 0},
+		{"open first count, few series in the tail: no whole count", open, answer{"18", "84000", 200}, answer{"18", "300000", 200}, "", 1, 1, 0},
+		{"the tail leaves it open, the whole fits", open, answer{"20000", "84733", 200}, answer{"40000", "300000", 200}, "", 1, 1, 1},
+		{"the tail leaves it open, the whole does not fit", open, answer{"20000", "84733", 200}, answer{"50000", "300000", 200}, rootTooLarge, 1, 1, 1},
+		{"a count that cannot be read is no verdict", answer{"", "", 500}, answer{"", "", 500}, answer{"", "", 500}, "", 1, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, tails, wholes := serve(tc.tail, tc.whole)
+			srv, firsts, tails, wholes := serve(tc.first, tc.tail, tc.whole)
 			p := newTestProxy(t, srv.URL)
 			got := p.rootSeriesProbe(context.Background(), `app:="a" | unpack_json`, from, to, "amount", 66, avgBucketSum, rows)
-			if got != tc.want || *tails != tc.tails || *wholes != tc.wholes {
-				t.Fatalf("verdict %q (want %q), %d tail and %d whole counts (want %d, %d)", got, tc.want, *tails, *wholes, tc.tails, tc.wholes)
+			if got != tc.want || *firsts != tc.firsts || *tails != tc.tails || *wholes != tc.wholes {
+				t.Fatalf("verdict %q (want %q), %d first, %d tail and %d whole counts (want %d, %d, %d)", got, tc.want, *firsts, *tails, *wholes, tc.firsts, tc.tails, tc.wholes)
 			}
 		})
 	}
-	t.Run("rows that fit need no count", func(t *testing.T) {
-		srv, tails, wholes := serve(answer{"1", "1", 200}, answer{"1", "1", 200})
+	t.Run("a tail of few rows needs no first count", func(t *testing.T) {
+		// 1,445 buckets x 2 results over 6,000 rows: most = 332, so the tail count reads 665 rows and no first count
+		// runs before it.
+		srv, firsts, tails, wholes := serve(answer{"1", "1", 200}, answer{"1", "665", 200}, answer{"1", "6000", 200})
 		p := newTestProxy(t, srv.URL)
-		if got := p.rootSeriesProbe(context.Background(), `app:="a" | unpack_json`, from, to, "amount", 66, avgBucketSum, 500); got != "" || *tails+*wholes != 0 {
-			t.Fatalf("verdict %q with %d counts", got, *tails+*wholes)
+		if got := p.rootSeriesProbe(context.Background(), `app:="a" | unpack_json`, from, to, "amount", 1445, avgBucketSum, 6_000); got != "" || *firsts != 0 || *tails != 1 || *wholes != 0 {
+			t.Fatalf("verdict %q with %d first, %d tail and %d whole counts", got, *firsts, *tails, *wholes)
+		}
+	})
+	t.Run("rows that fit need no count", func(t *testing.T) {
+		srv, firsts, tails, wholes := serve(answer{"1", "1", 200}, answer{"1", "1", 200}, answer{"1", "1", 200})
+		p := newTestProxy(t, srv.URL)
+		if got := p.rootSeriesProbe(context.Background(), `app:="a" | unpack_json`, from, to, "amount", 66, avgBucketSum, 500); got != "" || *firsts+*tails+*wholes != 0 {
+			t.Fatalf("verdict %q with %d counts", got, *firsts+*tails+*wholes)
 		}
 	})
 }
@@ -383,7 +401,11 @@ func TestBareRootBucketMergeRaceKeepsTheAnswer(t *testing.T) {
 				wrap        func(http.Handler) http.Handler
 			}{
 				{"the raw read is slow", "merge", slowed(rawRead)},
-				{"the probes are slow", "raw", slowed(fieldListing)},
+				// A request the time chunks answer starts no raw read before its field probe: the raw read starts with the
+				// window's rows known, beside the count over the window's tail when the first count leaves the window open
+				// (rootRawReadUseful), so a slow field listing delays both and the merge answers. TestRootProbeRace and
+				// TestBareRootBucketMergeRacesLargeWindows hold a raw read that answers.
+				{"the field listing is slow", "merge", slowed(fieldListing)},
 			} {
 				t.Run(fn+"/"+data+"/"+race.name, func(t *testing.T) {
 					rnd := rand.New(rand.NewSource(11))
@@ -607,11 +629,10 @@ func listing(hits int, extra ...string) func(http.Handler) http.Handler {
 	}
 }
 
-// A window of 1,000 rows and more races the raw read against the series probe: a probe that refuses the window (one
-// series per line, a stats answer slower than the raw read) takes the raw read's answer; a raw read the size bound
-// stops leaves the merge to serve a window of few series, and is stopped with the request: its answer is the raw
-// evaluator's when that evaluator can hold the window (where it cannot, the merge answers and the raw evaluator would
-// fail). A stored field the series value cannot hold sends the request to the raw evaluator at the first probe. Every
+// A window of 1,000 rows and more races the raw read against the count over its tail: a probe that refuses the window
+// (one series per line, a stats answer slower than the raw read) takes the raw read's answer; a raw read the size bound
+// stops leaves a window of few series to the merge, and a window of one series per line to the time chunks. The answer is the raw evaluator's when
+// that evaluator can hold the window (where it cannot, the merge answers and the raw evaluator would fail). A stored field the series value cannot hold sends the request to the raw evaluator at the first probe. Every
 // other answer is the one the raw evaluator gives with the merge off.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
@@ -947,7 +968,7 @@ func TestBareRootPartsRead(t *testing.T) {
 	}
 	target := "/loki/api/v1/query_range?" + url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)},
 		"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
-	if !rootSplitsRead(readGridBuckets(time.Unix(0, s.start), time.Unix(0, s.end), s.window, s.step)) {
+	if !rootSplitsRead(readGridBuckets(time.Unix(0, s.start), time.Unix(0, s.end), s.window, s.step), 0) {
 		t.Fatal("the window is not split: the test reads one part")
 	}
 	failParts := func(h http.Handler) http.Handler {
@@ -978,5 +999,37 @@ func TestBareRootPartsRead(t *testing.T) {
 				t.Fatalf("not counted as %q: %v", tc.count, counts)
 			}
 		})
+	}
+}
+
+// The chunked reads cut their steps into spans of about the chunk size for timeChunks, and carry a chunk's verdict out
+// of it as an error: a wrapped verdict stays the verdict, any other error is the caller's failure verdict.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestChunkSpansAndVerdicts(t *testing.T) {
+	for _, tc := range []struct {
+		first, last, size int64
+		want              []timeSpan
+	}{
+		{0, 9, 3, []timeSpan{{0, 2}, {3, 5}, {6, 8}, {9, 9}}},
+		{5, 9, 10, []timeSpan{{5, 9}}},
+		{4, 4, 1, []timeSpan{{4, 4}}},
+		{0, 3, 0, []timeSpan{{0, 0}, {1, 1}, {2, 2}, {3, 3}}},
+	} {
+		if got := chunkSpans(tc.first, tc.last, tc.size); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("chunkSpans(%d, %d, %d) = %v, want %v", tc.first, tc.last, tc.size, got, tc.want)
+		}
+	}
+	if got := chunkVerdictOf(nil, "failed"); got != "" {
+		t.Errorf("no error: verdict %q", got)
+	}
+	if got := chunkVerdictOf(fmt.Errorf("chunk: %w", chunkVerdict(rootLabelsUnproven)), "failed"); got != rootLabelsUnproven {
+		t.Errorf("wrapped verdict: %q", got)
+	}
+	if got := chunkVerdictOf(context.Canceled, "failed"); got != "failed" {
+		t.Errorf("another error: %q", got)
+	}
+	if chunkVerdict("x").Error() != "x" {
+		t.Error("a verdict's error text is not the verdict")
 	}
 }

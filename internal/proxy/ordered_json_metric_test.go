@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -401,6 +402,8 @@ func TestOrderedJSONMetricVisibilityBoundaries(t *testing.T) {
 
 func TestOrderedJSONMetricRowsCancellationAndTenant(t *testing.T) {
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// The time-chunked reader reads parts concurrently: the handler records under a lock.
+	var mu sync.Mutex
 	var requestedLimit, requestedQuery, account string
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {
@@ -408,7 +411,9 @@ func TestOrderedJSONMetricRowsCancellationAndTenant(t *testing.T) {
 			return
 		}
 		_ = r.ParseForm()
+		mu.Lock()
 		requestedLimit, requestedQuery, account = r.FormValue("limit"), r.FormValue("query"), r.Header.Get("AccountID")
+		mu.Unlock()
 		for i := 0; i < 2; i++ {
 			_ = json.NewEncoder(w).Encode(map[string]string{"_time": stamp.Add(time.Second).Format(time.RFC3339Nano), "_msg": `{"value":"row"}`, "_stream": `{app="test",kind="original"}`})
 		}
@@ -422,6 +427,8 @@ func TestOrderedJSONMetricRowsCancellationAndTenant(t *testing.T) {
 	req = p.withRequestScope(req)
 	plan, _ := compileOrderedJSONMetric(`rate({app="test"}|json[5m])`)
 	_, err := p.collectOrderedJSONMetric(req.Context(), plan, stamp.Add(2*time.Second), stamp.Add(2*time.Second), time.Second)
+	mu.Lock()
+	defer mu.Unlock()
 	if !isRowLimitError(err) || requestedLimit != "" || !strings.HasSuffix(requestedQuery, " | limit 2") || account != "91" {
 		t.Fatalf("limit=%s query=%s account=%s err=%v", requestedLimit, requestedQuery, account, err)
 	}
@@ -444,13 +451,15 @@ func TestOrderedJSONMetricRowsCancellationAndTenant(t *testing.T) {
 func TestOrderedJSONMetricBodyBudgetRejectsPartialResponse(t *testing.T) {
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	row, _ := json.Marshal(map[string]string{"_time": stamp.Format(time.RFC3339Nano), "_msg": strings.Repeat("x", 1<<20), "_stream": `{app="test"}`})
+	// One immutable line for every handler: concurrent part reads must not append into a shared backing array.
+	line := append(append([]byte(nil), row...), '\n')
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {
 			fmt.Fprintln(w, `{}`)
 			return
 		}
 		for i := 0; i < 65; i++ {
-			if _, err := w.Write(append(row, '\n')); err != nil {
+			if _, err := w.Write(line); err != nil {
 				return
 			}
 		}
