@@ -16,17 +16,17 @@ import (
 // VictoriaLogs returned. The request log, the slow-query log and loki_vl_proxy_request_phase_seconds /
 // loki_vl_proxy_request_fanout carry it.
 
-// The cache tiers a lookup is counted under; "unknown" is a lookup that does not say which tier answered (a miss
-// of the full stack consulted all of them).
+// The cache tiers a lookup is counted under; "none" is a lookup no tier answered (a miss of every tier it read: a
+// read of the full stack consulted all of them).
 const (
 	flowTierL1 = iota
 	flowTierL2
 	flowTierL3
-	flowTierUnknown
+	flowTierNone
 	flowTierCount
 )
 
-var flowTierNames = [flowTierCount]string{"l1_memory", "l2_disk", "l3_peer", "unknown"}
+var flowTierNames = [flowTierCount]string{"l1_memory", "l2_disk", "l3_peer", "none"}
 
 func flowTierIndex(tier string) int {
 	for i, name := range flowTierNames {
@@ -34,7 +34,7 @@ func flowTierIndex(tier string) int {
 			return i
 		}
 	}
-	return flowTierUnknown
+	return flowTierNone
 }
 
 type flowTierCounts struct{ hits, misses, stale int }
@@ -42,7 +42,7 @@ type flowTierCounts struct{ hits, misses, stale int }
 // flowReads counts a request's tier reads (memory, disk, peer). Three 16-bit counts fit in padding of the
 // request's telemetry, which keeps its allocation size class; a count stops at the maximum, far above the top
 // histogram bucket.
-type flowReads [flowTierUnknown]uint16
+type flowReads [flowTierNone]uint16
 
 func (r *flowReads) add(tier int) {
 	if r[tier] < math.MaxUint16 {
@@ -50,7 +50,7 @@ func (r *flowReads) add(tier int) {
 	}
 }
 
-func (r flowReads) counts() (out [flowTierUnknown]int) {
+func (r flowReads) counts() (out [flowTierNone]int) {
 	for i, n := range r {
 		out[i] = int(n)
 	}
@@ -255,16 +255,18 @@ func (f *flowCounters) cacheStale() (n int) {
 }
 
 // proxyDur estimates the request's own compute time: what is left of its duration after the VictoriaLogs and cache
-// time, never below zero (parallel calls add up to more than the request lasted).
-func (f *flowCounters) proxyDur(elapsed time.Duration) time.Duration {
-	return max(elapsed-f.vlDur-f.cacheDur, 0)
+// time and the time it waited for identical work in flight (sharedWait), never below zero (parallel calls add up to
+// more than the request lasted).
+func (f *flowCounters) proxyDur(elapsed, sharedWait time.Duration) time.Duration {
+	return max(elapsed-f.vlDur-f.cacheDur-sharedWait, 0)
 }
 
-func (f *flowCounters) metricsFlow(elapsed time.Duration) metrics.RequestFlow {
+func (f *flowCounters) metricsFlow(elapsed, sharedWait time.Duration) metrics.RequestFlow {
 	return metrics.RequestFlow{
 		ParseCount: f.parseCount, TranslateCount: f.translateCount, CacheLookups: f.cacheLookups(),
 		CacheHits: f.cacheHits(), VLCalls: f.vlCalls,
-		Parse: f.parseDur, Translate: f.translateDur, Cache: f.cacheDur, VL: f.vlDur, Proxy: f.proxyDur(elapsed),
+		Parse: f.parseDur, Translate: f.translateDur, Cache: f.cacheDur, VL: f.vlDur, Proxy: f.proxyDur(elapsed, sharedWait),
+		SharedWait: sharedWait,
 	}
 }
 
@@ -272,20 +274,29 @@ func (f *flowCounters) metricsFlow(elapsed time.Duration) metrics.RequestFlow {
 // group, which the JSON handler nests as an object without reflecting over a map.
 type flowByTier [flowTierCount]flowTierCounts
 
+// flowTierDeprecatedNone is the earlier name of the none tier on the request lines, written beside it with the same
+// counts for one release so a reader of the old key keeps working (deprecated: removed in the release after the one
+// that added none).
+const flowTierDeprecatedNone = "unknown"
+
 func (t flowByTier) LogValue() slog.Value {
-	attrs := make([]slog.Attr, 0, flowTierCount)
+	attrs := make([]slog.Attr, 0, flowTierCount+1)
 	for i, c := range t {
 		if c.hits+c.misses+c.stale > 0 {
-			attrs = append(attrs, slog.Attr{Key: flowTierNames[i], Value: slog.GroupValue(
-				slog.Int("hits", c.hits), slog.Int("misses", c.misses), slog.Int("stale", c.stale))})
+			counts := slog.GroupValue(slog.Int("hits", c.hits), slog.Int("misses", c.misses), slog.Int("stale", c.stale))
+			attrs = append(attrs, slog.Attr{Key: flowTierNames[i], Value: counts})
+			if i == flowTierNone {
+				attrs = append(attrs, slog.Attr{Key: flowTierDeprecatedNone, Value: counts})
+			}
 		}
 	}
 	return slog.GroupValue(attrs...)
 }
 
-// logAttrs is the flow group of the request and slow_request lines.
-func (f *flowCounters) logAttrs(elapsed time.Duration) []any {
-	return []any{
+// logAttrs is the flow group of the request and slow_request lines; flow.shared.wait_ms is written only for a
+// request that waited for identical work in flight, so other lines keep their size.
+func (f *flowCounters) logAttrs(elapsed, sharedWait time.Duration) []any {
+	attrs := []any{
 		"flow.parse.count", f.parseCount,
 		"flow.parse.ms", f.parseDur.Milliseconds(),
 		"flow.translate.count", f.translateCount,
@@ -300,8 +311,12 @@ func (f *flowCounters) logAttrs(elapsed time.Duration) []any {
 		"flow.vl.calls", f.vlCalls,
 		"flow.vl.ms", f.vlDur.Milliseconds(),
 		"flow.vl.bytes", f.vlBytes,
-		"flow.proxy.ms", f.proxyDur(elapsed).Milliseconds(),
+		"flow.proxy.ms", f.proxyDur(elapsed, sharedWait).Milliseconds(),
 	}
+	if sharedWait > 0 {
+		attrs = append(attrs, "flow.shared.wait_ms", sharedWait.Milliseconds())
+	}
+	return attrs
 }
 
 // noFlowCtx is the context of a parse made where no request context is in reach: it is not counted in a request's
@@ -367,7 +382,7 @@ func recordFlowVL(ctx context.Context, d time.Duration, bytes int64) {
 
 // The cache reads below are the proxy's only ones: each times the lookup and records it (tier, result, bytes) in
 // the request's flow, its trace and loki_vl_proxy_cache_lookup_seconds, then returns what the cache returned. A
-// lookup that stands for several tiers is one lookup, counted under the tier that answered ("unknown" on a miss
+// lookup that stands for several tiers is one lookup, counted under the tier that answered ("none" on a miss
 // of the full stack). A stale read counts as "stale" when it finds an entry, whatever the entry's remaining TTL:
 // it is only used after the fresh read missed.
 

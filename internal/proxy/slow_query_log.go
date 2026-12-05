@@ -280,7 +280,7 @@ func (p *Proxy) logSlowRequest(ctx context.Context, endpoint, route, query strin
 		"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
 		"proxy.steps", trace,
 	}
-	attrs = append(attrs, telemetry.flow.logAttrs(elapsed)...)
+	attrs = append(attrs, telemetry.flow.logAttrs(elapsed, telemetry.sharedWait)...)
 	attrs = telemetry.inventory.appendLogAttrs(attrs)
 	attrs = appendInventorySlowLogAttrs(ctx, attrs)
 	attrs = append(attrs, "flow.vl.rows", telemetry.flow.vlRows)

@@ -1808,6 +1808,7 @@
     "internal/metrics/query_complexity_test.go | query-complexity-limits",
     "internal/metrics/request_flow_test.go | observability-query-flow",
     "internal/metrics/request_signals_test.go | observability-cache-reuse-signals",
+    "internal/metrics/request_signals_test.go | observability-metrics-histograms-and-labels",
     "internal/metrics/scrape_assets_test.go | observability-metrics-histograms-and-labels",
     "internal/metrics/settled_answers_test.go | cache-answer-settled-ttl",
     "internal/metrics/vl_savings_test.go | observability-vl-savings",
@@ -2376,6 +2377,10 @@
     "internal/proxy/limit_group_d_loki_test.go | limits-group-d-resolver",
     "internal/proxy/limit_group_d_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/limit_group_d_loki_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/limit_hits_gate_test.go | limits-group-d-resolver",
+    "internal/proxy/limit_hits_gate_test.go | limits/range-metric-step-adapt",
+    "internal/proxy/limit_hits_gate_test.go | operator-configurable-limits",
+    "internal/proxy/limit_hits_gate_test.go | semantics/error-layer-proxy-limit-status",
     "internal/proxy/limit_resolver_test.go | limits-group-d-resolver",
     "internal/proxy/limit_resolver_test.go | limits/published-equals-enforced",
     "internal/proxy/limit_resolver_test.go | operator-configurable-limits",
@@ -2854,6 +2859,9 @@
     "internal/proxy/request_ends_within_test.go | data-probing-and-freshness",
     "internal/proxy/request_ends_within_test.go | loki_api_v1_query",
     "internal/proxy/request_ends_within_test.go | loki_api_v1_query_range",
+    "internal/proxy/request_flight_telemetry_test.go | observability-query-flow",
+    "internal/proxy/request_flight_telemetry_test.go | semantics/error-cache-byte-equal-answers",
+    "internal/proxy/request_outcomes_test.go | observability-metrics-histograms-and-labels",
     "internal/proxy/request_params_rules_test.go | semantics/error-request-validation-parity",
     "internal/proxy/request_params_test.go | query-stats-envelope",
     "internal/proxy/request_params_test.go | semantics/error-request-validation-parity",
@@ -4275,7 +4283,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1048,
+      "go": 1051,
       "playwright": 3
     },
     "page_kinds": {

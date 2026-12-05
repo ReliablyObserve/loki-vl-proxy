@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -60,6 +61,7 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 	recordUpstreamCall(ctx, system, requestType, statusCode, duration, err != nil)
 
 	p.metrics.RecordUpstreamRequest(system, requestType, observedRoute, statusCode, duration)
+	p.metrics.RecordUpstreamOutcome(system, requestType, metrics.RequestOutcome(statusCode, statusCode == 499 && proxyCanceled(ctx)))
 	if system == "vl" {
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}

@@ -319,6 +319,7 @@ func (p *OTLPPusher) buildPayload() map[string]interface{} {
 	metrics = append(metrics, p.internalOperationMetrics(now)...)
 	metrics = append(metrics, p.loweringShadowMetrics(now)...)
 	metrics = append(metrics, p.planDefectMetrics(now)...)
+	metrics = append(metrics, p.requestOutcomeMetrics(now)...)
 	metrics = append(metrics, p.queryComplexityMetrics(now)...)
 	metrics = append(metrics, p.clientMetrics(now)...)
 	p.metrics.mu.RUnlock()
@@ -790,7 +791,7 @@ func (p *OTLPPusher) clientErrorMetrics(now int64) []map[string]interface{} {
 }
 
 func (p *OTLPPusher) endpointCacheMetrics(now int64) []map[string]interface{} {
-	metrics := make([]map[string]interface{}, 0, 2)
+	metrics := make([]map[string]interface{}, 0, 3)
 	hitKeys := sortedKeys(mapsFromCounters(p.metrics.endpointCacheHits))
 	hitPoints := make([]map[string]interface{}, 0, len(hitKeys))
 	for _, key := range hitKeys {
@@ -814,6 +815,18 @@ func (p *OTLPPusher) endpointCacheMetrics(now int64) []map[string]interface{} {
 	}
 	if len(missPoints) > 0 {
 		metrics = append(metrics, p.sumMetric("loki_vl_proxy_cache_misses_by_endpoint", "Cache misses per endpoint.", "", missPoints...))
+	}
+	sharedKeys := sortedKeys(mapsFromCounters(p.metrics.endpointCacheShared))
+	sharedPoints := make([]map[string]interface{}, 0, len(sharedKeys))
+	for _, key := range sharedKeys {
+		parts := splitMetricKey(key, 2)
+		if parts == nil {
+			continue
+		}
+		sharedPoints = append(sharedPoints, p.counterDP("loki_vl_proxy_cache_shared_by_endpoint", p.metrics.endpointCacheShared[key].Load(), now, attr("loki.api.system", lokiSystemLabel), attr("proxy.direction", downstreamDirection), attr("loki.request.type", parts[0]), attr("http.route", parts[1])))
+	}
+	if len(sharedPoints) > 0 {
+		metrics = append(metrics, p.sumMetric("loki_vl_proxy_cache_shared_by_endpoint", "Client requests per endpoint answered by an identical request in flight.", "", sharedPoints...))
 	}
 	return metrics
 }
@@ -848,6 +861,19 @@ func (p *OTLPPusher) planDefectMetrics(now int64) []map[string]interface{} {
 		return nil
 	}
 	return []map[string]interface{}{p.sumMetric("loki_vl_proxy_plan_defects_total", "Requests the proxy validated as Loki does whose LogsQL VictoriaLogs refused, answered with Loki's 500, by client endpoint and VictoriaLogs route.", "", points...)}
+}
+
+func (p *OTLPPusher) requestOutcomeMetrics(now int64) []map[string]interface{} {
+	keys := sortedOutcomeKeys(p.metrics.requestOutcomes)
+	points := make([]map[string]interface{}, 0, len(keys))
+	for _, k := range keys {
+		points = append(points, p.counterDP("loki_vl_proxy_request_outcomes_total", p.metrics.requestOutcomes[k].Load(), now,
+			attr("loki.api.system", k.system), attr("proxy.direction", k.direction), attr("loki.request.type", k.endpoint), attr("outcome", k.outcome)))
+	}
+	if len(points) == 0 {
+		return nil
+	}
+	return []map[string]interface{}{p.sumMetric("loki_vl_proxy_request_outcomes_total", requestOutcomesHelp, "", points...)}
 }
 
 func (p *OTLPPusher) loweringShadowMetrics(now int64) []map[string]interface{} {

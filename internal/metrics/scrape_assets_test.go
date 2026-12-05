@@ -25,6 +25,8 @@ func linuxExposition(t *testing.T) string {
 	t.Cleanup(func() { systemGOOS = old })
 	m := NewMetricsWithOptions(256, 256, true)
 	recordEveryHistogram(m, 0)
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeServerError)
+	m.RecordUpstreamOutcome("vl", "select_logsql_query", RequestOutcomeProxyCanceled)
 	return metricsText(m)
 }
 

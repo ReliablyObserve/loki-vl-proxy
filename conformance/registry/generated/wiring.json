@@ -373,6 +373,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_series_test.go"
@@ -540,6 +541,7 @@
       "internal/proxy/backend_heavy_test.go"
     ],
     "limits/range-metric-step-adapt": [
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/step_adapt_test.go",
       "internal/querycorpus/range_step_adapt_loki_diff_test.go"
     ],
@@ -1118,7 +1120,9 @@
     "observability-metrics-histograms-and-labels": [
       "cmd/proxy/main_test.go",
       "internal/metrics/duration_buckets_test.go",
+      "internal/metrics/request_signals_test.go",
       "internal/metrics/scrape_assets_test.go",
+      "internal/proxy/request_outcomes_test.go",
       "test/helm/servicemonitor_test.go"
     ],
     "observability-query-flow": [
@@ -1130,7 +1134,8 @@
       "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
-      "internal/proxy/query_lowering_test.go"
+      "internal/proxy/query_lowering_test.go",
+      "internal/proxy/request_flight_telemetry_test.go"
     ],
     "observability-slow-query-log": [
       "internal/metrics/callertracker_test.go",
@@ -1162,6 +1167,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_query_validation_test.go",
@@ -1802,6 +1808,7 @@
     "semantics/error-cache-byte-equal-answers": [
       "internal/proxy/error_flights_edge_test.go",
       "internal/proxy/error_flights_test.go",
+      "internal/proxy/request_flight_telemetry_test.go",
       "test/e2e-compat/error_flights_live_test.go"
     ],
     "semantics/error-cache-classes-and-ttl": [
@@ -1922,6 +1929,7 @@
       "internal/proxy/error_layer_sites_test.go",
       "internal/proxy/error_writer_golden_test.go",
       "internal/proxy/limit_errors_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/stats_body_failure_test.go",
       "test/e2e-compat/error_layer_like_loki_test.go"
@@ -4247,7 +4255,8 @@
       "observability-query-flow"
     ],
     "internal/metrics/request_signals_test.go": [
-      "observability-cache-reuse-signals"
+      "observability-cache-reuse-signals",
+      "observability-metrics-histograms-and-labels"
     ],
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels"
@@ -5227,6 +5236,12 @@
       "loki_api_v1_query_range",
       "semantics/limits-group-d-known-difference"
     ],
+    "internal/proxy/limit_hits_gate_test.go": [
+      "limits-group-d-resolver",
+      "limits/range-metric-step-adapt",
+      "operator-configurable-limits",
+      "semantics/error-layer-proxy-limit-status"
+    ],
     "internal/proxy/limit_resolver_test.go": [
       "limits-group-d-resolver",
       "limits/published-equals-enforced",
@@ -6066,6 +6081,13 @@
       "data-probing-and-freshness",
       "loki_api_v1_query",
       "loki_api_v1_query_range"
+    ],
+    "internal/proxy/request_flight_telemetry_test.go": [
+      "observability-query-flow",
+      "semantics/error-cache-byte-equal-answers"
+    ],
+    "internal/proxy/request_outcomes_test.go": [
+      "observability-metrics-histograms-and-labels"
     ],
     "internal/proxy/request_params_rules_test.go": [
       "semantics/error-request-validation-parity"
@@ -8550,7 +8572,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1051,
+  "tests_with_markers": 1054,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

@@ -1,6 +1,9 @@
 # LokiVLProxyHighErrorRate
 
-- Signal: `5xx` ratio above 5% for 5m.
+- Signal: the share of client requests answered with a `5xx` above 5% for 5m
+  (`loki_vl_proxy_request_outcomes_total{direction="downstream"}`: each client
+  request once; the proxy's own VictoriaLogs calls and its requests to itself
+  are not counted, and a client that went away, `499`, is `client_canceled`).
 - Likely causes: backend instability, translation failures, timeout pressure, bad rollout.
 - Execution limits also produce `5xx`: raw metric row/series limits return `502`,
   the series cap while building a raw metric matrix and `max-concurrent`
@@ -10,7 +13,10 @@
 
 ## Triage
 
-1. `sum(rate(loki_vl_proxy_requests_total{status=~"5.."}[5m])) by (endpoint)`
+1. `sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream",outcome="server_error"}[5m])) by (endpoint)`
+   and, for the VictoriaLogs side,
+   `sum(rate(loki_vl_proxy_request_outcomes_total{direction="upstream"}[5m])) by (endpoint, outcome)`
+   (`proxy_canceled` is a read the proxy stopped itself, not a failure)
 2. `histogram_quantile(0.95, sum(rate(loki_vl_proxy_backend_duration_seconds_bucket[5m])) by (le, endpoint))`
 3. `rate(loki_vl_proxy_translation_errors_total[5m])`
 4. Review proxy logs for failing paths and backend status codes. Log lines
