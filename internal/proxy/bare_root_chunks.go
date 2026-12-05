@@ -67,9 +67,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 	noteReadGrid(ctx, "root-chunks", c.step, c.window, c.bucket, readGridBuckets(c.startT, c.endT, c.window, c.bucket))
 	markQueryStepsRoute(ctx, "root-chunks")
 	noteReadRoute(ctx, "root-chunks")
-	bounds := p.requestBounds(ctx)
-	ch := &rootChunks{p: p, ctx: ctx, c: c, n: n, bucketSteps: bucketSteps, bound: p.rootChunkBound(), bounds: bounds,
-		limit: bounds.Value(limitspec.QuerySeries), merge: &seriesChunkMerge{series: map[string]manualSeriesSamples{}, began: began}}
+	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	next, size, verdict := ch.readInTurn(readCtx, 0, n-1, rootFirstChunk(n, bucketSteps, c.rows, ch.bound), true)
@@ -101,8 +99,18 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 
 // rootChunkReaders is how many chunk reads of one request run at once: VictoriaLogs reads them side by side (a day
 // of a series per line in four parts took a third of the time of one read, measured on v1.54.0) while the proxy
-// decodes the ones before. The request holds this many chunk bodies at most.
-const rootChunkReaders = 3
+// decodes the ones before. The request holds this many chunk bodies at most; across requests the replica's stats
+// read slots (takeStatsQueryRangeSlot) bound the reads VictoriaLogs serves at once.
+const rootChunkReaders = 4
+
+// rootReadParts is how many time parts the stats read of a long window the merge serves is read in, side by side
+// (rootPartsRead): a day of few series read in eight parts took a third of one read's time (0.27 s against 0.79 s,
+// VictoriaLogs v1.54.0). rootPartsBuckets is the fewest buckets a window is split at: a shorter read gains less than
+// the parts cost.
+const (
+	rootReadParts    = 8
+	rootPartsBuckets = 360
+)
 
 // rootChunkedLimit is the verdict of chunks whose merged series passed the series limit (rootChunks.limitErr).
 const rootChunkedLimit = "RangeAgg root chunks series limit"
@@ -117,6 +125,7 @@ type rootChunks struct {
 	bounds         requestBounds
 	merge          *seriesChunkMerge
 	reads          int
+	readers        int
 	limitErr       error
 	checkedAt      int
 }
@@ -142,6 +151,10 @@ func (ch *rootChunks) read(ctx context.Context, first, last int64) rootChunkResu
 		read, err := ch.p.collectRangeMetricHits(ctx, c.base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, c.statsAggFunc, from, to, c.bucket)
 		return read, err == nil, err
 	}}
+	// A chunk read is not kept in the stats extent cache: its buckets are one request's, and storing and rendering them
+	// cost a sixth of the proxy's time on a day of a series per line. A repeat request is answered from the answer cache
+	// when its answer fits it.
+	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
 	read, answered, meter, err := readListedChunk(ctx, route, fetchFrom, to, first, last)
 	return rootChunkResult{first: first, last: last, fetchFrom: fetchFrom, read: read, answered: answered, meter: meter, err: err}
 }
@@ -212,7 +225,7 @@ func (ch *rootChunks) readTogether(ctx context.Context, first, size int64) strin
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
-	slots := make(chan struct{}, rootChunkReaders)
+	slots := make(chan struct{}, max(1, ch.readers))
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -321,4 +334,35 @@ func (p *Proxy) rootTooLargeChunks(w http.ResponseWriter, r *http.Request, ctx c
 		return false, false, raw
 	}
 	return p.serveBareRootChunks(w, r, ctx, c), true, raw
+}
+
+// newRootChunks is a chunked read of c over its n steps, readers chunk reads at a time.
+func (p *Proxy) newRootChunks(ctx context.Context, c rootChunkRead, n, bucketSteps int64, began time.Time, readers int) *rootChunks {
+	bounds := p.requestBounds(ctx)
+	return &rootChunks{p: p, ctx: ctx, c: c, n: n, bucketSteps: bucketSteps, bound: p.rootChunkBound(), bounds: bounds,
+		limit: bounds.Value(limitspec.QuerySeries), merge: &seriesChunkMerge{series: map[string]manualSeriesSamples{}, began: began},
+		readers: readers}
+}
+
+// rootPartsRead reads the stats of a window the probes let through in rootReadParts time parts side by side and
+// merges them per series: the buckets of the whole window's read. verdict is not empty when the parts do not answer:
+// rootReadFailed (a part VictoriaLogs did not answer, or past its bound), rootChunkedLimit with limitErr (the merged
+// series, named by their Loki labels, pass the series limit) or rootLabelsUnproven.
+func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead) (read map[string]manualSeriesSamples, verdict string, limitErr error) {
+	n := stepCount(c.startT.UnixNano(), c.endT.UnixNano(), c.step.Nanoseconds())
+	bucketSteps := listedChunkBucketSteps(c.step, c.window, c.bucket)
+	if n < rootReadParts || bucketSteps < 1 {
+		return nil, rootReadFailed, nil
+	}
+	ch := p.newRootChunks(ctx, c, n, bucketSteps, time.Now(), rootReadParts)
+	size := min64(bucketSteps, (n+rootReadParts-1)/rootReadParts)
+	if verdict = ch.readTogether(ctx, 0, size); verdict != "" {
+		return nil, verdict, ch.limitErr
+	}
+	return ch.merge.series, "", nil
+}
+
+// rootSplitsRead reports a window the merge reads in time parts (rootPartsRead): at least rootPartsBuckets buckets.
+func rootSplitsRead(buckets int64) bool {
+	return buckets >= rootPartsBuckets
 }

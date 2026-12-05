@@ -664,7 +664,8 @@ func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
 				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
 			}
 			for _, c := range tc.count {
-				if counts[c] == 0 {
+				// A refusal races the raw read: under load the raw read may answer first, the same answer.
+				if counts[c] == 0 && !(strings.HasPrefix(c, "not_lowered ") && counts["not_lowered "+rootRawFirst] > 0) {
 					t.Fatalf("not counted as %q: %v", c, counts)
 				}
 			}
@@ -829,8 +830,9 @@ func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
 				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
 			}
-			if counts[tc.count] == 0 {
-				t.Fatalf("not counted as %q: %v", tc.count, counts)
+			// The raw read races the probes: under load it may answer first, which is the raw evaluator's answer too.
+			if counts[tc.count] == 0 && counts["not_lowered "+rootRawFirst] == 0 {
+				t.Fatalf("not counted as %q (or %q): %v", tc.count, rootRawFirst, counts)
 			}
 		})
 	}
@@ -873,5 +875,57 @@ func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 	defer closeTestProxy(off)
 	if off.rootIdentityAnswer(`avg_over_time({app="a"} | json | unwrap n [5m])`) {
 		t.Error("rootIdentityAnswer is true with the lowering off")
+	}
+}
+
+// A long window the probes let through is read in time parts side by side and merged per series: the answer of the
+// raw evaluator, also when a part read fails (the raw evaluator answers then).
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootPartsRead(t *testing.T) {
+	rnd := rand.New(rand.NewSource(41))
+	s := generateDynWindowScenario(rnd, "", "", "stddev_over_time", "json")
+	s.bare = true
+	s.step, s.window = 20*time.Second, 40*time.Second
+	s.start -= s.start % int64(s.step)
+	s.end = s.start + int64(2*time.Hour)
+	from, span := s.start-int64(s.window), s.end-s.start+int64(s.window)
+	var few []vlemu.Row
+	for i := 0; i < 900; i++ {
+		few = append(few, dynWindowRow(from+int64(i)*span/900+1, "a", "json", map[string]string{"route": []string{"/x", "/y", "/z"}[i%3]}, float64(i%11)))
+	}
+	target := "/loki/api/v1/query_range?" + url.Values{"query": {s.query()}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+		"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"20"}}.Encode()
+	if !rootSplitsRead(readGridBuckets(time.Unix(0, s.start), time.Unix(0, s.end), s.window, s.step)) {
+		t.Fatal("the window is not split: the test reads one part")
+	}
+	failParts := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), dynamicSeriesHashLabel) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	}
+	for _, tc := range []struct {
+		name  string
+		wrap  func(http.Handler) http.Handler
+		count string
+	}{
+		{"parts side by side", func(h http.Handler) http.Handler { return h }, "flipped " + rootServed},
+		{"a part read that fails", failParts, "not_lowered " + rootReadFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantCode, want, _ := rootRun(t, few, false, 1_000_000, func(h http.Handler) http.Handler { return h }, target)
+			gotCode, got, counts := rootRun(t, few, true, 1_000_000, tc.wrap, target)
+			if diff := raceAnswerDiff(got, want, "$"); gotCode != wantCode || diff != "" {
+				t.Fatalf("answer %d, want (merge off) %d: %s", gotCode, wantCode, diff)
+			}
+			if counts[tc.count] == 0 {
+				t.Fatalf("not counted as %q: %v", tc.count, counts)
+			}
+		})
 	}
 }

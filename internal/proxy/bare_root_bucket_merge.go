@@ -232,14 +232,34 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
 	stage = time.Now()
-	read, err := p.collectRangeMetricHits(ctx, base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, statsAggFunc, fetchStart, endT, bucket)
-	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
-	// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it answers
-	// the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met series), so its
-	// status and text stay the ones main answers.
-	if err != nil {
-		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
-		return p.rootVerdict(rootReadFailed), raw
+	var read map[string]manualSeriesSamples
+	if rootSplitsRead(buckets) && !instant {
+		// A long window is read in time parts side by side (rootPartsRead).
+		var verdict string
+		var limitErr error
+		read, verdict, limitErr = p.rootPartsRead(ctx, chunks(rows))
+		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
+		switch verdict {
+		case "":
+		case rootChunkedLimit:
+			// The merged series, named by their Loki labels, pass the series limit: Loki's error, from the resolver.
+			status := p.writeErr(w, ctx, limitErr)
+			p.recordRootChunksAnswer(ctx, chunks(rows), status)
+			return true, raw
+		default:
+			return p.rootVerdict(verdict), raw
+		}
+	} else {
+		var err error
+		read, err = p.collectRangeMetricHits(ctx, base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, statsAggFunc, fetchStart, endT, bucket)
+		p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
+		// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
+		// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
+		// series), so its status and text stay the ones main answers.
+		if err != nil {
+			p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
+			return p.rootVerdict(rootReadFailed), raw
+		}
 	}
 	stage = time.Now()
 	series, ok := p.rootSeriesLabels(ctx, read, exposure, spec)
