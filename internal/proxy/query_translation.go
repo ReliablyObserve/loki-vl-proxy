@@ -1578,11 +1578,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	}
 
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
-	if m, ok := ctx.Value(rawReadMeterKey{}).(*rawReadMeter); ok {
-		// The bytes the read took, and whether it passed the buffered bound (bare_raw_chunks.go).
-		bound := int64(p.limits().BufferedBackendBodyBytes)
-		defer func() { m.bytes, m.over = bound+1-limited.N, limited.N <= 0 }()
-	}
+	defer recordRawRead(ctx, int64(p.limits().BufferedBackendBodyBytes), limited)
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	seriesByKey := make(map[string]*bareParserMetricSeries, 16)

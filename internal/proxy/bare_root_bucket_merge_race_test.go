@@ -665,7 +665,7 @@ func TestBareRootBucketMergeRacesLargeWindows(t *testing.T) {
 			}
 			for _, c := range tc.count {
 				// A refusal races the raw read: under load the raw read may answer first, the same answer.
-				if counts[c] == 0 && !(strings.HasPrefix(c, "not_lowered ") && counts["not_lowered "+rootRawFirst] > 0) {
+				if counts[c] == 0 && (!strings.HasPrefix(c, "not_lowered ") || counts["not_lowered "+rootRawFirst] == 0) {
 					t.Fatalf("not counted as %q: %v", c, counts)
 				}
 			}

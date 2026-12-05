@@ -124,36 +124,14 @@ func (p *Proxy) serveBareRootBucketMerge(w http.ResponseWriter, r *http.Request,
 }
 
 func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, instant bool, rawRead rawBareReadFunc) (bool, *rawBareRead) {
-	manualFunc := bareRootMergeFunc(spec.funcName)
-	if manualFunc == "" || spec.unwrapField == "" || !p.queryPlanLowering || !p.lokiCompatibleProfile() {
-		// The differential holds the Loki-compatible profile (label style and metadata mode); any other labels the
-		// series as its own settings say, which only the raw evaluator reads.
-		return false, nil
+	c, query, verdict, merges := p.rootWindowOf(r, start, originalQuery, spec, startNanos, endNanos, stepNanos)
+	if !merges {
+		if verdict == "" {
+			return false, nil
+		}
+		return p.rootVerdict(verdict), nil
 	}
-	step, window := time.Duration(stepNanos), spec.rangeWindow
 	var raw *rawBareRead
-	if window < step {
-		return p.rootVerdict(rootWindowShort), raw // the windows are disjoint: the raw evaluator reads the lines of each window only
-	}
-	bucket, ok := slidingStatsBucket(step, window)
-	if !ok {
-		return p.rootVerdict(rootWindowShort), raw
-	}
-	startT, endT := time.Unix(0, startNanos), time.Unix(0, endNanos)
-	if requestBoundsFrom(r.Context()).Check(limitspec.LokiPointsPerSeries, readGridBuckets(startT, endT, window, bucket)) != nil {
-		// More buckets than Loki's 11,000 points: the evaluators read raw rows past it (range_metric_compat.go).
-		return p.rootVerdict(rootWindowShort), raw
-	}
-	query := bareRootQuery(originalQuery, spec)
-	plan := resolvedPlan(query)
-	if plan == nil || !lower.RootDynamicUnwrapIdentity(plan) {
-		return p.rootVerdict(rootNotRoot), raw
-	}
-	exposure := p.bareParserMetricExposure(originalQuery, spec.baseQuery)
-	if !plainParserExposure(exposure) {
-		// A profile that hides or renames labels by the line reads each row: the canonical value does not carry it.
-		return p.rootVerdict(rootExposure), raw
-	}
 	ctx := context.WithValue(r.Context(), rootIdentityKey{}, true)
 	stage := time.Now()
 	text, err := p.translateQueryOpts(ctx, logqlpkg.CanonicalizeLogRanges(query), false)
@@ -167,7 +145,8 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		return p.rootVerdict(rootNotRoot), raw
 	}
 	p.rootStage("translate", "ok", stage)
-	fetchStart := startT.Add(-window)
+	c.base = base
+	fetchStart, endT := c.startT.Add(-c.window), c.endT
 	// The series limit first: a window over it goes to the raw evaluator before any read of the merge, and that
 	// evaluator answers it as on a build without the merge (Loki's series-limit error at its bound+1st series).
 	if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
@@ -178,18 +157,13 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	if rawRead != nil && endT.Sub(fetchStart) >= rootSpeculateSpan {
 		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
-	statsAggFunc := unwrapBucketAgg(manualFunc)
-	buckets := readGridBuckets(startT, endT, window, bucket)
+	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
 	stage = time.Now()
-	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, statsAggFunc)
+	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
-	chunks := func(rows int64) rootChunkRead {
-		return rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
-			statsAggFunc: statsAggFunc, base: base, exposure: exposure, startT: startT, endT: endT, step: step,
-			window: window, bucket: bucket, rows: rows}
-	}
+	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, chunks(rows)); handled {
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, c); handled {
 			return served, raw
 		}
 	}
@@ -203,7 +177,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	}
 	stage = time.Now()
 	verdict, rawDecides := p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
-		return p.rootSeriesProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, statsAggFunc, rows)
+		return p.rootSeriesProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc, rows)
 	})
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
@@ -212,7 +186,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	}
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
 	if verdict == rootTooLarge {
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, chunks(rows)); handled {
+		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, instant, c); handled {
 			return served, raw
 		}
 	}
@@ -228,60 +202,113 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
 		raw = nil
 	}
-	noteReadGrid(ctx, "root-buckets", step, window, bucket, buckets)
+	read, done, served := p.rootReadBuckets(w, ctx, c, buckets, instant)
+	if done {
+		return served, raw
+	}
+	return p.rootWriteAnswer(w, ctx, c, read, instant), raw
+}
+
+// rootWindowOf is the bucket merge's reading of a request before any VictoriaLogs read: the chunk read c of the
+// window (its base and rows not yet known) and the query its plan is read from, when merges is true. Otherwise verdict
+// is why the raw evaluator answers ("": a request the merge does not count, a function it does not serve or another
+// profile).
+func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64) (c rootChunkRead, query, verdict string, merges bool) {
+	manualFunc := bareRootMergeFunc(spec.funcName)
+	if manualFunc == "" || spec.unwrapField == "" || !p.queryPlanLowering || !p.lokiCompatibleProfile() {
+		// The differential holds the Loki-compatible profile (label style and metadata mode); any other labels the
+		// series as its own settings say, which only the raw evaluator reads.
+		return c, "", "", false
+	}
+	step, window := time.Duration(stepNanos), spec.rangeWindow
+	if window < step {
+		return c, "", rootWindowShort, false // the windows are disjoint: the raw evaluator reads the lines of each window only
+	}
+	bucket, ok := slidingStatsBucket(step, window)
+	if !ok {
+		return c, "", rootWindowShort, false
+	}
+	startT, endT := time.Unix(0, startNanos), time.Unix(0, endNanos)
+	if requestBoundsFrom(r.Context()).Check(limitspec.LokiPointsPerSeries, readGridBuckets(startT, endT, window, bucket)) != nil {
+		// More buckets than Loki's 11,000 points: the evaluators read raw rows past it (range_metric_compat.go).
+		return c, "", rootWindowShort, false
+	}
+	query = bareRootQuery(originalQuery, spec)
+	plan := resolvedPlan(query)
+	if plan == nil || !lower.RootDynamicUnwrapIdentity(plan) {
+		return c, "", rootNotRoot, false
+	}
+	exposure := p.bareParserMetricExposure(originalQuery, spec.baseQuery)
+	if !plainParserExposure(exposure) {
+		// A profile that hides or renames labels by the line reads each row: the canonical value does not carry it.
+		return c, "", rootExposure, false
+	}
+	c = rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
+		statsAggFunc: unwrapBucketAgg(manualFunc), exposure: exposure, startT: startT, endT: endT, step: step,
+		window: window, bucket: bucket}
+	return c, query, "", true
+}
+
+// rootReadBuckets is the stats read of a window the probes let through: in time parts side by side for a long range
+// window (rootPartsRead), in one read otherwise. done is true when the request ended here: served is then the
+// caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
+func (p *Proxy) rootReadBuckets(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, instant bool) (read map[string]manualSeriesSamples, done, served bool) {
+	noteReadGrid(ctx, "root-buckets", c.step, c.window, c.bucket, buckets)
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
-	stage = time.Now()
-	var read map[string]manualSeriesSamples
+	stage := time.Now()
 	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets) && !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
-		var verdict string
-		var limitErr error
-		read, verdict, limitErr = p.rootPartsRead(ctx, chunks(rows), parts)
+		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
 		switch verdict {
 		case "":
+			return read, false, false
 		case rootChunkedLimit:
 			// The merged series, named by their Loki labels, pass the series limit: Loki's error, from the resolver.
 			status := p.writeErr(w, ctx, limitErr)
-			p.recordRootChunksAnswer(ctx, chunks(rows), status)
-			return true, raw
+			p.recordRootChunksAnswer(ctx, c, status)
+			return nil, true, true
 		default:
-			return p.rootVerdict(verdict), raw
-		}
-	} else {
-		var err error
-		read, err = p.collectRangeMetricHits(ctx, base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, statsAggFunc, fetchStart, endT, bucket)
-		p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
-		// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
-		// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
-		// series), so its status and text stay the ones main answers.
-		if err != nil {
-			p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
-			return p.rootVerdict(rootReadFailed), raw
+			return nil, true, p.rootVerdict(verdict)
 		}
 	}
-	stage = time.Now()
-	series, ok := p.rootSeriesLabels(ctx, read, exposure, spec)
+	read, err := p.collectRangeMetricHits(ctx, c.base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
+	// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
+	// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
+	// series), so its status and text stay the ones main answers.
+	if err != nil {
+		p.log.Debug("root bucket merge: the stats read failed, the raw evaluator answers", "error", err)
+		return nil, true, p.rootVerdict(rootReadFailed)
+	}
+	return read, false, false
+}
+
+// rootWriteAnswer names the series read by their Loki labels and writes the answer; false (the verdict counted) when
+// the labels cannot be proved, which leaves the request to the raw evaluator.
+func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, read map[string]manualSeriesSamples, instant bool) bool {
+	stage := time.Now()
+	series, ok := p.rootSeriesLabels(ctx, read, c.exposure, c.spec)
 	if !ok {
 		p.rootStage("merge", "labels", stage)
-		return p.rootVerdict(rootLabelsUnproven), raw
+		return p.rootVerdict(rootLabelsUnproven)
 	}
 	endpoint := "query_range"
 	var status int
 	if instant {
 		endpoint = "query"
-		status = p.writeHitsInstantVector(w, manualFunc, series, endT, window)
+		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
-		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, manualFunc, series, startT, endT, step, window, nil)
+		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
 	}
 	p.rootStage("merge", "served", stage)
-	elapsed := time.Since(start)
+	elapsed := time.Since(c.start)
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
-	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
+	p.queryTracker.Record(endpoint, c.originalQuery, elapsed, status != http.StatusOK)
 	p.recordLoweringShadow(shadowFlipped, rootServed)
-	return true, raw
+	return true
 }
 
 // rootStage records one stage of the bucket merge (translate, fields_probe, series_probe, stats_read, merge,

@@ -249,7 +249,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/bare_root_bucket_merge.go serveBareRootBucketMergeRace",
+      "where": "internal/proxy/bare_root_bucket_merge.go rootReadBuckets",
       "writer": "writeErr"
     },
     {

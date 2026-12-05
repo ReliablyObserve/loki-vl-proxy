@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -60,6 +61,14 @@ type rawReadMeter struct {
 	over  bool
 }
 
+// recordRawRead records into the request's rawReadMeter, when it carries one, the bytes the raw read took through
+// limited (read with a bound of bound bytes) and whether it passed the bound.
+func recordRawRead(ctx context.Context, bound int64, limited *io.LimitedReader) {
+	if m, ok := ctx.Value(rawReadMeterKey{}).(*rawReadMeter); ok {
+		m.bytes, m.over = bound+1-limited.N, limited.N <= 0
+	}
+}
+
 // rawChunkPoint is one evaluated step of a series.
 type rawChunkPoint struct {
 	tNS   int64
@@ -83,19 +92,18 @@ type rawChunkResult struct {
 
 // rawChunks is one request's chunked raw read.
 type rawChunks struct {
-	p                      *Proxy
-	originalQuery          string
-	spec                   bareParserMetricCompatSpec
-	startNS, stepNS, n     int64
-	bound                  int64
-	limit                  int64
-	bounds                 requestBounds
-	merged                 map[string]*rawChunkSeries
-	reads                  int
-	readers                int
-	readChunk              func(ctx context.Context, first, last int64) rawChunkResult
-	limitErr, answerErr    error
-	answerFailed, overStep bool
+	p                   *Proxy
+	originalQuery       string
+	spec                bareParserMetricCompatSpec
+	startNS, stepNS, n  int64
+	bound               int64
+	limit               int64
+	bounds              requestBounds
+	merged              map[string]*rawChunkSeries
+	reads               int
+	readers             int
+	readChunk           func(ctx context.Context, first, last int64) rawChunkResult
+	limitErr, answerErr error
 }
 
 // serveRawChunks answers a range query whose raw read passed the buffered bound from time chunks and reports whether
