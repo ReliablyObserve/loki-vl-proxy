@@ -152,9 +152,14 @@ func (p *Proxy) routingNamespaceParts(routing requestRouting) []any {
 		// values for a detected field named like a stream label of a mapped
 		// field, and (both) rename a parsed key named like a field's
 		// -label-style name; the original mode's answers did not change.
+		// both-stored-v1: the both mode adds the names to a log line's stored
+		// stream labels before its stages, never to a parsed label.
 		names := "names-v2"
-		if lt.labelMode == FieldMappingLabelModeAlias || lt.labelMode == FieldMappingLabelModeBoth {
+		switch lt.labelMode {
+		case FieldMappingLabelModeAlias:
 			names = "names-v2/alias-reads-v1"
+		case FieldMappingLabelModeBoth:
+			names = "names-v2/alias-reads-v1/both-stored-v1"
 		}
 		parts = append(parts, "field-mapping-label-mode", lt.labelMode, lt.listing, names, p.metadataFieldMode)
 	}
