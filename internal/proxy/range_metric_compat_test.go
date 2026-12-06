@@ -1392,6 +1392,12 @@ func TestQueryInstant_SumCountOverTimeParserStageCollapsesToOneSeries(t *testing
 		if err := r.ParseForm(); err != nil {
 			t.Fatalf("parse form: %v", err)
 		}
+		if r.URL.Path == "/select/logsql/stats_query" {
+			// The instant sum over the number filter reads VictoriaLogs' stats (lower.SummedNumericFilter): one series.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[%d,"4"]}]}}`, base.Unix())
+			return
+		}
 		if r.URL.Path != "/select/logsql/query" {
 			t.Fatalf("unexpected backend path %s", r.URL.Path)
 		}

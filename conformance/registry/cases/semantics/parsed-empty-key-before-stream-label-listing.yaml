@@ -1,0 +1,49 @@
+id: semantics/parsed-empty-key-before-stream-label-listing
+title: Before the stream label names are listed, an empty JSON key over a stream label of its name is compared (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Over a stream {app="w", status="502"} with the line {"status":"","method":"GET"}, Loki's json parser names the
+  parsed key status_extracted="" and `| status >= 500` compares the stream label: the line is counted. The proxy
+  reads the stream label after a parser only for the names of the tenant's stream label listing
+  (semantics/plain-name-after-parser-reads-stream-label), which runs in the background. Before it has run (the
+  first requests after start, and a name that was not in the last listing), VictoriaLogs' unpack_json writes the
+  empty value over the stored stream label, so the comparison drops the line.
+
+  Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0): every
+  request kind of every query over app w differs before the listing (an instant sum counts 10 where Loki counts
+  13) and matches Loki after it. The same holds on main: this is no instant-only difference.
+
+  Measured options (owner decision):
+    a. `| unpack_json skip_empty_results` on the unpack of a pipeline the guarded numeric form writes: VictoriaLogs
+       keeps the stored value per row when the key is empty (lib/logstorage/pipe_unpack.go). The text of the
+       window before the listing counts 13 on both versions, equal to Loki and to the text after the listing. It
+       changes the text of every guarded numeric pipeline, so their recorded VictoriaLogs answers are recorded again
+       (measured with a one-off VictoriaLogs oracle probe over the fixture, not committed).
+    b. The same option inside the projected stats read of #2010 (`unpack_json fields (...) skip_empty_results`),
+       whose prototype measured 0.84-1.08x the whole unpack's cost.
+    c. List the tenant's stream label names before the first translation: one more VictoriaLogs call on a cold
+       tenant's first request, and it also covers a non-empty key.
+request:
+  scope: query-grammar
+  entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the cold runs over app w"
+  setup: "Send sum(count_over_time({app=\"w\"} | json | status >= 500 [5m])) to a proxy that has not listed the tenant's stream label names."
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: "Loki's count, which compares the stream label where the parsed key is empty."
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower (the unpack of a parser stage); internal/proxy/plain_stream_labels.go (the background listing)'
+  loki: 'the stream label is compared; the parsed empty key is status_extracted'
+  proxy: 'before the listing, the parsed empty key, which drops the line'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, cold runs held in jsonNumberInstantKnown)'
+  clusters: []
+  visual: none
+  visual_reason: 'the stack lists the stream label names before its panels load; the difference shows only on a proxy that has not listed them'

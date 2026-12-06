@@ -264,7 +264,7 @@ why: |
   error labels; the lowering writes that select in the guarded form
   (lower.errorDetailsSummedAway), and the response fence reads the same
   decision. An instant request of such a sum is answered from VictoriaLogs'
-  stats over that text, as the range request is (lower.SummedNumericErrorDrop
+  stats over that text, as the range request is (lower.SummedNumericFilter
   in handleStatsCompatInstant): the row evaluator it took before counted
   the lines but derived detected_level as unknown, and for an ungrouped
   sum(rate(... | json | status>=500 | drop __error__ [1m])) answered one

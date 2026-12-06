@@ -15,6 +15,12 @@ import (
 // semantics/label-filter-numeric-error-label). v3 added the orderings and the guarded exact form.
 const numericEqualityResponseVersion = "@numeric-equality-v3:"
 
+// numericSumStatsResponseVersion fences, in place of numericEqualityResponseVersion, the answers to a sum of a count,
+// a rate or bytes over such a comparison (lower.SummedNumericFilter, under a ranking or label_replace too) cached
+// before its instant request was answered from VictoriaLogs' stats: the row evaluator answered one series per stream
+// for an ungrouped sum of a rate, and for its ranking (semantics/json-number-filter-instant-sum).
+const numericSumStatsResponseVersion = "@numeric-equality-v4:"
+
 // numericEqualityResponseKeyVersion is the fence of a query whose plan writes such a comparison
 // (lower.WritesNumericEquality), read from the query's resolved plan after a screen of the text: the word json or
 // logfmt, then an `=`, `<` or `>` followed by a number (equalityBeforeNumber, orderingBeforeNumber). The response key chain reads the two words once
@@ -33,6 +39,9 @@ func numericEqualityAfterParser(query string) string {
 		return ""
 	}
 	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.WritesNumericEquality(plan) {
+		if lower.SummedNumericFilter(plan) {
+			return numericSumStatsResponseVersion
+		}
 		return numericEqualityResponseVersion
 	}
 	return ""
