@@ -1,5 +1,5 @@
 id: semantics/ungrouped-logfmt-count-drops-parsed-labels
-title: An ungrouped count_over_time over `| logfmt` answers series without the parsed labels (open)
+title: An ungrouped count_over_time over `| logfmt` answers series without the parsed labels by default; -exact-parser-series-identity gives Loki's series (documented)
 pending: true
 proves:
   - loki_api_v1_query
@@ -11,6 +11,12 @@ why: |
   mapping, on VictoriaLogs v1.49.0 and v1.54.0, answers {case, detected_level, job, service_name}: the parsed labels
   are missing, so lines with different keys fold into one series. The same query with `| json` over a JSON line
   answers Loki's series. Found with the alias investigation's harness (not an alias defect).
+
+  This is the default series identity the owner accepted (behaviour metric-series-identity, waiver
+  metric-identity-metadata-and-dynamic-keys, 2026-09-22, expiry 2027-03-31): the proxy's identity is the stream, its
+  level and the captures a regexp or pattern stage names, because VictoriaLogs cannot group by a key set known only
+  after a row is read. -exact-parser-series-identity opts in per deployment to the parser half of Loki's identity:
+  with it the same query answers the parsed labels, as Loki does (VictoriaLogs v1.49.0 and v1.54.0, 2026-12-06).
 request:
   method: GET
   path: /loki/api/v1/query
@@ -27,12 +33,12 @@ compare:
   expect: |
     One series per stream and parsed label set, with the parsed labels.
 gap:
-  status: open
+  status: documented
   impact: explore-visible
   effort: M
-  area: 'the ungrouped | logfmt metric route (series labels of the parsed keys)'
+  area: 'the raw-row metric evaluator (range_metric_compat.go manualSeriesEntry: the stream and level identity when no by() names a parsed key)'
   loki: 'the series carry the parsed labels'
-  proxy: 'the series carry the stream labels only'
+  proxy: 'the series carry the stream labels only by default (accepted series identity); with -exact-parser-series-identity the parsed labels, as Loki'
   planned_test: 'an e2e row against Loki in the semantics group'
   clusters: []
   visual: none

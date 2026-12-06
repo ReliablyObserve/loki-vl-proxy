@@ -1355,7 +1355,7 @@
     "semantics/unary-plus-literal-rejected | compare:observed",
     "semantics/unary-plus-literal-rejected | gap:open",
     "semantics/ungrouped-logfmt-count-drops-parsed-labels | compare:exact",
-    "semantics/ungrouped-logfmt-count-drops-parsed-labels | gap:open",
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels | gap:documented",
     "semantics/ungrouped-logfmt-count-drops-parsed-labels | query",
     "semantics/ungrouped-mixed-parser-sum-filter | compare:exact",
     "semantics/ungrouped-mixed-parser-sum-filter | gap:fixed",
