@@ -37,4 +37,6 @@ gap:
   loki: 'the outer by clause folds the series the keep decides'
   proxy: 'the series the keep decides, unreduced, on query and on query_range with a range longer than the step'
   planned_test: 'TestKeepUnwrapIdentityMatchLoki (internal/querycorpus) lists the runs under this case'
-  clusters: []
+  clusters:
+    - '7c8d07d7'
+    - '2d9db731'

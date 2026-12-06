@@ -31,6 +31,11 @@ var CacheTTLClasses = [...]string{
 	"detected_labels", "patterns", "index_stats", "volume", "volume_range",
 	"labels_handler", "label_values_handler", "label_inventory", "metadata_negative",
 	"query_range_window_recent", "query_range_window_history", "query_range_extent", "parse_risk_probe",
+	// The settled TTL of a Loki answer class, exported only while it is set
+	// (-cache-answer-settled-ttl-<class>).
+	"query_range_settled", "query_settled", "labels_settled", "label_values_settled", "series_settled",
+	"detected_fields_settled", "detected_field_values_settled", "detected_labels_settled",
+	"index_stats_settled", "volume_settled", "volume_range_settled",
 }
 
 // SetCacheSignalStatsProvider attaches the reason, eviction and promotion

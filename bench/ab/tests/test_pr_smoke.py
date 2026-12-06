@@ -176,6 +176,112 @@ class RuntimeProofTest(unittest.TestCase):
             problems = pr_smoke.runtime_api_problems(changed, sel, meta)
             self.assertTrue(any("loki missing or unusable status" in p for p in problems), (mutation, problems))
 
+    REPLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "runtime-proof-loki-rejection-and-short-timeout.json")
+
+    def test_loki_rejection_the_builds_do_not_answer_is_reported_as_the_difference(self):
+        """NG5 as a pull request's run recorded it: Loki rejects the query (400, a pipeline error) on every run and
+        both builds answer 200. Loki's rejection is its answer, so the proof reports the difference itself, not a
+        missing Loki sample, an invalid source and a missing history; the cell still fails."""
+        from copy import deepcopy
+        with open(self.REPLAY) as source:
+            fixture = json.load(source)
+        case, meta = fixture["ng5"], dict(fixture["meta"])
+        spec = pr_smoke.selection.load_shapes()
+        shape = next(s for s in spec["sets"]["numeric-filter-guard"]["shapes"] if s["name"] == case["shape"])
+        def samples(rows):
+            by_target = {}
+            for r in rows:
+                by_target.setdefault(r["target"], []).append(r)
+            return pr_smoke.report.request_samples(by_target, meta["runs"], "loki", "pr", 0.01)
+        recorded = case["recorded_runtime_samples"]
+        self.assertEqual((recorded["loki"]["complete"], recorded["loki"]["measured"]), (False, 0))
+        got = samples(deepcopy(case["rows"]))
+        self.assertEqual({t: v for t, v in got.items() if t != "loki"}, {t: v for t, v in recorded.items() if t != "loki"})
+        proof = case["original_window_correctness"]["proof"]
+        self.assertEqual((got["loki"]["complete"], got["loki"]["measured"], got["loki"]["end"]), (True, 4, proof["end"]))
+        self.assertEqual(pr_smoke.original_window_problems(case["original_window_correctness"], shape, "1h", got["loki"], meta),
+                         ["original-window answer differs or reference incomplete"])
+        # A rejection that is not the same on every run, or not a rejection, is still no sample of Loki's answer.
+        loki_runs = lambda rows: [r for r in rows if r["target"] == "loki"]
+        mutations = {
+            "one-run-answers": lambda rows: loki_runs(rows)[2].update(status=200, answer_proof="answer"),
+            "other-fingerprint": lambda rows: loki_runs(rows)[1].update(answer_proof="rejection:" + "0" * 64),
+            "other-status": lambda rows: loki_runs(rows)[3].update(status=422),
+            "run-missing": lambda rows: rows.remove(loki_runs(rows)[3]),
+            "run-skipped": lambda rows: loki_runs(rows)[3].update(skipped="loki_timeout"),
+            "infrastructure-failure": lambda rows: [r.update(status=500, answer_proof="failure:" + "0" * 64) for r in loki_runs(rows)],
+            "other-window": lambda rows: loki_runs(rows)[0].update(end=loki_runs(rows)[0]["end"] + 60),
+        }
+        for mutation, change in mutations.items():
+            rows = deepcopy(case["rows"])
+            change(rows)
+            self.assertFalse(samples(rows)["loki"]["complete"], mutation)
+        # The whole cell: one problem, the difference from Loki.
+        name = case["shape"]
+        sel = {"sets": {"numeric-filter-guard": [name]},
+               "runtime_proof": {"required": True, "cells": {f"numeric-filter-guard/{name}": ["1h"]}}}
+        revisions = {"base": "a" * 40, "head": "b" * 40}
+        row = dict(deepcopy(case["summary_row"]), shape=name, range="1h", runtime_samples={"matrix": got},
+                   original_window_correctness={"matrix": case["original_window_correctness"]})
+        summaries = [dict(set="numeric-filter-guard", baseline="base", candidate="pr", reference="loki", rows=[deepcopy(row)],
+                          revision=revisions, profile=p) for p in pr_smoke.EXECUTION]
+        meta.update(revisions)
+        problems = pr_smoke.runtime_api_problems(summaries, sel, meta)
+        self.assertEqual(sorted({p.split(") ", 1)[1] for p in problems}), ["matrix original-window answer differs or reference incomplete"])
+        self.assertEqual(len(problems), len(pr_smoke.EXECUTION))
+        # Before: Loki's samples were left empty, and the cell failed on them as well.
+        for summary in summaries:
+            summary["rows"][0]["runtime_samples"] = {"matrix": recorded}
+        problems = pr_smoke.runtime_api_problems(summaries, sel, meta)
+        self.assertTrue(any("loki incomplete matrix request samples" in p for p in problems), problems)
+        self.assertTrue(any("invalid original-window source" in p for p in problems), problems)
+
+    def test_short_window_loki_timeout_is_stitched_at_quarter_hours(self):
+        """B2 at 1h as a pull request's run recorded it: Loki's whole request timed out, and a 1h window had no
+        stitch plan (one hour piece), so the cell could never be proven. Cut at quarter hours, the stitched answer
+        and its whole-request check prove it like a longer window's."""
+        from copy import deepcopy
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import test_matrix_loop as loop
+        with open(self.REPLAY) as source:
+            case = json.load(source)["b2"]
+        spec = pr_smoke.selection.load_shapes()
+        shape = next(s for s in spec["sets"]["aggregation-over-binary"]["shapes"] if s["name"] == case["shape"])
+        secs, step = spec["ranges"][case["range"]]
+        end = case["loki_run0"]["end"]
+        self.assertEqual(case["stitched"]["problem"], "no stitch plan for this request")
+        self.assertLess(len(perf_matrix.stitch_plan(end - secs, end, step)), 3)  # the hour pieces of that window
+        plan = perf_matrix.stitch_plan(end - secs, end, step, perf_matrix.stitch_partition(secs))
+        self.assertGreaterEqual(len(plan), 3)
+        self.assertEqual([t for s, e in plan for t in range(s, e + 1, step)], list(range(end - secs, end + 1, step)))
+        self.assertEqual(perf_matrix.stitch_partition(spec["ranges"]["6h"][0]), perf_matrix.STITCH_PARTITION_S)
+        fake = loop.StitchedReferenceTest()
+        fake.SHAPE, fake.END, fake.RANGE, fake.RANGE_SPEC = shape, end, case["range"], [secs, step]
+        calls = []
+        raw = fake.run_matrix(fake.loki(calls, whole_limit=secs // 2))  # the whole 1h times out, half of it answers
+        loki = sorted((r for r in raw["rows"] if r["target"] == "loki"), key=lambda r: r["run"])
+        self.assertTrue(all(r["status"] == 0 and r["stitched"]["complete"] for r in loki), [r["stitched"].get("problem") for r in loki])
+        self.assertEqual(loki[0]["stitched"]["partition_s"], perf_matrix.STITCH_SHORT_PARTITION_S)
+        by_target = {}
+        for r in raw["rows"]:
+            by_target.setdefault(r["target"], []).append(r)
+        samples = pr_smoke.report.request_samples(by_target, 2, "loki", "pr")
+        self.assertEqual((samples["loki"]["complete"], samples["loki"]["stitched"]), (True, 2))
+        wrapper = pr_smoke.report.original_window(by_target, "loki", raw["target_urls"])
+        meta = {"end": end, "seed_s": 90000}
+        check = lambda item: pr_smoke.original_window_problems(item, shape, case["range"], samples["loki"], meta)
+        self.assertEqual(check(wrapper), [])
+        ref = lambda item: item["proof"]["reference"]
+        for mutation, change in {
+            "hour-partition": lambda w: ref(w).update(partition_s=perf_matrix.STITCH_PARTITION_S),
+            "hole": lambda w: ref(w)["partitions"].pop(1),
+            "no-whole-check": lambda w: ref(w).pop("whole_check"),
+            "candidate-differs": lambda w: w["proof"]["targets"]["pr"].update(parity_vs_reference="differs", facets=[{"kind": "series"}]),
+        }.items():
+            changed = deepcopy(wrapper)
+            change(changed)
+            self.assertTrue(check(changed), mutation)
+
     def fixture(self):
         name = next(sh["name"] for sh in pr_smoke.selection.load_shapes()["sets"]["control"]["shapes"] if pr_smoke.range_metric(sh))
         sel = {"sets": {"control": [name]}, "runtime_proof": {"required": True, "cells": {f"control/{name}": ["1h"]}}}

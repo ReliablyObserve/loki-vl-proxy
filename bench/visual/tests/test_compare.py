@@ -28,9 +28,9 @@ def capture(values, ui=None, settled=True, uid="ds1", fields=None, status=200, e
 
 
 class CompareTest(unittest.TestCase):
-    def client_error_fixture(self):
+    def client_error_fixture(self, page=None):
         proof = json.loads(Path(HERE, '../../ab/results/oneoff/2026-11-21-mixed-parser-metrics/grafana-uppercase-volume-proof.json').resolve().read_text())
-        page = proof['existing_contracts']['visual_scenes'][0]
+        page = page or proof['existing_contracts']['visual_scenes'][0]
         observed = next(c for c in proof['ci']['captures'] if c['scene_id'] == page)
         primary = next(q for q in observed['queries'] if q['ref_id'] == 'A')
         supporting = next(q for q in observed['queries'] if q['ref_id'] == 'log-volume-A')
@@ -261,6 +261,33 @@ class CompareTest(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.assertIsNone(compare.client_error_evidence(args[0], args[1], args[2], deepcopy(baseline), contracts=args[3]))
+
+    def test_an_auto_updated_loki_client_does_not_match_the_recorded_receipts(self):
+        # Run 47514328114: Grafana replaced its bundled Loki data source 13.2.5 with the catalog's 13.2.6, so main, PR
+        # and Loki threw the same supporting rejection from other module positions. The receipts hold the 13.2.5 stack;
+        # the 13.2.6 console lines must not match them (stack.py turns the update off instead).
+        observed = json.loads(Path(HERE, 'testdata/loki-plugin-13.2.6-console-errors.json').read_text())
+        proof = json.loads(Path(HERE, '../../ab/results/oneoff/2026-11-21-mixed-parser-metrics/grafana-uppercase-volume-proof.json').resolve().read_text())
+        fixtures = [self.client_error_fixture(page) for page in proof['existing_contracts']['visual_scenes']]
+        fixtures.append(self.rejection_fixture())
+        self.assertEqual(sorted(f[0] for f in fixtures), sorted(observed['console_errors']))
+        for page, entry, recorded, contracts in fixtures:
+            with self.subTest(page):
+                self.assertIsNotNone(compare.client_error_evidence(page, '1h', entry, recorded, contracts=contracts))
+                caps = deepcopy(recorded)
+                for side, cap in caps.items():
+                    new = observed['console_errors'][page][side]
+                    old = [e for e in cap['errors'] if not e.startswith('pageerror:')]
+                    # The same messages; only the frames inside the Loki module moved.
+                    self.assertEqual([e.split('\n')[0] for e in new], [e.split('\n')[0] for e in old])
+                    self.assertNotEqual(new, old)
+                    self.assertTrue(all('/public/plugins/loki/module.js?_cache=13.2.6:' in e for e in new if '\n' in e))
+                    cap['errors'] = [*deepcopy(new), 'pageerror: Object']
+                    cap['client_exceptions']['events'][0]['raw_error_index'] = len(cap['errors']) - 1
+                self.assertIsNone(compare.client_error_evidence(page, '1h', entry, caps, contracts=contracts))
+                problems = compare.runtime_problems(caps['main'], caps['pr'], required=True, client_error=None)
+                self.assertIn('runtime proof: main Grafana JavaScript page error', problems)
+                self.assertIn('runtime proof: PR Grafana JavaScript page error', problems)
 
     def test_query_rejection_receipt_is_reported_without_claiming_primary_points(self):
         page, entry, caps, contracts = self.rejection_fixture()

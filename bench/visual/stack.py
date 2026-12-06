@@ -282,9 +282,16 @@ def start_grafana(a, trees_pr, out):
     sh("docker", "rm", "-f", name, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     net = (["--network", "host", "-e", f"GF_SERVER_HTTP_PORT={PORTS['grafana']}"] if grafana_host_network()
            else ["-p", f"127.0.0.1:{PORTS['grafana']}:3000"])
+    # Grafana pre-installs its default plugins (the Loki data source among them) without a version and, by default,
+    # updates each one to the newest catalog release a few seconds after start. The stock Loki client then changes
+    # with every catalog release, not with the pinned image. The recorded client-error proofs (compare.py
+    # client_error_evidence) hold the client's console stack, so such an update fails every page that has one.
+    # With auto-update off, the client is the one the pinned image bundles. Versioned GF_PLUGINS_PREINSTALL
+    # entries still install at their pinned versions.
     sh("docker", "run", "-d", "--name", name, *net,
        "-e", "GF_AUTH_ANONYMOUS_ENABLED=true", "-e", "GF_AUTH_ANONYMOUS_ORG_ROLE=Admin",
-       "-e", "GF_AUTH_DISABLE_LOGIN_FORM=true", "-e", f"GF_PLUGINS_PREINSTALL={plugins}",
+       "-e", "GF_AUTH_DISABLE_LOGIN_FORM=true", "-e", "GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false",
+       "-e", f"GF_PLUGINS_PREINSTALL={plugins}",
        "-e", f"GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS={unsigned}",
        "-v", f"{gdir}/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro",
        image, stdout=subprocess.DEVNULL)

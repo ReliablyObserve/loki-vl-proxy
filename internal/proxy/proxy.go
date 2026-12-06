@@ -472,6 +472,21 @@ type Config struct {
 	// an unknown class makes New fail. A shortened class's shared-tier keys
 	// carry its TTL (answerTTLKeyFence).
 	AnswerCacheTTLs map[string]time.Duration
+	// AnswerCacheSettledTTLs lengthens the TTL of a Loki answer class's
+	// settled answers: those of a request whose window ended more than the
+	// class's freshness boundary before now (answerSettledBoundary). 0, a
+	// missing class or a value equal to the near-now TTL keeps today's
+	// behaviour. A negative value, one shorter than the near-now TTL or one
+	// above AnswerCacheSettledTTLCeiling makes New fail. Settled entries are
+	// stored under keys that carry the TTL, the boundary, the delete quiet
+	// period, the tenant's delete epoch and the routing scope
+	// (settledAnswerFence).
+	AnswerCacheSettledTTLs map[string]time.Duration
+	// AnswerCacheSettledDeleteQuiet is how long after a delete request a
+	// tenant's answers are cached as near-now answers (0 uses
+	// DefaultAnswerSettledDeleteQuiet). A value outside
+	// AnswerSettledDeleteQuietMin to AnswerSettledDeleteQuietMax makes New fail.
+	AnswerCacheSettledDeleteQuiet time.Duration
 	// WarmupMaxJitter is the upper bound of the random delay added before the
 	// startup label cache warmup begins. Spreading the delay across a fleet of
 	// proxies (all restarting at once) prevents a thundering-herd of concurrent
@@ -815,6 +830,15 @@ type Config struct {
 	SlowUpstreamThreshold time.Duration
 	// SlowQueryLogRawQueries puts the queries' text in slow lines; false puts their sha256 and length.
 	SlowQueryLogRawQueries bool
+	// LogCompact writes fewer log lines for the same facts (-log-compact): one line for a slow request that succeeds,
+	// one WARN line for a background call that ended by cancel or timeout, DEBUG for a routine upstream_request.
+	LogCompact bool
+	// LogFieldSchema is -log-field-schema: legacy (the default, today's keys), both (today's keys and the schema's
+	// keys) or otel (experimental: the schema's keys in place of the old keys they replace).
+	LogFieldSchema string
+	// LogBodyFormat is -log-body-format: event (the default, the body is the event name) or logfmt (the body is the
+	// event name followed by the operational keys as logfmt pairs).
+	LogBodyFormat string
 	// SlowQueryLogLevel is the level slow lines are logged at: warn (also when empty), info, debug, or off, which
 	// logs none and still counts the slow requests (ParseSlowQueryLogLevel).
 	SlowQueryLogLevel string
@@ -1229,6 +1253,9 @@ type Proxy struct {
 	readCacheKeyMemoMu                 sync.RWMutex
 	readCacheKeyMemo                   map[canonicalReadCacheMemoKey]string
 	answerCacheTTLs                    map[string]time.Duration
+	answerSettledTTLs                  map[string]answerSettledClass
+	answerEpochs                       *answerEpochs
+	answerSettledDeleteQuiet           time.Duration
 	logSampleN                         uint64 // 0 = log all; N>1 = log 1 in N successful requests
 	logSampleCount                     atomic.Uint64
 	requestSampler                     *observability.RequestSampler
@@ -1240,6 +1267,9 @@ type Proxy struct {
 	slowQueryThreshold                 time.Duration
 	slowUpstreamThreshold              time.Duration
 	slowQueryLogRawQueries             bool
+	logCompact                         bool
+	logSchema                          logSchema // -log-field-schema
+	logBody                            logBody   // -log-body-format
 	slowLogLevel                       slog.Level
 	slowLogOff                         bool
 	logUser                            logUserHeader // -log-user-header and its trusted peers
@@ -1481,10 +1511,18 @@ func New(cfg Config) (*Proxy, error) {
 	if baseLogger == nil {
 		baseLogger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	}
-	logger := slog.New(NewRedactingHandler(&levelFilterHandler{
+	schema, err := ParseLogFieldSchema(cfg.LogFieldSchema)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ParseLogBodyFormat(cfg.LogBodyFormat)
+	if err != nil {
+		return nil, err
+	}
+	logger := slog.New(NewRedactingHandler(newBodyHandler(newSchemaHandler(&levelFilterHandler{
 		inner: baseLogger.Handler(),
 		min:   level,
-	})).With("component", "proxy")
+	}, schema), body))).With("component", "proxy")
 
 	maxConcurrent := cfg.MaxConcurrent
 	if maxConcurrent < 0 {
@@ -1749,6 +1787,17 @@ func New(cfg Config) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
+	answerSettledTTLs, err := newAnswerSettledTTLs(cfg.AnswerCacheSettledTTLs, cfg.AnswerCacheTTLs)
+	if err != nil {
+		return nil, err
+	}
+	answerSettledDeleteQuiet := cfg.AnswerCacheSettledDeleteQuiet
+	if answerSettledDeleteQuiet == 0 {
+		answerSettledDeleteQuiet = DefaultAnswerSettledDeleteQuiet
+	}
+	if err := ValidateAnswerCacheSettledDeleteQuiet(answerSettledDeleteQuiet); err != nil {
+		return nil, err
+	}
 	labelCacheTTL := CacheTTLs["labels"]
 	if cfg.LabelCacheTTL > 0 {
 		labelCacheTTL = cfg.LabelCacheTTL
@@ -2001,12 +2050,17 @@ func New(cfg Config) (*Proxy, error) {
 		cacheTTLLabels:                        labelCacheTTL,
 		cacheTTLLabelValues:                   labelCacheTTL,
 		answerCacheTTLs:                       answerCacheTTLs,
+		answerEpochs:                          newAnswerEpochs(cfg.Cache),
+		answerSettledDeleteQuiet:              answerSettledDeleteQuiet,
 		metadataNegativeCacheTTL:              effectiveMetadataNegativeTTL(cfg.Cache.DiskMinTTL(), cfg.PeerCache.WriteThroughMinTTL()),
 		debugLogRawQueries:                    cfg.DebugLogRawQueries,
 		debugVLCallsHeader:                    cfg.DebugVLCallsHeader,
 		slowQueryThreshold:                    cfg.SlowQueryThreshold,
 		slowUpstreamThreshold:                 cfg.SlowUpstreamThreshold,
 		slowQueryLogRawQueries:                cfg.SlowQueryLogRawQueries,
+		logCompact:                            cfg.LogCompact,
+		logSchema:                             schema,
+		logBody:                               body,
 		slowLogLevel:                          slowLogLevel,
 		slowLogOff:                            slowLogOff,
 		logUser:                               logUser,
@@ -2276,6 +2330,8 @@ func New(cfg Config) (*Proxy, error) {
 			p.log.Warn("auth users file pins tenants but tenancy is off (Loki's single-tenant mode): every user reads the backend default tenant; turn tenancy on to separate them")
 		}
 	}
+	// Each settled class's boundary reads the freshness settings set above.
+	p.answerSettledTTLs = p.settleAnswerClasses(answerSettledTTLs)
 	p.bindJSONMarkMemo()
 	return p, nil
 }
@@ -3165,7 +3221,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// sees the step Loki uses.
 	if wholeMs, subMs := lokiWholeMillisecondStep(r); subMs {
 		if wholeMs == 0 {
-			p.writeError(w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
+			p.writeErrorCtx(r.Context(), w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
 			p.recordRangeRequest(r.Context(), "query_range", http.StatusInternalServerError, time.Since(start))
 			return
 		}
@@ -3345,7 +3401,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if startNs, okS := parseLokiTimeToUnixNano(r.FormValue("start")); okS && !requestStepAligned(r) {
 		if endNs, okE := parseLokiTimeToUnixNano(r.FormValue("end")); okE {
 			if errMsg := p.checkQueryRangeLength(r.Context(), startNs, endNs); errMsg != "" {
-				p.writeError(w, http.StatusBadRequest, errMsg)
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, errMsg)
 				p.recordRangeRequest(r.Context(), "query_range", http.StatusBadRequest, time.Since(start))
 				return
 			}

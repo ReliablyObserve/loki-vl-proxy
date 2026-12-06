@@ -753,6 +753,7 @@ class StitchedReferenceTest(unittest.TestCase):
     """A Loki that cannot answer a whole request: its answer is stitched from pieces of the same grid (AGENTS.md)."""
     SHAPE = {"name": "F", "query": 'sum by (app) (count_over_time({env="p"}[5m]))'}
     END = 1_800_000_060  # on the minute, not on the hour: the first and the last piece are partial
+    RANGE, RANGE_SPEC = "24h-20s", [86400, 20]
 
     @staticmethod
     def value(app, t):
@@ -786,11 +787,11 @@ class StitchedReferenceTest(unittest.TestCase):
         return request
 
     def run_matrix(self, request, runs=2, known=None):
-        spec = {"ranges": {"24h-20s": [86400, 20]}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": ["24h-20s"], "shapes": [self.SHAPE]}}}
+        spec = {"ranges": {self.RANGE: self.RANGE_SPEC}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": [self.RANGE], "shapes": [self.SHAPE]}}}
         with tempfile.TemporaryDirectory() as directory:
             output, selection = os.path.join(directory, "raw.json"), os.path.join(directory, "selection.json")
             with open(selection, "w") as handle:
-                json.dump({"runtime_proof": {"cells": {"series-level-fine-step/" + self.SHAPE["name"]: ["24h-20s"]}}}, handle)
+                json.dump({"runtime_proof": {"cells": {"series-level-fine-step/" + self.SHAPE["name"]: [self.RANGE]}}}, handle)
             argv = ["perf_matrix.py", "--set", "series-level-fine-step", "--runs", str(runs), "--end", str(self.END),
                     "--range-plan", selection, "--out", output]
             if known:
