@@ -1,0 +1,71 @@
+id: semantics/detected-fields-scan-budget-answer
+title: detected_fields whose scan runs out of -drilldown-scan-timeout answers an earlier complete answer or a marked partial one, never a silent empty list (documented)
+pending: true
+proves:
+  - loki_api_v1_detected_fields
+  - status-derived
+consumer: drilldown
+why: |
+  The proxy bounds the line scan of /loki/api/v1/detected_fields with -drilldown-scan-timeout, so one Logs
+  Drilldown panel cannot block for the whole backend timeout. When the bound ran out while the backend and the
+  request were alive, the proxy answered 200 with an empty field list: Drilldown showed "no fields" for a window
+  that has fields, a silent wrong answer.
+
+  Now, when the bound runs out, detected_fields answers, in this order:
+    1. the complete answer of the same window kept earlier (an expired read cache entry), served stale;
+    2. for Logs Drilldown, the last answer of the view (-drilldown-max-staleness), served stale, in place of the
+       cut read;
+    3. else what the scan found (often nothing, because VictoriaLogs returns a `limit` read at its end) with
+       Loki's warnings field, "still loading, refresh to see more", the warning the proxy's other partial
+       Drilldown answers carry.
+  Every one of these carries X-Proxy-Stale-Response, so no cache keeps it (the compatibility edge, the read
+  cache, the detected fields cache, the Drilldown last answer), and the next request reads the fields again.
+
+  Loki does not cut this scan: it reads the newest lines of the window up to line_limit and answers when the read
+  ends, or with its 504 at its query timeout. The proxy's bound is its own; the owner decided (2026-12-05) that the
+  answer at the bound is the stale or partial answer with the warning, not Loki's 504. This is a documented
+  difference from Loki.
+
+  The read is unchanged: one `/select/logsql/query` call with `limit`. VictoriaLogs already returns the newest
+  lines for it without reading the whole window (measured on v1.49.0 and v1.54.0 with 5000 streams over 25 h:
+  limit=100 over 24 h took 17 ms against 14 ms over 1 h for a plain selector, 56 against 43 ms for the Drilldown
+  level-pill query), so reading the newest hour first would add calls without saving time.
+
+  detected_field/{name}/values keeps its documented empty answer at the bound (semantics/error-layer-silent-success).
+
+  Proof: TestDetectedFieldsScanBudgetNeverAnswersASilentEmptyList (partial with the warning and kept nowhere; an
+  expired complete answer served stale), TestDetectedFieldsScanBudgetKeepsTheLastDrilldownAnswer (a moved Drilldown
+  window keeps the last answer when its read is cut), TestDetectedFieldsScanBudgetKeepsItsPartialAnswer,
+  TestDetectedFieldsScanStalledMidBody, TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow.
+request:
+  method: GET
+  path: /loki/api/v1/detected_fields
+  params:
+    query: '{service_name="otel-collector"} | json | logfmt | drop __error__, __error_details__'
+    start: now-24h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  precondition: |
+    VictoriaLogs answers the line scan later than -drilldown-scan-timeout while the request is still alive.
+  verify:
+    blocked_by: proxy_only
+    reason: "the bound is the proxy's own and needs a backend slower than it; held by unit tests with a fake VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, warnings, headers]
+  expect: |
+    200 with an earlier complete answer (X-Proxy-Stale-Response) or the fields found with
+    warnings ["still loading, refresh to see more"] (X-Proxy-Stale-Response); never an unmarked empty list.
+gap:
+  status: documented
+  impact: drilldown-visible
+  effort: S
+  area: 'internal/proxy/label_handlers.go (handleDetectedFields, writeDetectedFieldsPartial, detectedFieldsPartial); internal/proxy/drilldown_answer_budget.go (serveDrilldownLastAnswer, writeDrilldownResult)'
+  loki: 'no scan bound: the newest line_limit lines are read and answered, or 504 at the query timeout'
+  proxy: 'at -drilldown-scan-timeout: an earlier complete answer served stale, else the fields found with the warnings field; kept by no cache'
+  planned_test: 'proxy TestDetectedFieldsScanBudgetNeverAnswersASilentEmptyList, TestDetectedFieldsScanBudgetKeepsTheLastDrilldownAnswer, TestDetectedFieldsScanBudgetKeepsItsPartialAnswer, TestDetectedFieldsScanStalledMidBody'
+  clusters: []
+  visual: none
+  visual_reason: 'only reachable with a VictoriaLogs slower than the bound; the answer shape is held by unit tests'

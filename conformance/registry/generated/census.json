@@ -490,6 +490,9 @@
     "semantics/detected-fields-no-logfmt-token-fields | gap:fixed",
     "semantics/detected-fields-no-logfmt-token-fields | perf",
     "semantics/detected-fields-no-logfmt-token-fields | query",
+    "semantics/detected-fields-scan-budget-answer | compare:observed",
+    "semantics/detected-fields-scan-budget-answer | gap:documented",
+    "semantics/detected-fields-scan-budget-answer | query",
     "semantics/detected-level-filter-before-parser-pushdown | compare:exact",
     "semantics/detected-level-filter-before-parser-pushdown | perf",
     "semantics/detected-level-filter-before-parser-pushdown | query",
@@ -1986,10 +1989,13 @@
     "internal/proxy/delete_route_test.go | delete-api-requires-token",
     "internal/proxy/delete_route_test.go | loki_api_v1_delete",
     "internal/proxy/delete_route_test.go | semantics/delete-route-disabled-like-loki",
+    "internal/proxy/detected_backend_failure_test.go | semantics/detected-fields-scan-budget-answer",
     "internal/proxy/detected_backend_failure_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_fields_empty_answer_test.go | loki_api_v1_detected_fields",
     "internal/proxy/detected_fields_empty_answer_test.go | semantics/detected-fields-empty-answer",
     "internal/proxy/detected_fields_logfmt_tokens_test.go | semantics/detected-fields-no-logfmt-token-fields",
+    "internal/proxy/detected_fields_partial_test.go | semantics/detected-fields-scan-budget-answer",
+    "internal/proxy/detected_fields_partial_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_followups_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_labels_whole_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_level_cache_scope_test.go | semantics/json-metric-detected-level-derivation",
@@ -2643,6 +2649,8 @@
     "internal/proxy/ordered_json_valid_split_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/ordered_json_value_restriction_escape_lines_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/ordered_json_value_restriction_escape_lines_test.go | semantics/parsed-value-restriction",
+    "internal/proxy/ordered_json_value_restriction_line_keys_test.go | semantics/bounded-raw-row-evaluator",
+    "internal/proxy/ordered_json_value_restriction_line_keys_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_value_restriction_oracle_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_vector_cache_test.go | cache-response-key-versions",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/logfmt-existence-filter-ungrouped-sum",
@@ -4300,13 +4308,13 @@
     "case_consumers": {
       "any": 53,
       "api": 128,
-      "drilldown": 78,
+      "drilldown": 79,
       "explore": 300,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1058,
+      "go": 1060,
       "playwright": 3
     },
     "page_kinds": {
@@ -4321,14 +4329,14 @@
       "detected_field_sample": 2,
       "expect:client_error": 12,
       "log_entries": 51,
-      "metric_points": 169,
+      "metric_points": 171,
       "pipeline_error": 7,
       "ranked_values": 2
     },
     "shape_covers_distinct": 137,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 560
+    "wired_items": 561
   },
   "gates": [
     "A/B shape selection",
@@ -4740,6 +4748,7 @@
     "invalid_sort_on_log_query",
     "invalid_topk_on_log_query",
     "json_detected_level_volume_exact_filter",
+    "json_detected_level_volume_placeholder_filter",
     "json_error_filter_rate_outer_sum",
     "json_extraction_list_metric_projected_level",
     "json_extraction_list_projected_level",
@@ -4765,6 +4774,7 @@
     "line_filters_chained",
     "line_filters_negative_regex",
     "logfmt_detected_level_exact_filter",
+    "logfmt_detected_level_volume_backtick_filter",
     "logfmt_detected_level_volume_escape_lines_filter",
     "logfmt_detected_level_volume_exact_filter",
     "logfmt_extraction_list_metric_projected_level",
