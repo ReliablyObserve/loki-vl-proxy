@@ -123,11 +123,12 @@ func TestBareParserMetric_ExtractionListHidesProjectedLevel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			line := append(append([]byte(nil), row...), '\n') // immutable: handlers may run concurrently
 			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/select/logsql/query" {
 					t.Errorf("unexpected backend path %s", r.URL.Path)
 				}
-				_, _ = w.Write(append(row, '\n'))
+				_, _ = w.Write(line)
 			}))
 			defer backend.Close()
 			p := lineFieldsProxy(t, backend.URL, "buffered")

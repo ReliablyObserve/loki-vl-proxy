@@ -7,7 +7,7 @@ The proxy serves Loki's read API; write endpoints such as push are not supported
 ## Where we are
 
 - Read endpoints with a test comparing the proxy against Loki: **70%**
-- Behaviour and feature items: **12 proven**, 28 partial, 3 gaps, 0 waived, 22 with no state recorded
+- Behaviour and feature items: **12 proven**, 29 partial, 3 gaps, 0 waived, 22 with no state recorded
 
 
 ## Next: unproven behaviour
@@ -28,6 +28,7 @@ Proven in part; the rest is named in the item's cases.
 |---|---|---:|---:|---|
 | `drilldown-service-landing` — Logs Drilldown ranks services on the landing page | drilldown | 1 / 5 | 1 | 1/3 deltas proven. |
 | `explore-logs-volume-json` — Grafana Explore renders the logs volume for a `| json` query | explore | 9 / 17 | 7 | 3/6 deltas proven. |
+| `cache-answer-settled-ttl` — An operator can keep the Loki answers of settled windows longer than near-now answers, and replicas, restarts, deletes and tenant map changes never serve such an entry past its own rule | — | 0 / 0 | 5 | Unit-proven in internal/proxy and cmd/proxy, and the real binary refuses and accepts the values at start: validation, pe |
 | `cache-answer-ttl-shorten-only` — An operator can shorten the cache TTL of each Loki answer class, never lengthen it, and replicas or restarts with other settings never serve each other's entries | — | 0 / 0 | 2 | Unit-proven in internal/proxy and cmd/proxy: start-up refusal of longer values, unchanged TTLs and keys when unset, ever |
 | `cache-eviction-signals` — The cache says why entries leave a tier or never enter it, how old and how reused they were, and which TTL each answer class has | — | 0 / 0 | 4 | Unit-proven in internal/cache, internal/metrics and internal/proxy (every reason, the invariant with the layer counters  |
 | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | — | 0 / 0 | 19 | Unit-proven in internal/cache and internal/proxy; the stack proof is TestFleet_RestartHandoverKeepsTheResponseCacheWarm  |
@@ -93,7 +94,7 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `observability-cache-reuse-signals` — The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds | — | 0 / 0 | 4 | — |
 | `observability-metrics-histograms-and-labels` — Duration histograms tell a slow request from a timeout, and the proxy's endpoint label survives a scrape | — | 0 / 0 | 4 | — |
 | `observability-query-flow` — Every client request reports how many parses, translations, cache lookups and VictoriaLogs calls it caused, and what each took | — | 0 / 0 | 9 | — |
-| `observability-slow-query-log` — A slow request and a slow VictoriaLogs call are counted and logged with their queries and steps | — | 0 / 0 | 5 | — |
+| `observability-slow-query-log` — A slow request and a slow VictoriaLogs call are counted and logged with their queries and steps | — | 0 / 0 | 10 | — |
 | `observability-vl-savings` — The proxy reports the VictoriaLogs work its reuse avoided and how each client request was served | — | 0 / 0 | 3 | — |
 | `peer-cache-push-replay` — Pushes a replica cannot take while its breaker is open are buffered and replayed, so the fleet heals to full replication | — | 0 / 0 | 6 | — |
 | `query-complexity-limits` — Operator limits on query size and on the proxy's own planning time | — | 0 / 0 | 10 | — |

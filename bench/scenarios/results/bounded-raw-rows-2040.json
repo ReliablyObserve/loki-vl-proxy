@@ -1,0 +1,437 @@
+{
+ "meta": {
+  "pr": 2040,
+  "date": "2026-12-05",
+  "merged": "",
+  "main": "748765a4",
+  "build": "6c7524d8",
+  "stack": "local stack on one VM: VictoriaLogs v1.54.0, Loki 3.7.10, both builds as host processes with default flags and -debug-vl-calls-header (VictoriaLogs calls read from X-Loki-VL-Backend-Calls)",
+  "data": "120,000 logfmt lines over one hour in three streams, pushed alike to Loki and VictoriaLogs (counts checked equal): 1 line in 500 holds an escaped quote, which sends a metric with a filter after `| logfmt` to the raw-row evaluator, 1 in 40 has `table=orders`, 1 in 2 `table=payments` (the other value), 1 in 25 a stack trace with \\n and \\t; one sample per cell, on a host running other test suites"
+ },
+ "rows": [
+  {
+   "build": "loki",
+   "cell": "J",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.089,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "J",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.088,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "J",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.112,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "J",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.088,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "K",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.076,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "K",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.075,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "K",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.103,
+   "sample": 0
+  },
+  {
+   "build": "loki",
+   "cell": "K",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.077,
+   "sample": 0
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.094,
+   "sample": 0,
+   "vl_calls": 21.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.002,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.315,
+   "sample": 0,
+   "vl_calls": 4.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.068,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.071,
+   "sample": 0,
+   "vl_calls": 22.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.001,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.29,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.056,
+   "sample": 0,
+   "vl_calls": 6.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.105,
+   "sample": 0,
+   "vl_calls": 21.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.001,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.321,
+   "sample": 0,
+   "vl_calls": 4.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.069,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "cold",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.071,
+   "sample": 0,
+   "vl_calls": 22.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "repeat",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.002,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "other value",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.293,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "refresh +60s",
+   "phase": "default limits",
+   "status": 200,
+   "secs": 0.057,
+   "sample": 0,
+   "vl_calls": 6.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "cold",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.085,
+   "sample": 0,
+   "vl_calls": 21.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "repeat",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.001,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "other value",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 500,
+   "secs": 0.08,
+   "sample": 0,
+   "vl_calls": 4.0,
+   "equal_ref": false
+  },
+  {
+   "build": "main",
+   "cell": "J",
+   "ask": "refresh +60s",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.077,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "cold",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.078,
+   "sample": 0,
+   "vl_calls": 22.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "repeat",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.002,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "other value",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 500,
+   "secs": 0.048,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": false
+  },
+  {
+   "build": "main",
+   "cell": "K",
+   "ask": "refresh +60s",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.062,
+   "sample": 0,
+   "vl_calls": 6.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "cold",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.095,
+   "sample": 0,
+   "vl_calls": 21.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "repeat",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.001,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "other value",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.23,
+   "sample": 0,
+   "vl_calls": 37.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "J",
+   "ask": "refresh +60s",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.069,
+   "sample": 0,
+   "vl_calls": 5.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "cold",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.065,
+   "sample": 0,
+   "vl_calls": 22.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "repeat",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.002,
+   "sample": 0,
+   "vl_calls": 0.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "other value",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.213,
+   "sample": 0,
+   "vl_calls": 39.0,
+   "equal_ref": true
+  },
+  {
+   "build": "change",
+   "cell": "K",
+   "ask": "refresh +60s",
+   "phase": "-ordered-json-metric-max-bytes=2097152",
+   "status": 200,
+   "secs": 0.051,
+   "sample": 0,
+   "vl_calls": 6.0,
+   "equal_ref": true
+  }
+ ]
+}

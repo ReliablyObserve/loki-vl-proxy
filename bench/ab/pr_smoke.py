@@ -451,9 +451,10 @@ def stitched_reference_problems(ref, shape, query, secs, step, end, loki_url):
     window, recomputed here, so no grid point is missing or asked twice; Loki computed and answered every piece;
     and Loki's whole answer of a smaller window across the middle cut equals the stitched points there."""
     problem = ["invalid stitched Loki reference"]
-    plan = perf_matrix.stitch_plan(end - secs, end, step)
+    part = perf_matrix.stitch_partition(secs)
+    plan = perf_matrix.stitch_plan(end - secs, end, step, part)
     pieces, actual = ref.get("partitions"), ref.get("actual_query")
-    if (len(plan) < 3 or ref.get("kind") != perf_matrix.STITCHED_KIND or ref.get("partition_s") != perf_matrix.STITCH_PARTITION_S
+    if (len(plan) < 3 or ref.get("kind") != perf_matrix.STITCHED_KIND or ref.get("partition_s") != part
             or not isinstance(pieces, list) or [(p.get("start"), p.get("end")) if isinstance(p, dict) else None for p in pieces] != plan):
         return problem
     def read(receipt, query_text, start, stop, computed=True):

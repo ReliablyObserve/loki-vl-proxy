@@ -58,7 +58,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/alerting.go handleRules",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -118,7 +118,7 @@
       "status": null,
       "status_token": "status",
       "where": "internal/proxy/alerting.go handleLegacyRules",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -166,7 +166,7 @@
       "status": 404,
       "status_token": "http.StatusNotFound",
       "where": "internal/proxy/alerting.go handleLegacyRules",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -178,7 +178,7 @@
       "status": 500,
       "status_token": "http.StatusInternalServerError",
       "where": "internal/proxy/alerting.go handleLegacyRules",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -190,7 +190,7 @@
       "status": 500,
       "status_token": "http.StatusInternalServerError",
       "where": "internal/proxy/alerting.go handleLegacyRules",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -214,7 +214,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/binary_aggregation.go proxyBinaryAggregation",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -502,7 +502,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/cold_dispatch.go processLogQueryResponse",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -586,7 +586,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/error_refusals.go failUnparseableQuery",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -616,7 +616,7 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "context.Background(), err",
+      "expression": "correlationOnly(ctx), err",
       "kind": "layer",
       "message": null,
       "status": null,
@@ -634,7 +634,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/http_utils.go validateQueryCtx",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -652,7 +652,7 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "context.Background(), lokierr.InstantLogQuery()",
+      "expression": "correlationOnly(ctx), lokierr.InstantLogQuery()",
       "kind": "layer",
       "message": null,
       "status": null,
@@ -670,7 +670,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/http_utils.go validateQueryCtx",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -808,6 +808,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "ctx, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/label_handlers.go writeDetectedFieldsPartial",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r, lokierr.NotFound()",
       "kind": "layer",
       "message": null,
@@ -850,7 +862,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/label_handlers.go lokiQueryParamValidation",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -862,7 +874,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/limits_enforcement.go tenantLimitsMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1438,7 +1450,7 @@
       "status": null,
       "status_token": "rpe.status",
       "where": "internal/proxy/middleware.go tenantMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": true,
@@ -1450,7 +1462,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/middleware.go tenantMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1462,7 +1474,7 @@
       "status": 401,
       "status_token": "http.StatusUnauthorized",
       "where": "internal/proxy/middleware.go adminMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1474,7 +1486,7 @@
       "status": 401,
       "status_token": "http.StatusUnauthorized",
       "where": "internal/proxy/middleware.go peerCacheMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1486,7 +1498,7 @@
       "status": 401,
       "status_token": "http.StatusUnauthorized",
       "where": "internal/proxy/middleware.go peerCacheMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1498,7 +1510,7 @@
       "status": 403,
       "status_token": "http.StatusForbidden",
       "where": "internal/proxy/middleware.go peerCacheMiddleware",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1714,7 +1726,7 @@
       "status": 500,
       "status_token": "http.StatusInternalServerError",
       "where": "internal/proxy/patterns.go handleTenantLimitsConfig",
-      "writer": "writeErrorShaped"
+      "writer": "writeErrorShapedCtx"
     },
     {
       "dynamic": false,
@@ -1798,7 +1810,7 @@
       "status": 500,
       "status_token": "http.StatusInternalServerError",
       "where": "internal/proxy/proxy.go handleQueryRange",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -1822,7 +1834,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/proxy.go handleQueryRange",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2158,7 +2170,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/query_range_windowing.go proxyLogQueryWindowed",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2380,7 +2392,7 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "context.Background(), err",
+      "expression": "correlationOnly(requestLogContext(w)), err",
       "kind": "layer",
       "message": null,
       "status": null,
@@ -2602,7 +2614,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/stream_processing.go proxyLogQuery",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2662,7 +2674,7 @@
       "status": 403,
       "status_token": "http.StatusForbidden",
       "where": "internal/proxy/tail.go handleTail",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2686,7 +2698,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/time_bounds.go requestTimeBounds",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2758,7 +2770,7 @@
       "status": 400,
       "status_token": "http.StatusBadRequest",
       "where": "internal/proxy/volume.go serveVolume",
-      "writer": "writeError"
+      "writer": "writeErrorCtx"
     },
     {
       "dynamic": false,
@@ -2865,11 +2877,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 199,
+        "count": 200,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 195,
+        "layer_sites": 196,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2877,6 +2889,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 231
+    "call_sites": 232
   }
 }

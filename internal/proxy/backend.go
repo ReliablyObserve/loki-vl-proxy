@@ -51,7 +51,55 @@ func normalizeObservedRoute(route string) string {
 	return route
 }
 
-func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, route, serverAddress string, serverPort int, statusCode int, duration time.Duration, err error) {
+// upstreamCallEnded reports a call that ended because its context was canceled or timed out, whether the context
+// says so or the transport's error does.
+func upstreamCallEnded(ctx context.Context, err error) bool {
+	return err != nil && (ctx.Err() != nil || isCanceledErr(err) || errors.Is(err, context.DeadlineExceeded))
+}
+
+// upstreamLogLevel is the level of a call's upstream_request line. By default: INFO for a call VictoriaLogs
+// answered below 400, WARN for a 4xx, ERROR for a 5xx or a transport failure. With -log-compact:
+//   - a completed call below 400 is routine: DEBUG (a request's own line holds its flow.vl.calls and flow.vl.ms,
+//     and a slow call has its slow line);
+//   - a background call that ended by cancel or timeout (the 10 s background deadline, a shutdown) says something
+//     about VictoriaLogs, not about the proxy: WARN. A user-facing call that fails stays ERROR.
+//
+// Either way a caller that logs one line for the whole operation (quietUpstreamFailuresKey) lowers a failure to
+// DEBUG.
+func (p *Proxy) upstreamLogLevel(ctx context.Context, statusCode int, err error) slog.Level {
+	level := slog.LevelInfo
+	if p.logCompact {
+		level = slog.LevelDebug
+	}
+	switch {
+	case p.logCompact && err != nil && upstreamCallEnded(ctx, err) && callIsBackground(ctx):
+		level = slog.LevelWarn
+	case err != nil || statusCode >= http.StatusInternalServerError:
+		level = slog.LevelError
+	case statusCode >= http.StatusBadRequest:
+		level = slog.LevelWarn
+	}
+	if level > slog.LevelInfo && ctx.Value(quietUpstreamFailuresKey{}) != nil {
+		level = slog.LevelDebug // the caller logs one line for the whole operation
+	}
+	return level
+}
+
+// observeUpstreamFailure records a VictoriaLogs call that failed before it had a body: its upstream_request line
+// and its slow count. With -log-compact a background call that ended by cancel or timeout and is slow writes one
+// line, the upstream_request line with the slow fields, not that line and a slow_upstream_request line.
+func (p *Proxy) observeUpstreamFailure(ctx context.Context, method, path string, params url.Values, serverAddress string, serverPort, statusCode int, duration time.Duration, err error) {
+	var slow []any
+	if p.logCompact && upstreamCallEnded(ctx, err) && callIsBackground(ctx) {
+		slow = p.slowUpstreamFailureAttrs(ctx, path, params, duration)
+	}
+	p.recordUpstreamObservation(ctx, "vl", method, path, serverAddress, serverPort, statusCode, duration, err, slow...)
+	p.finishUpstreamCall(ctx, path, params, statusCode, "error", 0, duration, slow != nil)
+}
+
+// recordUpstreamObservation counts a call and writes its upstream_request line; extra are fields the line carries
+// beyond its usual ones.
+func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, route, serverAddress string, serverPort int, statusCode int, duration time.Duration, err error, extra ...any) {
 	meta := requestRouteMetaFromContext(ctx)
 	requestType := deriveUpstreamRequestType(route)
 	observedRoute := normalizeObservedRoute(route)
@@ -64,15 +112,7 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
 
-	level := slog.LevelInfo
-	if err != nil || statusCode >= http.StatusInternalServerError {
-		level = slog.LevelError
-	} else if statusCode >= http.StatusBadRequest {
-		level = slog.LevelWarn
-	}
-	if level > slog.LevelInfo && ctx.Value(quietUpstreamFailuresKey{}) != nil {
-		level = slog.LevelDebug // the caller logs one line for the whole operation
-	}
+	level := p.upstreamLogLevel(ctx, statusCode, err)
 	if !p.log.Enabled(ctx, level) {
 		return
 	}
@@ -89,6 +129,11 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 		"loki.tenant.id", getOrgID(ctx),
 	}
 	logAttrs = append(logAttrs, p.callerLogAttrs(ctx)...)
+	// The default output stays as it was: the key is added only when a log flag asks for a changed shape.
+	if (p.logCompact || p.logSchema != logSchemaLegacy) && callIsBackground(ctx) {
+		logAttrs = append(logAttrs, "proxy.background", true)
+	}
+	logAttrs = append(logAttrs, extra...)
 	if parentRequestType != "" && parentRequestType != "unknown" {
 		logAttrs = append(logAttrs, "loki.parent_request.type", parentRequestType)
 	}
@@ -445,7 +490,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 		return resp, err // VictoriaLogs refuses it on this release: not sent (vl_refusal.go)
 	}
 
-	p.log.Debug("VL request", "method", "GET", "url", u.Path, "params", redactQuery(params.Encode(), p.debugLogRawQueries))
+	p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "GET", "url", u.Path, "params", redactQuery(params.Encode(), p.debugLogRawQueries))
 	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 	if err != nil {
 		return nil, err
@@ -480,8 +525,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
 		mappedStatus := upstreamErrorStatus(ctx, err)
-		p.recordUpstreamObservation(ctx, "vl", http.MethodGet, path, u.Hostname(), serverPort, mappedStatus, duration, err)
-		p.observeUpstreamDone(ctx, path, params, mappedStatus, "error", 0, duration)
+		p.observeUpstreamFailure(ctx, http.MethodGet, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		if shouldRecordBreakerFailure(ctx, err) {
 			p.breaker.RecordFailure()
 		}
@@ -490,8 +534,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	p.observeBackendVersionFromHeaders(resp.Header)
 	if err := decodeCompressedHTTPResponse(resp, p.decodedBodyLimit()); err != nil {
 		_ = resp.Body.Close()
-		p.recordUpstreamObservation(ctx, "vl", http.MethodGet, path, u.Hostname(), serverPort, http.StatusBadGateway, duration, err)
-		p.observeUpstreamDone(ctx, path, params, http.StatusBadGateway, "error", 0, duration)
+		p.observeUpstreamFailure(ctx, http.MethodGet, path, params, u.Hostname(), serverPort, http.StatusBadGateway, duration, err)
 		return nil, fmt.Errorf("decode backend response: %w", err)
 	}
 	p.recordUpstreamObservation(ctx, "vl", http.MethodGet, path, u.Hostname(), serverPort, resp.StatusCode, duration, nil)
@@ -637,7 +680,7 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	body := sendParams.Encode()
 	if p.log.Enabled(ctx, slog.LevelDebug) {
 		// Built only when written: the encoded form, its hash and the URL cost a request's worth of bytes.
-		p.log.Debug("VL request", "method", "POST", "url", u.String(), "params", redactQuery(body, p.debugLogRawQueries))
+		p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "POST", "url", u.String(), "params", redactQuery(body, p.debugLogRawQueries))
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", u.String(), strings.NewReader(body))
 	if err != nil {
@@ -660,15 +703,13 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
 		mappedStatus := upstreamErrorStatus(ctx, err)
-		p.recordUpstreamObservation(ctx, "vl", http.MethodPost, path, u.Hostname(), serverPort, mappedStatus, duration, err)
-		p.observeUpstreamDone(ctx, path, params, mappedStatus, "error", 0, duration)
+		p.observeUpstreamFailure(ctx, http.MethodPost, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		return nil, err
 	}
 	p.observeBackendVersionFromHeaders(resp.Header)
 	if err := decodeCompressedHTTPResponse(resp, p.decodedBodyLimit()); err != nil {
 		_ = resp.Body.Close()
-		p.recordUpstreamObservation(ctx, "vl", http.MethodPost, path, u.Hostname(), serverPort, http.StatusBadGateway, duration, err)
-		p.observeUpstreamDone(ctx, path, params, http.StatusBadGateway, "error", 0, duration)
+		p.observeUpstreamFailure(ctx, http.MethodPost, path, params, u.Hostname(), serverPort, http.StatusBadGateway, duration, err)
 		return nil, fmt.Errorf("decode backend response: %w", err)
 	}
 	p.recordUpstreamObservation(ctx, "vl", http.MethodPost, path, u.Hostname(), serverPort, resp.StatusCode, duration, nil)

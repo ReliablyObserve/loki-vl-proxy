@@ -464,7 +464,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 	}
 	streams, err := applyQueryLineFormat(r.Context(), streams, originalQuery)
 	if err != nil {
-		p.writeError(w, http.StatusBadRequest, err.Error())
+		p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, err.Error())
 		return true
 	}
 
