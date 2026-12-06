@@ -1104,8 +1104,7 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"numeric-equality", "{app=\"x\"} | json | status =# `\n\"200\"", false},
 		{"numeric-equality", "{app=\"x\"} | json | status ># `\n200", true},
 		{"numeric-equality", "{app=\"x\"} | LOGFMT | b <=#c\n\t5KB", true},
-		// A duration ordering keeps main's text (owner decision 2026-12-03): no fence, main's cached answers stand.
-		{"numeric-equality", "{app=\"x\"} | LOGFMT | d <=#c\n\t5s", false},
+		{"numeric-equality", "{app=\"x\"} | LOGFMT | d <=#c\n\t5s", true},
 		{"numeric-equality", "{app=\"x\"} | json | status >= \"200\"", false},
 		{"numeric-equality", `{app="x"} | json | status_code > 200`, true},
 		{"numeric-equality", `{app="x"} | json | status_extracted > 200`, false},

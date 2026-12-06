@@ -12,8 +12,9 @@ import (
 // values Loki fails to convert marked with __error__ (the guarded exact form): the string translator compared an
 // equality's literal by its exact text, so `200.0` and `2e2` were missed and, under `!=`, the entries without the
 // label were kept, and it dropped the values Loki fails to convert (semantics/label-filter-numeric-equality,
-// semantics/label-filter-numeric-error-label). v3 added the orderings and the guarded exact form.
-const numericEqualityResponseVersion = "@numeric-equality-v3:"
+// semantics/label-filter-numeric-error-label). v3 added the orderings and the guarded exact form; v4 the duration
+// orderings, which kept the translator's text before and now keep the values Loki fails to convert, marked.
+const numericEqualityResponseVersion = "@numeric-equality-v4:"
 
 // numericEqualityResponseKeyVersion is the fence of a query whose plan writes such a comparison
 // (lower.WritesNumericEquality), read from the query's resolved plan after a screen of the text: the word json or

@@ -184,9 +184,7 @@ func testCompatNumericEqualityLikeLoki(t *testing.T, parser string) {
 	// Select exactly one invalid-conversion row before the numeric filter.
 	// Loki's first failing series is otherwise nondeterministic when many
 	// rows fail. Reuse this test's dual-written fixture for metric nestings.
-	// A duration ordering keeps main's text (owner decision 2026-12-03) and answers 200 where Loki answers 400
-	// (semantics/label-filter-numeric-error-label), so it is not in this list.
-	for _, filter := range []string{`n = 200`, `n != 200`, `d = 5s`, `d != 5s`, `b = 1KB`, `b != 1KB`, `n >= 200`, `b < 2KB`} {
+	for _, filter := range []string{`n = 200`, `n != 200`, `d = 5s`, `d != 5s`, `b = 1KB`, `b != 1KB`, `n >= 200`, `d > 4s`, `d <= 5s`, `b < 2KB`} {
 		key := filter[:1]
 		pipeline := fmt.Sprintf(`{probe=%q} | %s | row=%q | %s`, probe, parser, strconv.Itoa(errorRow[key]), filter)
 		cleanCount := fmt.Sprintf(`count_over_time({probe=%q} | %s | row="1" | n=200 [1m])`, probe, parser)

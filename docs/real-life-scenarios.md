@@ -718,9 +718,11 @@ and a metric query looks up the marked rows. Main dropped those lines and answer
 - The `status >= 1s` rows are a duration filter on integer statuses. Loki fails every line, so it answers 400, and so
   does the change. Main answered 200 with no data. The lookup of the marked rows adds VictoriaLogs calls to that answer.
 - The rows with a clean number cost about as much as on main.
-- The `latency > 1s` rows filter duration strings. VictoriaLogs checks every value's spelling against the duration's
-  plain form, so the change reads them slower than main. Main was already slower than Loki on these rows (one stream
-  of short lines, which Loki reads fast).
+- The `latency > 1s` rows filter duration strings. In this run VictoriaLogs checked every value's spelling against
+  the duration's plain form, so the change read them slower than main. Main was already slower than Loki on these rows
+  (one stream of short lines, which Loki reads fast). A duration now has a form of its own that checks a value's
+  spelling only where VictoriaLogs does not read it as a number: on VictoriaLogs alone it costs about a sixth more than
+  main's text, where the form of this run cost about half more (TestNumericFilterVictoriaLogsCost).
 - The row with a `detected_level` filter is read without the marks: its query text would pass the 8 KiB the change
   allows the marked form. It costs the same as on main, and a value Loki fails to convert is still dropped there.
 

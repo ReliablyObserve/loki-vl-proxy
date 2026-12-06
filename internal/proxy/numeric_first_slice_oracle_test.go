@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,7 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// On VictoriaLogs v1.49.0 and v1.54.0, a number filter's metric answers Loki's 400 from the first-slice probe when
+// On VictoriaLogs v1.49.0 and v1.54.0, a number or duration filter's metric answers Loki's 400 from the first-slice probe when
 // the newest slice holds a line Loki fails to convert (the counting read is cancelled), still answers it from the
 // counting read when the only such line is outside the slice, and answers the counts when no line fails: the probe
 // never changes an answer, it only answers the 400 sooner.
@@ -35,10 +36,23 @@ func TestNumericFirstSliceOnVictoriaLogs(t *testing.T) {
 		rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", app}}, Fields: [][2]string{{"_msg", `{"n": ` + n + `}`}}})
 	}
 	clean := 0
-	for ts := start.Add(7 * time.Second); ts.Before(end); ts = ts.Add(20 * time.Second) {
+	// The lines start two minutes before the first evaluation time, so its range holds lines, as on a live stream.
+	for ts := start.Add(-2*time.Minute + 7*time.Second); ts.Before(end); ts = ts.Add(20 * time.Second) {
 		add("allbad", ts, `"1000ms"`)
 		add("oldbad", ts, strconv.Itoa(int(ts.Unix()%1000)))
 		add("clean", ts, strconv.Itoa(int(ts.Unix()%1000)))
+		// A duration filter over integer statuses (every line fails Loki's conversion) and over duration strings.
+		add("durbad", ts, strconv.Itoa(200+int(ts.Unix()%4)*100))
+		add("durclean", ts, `"`+strconv.Itoa(int(ts.Unix()%2000))+`ms"`)
+		// Every line its own series (rid): all lines fail, or only those from ten minutes after the start (the first
+		// slice is clean, the counting read and the lookup decide).
+		rid := strconv.FormatInt(ts.UnixNano(), 10)
+		rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "ridall"}}, Fields: [][2]string{{"_msg", `{"n": 400, "rid": "` + rid + `"}`}}})
+		late := `"5s"`
+		if ts.After(start.Add(10 * time.Minute)) {
+			late = "400"
+		}
+		rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "ridlate"}}, Fields: [][2]string{{"_msg", `{"n": ` + late + `, "rid": "` + rid + `"}`}}})
 		if ts.Unix()%1000 > 500 {
 			clean++
 		}
@@ -62,8 +76,17 @@ func TestNumericFirstSliceOnVictoriaLogs(t *testing.T) {
 			defer front.Close()
 			p := newInventoryTestProxyAt(t, front.URL, 4)
 			ask := func(app string) (int, string) {
+				filter := "n > 500"
+				if strings.HasPrefix(app, "dur") || strings.HasPrefix(app, "rid") {
+					filter = "n >= 1s"
+				}
+				query := `sum(count_over_time({app="` + app + `"} | json | ` + filter + ` [1m]))`
+				if strings.HasPrefix(app, "rid") {
+					// No aggregation: Loki's series keeps every parsed label (rid), so each line is its own series.
+					query = `count_over_time({app="` + app + `"} | json | ` + filter + ` [1m])`
+				}
 				q := url.Values{
-					"query": {`sum(count_over_time({app="` + app + `"} | json | n > 500 [1m]))`},
+					"query": {query},
 					"start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}, "step": {"30"},
 				}
 				rec := httptest.NewRecorder()
@@ -78,6 +101,10 @@ func TestNumericFirstSliceOnVictoriaLogs(t *testing.T) {
 				{"allbad", http.StatusBadRequest, numericSliceError},
 				{"oldbad", http.StatusBadRequest, numericSliceClean},
 				{"clean", http.StatusOK, numericSliceClean},
+				{"durbad", http.StatusBadRequest, numericSliceError},
+				{"durclean", http.StatusOK, numericSliceClean},
+				{"ridall", http.StatusBadRequest, numericSliceError},
+				{"ridlate", http.StatusBadRequest, numericSliceClean},
 			} {
 				calls.Store(0)
 				before := internalOperationCount(p, numericCheckOperation, tc.outcome)
@@ -85,8 +112,32 @@ func TestNumericFirstSliceOnVictoriaLogs(t *testing.T) {
 				if code != tc.code {
 					t.Fatalf("%s: %d %s, want %d", tc.app, code, body, tc.code)
 				}
-				if code == http.StatusBadRequest && !strings.Contains(body, "LabelFilterErr") {
+				if code == http.StatusBadRequest && (!strings.Contains(body, "LabelFilterErr") || strings.HasPrefix(tc.app, "dur") && !strings.Contains(body, `time: missing unit in duration`)) {
 					t.Fatalf("%s: not Loki's conversion error: %s", tc.app, body)
+				}
+				if strings.HasPrefix(tc.app, "rid") {
+					// Loki names a series of its first failing step, at random (quality/pipeline-error-series-chosen-at-
+					// random): the series named must hold a failing line in that step's range.
+					m := regexp.MustCompile(`rid="([0-9]+)"`).FindStringSubmatch(body)
+					if m == nil {
+						t.Fatalf("%s: no series with a rid in %s", tc.app, body)
+					}
+					ns, _ := strconv.ParseInt(m[1], 10, 64)
+					first := start // ridall: the first step fails
+					if tc.app == "ridlate" {
+						// The first step at or after the first failing line.
+						firstBad := start.Add(10 * time.Minute)
+						for ts := start.Add(-2*time.Minute + 7*time.Second); ts.Before(end); ts = ts.Add(20 * time.Second) {
+							if ts.After(firstBad) {
+								firstBad = ts
+								break
+							}
+						}
+						first = start.Add((firstBad.Sub(start) + 29*time.Second) / (30 * time.Second) * (30 * time.Second))
+					}
+					if line := time.Unix(0, ns); !line.After(first.Add(-time.Minute)) || line.After(first) {
+						t.Fatalf("%s: the error names the line at %s, outside Loki's first failing step's range (%s, %s]", tc.app, line.UTC(), first.Add(-time.Minute).UTC(), first.UTC())
+					}
 				}
 				if code == http.StatusOK && !strings.Contains(body, `"result"`) {
 					t.Fatalf("%s: %s", tc.app, body)

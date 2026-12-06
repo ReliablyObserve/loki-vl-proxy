@@ -28,6 +28,8 @@ const (
 	nfHex       = `[0-9a-fA-F](?:_?[0-9a-fA-F])*`
 	nfSyntax    = `^[+-]?(?:(?:` + nfDecimal + `(?:\.(?:` + nfDecimal + `)?)?|\.` + nfDecimal + `)(?:[eE][+-]?` + nfDecimal + `)?|0[xX](?:_?` + nfHex + `(?:\.(?:` + nfHex + `)?)?|\.` + nfHex + `)[pP][+-]?` + nfDecimal + `)$`
 	nfErrorFree = nfSyntax + `|^(?i:[+-]?inf(?:inity)?|nan)$`
+	// nfDurationSyntax is Go's duration syntax (lower.durationSyntax).
+	nfDurationSyntax = `^[-+]?(?:0|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$`
 )
 
 // TestNumericFilterVictoriaLogsCost measures what Loki's conversion-error branch of a numeric label filter costs
@@ -117,8 +119,36 @@ func TestNumericFilterVictoriaLogsCost(t *testing.T) {
 		{"json main's text (the translator's), error dropped", nfTranslated(t, `{app="nf"} | json | status >= 500 | __error__=""`) + stats},
 		{"json the lowering's form, error dropped", nfLowered(t, `{app="nf"} | json | status >= 500 | __error__=""`) + stats},
 		{"empty: json the lowering's guarded form (parse cost)", nfLowered(t, `{app="none"} | json | status >= 500`) + counted},
+		// A duration: main's text, the guarded form before durations had their own (the number's structure with the
+		// duration's plain form and syntax), and the duration's own form (lower.durationGuardedTrees).
+		{"json duration main's text, >", nfTranslated(t, `{app="nf"} | json | latency > 5s`) + stats},
+		{"json duration the earlier guarded form, >", `app:="nf" | unpack_json | format if (-latency:="" (-latency:range(-inf, inf) OR -latency:~"^-?(?:[0-9]+(?:\\.[0-9]+)?(?:ns|µs|ms|s|m|h))+$" OR latency:>=9.223372036854775e18 OR latency:<=-9.223372036854775e18)) "1" as __lvp_nc1 | format if (__lvp_nc1:="1" (-latency:~` + strconv.Quote(nfDurationSyntax) + ` OR latency:>9.223372036854776e18 OR latency:<-9.223372036854776e18)) "2" as __lvp_nc1 | format if (__lvp_nc1:="2") "LabelFilterErr" as __error__ | filter ((latency:>5000000000) __lvp_nc1:="" OR __lvp_nc1:="1" (latency:>5000000000) OR __lvp_nc1:="2") | delete __lvp_nc1` + counted},
+		{"json duration the lowering's form, >", nfLowered(t, `{app="nf"} | json | latency > 5s`) + counted},
+		{"json duration the lowering's form, > (unpack of latency only)", strings.Replace(nfLowered(t, `{app="nf"} | json | latency > 5s`), "| unpack_json |", "| unpack_json fields (latency) |", 1) + counted},
+		{"json duration main's text, <=", nfTranslated(t, `{app="nf"} | json | latency <= 5s`) + stats},
+		{"json duration the lowering's form, <=", nfLowered(t, `{app="nf"} | json | latency <= 5s`) + counted},
+		{"json duration main's text, ==", nfTranslated(t, `{app="nf"} | json | latency == 5s`) + stats},
+		{"json duration main's lowering, ==", `app:="nf" | unpack_json | format if (latency:* -latency:~` + strconv.Quote(nfDurationSyntax) + `) "LabelFilterErr" as __error__ | filter ((latency:>=5000000000 latency:<=5000000000 latency:~` + strconv.Quote(nfDurationSyntax) + `) OR latency:* -latency:~` + strconv.Quote(nfDurationSyntax) + `)` + counted},
+		{"json duration the lowering's form, ==", nfLowered(t, `{app="nf"} | json | latency == 5s`) + counted},
+		{"json underscore duration main's text, >", nfTranslated(t, `{app="nf"} | json | resp_latency > 5s`) + stats},
+		{"json underscore duration the lowering's form, >", nfLowered(t, `{app="nf"} | json | resp_latency > 5s`) + counted},
+		{"empty: json duration main's text (parse cost)", nfTranslated(t, `{app="none"} | json | latency > 5s`) + stats},
+		{"empty: json duration the lowering's form (parse cost)", nfLowered(t, `{app="none"} | json | latency > 5s`) + counted},
+	}
+	if pick := os.Getenv("LVP_NUMERIC_VLCOST_READS"); pick != "" {
+		// Only the reads whose name holds the text, so one comparison runs on its own.
+		kept := reads[:0]
+		for _, r := range reads {
+			if strings.Contains(r.name, pick) {
+				kept = append(kept, r)
+			}
+		}
+		reads = kept
 	}
 	runs := 9
+	if v, err := strconv.Atoi(os.Getenv("LVP_NUMERIC_VLCOST_RUNS")); err == nil && v > 0 {
+		runs = v
+	}
 	for _, prof := range diffProfiles() {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), prof.modfile, []oraclerun.ServeDataSet{{Tenant: tenant, Rows: rows}})
 		if err != nil {

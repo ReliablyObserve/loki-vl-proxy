@@ -35,7 +35,7 @@
  },
  "sets": {
   "numeric-filter-guard": {
-   "description": "Numeric, duration and size label filters after one json or logfmt parser (PR for semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert. NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read), NG5 is a duration filter on integer statuses, which Loki fails to convert on every line (Loki's 400 for the metric, before: 200 with no line). Run with the control set.",
+   "description": "Numeric, duration and size label filters after one json or logfmt parser (semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert; a duration has a form of its own that marks only those values (one number parse per row). NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read). NG5 is a duration filter on integer statuses, which Loki fails to convert on every line: Loki answers 400 `pipeline error: 'LabelFilterErr'` and names a series it picks at random (`time: missing unit in duration`), checked with error_series. NG7 and NG8 read clean duration strings (cache-redis ttl, no error: the cost of the duration form on the read). Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -76,7 +76,12 @@
      ]
     },
     {
-     "name": "NG5 count, json status >= 1s (Loki: conversion error)",
+     "name": "NG5 count, json status >= 1s (Loki 400: conversion error)",
+     "error_series": {
+      "log_query": "{service_name=\"api-gateway\"} | json | status >= 1s",
+      "range_s": 60,
+      "pin_error_labels": true
+     },
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))",
      "covers": [
       "semantics/label-filter-numeric-error-label",
@@ -90,6 +95,23 @@
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "NG7 count, logfmt ttl > 12h (clean durations)",
+     "query": "sum(count_over_time({service_name=\"cache-redis\"} | logfmt | ttl > 12h [1m]))",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NG8 logs, logfmt ttl <= 1h (clean durations)",
+     "query": "{service_name=\"cache-redis\"} | logfmt | ttl <= 1h",
+     "covers": [
+      "semantics/label-filter-numeric-error-label",
+      "loki_api_v1_query_range"
+     ],
+     "logs": true
     }
    ]
   },

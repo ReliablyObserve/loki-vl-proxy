@@ -38,15 +38,26 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 					if isNumericEquality(e) {
 						spellings = exactSpellingsPattern(e)
 					}
-					wantGuard, wantClassify, wantFilter, wantFailure := numericGuardedTrees(field, flag, bound, spellings, tc.kind, cmp)
 					guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
-					want := (logsql.PipeFormat{Template: "1", ResultField: flag, If: wantGuard}).String()
+					var wantGuard, wantClassify, wantFilter, wantFailure logsql.FilterExpr
+					guardTemplate := "1"
+					if tc.kind == logql.LabelFilterValueDuration {
+						// The guard marks the failures itself; no classify pipe.
+						wantGuard, wantFilter, wantFailure = durationGuardedTrees(field, flag, bound, spellings, cmp)
+						guardTemplate = "2"
+						if classify.Template != "" {
+							t.Errorf("%s %s %s: a duration has no classify pipe: %s", field, cmp, tc.value, classify.String())
+						}
+					} else {
+						wantGuard, wantClassify, wantFilter, wantFailure = numericGuardedTrees(field, flag, bound, spellings, tc.kind, cmp)
+						want := (logsql.PipeFormat{Template: "2", ResultField: flag, If: wantClassify}).String()
+						if got := classify.String(); got != want {
+							t.Errorf("%s %s %s classify:\n got %s\nwant %s", field, cmp, tc.value, got, want)
+						}
+					}
+					want := (logsql.PipeFormat{Template: guardTemplate, ResultField: flag, If: wantGuard}).String()
 					if got := guard.String(); got != want {
 						t.Errorf("%s %s %s guard:\n got %s\nwant %s", field, cmp, tc.value, got, want)
-					}
-					want = (logsql.PipeFormat{Template: "2", ResultField: flag, If: wantClassify}).String()
-					if got := classify.String(); got != want {
-						t.Errorf("%s %s %s classify:\n got %s\nwant %s", field, cmp, tc.value, got, want)
 					}
 					if got, want := filter.String(), wantFilter.String(); got != want {
 						t.Errorf("%s %s %s filter:\n got %s\nwant %s", field, cmp, tc.value, got, want)
@@ -74,6 +85,9 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 	for k := range numericTemplates {
 		tpl := &numericTemplates[k]
 		for _, tree := range []logsql.FilterExpr{tpl.guard, tpl.classify, tpl.failure} {
+			if tree == nil && k == numericKindIndex(logql.LabelFilterValueDuration) {
+				continue // a duration has no classify tree
+			}
 			if !logsql.ValidTemplate(tree) {
 				t.Errorf("kind %d: a template tree holds a node Template does not substitute in", k)
 			}
@@ -97,8 +111,7 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericGuardFallsBackPastTheTextBudget(t *testing.T) {
 	const vlMaxQueryLen = 16384
-	// A duration keeps main's unguarded text (owner decision 2026-12-03), so it has no guard to fall back from.
-	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s == %dKB"} {
+	for _, leaf := range []string{"%s >= %d", "%s == %d", "%s != %d", "%s == %dKB", "%s > %ds", "%s == %dms"} {
 		for _, name := range []string{"n", "averyveryverylonglabelnamethatgoesonandon", "status_code"} {
 			guardedSeen, fellBack, first := false, false, 0
 			for n := 1; n <= 40; n++ {

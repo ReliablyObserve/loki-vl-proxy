@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 
@@ -12,7 +13,10 @@ import (
 // The first-slice probe of a numeric label filter's conversion errors. Loki stops a metric query at the first line
 // it fails to convert; the proxy's counting read reads the whole window before it knows. Beside that read, the probe
 // reads the marked rows of the newest slice of the window (numericSliceSpan, at most 3 rows) and replays Loki's
-// pipeline on their stored rows. When a replay fails as Loki fails, the request answers Loki's 400 at the probe's
+// pipeline on their stored rows. Loki's error names a series of its first failing step, chosen at random
+// (quality/pipeline-error-series-chosen-at-random), and a row of the newest slice usually has no sample there: when
+// the replay fails, the probe names the earliest failing row instead (firstStepFailure), a row of the first step's
+// window when there is one, else the earliest up to the row found. Those reads run only on that error. When a replay fails as Loki fails, the request answers Loki's 400 at the probe's
 // cost and the counting read is cancelled. Otherwise the probe changes nothing: the counting read decides as
 // without it, so a bad line outside the slice is still found and the answer never differs from Loki's.
 //
@@ -166,7 +170,7 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 		return // the slice would be a large share of a short window: the counting read answers about as soon
 	}
 	span := p.numericProbe.numericSliceSpan(to.Sub(from))
-	from = to.Add(-span)
+	sliceFrom := to.Add(-span)
 	key := p.contextScopeFingerprint(ctx) + "\x00" + check.sliceQuery(ctx, probe, base)
 	if !p.numericSlices.begin(key, time.Now()) {
 		p.observeInternalOperation(ctx, numericCheckOperation, numericSliceSkipped, 0)
@@ -181,7 +185,11 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 		defer cancel()
 		started := time.Now()
 		var found bool
-		fw.err, found = check.sliceProbe(sctx, p, probe, base, from, to, last)
+		var at int64
+		fw.err, at, found = check.lookupFailure(sctx, p, probe, check.sliceQuery(sctx, probe, base), sliceFrom, to, last)
+		if fw.err != nil {
+			fw.err = check.firstStepFailure(sctx, p, probe, base, from, at, fw.err)
+		}
 		// Only a probe that read its slice and found no marked row is remembered clean.
 		p.numericSlices.end(key, fw.err == nil && !found && sctx.Err() == nil, time.Now(), p.numericProbe.cleanTTL, p.numericProbe.memoEntries)
 		if fw.err != nil {
@@ -204,49 +212,99 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 	}()
 }
 
+// numericEarliestRows keeps the 3 earliest rows of a lookup of marked rows.
+var numericEarliestRows = logsql.PipeFirst{N: 3, By: []string{"_time"}}.String()
+
+// firstStepFailure returns Loki's error for the earliest failing row of base's window [from, ...], given found, the
+// error of a failing row the probe read in the newest slice. It reads the marked rows of the first evaluation's range
+// (any 3, `limit 3`: a filter that fails at once fails there), else the 3 earliest marked rows up to found's row
+// (`first 3 by (_time)`), and replays Loki's pipeline on them; found when neither names a failing row.
+func (c *unwrapCheck) firstStepFailure(ctx context.Context, p *Proxy, probe unwrapErrorProbe, base string, from time.Time, at int64, found *orderedJSONPipelineError) *orderedJSONPipelineError {
+	_, to, last := c.windows(probe)
+	first := from.Add(probe.window - 1)
+	if first.After(to) {
+		first = to
+	}
+	if at > 0 && !time.Unix(0, at).After(first) {
+		return found // the row found lies in the first evaluation's range already
+	}
+	if failure, _ := c.sliceProbe(ctx, p, probe, base, from, first, last); failure != nil {
+		return failure
+	}
+	through := to
+	if at > 0 && time.Unix(0, at).Before(to) {
+		through = time.Unix(0, at)
+	}
+	if failure, _, _ := c.lookupFailure(ctx, p, probe, c.sliceQueryWith(ctx, probe, base, numericEarliestRows), from, through, last); failure != nil {
+		return failure
+	}
+	return found
+}
+
 // sliceQuery is the text the probe reads.
 func (c *unwrapCheck) sliceQuery(ctx context.Context, probe unwrapErrorProbe, base string) string {
+	return c.sliceQueryWith(ctx, probe, base, logsql.PipeLimit{N: 3}.String())
+}
+
+// sliceQueryWith is the probe's text of base's marked rows, ending with the pipe that keeps 3 of them.
+func (c *unwrapCheck) sliceQueryWith(ctx context.Context, probe unwrapErrorProbe, base, keep string) string {
 	query := base + " " + numericErrorLookupPipe
 	if !c.instant && c.step > probe.window {
 		query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 	}
-	return query + " " + logsql.PipeLimit{N: 3}.String()
+	return query + " " + keep
 }
 
 // sliceProbe reads at most 3 marked rows of base between from and to, keeps the lines Loki's evaluation reads, and
 // returns Loki's error for the first whose stored row Loki fails on; nil otherwise. found is false only when the
 // read succeeded and held no marked row.
 func (c *unwrapCheck) sliceProbe(ctx context.Context, p *Proxy, probe unwrapErrorProbe, base string, from, to, last time.Time) (failure *orderedJSONPipelineError, found bool) {
-	rows, err := p.unwrapLookupRows(ctx, c.sliceQuery(ctx, probe, base), from, to)
+	failure, _, found = c.lookupFailure(ctx, p, probe, c.sliceQuery(ctx, probe, base), from, to, last)
+	return failure, found
+}
+
+// lookupFailure reads the marked rows of query between from and to, keeps the lines Loki's evaluation reads, and
+// returns Loki's error for the earliest whose stored row Loki fails on, with that row's time; nil otherwise. found is
+// false only when the read succeeded and held no marked row.
+func (c *unwrapCheck) lookupFailure(ctx context.Context, p *Proxy, probe unwrapErrorProbe, query string, from, to, last time.Time) (failure *orderedJSONPipelineError, at int64, found bool) {
+	rows, err := p.unwrapLookupRows(ctx, query, from, to)
 	if err != nil {
-		return nil, true
+		return nil, 0, true
 	}
-	if len(rows) > 0 {
-		found = true
-	}
+	found = len(rows) > 0
 	var visible []map[string]string
+	var times []int64
 	for _, row := range rows {
 		ts, err := time.Parse(time.RFC3339Nano, row["_time"])
 		if err == nil && c.visible(ts.UnixNano(), probe, last) {
 			visible = append(visible, row)
+			times = append(times, ts.UnixNano())
 		}
 	}
 	if len(visible) == 0 {
-		return nil, found
+		return nil, 0, found
 	}
 	stored, err := p.unwrapStoredRows(ctx, visible)
 	if err != nil {
-		return nil, found
+		return nil, 0, found
 	}
-	for _, row := range stored {
-		if row == nil {
+	// Earliest first: Loki names a series of its first failing step.
+	order := make([]int, 0, len(stored))
+	for k := range stored {
+		if k < len(times) {
+			order = append(order, k)
+		}
+	}
+	sort.SliceStable(order, func(a, b int) bool { return times[order[a]] < times[order[b]] })
+	for _, k := range order {
+		if stored[k] == nil {
 			continue
 		}
-		if failure, _ := p.unwrapRowReplay(ctx, probe, row); failure != nil {
-			return failure, found
+		if failure, _ := p.unwrapRowReplay(ctx, probe, stored[k]); failure != nil {
+			return failure, times[k], found
 		}
 	}
-	return nil, found
+	return nil, 0, found
 }
 
 // sliceError waits for the first-slice probe and returns its error, nil when there is no probe or it found none.

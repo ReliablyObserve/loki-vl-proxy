@@ -50,6 +50,26 @@ var numericFilterErrorQueries = []string{
 	// The same volume without a numeric filter (the instant request's route of reference).
 	`sum by (level, detected_level) (count_over_time({app="x"} | json | drop __error__, __error_details__ [5m]))`,
 	`sum by (detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__ [5m]))`,
+	// A duration under every operator, parser and wrapper (durationGuardedTrees): Loki fails "abc" with
+	// `time: invalid duration "abc"`.
+	`count_over_time({app="x"} | json | d > 1s [5m])`,
+	`count_over_time({app="x"} | json | d >= 1s [5m])`,
+	`count_over_time({app="x"} | json | d < 1s [5m])`,
+	`count_over_time({app="x"} | json | d <= 1s [5m])`,
+	`count_over_time({app="x"} | json | d == 1s [5m])`,
+	`count_over_time({app="x"} | json | d != 1s [5m])`,
+	`count_over_time({app="y"} | logfmt | d > 1s [5m])`,
+	`count_over_time({app="z"} | json | d > 1s [5m])`,
+	`quantile_over_time(0.95, {app="x"} | json | d > 1s | unwrap duration(d) [5m])`,
+	`sum by (cluster) (rate({app="x"} | json | d >= 1s [5m]))`,
+	`sum(bytes_over_time({app="x"} | json | d < 1s [5m]))`,
+	`sort(sum by (cluster) (count_over_time({app="x"} | json | d > 1s [5m])))`,
+	`label_replace(sum by (cluster) (count_over_time({app="x"} | json | d > 1s [5m])), "c", "$1", "cluster", "(.*)")`,
+	`sum(count_over_time({app="x"} | json | d > 1s [5m])) / sum(count_over_time({app="x"} [5m]))`,
+	`sum(count_over_time({app="x"} | json | d > 1s [5m] offset 1m))`,
+	`count_over_time({app="x"} | json | d > 1s | __error__="" [5m])`,
+	`count_over_time({app="x"} | json | d > 1s | drop __error__, __error_details__ [5m])`,
+	`sum by (level, detected_level) (count_over_time({app="x"} | json | d > 1s | drop __error__ [5m]))`,
 }
 
 // numericFilterErrorOpenQueries are numeric label filters the plan does not yet hold to Loki's error: on a stream
@@ -69,9 +89,6 @@ var numericFilterErrorOpenQueries = map[string]string{
 	`topk(1, count_over_time({app="x"} | app > 5 [5m]))`:                            "a stream label",
 	`count_over_time({app="x"} | app > 5 | drop __error__, __error_details__ [5m])`: "a stream label",
 	`count_over_time({app="x"} | keep app | app > 5 [5m])`:                          "a keep before the filter",
-	// A duration ordering keeps main's text (owner decision 2026-12-03): it answers 200 where Loki answers 400.
-	`count_over_time({app="x"} | json | d > 1s [5m])`:                               "a duration ordering, main's text",
-	`quantile_over_time(0.95, {app="x"} | json | d > 1s | unwrap duration(d) [5m])`: "a duration ordering, main's text",
 	`count_over_time({app="x"} | drop level="error" | app > 5 [5m])`:                "a drop before the filter",
 	// A fold or a rank over the range aggregation of a parsed series, and a vector aggregation over a quantile: the
 	// instant and step-longer-than-range values differ from Loki's with no numeric filter too (each is held beside

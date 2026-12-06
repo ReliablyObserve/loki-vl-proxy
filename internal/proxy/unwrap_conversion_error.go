@@ -1440,7 +1440,13 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 			query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 		}
 	}
-	rows, err := p.unwrapLookupRows(ctx, query+" | limit 3", from, to)
+	limit := " | limit 3"
+	if probe.numeric {
+		// The earliest marked rows: Loki names a series of its first failing step, and the earliest marked row lies in
+		// that step's window (the hit is the earliest window with a marked row).
+		limit = " " + numericEarliestRows
+	}
+	rows, err := p.unwrapLookupRows(ctx, query+limit, from, to)
 	if err != nil {
 		if probe.numeric {
 			c.failNumericProof(err)

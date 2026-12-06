@@ -1,0 +1,36 @@
+id: vl-duration-number-reading
+kind: version_gated_capability
+since: v1.49
+generated:
+  used_in: 0
+
+description: |
+  VictoriaLogs reads a field value as a number (range filters, comparisons)
+  when it is a plain decimal, a size with an upper case unit, a timestamp,
+  an IPv4 address, or a duration: digits with at most one inner dot and
+  digit separators, each followed by one of the units ns, µs, ms, s, m, h,
+  d, w and y, after an optional minus. It reads no plus sign, no us or μs,
+  no leading zero or leading or trailing dot, and no other letter. So a
+  value it reads that holds a lower case s, m or h, and none of d, w, y and
+  _, is a duration of Loki's syntax. Both supported versions read alike
+  (v1.49.0 and v1.54.0, the same parser code).
+  TestVLCapability_DurationNumberReading stores spellings around each of
+  these readings on the stack's VictoriaLogs and requires the cheap form and
+  Loki's syntax to select the same rows; it runs in the vl-pinned check and
+  the version matrix. TestDurationConversionFailureOnVictoriaLogs holds the
+  same over 5,463 spellings to recorded answers of both versions (recorded
+  again on every VictoriaLogs pin bump).
+proxy_usage: |
+  The duration form of a numeric label filter after a json or logfmt parser
+  (lower.durationConversionFailure, internal/queryplan/lower/
+  label_filter_numeric_guard.go) marks the values Loki fails to convert with
+  one number parse and substring tests on a row, and matches Loki's duration
+  syntax as a regexp only on the values VictoriaLogs does not read. It costs
+  VictoriaLogs about a sixth more than main's unmarked text where a regexp
+  of the syntax on every row cost about half more
+  (TestNumericFilterVictoriaLogsCost).
+fallback: |
+  None on a supported version; a release that read numbers otherwise would
+  fail the live test and the recorded test before the version is supported,
+  and the form would then match Loki's syntax on every row.
+proves: []

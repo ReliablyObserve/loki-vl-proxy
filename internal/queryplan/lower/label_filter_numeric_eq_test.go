@@ -74,10 +74,6 @@ func TestPlanLowersNumericEquality(t *testing.T) {
 					q := `{app="a"} | ` + parser + ` | ` + k.field + ` ` + op + ` ` + l.lit
 					e := &logql.LabelFilterExpr{Name: k.field, Cmp: op, Kind: k.kind, Value: l.lit}
 					want := `app:="a" | ` + unpack[parser] + ` ` + numericGuardedText(k.field, numericFlagField(1), e) + ` | delete ` + numericFlagField(1)
-					if k.kind == logql.LabelFilterValueDuration {
-						// A duration keeps main's unguarded text (owner decision 2026-12-03).
-						want = `app:="a" | ` + unpack[parser] + ` ` + numericErrorMarkText(k.field, e) + ` | filter ` + numericEqualityFilter(k.field, e).String()
-					}
 					for _, prof := range []Profile{{}, {KeepLine: true}} {
 						op2, err := PlanQuery(q, planOf(t, q), prof)
 						if err != nil {
@@ -141,10 +137,9 @@ func TestPlanLowersNumericEqualityAmongKeys(t *testing.T) {
 		{`{app="a"} | json | a == 1 and b != 2 or c = 3`, "none",
 			`app:="a" | unpack_json | filter ((` + num("a", "==", "1") + ` and ` + num("b", "!=", "2") + `) or ` + num("c", "=", "3") + `)`},
 		{`{app="a"} | json | n >= 1 and n == 2`, "none", `app:="a" | unpack_json | filter (n:>=1 and ` + num("n", "==", "2") + `)`},
-		// A duration keeps main's text (owner decision 2026-12-03): an equality main's unguarded mark and filter, an
-		// ordering main's plain comparison, which leaves the whole pipeline unmarked, as on main.
-		{`{app="a"} | json | n == 2 | m != 3s`, "none", `app:="a" | unpack_json ` + numericGuardedText("n", numericFlagField(1), &logql.LabelFilterExpr{Cmp: "==", Kind: logql.LabelFilterValueNumber, Value: "2"}) + ` ` + numericErrorMarkText("m", &logql.LabelFilterExpr{Kind: logql.LabelFilterValueDuration}) + ` | filter ` + numericEqualityFilter("m", &logql.LabelFilterExpr{Cmp: "!=", Kind: logql.LabelFilterValueDuration, Value: "3s"}).String() + ` | delete ` + numericFlagField(1)},
-		{`{app="a"} | json | n > 2 | m <= 3s`, "none", `app:="a" | unpack_json | filter n:>2 | filter m:<=3s`},
+		// A duration is written in its own guarded form (durationGuardedTrees), beside a number's.
+		{`{app="a"} | json | n == 2 | m != 3s`, "none", `app:="a" | unpack_json ` + numericGuardedText("n", numericFlagField(1), &logql.LabelFilterExpr{Cmp: "==", Kind: logql.LabelFilterValueNumber, Value: "2"}) + ` ` + numericGuardedText("m", numericFlagField(2), &logql.LabelFilterExpr{Cmp: "!=", Kind: logql.LabelFilterValueDuration, Value: "3s"}) + ` | delete ` + numericFlagField(1) + `, ` + numericFlagField(2)},
+		{`{app="a"} | json | n > 2 | m <= 3s`, "none", `app:="a" | unpack_json ` + numericGuardedText("n", numericFlagField(1), &logql.LabelFilterExpr{Cmp: ">", Kind: logql.LabelFilterValueNumber, Value: "2"}) + ` ` + numericGuardedText("m", numericFlagField(2), &logql.LabelFilterExpr{Cmp: "<=", Kind: logql.LabelFilterValueDuration, Value: "3s"}) + ` | delete ` + numericFlagField(1) + `, ` + numericFlagField(2)},
 		{`{app="a"} | n == 2 | json`, "none", `app:="a" n:="2" | unpack_json`},
 	} {
 		op, err := PlanQuery(c.q, planOf(t, c.q), Profile{})
@@ -207,7 +202,7 @@ func TestWritesNumericEquality(t *testing.T) {
 		`{app="a"} | m == 5 | json`:                                  false,
 		`{app="a"} | m == 5`:                                         false,
 		`{app="a"} | json | m >= 5`:                                  true,
-		`{app="a"} | logfmt | m < 5s`:                                false,
+		`{app="a"} | logfmt | m < 5s`:                                true,
 		`{app="a"} | logfmt | m == 5s`:                               true,
 		`sum(count_over_time({app="a"} | json | m > 1KB [5m]))`:      true,
 		`{app="a"} | json | m_x >= 5`:                                true,
@@ -323,16 +318,15 @@ func numericEqualityText(field, op string, kind logql.LabelFilterValueKind, lit 
 	return numericEqualityFilter(field, &logql.LabelFilterExpr{Name: field, Cmp: op, Kind: kind, Value: lit}).String()
 }
 
-// numericErrorMarkText is main's unguarded error mark of a duration equality on field.
-func numericErrorMarkText(field string, e *logql.LabelFilterExpr) string {
-	return `| format if (` + numericEqualityErrors(field, e).String() + `) "LabelFilterErr" as __error__`
-}
-
 // numericGuardedText is the text of the guarded exact form of e on field with its flag (numericGuardedFilters): the
 // guard's pipe, the pipe that marks the flagged values Loki fails to convert, the error mark and the filter.
 func numericGuardedText(field, flag string, e *logql.LabelFilterExpr) string {
 	guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
-	return guard.String() + " " + classify.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
+	pipes := guard.String() + " "
+	if classify.Template != "" {
+		pipes += classify.String() + " " // a duration's guard marks the failures itself
+	}
+	return pipes + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
 }
 
 // numericGuardedKeysText is the guarded form of `http_status <cmp> 200` after a parser, read from the name's three

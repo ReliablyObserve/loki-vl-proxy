@@ -37,20 +37,35 @@ why: |
   (allocations at or below the translator's, TestParserLabelsLoweringAllocatesNoMoreThanTheTranslator).
   Stored fields and stream labels get a separate design later.
 
-  Decision (owner, 2026-12-03): duration strings keep main's text. A
-  duration comparison after a parser (`| json | latency > 1s`, a literal
-  in ns, us, ms, s, m or h) is written as main writes it: an ordering is
-  main's plain comparison (`filter latency:>1s`), which drops a value Loki
-  fails to convert and, in a metric query, answers 200 where Loki answers
-  400; an equality is main's unguarded classification (the conversion
-  failure marked by the duration syntax, as before this case). Reason:
-  VictoriaLogs' duration parse is the floor (on 108,000 JSON lines over
-  3h, main's text alone costs VictoriaLogs 46-63 ms where Loki answers in
-  29 ms), and the exact guard cost 15-54% more than main cold, against
-  the goal of beating Loki or matching it. A duration ordering anywhere in
-  the pipeline leaves the whole pipeline unmarked, as on main
-  (`| json | n > 2 | m <= 3s`). This case stays open for duration
-  spellings. Numbers and sizes keep the guarded exact form.
+  Decision (2026-12-05, under the owner's rule of 2026-12-04 that no
+  answer may differ from Loki): a duration comparison after a parser
+  (`| json | latency > 1s`, a literal in ns, us, µs, ms, s, m or h) is
+  written in a guarded form of its own (lower.durationGuardedTrees),
+  chosen over main's text (wrong answers) and over the number's guard
+  structure (+50% VictoriaLogs time on clean data). VictoriaLogs reads a
+  duration Loki converts either as Loki does or not at all, so only the
+  values Loki fails to convert need a flag, and the flag is the
+  conversion failure itself (lower.durationConversionFailure): a present
+  value with no s, m or h other than a 0, or with a d, w, y or _, or one
+  VictoriaLogs does not read as a number and that is outside Loki's
+  duration syntax. The syntax regexp only meets the values VictoriaLogs
+  does not read; every other row costs one number parse and a few
+  substring tests. TestDurationConversionFailureOnVictoriaLogs holds the
+  form to the plain classification (a present value outside Loki's
+  syntax) on 5,463 spellings, VictoriaLogs v1.49.0 and v1.54.0, and
+  TestVLCapability_DurationNumberReading on the live VictoriaLogs of the
+  stack (vl/capabilities/vl-duration-number-reading). An equality keeps
+  the exact spellings of its literal; its answers equal main's line for
+  line on the grid and the sweep, at a quarter less VictoriaLogs time
+  (one conversion check instead of two).
+
+  History: from 2026-12-03 to 2026-12-05 a duration ordering kept main's
+  text by owner decision (the earlier guard cost 15-54% more than main
+  cold): it dropped a value Loki fails to convert, a metric over it
+  answered 200 where Loki answers 400 (bench/ab NG5, perf-smoke failed on
+  it), and a pipeline holding one was read without the marks. The
+  owner's rule of 2026-12-04 superseded that decision; the form above
+  replaced it.
 
   Query length: the conversion check is written once per comparison, in a
   pipe that marks the flagged rows Loki fails to convert ("2" in the flag
@@ -63,9 +78,10 @@ why: |
   (lower.numericGuardTextBudget: room for the stats pipes around it and for
   a request that sends it twice) is written without the guard, as a
   pipeline that does not mark conversion errors: it answers, with the
-  differences listed below for such pipelines (about ten comparisons: 13 of
-  `n >= 1` on short names, 6 size equalities, 3 number or 4 duration
-  comparisons on a name with an underscore, which is read from three keys;
+  differences listed below for such pipelines (about ten comparisons: 12 of
+  `n >= 1` on short names, 6 size equalities, 24 duration orderings and 15
+  duration equalities, 3 number or 7 duration comparisons on a name with
+  an underscore, which is read from three keys;
   TestNumericGuardFallsBackPastTheTextBudget).
   A detected_level filter in the pipeline writes the level's derivation,
   over 8 KiB on its own, so a single comparison with a level filter
@@ -86,8 +102,32 @@ why: |
   | json size > 2MB (size strings), main's text | 390 ms | 258 ms |
   | json size > 2MB (size strings), guarded exact form | 536 ms | 348 ms |
   | json latency > 5s (duration strings), main's text | 358 ms | 244 ms |
-  | json latency > 5s, the lowering (main's text since 2026-12-03) | 373 ms | 250 ms |
   | parse cost, empty selection, guarded exact form | 0.70 ms | 0.52 ms |
+
+  Durations (600k clean rows over 24h, median of 15 interleaved runs, run
+  2026-12-05 on a loaded host; compare inside a column):
+
+  | read | v1.54.0 | v1.49.0 |
+  | --- | --- | --- |
+  | json latency > 5s, main's text | 316 ms | 302 ms |
+  | json latency > 5s, the number's guard structure (before 2026-12-03) | 475 ms | 465 ms |
+  | json latency > 5s, the duration form | 364 ms | 352 ms |
+  | the same with `unpack_json fields (latency)` (a measurement only) | 326 ms | 316 ms |
+  | json latency <= 5s (every row kept), main's text | 370 ms | 358 ms |
+  | json latency <= 5s, the duration form | 425 ms | 413 ms |
+  | json resp_latency > 5s (three keys), main's text | 319 ms | 306 ms |
+  | json resp_latency > 5s, the duration form | 364 ms | 356 ms |
+  | json latency == 5s, main's lowering (mark and filter) | 526 ms | 516 ms |
+  | json latency == 5s, the duration form | 396 ms | 386 ms |
+  | parse cost, empty selection, main's text / duration form | 0.35 / 0.37 ms | 0.33 / 0.35 ms |
+
+  A duration ordering costs VictoriaLogs about a sixth more than main's
+  unmarked text (1.15 to 1.16), which drops the values Loki fails to
+  convert; an equality costs a quarter less than main's lowering. The
+  floor is the one number parse per row that tells a value VictoriaLogs
+  reads from one it does not (measured alone: 1.06 to 1.11); with the
+  unpack projected to the compared key the form costs 1.03 to 1.05 of
+  main's whole unpack.
 
   A number costs a tenth to a quarter more (a quieter run of 15 interleaved
   reads on v1.54.0: +11%), a size about a third more. VictoriaLogs matches
@@ -109,21 +149,26 @@ why: |
   agreed on differs on the branch (the equality grid, and the sweep's
   orderings against the translator's text main served; the sweep's
   equalities have no main recording), and no line is marked where Loki has
-  no error. Sweep: 22,894 spellings, 223,440 line decisions, 31,578 different
-  (27,082 a duration ordering on main's text, owner decision 2026-12-03,
-  held line for line to the translator's text; 3,282 a size spelling
-  VictoriaLogs does not read under an ordering, 1,104 exa sizes, 30 at or
-  past the end of the range, 46 several-unit durations under an equality,
-  34 empty json values; 6,898 before the decision, every number and size
-  line unchanged). The sweep
+  no error. Sweep: 28,299 spellings, 266,688 line decisions over every
+  duration operator (>, >=, <, <=, ==, !=) and a duration on an
+  inner-underscore name (d_x), 9,330 different (8,030 a duration or size
+  spelling VictoriaLogs does not read under an ordering, such as `+5s`,
+  `5us`, `05s` or `1kb`, 1,104 exa sizes, 90 at or past the end of the
+  range, 58 several-unit durations under an equality, 48 empty json
+  values; no line that differs is a duration value Loki fails to convert
+  outside those classes; every number, size and duration-equality line
+  equals main's recording, and no duration line main agreed
+  with Loki on differs). The sweep
   includes an inner-underscore name (m_x) and a trailing
   `| drop __error__, __error_details__` under >= and ==: each differs from
   Loki on the same lines as its plain query (the drop on fewer, a range end
   Loki marks no longer showing).
   TestNumericFilterErrorMetricMatchLoki holds the metric status, error and
-  data of 18 parsed-field queries (20 before the duration decision; the
-  duration ordering and its quantile now answer 200 where Loki answers
-  400, held to that difference as open entries) (wrappers, __error__ filters, logfmt, a
+  data of 42 parsed-field queries, 18 of them a duration under every
+  operator, json and logfmt, a JSONParserErr line before, rate, sum by,
+  bytes_over_time, sort, label_replace, a binary operation, offset,
+  `| __error__=""`, a drop of both error labels, Grafana's log volume and
+  a quantile of the unwrapped duration (wrappers, __error__ filters, logfmt, a
   JSONParserErr line before a LabelFilterErr line, an avg_over_time and a
   quantile_over_time unwrapping the filtered label, a count over the
   two-label drop, a grouping by an inner-underscore name) to the Loki engine over a
@@ -144,10 +189,9 @@ why: |
   the mark off (count_over_time of it answers as Loki on every request kind).
   A drop of __error__ alone keeps the earlier path: Loki leaves
   __error_details__ on the series (recorded, held in the differential).
-  Since the duration decision the grid differs from Loki on 1,586 of 20,150
-  line decisions (786 before; the 800 added are the duration orderings, now
-  main's text and held to the translator's rows line for line; no number,
-  size or duration-equality line changed).
+  The grid differs from Loki on 786 of 20,150 line decisions (1,586 while
+  the duration orderings kept main's text, 2026-12-03 to 2026-12-05; no
+  number, size or duration-equality line changed).
   The equality grid (TestNumericEqualityAfterParserMatchesLoki) went from 802
   to 778 line decisions that differ from Loki with the underscore names (218
   to 194 conversion-error losses, 16 to 4 wrong marks) and no new one on
@@ -163,10 +207,21 @@ why: |
 
   First-slice probe (owner decision 2026-12-03, kept: without it a metric
   Loki fails at once answers its 400 at 2-5x Loki's time): beside the
-  counting read, a metric query with one number or size filter over a window
-  of at least four minutes reads at most 3 marked rows of the newest slice
-  of its window (a sixty-fourth, between 15 seconds and one minute) and
-  replays Loki's pipeline on their stored rows. A probe that found no marked
+  counting read, a metric query with one number, duration or size filter
+  over a window of at least four minutes reads at most 3 marked rows of the
+  newest slice of its window (a sixty-fourth, between 15 seconds and one
+  minute) and replays Loki's pipeline on their stored rows. Loki names a
+  series of its first failing step, chosen at random
+  (quality/pipeline-error-series-chosen-at-random), and a row of the newest
+  slice usually has no sample there (a bare count_over_time over lines with
+  a label of their own named a line three hours after the first step;
+  TestNumericFirstSliceOnVictoriaLogs, ridall). Since 2026-12-05, when the
+  replay fails, the probe names the earliest failing row instead: any 3
+  marked rows of the first evaluation's range, else the 3 earliest up to
+  the row found (`first 3 by (_time)`), two more small reads made only on
+  that error (a clean read makes the same reads as before). The lookup of
+  the rows the counting read marked reads the earliest ones of its window
+  too (ridlate), which lie in the window of Loki's first failing step. A probe that found no marked
   row is not sent again for a minute for the same tenant scope and text, nor
   while the same probe runs for another request (bounded memo). The bounds
   are flags in the limits registry (-numeric-filter-probe-slices, -min-slice,
@@ -177,7 +232,9 @@ why: |
   still running when the read decides) leaves the decision to the counting
   read, so a line outside the slice is still found and the answer is never
   other than without the probe (TestNumericFirstSliceOnVictoriaLogs, v1.49.0
-  and v1.54.0: all lines bad, one bad line outside the slice, no bad line).
+  and v1.54.0: all lines bad, one bad line outside the slice, no bad line, a
+  duration over integer statuses and over duration strings, and the series
+  named against Loki's first failing step).
   It costs one more small read on clean data, run beside the counting read.
   The batched stored-row read is held on VictoriaLogs by
   TestNumericStoredRowsOnVictoriaLogs.
@@ -198,13 +255,13 @@ why: |
   ordering, a duration or size spelling VictoriaLogs does not read (a sign,
   a leading zero, us or μs, a several-unit fraction, a lower case or spaced
   size unit, a comma separator, exa units E/EB/EiB), dropped where Loki
-  compares it; every duration ordering (main's text, owner decision
-  2026-12-03: a value Loki fails to convert is dropped and a metric query
-  answers 200, where Loki keeps it marked and answers 400), and a pipeline
-  holding one, read without the marks; a several-unit duration spelling
-  under an equality; a value
-  Loki rejects within float64 rounding of 2^63 ns or 2^64 bytes, left
-  unmarked; a present but empty json value; a pipeline whose guarded text
+  compares it (a value of the kind, not a conversion failure); a
+  several-unit duration spelling
+  under an equality; a duration past its range (2^63 ns, about 292
+  years: VictoriaLogs reads it as the range's end, which it clamps the sum
+  to, or not at all when the number is too long for it) and a size Loki
+  rejects within float64 rounding of 2^64 bytes, left unmarked; a present
+  but empty json value; a pipeline whose guarded text
   passes 8,192 bytes, read without the marks.
 
   TestNumericLabelFilterErrorStageOrder records 23 full pipeline answers.
@@ -323,8 +380,8 @@ gap:
   effort: M
   area: 'the guarded exact form in the plan (internal/queryplan/lower/label_filter_numeric_guard.go, internal/queryplan/lower/label_filter_numeric_eq.go, internal/queryplan/lower/label_filter_numeric_syntax.go, printed through internal/logsql/template.go) and the lookup of the marked rows (internal/proxy/numeric_label_filter_error.go, internal/proxy/unwrap_conversion_error.go); the remaining forms keep internal/translator translateSingleLabelFilter / translate.LabelFilterLeaf (numeric filters drop non-numeric values)'
   loki: 'a numeric label filter keeps a non-numeric value with __error__=LabelFilterErr'
-  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, a drop of __error__ alone outside a sum that adds the series up, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
-  planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericDropOfErrorAloneUnderSum; TestNumericVolumeOverDropOfErrorAlone; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
+  proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form (durations in their own form, lower.durationGuardedTrees, since 2026-12-05); stored fields, stream labels, names with . or -, leading underscores, _extracted names, a drop of __error__ alone outside a sum that adds the series up, compound filters, several parsers, label_format, present-empty json values and the unreadable duration/size spellings under an ordering remain open'
+  planned_test: 'TestNumericGuardSweepMatchesLoki; TestDurationConversionFailureOnVictoriaLogs; TestDurationGuardedTexts; TestVLCapability_DurationNumberReading; TestNumericDropOfErrorAloneUnderSum; TestNumericVolumeOverDropOfErrorAlone; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
     - "005c9db4"
     - "09c0093e"
