@@ -499,7 +499,10 @@ type streamDef struct {
 	ProjectedFields    []map[string]string // VL body fields from the original line, not Loki stream labels
 	StructuredMetadata map[string]string   // applied to all lines; exposed via categorize-labels
 	VLOnly             bool                // push only to VL (not Loki) — for OTel data with dotted labels
-	Interval           time.Duration       // spacing between consecutive lines; zero means one second
+	// PlaceholderMsg stores each line in VL as its JSON keys with no _msg, as a Loki push of a JSON line without
+	// disable_message_parsing=1 does: VL writes its -defaultMsgValue placeholder in _msg. Loki keeps the line.
+	PlaceholderMsg bool
+	Interval       time.Duration // spacing between consecutive lines; zero means one second
 }
 
 // pushExtractionListProjectionFixture retains the original line while VL also
@@ -608,6 +611,16 @@ func pushStreamForTenant(t *testing.T, baseTime time.Time, sd streamDef, tenant 
 	for i, line := range sd.Lines {
 		ts := sd.lineTime(baseTime, i)
 		entry := map[string]string{"_time": ts.Format(time.RFC3339Nano), "_msg": line}
+		if sd.PlaceholderMsg {
+			delete(entry, "_msg")
+			var keys map[string]string
+			if err := json.Unmarshal([]byte(line), &keys); err != nil {
+				t.Fatalf("placeholder fixture line %q is not a flat JSON object of strings: %v", line, err)
+			}
+			for k, v := range keys {
+				entry[k] = v
+			}
+		}
 		for k, v := range sd.Labels {
 			entry[k] = v
 		}
