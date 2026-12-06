@@ -1773,6 +1773,10 @@
       "internal/proxy/detected_fields_logfmt_tokens_test.go",
       "test/e2e-compat/detected_fields_logfmt_tokens_test.go"
     ],
+    "semantics/detected-fields-scan-budget-answer": [
+      "internal/proxy/detected_backend_failure_test.go",
+      "internal/proxy/detected_fields_partial_test.go"
+    ],
     "semantics/detected-level-filter-before-parser-pushdown": [
       "internal/proxy/ordered_json_filter_pushdown_test.go"
     ],
@@ -1943,6 +1947,7 @@
       "internal/proxy/alerting_backend_failure_test.go",
       "internal/proxy/cold_bad_row_test.go",
       "internal/proxy/detected_backend_failure_test.go",
+      "internal/proxy/detected_fields_partial_test.go",
       "internal/proxy/detected_followups_test.go",
       "internal/proxy/error_body_shape_test.go",
       "internal/proxy/error_layer_gate_test.go",
@@ -3797,7 +3802,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 827,
+  "registry_items": 828,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4581,6 +4586,7 @@
       "semantics/delete-route-disabled-like-loki"
     ],
     "internal/proxy/detected_backend_failure_test.go": [
+      "semantics/detected-fields-scan-budget-answer",
       "semantics/error-layer-silent-success"
     ],
     "internal/proxy/detected_fields_empty_answer_test.go": [
@@ -4589,6 +4595,10 @@
     ],
     "internal/proxy/detected_fields_logfmt_tokens_test.go": [
       "semantics/detected-fields-no-logfmt-token-fields"
+    ],
+    "internal/proxy/detected_fields_partial_test.go": [
+      "semantics/detected-fields-scan-budget-answer",
+      "semantics/error-layer-silent-success"
     ],
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
@@ -8602,7 +8612,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1060,
+  "tests_with_markers": 1061,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8761,5 +8771,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 557
+  "wired_items": 558
 }

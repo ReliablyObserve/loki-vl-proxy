@@ -808,6 +808,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "ctx, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/label_handlers.go writeDetectedFieldsPartial",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r, lokierr.NotFound()",
       "kind": "layer",
       "message": null,
@@ -2865,11 +2877,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 199,
+        "count": 200,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 195,
+        "layer_sites": 196,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2877,6 +2889,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 231
+    "call_sites": 232
   }
 }

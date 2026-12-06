@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/loki/api/v1/detected_fields` no longer answers a silent empty field list when its scan runs out of `-drilldown-scan-timeout`. It answers the complete answer of the same window kept earlier, or Logs Drilldown's last answer of the view, served stale (`X-Proxy-Stale-Response`). Without either, it answers what the scan found, with Loki's `warnings` field (`still loading, refresh to see more`), and no cache keeps that answer: the next request reads the fields again. Before, Drilldown showed "no fields" for the window. VictoriaLogs already returns the newest lines of the window for a `limit` read (measured on v1.49.0 and v1.54.0: a 24 h window costs about what a 1 h window does), so the read itself is unchanged: one call. Loki does not cut this scan; it answers when the scan ends, or with its 504 at its query timeout. The warning answer is a documented difference (`semantics/detected-fields-scan-budget-answer`). `detected_field/{name}/values` keeps its documented empty answer at the budget.
+
 ## [2.441.0] - 2026-12-06
 
 ### Added

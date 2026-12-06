@@ -441,7 +441,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 |---|---|---|---|---|
 | `-backend-timeout` | duration | `2m0s` | `extraArgs.backend-timeout` | Timeout for non-streaming requests to the VictoriaLogs backend. The remaining budget is also passed to VictoriaLogs as its per-query timeout argument, so VictoriaLogs stops work the proxy has given up on |
 | `-backend-version-check-timeout` | duration | `5s` | `extraArgs.backend-version-check-timeout` | Timeout for startup backend version compatibility check |
-| `-drilldown-scan-timeout` | duration | `5s` | `extraArgs.drilldown-scan-timeout` | Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. 0 disables the cap (use VL's natural response time). |
+| `-drilldown-scan-timeout` | duration | `5s` | `extraArgs.drilldown-scan-timeout` | Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. When it runs out, detected_fields answers the earlier complete answer of the window or the Drilldown last answer of the view, served stale, else what the scan found with Loki's warnings field, kept by no cache. 0 disables the cap (use VL's natural response time). |
 | `-http-idle-timeout` | duration | `2m0s` | `extraArgs.http-idle-timeout` | HTTP server idle timeout |
 | `-http-read-header-timeout` | duration | `10s` | `extraArgs.http-read-header-timeout` | HTTP server read header timeout |
 | `-http-read-timeout` | duration | `30s` | `extraArgs.http-read-timeout` | HTTP server read timeout |
