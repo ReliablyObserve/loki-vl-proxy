@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -948,7 +949,7 @@ func visibleStoredLevelFJ(row *fj.Value, streamLabels map[string]string, exposur
 		}
 		return level
 	}
-	if exposure.hidesStoredLevel(line) {
+	if exposure.hidesStoredLevel(line) && !exposure.storesFieldsBesideLine(line, fjFieldNames(row), streamLabels) {
 		return nil
 	}
 	return level
@@ -1405,7 +1406,7 @@ func (p *Proxy) classifyEntryMetadataFields(entry map[string]interface{}, stream
 		if readsPlaceholderAsLine(exposure, msg) {
 			msg = storedLogLineFromEntry(msg, entry, streamLabels, exposure.placeholderLineFields, exposure.defaultMsg)
 		}
-		row = lineRow{line: []byte(msg), keys: jsonLineKeys([]byte(msg)), stream: streamLabels, numericError: true}
+		row = lineRow{line: []byte(msg), keys: exposure.rowLineKeys([]byte(msg), maps.Keys(entry), streamLabels), stream: streamLabels, numericError: true}
 		lineMissing, rowReady = isVLMissingMsg(msg, p.defaultMsgValue()), true
 	}
 	if exposure == nil {
@@ -1424,7 +1425,7 @@ func (p *Proxy) classifyEntryMetadataFields(entry map[string]interface{}, stream
 			if readsPlaceholderAsLine(exposure, msg) {
 				msg = storedLogLineFromEntry(msg, entry, streamLabels, exposure.placeholderLineFields, exposure.defaultMsg)
 			}
-			row = lineRow{line: []byte(msg), keys: jsonLineKeys([]byte(msg)), stream: streamLabels}
+			row = lineRow{line: []byte(msg), keys: exposure.rowLineKeys([]byte(msg), maps.Keys(entry), streamLabels), stream: streamLabels}
 			lineMissing, rowReady = isVLMissingMsg(msg, p.defaultMsgValue()), true
 		}
 		stringValue, ok := stringifyEntryValue(value)
@@ -1556,7 +1557,7 @@ func (p *Proxy) classifyEntryMetadataFieldsFJ(obj *fj.Object, streamLabels, stre
 	if placeholder {
 		msgRaw = []byte(rebuildLogLineFJ(obj, streamLabels, exposure.placeholderLineFields))
 	}
-	msgKeys := jsonLineKeys(msgRaw)
+	msgKeys := exposure.rowLineKeys(msgRaw, fjObjectFieldNames(obj), streamLabels)
 	pendingFields = exposure.resolveStreamKeyFields(pendingFields, deferred, msgKeys, msgRaw)
 	row := lineRow{line: msgRaw, keys: msgKeys, stream: streamLabels, placeholder: placeholder, numericError: numericError}
 	var lineMissing bool
@@ -2003,7 +2004,7 @@ func (p *Proxy) classifyEntryFieldsWithFlags(entry map[string]interface{}, strea
 		if storedLine == "" {
 			storedLine, _ = stringifyEntryValue(entry["_msg"])
 		}
-		if !exposure.hidesRowLevel(keeps, value, []byte(storedLine)) {
+		if !exposure.hidesRowLevel(keeps, value, []byte(storedLine), maps.Keys(entry), streamLabels) {
 			labels["level"] = value
 		}
 	}
@@ -2036,7 +2037,7 @@ func (p *Proxy) classifyEntryFieldsWithFlags(entry map[string]interface{}, strea
 			lr.placeholder = true
 		}
 		lr.line = []byte(msg)
-		lr.keys = jsonLineKeys(lr.line)
+		lr.keys = exposure.rowLineKeys(lr.line, maps.Keys(entry), streamLabels)
 		lr.stream = streamLabels
 		lineMissing = isVLMissingMsg(msg, p.defaultMsgValue())
 		if !lineMissing && exposure.filtersLineFields() && exposure.dropsRow(&lr) {

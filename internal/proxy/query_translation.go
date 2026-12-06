@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -1742,7 +1743,7 @@ func hideUnlistedBareParserMetricLevel(metric map[string]string, entry map[strin
 		return
 	}
 	msg, ok := entry["_msg"].(string)
-	if ok && exposure.hidesStoredLevelOf([]byte(msg)) {
+	if ok && exposure.hidesStoredLevelOf([]byte(msg)) && !exposure.storesFieldsBesideLine([]byte(msg), maps.Keys(entry), desc.streamLabels) {
 		delete(metric, "level")
 	}
 }

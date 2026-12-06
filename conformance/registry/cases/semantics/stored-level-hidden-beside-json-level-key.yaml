@@ -1,0 +1,57 @@
+id: semantics/stored-level-hidden-beside-json-level-key
+title: A stored level beside a JSON line that holds a level key shows as structured metadata when the row stores fields beside its line, and a filter on it keeps the line (fixed)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  VictoriaLogs does not parse a line it keeps, so a stored level beside a JSON line comes from the pipeline that
+  wrote the row. Since profiles/json-extraction-list-exposes-only-listed (#981) the proxy hid such a level whenever
+  the line holds a level key (lineFieldExposure.hidesStoredLevel): a pipeline that copies the level from the line
+  into a field keeps a line Loki holds alone, and Loki shows no level label. An OpenTelemetry pipeline that writes the
+  whole record as a JSON line and stores the record's attributes and level beside it is the other case: Loki fed the
+  same record (the line plus structured metadata) shows level, and `{…} | level="warn"` keeps the warn lines. The
+  proxy answered no level and kept no line (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-05).
+
+  The proxy now tells the two apart by the row: when the row stores a field that is no key of its line (not an
+  internal field, a stream field, the level fields or a name the query's stages write), the pipeline stored the
+  record's attributes beside the line, and the stored level is the record's structured metadata
+  (storesFieldsBesideLine). A row whose every stored field is a key of its line (the level copied alone, or with the
+  other keys) keeps the earlier reading. The rule reads the row only; a row that holds both a level copied from the
+  line and other structured metadata is read as structured metadata. That matches a legacy Loki with OTLP ingest of
+  pod logs: on pod JSON log streams it shows level and detected_level as stored fields without a parser, on rows that
+  also store many fields that are no keys of the line (pod, node and resource attributes) (checked 2026-12-06).
+
+  Remaining difference on these rows: after `| json`, Loki renames the parsed level to level_extracted beside the
+  stored one; the proxy's log answer gives the parsed value under level (semantics/parsed-key-named-like-structured-metadata).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the record rows need a stored level beside a JSON line; TestStoredLevelBesideJSONLevelKey holds every route in process"
+compare:
+  mode: exact
+  fields: [status, lines, structured metadata]
+  expect: |
+    A record row shows level as structured metadata and a filter on it keeps the line; a row that copied the level
+    from its line shows no level.
+gap:
+  status: fixed
+  fixed_by: "(this pull request)"
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/stored_level_beside_line.go, lineFieldExposure.hidesStoredLevel call sites'
+  loki: 'structured metadata level is shown and filtered whatever the line holds'
+  proxy: 'shown when the row stores fields beside its line; hidden when every stored field is a key of the line'
+  planned_test: 'TestStoredLevelBesideJSONLevelKey, TestStoresFieldsBesideLine, TestLogQuery_ExtractionListHidesStoredLineLevel, TestCompat_JSONExtractionListExposesOnlyListed'
+  clusters: []
+  visual: none
+  visual_reason: 'no stack fixture writes a record with attributes beside a JSON line; the in-process tests hold the routes'

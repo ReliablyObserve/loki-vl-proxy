@@ -1213,6 +1213,9 @@
     "semantics/step-nonpositive-or-unparsable-is-400 | compare:observed",
     "semantics/step-nonpositive-or-unparsable-is-400 | gap:fixed",
     "semantics/step-nonpositive-or-unparsable-is-400 | query",
+    "semantics/stored-level-hidden-beside-json-level-key | compare:exact",
+    "semantics/stored-level-hidden-beside-json-level-key | gap:fixed",
+    "semantics/stored-level-hidden-beside-json-level-key | query",
     "semantics/stream-grouped-sum-skips-parsers | compare:exact",
     "semantics/stream-grouped-sum-skips-parsers | gap:fixed",
     "semantics/stream-grouped-sum-skips-parsers | perf",
@@ -2999,6 +3002,9 @@
     "internal/proxy/step_grammar_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-duration-grammar-wider-than-loki",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-nonpositive-or-unparsable-is-400",
+    "internal/proxy/stored_level_beside_line_test.go | loki_api_v1_query_range",
+    "internal/proxy/stored_level_beside_line_test.go | profiles/json-extraction-list-exposes-only-listed",
+    "internal/proxy/stored_level_beside_line_test.go | semantics/stored-level-hidden-beside-json-level-key",
     "internal/proxy/stored_level_series_limit_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/stream_grouped_parsers_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/proxy/stream_metadata_test.go | loki_api_v1_query_range",
@@ -4291,12 +4297,12 @@
       "any": 53,
       "api": 128,
       "drilldown": 78,
-      "explore": 297,
+      "explore": 298,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1057,
+      "go": 1058,
       "playwright": 3
     },
     "page_kinds": {
@@ -4318,7 +4324,7 @@
     "shape_covers_distinct": 137,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 557
+    "wired_items": 558
   },
   "gates": [
     "A/B shape selection",

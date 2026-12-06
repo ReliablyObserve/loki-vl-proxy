@@ -2294,11 +2294,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 			derived, derivedKey = &value, "|"+value
 		}
 
-		hideLevel := false
-		if exposure != nil && levelStr != "" && exposure.hidesStoredLevelOf(v.GetStringBytes("_msg")) {
-			_, streamLevel := parseStreamLabels(streamStr)["level"]
-			hideLevel = !streamLevel
-		}
+		hideLevel := exposure.hidesMetricRowLevel(v, levelStr, streamStr)
 		seriesEntry := p.manualSeriesEntry(lt, seriesCache, v, streamStr, levelStr, derived, derivedKey, groupBy, origGroupBy, byExplicit, includeParsedLabels, hideLevel)
 
 		current := seriesMap[seriesEntry.key]
@@ -3894,4 +3890,18 @@ func statsSpecOf(stats physical.VLStats) (statsCompatSpec, bool) {
 func statsQueryOf(logsqlQuery string) physical.VLStats {
 	stats, _ := translator.DecodeStats(logsqlQuery)
 	return stats
+}
+
+// hidesMetricRowLevel reports a range-metric row whose stored level is no
+// series label: a key of its line that no stage exposes (hidesStoredLevelOf),
+// on a row with no stream level that stores no field beside its line
+// (storesFieldsBesideLine).
+func (e *lineFieldExposure) hidesMetricRowLevel(v *fj.Value, levelStr, streamStr string) bool {
+	msg := v.GetStringBytes("_msg")
+	if e == nil || levelStr == "" || !e.hidesStoredLevelOf(msg) {
+		return false
+	}
+	stream := parseStreamLabels(streamStr)
+	_, streamLevel := stream["level"]
+	return !streamLevel && !e.storesFieldsBesideLine(msg, fjFieldNames(v), stream)
 }

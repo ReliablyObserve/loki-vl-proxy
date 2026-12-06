@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A stored `level` beside a JSON line that also holds a `level` key now shows as structured metadata when the row stores other fields that are no keys of its line, and `{…} | level="warn"` keeps the lines whose stored level is warn. An OpenTelemetry pipeline that writes the whole record as a JSON line and stores its attributes and level beside it (the jsonline API keeps the line unparsed) got no `level` and no line for a level filter; Loki fed the same record as the line plus structured metadata shows `level` and keeps the lines (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0). A row whose every stored field is a key of its line (a level copied from the line, alone or with the other keys) keeps today's answer: Loki holding the line alone shows no level. The rule reads the row only, so a row holding a level copied from its line beside other structured metadata now shows that level, as a legacy Loki with OTLP ingest of pod logs shows the stored level of rows that also store pod, node and resource attributes. After `| json` the parsed level of such a row is still answered under `level` where Loki answers `level_extracted` (semantics/parsed-key-named-like-structured-metadata). Log and range-metric cache keys move to `line-v6`: these answers are read again once after the upgrade.
+
 ## [2.441.0] - 2026-12-06
 
 ### Added
