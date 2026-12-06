@@ -25,10 +25,12 @@ why: |
   Reference: Loki 3.7.10 fed the same lines, with the mapped stored fields as structured metadata or stream labels
   under both names (the Loki that stores both), compared with the proxy on VictoriaLogs v1.49.0 and v1.54.0.
 
-  Still open, owner decision: an ungrouped metric over a parser (count_over_time, a binary operation, topk or
-  sum without over `| json`) still gains the other names for a parsed key, because the names of series are added
-  after evaluation (decision both-names-added-after-evaluation), where a parsed label is no longer told apart from
-  a stored one. A | drop of one name of a stream-stored mapped field drops every name of it (and the parsed
+  Still open (a difference main already has): a metric over a parser whose series keep the parsed labels (a bare
+  range aggregation such as count_over_time over `| json`, a binary operation on it, topk, sum without) still gives
+  a parsed key the other names, because the names of series are added after evaluation (decision
+  both-names-added-after-evaluation), where a parsed label is no longer told apart from a stored one. A vector
+  aggregation without grouping labels answers one series without labels and is not concerned. This is not
+  semantics/ungrouped-logfmt-count-drops-parsed-labels, a different defect that happens with no field mapping. A | drop of one name of a stream-stored mapped field drops every name of it (and the parsed
   name_extracted of a key named like one), where a Loki that stores both names drops the one name (same as before).
 request:
   method: GET
