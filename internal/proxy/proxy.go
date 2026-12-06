@@ -830,6 +830,15 @@ type Config struct {
 	SlowUpstreamThreshold time.Duration
 	// SlowQueryLogRawQueries puts the queries' text in slow lines; false puts their sha256 and length.
 	SlowQueryLogRawQueries bool
+	// LogCompact writes fewer log lines for the same facts (-log-compact): one line for a slow request that succeeds,
+	// one WARN line for a background call that ended by cancel or timeout, DEBUG for a routine upstream_request.
+	LogCompact bool
+	// LogFieldSchema is -log-field-schema: legacy (the default, today's keys), both (today's keys and the schema's
+	// keys) or otel (experimental: the schema's keys in place of the old keys they replace).
+	LogFieldSchema string
+	// LogBodyFormat is -log-body-format: event (the default, the body is the event name) or logfmt (the body is the
+	// event name followed by the operational keys as logfmt pairs).
+	LogBodyFormat string
 	// SlowQueryLogLevel is the level slow lines are logged at: warn (also when empty), info, debug, or off, which
 	// logs none and still counts the slow requests (ParseSlowQueryLogLevel).
 	SlowQueryLogLevel string
@@ -1258,6 +1267,9 @@ type Proxy struct {
 	slowQueryThreshold                 time.Duration
 	slowUpstreamThreshold              time.Duration
 	slowQueryLogRawQueries             bool
+	logCompact                         bool
+	logSchema                          logSchema // -log-field-schema
+	logBody                            logBody   // -log-body-format
 	slowLogLevel                       slog.Level
 	slowLogOff                         bool
 	logUser                            logUserHeader // -log-user-header and its trusted peers
@@ -1499,10 +1511,18 @@ func New(cfg Config) (*Proxy, error) {
 	if baseLogger == nil {
 		baseLogger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	}
-	logger := slog.New(NewRedactingHandler(&levelFilterHandler{
+	schema, err := ParseLogFieldSchema(cfg.LogFieldSchema)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ParseLogBodyFormat(cfg.LogBodyFormat)
+	if err != nil {
+		return nil, err
+	}
+	logger := slog.New(NewRedactingHandler(newBodyHandler(newSchemaHandler(&levelFilterHandler{
 		inner: baseLogger.Handler(),
 		min:   level,
-	})).With("component", "proxy")
+	}, schema), body))).With("component", "proxy")
 
 	maxConcurrent := cfg.MaxConcurrent
 	if maxConcurrent < 0 {
@@ -2038,6 +2058,9 @@ func New(cfg Config) (*Proxy, error) {
 		slowQueryThreshold:                    cfg.SlowQueryThreshold,
 		slowUpstreamThreshold:                 cfg.SlowUpstreamThreshold,
 		slowQueryLogRawQueries:                cfg.SlowQueryLogRawQueries,
+		logCompact:                            cfg.LogCompact,
+		logSchema:                             schema,
+		logBody:                               body,
 		slowLogLevel:                          slowLogLevel,
 		slowLogOff:                            slowLogOff,
 		logUser:                               logUser,
@@ -3198,7 +3221,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// sees the step Loki uses.
 	if wholeMs, subMs := lokiWholeMillisecondStep(r); subMs {
 		if wholeMs == 0 {
-			p.writeError(w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
+			p.writeErrorCtx(r.Context(), w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
 			p.recordRangeRequest(r.Context(), "query_range", http.StatusInternalServerError, time.Since(start))
 			return
 		}
@@ -3378,7 +3401,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if startNs, okS := parseLokiTimeToUnixNano(r.FormValue("start")); okS && !requestStepAligned(r) {
 		if endNs, okE := parseLokiTimeToUnixNano(r.FormValue("end")); okE {
 			if errMsg := p.checkQueryRangeLength(r.Context(), startNs, endNs); errMsg != "" {
-				p.writeError(w, http.StatusBadRequest, errMsg)
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, errMsg)
 				p.recordRangeRequest(r.Context(), "query_range", http.StatusBadRequest, time.Since(start))
 				return
 			}

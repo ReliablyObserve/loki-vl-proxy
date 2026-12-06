@@ -42,4 +42,5 @@ gap:
   loki: 'recorded answers: line into its 10 s sample, sample into its step'
   proxy: 'line into the step its own time falls in'
   planned_test: 'TestPatternsRangeEndingInsideASampleCountsItWhole (internal/proxy; the counts tier runs only for steps of whole samples there)'
-  clusters: []
+  clusters:
+    - '0e11fef0'

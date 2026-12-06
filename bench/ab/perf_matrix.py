@@ -397,7 +397,15 @@ def correctness_reference(base, shape, query, secs, step, end, tenant, timeout, 
 # split_queries_by_interval (test/e2e-compat/loki-local-config.yaml), so each one is the work of one of the whole
 # request's own splits. Only the answer is taken from the pieces: the Loki timing of such a row stays its timeout.
 STITCH_PARTITION_S = 3600
+# A window shorter than three hours has fewer than three hour pieces, too few for the whole-request check (the two
+# pieces around the middle cut, a smaller window than the whole): it is cut at quarter hours instead.
+STITCH_SHORT_PARTITION_S = 900
 STITCHED_KIND = "stitched-query-range"
+
+
+def stitch_partition(secs):
+    """The partition stitch_plan cuts a window of `secs` seconds at."""
+    return STITCH_PARTITION_S if secs >= 3 * STITCH_PARTITION_S else STITCH_SHORT_PARTITION_S
 
 
 def timed_out_row(row):
@@ -468,8 +476,9 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     if spelling:
         headers = {k: v for k, v in headers.items() if k.lower() != "cache-control"}
         headers["Cache-Control"] = "no-cache"
-    plan = stitch_plan(end - secs, end, step) if not shape.get("instant") and not shape.get("path") and not shape.get("logs") else []
-    record = dict(kind=STITCHED_KIND, partition_s=STITCH_PARTITION_S, end=end, history_start=end-secs-query_lookback(query),
+    part = stitch_partition(secs)
+    plan = stitch_plan(end - secs, end, step, part) if not shape.get("instant") and not shape.get("path") and not shape.get("logs") else []
+    record = dict(kind=STITCHED_KIND, partition_s=part, end=end, history_start=end-secs-query_lookback(query),
                   original_query=query, actual_query=actual, correctness_query_mode=mode,
                   correctness_cache_control="no-cache" if spelling else None, partitions=[], complete=False, problem="")
     if len(plan) < 3:  # the whole-request check asks two pieces at once: a smaller window than the whole needs three

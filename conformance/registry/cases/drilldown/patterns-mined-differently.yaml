@@ -52,3 +52,4 @@ gap:
   planned_test: 'TestPatternMinerMatchesLokisRecordedPatterns, TestPatternsLokiAnswerDependsOnTheOrderOfTiedLines (internal/proxy, recorded Loki answers); TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines (test/e2e-compat, live)'
   clusters:
     - 52dcf85a
+    - '7c1a4612'
