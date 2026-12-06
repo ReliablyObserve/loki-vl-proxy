@@ -45,6 +45,8 @@ type segVL struct {
 	calls []segCall
 	// fail, when set, answers a stats call with an error status and body.
 	fail func(call segCall) (int, string)
+	// delay, when set, holds a stats call this long before it answers.
+	delay func(call segCall) time.Duration
 }
 
 func newSegVL(t testing.TB) *segVL {
@@ -174,6 +176,13 @@ func (vl *segVL) serve(w http.ResponseWriter, r *http.Request) {
 	groups := map[string]*group{}
 	vl.mu.Lock()
 	vl.calls = append(vl.calls, call)
+	if vl.delay != nil {
+		if d := vl.delay(call); d > 0 {
+			vl.mu.Unlock()
+			time.Sleep(d)
+			vl.mu.Lock()
+		}
+	}
 	if vl.fail != nil {
 		if status, body := vl.fail(call); status != 0 {
 			vl.mu.Unlock()
@@ -439,7 +448,7 @@ func TestVolumeSegmentsRepeatWindowIsClockPhaseIndependent(t *testing.T) {
 					missing = append(missing, k)
 				}
 			}
-			jobs := volumeSegmentJobs(segs, missing)
+			jobs := volumeSegmentJobs(segs, missing, false)
 			var span time.Duration
 			for _, job := range jobs {
 				span += time.Duration(segs[job[len(job)-1]].end - segs[job[0]].start)
@@ -642,11 +651,6 @@ func TestVolumeSegmentsEdgeTable(t *testing.T) {
 			name:  "a window under 10 minutes is one whole-window call",
 			rows:  map[string][]segRow{"": {row(hour.Add(time.Minute), "x", 3)}},
 			steps: []step{{start: hour, end: hour.Add(9 * time.Minute), params: landingParams(), want: [][2]string{{"x", "3"}}, whole: true}},
-		},
-		{
-			name:  "a limit VictoriaLogs applies keeps the whole-window call",
-			rows:  map[string][]segRow{"": {{ts: hour.Add(time.Minute).UnixNano(), labels: map[string]string{"app": "x"}, size: 3}}},
-			steps: []step{{start: hour, end: hour.Add(2 * time.Hour), params: url.Values{"query": {`{app=~".+"}`}}, whole: true}},
 		},
 		{
 			// 10m20s ending now: the 20 seconds before the freshness window

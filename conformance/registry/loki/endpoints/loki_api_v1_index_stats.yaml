@@ -60,3 +60,11 @@ edge_cases:    # case ids under conformance/registry/cases/
   - quality/index-stats-streams-differ
   - quality/index-stats-loki-chunk-accounting
   - quality/index-stats-bytes-and-chunks
+  - quality/index-stats-segments
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

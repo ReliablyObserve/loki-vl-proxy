@@ -1,0 +1,65 @@
+id: quality/stats-segments-timeout-split
+title: A segmented volume or index/stats read whose fill times out keeps every segment that finished, and the next request reads only the rest (fixed)
+pending: true
+proves:
+  - loki_api_v1_index_volume
+  - loki_api_v1_index_stats
+  - backend-deadlines-and-cancellation
+consumer: drilldown
+why: |
+  A run of missing sealed segments of one level (hours, days) is one stats_query_range call, so a cold window costs
+  few calls. On a wide read (Logs Drilldown's landing volume over a large tenant) that one call can outlast the
+  request deadline: nothing was kept, and every retry read the whole run again and timed out again.
+
+  When a segment fill times out (the request's deadline, VictoriaLogs' query deadline, a 504 or a body VictoriaLogs
+  aborted: timedOutOrAborted), the read's later fills are one segment per call for an hour (a `:split` mark under
+  the read's key base, in the shared cache). Each call is shorter and runs beside the others (bounded by
+  -metadata-inventory-parallelism), and each segment is kept as soon as its call returns, so a retry reads only
+  what is still missing. Reads that never time out keep one call per run (the Drilldown request budgets do not
+  change).
+
+  The answer is never built from part of the segments: a request that cannot read them all answers like the
+  whole-window call (Loki's 504 for a timeout, or the endpoint's stale path where it has one), never a sum of what
+  finished.
+request:
+  method: GET
+  path: /loki/api/v1/index/volume
+  params:
+    query: '{service_name=~".+"}'
+    targetLabels: service_name
+    limit: "5000"
+    start: now-6h
+    end: now-2h
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  precondition: |
+    VictoriaLogs times out on the read of a run of hours, then on one hour, then answers.
+  verify:
+    blocked_by: proxy_only
+    reason: "the timeouts are injected into a fake VictoriaLogs (TestStatsSegmentsTimedOutFillIsSplitAndKept, TestIndexStatsSegmentsTimedOutFillIsKept); a live VictoriaLogs cannot be made to time out on one segment"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    Loki's 504 while a segment times out (never a partial sum); afterwards the whole-window answer, read with only
+    the segments that were missing.
+gap:
+  status: fixed
+  fixed_by: 'perf/volume-segments-and-index-stats'
+  impact: drilldown-visible
+  effort: S
+  area: 'internal/proxy/volume_segments.go (readStatsSegments, volumeSegmentJobs, statsSegmentSplitTTL)'
+  loki: 'volume splits by time are read and cached one by one (results cache); a timed-out query answers 504'
+  proxy: 'a run of hours read in one call that timed out kept nothing; every retry read the whole run again'
+  planned_test: 'proxy TestStatsSegmentsTimedOutFillIsSplitAndKept, TestIndexStatsSegmentsTimedOutFillIsKept'
+  clusters: []
+  visual: none
+  visual_reason: 'a latency and robustness change: answers are unchanged (whole-window differential); the failing request answers Loki''s 504 as before'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

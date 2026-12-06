@@ -880,6 +880,71 @@
     }
    ]
   },
+  "wide-metadata": {
+   "description": "Wide Logs Drilldown and Explore metadata reads over a whole environment, where VictoriaLogs scans every row of the window: the landing volume of every service and the index/stats hint of a wide selector. Measured cold, on an exact repeat and on a refresh that moves the window; the reads reuse every settled segment and read only the edges again.",
+   "ranges": [
+    "1h",
+    "3h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "WM1 landing volume of every service",
+     "path": "/loki/api/v1/index/volume",
+     "query": "{service_name=~\".+\"}",
+     "params": {
+      "limit": "5000",
+      "targetLabels": "service_name"
+     },
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app",
+      "User-Agent": "Grafana/13.2.1"
+     },
+     "ranges": [
+      "3h",
+      "24h"
+     ],
+     "covers": [
+      "loki_api_v1_index_volume",
+      "quality/index-volume-settled-segments",
+      "semantics/service-name-matches-every-row",
+      "quality/stats-segments-timeout-split"
+     ]
+    },
+    {
+     "name": "WM2 index stats of an environment",
+     "path": "/loki/api/v1/index/stats",
+     "query": "{env=\"production\"}",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
+     "covers": [
+      "loki_api_v1_index_stats",
+      "quality/index-stats-segments"
+     ]
+    },
+    {
+     "name": "WM3 landing volume by a primary label",
+     "path": "/loki/api/v1/index/volume",
+     "query": "{env=~\".+\"}",
+     "params": {"limit": "5000", "targetLabels": "env", "aggregateBy": "series"},
+     "headers": {"X-Query-Tags": "Source=grafana-lokiexplore-app", "User-Agent": "Grafana/13.2.1"},
+     "ranges": ["1h", "3h", "6h", "24h"],
+     "covers": ["loki_api_v1_index_volume", "quality/volume-direct-target-segments"]
+    },
+    {
+     "name": "WM4 landing label tab volume",
+     "path": "/loki/api/v1/index/volume",
+     "query": "{namespace=~\".+\"}",
+     "params": {"limit": "5000", "targetLabels": "namespace", "aggregateBy": "series"},
+     "headers": {"X-Query-Tags": "Source=grafana-lokiexplore-app", "User-Agent": "Grafana/13.2.1"},
+     "ranges": ["1h", "6h"],
+     "covers": ["loki_api_v1_index_volume", "quality/volume-direct-target-segments"]
+    }
+   ]
+  },
   "loki-profile-otel-metadata": {
    "description": "OTel structured-metadata filters in the Loki-compatible profile: the underscore spelling Loki accepts (log query and the Explore log volume, pushed down to VictoriaLogs stats) and the dotted spelling Loki rejects with a parse error (the proxy used to run it on the raw-row path). Run with the control set.",
    "ranges": [

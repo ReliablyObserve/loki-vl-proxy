@@ -419,11 +419,7 @@ func volumeStatsQuery(req volumeRequest, logsqlQuery string, plan volumePlan, op
 	if req.stepNs > 0 {
 		// stats_query_range aligns start/end to the step; Loki's first and last
 		// buckets cover only the requested range.
-		b.WriteString(" | filter _time:[")
-		b.WriteString(time.Unix(0, req.startNs).UTC().Format(time.RFC3339Nano))
-		b.WriteString(", ")
-		b.WriteString(time.Unix(0, req.endNs).UTC().Format(time.RFC3339Nano))
-		b.WriteString(")")
+		b.WriteString(statsWindowClip(req.startNs, req.endNs))
 	}
 	groupFields := []string{volumeStreamField}
 	if optimised {
@@ -471,6 +467,14 @@ func volumeStatsQuery(req volumeRequest, logsqlQuery string, plan volumePlan, op
 	return b.String()
 }
 
+// statsWindowClip is the filter pipe that keeps the rows of [startNs, endNs)
+// in a stats_query_range query, whose own range VictoriaLogs aligns to the
+// step.
+func statsWindowClip(startNs, endNs int64) string {
+	return " | filter _time:[" + time.Unix(0, startNs).UTC().Format(time.RFC3339Nano) + ", " +
+		time.Unix(0, endNs).UTC().Format(time.RFC3339Nano) + ")"
+}
+
 func (p *Proxy) computeVolume(ctx context.Context, req volumeRequest) (map[string]interface{}, error) {
 	query := req.query
 	if strings.TrimSpace(query) == "" {
@@ -484,8 +488,16 @@ func (p *Proxy) computeVolume(ctx context.Context, req volumeRequest) (map[strin
 	if result, handled, err := p.computeVolumeSegmented(ctx, req, logsqlQuery, plan); handled {
 		return result, err
 	}
+	var route statsSegmentRoute
+	if req.stepNs == 0 {
+		route = p.volumeSegmentRouteFor(ctx, volumeSegmentReadFor(req, logsqlQuery, plan))
+	}
 	optimisedQuery := volumeStatsQuery(req, logsqlQuery, plan, true)
+	readStart := time.Now()
 	body, err := p.fetchVolumeStats(ctx, req, optimisedQuery)
+	if p.noteStatsWholeRead(route, time.Since(readStart), err) {
+		p.fillStatsSegmentsInBackground(ctx, route, req.startNs, req.endNs, volumeSegmentReadFor(req, logsqlQuery, plan))
+	}
 	if err != nil {
 		plainQuery := volumeStatsQuery(req, logsqlQuery, plan, false)
 		if plainQuery == optimisedQuery || !isUpstreamQueryRejected(err) {

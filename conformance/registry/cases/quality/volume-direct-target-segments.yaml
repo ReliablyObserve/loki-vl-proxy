@@ -1,0 +1,79 @@
+id: quality/volume-direct-target-segments
+title: A Logs Drilldown landing volume by a primary label (one stored field) reuses settled segments (fixed)
+pending: true
+proves:
+  - loki_api_v1_index_volume
+  - backend-admission-and-heavy-query-queueing
+consumer: drilldown
+why: |
+  Logs Drilldown's landing page asks /loki/api/v1/index/volume for the volume of its primary label over the picked
+  range: `{service_name=~".+"}` by service_name by default, `{env=~".+"}` by env when env is the primary label, and
+  `{namespace=~".+"}` by namespace on a label tab. A volume whose target is one stored field was always one
+  VictoriaLogs read over the whole window, with VictoriaLogs' own `sort | limit` (plan.pushLimit), and never used the
+  settled segments of quality/index-volume-settled-segments. So every load and every refresh scanned every line of
+  the window, and the wait grew with the window.
+
+  Such a volume is now segmented like the others. A segment holds every row of its window, read without
+  VictoriaLogs' sort and limit, and the proxy names, limits and orders the summed rows as Loki does (volumeResult: by
+  volume, then by series name; Loki applies its limit to the merged volumes). Settled segments are kept in the read
+  cache (memory, disk, owner peer), and a refresh reads only the edges. Segments over the request's byte budget answer
+  with today's whole-window call.
+
+  Such a volume follows the route of quality/index-volume-settled-segments: one whole-window read, sorted and limited
+  by VictoriaLogs as before, while that read is fast, segments for an hour after a slow
+  or timed-out whole-window read, with the window's segments filled in the background after a slow read that
+  answered.
+
+  Proof: TestVolumeSegmentsDirectTargetMatchesWholeWindow (random windows, targets env, namespace and pod, limits 1,
+  2, 5 and 5000 with ties at the cut, aggregateBy=series: the segmented answer equals the VictoriaLogs-limited
+  whole-window answer; no segment read carries a sort or limit; a moved window reads only its edges),
+  TestVolumeDirectTargetSegmentsOnVictoriaLogs (the same differential against VictoriaLogs v1.49.0 and v1.54.0
+  themselves, LVP_RUN_ORACLES=1),
+  TestVolumeSegmentsSlowReadFillsInBackground (a slow read answers with one call, its window's segments are filled
+  in the background, the refresh after it reads only its edges; a failed or cancelled read starts no fill),
+  TestVolumeSegmentsRoute (fast whole read kept, slow and timed-out reads move, 0 always, negative never, for a
+  direct and a derived target), TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat (the e2e proxy reads every volume
+  from segments, against Loki), TestFleetPeerCacheProof (segments across replicas).
+request:
+  method: GET
+  path: /loki/api/v1/index/volume
+  params:
+    query: '{env=~".+"}'
+    targetLabels: env
+    limit: "5000"
+    aggregateBy: series
+    start: now-6h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+  precondition: |
+    The same request asked again with start and end moved by a few seconds (a refresh), after a whole-window read
+    took -volume-segments-after or more.
+  verify:
+    blocked_by: moved_window
+    reason: "a second ask with the window moved by a few seconds, compared with one whole-window ask"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    The answer of one whole-window read over the same window (series, bytes, order, limit, timestamp, resultType).
+gap:
+  status: fixed
+  fixed_by: 'perf/volume-direct-target-segments'
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/volume_segments.go (computeVolumeSegmented, volumeSegmentReadFor, statsSegmentRoute); internal/proxy/volume.go computeVolume'
+  loki: 'volume splits summed per series name, the limit applied once to the merged volumes, settled splits cached'
+  proxy: 'a volume of one stored field was always one VictoriaLogs-limited read of the whole window'
+  planned_test: 'proxy TestVolumeSegmentsDirectTargetMatchesWholeWindow, TestVolumeSegmentsRoute, TestVolumeDirectTargetSegmentsOnVictoriaLogs; e2e TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat; fleet TestFleetPeerCacheProof volume layer'
+  clusters: []
+  visual: none
+  visual_reason: 'a latency change: answers equal the whole-window read, proven by the differential; the A/B rows show the landing page timings'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

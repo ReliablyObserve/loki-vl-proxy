@@ -1,0 +1,75 @@
+id: quality/index-stats-segments
+title: A slow /index/stats moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window count, its end included like Loki's (fixed)
+pending: true
+proves:
+  - loki_api_v1_index_stats
+  - backend-admission-and-heavy-query-queueing
+consumer: explore
+why: |
+  Grafana's Loki data source asks /loki/api/v1/index/stats for the selector of every query edited in Explore (the
+  "this query will process" hint) and again on every run and refresh, with the window moved by a few seconds. The
+  proxy answered each with one VictoriaLogs read over the whole window (`count() entries, count_uniq_hash(_stream_id)
+  streams`), keyed by the exact window, so every refresh read the whole window again, and identical reads queued
+  behind one slow read. On a wide selector over hours of a large tenant such a read can take tens of seconds, and
+  the requests behind it wait up to the request deadline.
+
+  A query whose whole-window read took -index-stats-segments-after (default 1s) or more, or timed out, is read for an
+  hour from the segments of an instant volume (quality/index-volume-settled-segments); a fast read keeps the one
+  whole-window read, because a selector of stream labels is counted by VictoriaLogs from its stream index in
+  milliseconds, where per-stream segment rows cost more than they save (measured on a 5000-stream stack: 7 calls and
+  about 80 ms cold against one call of about 7 ms). The segments are
+  UTC-aligned day, hour, 5-minute and minute segments, sealed segments kept in the shared read cache (memory, disk
+  and the owner peer) under `vlidxseg-v1` keys with the tenant, routing scope, auth scope and the rendered query (no delete
+  epoch: see quality/index-volume-settled-segments), the edges read on every request. Lines are additive over disjoint time ranges, streams are not: a
+  segment holds its lines and the 64-bit hashes of its streams (from `stats by (_stream_id) count()`), and the
+  window's answer is the union of the segments' streams with their lines summed, the same numbers as the whole-window
+  count. Windows under
+  10 minutes, a rejected segment query and segment rows over -backend-max-buffered-response-bytes for the request
+  keep the whole-window read. Identical requests in flight share every segment read and edge read.
+
+  Loki counts a line at the window's end; VictoriaLogs reads `end` as exclusive (since v1.36.0), and the
+  whole-window read sent Loki's end unchanged, so a line exactly at the end was not counted. Both reads now send
+  one nanosecond more (indexStatsVLEnd), and the differential holds windows that end on a line.
+
+  Measured with a fake VictoriaLogs (TestIndexStatsSegmentsReuse, 6h window moved by 7 s per request): cold 7 calls
+  over the 6h; each moved request 2 calls over 11 minutes (the moved start and the unsealed tail) instead of one
+  call over 6h; an exact repeat 0 calls.
+request:
+  method: GET
+  path: /loki/api/v1/index/stats
+  params:
+    query: '{env="production"}'
+    start: now-6h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The same request answered once, then asked again with start and end moved by a few seconds (a refresh).
+  verify:
+    blocked_by: moved_window
+    reason: "a second ask with the window moved by a few seconds, compared with one whole-window ask"
+compare:
+  mode: exact
+  fields: [status, streams, entries]
+  expect: |
+    The answer of one whole-window count over the same window, its end included (streams with a line in the window,
+    lines); the moved request reads only the moved start and the last -max-stats-cache-freshness from VictoriaLogs.
+gap:
+  status: fixed
+  fixed_by: 'perf/volume-segments-and-index-stats'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/index_stats_segments.go (computeIndexStatsSegmented, indexStatsVLEnd); internal/proxy/volume_segments.go (readStatsSegments); internal/proxy/label_handlers.go computeIndexStatsResult'
+  loki: 'index/stats from index and chunk metadata (quality/index-stats-loki-chunk-accounting); a line at end is counted'
+  proxy: 'every moved window one whole-window VictoriaLogs read; a line exactly at end not counted'
+  planned_test: 'proxy TestIndexStatsSegmentsRoute, TestIndexStatsSegmentKindReadsAndKeeps, TestIndexStatsSegmentsMatchWholeWindowAndLoki, TestIndexStatsSegmentsReuse, TestIndexStatsSegmentsConcurrentRequestsShareEveryCall, TestIndexStatsSegmentsTimedOutFillIsKept, TestIndexStats_WindowLikeLoki, TestIndexStats_DifferentialVsLokiReference, FuzzIndexStatsWindowLikeLoki; e2e TestDrilldown_IndexStatsLikeLoki; fleet TestFleetPeerCacheProof index_stats_segments'
+  clusters: []
+  visual: none
+  visual_reason: 'a latency change: every answer equals the whole-window count, proven by the segments-on/off differential over random windows; Explore shows the number only as a hint'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

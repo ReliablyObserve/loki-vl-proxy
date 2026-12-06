@@ -108,6 +108,7 @@ func TestVolume_InstantReportsLineBytesAtRequestEnd(t *testing.T) {
 			`{"metric":{"__name__":"_b","app":"a"},"value":[1789451580,"11880"]}]}}`
 	})
 	p := newTestProxy(t, vl.URL)
+	p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 
 	code, resp := serveVolumeTest(t, p, false, volumeParams("query", `{app=~"a|b"}`, "start", "1789450500", "end", "1789451580.5"))
 	if code != http.StatusOK {
@@ -186,6 +187,7 @@ func TestVolume_LastSampleIsTheEndRoundedUpToTheMillisecond(t *testing.T) {
 					`{"metric":{"__name__":"_b","app":"a"},"value":[1,"42"]}]}}`
 			})
 			p := newTestProxy(t, vl.URL)
+			p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 			params := volumeParams("query", `{app="a"}`, "start", "1789450500", "end", tc.end)
 			if rangeQuery {
 				params.Set("step", "2000")

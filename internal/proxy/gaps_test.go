@@ -24,7 +24,9 @@ import (
 // streams of the requested window. The proxy asked /select/logsql/hits with a
 // 1h step, which widens the window to whole buckets (a 1h window off the hour
 // counted about 1.4x Loki's entries on the visual-proof stack) and has no
-// stream count, so streams was always 1.
+// stream count, so streams was always 1. A window too short to split into
+// segments (index_stats_segments.go) is one stats row; Loki counts a line at
+// end, so VictoriaLogs, whose end is exclusive, is asked one nanosecond more.
 //
 // conformance: loki_api_v1_index_stats
 func TestGap_IndexStats_CountsTheRequestedWindow(t *testing.T) {
@@ -40,7 +42,7 @@ func TestGap_IndexStats_CountsTheRequestedWindow(t *testing.T) {
 
 	p := newGapTestProxy(t, vlBackend.URL)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/loki/api/v1/index/stats?query=%7Bapp%3D%22nginx%22%7D&start=1790871720000000000&end=1790875320000000000", nil)
+	r := httptest.NewRequest("GET", "/loki/api/v1/index/stats?query=%7Bapp%3D%22nginx%22%7D&start=1790871720000000000&end=1790872020000000000", nil)
 	p.handleIndexStats(w, r)
 
 	if receivedPath != "/select/logsql/query" {
@@ -49,7 +51,7 @@ func TestGap_IndexStats_CountsTheRequestedWindow(t *testing.T) {
 	if q := form.Get("query"); !strings.HasSuffix(q, "| stats count() entries, count_uniq_hash(_stream_id) streams") {
 		t.Fatalf("stats query %q", q)
 	}
-	if form.Get("start") != "1790871720000000000" || form.Get("end") != "1790875320000000000" || form.Get("step") != "" {
+	if form.Get("start") != "1790871720000000000" || form.Get("end") != "1790872020000000001" || form.Get("step") != "" {
 		t.Fatalf("window start=%q end=%q step=%q, want the requested window and no buckets", form.Get("start"), form.Get("end"), form.Get("step"))
 	}
 	if got, want := strings.TrimSpace(w.Body.String()), `{"streams":13513,"chunks":13513,"bytes":28927900,"entries":289279}`; got != want {
@@ -58,7 +60,9 @@ func TestGap_IndexStats_CountsTheRequestedWindow(t *testing.T) {
 }
 
 // TestGap_IndexStats_ConcurrentIdenticalRequestsShareOneCall: identical index
-// stats requests in flight together cost VictoriaLogs one stats query.
+// stats requests in flight together cost VictoriaLogs one stats query (a
+// window too short for segments; TestIndexStatsSegments_ConcurrentRequestsShareEveryCall
+// holds a segmented one).
 //
 // conformance: loki_api_v1_index_stats
 func TestGap_IndexStats_ConcurrentIdenticalRequestsShareOneCall(t *testing.T) {
@@ -80,7 +84,7 @@ func TestGap_IndexStats_ConcurrentIdenticalRequestsShareOneCall(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest("GET", "/loki/api/v1/index/stats?query=%7Bapp%3D%22nginx%22%7D&start=1790871720000000000&end=1790875320000000000", nil)
+			r := httptest.NewRequest("GET", "/loki/api/v1/index/stats?query=%7Bapp%3D%22nginx%22%7D&start=1790871720000000000&end=1790872020000000000", nil)
 			p.handleIndexStats(w, r)
 			bodies[i] = strings.TrimSpace(w.Body.String())
 		}(i)
@@ -116,6 +120,7 @@ func TestGap_Volume_QueriesVLHits(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newGapTestProxy(t, vlBackend.URL)
+	p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/loki/api/v1/index/volume?query=%7Bnamespace%3D%22prod%22%7D&start=1705312200000000000&end=1705312800000000000", nil)
 	p.handleVolume(w, r)

@@ -273,7 +273,20 @@ class RangeCellsTest(unittest.TestCase):
                      "internal/proxy/label_metadata.go", "internal/cache/cache.go"):
             result = selection.select([path])
             self.assertNotIn("runtime_proof", result, path)
-            self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in LABEL_BROWSER}, path)
+            cells = dict(result["cells"])
+            # The wide-metadata set (the landing volumes WM1 and WM3, the index stats hint WM2, the label tab
+            # volume WM4) measures volume and index stats code at its shapes' own ranges, beside the label browser.
+            wide = {k: cells.pop(k) for k in list(cells) if k.startswith("wide-metadata/")}
+            self.assertEqual(cells, {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in LABEL_BROWSER}, path)
+            for name, ranges in wide.items():
+                self.assertIn(name, {"wide-metadata/WM1 landing volume of every service": ["3h", "24h"],
+                                     "wide-metadata/WM2 index stats of an environment": ["1h", "6h"],
+                                     "wide-metadata/WM3 landing volume by a primary label": ["1h", "3h", "6h", "24h"],
+                                     "wide-metadata/WM4 landing label tab volume": ["1h", "6h"]}, path)
+                self.assertEqual(ranges, {"wide-metadata/WM1 landing volume of every service": ["3h", "24h"],
+                                          "wide-metadata/WM2 index stats of an environment": ["1h", "6h"],
+                                          "wide-metadata/WM3 landing volume by a primary label": ["1h", "3h", "6h", "24h"],
+                                          "wide-metadata/WM4 landing label tab volume": ["1h", "6h"]}[name], path)
 
     def test_repository_other_shapes_keep_1h(self):
         # A broad change selects many sets; only the label browser shapes and the nested spelling

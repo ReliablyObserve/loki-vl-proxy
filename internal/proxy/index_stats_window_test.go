@@ -24,14 +24,23 @@ type indexStatsRow struct {
 	ns             int64
 }
 
-// indexStatsFakeVL answers the proxy's `| stats count() entries,
-// count_uniq_hash(_stream_id) streams` over the rows of the requesting tenant
-// whose time lies in VictoriaLogs' inclusive [start, end] (a missing bound is
-// open), the way VictoriaLogs evaluates that stats row.
+// indexStatsFakeVL answers the proxy's index/stats reads over the rows of the
+// requesting tenant whose time lies in VictoriaLogs' [start, end) (end is
+// exclusive since v1.36.0; a missing bound is open), the way VictoriaLogs
+// evaluates them: the whole-window `| stats count() entries,
+// count_uniq_hash(_stream_id) streams` row, and a segment's `| stats by
+// (_stream_id) count() as entries` as a stats_query vector or, clipped by its
+// `_time` filter, a stats_query_range matrix of epoch-aligned [T, T+step)
+// buckets labelled by T.
 type indexStatsFakeVL struct {
 	mu      sync.Mutex
 	rows    []indexStatsRow
 	windows []string // "start end" of every call
+	calls   int
+	block   func(r *http.Request) bool // a call it holds until the request ends
+	// wholeDelay delays the whole-window read; markWhole tags its window "|whole".
+	wholeDelay time.Duration
+	markWhole  bool
 }
 
 func (f *indexStatsFakeVL) set(rows []indexStatsRow) {
@@ -43,8 +52,11 @@ func (f *indexStatsFakeVL) set(rows []indexStatsRow) {
 func (f *indexStatsFakeVL) server(t testing.TB) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.URL.Path != "/select/logsql/query" || !strings.HasSuffix(r.Form.Get("query"), "| stats count() entries, count_uniq_hash(_stream_id) streams") {
-			http.Error(w, "unexpected request "+r.URL.Path+" "+r.Form.Get("query"), http.StatusTeapot)
+		query := r.Form.Get("query")
+		whole := r.URL.Path == "/select/logsql/query" && strings.HasSuffix(query, "| stats count() entries, count_uniq_hash(_stream_id) streams")
+		segment := (r.URL.Path == "/select/logsql/stats_query" || r.URL.Path == "/select/logsql/stats_query_range") && strings.HasSuffix(query, indexStatsSegmentStats)
+		if !whole && !segment {
+			http.Error(w, "unexpected request "+r.URL.Path+" "+query, http.StatusTeapot)
 			return
 		}
 		lo, hi := int64(math.MinInt64), int64(math.MaxInt64)
@@ -54,21 +66,90 @@ func (f *indexStatsFakeVL) server(t testing.TB) *httptest.Server {
 		if e := r.Form.Get("end"); e != "" {
 			hi, _ = strconv.ParseInt(e, 10, 64)
 		}
+		var step int64
+		if r.URL.Path == "/select/logsql/stats_query_range" {
+			d, err := time.ParseDuration(r.Form.Get("step"))
+			if err != nil || d <= 0 {
+				http.Error(w, "bad step", http.StatusBadRequest)
+				return
+			}
+			step = int64(d)
+			if a, b, ok := segClip(query); ok {
+				if a > lo {
+					lo = a
+				}
+				if b < hi {
+					hi = b
+				}
+			}
+		}
 		tenant := r.Header.Get("AccountID")
 		if tenant == "" {
 			tenant = "0" // the default tenant
 		}
 		f.mu.Lock()
-		f.windows = append(f.windows, r.Form.Get("start")+" "+r.Form.Get("end"))
+		f.calls++
+		window := r.Form.Get("start") + " " + r.Form.Get("end")
+		if whole && f.markWhole {
+			window += "|whole"
+		}
+		f.windows = append(f.windows, window)
+		block := f.block != nil && f.block(r)
+		delay := time.Duration(0)
+		if whole {
+			delay = f.wholeDelay
+		}
+		type key struct {
+			bucket int64
+			stream string
+		}
+		counts := map[key]int{}
+		var order []key
 		entries, streams := 0, map[string]bool{}
 		for _, row := range f.rows {
-			if row.tenant == tenant && row.ns >= lo && row.ns <= hi {
+			if row.tenant == tenant && row.ns >= lo && row.ns < hi {
 				entries++
 				streams[row.stream] = true
+				k := key{stream: row.stream}
+				if step > 0 {
+					k.bucket = row.ns - ((row.ns%step)+step)%step
+				}
+				if counts[k] == 0 {
+					order = append(order, k)
+				}
+				counts[k]++
 			}
 		}
 		f.mu.Unlock()
-		_, _ = fmt.Fprintf(w, `{"entries":"%d","streams":"%d"}`+"\n", entries, len(streams))
+		if block {
+			<-r.Context().Done()
+			return
+		}
+		time.Sleep(delay)
+		if whole {
+			_, _ = fmt.Fprintf(w, `{"entries":"%d","streams":"%d"}`+"\n", entries, len(streams))
+			return
+		}
+		var b strings.Builder
+		b.WriteString(`{"status":"success","data":{"resultType":"`)
+		if step > 0 {
+			b.WriteString(`matrix","result":[`)
+		} else {
+			b.WriteString(`vector","result":[`)
+		}
+		for i, k := range order {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `{"metric":{"__name__":"entries","_stream_id":%q},`, k.stream)
+			if step > 0 {
+				fmt.Fprintf(&b, `"values":[[%d,"%d"]]}`, k.bucket/int64(time.Second), counts[k])
+			} else {
+				fmt.Fprintf(&b, `"value":[%d,"%d"]}`, hi/int64(time.Second), counts[k])
+			}
+		}
+		b.WriteString(`]}}`)
+		_, _ = w.Write([]byte(b.String()))
 	}))
 	t.Cleanup(srv.Close)
 	return srv

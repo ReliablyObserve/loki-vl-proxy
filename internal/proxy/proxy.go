@@ -891,6 +891,15 @@ type Config struct {
 	// detected_field_values request will spend in the slow log-scan
 	// fallback path (parser pipeline + high-cardinality field). 0 disables.
 	DrilldownScanTimeout time.Duration
+
+	// IndexStatsSegmentsAfter is how long a whole-window /index/stats read of
+	// a query may take before its reads use time segments
+	// (index_stats_segments.go); 0 always, negative never.
+	IndexStatsSegmentsAfter time.Duration
+
+	// VolumeSegmentsAfter is the same for an instant /index/volume
+	// (volume_segments.go): 0 always, negative never.
+	VolumeSegmentsAfter time.Duration
 }
 
 // DerivedField extracts a value from log lines and creates a link (e.g., to a trace backend).
@@ -1273,6 +1282,10 @@ type Proxy struct {
 	// empty-cache guard) is not persisted — the next request retries with
 	// a fresh budget.
 	drilldownScanTimeout time.Duration
+	// indexStatsSegmentsAfter is -index-stats-segments-after.
+	indexStatsSegmentsAfter time.Duration
+	// volumeSegmentsAfter is -volume-segments-after.
+	volumeSegmentsAfter time.Duration
 	// handler is the decomposed view of this Proxy's deps + config + state.
 	// Populated alongside the existing fields during the Task 9 migration.
 	handler *Handler
@@ -2051,6 +2064,8 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownChartMaxBytes:                max(cfg.DrilldownChartMaxBytes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
+		indexStatsSegmentsAfter:               cfg.IndexStatsSegmentsAfter,
+		volumeSegmentsAfter:                   cfg.VolumeSegmentsAfter,
 	}
 	p.observeLearnedAliases(p.labelTranslator)
 	if p.debugVLCallsHeader {

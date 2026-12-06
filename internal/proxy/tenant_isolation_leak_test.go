@@ -106,7 +106,11 @@ func newTenantLeakFleet(t *testing.T) *tenantLeakFleet {
 			BackendURL: vl.URL, Cache: c, CompatCache: cache.New(5*time.Minute, 10000), LogLevel: "error",
 			PeerCache: pc, PeerAuthToken: peerToken,
 			AuthEnabled: true,
-			TenantMap:   map[string]TenantMapping{"team-a": {AccountID: "1", ProjectID: "0"}, "team-b": {AccountID: "2", ProjectID: "0"}},
+			// index/stats and volume keep their whole-window read, as -index-stats-segments-after and
+			// -volume-segments-after do for a fast read. The segment keys carry the tenant (TestStatsSegmentsSettledTTLAndDeleteQuietPeriod, credential_scoped_entries_test.go).
+			IndexStatsSegmentsAfter: time.Hour,
+			VolumeSegmentsAfter:     time.Hour,
+			TenantMap:               map[string]TenantMapping{"team-a": {AccountID: "1", ProjectID: "0"}, "team-b": {AccountID: "2", ProjectID: "0"}},
 		})
 		if err != nil {
 			t.Fatal(err)

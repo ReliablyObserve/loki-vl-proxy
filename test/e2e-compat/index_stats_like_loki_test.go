@@ -170,7 +170,7 @@ func lokiSeriesCount(t *testing.T, selector string, start, end time.Time) int {
 // a window that cuts the chunks (where Loki's index/stats pro-rates), and a
 // request without start reads Loki's default hour (or `since`).
 //
-// conformance: loki_api_v1_index_stats, quality/index-stats-default-window, quality/index-stats-streams-differ, quality/index-stats-loki-chunk-accounting
+// conformance: loki_api_v1_index_stats, quality/index-stats-default-window, quality/index-stats-streams-differ, quality/index-stats-loki-chunk-accounting, quality/index-stats-segments
 func TestDrilldown_IndexStatsLikeLoki(t *testing.T) {
 	fx := ensureIndexStatsFixture(t)
 	old := fmt.Sprintf(`{probe=%q, part="old"}`, fx.probe)
