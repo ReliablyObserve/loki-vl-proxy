@@ -164,7 +164,7 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 				withLevel["level"] = string(level)
 				stream = withLevel
 			}
-			row := lineRow{line: stored, keys: jsonLineKeys(stored), stream: stream}
+			row := lineRow{line: stored, keys: exposure.rowLineKeys(stored, fjFieldNames(value), stream), stream: stream}
 			drop = exposure.dropsRow(&row)
 		}
 		vlFJParserPool.Put(parser)
