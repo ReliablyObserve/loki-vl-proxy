@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.441.0] - 2026-12-06
+
 ### Added
 
 - `-log-field-schema` (default `legacy`: the log output of earlier releases, byte for byte) adds keys beside the existing ones. `both` adds the standard keys `event.name`, `error.type` and `exception.message` on a failure, `trace_id` and `span_id` (from an incoming W3C `traceparent` header), a per-request id `loki_vl_proxy.request_id` on every line of a client request, and `loki_vl_proxy.*` companions of the operational keys with durations in milliseconds. `otel` is experimental and leaves out an old key whose companion carries the same information. The request id is for the logs only: it is not sent to VictoriaLogs, not part of a cache key and not a metric label
