@@ -20,6 +20,12 @@ const (
 	// RuleDropErrorKeepsLine: `| drop __error__` after the last parser keeps
 	// the lines a parser failed on, without the error label.
 	RuleDropErrorKeepsLine RuleID = "loki-3.7/drop-error-keeps-line"
+	// RuleParsedLabelOneName: a label a stage writes from the line (a parser
+	// key, a capture, a label_format target) has one name; no other name of a
+	// stored field joins it. Read on demand (Plan.Parsed), like SeriesLabels,
+	// so a plan that does not ask pays nothing and Resolve keeps its
+	// allocation lock.
+	RuleParsedLabelOneName RuleID = "loki-3.7/parsed-label-one-name"
 )
 
 // OffsetKind says how the range aggregations of a query carry offsets.
