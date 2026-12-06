@@ -38,6 +38,12 @@ const (
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
 	MetadataSeriesReadRows
+	// InventoryCountBudget bounds the wait for one validation row count of the label inventory
+	// (-inventory-count-budget); past it the bucket is listed without the count. InventoryCountSlowFor is how long a
+	// scope whose count ran past the budget lists without counting (-inventory-count-slow-for). Neither answers an
+	// error; both are durations in nanoseconds.
+	InventoryCountBudget
+	InventoryCountSlowFor
 
 	// Count is the number of IDs, None included.
 	Count
@@ -58,6 +64,8 @@ const (
 	UnitRows
 	UnitEntries
 	UnitBytes
+	// UnitDuration is a time.Duration in nanoseconds.
+	UnitDuration
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -90,6 +98,8 @@ var specs = [Count]struct {
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
+	InventoryCountBudget:   {"inventory_count_budget", UnitDuration},
+	InventoryCountSlowFor:  {"inventory_count_slow_for", UnitDuration},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

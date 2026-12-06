@@ -36,9 +36,6 @@ const (
 	streamLabelNamesTTL = time.Minute
 	// streamLabelNamesRetry spaces refreshes after a failed or timed out one.
 	streamLabelNamesRetry = 30 * time.Second
-	// streamLabelNamesRefreshTimeout bounds one refresh, which runs detached
-	// from the request that triggered it.
-	streamLabelNamesRefreshTimeout = time.Second
 	// streamLabelNamesMaxTenants bounds the per-tenant (and auth scope) entries.
 	streamLabelNamesMaxTenants = 1024
 )
@@ -304,12 +301,20 @@ func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
 }
 
 // refreshStreamLabelNames lists the stream label names over the recent window
-// within its own deadline and stores them in e while e is still key's entry
-// (ReloadTenantMap drops the entries a refresh may still be listing for).
+// and stores them in e while e is still key's entry (ReloadTenantMap drops the
+// entries a refresh may still be listing for).
+//
+// The refresh is the proxy's own work, not the request's that started it: it
+// runs detached from that request, one at a time per tenant, and no query waits
+// for it. So it gets the background timeout every other detached metadata
+// refresh gets (labelBackgroundTimeout), not a deadline a client could feel: a
+// listing is several VictoriaLogs calls, and a deadline near one call's normal
+// time (it was 1 s) cut the listing off and abandoned its calls in flight.
+// Shutdown cancels it, which is not a failure.
 func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelNamesKey, e *streamLabelNamesEntry) {
 	started := time.Now()
 	defer p.streamLabelNames.wg.Done()
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, quietUpstreamFailuresKey{}, true), streamLabelNamesRefreshTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, quietUpstreamFailuresKey{}, true), p.labelBackgroundTimeout())
 	defer cancel()
 	defer context.AfterFunc(p.streamLabelNames.base, cancel)()
 	end := started.Truncate(time.Minute)
@@ -335,7 +340,11 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelName
 	}
 	st.mu.Unlock()
 	outcome := "refresh"
-	if err != nil {
+	switch {
+	case err != nil && p.streamLabelNames.base.Err() != nil:
+		// Shutdown stopped it: the proxy's own cancel, not a failure.
+		outcome = "refresh_canceled"
+	case err != nil:
 		outcome = "refresh_error"
 		p.log.Warn("stream label names refresh failed; queries keep the last known names", "error", err, "duration", time.Since(started))
 	}

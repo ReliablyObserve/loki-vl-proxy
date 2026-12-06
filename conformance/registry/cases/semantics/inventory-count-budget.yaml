@@ -1,0 +1,52 @@
+id: semantics/inventory-count-budget
+title: /labels does not wait for a slow validation count of the label inventory
+pending: true
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_labels
+consumer: explore
+why: |
+  Loki answers /labels from its index in milliseconds. The proxy's label
+  inventory counts a bucket's rows before it lists the bucket, so a later
+  count can confirm the cached listing cheaply. On a large tenant the count
+  is the slow part: seconds to tens of seconds, against under two seconds
+  for the listing, and /labels from Explore waited for it until the
+  client's timeout (504).
+  A count now waits at most -inventory-count-budget (2s, through the limit
+  resolver). Past it the proxy stops the count (counted as
+  backend_call_abandoned and as limit_hits_total{outcome="fallback"}, not as
+  an upstream failure), lists the bucket without a count, and starts no
+  count for that tenant and query for -inventory-count-slow-for (5m). What
+  may be stale, and for how long: Loki lists a stream written within
+  max_metadata_cache_freshness on the next request. Without counts, a cached
+  bucket inside that window is listed again once its last read is
+  -inventory-count-slow-for old, so a stream backfilled into it appears
+  within that time instead of on the next request; uncached and edge pieces
+  and answers outside the window are unchanged. A count within the budget
+  changes nothing.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: 'now-6h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+  setup: |
+    TestInventoryCountBudget_SlowCountDoesNotHoldLabels (internal/proxy): a
+    fake VictoriaLogs whose row counts take 3 s and whose stream_field_names
+    answers at once; a second /labels with the window moved by ten minutes.
+    TestInventoryCountBudget_BackfillAppearsWithinTheSlowBound: a stream
+    backfilled into a cached hour while the scope is slow appears once the
+    cache clock passes -inventory-count-slow-for.
+  verify:
+    blocked_by: fault
+    reason: "a backend whose counts are slow on purpose"
+compare:
+  mode: observed
+  fields: [status, data]
+  expect: |
+    The same label names as before; the first /labels in the budget plus the
+    listing (about 2 s, 3 s before); the moved window sends no count; no
+    upstream 499 or 504; the backfilled stream is listed past
+    -inventory-count-slow-for.

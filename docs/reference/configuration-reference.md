@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (392), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (394), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -229,6 +229,8 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-http-conn-overload-max-age` | duration | `1m30s` | `extraArgs.http-conn-overload-max-age` | Shorter downstream HTTP/1.x connection lifetime applied while query_range backpressure is active (0 disables overload shedding) |
 | `-http-max-body-bytes` | int64 | `10485760` | `extraArgs.http-max-body-bytes` | HTTP max request body size (default: 10MB) |
 | `-http-max-header-bytes` | int | `1048576` | `extraArgs.http-max-header-bytes` | HTTP max header size (default: 1MB) |
+| `-inventory-count-budget` | duration | `2s` | `extraArgs.inventory-count-budget` | How long a label listing waits for one row count that validates a cached metadata inventory bucket (the count taken before a bucket is listed, its revalidation count and the batched hour counts). Past it the count is stopped (internal_operation backend_call_abandoned, limit_hits_total&#123;limit="inventory-count-budget",outcome="fallback"&#125;), the bucket is listed without a count, and the scope (tenant, auth scope, query) starts no count for -inventory-count-slow-for. The answer is the same; a count is only a cheaper way to confirm a cached bucket. 0 waits for every count |
+| `-inventory-count-slow-for` | duration | `5m0s` | `extraArgs.inventory-count-slow-for` | How long a scope whose row count ran past -inventory-count-budget lists without counting. While no count confirms them, cached buckets inside -max-metadata-cache-freshness are listed again once their last read is this old, so a stream backfilled into such a bucket appears within this time instead of on the next request. 0 marks no scope slow (every count is still cut at the budget) |
 | `-json-error-check-lookup-rows` | int | `8` | `extraArgs.json-error-check-lookup-rows` | Maximum marked rows one JSON parser error lookup reads from VictoriaLogs. 0 uses the built-in default of 8 |
 | `-json-error-check-max-hits` | int | `256` | `extraArgs.json-error-check-max-hits` | Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256 |
 | `-json-error-check-max-lookups` | int | `8` | `extraArgs.json-error-check-max-lookups` | Maximum VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed and the answer is not cached. 0 uses the built-in default of 8 |

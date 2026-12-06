@@ -48,6 +48,10 @@ cases:
   - semantics/backend-aborted-response
   - semantics/live-request-not-cancelled-by-sibling
   - semantics/patterns-stop-when-the-client-leaves
+  - semantics/stream-label-names-refresh-background
+  - semantics/shared-call-ends-at-its-deadline
+  - semantics/ended-read-not-sent
+  - semantics/window-read-repeated-once
 
 decisions:
   - id: shared-calls-stop-with-their-last-waiter
@@ -104,3 +108,45 @@ decisions:
     code: [internal/proxy/patterns.go, internal/proxy/patterns_counts.go, internal/proxy/patterns_exact.go, internal/proxy/patterns_state.go]
     tests: [TestPatternsStopWhenTheClientCancels, TestPatternsWaitForTheStateStopsWhenTheClientCancels, TestPatternsAreNotHeldByABackgroundBuild, TestPatternStateLockStopsWaitingWithItsContext, BenchmarkPatternsCancelledRequest]
     quality: 'A /patterns request sends and records no VictoriaLogs call after its context ended, and waits for the state no longer than its client.'
+  - id: proxy-owned-reads-are-not-client-failures
+    chosen: |
+      Work the proxy starts for itself runs on its own terms, and its end is
+      recorded for what it is. The stream label names refresh lists within
+      the background timeout (labelBackgroundTimeout), not 1 s. A shared call
+      whose last waiter leaves at the call's own inherited deadline is not
+      cancelled: it ends at that deadline (504), so it is never recorded as a
+      499 client cancel. A read whose context ended before it was sent is not
+      sent and not recorded. A read the proxy stops because it no longer needs
+      the answer (cause errAbandonedByProxy: a validation count past its
+      budget) is counted as a call of the request and as
+      internal_operation{operation="backend_call_abandoned"}, never as an
+      upstream failure status or a warning.
+    over: ['a longer fixed refresh deadline (any deadline near one call''s time cuts a listing of several calls)', 'a cancel cause on every shared call (WithCancelCause: 5 more allocations per coalesced call with a deadline)', 'dropping the upstream status of every 499 (a real client cancel must stay visible)']
+    why: |
+      Owner 2026-12-05: minimise and eliminate errors by fixing their causes.
+      stream_field_names was the largest upstream error class (504, 499 and
+      502): every failed refresh ended at the 1 s deadline and left several
+      abandoned calls behind. Most upstream 504s under /labels lasted a few
+      microseconds: pieces sent after the listing's deadline.
+    evidence: 'go test, fake VictoriaLogs, 2026-12-05. Refresh with 1.2 s per call: main fails (refresh_error 1, 4 calls abandoned, 4 upstream 504), the names stay unknown; PR stores the names in 2.4 s, 0 abandoned, 0 upstream 499/504. Race of a deadline-ended shared call: main 158/200 seen as a cancel, proxy 18/30 recorded as 499; PR 0. Reads on an ended context: main sent nothing but recorded 499 and 504; PR records nothing. Coalescer benchstat (count 6, Apple M3 Max, GOMAXPROCS 4): allocs/op 13 and 15 unchanged, B/op unchanged.'
+    code: [internal/proxy/plain_stream_labels.go, internal/middleware/shared_context.go, internal/middleware/coalescer.go, internal/proxy/backend.go, internal/proxy/metadata_inventory_count_budget.go]
+    tests: [TestStreamLabelRefresh_SlowListingStillStoresNames, TestStreamLabelRefresh_OutlivesTheRequestThatStartedIt, TestStreamLabelRefresh_DeadlineAbandonIsNot499, TestSharedContext_LeaveAtTheDeadlineEndsAsADeadline, TestSharedContext_LeaveOnCancelCancels, TestBackend_DeadContextIsNeitherSentNorRecorded, BenchmarkCoalescerCallWithDeadline]
+    quality: 'No query waits for the refresh; no call is recorded as a client cancel that no client made; a real client cancel is still 499.'
+  - id: window-reads-repeat-once
+    chosen: |
+      doBackendRead is the one retry of VictoriaLogs reads. The query_range
+      window reads repeat a failed read only when readRepeatable allows it: a
+      failure no layer below repeats (a VictoriaLogs 500) that is no deadline
+      (own context, client timeout, a front proxy's 504). Reading fewer
+      windows at once stays for a deadline, 429 or 503 (an overloaded
+      backend answers a smaller batch); a lost backend (502, no answer) the
+      shared retry already repeated is not read again. Each repeat is counted
+      as internal_operation{operation="backend_retry_reason",outcome=<reason>}.
+    over: ['removing the window retries (a VictoriaLogs 500 the window layer rode out would become a client error)', 'skipping the smaller batch for every failure the shared retry saw (a 503 under load answered 429 to the client where main answered 200)']
+    why: |
+      The window retry lines were almost all a deadline (a repeat waits for the
+      same one) or a gateway 502 the shared retry had already repeated.
+    evidence: 'go test fault harness (TestBackendRetry_WindowFaultInjection), shared retry on, four windows: 502 outage 21 -> 3 VictoriaLogs calls, 504 21 -> 3, read slower than the window timeout 4 -> 1, 502 blip 12 -> 12, one 500 8 -> 8, 503 under load 13 -> 15 (timing); client status and text equal for every mode.'
+    code: [internal/proxy/backend_retry.go, internal/proxy/query_range_windowing.go]
+    tests: [TestBackendRetry_WindowFaultInjection, TestBackendRetry_ReadRepeatable, TestBackendRetry_ReasonCounted, TestErrorLayer_WindowRetryCancelDeadline]
+    quality: 'Client answers unchanged for every injected failure; no read repeated at the same deadline; no read repeated by two layers.'

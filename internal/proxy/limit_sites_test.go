@@ -288,6 +288,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoBytes:     "JSONErrorMemoBytes",
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
 		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
+		limitspec.InventoryCountBudget:   "InventoryCountBudget",
+		limitspec.InventoryCountSlowFor:  "InventoryCountSlowFor",
 	}
 	name, ok := names[id]
 	if !ok {

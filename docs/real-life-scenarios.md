@@ -801,6 +801,67 @@ Proxy flags: shipped defaults.
 
 [//]: # (scenario:labels-late-rows:end)
 
+## Label listings when VictoriaLogs counts slowly
+
+A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/labels`,
+`/loki/api/v1/label/{name}/values`, `/loki/api/v1/series` or `/loki/api/v1/index/stats`. On a large tenant the row count
+the proxy takes to confirm a cached bucket of its label inventory reads every row of its window, which can take far longer
+than listing the bucket. `/labels` used to wait for that count. It now waits at most `-inventory-count-budget` (2s), then
+lists the bucket without it, and starts no count for that tenant and query for `-inventory-count-slow-for` (5m).
+
+- Ask: the first listing of a 3h window (cold), the same listing again (repeat), and the window moved by a minute
+  (refresh), on main, the change and Loki; then a 24h `/labels` while each row count is 3 s slower than the listing
+  (slow counts), every endpoint while every VictoriaLogs call is 3 s slower (slow VL), and every endpoint while the
+  front proxy in front of VictoriaLogs has lost its backend (502 front). VictoriaLogs calls are the request's own, read
+  from `X-Loki-VL-Backend-Calls`. Answers are compared with Loki's for the same request.
+
+[//]: # (scenario:labels-count-budget:start)
+
+Measured 2026-12-05. Main `c385e0f5`, change `40064bca`. Stack: local stack: VictoriaLogs v1.54.0 and Loki 3.7.10 in containers, main and change as host processes with default flags and -debug-vl-calls-header (VictoriaLogs calls read from X-Loki-VL-Backend-Calls), behind a front that delays or fails VictoriaLogs calls on demand; one sample per cell, on a host running other test suites. Data: 36 streams (app, env, pod, level) with a JSON line every 20 s over the last 3 hours, pushed alike to Loki and VictoriaLogs; slow counts: every row count 3 s slower, measured in a second run on the same stack and change with main `d6865247` and both builds with -label-style=underscores -metadata-field-mode=translated, a 24h window no build listed before; slow VL: every VictoriaLogs select call 3 s slower (the /labels row is left out, its window was cached by the previous step); 502 front: every call answered 502.
+
+VictoriaLogs healthy.
+
+| endpoint | ask | Loki | main | change | same answer as Loki, main / change |
+| --- | --- | --- | --- | --- | --- |
+| `labels` | cold | 0.001 s | 0.009 s; 20 calls | 0.009 s; 20 calls | yes / yes |
+| `labels` | repeat | 0.001 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `labels` | refresh | 0.001 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `values` | cold | 0.001 s | 0.010 s; 39 calls | 0.009 s; 39 calls | yes / yes |
+| `values` | repeat | 0.001 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `values` | refresh | 0.001 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `series` | cold | 0.003 s | 0.001 s; 1 calls | 0.001 s; 1 calls | yes / yes |
+| `series` | repeat | 0.003 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `series` | refresh | 0.003 s | 0.001 s; 1 calls | 0.001 s; 1 calls | yes / yes |
+| `stats` | cold | 0.001 s | 0.002 s; 1 calls | 0.001 s; 1 calls | yes / yes |
+| `stats` | repeat | 0.001 s | 0.000 s; 0 calls | 0.000 s; 0 calls | yes / yes |
+| `stats` | refresh | 0.001 s | 0.001 s; 1 calls | 0.001 s; 1 calls | yes / yes |
+
+VictoriaLogs: slow counts.
+
+| endpoint | ask | main | change |
+| --- | --- | --- | --- |
+| `labels 24h` | cold | 3.03 s; 41 calls | 2.04 s; 41 calls |
+| `labels 24h` | moved 10m | 3.01 s; 5 calls | 0.010 s; 19 calls |
+
+VictoriaLogs: slow VL.
+
+| endpoint | ask | main | change |
+| --- | --- | --- | --- |
+| `values` | cold | 9.02 s; 36 calls | 6.02 s; 34 calls |
+| `series` | cold | 3.00 s; 1 calls | 3.00 s; 1 calls |
+| `stats` | cold | 3.00 s; 1 calls | 3.00 s; 1 calls |
+
+VictoriaLogs: 502 front.
+
+| endpoint | ask | main | change |
+| --- | --- | --- | --- |
+| `labels` | cold | 500, 1.15 s | 500, 0.65 s |
+| `values` | cold | 500, 0.003 s | 500, 0.001 s |
+| `series` | cold | 500, 0.001 s | 500, 0.001 s |
+| `stats` | cold | 500, 0.18 s | 500, 0.12 s |
+
+[//]: # (scenario:labels-count-budget:end)
+
 ## Not shown here
 
 Figures quoted in the pull requests of these changes that this page does not repeat.
