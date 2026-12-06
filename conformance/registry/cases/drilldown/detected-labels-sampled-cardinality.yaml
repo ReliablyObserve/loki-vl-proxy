@@ -28,6 +28,27 @@ why: |
   30,000-stream service over 7 days took the per-label reads, 20.7 s against
   main's 12.0 s when every VictoriaLogs call takes 4 s. Before, it sampled the
   window's last 5 minutes, so a service quiet for 5 minutes lost its labels.
+  On VictoriaLogs v1.51+ (the coalesce pipe), the stream labels are now
+  counted instead of listed:
+  the label names come from the metadata inventory (stream_field_names over
+  sealed buckets kept in the shared read cache) and every label's cardinality
+  from one stats call, `stats count_uniq(label) ...` over the window, with
+  service_name derived per row from the stream label sources in
+  deriveServiceName's order. count_uniq counts a label's distinct non-empty
+  values (verified on VictoriaLogs v1.49.0 and v1.54.0), the number the
+  listing gave. VictoriaLogs answers stream_field_names and
+  stream_field_values with a full stream listing each (lib/logstorage
+  GetStreamFieldNames, GetStreamFieldValues, v1.54.0), so per-label value
+  listings would cost more than the listing; measured on 2500 streams over
+  6h: /streams 68 ms, stream_field_names 74 ms, stream_field_values 77 ms,
+  the count of 7 labels 17 ms. The line scan the listing path runs still
+  supplies level when no stream label is level, and service_name when no
+  stream label is a service name source. Two stored fields listed under one
+  label keep the listing, and a rejected count query falls back to it
+  (TestDetectedLabelsCountRead,
+  TestDetectedLabelsCountReadMatchesTheListingOnVictoriaLogs: the count read
+  equals the listing on VictoriaLogs v1.54.0 over random windows and
+  selectors, in one stats call).
   Measured against Loki 3.7.10 over 3h, the names and cardinalities match;
   the difference left is a window with no line of the streams at all, where
   Loki can still list what its ingesters hold and the proxy lists nothing.
@@ -50,7 +71,7 @@ gap:
   status: documented
   impact: drilldown-visible
   effort: M
-  area: 'internal/proxy/patterns.go handleDetectedLabels'
+  area: 'internal/proxy/patterns.go handleDetectedLabels; internal/proxy/detected_labels_count.go'
   loki: 'cardinality over every stream the ingesters hold, whatever the requested window'
   proxy: 'cardinality over the requested window'
   planned_test: 'bench/parity diff rule (documented facet)'
