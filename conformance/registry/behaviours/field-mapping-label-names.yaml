@@ -54,6 +54,7 @@ implementation:
 
 cases:
   - semantics/field-mapping-label-modes
+  - semantics/field-mapping-both-parsed-key-one-name
 
 perf:
   max_ratio: 2.0
@@ -102,7 +103,7 @@ decisions:
     quality: 'The unset rows of the matrix equal the base build''s default rows; every name a surface shows is asked back.'
     performance: 'BenchmarkFieldMappingAnswerNames (Apple M5 Pro, GOMAXPROCS=4, 6 interleaved runs, 2026-11-27, base 3d166503f): unset equals the base on logs, metric, series and detected_fields in time (within noise), bytes and allocations; original and alias within noise on logs, metric and series; detected_fields in alias allocates 7% more and in original 0.7% more, which list more names.'
   - id: both-names-added-after-evaluation
-    chosen: 'In both, the stream labels of log lines and the labels of series carry every listed name of a mapped field with its value, added as the answer leaves the query, query_range and series routes (tail per line), outside the response cache; a field a by(), on() or group_left/right names gains no name, a name a without lists is never added, and no label an answer carries is overwritten'
+    chosen: 'In both, the stream labels of log lines and the labels of series carry every listed name of a mapped field with its value. Series get them as the answer leaves the query, query_range and series routes, outside the response cache; a field a by(), on() or group_left/right names gains no name, a name a without lists is never added, and no label an answer carries is overwritten. Log lines (query_range, query, tail) get them on their stored stream labels before their drop and keep stages and before their parsed labels join (2026-12-05, semantics/field-mapping-both-parsed-key-one-name)'
     over: [adding the names when stream labels are translated (groupings, without, ignoring and vector matching would then read two labels per field and change matching and without results against the alias mode), adding them to grouped answers (Loki answers a grouping with the labels it names only)]
     why: |
       Owner 2026-11-27: "we cannot loose k8s_namespace_name and see also
@@ -115,8 +116,8 @@ decisions:
       node), as a Loki that stored both names would.
     evidence: 'TestFieldMappingLabelMode_BothSeriesMatchAlias (2026-11-27): 16 shapes on query and query_range (ungrouped, by, without by either name, topk, sort_desc, label_replace on a field name and on another, a binary operation, ignoring, on, group_left, a comparison) answer the alias mode''s series, values and count, with the added names equal to the answer name''s value; TestFieldMappingLabelMode_BothStreamLabels: log lines, /series and tail carry every name, VictoriaLogs calls equal the alias mode''s and a repeat makes none'
     code: [internal/proxy/field_mapping_both_answers.go, internal/proxy/proxy.go, internal/proxy/tail.go]
-    tests: [TestFieldMappingLabelMode_BothSeriesMatchAlias, TestFieldMappingLabelMode_BothStreamLabels, TestFieldMappingLabelMode_NameMatrix, TestCompat_FieldMappingLabelModes, TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers]
-    quality: 'Series counts, values and matching equal the alias mode''s on every shape; grouped answers carry only the labels they name.'
+    tests: [TestFieldMappingLabelMode_BothSeriesMatchAlias, TestFieldMappingLabelMode_BothStreamLabels, TestFieldMappingLabelMode_NameMatrix, TestFieldMappingLabelMode_ParsedAliasKeyInLogAnswer, TestFieldMappingLabelMode_BothNamesBeforeStages, TestCompat_FieldMappingLabelModes, TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers]
+    quality: 'Series counts, values and matching equal the alias mode''s on every shape; grouped answers carry only the labels they name. A key a parser extracts in a log answer keeps its one name (Loki 3.7.10 recorded against VictoriaLogs v1.49.0 and v1.54.0, 2026-12-05); a series of an ungrouped metric over a parser still gains the names (open, semantics/field-mapping-both-parsed-key-one-name).'
     performance: 'BenchmarkFieldMappingAnswerNames (Apple M5 Pro, GOMAXPROCS=4, 6 interleaved runs, 2026-11-27): both versus the base build''s both, 200 log lines with structured metadata +21% time and +26% bytes (the route reads and writes the JSON answer once, pooled parser and arena), /series +7% time, ungrouped instant metric within noise, detected_fields +30% (more names); no VictoriaLogs call added; the other modes do not run the layer.'
   - id: alias-parsed-key-collision-extracted
     chosen: 'In alias and both, a parsed key (json or logfmt) named like an alias is alias_extracted where the entry''s stream holds the alias''s field and the alias where it does not, in detected_fields, field values, log answers, label filters and groupings; the stored field of an alias is no detected field; original is unchanged'

@@ -1,0 +1,62 @@
+id: semantics/field-mapping-both-parsed-key-one-name
+title: In -field-mapping-label-mode both a key a parser extracts keeps its one name in log answers; only stored fields gain the other names (fixed for log answers and tail; open for series)
+pending: true
+proves:
+  - field-mapping-label-names
+  - loki_api_v1_query_range
+consumer: api
+why: |
+  -field-mapping-label-mode both gives a mapped field every listed name (its aliases and its -label-style name)
+  in stream and series labels, as a Loki that stores both names would. The names were added after the answer left
+  the query_range route, to every label object that carried a field's answer name. A plain (not categorized) log
+  answer merges stream labels, structured metadata and parsed labels into one label set, so a key a | json or
+  | logfmt stage extracted under an alias's name also gained the field's other names, with the parsed value:
+  `{job="p2"} | json` on a line `{"contractID":"c1","jobName":"j1"}` whose stream stores no mapped field answered
+  `payload_contractID="c1"` and `payload_jobName="j1"` beside `contractID` and `jobName` with mappings
+  contractID -> payload.contractID and payload_contractID -> payload.contractID. Loki gives a parsed label one
+  name. The same happened on tail, and a keep or drop stage ran before the names were added, so
+  `| keep pod` also answered the stored field's other name and `| keep k8s_pod_name` answered none.
+
+  The log routes now add the names to the stored stream labels of each line before its drop and keep stages and
+  before its parsed labels join (the structured metadata of a line carries its names already): a parsed key keeps
+  its one name, and a stage sees every name of a stored field, as in a Loki that stores both. The answer layer
+  leaves log answers alone and adds the names to series as before.
+
+  Reference: Loki 3.7.10 fed the same lines, with the mapped stored fields as structured metadata or stream labels
+  under both names (the Loki that stores both), compared with the proxy on VictoriaLogs v1.49.0 and v1.54.0.
+
+  Still open, owner decision: an ungrouped metric over a parser (count_over_time, a binary operation, topk or
+  sum without over `| json`) still gains the other names for a parsed key, because the names of series are added
+  after evaluation (decision both-names-added-after-evaluation), where a parsed label is no longer told apart from
+  a stored one. A | drop of one name of a stream-stored mapped field drops every name of it (and the parsed
+  name_extracted of a key named like one), where a Loki that stores both names drops the one name (same as before).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "no proxy of the e2e stack sets field mappings; TestFieldMappingLabelMode_ParsedAliasKeyInLogAnswer and TestFieldMappingLabelMode_BothNamesBeforeStages hold every mode, plain, categorized, streamed and tail answers in process"
+compare:
+  mode: exact
+  fields: [status, stream labels]
+  expect: |
+    The line whose stream stores no mapped field carries contractID and jobName only; a line whose stream stores the
+    mapped field carries every listed name of it; a keep of one name keeps that name only.
+gap:
+  status: open
+  impact: api-only
+  effort: M
+  area: 'internal/proxy/field_mapping_both_answers.go (storedBothNames, the answer layer), internal/proxy/stream_processing.go'
+  loki: 'a parsed label has one name; a stored field of a Loki that stores both names has both, and a keep stage keeps the names it lists'
+  proxy: 'log answers and tail: as Loki except a drop of one name; series of an ungrouped metric over a parser: a parsed key named like an alias gains the other names'
+  planned_test: 'TestFieldMappingLabelMode_ParsedAliasKeyInLogAnswer, TestFieldMappingLabelMode_BothNamesBeforeStages'
+  clusters: []
+  visual: none
+  visual_reason: 'no proxy of the e2e or visual-smoke stack sets field mappings'

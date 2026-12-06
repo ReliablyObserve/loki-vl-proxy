@@ -1994,6 +1994,9 @@
       "test/e2e-compat/extracted_suffix_collision_test.go",
       "test/e2e-compat/json_label_probe_gates_test.go"
     ],
+    "semantics/field-mapping-both-parsed-key-one-name": [
+      "internal/proxy/field_mapping_parsed_alias_test.go"
+    ],
     "semantics/field-mapping-label-modes": [
       "cmd/proxy/field_mapping_label_mode_test.go",
       "internal/proxy/field_mapping_both_answers_test.go",
@@ -3797,7 +3800,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 827,
+  "registry_items": 828,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4926,6 +4929,7 @@
     ],
     "internal/proxy/field_mapping_parsed_alias_test.go": [
       "field-mapping-label-names",
+      "semantics/field-mapping-both-parsed-key-one-name",
       "semantics/field-mapping-label-modes"
     ],
     "internal/proxy/field_value_translation_cache_test.go": [
@@ -8761,5 +8765,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 557
+  "wired_items": 558
 }

@@ -577,6 +577,9 @@
     "semantics/extraction-list-empty-label | compare:observed",
     "semantics/extraction-list-empty-label | gap:open",
     "semantics/extraction-list-empty-label | query",
+    "semantics/field-mapping-both-parsed-key-one-name | compare:exact",
+    "semantics/field-mapping-both-parsed-key-one-name | gap:open",
+    "semantics/field-mapping-both-parsed-key-one-name | query",
     "semantics/field-mapping-label-modes | compare:exact",
     "semantics/field-mapping-label-modes | gap:fixed",
     "semantics/first-last-over-time-translation | compare:observed",
@@ -2203,6 +2206,7 @@
     "internal/proxy/field_mapping_name_matrix_test.go | loki_api_v1_query_range",
     "internal/proxy/field_mapping_name_matrix_test.go | semantics/field-mapping-label-modes",
     "internal/proxy/field_mapping_parsed_alias_test.go | field-mapping-label-names",
+    "internal/proxy/field_mapping_parsed_alias_test.go | semantics/field-mapping-both-parsed-key-one-name",
     "internal/proxy/field_mapping_parsed_alias_test.go | semantics/field-mapping-label-modes",
     "internal/proxy/field_value_translation_cache_test.go | field-value-translation",
     "internal/proxy/field_value_translation_property_test.go | field-value-translation",
@@ -4289,7 +4293,7 @@
   "counts": {
     "case_consumers": {
       "any": 53,
-      "api": 128,
+      "api": 129,
       "drilldown": 78,
       "explore": 297,
       "grafana-datasource": 4,
@@ -4318,7 +4322,7 @@
     "shape_covers_distinct": 137,
     "shapes_path_only": 10,
     "unwired_items": 155,
-    "wired_items": 557
+    "wired_items": 558
   },
   "gates": [
     "A/B shape selection",

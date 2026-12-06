@@ -12,8 +12,11 @@ import (
 
 // In -field-mapping-label-mode both, the stream labels of log lines and the
 // labels of series carry every listed name of a mapped field (its aliases and
-// its -label-style name) with the field's value. The names are added to the
-// answer as it leaves the route, after every evaluation step (groupings,
+// its -label-style name) with the field's value. A log line gets them on its
+// stored stream labels before its drop and keep stages and before its parsed
+// labels join (storedBothNames): a key a parser extracts keeps its one name,
+// as in Loki. Series get them as the answer leaves the route, after every
+// evaluation step (groupings,
 // without, binary matching and label_replace run on one name per field, as in
 // the alias mode), so series counts, values and matching stay the alias
 // mode's. A grouped answer keeps only the labels its by() or on() names, as
@@ -47,6 +50,25 @@ func (lt *LabelTranslator) addBothNames(labels map[string]string, skip map[strin
 		}
 	}
 	return added
+}
+
+// storedBothNames returns a copy of the translated stream labels of a log
+// line with every listed name of each mapped field whose answer name they
+// carry (addBothNames), in the both mode; nil in the other modes and when it
+// adds no name. The log routes start from these labels before the drop and
+// keep stages and before the parsed labels join, so a stage sees every name
+// as in a Loki that stores both, and a key a parser extracts never gains
+// another name: Loki gives a parsed label only its own name. The structured
+// metadata of the line carries its names already (mappedMetadataExposures).
+func (p *Proxy) storedBothNames(labels map[string]string) map[string]string {
+	if p == nil || !p.labelTranslator.answersBothNames() {
+		return nil
+	}
+	named := cloneStringMap(labels)
+	if !p.labelTranslator.addBothNames(named, nil) {
+		return nil
+	}
+	return named
 }
 
 // bothCollisionLabels returns a stream descriptor's translated labels with
@@ -151,6 +173,10 @@ func (p *Proxy) bothNamesSkip(ctx context.Context, query string) (skip map[strin
 			add(label)
 		}
 	}
+	if _, logQuery := plan.Root.(*queryplan.LogSelect); logQuery {
+		// A log answer carries the names already (storedBothNames).
+		return nil, true
+	}
 	var walk func(queryplan.Node)
 	walk = func(n queryplan.Node) {
 		switch n := n.(type) {
@@ -201,6 +227,12 @@ func (lt *LabelTranslator) withBothNamesBody(body []byte, skip map[string]bool) 
 	defer bothNamesParsers.Put(parser)
 	v, err := parser.ParseBytes(body)
 	if err != nil || string(v.GetStringBytes("status")) != "success" {
+		return body
+	}
+	if string(v.GetStringBytes("data", "resultType")) == "streams" {
+		// Log answers carry the names already: the log routes add them to
+		// the stored stream labels (storedBothNames), where a parsed label is
+		// told apart from a stored one.
 		return body
 	}
 	arena := bothNamesArenas.Get()
