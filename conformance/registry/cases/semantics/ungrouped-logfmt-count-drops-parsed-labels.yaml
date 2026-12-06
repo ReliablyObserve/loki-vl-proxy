@@ -1,0 +1,39 @@
+id: semantics/ungrouped-logfmt-count-drops-parsed-labels
+title: An ungrouped count_over_time over `| logfmt` answers series without the parsed labels (open)
+pending: true
+proves:
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's series of `count_over_time({job="a", case="logfmt_only"} | logfmt [10m])` carry the stream labels and every
+  key the parser extracts. Recorded 2026-12-05 with Loki 3.7.10 on one line `contractID=c3 jobName=j3 msg=x`: one
+  series {case, contractID="c3", detected_level, job, jobName="j3", msg="x", service_name}. The proxy, with no field
+  mapping, on VictoriaLogs v1.49.0 and v1.54.0, answers {case, detected_level, job, service_name}: the parsed labels
+  are missing, so lines with different keys fold into one series. The same query with `| json` over a JSON line
+  answers Loki's series. Found with the alias investigation's harness (not an alias defect).
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'count_over_time({service_name="payment-service"} | logfmt [5m])'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need the record-shape or alias-harness fixtures; TestCompat_RecordShapes and the recorded harness answers hold them"
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: |
+    One series per stream and parsed label set, with the parsed labels.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'the ungrouped | logfmt metric route (series labels of the parsed keys)'
+  loki: 'the series carry the parsed labels'
+  proxy: 'the series carry the stream labels only'
+  planned_test: 'an e2e row against Loki in the semantics group'
+  clusters: []
+  visual: none
+  visual_reason: 'found on the API; the Explore graph legend shows the same labels'
