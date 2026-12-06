@@ -317,6 +317,9 @@ extraArgs:
   # slow-query-log-raw-queries: "true" # "false": slow lines carry the queries' sha256 and length instead of their text
   # translate-shadow-sample: "0"      # share (0-1) of translation cache misses the typed query-plan lowering also translates in the background and compares (loki_vl_proxy_lowering_shadow_total); observe-only, never changes an answer; "0" off
   # slow-query-log-level: "warn"      # level of the slow lines: warn, info, debug, or off (no lines; the metric still counts)
+  # log-body-format: "event"         # "logfmt": the body is the event name plus the operational keys as logfmt pairs, for consumers that parse logfmt at query time; no query text, client address or credential. Default: the body is the event name, as before
+  # log-field-schema: "legacy"       # "both": the standard keys (event.name, trace_id, ...), a per-request id and loki_vl_proxy.* companions beside the old keys; "otel": experimental, old keys with a companion are left out. Default: the keys of earlier releases
+  # log-compact: "false"             # "true": one slow_request line (with every request-line field) for a slow request that succeeds; WARN for a background call ended by cancel or timeout on its one upstream_request line; DEBUG for a routine upstream_request line. Default: every line as before
   # log-user-header: ""               # header naming the user who ran a query in the logs and /debug/queries only (see observability.queryUser)
   # log-user-header-trusted-cidrs: "" # peers (CIDRs/addresses) allowed to send log-user-header; empty trusts every peer
 

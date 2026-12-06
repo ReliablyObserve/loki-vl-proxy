@@ -348,7 +348,7 @@ func (p *Proxy) requestTimeBounds(endpoint string, next http.HandlerFunc) http.H
 			}
 		}
 		if msg := requestTimeBoundsError(endpoint, r, time.Now()); msg != "" {
-			p.writeError(w, http.StatusBadRequest, msg)
+			p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, msg)
 			p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 			return
 		}
