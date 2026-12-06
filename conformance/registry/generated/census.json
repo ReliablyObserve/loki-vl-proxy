@@ -995,6 +995,9 @@
     "semantics/parse-error-text-parity | compare:observed",
     "semantics/parse-error-text-parity | gap:open",
     "semantics/parse-error-text-parity | query",
+    "semantics/parsed-key-named-like-structured-metadata | compare:exact",
+    "semantics/parsed-key-named-like-structured-metadata | gap:open",
+    "semantics/parsed-key-named-like-structured-metadata | query",
     "semantics/parsed-key-sum-skips-logfmt | compare:exact",
     "semantics/parsed-key-sum-skips-logfmt | gap:fixed",
     "semantics/parsed-key-sum-skips-logfmt | perf",
@@ -1115,6 +1118,9 @@
     "semantics/raw-nul-in-string-literal-accepted | compare:observed",
     "semantics/raw-nul-in-string-literal-accepted | gap:fixed",
     "semantics/raw-nul-in-string-literal-accepted | query",
+    "semantics/record-shapes-match-loki | compare:exact",
+    "semantics/record-shapes-match-loki | gap:open",
+    "semantics/record-shapes-match-loki | query",
     "semantics/regexp-chain-led-by-ip | compare:observed",
     "semantics/regexp-chain-led-by-ip | gap:open",
     "semantics/regexp-chain-led-by-ip | query",
@@ -1216,6 +1222,9 @@
     "semantics/step-nonpositive-or-unparsable-is-400 | compare:observed",
     "semantics/step-nonpositive-or-unparsable-is-400 | gap:fixed",
     "semantics/step-nonpositive-or-unparsable-is-400 | query",
+    "semantics/stored-level-hidden-beside-json-level-key | compare:exact",
+    "semantics/stored-level-hidden-beside-json-level-key | gap:open",
+    "semantics/stored-level-hidden-beside-json-level-key | query",
     "semantics/stream-grouped-sum-skips-parsers | compare:exact",
     "semantics/stream-grouped-sum-skips-parsers | gap:fixed",
     "semantics/stream-grouped-sum-skips-parsers | perf",
@@ -1345,6 +1354,9 @@
     "semantics/typed-negative-filter-stage-composition-extra-entries | query",
     "semantics/unary-plus-literal-rejected | compare:observed",
     "semantics/unary-plus-literal-rejected | gap:open",
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels | compare:exact",
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels | gap:open",
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels | query",
     "semantics/ungrouped-mixed-parser-sum-filter | compare:exact",
     "semantics/ungrouped-mixed-parser-sum-filter | gap:fixed",
     "semantics/ungrouped-mixed-parser-sum-filter | perf",
@@ -4061,6 +4073,10 @@
     "test/e2e-compat/range_metric_offset_series_limit_test.go | semantics/offset-sample-timestamps",
     "test/e2e-compat/range_metric_offset_series_limit_test.go | series-limits-and-partial-results",
     "test/e2e-compat/range_metric_offset_series_limit_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/record_shapes_test.go | loki_api_v1_query",
+    "test/e2e-compat/record_shapes_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/record_shapes_test.go | semantics/field-mapping-both-parsed-key-one-name",
+    "test/e2e-compat/record_shapes_test.go | semantics/record-shapes-match-loki",
     "test/e2e-compat/repeated_label_filters_test.go | loki_api_v1_query_range",
     "test/e2e-compat/repeated_label_filters_test.go | semantics/repeated-label-filter-replaced-across-label-format",
     "test/e2e-compat/reserved_field_labels_test.go | loki_api_v1_query",
@@ -4288,19 +4304,21 @@
     "test/helm/client_auth_test.go | client-authentication",
     "test/helm/image_test.go | release-image-pinned-by-digest",
     "test/helm/secrets_test.go | secrets-outside-process-arguments",
-    "test/helm/servicemonitor_test.go | observability-metrics-histograms-and-labels"
+    "test/helm/servicemonitor_test.go | observability-metrics-histograms-and-labels",
+    "test/recordshapes/cmd/recordfixtures/main_test.go | semantics/record-shapes-match-loki",
+    "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki"
   ],
   "counts": {
     "case_consumers": {
-      "any": 53,
+      "any": 54,
       "api": 129,
       "drilldown": 78,
-      "explore": 297,
+      "explore": 300,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1057,
+      "go": 1060,
       "playwright": 3
     },
     "page_kinds": {
@@ -4321,8 +4339,8 @@
     },
     "shape_covers_distinct": 137,
     "shapes_path_only": 10,
-    "unwired_items": 155,
-    "wired_items": 558
+    "unwired_items": 158,
+    "wired_items": 559
   },
   "gates": [
     "A/B shape selection",
