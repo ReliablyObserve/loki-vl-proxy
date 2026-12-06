@@ -1,0 +1,55 @@
+id: semantics/service-name-matches-every-row
+title: A service_name regexp that accepts every value, such as Logs Drilldown's `{service_name=~".+"}`, is written as no filter (same rows, no per-row regexps)
+pending: true
+proves:
+  - service-name-derivation
+  - loki_api_v1_index_volume
+  - loki_api_v1_index_stats
+consumer: drilldown
+why: |
+  Logs Drilldown's landing page asks /index/volume for `{service_name=~".+"}`. Where service_name is not a stored
+  field, the proxy derives it per row: the first non-empty of 17 source fields, else `unknown_service` (Loki's
+  discover_service_name). A matcher on it was written as one branch per source field: the source matches the
+  regexp and every earlier source is empty, plus the all-empty branch when `unknown_service` matches. For `.+` that
+  is an OR of 17 anchored regexps that VictoriaLogs runs on every row of the window, on a tenant-wide window the
+  costliest part of the read.
+
+  Every row derives a non-empty service_name, so a regexp that accepts every non-empty value and `unknown_service`
+  keeps every row. The proxy decides it from the parsed regexp (after simplification a dot-all `.+` or `.*`,
+  inside capture groups, optionally anchored at both ends: matchesEveryNonEmptyValue) and writes the matcher as no
+  filter (`*`), and its negation as no row (`-*`). The derivation pipes of a grouping by service_name stay, so a
+  volume or a metric grouped by service_name is computed as before from the same rows. Any other regexp keeps the
+  exact per-source filter. The same builder serves the plan and the frozen translator, so their texts stay equal.
+
+  Proof: internal/translate TestServiceNameRegexpThatKeepsEveryRowIsNoFilter and FuzzServiceNameRegexpAllRows
+  (the filter keeps exactly the rows whose derived service_name the regexp accepts, for any regexp);
+  internal/proxy TestServiceNameAllRowsFilterMatchesVictoriaLogs (LVP_RUN_ORACLES=1: VictoriaLogs v1.49.0 and
+  v1.54.0 storage and query code select every row with the per-source form and with `*`); test/e2e-compat
+  TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat (the landing volume against Loki).
+request:
+  method: GET
+  path: /loki/api/v1/index/volume
+  params:
+    query: '{service_name=~".+"}'
+    targetLabels: service_name
+    limit: "5000"
+    start: now-3h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore-app
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    Loki's landing volume: the line bytes of every service of the window. The rows are the rows the per-source
+    filter selected: VictoriaLogs v1.49.0 and v1.54.0 select every row with both (rows with no source, an empty
+    source, a newline-only value, a stream label or a regular field), and the filter keeps exactly the rows whose
+    derived service_name the regexp accepts for any regexp (unit table and fuzz target).
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

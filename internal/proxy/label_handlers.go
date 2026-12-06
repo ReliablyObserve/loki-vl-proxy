@@ -589,6 +589,12 @@ func (p *Proxy) computeIndexStatsResult(ctx context.Context, query, start, end s
 	if err != nil {
 		return nil, err
 	}
+	route := p.statsSegmentRouteFor(ctx, indexStatsSegmentKeyVersion, logsqlQuery+indexStatsSegmentStats, p.indexStatsSegmentsAfter)
+	if p.readsStatsSegments(ctx, route) {
+		if result, handled, err := p.computeIndexStatsSegmented(ctx, logsqlQuery, start, end); handled {
+			return result, err
+		}
+	}
 
 	// Loki counts the entries and streams of the requested window. One stats
 	// row over that window gives both; /select/logsql/hits widened the window
@@ -612,10 +618,12 @@ func (p *Proxy) computeIndexStatsResult(ctx context.Context, query, start, end s
 		params.Set("start", formatVLTimestamp(s))
 	}
 	if e := end; e != "" {
-		params.Set("end", formatVLTimestamp(e))
+		params.Set("end", indexStatsVLEnd(e))
 	}
 
+	readStart := time.Now()
 	status, body, err := p.vlPostCoalesced(ctx, "index_stats:"+getOrgID(ctx)+":"+params.Encode(), "/select/logsql/query", params)
+	p.noteStatsWholeRead(route, time.Since(readStart), err)
 	if err != nil {
 		return nil, err
 	}
@@ -634,8 +642,13 @@ func (p *Proxy) computeIndexStatsResult(ctx context.Context, query, start, end s
 	}
 	entries, _ := strconv.ParseInt(row.Entries, 10, 64)
 	streams, _ := strconv.ParseInt(row.Streams, 10, 64)
-	result := []byte(fmt.Sprintf(`{"streams":%d,"chunks":%d,"bytes":%d,"entries":%d}`, streams, streams, entries*100, entries))
-	return result, nil
+	return indexStatsBody(streams, entries), nil
+}
+
+// indexStatsBody is Loki's index/stats body for a window's streams and
+// entries: one chunk per stream and an estimate of 100 bytes per entry.
+func indexStatsBody(streams, entries int64) []byte {
+	return []byte(fmt.Sprintf(`{"streams":%d,"chunks":%d,"bytes":%d,"entries":%d}`, streams, streams, entries*100, entries))
 }
 
 func (p *Proxy) resolveTargetLabelFields(ctx context.Context, targetLabels string, params url.Values) []string {

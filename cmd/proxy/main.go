@@ -382,6 +382,8 @@ type proxyRuntimeConfig struct {
 	drilldownMaxBackgroundRefreshes     int
 	drilldownChartMaxBytes              int
 	drilldownScanTimeout                time.Duration
+	indexStatsSegmentsAfter             time.Duration
+	volumeSegmentsAfter                 time.Duration
 	peerInsecureIPAllowlist             bool
 	authUsersFile                       string
 	authCacheTTL                        time.Duration
@@ -604,6 +606,8 @@ func run(
 	drilldownChartMaxBytes := fs.Int("drilldown-chart-max-bytes", 256*1024, "Largest answer of a Logs Drilldown chart (metric query_range) kept as the chart's previous answer for -drilldown-max-staleness, in bytes of uncompressed JSON. A chart answered after -drilldown-answer-budget gets the exact answer of its window cut at the newest settled step plus this answer's points from the cut to its end, marked stale with the warning \"still loading, refresh to see more\". A larger answer keeps only its read start and window: such a chart is answered up to the cut alone. 0 keeps no answer body.")
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
 	drilldownScanTimeout := fs.Duration("drilldown-scan-timeout", 5*time.Second, "Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. 0 disables the cap (use VL's natural response time).")
+	indexStatsSegmentsAfter := fs.Duration("index-stats-segments-after", time.Second, "How long a whole-window /index/stats read of a query may take before that query's reads use time segments for an hour: settled segments are kept in the read cache (memory, disk, peers) and a moved window reads only its edges. A whole-window read that times out does the same. 0 reads every /index/stats of 10 minutes or more from segments; a negative value never does.")
+	volumeSegmentsAfter := fs.Duration("volume-segments-after", time.Second, "How long a whole-window instant /index/volume read of a query may take before that query's reads use time segments for an hour: settled segments are kept in the read cache (memory, disk, peers) and a moved window reads only its edges. A whole-window read that times out does the same. After a slow read that answered, the segments of its window are read in the background (one fill per query, detached from the request, within the background timeout, cancelled at shutdown), so the next request reads only its edges. 0 reads every instant volume of 10 minutes or more from segments; a negative value never does.")
 
 	// Cache flags
 	cacheTTL := fs.Duration("cache-ttl", 60*time.Second, "Cache TTL for label/metadata queries")
@@ -879,7 +883,7 @@ func run(
 	queryRangeExtentCache := fs.Bool("query-range-extent-cache", true, "Answer the VictoriaLogs stats_query_range calls of metric query_range requests from buckets already read, asking VictoriaLogs only for missing and recent buckets (like Loki's results cache extents); buckets newer than -query-range-freshness are always read, older ones are kept in the response cache tiers for -query-range-extent-cache-ttl. The window evaluator's answers are kept per evaluation time the same way (settled steps), so a moved window evaluates only the steps it lacks")
 	parseRiskProbeCacheTTL := fs.Duration("parse-risk-probe-cache-ttl", time.Hour, "How long a window found free of parse-risk lines (and the level-presence mask of a window) is remembered, counted from the check of its oldest part, so a long-running dashboard probes only what is new (default matches -query-range-extent-cache-ttl); a line that turns risky (a JSON line with a colliding key, a partial parse) written later than -parse-risk-probe-settle after its timestamp into a remembered window is seen once the entry expires. The row a `| json` metric's lookup of a line Loki's parser rejects found (at most 64 KiB) is remembered as long, so a later window holding it skips the stats query and the parse checks. Kept in memory only. 0 remembers nothing (every request probes its whole window)")
 	parseRiskProbeSettle := fs.Duration("parse-risk-probe-settle", 5*time.Minute, "The part of a window newer than now minus this is never remembered by -parse-risk-probe-cache-ttl and is probed on every request, so lines that arrive late for recent timestamps are still seen")
-	queryRangeExtentCacheTTL := fs.Duration("query-range-extent-cache-ttl", time.Hour, "How long buckets and settled steps kept by -query-range-extent-cache are reused, counted from their oldest read (Loki's results cache default validity, 1h); a row written later than -query-range-freshness after its timestamp shows once they expire. 0 keeps none")
+	queryRangeExtentCacheTTL := fs.Duration("query-range-extent-cache-ttl", time.Hour, "How long buckets and settled steps kept by -query-range-extent-cache are reused, counted from their oldest read (Loki's results cache default validity, 1h); a row written later than -query-range-freshness after its timestamp shows once they expire; also the least time a sealed segment of an instant volume or of index/stats is kept. 0 keeps none")
 	queryRangeWindowTimeout := fs.Duration("query-range-window-timeout", 20*time.Second, "Per-window backend timeout budget for query_range window fetches (0 disables)")
 	queryRangePartialResponses := fs.Bool("query-range-partial-responses", false, "Allow partial query_range responses on retryable backend failures")
 	queryRangeBackgroundWarm := fs.Bool("query-range-background-warm", true, "Warm failed query_range windows in background after partial response")
@@ -1472,6 +1476,8 @@ func run(
 			drilldownMaxBackgroundRefreshes:     *drilldownMaxBackgroundRefreshes,
 			drilldownChartMaxBytes:              *drilldownChartMaxBytes,
 			drilldownScanTimeout:                *drilldownScanTimeout,
+			indexStatsSegmentsAfter:             *indexStatsSegmentsAfter,
+			volumeSegmentsAfter:                 *volumeSegmentsAfter,
 			authUsersFile:                       *authUsersFile,
 			authCacheTTL:                        *authCacheTTL,
 			authMaxConcurrentVerifications:      *authMaxConcurrentVerifications,
@@ -3016,6 +3022,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		DrilldownMaxBackgroundRefreshes:     cfg.drilldownMaxBackgroundRefreshes,
 		DrilldownChartMaxBytes:              cfg.drilldownChartMaxBytes,
 		DrilldownScanTimeout:                cfg.drilldownScanTimeout,
+		IndexStatsSegmentsAfter:             cfg.indexStatsSegmentsAfter,
+		VolumeSegmentsAfter:                 cfg.volumeSegmentsAfter,
 	}, nil
 }
 

@@ -267,4 +267,5 @@ smoke	internal/proxy	FuzzPipelineAddsLabels	12s	-	log pipeline stage exposure wi
 smoke	internal/proxy	FuzzValidateAnswerCacheSettledTTL	12s	-	the settled answer TTL validator accepts exactly 0 and the values from the near-now TTL to the ceiling, for any durations the flags parse
 smoke	internal/proxy	FuzzUnparsedLineErrorNamesFirstStepSeries	12s	-	a `| json` metric's pipeline error names a series of the first step that reads a line the parser rejects, whichever row the `limit 1` lookup returns
 smoke	internal/proxy	FuzzOrderedJSONSampleGrid	12s	-	a raw row counted at its grid point is counted by exactly the evaluations that count the row
+smoke	internal/translate	FuzzServiceNameRegexpAllRows	12s	-	a service_name regexp is written as no filter only when it accepts every derivable value; any other regexp keeps exactly the rows whose derived service_name it accepts
 smoke	internal/proxy	FuzzParseTraceparent	12s	-	traceparent header parsing: accepts only 32 and 16 lower-case hex digits that are not all zero

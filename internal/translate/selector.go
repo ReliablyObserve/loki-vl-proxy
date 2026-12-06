@@ -491,6 +491,15 @@ func ServiceNameDerivedFilterExpr(value string, neg, isRegex bool) logsql.Filter
 	if isRegex {
 		// An invalid regexp is left for VictoriaLogs to reject.
 		re, _ = regexp.Compile(value)
+		if re != nil && re.MatchString(UnknownServiceNameValue) && matchesEveryNonEmptyValue(value) {
+			// Every row derives a non-empty service_name (a source field or
+			// unknown_service), so the matcher keeps every row: no filter, rather
+			// than one regexp per source field on every row.
+			if neg {
+				return matchNoStreams
+			}
+			return logsql.Wildcard{}
+		}
 	}
 	branches := make(logsql.AnyOf, 0, len(SyntheticServiceNameFields)+1)
 	emptyPrefix := make(logsql.AllOf, 0, len(SyntheticServiceNameFields))
@@ -652,6 +661,29 @@ func LiteralSet(reg *syntax.Regexp, limit int) ([]string, bool) {
 // isAnyCharRepeat reports whether reg is (?s:.)* (op OpStar) or (?s:.)+.
 func isAnyCharRepeat(reg *syntax.Regexp, op syntax.Op) bool {
 	return reg.Op == op && reg.Sub[0].Op == syntax.OpAnyChar
+}
+
+// matchesEveryNonEmptyValue reports whether the regexp pattern matches every non-empty value, newlines and invalid
+// UTF-8 included: after simplification it is a dot-all `.+` or `.*`, inside capture groups and optionally anchored at
+// both ends of the text (the anchored form of a selector or label filter regexp). Any other pattern reports false,
+// so a caller keeps its exact filter.
+func matchesEveryNonEmptyValue(pattern string) bool {
+	reg, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return false
+	}
+	reg = unwrapCaptures(reg.Simplify())
+	if reg.Op == syntax.OpConcat && len(reg.Sub) == 3 && reg.Sub[0].Op == syntax.OpBeginText && reg.Sub[2].Op == syntax.OpEndText {
+		reg = unwrapCaptures(reg.Sub[1])
+	}
+	return isAnyCharRepeat(reg, syntax.OpPlus) || isAnyCharRepeat(reg, syntax.OpStar)
+}
+
+func unwrapCaptures(reg *syntax.Regexp) *syntax.Regexp {
+	for reg.Op == syntax.OpCapture {
+		reg = reg.Sub[0]
+	}
+	return reg
 }
 
 // The patterns of the simplifier's filters (see lokiLabelFilterPattern).

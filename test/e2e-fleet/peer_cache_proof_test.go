@@ -166,6 +166,15 @@ func volumeRequest(fx fleetFixture, selector string, from time.Time, name string
 	return proofRequest{layer: "volume_segments", name: name, path: "/loki/api/v1/index/volume?" + v.Encode()}
 }
 
+// indexStatsRequest is Explore's /index/stats over [from, fx.end): the proxy
+// sums it from the per-stream segments it keeps in the read cache
+// (quality/index-stats-segments).
+func indexStatsRequest(fx fleetFixture, selector string, from time.Time, name string) proofRequest {
+	v := fleetRange(from, fx.end)
+	v.Set("query", selector)
+	return proofRequest{layer: "index_stats_segments", name: name, path: "/loki/api/v1/index/stats?" + v.Encode()}
+}
+
 func patternsRequest(fx fleetFixture, name, selector string) proofRequest {
 	v := fleetRange(fx.start, fx.end)
 	v.Set("query", selector)
@@ -183,7 +192,8 @@ type proofSet struct {
 	// steps are window-evaluated metrics (a range longer than the step):
 	// the steps they settle are kept per evaluation time (query_steps_cache).
 	steps []proofRequest
-	// volume are instant volumes summed from kept segments (volume_segments).
+	// volume are instant volumes and index stats summed from kept segments
+	// (volume_segments, index_stats_segments).
 	volume []proofRequest
 }
 
@@ -208,7 +218,8 @@ func selectorSet(fx fleetFixture, tag, by string, names [2]string, selectors [2]
 		metadata: append(metadataRequests(fx, tag+"_"+names[0], selectors[0]), metadataRequests(fx, tag+"_"+names[1], selectors[1])...),
 		patterns: []proofRequest{patternsRequest(fx, tag+"_"+names[0], selectors[0]), patternsRequest(fx, tag+"_"+names[1], selectors[1])},
 		steps:    stepsRequests(fx, fx.start, tag, stepsMinutes[tag]),
-		volume:   []proofRequest{volumeRequest(fx, selectors[0], fx.start, tag+"_"+names[0]), volumeRequest(fx, selectors[1], fx.start, tag+"_"+names[1])},
+		volume: []proofRequest{volumeRequest(fx, selectors[0], fx.start, tag+"_"+names[0]), volumeRequest(fx, selectors[1], fx.start, tag+"_"+names[1]),
+			indexStatsRequest(fx, selectors[0], fx.start, tag+"_"+names[0]), indexStatsRequest(fx, selectors[1], fx.start, tag+"_"+names[1])},
 	}
 }
 
@@ -440,8 +451,71 @@ func movedVolume(fx fleetFixture, by time.Duration) proofRequest {
 }
 
 // volumeRead counts a replica's segment reads of one request that went to
-// VictoriaLogs: some or every kept segment missing, or the whole window.
-func volumeRead(d fleetCounters) float64 { return d.volPartial + d.volScanned + d.volWhole }
+// VictoriaLogs: some or every kept segment missing, or the whole window
+// (volumes and index stats).
+func volumeRead(d fleetCounters) float64 {
+	return d.volPartial + d.volScanned + d.volWhole + d.idxPartial + d.idxScanned + d.idxWhole
+}
+
+// movedIndexStats is the base index/stats over [fx.start+by, fx.end).
+func movedIndexStats(fx fleetFixture, by time.Duration) proofRequest {
+	return indexStatsRequest(fx, fmt.Sprintf(`{fleet_probe=%q}`, fx.probe), fx.start.Add(by), "base_all_moved_"+by.String())
+}
+
+// requireSegmentsLikeVL checks a segmented answer against VictoriaLogs' own:
+// a volume's bytes per service, or index stats' lines and streams.
+func requireSegmentsLikeVL(t *testing.T, label string, req proofRequest, answer string) {
+	t.Helper()
+	if req.layer == "index_stats_segments" {
+		requireIndexStatsLikeVL(t, label, req, answer)
+		return
+	}
+	requireVolumeLikeVL(t, label, req, answer)
+}
+
+// requireIndexStatsLikeVL requires that an index/stats answer holds the lines
+// and streams VictoriaLogs counts over the request's window, its end included
+// (Loki's end is inclusive; VictoriaLogs' is not).
+func requireIndexStatsLikeVL(t *testing.T, label string, req proofRequest, answer string) {
+	t.Helper()
+	params, err := url.ParseQuery(req.path[strings.Index(req.path, "?")+1:])
+	if err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	end, err := strconv.ParseInt(params.Get("end"), 10, 64)
+	if err != nil {
+		t.Fatalf("%s: end %q: %v", label, params.Get("end"), err)
+	}
+	vl := url.Values{
+		"query": {params.Get("query") + " | stats count() entries, count_uniq_hash(_stream_id) streams"},
+		"start": {params.Get("start")},
+		"end":   {strconv.FormatInt(end+1, 10)},
+	}
+	var truth struct {
+		Entries string `json:"entries"`
+		Streams string `json:"streams"`
+	}
+	if err := json.Unmarshal(fleetGet(t, fleetVLURL, "/select/logsql/query?"+vl.Encode()), &truth); err != nil {
+		t.Fatalf("%s: VictoriaLogs stats: %v", label, err)
+	}
+	if truth.Entries == "0" || truth.Entries == "" {
+		t.Fatalf("%s: VictoriaLogs holds no line in the window; nothing would be compared", label)
+	}
+	// ask returns canonical JSON (keys sorted), so the expected body is
+	// canonicalised the same way before the compare.
+	want := canonicalJSON(t, label, []byte(fmt.Sprintf(`{"streams":%s,"chunks":%s,"bytes":%s00,"entries":%s}`, truth.Streams, truth.Streams, truth.Entries, truth.Entries)))
+	if strings.TrimSpace(answer) != want {
+		t.Errorf("%s: index stats %s, VictoriaLogs' count %s", label, strings.TrimSpace(answer), want)
+	}
+}
+
+// requireMovedSegments reads the moved volume and the moved index stats of
+// the base selector (requireMovedVolume) and returns their counters summed.
+func requireMovedSegments(t *testing.T, rep replica, fx fleetFixture, by time.Duration, where string, mayEvaluate bool) fleetCounters {
+	t.Helper()
+	d := requireMovedVolume(t, rep, movedVolume(fx, by), where, mayEvaluate)
+	return d.plus(requireMovedVolume(t, rep, movedIndexStats(fx, by), where, mayEvaluate))
+}
 
 // requireVolumeLikeVL requires that a volume answer holds, per service, the
 // line bytes VictoriaLogs itself sums over the request's window
@@ -494,12 +568,12 @@ func requireMovedVolume(t *testing.T, rep replica, req proofRequest, where strin
 	t.Helper()
 	body, d, _ := ask(t, rep, req)
 	label := fmt.Sprintf("%s on %s %s", req, rep.name, where)
-	requireVolumeLikeVL(t, label, req, body)
+	requireSegmentsLikeVL(t, label, req, body)
 	if d.replyHits != 0 {
 		t.Errorf("%s: %.0f reply hits for a window no replica answered (%s)", label, d.replyHits, d)
 	}
-	if !mayEvaluate && (d.volCached != 1 || volumeRead(d) != 0) {
-		t.Errorf("%s: volume_segments outcomes cached %.0f, partial %.0f, scanned %.0f, whole window %.0f; every segment of the window was kept (%s)", label, d.volCached, d.volPartial, d.volScanned, d.volWhole, d)
+	if !mayEvaluate && (d.volCached+d.idxCached != 1 || volumeRead(d) != 0) {
+		t.Errorf("%s: %s outcomes cached %.0f, partial %.0f, scanned %.0f, whole window %.0f; every segment of the window was kept (%s)", label, req.layer, d.volCached+d.idxCached, d.volPartial+d.idxPartial, d.volScanned+d.idxScanned, d.volWhole+d.idxWhole, d)
 	}
 	return d
 }
@@ -732,7 +806,7 @@ func requireBackupServes(t *testing.T, rep replica, req proofRequest, d fleetCou
 		if d.fleetVLSelect != 0 {
 			t.Errorf("%s on %s: %.0f VictoriaLogs calls although the patterns have a backup replica (%s)", req, rep.name, d.fleetVLSelect, d)
 		}
-	case "volume_segments":
+	case "volume_segments", "index_stats_segments":
 		if volumeRead(d) != 0 {
 			t.Errorf("%s on %s read volume segments from VictoriaLogs although every segment has a backup replica (%s)", req, rep.name, d)
 		}
@@ -758,7 +832,7 @@ const (
 	labelValuesSnapshotKey = "__label_values_index_snapshot:v1"
 )
 
-// conformance: quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
+// conformance: quality/index-volume-settled-segments, quality/index-stats-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
 func TestFleetPeerCacheProof(t *testing.T) {
 	for _, addr := range proxyAddrs {
 		waitProxyReady(t, addr)
@@ -833,11 +907,11 @@ func TestFleetPeerCacheProof(t *testing.T) {
 		})
 		proofRun(t, "volume_segments", func(t *testing.T) {
 			d, _ := warm(t, a, base.volume, first)
-			if d.volScanned < 1 {
-				t.Fatalf("A answered %s without reading volume segments (scanned %.0f, whole window %.0f): the segment path was not taken (%s)", base.volume[0], d.volScanned, d.volWhole, d)
+			if d.volScanned < 1 || d.idxScanned < 1 {
+				t.Fatalf("A answered %s without reading volume or index stats segments (scanned %.0f, whole window %.0f): the segment path was not taken (%s)", base.volume[0], d.volScanned, d.volWhole, d)
 			}
 			for _, req := range base.volume {
-				requireVolumeLikeVL(t, req.String()+" on A", req, first[req.path])
+				requireSegmentsLikeVL(t, req.String()+" on A", req, first[req.path])
 			}
 			// Each replica first reads its own moved window, which only the
 			// segments A kept can answer: it has read nothing of this selector
@@ -850,7 +924,7 @@ func TestFleetPeerCacheProof(t *testing.T) {
 				idx int
 				by  time.Duration
 			}{{replicaB, time.Hour}, {replicaC, 2 * time.Hour}} {
-				d := requireMovedVolume(t, fleetReplica(move.idx), movedVolume(fx, move.by), "after A kept the segments", false)
+				d := requireMovedSegments(t, fleetReplica(move.idx), fx, move.by, "after A kept the segments", false)
 				peerReads += d.peerHits
 			}
 			if peerReads < 1 && replicationFactor < 2 {
@@ -958,7 +1032,7 @@ func TestFleetPeerCacheProof(t *testing.T) {
 		})
 		proofRun(t, "volume_segments", func(t *testing.T) {
 			// The segments B owned are on its disk, the others on their owners.
-			requireMovedVolume(t, b, movedVolume(fx, 3*time.Hour), "after a restart", false)
+			requireMovedSegments(t, b, fx, 3*time.Hour, "after a restart", false)
 		})
 		proofRun(t, "query_range_window_disk_or_peer", func(t *testing.T) {
 			// A restart clears L1; settled windows on B's disk or its peers
@@ -1068,9 +1142,9 @@ func TestFleetPeerCacheProof(t *testing.T) {
 			// them again from VictoriaLogs once; with a backup replica they
 			// come from the backup. Moved windows inside it then cost no
 			// VictoriaLogs call on A or C.
-			requireMovedVolume(t, b, movedVolume(fx, 4*time.Hour), "without a disk", replicationFactor < 2)
+			requireMovedSegments(t, b, fx, 4*time.Hour, "without a disk", replicationFactor < 2)
 			for idx, by := range map[int]time.Duration{replicaA: 5 * time.Hour, replicaC: 6 * time.Hour} {
-				requireMovedVolume(t, fleetReplica(idx), movedVolume(fx, by), "after B refilled", false)
+				requireMovedSegments(t, fleetReplica(idx), fx, by, "after B refilled", false)
 			}
 		})
 		readAgain(t, []replica{b}, base.all(), first)
@@ -1125,7 +1199,7 @@ func TestFleetPeerCacheProof(t *testing.T) {
 			requireMovedRead(t, fleetReplica(idx), movedSteps(fx, by), base.steps, rebuilt, fx.start.Add(by), "after the rebuild", false)
 		}
 		for idx, by := range map[int]time.Duration{replicaB: time.Hour, replicaC: 2 * time.Hour} {
-			requireMovedVolume(t, fleetReplica(idx), movedVolume(fx, by), "after the rebuild", false)
+			requireMovedSegments(t, fleetReplica(idx), fx, by, "after the rebuild", false)
 		}
 		compareWithLoki(t, fx, base, rebuilt)
 	})
@@ -1207,8 +1281,14 @@ func compareWithLoki(t *testing.T, fx fleetFixture, base proofSet, rebuilt answe
 		}
 	}
 	// Volume values are line bytes on the proxy and chunk-size estimates on
-	// Loki (profiles/volume-bytes-accounting): the series must match.
+	// Loki (profiles/volume-bytes-accounting): the series must match. Index
+	// stats are chunk estimates on Loki (quality/index-stats-loki-chunk-accounting):
+	// the rebuilt answer must equal VictoriaLogs' own count.
 	for _, req := range base.volume {
+		if req.layer == "index_stats_segments" {
+			requireIndexStatsLikeVL(t, "rebuilt "+req.String(), req, rebuilt[req.path])
+			continue
+		}
 		names := func(label string, body []byte) []string {
 			var resp struct {
 				Data struct {
