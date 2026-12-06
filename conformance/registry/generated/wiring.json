@@ -255,6 +255,8 @@
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
     "drilldown/detected-labels-sampled-cardinality": [
+      "internal/proxy/detected_labels_count_oracle_test.go",
+      "internal/proxy/detected_labels_count_test.go",
       "internal/proxy/detected_labels_whole_window_test.go",
       "test/e2e-compat/drilldown_detected_labels_window_test.go"
     ],
@@ -4593,6 +4595,12 @@
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
     ],
+    "internal/proxy/detected_labels_count_oracle_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
+    "internal/proxy/detected_labels_count_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
     "internal/proxy/detected_labels_whole_window_test.go": [
       "drilldown/detected-labels-sampled-cardinality"
     ],
@@ -8602,7 +8610,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1060,
+  "tests_with_markers": 1062,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

@@ -23,6 +23,7 @@
       "since": "v1.51.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/detected_labels_count.go",
         "internal/translate/vector.go"
       ]
     },
@@ -690,6 +691,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/detected_labels_count.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
         "internal/proxy/label_handlers.go",
@@ -733,8 +735,10 @@
       "name": "count_uniq",
       "present_in_latest": true,
       "since": "v1.40.0",
-      "used_by_proxy": false,
-      "used_in": []
+      "used_by_proxy": true,
+      "used_in": [
+        "internal/proxy/detected_labels_count.go"
+      ]
     },
     {
       "kind": "stats",
