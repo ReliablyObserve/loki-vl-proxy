@@ -1,5 +1,5 @@
 id: semantics/label-replace-around-vector
-title: label_replace around vector() answers no series on the proxy and one on Loki (open)
+title: label_replace around vector() answers the one relabelled series, like Loki (fixed)
 pending: true
 proves:
   - loki_api_v1_query
@@ -12,6 +12,15 @@ why: |
   proxy answers an empty `streams` answer on query_range (the vector() call
   is not routed as a number under label_replace). Split from
   semantics/label-replace-around-ranking-and-vector, whose rankings are fixed.
+
+  Fixed with semantics/label-replace-aggregation-over-transform: the handlers decide
+  from the parsed tree that vector(n) under the calls (and vector(n) or a number on
+  query_range) is a constant, answer it as the binary evaluator answers a constant
+  operand (one series without labels, n at every step, no VictoriaLogs request) and
+  apply the calls to it (answerUntranslated, serveConstant). Before, the string
+  translator wrote the call as a phrase filter and the handlers sent it as a log
+  query. A sum over such a call (`sum(label_replace(vector(1), …))`) is still refused
+  by the translation (semantics/vector-aggregation-over-scalar-rejected).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -28,13 +37,14 @@ compare:
   expect: |
     One series, the value 1 at every step, as Loki answers.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'fix/instant-metric-wrappers'
   impact: edge
   effort: S
-  area: 'internal/proxy/proxy.go (handleQueryRange routing of a label_replace whose inner expression is vector())'
+  area: 'internal/proxy/label_replace_aggregation.go (answerUntranslated, serveConstant), proxy.go (handleQuery, handleQueryRange dispatch)'
   loki: 'label_replace transforms the series of vector(), one series of the number at every step'
-  proxy: 'empty streams on query_range'
-  planned_test: 'TestCompat_LabelReplaceAroundVector (test/e2e-compat, group semantics)'
+  proxy: 'the constant answered from the tree, relabelled by the calls, on query and query_range'
+  planned_test: 'TestConstantsAreAnsweredFromTheTree (internal/proxy); TestMetricWrappersMatchLoki (internal/querycorpus, Loki engine oracle); TestCompat_AggregationOverLabelReplace (test/e2e-compat, group core)'
   visual: none
   visual_reason: 'a constant under label_replace; no Grafana panel sends it'
   clusters: []

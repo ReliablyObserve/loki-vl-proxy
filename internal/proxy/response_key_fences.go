@@ -65,6 +65,8 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		return b.String()
 	}
 	other := spelledOtherwise(query)
+	// The fences that read the query's plan read it once.
+	plan := fencePlan{query: query}
 	// The json and logfmt words are read once for the fences that read them.
 	jsonWord, logfmtWord := containsWord(query, "json", other), containsWord(query, "logfmt", other)
 	var b fenceChain
@@ -102,7 +104,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 			b.add(keepUnwrapIdentityLabelReplaceResponseVersion)
 		}
 	}
-	b.add(dynamicUnwrapIdentityResponseKeyVersion(query))
+	b.add(dynamicUnwrapIdentityFenceOf(&plan))
 	streamLevel, ranked := streamLevelSeriesScan(query)
 	if streamLevel || levelChainReadIn(query) {
 		b.add(streamLevelSeriesResponseVersion)
@@ -119,11 +121,11 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	}
 	if site == responseKeyCompatQueryRange || site == responseKeyInnerQueryRange {
 		// Only the range handler's answers of a ranking over a binary operation changed.
-		b.add(rankOverBinaryResponseKeyVersion(query, ranked || words.stddev))
+		b.add(rankOverBinaryFenceOf(&plan, ranked || words.stddev))
 	}
 	if site == responseKeyCompatQuery {
 		// An instant ranking over a binary operand that holds a label_replace applies it once now.
-		b.add(rankOverBinaryLabelReplaceResponseKeyVersion(query, ranked || words.stddev))
+		b.add(rankOverBinaryLabelReplaceFenceOf(&plan, ranked || words.stddev))
 	}
 	b.add(unpackMetricResponseKeyVersion(query, other))
 	b.add(twoParserMetricResponseKeyVersion(jsonWord, logfmtWord, query, other))
@@ -140,6 +142,8 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
+	b.add(untranslatedMetricFenceOf(&plan, words.labelReplace))
+	b.add(deviationOperandFenceOf(&plan, words.stddev))
 	return b.String()
 }
 
@@ -595,7 +599,13 @@ const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v4:"
 // read the -query-plan-lowering flag or the step: with the flag off, or for an operand the handlers keep on the
 // stream's series, the fence costs one more cache miss.
 func dynamicUnwrapIdentityResponseKeyVersion(query string) string {
-	query = dynamicQuery(query)
+	return dynamicUnwrapIdentityFenceOf(&fencePlan{query: query})
+}
+
+// dynamicUnwrapIdentityFenceOf is dynamicUnwrapIdentityResponseKeyVersion reading the plan of the key's other fences
+// (fencePlan) when the screen's text is the key's (no keyword to lower case).
+func dynamicUnwrapIdentityFenceOf(fp *fencePlan) string {
+	query := dynamicQuery(fp.query)
 	// dynamicQuery lower cased every keyword spelled with an ASCII upper case letter. It leaves a word with U+0130,
 	// which lower cases to i (avg_over_tİme): the one letter outside ASCII that lower cases into the screen's words,
 	// none of which holds a k (U+212A).
@@ -603,7 +613,13 @@ func dynamicUnwrapIdentityResponseKeyVersion(query string) string {
 		return ""
 	}
 	// The variables are resolved after the screen: it reads words a variable does not hold.
-	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.WritesDynamicUnwrapIdentity(plan) {
+	var plan *queryplan.Plan
+	if query == fp.query {
+		plan = fp.get()
+	} else {
+		plan = resolvedPlan(fenceVariablesResolved(query))
+	}
+	if plan != nil && lower.WritesDynamicUnwrapIdentity(plan) {
 		return dynamicUnwrapIdentityResponseVersion
 	}
 	return ""

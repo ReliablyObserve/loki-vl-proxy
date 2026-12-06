@@ -1,5 +1,5 @@
 id: semantics/label-replace-aggregation-over-transform
-title: An aggregation over a label_replace fails on the proxy and answers on Loki (open)
+title: An aggregation over a label_replace folds the series the call answers, like Loki (fixed)
 proves:
   - loki_api_v1_query
   - loki_api_v1_query_range
@@ -8,15 +8,41 @@ evidence: needs recording
 why: |
   `sum by (svc_short) (label_replace(sum by (service_name) (rate({env="production"}[5m])),
   "svc_short", "$1", "service_name", "(.*)-.*"))` is a valid Loki query: the vector
-  aggregation groups what the label_replace evaluator yields
-  and Loki
-  answers one series per `svc_short` on both endpoints. The proxy answers a 400 on
-  both: the instant query with "log queries are not supported as an instant query
-  type", query_range with a parse error from VictoriaLogs (the translated query
-  still carries the transform's marker). The base commit answers the same, so the
-  difference is not new: the transform is parsed for the outermost expression of a
-  query, and one that sits under another aggregation is not run in the proxy.
-  An aggregation that does not read the new label is not affected.
+  aggregation groups what the label_replace evaluator yields, and Loki answers one
+  series per `svc_short` on both endpoints. Alert rules and dashboards send this
+  shape, often over a grouped extraction (`count by (n) (label_replace(sum by (q)
+  (count_over_time({…} | json q="…" [1h])), "n", "x", "", ""))`).
+
+  Root cause: neither the typed lowering (VectorAgg operand is not lowered) nor the
+  string translator writes a VictoriaLogs stats query for a sum, avg, min, max or
+  count over a label_replace call: the translator falls back to a phrase filter of
+  the whole query text. The handlers then decided "log query" from the shape of that
+  translated text (not a stats query): the instant query answered Loki's 400 for a
+  log query ("log queries are not supported as an instant query type"), query_range
+  sent the phrase to VictoriaLogs as a log query and answered a `streams` answer of
+  whatever lines held the text, and a binary operation with such an operand a 500.
+  The label_replace marker is read at the root of a query only, so a call under an
+  aggregation was never evaluated.
+
+  Fixed in the query plan's resolver (decision metric-route-resolver, behaviour
+  architecture-syntax-package-layering), which the handlers read: queryplan.Resolve
+  routes a chain of sum, avg, min, max and count over a label_replace call to the
+  fold (RouteFoldOverLabelReplace, rule loki-3.7/fold-over-label-replace). The handler
+  evaluates the call as a query of its own through the query handlers (the evaluation
+  budget and response cache of a binary operand) and folds its series per step
+  (proxyLabelReplaceAggregation, foldBinaryAggregation), also when the translation
+  refuses the query (a call over vector(n), answerRefusedFold). The call's answer is
+  read as a stddev's operand is (bounded by the fold ceiling), and Loki's series limit
+  applies to the folded answer. Rankings, stddev, stdvar, label_replace calls and
+  binary operations over such an aggregation hand it to the same route (PlanSem.OwnQuery,
+  operandAsQuery). A metric expression whose translation is no stats query is never
+  answered as a log query any more (answerUntranslated reads PlanSem.Route and
+  PlanSem.Answer): a constant is answered from the tree, anything else with Loki's 500
+  for a query the proxy does not serve yet. Answers cached before the fix carry no
+  `@untranslated-metric-v1:` fence and are not served. TestMetricWrappersMatchLoki
+  holds the wrapper x leaf matrix to the Loki engine oracle (instant and three
+  query_range steps, VictoriaLogs v1.49.0 and v1.54.0); the rows that still differ are
+  listed there with their own cases.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -31,12 +57,15 @@ compare:
   expect: |
     One series per svc_short, as Loki answers, on query and query_range.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'fix/instant-metric-wrappers'
   impact: explore-visible
   effort: M
-  area: 'internal/proxy proxy.go (handleQuery, handleQueryRange: markers are parsed once, for the outermost expression), vector_matching.go (labelTransforms)'
-  loki: 'a vector aggregation groups what label_replace yields'
-  proxy: '400 from the proxy (instant) or from VictoriaLogs (range): the aggregation is not evaluated over the transformed series'
-  planned_test: 'TestCompat_AggregationOverLabelReplace (test/e2e-compat, group semantics)'
+  area: 'internal/queryplan/resolve_route.go (RouteFoldOverLabelReplace, RouteConstant, Answer, OwnQuery), internal/proxy/label_replace_aggregation.go (proxyLabelReplaceAggregation, answerRefusedFold, answerUntranslated, untranslatedMetricResponseKeyVersion), rank_binary_operand.go (operandAsQuery), proxy.go (handleQuery, handleQueryRange dispatch)'
+  loki: 'a vector aggregation groups what label_replace yields, under every wrapper; max_query_series applies to the final answer'
+  proxy: 'the call evaluated as a query of its own, its series folded per step by the aggregations, the series limit on the folded answer'
+  planned_test: 'TestResolveRoute (internal/queryplan); TestMetricWrappersMatchLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 oracles); TestLabelReplaceAggregationFoldsTheCallsAnswer, TestLabelReplaceAggregationKeepsTheCallsFailure, TestLabelReplaceAggregationLimitsTheFoldedAnswer, TestLabelReplaceAggregationCostsTheCallsReads, TestUnservedMetricAnswerReadsTheResolver, TestMetricQueriesAreNeverAnsweredAsLogQueries, TestResponseKeyFencesFireOnTheSpellingsTheParserReads (internal/proxy); TestCompat_AggregationOverLabelReplace (test/e2e-compat, group core)'
+  visual: none
+  visual_reason: 'an alert rule and API shape; the proof is the Loki engine differential and the live comparison of TestCompat_AggregationOverLabelReplace'
   clusters:
     - "de40f093"

@@ -512,7 +512,8 @@ type wordFences struct {
 	reservedLabel    bool // _time, _stream, _stream_id in any case or _msg, followed by a comparison
 	keywordFire      bool // a label spelled Ip, IP or Label_replace, no parenthesis after it
 	keywordCandidate bool // a keyword word where no keyword stands: the parser decides
-	stddev           bool // the word stddev or stdvar in any case (rankOverBinaryResponseKeyVersion)
+	stddev           bool // the word stddev or stdvar in any case (rankOverBinaryResponseKeyVersion, deviationOperandFenceOf)
+	labelReplace     bool // the word label_replace in any case (untranslatedMetricResponseKeyVersion)
 	markerQuoted     bool // a quoted string that holds a byte from \x00 to \x02, raw or escaped (markerBytesFence)
 }
 
@@ -538,6 +539,9 @@ func scanFenceWords(query string) (w wordFences) {
 			}
 			if !w.stddev && ascii && j-i == 6 && (strings.EqualFold(query[i:j], "stddev") || strings.EqualFold(query[i:j], "stdvar")) {
 				w.stddev = true
+			}
+			if !w.labelReplace && ascii && j-i == 13 && strings.EqualFold(query[i:j], "label_replace") {
+				w.labelReplace = true
 			}
 			if (!w.reservedCase || !w.reservedLabel) && strings.IndexByte(query[i:j], '_') >= 0 && comparisonFollows(query, j) {
 				w.readReservedName(afterNumberUnit(query, i, j))

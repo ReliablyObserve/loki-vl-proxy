@@ -599,9 +599,11 @@ func seriesLimitReached(ctx context.Context, limit int) error {
 // shift or series to limit; a log query must stream straight through.
 func logQLProducesSamples(logql string) bool {
 	parsed, ok := sharedLogQLExpr(logql)
-	if !ok {
-		return false
-	}
+	return ok && exprProducesSamples(parsed)
+}
+
+// exprProducesSamples is logQLProducesSamples of a parsed query.
+func exprProducesSamples(parsed logqlpkg.Expr) bool {
 	switch parsed.(type) {
 	case *logqlpkg.RangeAggregation, *logqlpkg.VectorAggregation, *logqlpkg.BinOpExpr, *logqlpkg.OpaqueMetricExpr, *logqlpkg.LiteralExpr:
 		return true

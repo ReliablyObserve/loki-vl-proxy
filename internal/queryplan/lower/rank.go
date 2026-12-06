@@ -253,8 +253,7 @@ func hasParserStage(x queryplan.Node) bool {
 
 // screenEvaluated turns away a chain of levels the proxy's route does not read the way the plan does, which holds no
 // text. The route slices the operand out of the query as written (evaluatedOperandSpan): a lone ranking wrapped whole
-// in parentheses, or a sort spelled with a blank before its parenthesis, is not routed and is translated whole (Rank
-// spelling), and a stddev or stdvar by a label of an operand that has a parser is rewritten (VectorAgg stddev parsed
+// in parentheses is not routed and is translated whole (Rank spelling), and a stddev or stdvar by a label of an operand that has a parser is rewritten (VectorAgg stddev parsed
 // label). The operand it slices is translated as a query of its own, which the plan writes from its tree whatever its
 // spelling.
 func screenEvaluated(query string, n queryplan.Node) error {
@@ -290,8 +289,8 @@ func screenEvaluated(query string, n queryplan.Node) error {
 // removed (lowercaseQueryKeywords).
 //
 // A chain of several layers is one route (parseAggregationOverRanking): the layers above the deepest ranking are
-// peeled with their arguments and parentheses, and the deepest gives the operand. A lone ranking is read by the
-// prefix of sort and sort_desc, and by the arguments of topk and bottomk; a lone stddev or stdvar by
+// peeled with their arguments and parentheses, and the deepest gives the operand. A lone ranking is read by its
+// arguments (sort and sort_desc from the tree, queryplan.RuleSortFromTree); a lone stddev or stdvar by
 // logql.SeriesFoldOperand.
 func evaluatedOperandSpan(query string, chain []queryplan.Node) (operand, below string, ok bool) {
 	text := strings.TrimSpace(logql.LowercaseKeywords(logql.StripParserFlags(logql.StripComments(query))))
@@ -351,13 +350,8 @@ func levelArguments(text string, layer queryplan.Node) (string, bool) {
 
 // loneRankOperand is the operand the route slices from a ranking that is not under another one.
 func loneRankOperand(text string, r *queryplan.Rank) (string, bool) {
-	if r.Op == logql.VectorSort || r.Op == logql.VectorSortDesc {
-		prefix := string(r.Op) + "("
-		if !strings.HasPrefix(text, prefix) || !strings.HasSuffix(text, ")") {
-			return "", false
-		}
-		return strings.TrimSpace(text[len(prefix) : len(text)-1]), true
-	}
+	// sort and sort_desc are read from the tree whatever their spelling (queryplan.RuleSortFromTree), and their
+	// operand is the call's argument text, as topk's and bottomk's is (proxy sortOfPlan).
 	args, ok := levelArguments(text, r)
 	return strings.TrimSpace(args), ok
 }

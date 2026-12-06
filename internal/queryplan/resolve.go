@@ -49,7 +49,22 @@ type PlanSem struct {
 	Ungrouped bool
 	// OffsetKind and Offset are how the range aggregations shift their windows.
 	OffsetKind OffsetKind
-	Offset     time.Duration
+	// Route is the route that evaluates the root, for the roots whose route the
+	// resolver decides (resolve_route.go); RouteText leaves it to the handlers.
+	Route Route
+	// Answer is the class of Loki's answer (Answer.Error gives Loki's error on
+	// an endpoint).
+	Answer Answer
+	// DeviationOperand is true when a ranking, stddev or stdvar at the top of
+	// the tree, under any label_replace calls and vector aggregations, has a
+	// stddev or stdvar as its operand (RuleDeviationOperand).
+	DeviationOperand bool
+	// OwnQuery is true when the root, as the operand of a ranking, stddev or
+	// stdvar, is evaluated as a query of its own (ownQuery).
+	OwnQuery bool
+	// Offset is the offset of OffsetUniform. (The one-byte fields above fill
+	// the padding before it.)
+	Offset time.Duration
 	// Rules are the rules applied, in the order the walk met them, without duplicates.
 	Rules []RuleID
 }
@@ -65,6 +80,7 @@ func Resolve(p *Plan) {
 	}
 	sem := &p.Sem
 	sem.Ungrouped = ungrouped(p.Root)
+	resolveRoute(p)
 	first := true
 	// An explicit stack: a plan nests as deep as Build allows (maxDepth). The
 	// array holds the usual depth without an allocation.
@@ -135,7 +151,7 @@ func resolvePipeline(s *LogSelect, p *Plan) {
 	*ps = ParserSemantics(s.Stages)
 	if ps.Parsers > 0 {
 		if sem.Rules == nil {
-			sem.Rules = p.rule[:0:1]
+			sem.Rules = p.rule[:0:len(p.rule)]
 		}
 		if ps.ErrorPolicy == ErrorDroppedLabel {
 			sem.rule(RuleDropErrorKeepsLine)

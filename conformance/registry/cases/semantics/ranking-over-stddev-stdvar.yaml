@@ -1,0 +1,68 @@
+id: semantics/ranking-over-stddev-stdvar
+title: A ranking, stddev or stdvar of a stddev or stdvar ranks or folds the groups the inner level answers, like Loki (fixed)
+pending: true
+proves:
+  - metric-series-identity
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+evidence: needs recording
+why: |
+  `topk(2, stddev by (app) (count_over_time({…}[1m])))` and
+  `sort_desc(stddev by (app) (…))` rank the deviation of each group: Loki folds the
+  stddev per step first and ranks the groups it answers. The same holds under
+  label_replace calls (`label_replace(topk(2, stddev by (app) (…)), "n", "$1", "app",
+  "(.*)")`), under a fold above the ranking (`sum(topk(2, stddev by (app) (…)))`) and
+  for a stddev of a stddev.
+
+  Root cause: the post-aggregation route translated the ranking's operand as text,
+  and the string translator writes a stddev by a label as the group's line count. The
+  route ranked the group line counts (main answered them with 200 on both endpoints,
+  and cached them). Under label_replace calls the ranking route refused the chain
+  (a ranking nested with a stddev), so main answered Loki's 400 for an instant log
+  query or a streams answer, and the first version of this branch Loki's 500.
+
+  Fixed in the resolver (decision metric-route-resolver, behaviour
+  architecture-syntax-package-layering): queryplan.Resolve sets OwnQuery on a plan
+  whose root is a stddev or stdvar and DeviationOperand on a plan whose ranking,
+  stddev or stdvar has one as its operand (RuleDeviationOperand), and routes label_replace
+  calls around such a ranking to the ranking route (RouteRankUnderLabelReplace). The
+  post-aggregation handlers read OwnQuery and evaluate the inner stddev as a query of
+  its own (serveOperandAsQuery, its own stddev route), then rank or fold its groups.
+  Answers cached before the fix are fenced (@deviation-operand-v1:).
+corpus:
+  size: 5
+  dimensions:
+    shapes:
+      - query: 'topk(2, stddev by (app) (count_over_time({env="production"}[5m])))'
+      - query: 'sort_desc(stddev by (app) (count_over_time({env="production"}[5m])))'
+      - query: 'bottomk(1, stdvar by (app) (count_over_time({env="production"}[5m])))'
+      - query: 'label_replace(topk(2, stddev by (app) (count_over_time({env="production"}[5m]))), "a", "$1", "app", "(.*)")'
+      - query: 'label_replace(sort_desc(stddev by (app) (count_over_time({env="production"}[5m]))), "a", "$1", "app", "(.*)")'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'topk(2, stddev by (app) (count_over_time({env="production"}[5m])))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Loki's series and values: the deviation of each group, ranked per step.
+gap:
+  status: fixed
+  fixed_by: 'fix/instant-metric-wrappers'
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/resolve_route.go (OwnQuery, DeviationOperand, RouteRankUnderLabelReplace), internal/proxy/rank_binary_operand.go (operandAsQuery), metric_agg.go (rankingUnderLabelReplace), label_replace_aggregation.go (deviationOperandFenceOf)'
+  loki: 'the inner stddev or stdvar folds per group at each step, and the ranking ranks its groups'
+  proxy: 'the inner level evaluated as a query of its own by its stddev route, then ranked or folded per step'
+  planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 oracles); TestResolveRoute (internal/queryplan); TestLabelReplaceAroundRankingRoute, TestResponseKeyFencesFireOnTheSpellingsTheParserReads (internal/proxy); TestCompat_AggregationOverLabelReplace (test/e2e-compat, group core)'
+  visual: none
+  visual_reason: 'an API and alert shape; the proof is the Loki engine differential and the live comparison of TestCompat_AggregationOverLabelReplace'
+  clusters: []

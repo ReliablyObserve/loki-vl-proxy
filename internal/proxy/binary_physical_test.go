@@ -112,6 +112,14 @@ func TestBinaryOperandsPhysicalReadsVectorLiteralLikeTheHandler(t *testing.T) {
 		for _, resultType := range []string{"matrix", "vector"} {
 			value, constant := constantAnswer(t, bin.Right, resultType)
 			vec, isVector := right.(physical.VectorOp)
+			if _, scalar := right.(physical.ScalarOp); scalar && resultType == "matrix" {
+				// A number asked of query_range alone is answered from the tree as a constant series
+				// (semantics/label-replace-aggregation-over-transform); the binary route reads it as the scalar it is.
+				if !constant || value != scalarOf(t, bin.Right) {
+					t.Errorf("%s (%s): a number on query_range answers %v %v", query, resultType, value, constant)
+				}
+				continue
+			}
 			if isVector != constant {
 				t.Errorf("%s (%s): the route describes %T, the handler answers a constant: %v", query, resultType, right, constant)
 				continue
@@ -339,4 +347,14 @@ func TestBinaryOperandLeavesFollowChains(t *testing.T) {
 	if err != nil || !physical.Equal(op, op2) || operands[0] != "" || operands[1] == "" {
 		t.Errorf("BinaryOperandsPhysical %#v %q %v", op2, operands, err)
 	}
+}
+
+// scalarOf is the value of a number literal.
+func scalarOf(t *testing.T, e logqlpkg.Expr) float64 {
+	t.Helper()
+	lit, ok := e.(*logqlpkg.LiteralExpr)
+	if !ok {
+		t.Fatalf("%s is no number", e)
+	}
+	return lit.Value
 }

@@ -1824,3 +1824,40 @@ decisions:
     performance:
       tracked: ['BenchmarkTranslateQueryMissShapes and BenchmarkTranslateQueryMissShapesValidated (internal/proxy): vector parser label filter, vector parser label drop, vector parser label filter identity, vector parser label filter max of max, vector parser label filter stddev identity, range parser label filter, vector parser label existence in rate (delegated) ns/op, B/op, allocs/op, base against branch']
       bound: 'M5 Pro, GOMAXPROCS=4, benchstat n=6 interleaved base/branch, machine at load average 10-15, 2026-11-17, base origin/main ff7c331e1 (with #1608): the served shapes allocate less (vector parser label filter 70 -> 51 allocs, 15.2 -> 8.0 KiB; parser label drop 52 -> 41, 3.84 -> 2.95 KiB; the filtered dynamic identity 123 -> 65, 13.6 -> 7.1 KiB; the filtered max of max, a row fold, 123 -> 54, 17.7 -> 8.1 KiB; the filtered stddev identity 124 -> 66, 13.8 -> 7.1 KiB; range parser label filter 67 -> 50, 15.0 -> 7.9 KiB; -13 to -32 percent ns/op, the validated variants alike), the existence check the screen turns away is unchanged (78 allocs, 4.60 KiB), and the metric unwrap parser identity control is unchanged (52 allocs).'
+  - id: metric-route-resolver
+    pending: true
+    chosen: 'queryplan.Resolve decides, from the node kinds alone, the route of the metric roots this change serves and the class of Loki''s answer, as plain typed PlanSem fields with Loki 3.7 rule IDs (internal/queryplan/resolve_route.go): Route (RouteText: the handlers decide; RouteLogQuery; RouteConstant; RouteFoldOverLabelReplace, rule loki-3.7/fold-over-label-replace; RouteRank, rule loki-3.7/sort-read-from-tree for sort and sort_desc; RouteRankUnderLabelReplace), Answer (AnswerData, AnswerLogQuery; Answer.Error(instant) gives lokierr''s status, errorType and text: Loki''s 400 for a log query on the instant endpoint, else data), DeviationOperand (rule loki-3.7/deviation-operand-of-ranking) and OwnQuery (the root, as the operand of a ranking, stddev or stdvar, is a query of its own). The handlers read only these attributes for these shapes: answerUntranslated and unservedMetricAnswer (constant, log query or not), proxyLabelReplaceAggregation and answerRefusedFold (the fold, also when the translation refuses a constant operand), operandAsQuery (the post-aggregation operand), rankingUnderLabelReplace and sortOfPlan (the ranking route). Every error these shapes end in is a lokierr error written by writeFailure once: a failed operand is written by its own handler and replayed (writeBinaryOperandFailure, serveOperandAsQuery), never written or counted twice.'
+    over:
+      - 'deciding in each handler from the parsed tree (the first version of this change): a second copy of every decision, which the planner and evaluators cannot read'
+      - 'storing *lokierr.Error values in the plan (a plan is memoised and shared by the instant and range endpoints; the endpoint picks the error, so the plan holds the class and Answer.Error builds the error)'
+      - 'a rule ID for "a metric is never a log query" (it applies to every metric plan and would push plans with a parser rule past the one-rule room, an allocation per plan, TestResolveIntoThePlan)'
+      - 'printing every binary operand in the canonical spelling to fix the sort operand (it changes the child request text and the response cache keys of every binary operand)'
+      - 'moving the other text-driven decisions now (the owner asked for the shapes of this change only; the inventory below sizes the rest)'
+    why: |
+      The owner asked (2026-12-06) that every status code, errorType, error text and the choice "data or error" come
+      from one layer that the planner and the AST read later. Points 2, 3 and 5 of the wrapper work (a ranking of a
+      stddev under label_replace, an aggregation over label_replace(vector(n)), sort and sort_desc as binary operands)
+      are Loki 200 answers; each became a rule that says "data" and names the route. Reading the node, not the text,
+      removes the `sort_desc (` versus `sort_desc(` difference by construction.
+
+      Inventory of the decisions still read from query text or translated text in internal/proxy (2026-12-06, 18
+      files, 44 sites, about 56 line locations with the handler twins): proxy.go handleQuery/handleQueryRange (offsets
+      from extractLogQLOffset, bareParserMetricSpec and its regexp fallback, parseAbsentOverTimeCompatSpec,
+      parseInstantMetricPostAggQuery, the label_replace marker flag of splitPostProcessing, DecodeStats with
+      isBareMetricFunctionQuery, binaryOfStats, and the isStats entry to answerUntranslated); metric_agg.go
+      (parseInstantMetricPostAggQuery topk text split and parseAggregationOverRanking prefilter, postAggOperandText,
+      isBareMetricFunctionQuery, the post-aggregation marker reads, instant-aggregation-target, DecodePhysical);
+      scalar_binary_stats.go and metric_binary.go (binaryOfStats, rejectBinaryMarker, scalarStatsBinaryOf);
+      range_metric_compat.go (parseOriginalRangeMetricSpec, windowRefusal, the without-unwrap 400s,
+      resolveManualMetricField); query_translation.go (extractLogQLOffset, the bare-parser regexp fallback,
+      keepUnwrapIdentity); vector_matching.go (splitPostProcessing); the line_format template regexp in postprocess.go,
+      stream_processing.go, cold_dispatch.go, query_range_windowing.go and tail.go; unwrap_conversion_error.go
+      startUnwrapConversionCheck (a `{` prefix as "log query"); patterns.go formatQueryError and translatePatternQuery;
+      label_handlers.go handleDetectedLevelLabelValues and lokiQueryParamValidation with http_utils.go validateQueryCtx
+      (lexical by nature); binary_aggregation.go proxyBinaryAggregation. Estimated full migration: about 900 to 1,000
+      production lines plus 1.5 to 2 times that in tests; highest risk in the post-aggregation descriptor (operand text
+      against the tree, cache keys) and range_metric_compat.go (error text on edge cases).
+    evidence: 'Loki 3.7.10 engine oracle and VictoriaLogs v1.49.0 and v1.54.0 serve oracles, recorded 2026-12-06: TestMetricWrappersMatchLoki (internal/querycorpus) holds the wrapper matrix and the extras (rankings and a stddev of a stddev, sort and sort_desc on either side of a binary operation, sum over label_replace(vector(1))) to Loki on query and three query_range steps; TestResolveRoute holds each rule over node trees.'
+    code: [internal/queryplan/resolve_route.go, internal/queryplan/resolve.go, internal/proxy/label_replace_aggregation.go, internal/proxy/rank_binary_operand.go, internal/proxy/metric_agg.go, internal/proxy/proxy.go, internal/queryplan/lower/rank.go]
+    tests: [TestResolveRoute, TestAnswerError, TestResolveIntoThePlan, TestMetricWrappersMatchLoki, TestUnservedMetricAnswerReadsTheResolver, TestLabelReplaceAroundRankingRoute, TestPlanDelegatesRankShapes, TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestCompat_AggregationOverLabelReplace]
+    quality: 'The attributes fill the padding of PlanSem (no size class change, TestResolveIntoThePlan); a plan records a route rule only for the rare shapes. Other routes are unchanged: they keep RouteText and their own decisions.'

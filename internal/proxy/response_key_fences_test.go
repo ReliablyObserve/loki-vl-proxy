@@ -259,6 +259,11 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			// The label_replace aggregation fence (semantics/label-replace-aggregation-over-transform) ends every chain
+			// but the log window shape's.
+			added += untranslatedMetricResponseKeyVersion(query, scanFenceWords(query).labelReplace)
+			// The deviation operand fence (semantics/ranking-over-stddev-stdvar) follows it.
+			added += deviationOperandFenceOf(&fencePlan{query: query}, scanFenceWords(query).stddev)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -280,6 +285,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion,
+				untranslatedMetricResponseVersion,
+				deviationOperandResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -315,6 +322,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
 		orderedLogfmtEvaluatorResponseVersion,
+		untranslatedMetricResponseVersion,
+		deviationOperandResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)

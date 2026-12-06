@@ -46,6 +46,8 @@ func BenchmarkResponseKeyFences(b *testing.B) {
 		{"replace_ranking", `label_replace(topk(2, sum by (x) (rate({app="a"}[5m]))), "p", "x-$1", "x", "(.*)")`},
 		{"topk_replace_variable", `topk(3, label_replace(rate({app="a"}[$__interval]), "p", "x-$1", "p", "(.*)") * 2)`},
 		{"unwrap_replace_variable", `label_replace(sum by (x) (avg_over_time({app="a"} | json | unwrap n [$__range])), "p", "x-$1", "p", "(.*)")`},
+		{"replace_aggregation", `count by (n) (label_replace(sum by (q) (count_over_time({app="a"} | json q="query" [1h])), "n", "x", "", ""))`},
+		{"constant", `vector(1)`},
 		{"dashboard", `sum by (namespace, pod) (rate({cluster="prod", namespace=~"team-.+", app!="noisy"} |= "level=error" != "healthcheck" | logfmt | status >= 500 | line_format "{{.method}} {{.path}}" [$__rate_interval])) / sum by (namespace, pod) (rate({cluster="prod", namespace=~"team-.+", app!="noisy"} [$__rate_interval]))`},
 	} {
 		v := url.Values{"query": {tc.query}, "start": {"1700000000"}, "end": {"1700003600"}, "step": {"15"}}

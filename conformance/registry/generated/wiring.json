@@ -757,6 +757,7 @@
       "internal/translator/unwrap_gate_test.go",
       "test/e2e-compat/absent_over_time_test.go",
       "test/e2e-compat/aggregation_over_binary_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go",
       "test/e2e-compat/bad_request_status_parity_test.go",
       "test/e2e-compat/binary_division_zero_test.go",
       "test/e2e-compat/binary_ignoring_matching_test.go",
@@ -908,6 +909,7 @@
       "internal/translator/unwrap_gate_test.go",
       "test/e2e-compat/absent_over_time_test.go",
       "test/e2e-compat/aggregation_over_binary_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go",
       "test/e2e-compat/align_queries_with_step_test.go",
       "test/e2e-compat/bad_request_status_parity_test.go",
       "test/e2e-compat/binary_division_zero_test.go",
@@ -1691,6 +1693,9 @@
     "semantics/binary-literal-operation-folded-in-loki": [
       "internal/querycorpus/grammar_sweep_test.go"
     ],
+    "semantics/binary-offset-step-over-range-grid": [
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go"
+    ],
     "semantics/binary-on-without-label-list-accepted": [
       "internal/logql/range_unwrap_grammar_loki_test.go",
       "internal/proxy/logql_grammar_rejects_test.go",
@@ -2333,12 +2338,21 @@
       "test/e2e-compat/label_list_trailing_comma_test.go"
     ],
     "semantics/label-replace-aggregation-over-transform": [
-      "internal/querycorpus/grammar_sweep_test.go"
+      "internal/proxy/label_replace_aggregation_test.go",
+      "internal/querycorpus/grammar_sweep_test.go",
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go",
+      "internal/queryplan/resolve_route_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go"
     ],
     "semantics/label-replace-around-ranking-and-vector": [
       "internal/proxy/label_replace_ranking_test.go",
       "internal/querycorpus/label_replace_ranking_loki_diff_test.go",
       "test/e2e-compat/label_replace_around_ranking_test.go"
+    ],
+    "semantics/label-replace-around-vector": [
+      "internal/proxy/label_replace_aggregation_test.go",
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go"
     ],
     "semantics/label-replace-duplicates-before-ranking": [
       "internal/proxy/label_replace_duplicates_fold_test.go",
@@ -2577,6 +2591,11 @@
       "internal/proxy/tumbling_axis_parity_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go"
     ],
+    "semantics/operand-printed-sort-spelling-not-routed": [
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go",
+      "internal/queryplan/resolve_route_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go"
+    ],
     "semantics/ordered-logfmt-escaped-quote": [
       "internal/proxy/ordered_json_logfmt_loki_test.go",
       "test/e2e-compat/ordered_logfmt_escape_test.go"
@@ -2763,6 +2782,11 @@
       "internal/proxy/sliding_window_chunks_test.go",
       "internal/querycorpus/ranked_parser_window_loki_diff_test.go"
     ],
+    "semantics/ranking-over-stddev-stdvar": [
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go",
+      "internal/queryplan/resolve_route_test.go",
+      "test/e2e-compat/aggregation_over_label_replace_test.go"
+    ],
     "semantics/raw-nul-in-string-literal-accepted": [
       "internal/logql/lexer_edges_loki_test.go"
     ],
@@ -2839,6 +2863,10 @@
       "internal/proxy/query_tree_validation_test.go",
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
+    ],
+    "semantics/sort-over-keep-read-as-log-query": [
+      "internal/proxy/label_replace_aggregation_test.go",
+      "internal/querycorpus/metric_wrappers_loki_diff_test.go"
     ],
     "semantics/stage-after-unwrap-accepted": [
       "internal/logql/range_unwrap_grammar_loki_test.go",
@@ -3797,7 +3825,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 827,
+  "registry_items": 830,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5137,6 +5165,11 @@
     ],
     "internal/proxy/label_point_window_test.go": [
       "semantics/labels-point-window-is-the-index-day"
+    ],
+    "internal/proxy/label_replace_aggregation_test.go": [
+      "semantics/label-replace-aggregation-over-transform",
+      "semantics/label-replace-around-vector",
+      "semantics/sort-over-keep-read-as-log-query"
     ],
     "internal/proxy/label_replace_duplicates_fold_test.go": [
       "loki_api_v1_query_range",
@@ -6935,6 +6968,14 @@
     "internal/querycorpus/metric_stages_grid_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/querycorpus/metric_wrappers_loki_diff_test.go": [
+      "semantics/binary-offset-step-over-range-grid",
+      "semantics/label-replace-aggregation-over-transform",
+      "semantics/label-replace-around-vector",
+      "semantics/operand-printed-sort-spelling-not-routed",
+      "semantics/ranking-over-stddev-stdvar",
+      "semantics/sort-over-keep-read-as-log-query"
+    ],
     "internal/querycorpus/numeric_equality_vlcost_test.go": [
       "semantics/label-filter-numeric-equality"
     ],
@@ -7364,6 +7405,11 @@
     "internal/queryplan/physical/eval_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/queryplan/resolve_route_test.go": [
+      "semantics/label-replace-aggregation-over-transform",
+      "semantics/operand-printed-sort-spelling-not-routed",
+      "semantics/ranking-over-stddev-stdvar"
+    ],
     "internal/queryplan/series_labels_test.go": [
       "semantics/keep-before-unwrap-series-identity"
     ],
@@ -7608,6 +7654,14 @@
       "loki_api_v1_query_range",
       "semantics/aggregation-over-binary-dropped",
       "semantics/without-comparison-inside-ignored"
+    ],
+    "test/e2e-compat/aggregation_over_label_replace_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/label-replace-aggregation-over-transform",
+      "semantics/label-replace-around-vector",
+      "semantics/operand-printed-sort-spelling-not-routed",
+      "semantics/ranking-over-stddev-stdvar"
     ],
     "test/e2e-compat/align_queries_with_step_test.go": [
       "loki_api_v1_query_range",
@@ -8602,7 +8656,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1060,
+  "tests_with_markers": 1064,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8688,7 +8742,6 @@
     "semantics/keep-matcher-unwrap-series",
     "semantics/label-format-function-composition-content-selection",
     "semantics/label-format-function-literal-output",
-    "semantics/label-replace-around-vector",
     "semantics/label-replace-json-count-evaluation-failure",
     "semantics/last-over-time-line-filter-offset-points",
     "semantics/level-grouped-deviation-label-residual",
@@ -8728,7 +8781,6 @@
     "semantics/ruler-store-failure-status",
     "semantics/set-union-parserless-unwrap-average-values",
     "semantics/sort-offset-ratio-evaluation-failure",
-    "semantics/sort-over-keep-read-as-log-query",
     "semantics/stddev-stdvar-parsed-label-series-identity",
     "semantics/stream-label-selector-shadowed-by-ingest-json-key",
     "semantics/stream-label-shadowed-after-json-parser",
@@ -8761,5 +8813,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 557
+  "wired_items": 562
 }
