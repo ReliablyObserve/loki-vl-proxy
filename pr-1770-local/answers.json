@@ -1,0 +1,418 @@
+[
+ {
+  "range": "6h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "main",
+  "shot": "6h-bytes-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 898,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 163126568
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "pr",
+  "shot": "6h-bytes-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 825,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 84398144
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "loki",
+  "shot": "6h-bytes-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 823,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 84398144
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "main",
+  "shot": "6h-filtered-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 817,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 898020
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "pr",
+  "shot": "6h-filtered-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 818,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 898020
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "loki",
+  "shot": "6h-filtered-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 773,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 898020
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "main",
+  "shot": "6h-badlines-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 735,
+    "error": "",
+    "series": 1,
+    "points": 1081,
+    "total": 187298
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "pr",
+  "shot": "6h-badlines-pr.png",
+  "answers": [
+   {
+    "status": 400,
+    "ms": 734,
+    "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"expecting json object(6), but it is not\", app=\"app-z\", detected_level=\"unknown\", pod=\"z-0\", service_name=\"packedbad\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n",
+    "series": 0,
+    "points": 0,
+    "total": 0
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "loki",
+  "shot": "6h-badlines-loki.png",
+  "answers": [
+   {
+    "status": 400,
+    "ms": 746,
+    "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"expecting json object(6), but it is not\", app=\"app-z\", detected_level=\"unknown\", pod=\"z-0\", service_name=\"packedbad\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n",
+    "series": 0,
+    "points": 0,
+    "total": 0
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "main",
+  "shot": "6h-control-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 731,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 2245829
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "pr",
+  "shot": "6h-control-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 743,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 2245829
+   }
+  ]
+ },
+ {
+  "range": "6h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "loki",
+  "shot": "6h-control-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 810,
+    "error": "",
+    "series": 5,
+    "points": 5405,
+    "total": 2245829
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "main",
+  "shot": "24h-bytes-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 852,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 216992006
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "pr",
+  "shot": "24h-bytes-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 924,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 112050351
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "bytes",
+  "expr": "sum by (app) (bytes_over_time({service_name=\"packed\"} | unpack [5m]))",
+  "ds": "loki",
+  "shot": "24h-bytes-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 836,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 112050351
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "main",
+  "shot": "24h-filtered-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 819,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 1199379
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "pr",
+  "shot": "24h-filtered-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 921,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 1199379
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "filtered",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} | unpack != \"hello\" [5m]))",
+  "ds": "loki",
+  "shot": "24h-filtered-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 793,
+    "error": "",
+    "series": 5,
+    "points": 5750,
+    "total": 958525
+   },
+   {
+    "status": 200,
+    "ms": 875,
+    "error": "",
+    "series": 5,
+    "points": 1455,
+    "total": 240854
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "main",
+  "shot": "24h-badlines-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 768,
+    "error": "",
+    "series": 1,
+    "points": 1441,
+    "total": 249876
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "pr",
+  "shot": "24h-badlines-pr.png",
+  "answers": [
+   {
+    "status": 400,
+    "ms": 798,
+    "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"expecting json object(6), but it is not\", app=\"app-z\", detected_level=\"unknown\", pod=\"z-0\", service_name=\"packedbad\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n",
+    "series": 0,
+    "points": 0,
+    "total": 0
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "badlines",
+  "expr": "sum by (app) (count_over_time({service_name=\"packedbad\"} | unpack [5m]))",
+  "ds": "loki",
+  "shot": "24h-badlines-loki.png",
+  "answers": [
+   {
+    "status": 400,
+    "ms": 754,
+    "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"expecting json object(6), but it is not\", app=\"app-z\", detected_level=\"unknown\", pod=\"z-0\", service_name=\"packedbad\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n",
+    "series": 0,
+    "points": 0,
+    "total": 0
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "main",
+  "shot": "24h-control-main.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 764,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 2998333
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "pr",
+  "shot": "24h-control-pr.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 773,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 2998333
+   }
+  ]
+ },
+ {
+  "range": "24h",
+  "query": "control",
+  "expr": "sum by (app) (count_over_time({service_name=\"packed\"} [5m]))",
+  "ds": "loki",
+  "shot": "24h-control-loki.png",
+  "answers": [
+   {
+    "status": 200,
+    "ms": 819,
+    "error": "",
+    "series": 5,
+    "points": 7205,
+    "total": 2998333
+   }
+  ]
+ }
+]
