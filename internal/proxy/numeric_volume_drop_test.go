@@ -22,8 +22,8 @@ import (
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericVolumeOverDropOfErrorAlone(t *testing.T) {
 	const volume = `sum by (level, detected_level) (count_over_time({env="production",app="api-gateway"} |= "\"status\"" | json | method>=1 | drop __error__ [$__auto]))`
-	if got := numericEqualityResponseKeyVersion(volume); got != numericEqualityResponseVersion {
-		t.Fatalf("volume fence %q, want %q", got, numericEqualityResponseVersion)
+	if got, want := numericEqualityResponseKeyVersion(volume), numericEqualityResponseVersion+numericUnpackProjectionResponseVersion; got != want {
+		t.Fatalf("volume fence %q, want %q", got, want)
 	}
 	if got := numericEqualityResponseKeyVersion(`count by (level) (count_over_time({app="a"} | json | method>=1 | drop __error__ [1m]))`); got != "" {
 		t.Fatalf("count of the series fenced %q, want none", got)
