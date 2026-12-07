@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
@@ -698,7 +699,12 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 		defer budget.Stop()
 		select {
 		case res := <-results:
-			return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
+			if !isDetectedFieldsPartial(res.Err) {
+				return p.writeDrilldownResult(w, ctx, ref.endpoint, started, res.Val, res.Err)
+			}
+			// A read the scan budget cut lists less than the last answer:
+			// the last answer stands.
+			results = nil
 		case <-r.Context().Done():
 			return metadataEdgeAnswer{served: true}
 		case <-budget.C:
@@ -730,7 +736,24 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 	return metadataEdgeAnswer{served: true}
 }
 
+// isDetectedFieldsPartial reports a detached read whose scan the budget cut.
+func isDetectedFieldsPartial(err error) bool {
+	var partial detectedFieldsPartial
+	return errors.As(err, &partial)
+}
+
 func (p *Proxy) writeDrilldownResult(w http.ResponseWriter, ctx context.Context, endpoint string, started time.Time, val any, err error) metadataEdgeAnswer {
+	var partial detectedFieldsPartial
+	if errors.As(err, &partial) {
+		// A read the scan budget cut: its answer with Loki's warnings field,
+		// kept by no cache.
+		w.Header().Set("Content-Type", "application/json")
+		markStaleResponse(w.Header())
+		_, _ = w.Write(partial.body)
+		p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(started))
+		p.observeInternalOperation(ctx, "drilldown_answer", "partial", time.Since(started))
+		return metadataEdgeAnswer{served: true}
+	}
 	if err != nil {
 		return metadataEdgeAnswer{err: err}
 	}

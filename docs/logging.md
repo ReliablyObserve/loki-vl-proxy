@@ -182,6 +182,7 @@ The key index below lists the keys by source file.
 | `response cache warm-up started` | INFO | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache warm-up will not finish before its timeout (-cache-startup-warm-timeout); the hottest entries are restored first` | WARN | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache warmed from the restart hand-over` | varies | `internal/proxy/cache_handover.go` | none: an application event |
+| `root bucket merge: the stats read failed, the raw evaluator answers` | DEBUG | `internal/proxy/bare_root_bucket_merge.go` | none: an application event |
 | `series response exceeds -series-max-response-bytes` | WARN | `internal/proxy/series_union.go` | none: an application event |
 | `serving stale cached response after backend failure` | WARN | `internal/proxy/cache_keys.go` | none: an application event |
 | `stream label names refresh failed; queries keep the last known names` | WARN | `internal/proxy/plain_stream_labels.go` | none: an application event |

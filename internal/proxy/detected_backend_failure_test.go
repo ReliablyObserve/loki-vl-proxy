@@ -158,10 +158,11 @@ func runDetectedFailureCell(t *testing.T, path, query, mode string) *httptest.Re
 }
 
 // The Drilldown scan budget (-drilldown-scan-timeout) is the one documented bound that keeps a partial answer: a
-// scan that outlasts it answers no fields, while the backend and the request are still alive. A failure of the
-// backend inside that budget is an error.
+// scan that outlasts it, while the backend and the request are still alive, answers what it found (here nothing)
+// with Loki's warnings field on detected_fields, marked stale so no cache keeps it, and no values on detected
+// field values. A failure of the backend inside that budget is an error.
 //
-// conformance: semantics/error-layer-silent-success
+// conformance: semantics/error-layer-silent-success, semantics/detected-fields-scan-budget-answer
 func TestDetectedFieldsScanBudgetKeepsItsPartialAnswer(t *testing.T) {
 	var calls atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,8 +190,15 @@ func TestDetectedFieldsScanBudgetKeepsItsPartialAnswer(t *testing.T) {
 		req.Header.Set("X-Scope-OrgID", "0")
 		rec := httptest.NewRecorder()
 		shippedChain(mux).ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), `{"data":[]`) {
-			t.Fatalf("%s: a spent scan budget answers no entries, got %d %.200q", path, rec.Code, rec.Body.String())
+		want := `{"data":[]`
+		if strings.HasSuffix(path, "/detected_fields") {
+			want = `{"warnings":["` + drilldownPartialWarning + `"],"data":[]`
+			if rec.Header().Get(staleResponseHeader) != "true" {
+				t.Fatalf("%s: a partial answer must be marked stale, headers %v", path, rec.Header())
+			}
+		}
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
+			t.Fatalf("%s: a spent scan budget answers %s..., got %d %.200q", path, want, rec.Code, rec.Body.String())
 		}
 	}
 	if calls.Load() == 0 {
@@ -201,7 +209,7 @@ func TestDetectedFieldsScanBudgetKeepsItsPartialAnswer(t *testing.T) {
 // A scan that stalls after some rows ends the same way as one that stalls before its headers: the scan budget
 // running out keeps the documented answer of no fields, and the backend timeout is the error of every other route.
 //
-// conformance: semantics/error-layer-silent-success
+// conformance: semantics/error-layer-silent-success, semantics/detected-fields-scan-budget-answer
 func TestDetectedFieldsScanStalledMidBody(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -247,8 +255,8 @@ func TestDetectedFieldsScanStalledMidBody(t *testing.T) {
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status %d, want %d; body %.200q", rec.Code, tc.wantStatus, rec.Body.String())
 			}
-			if tc.wantStatus == http.StatusOK && !strings.HasPrefix(rec.Body.String(), `{"data":[]`) {
-				t.Fatalf("a spent scan budget answers no fields, got %.200q", rec.Body.String())
+			if tc.wantStatus == http.StatusOK && !strings.HasPrefix(rec.Body.String(), `{"warnings":["`+drilldownPartialWarning+`"],"data":[]`) {
+				t.Fatalf("a spent scan budget answers no fields with Loki's warnings field, got %.200q", rec.Body.String())
 			}
 			if tc.wantStatus != http.StatusOK && rec.Body.String() != lokiDeadlineExceeded {
 				t.Fatalf("body %q, want Loki's %q", rec.Body.String(), lokiDeadlineExceeded)

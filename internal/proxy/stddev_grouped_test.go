@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -560,5 +561,52 @@ func TestPostAggregationMergesWithoutByTheOperandsOperator(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDeviationSeriesGroups adds the three results of twelve groups of one series a result name at a time: a group
+// found before the series indexes its groups (deviationGroupsScan) and after must be the same group, and the fold
+// must combine all twelve.
+func TestDeviationSeriesGroups(t *testing.T) {
+	const groups = 12
+	start := time.Unix(1700000000, 0)
+	d := newDeviationPartials(deviationBucketStats)
+	value := func(v int) []byte { return []byte(`[[1700000000,"` + strconv.Itoa(v) + `"]]`) }
+	for _, name := range []string{deviationMeanName, "__sample_count", deviationBucketName} {
+		for i := 0; i < groups; i++ {
+			v := i
+			switch name {
+			case "__sample_count":
+				v = i + 1
+			case deviationBucketName:
+				v = 0
+			}
+			d.add("s", "g"+strconv.Itoa(i), map[string]string{"app": "a"}, name, value(v), start, time.Minute)
+		}
+	}
+	s := d.series["s"]
+	if len(s.order) != groups || len(s.byID) != groups {
+		t.Fatalf("groups %d, indexed %d, want %d", len(s.order), len(s.byID), groups)
+	}
+	for i, g := range s.order {
+		if len(g.means) != 1 || len(g.counts) != 1 || len(g.devs) != 1 || g.means[0].value != float64(i) {
+			t.Fatalf("group %d holds %+v", i, *g)
+		}
+	}
+	series := map[string]manualSeriesSamples{}
+	d.fold(series)
+	var n, sum float64
+	for i := 0; i < groups; i++ {
+		n += float64(i + 1)
+		sum += float64(i * (i + 1))
+	}
+	mean, m2 := sum/n, 0.0
+	for i := 0; i < groups; i++ {
+		m2 += float64(i+1) * (float64(i) - mean) * (float64(i) - mean)
+	}
+	got := series["s"]
+	if len(got.Counts) != 1 || got.Counts[0].value != n || math.Abs(got.Samples[0].value-mean) > 1e-12 ||
+		math.Abs(got.Deviations[0].value-math.Sqrt(m2/n)) > 1e-12 {
+		t.Fatalf("fold %+v, want n %v mean %v dev %v", got, n, mean, math.Sqrt(m2/n))
 	}
 }

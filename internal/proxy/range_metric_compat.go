@@ -1706,7 +1706,23 @@ func (p *Proxy) readStatsBucketBody(ctx context.Context, body io.Reader, size in
 			counter.limit *= splitGroupSlack
 		}
 	}
-	out, err := readBodyKnownSize(counter, size, maxStatsBucketResponseBytes)
+	var out []byte
+	var err error
+	if held, ok := takeMemoryBody(body); ok {
+		// An answer the proxy rewrote in memory: counted in place, over the bytes the reader would have read (one past
+		// the bound), with the reader's verdicts.
+		read := held
+		if int64(len(read)) > maxStatsBucketResponseBytes+1 {
+			read = read[:maxStatsBucketResponseBytes+1]
+		}
+		if counter.limit > 0 && bytes.Count(read, statsResultMetricKey) > counter.limit {
+			err = errSeriesCountExceeded
+		} else {
+			out, err = limitedMemoryBody(held, maxStatsBucketResponseBytes)
+		}
+	} else {
+		out, err = readBodyKnownSize(counter, size, maxStatsBucketResponseBytes)
+	}
 	if errors.Is(err, errSeriesCountExceeded) {
 		if guarded {
 			return nil, errStatsGroupGuard
@@ -1724,6 +1740,9 @@ func (p *Proxy) readStatsBucketBody(ctx context.Context, body io.Reader, size in
 // when unknown): it reads into one buffer of that size instead of
 // readBodyLimited's 128 KiB start, and reads on past it if the body is longer.
 func readBodyKnownSize(r io.Reader, size, limit int64) ([]byte, error) {
+	if b, ok := takeMemoryBody(r); ok {
+		return limitedMemoryBody(b, limit)
+	}
 	if size < 0 || size > limit {
 		return readBodyLimited(r, limit)
 	}
@@ -1922,6 +1941,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	streamGrouped := slices.Contains(groupBy, "_stream")
 	streamGroupedByDetectedLevel := streamGrouped && slices.Contains(groupBy, "detected_level")
 	seriesMap := make(map[string]manualSeriesSamples)
+	rootRows := rootIdentityRows(ctx, fold, groupBy)
 	devs := newDeviationPartials(statsAggFunc)
 	var auxEdges []int64
 	var resultErr error
@@ -1959,8 +1979,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 				seriesKey = canonicalLabelsKey(metric)
 			}
 		} else {
-			metric = p.statsGroupMetric(metricObj, vlToLoki)
-			seriesKey = canonicalLabelsKey(metric)
+			metric, seriesKey = p.statsGroupSeries(rootRows, metricObj, vlToLoki)
 		}
 		if fold != nil && fold.readsRow(seriesMap, seriesKey, metricObj, metric, name, values, start, hitStep) {
 			return
@@ -2050,6 +2069,24 @@ func statsResultsPerSeries(withPresence, withAux bool) int {
 // fields by their Loki names (vlToLoki, else the label translator), without
 // __name__ and the proxy's own __lvp_ fields. Loki never keeps an empty label
 // value; VictoriaLogs groups an absent field as "".
+// statsGroupSeries is the labels and the key of a stats result's series: statsGroupMetric's labels and their
+// canonical key, or, for a root identity read (rootRows), the canonical value alone as the key.
+func (p *Proxy) statsGroupSeries(rootRows bool, metricObj *fj.Object, vlToLoki map[string]string) (map[string]string, string) {
+	if key, ok := rootIdentitySeriesKey(rootRows, metricObj); ok {
+		// A root identity's series is its canonical value (bare_root_bucket_merge.go): kept as the key alone, with no
+		// label map and no escaped copy of it (rootSeriesLabels names it).
+		return nil, key
+	}
+	metric := p.statsGroupMetric(metricObj, vlToLoki)
+	return metric, canonicalLabelsKey(metric)
+}
+
+// rootIdentityRows reports a stats read of a root identity's series (rootIdentityFrom, grouped by the canonical value
+// alone and not folded), whose rows statsGroupSeries keys by the canonical value.
+func rootIdentityRows(ctx context.Context, fold *seriesFoldRead, groupBy []string) bool {
+	return fold == nil && rootIdentityFrom(ctx) && len(groupBy) == 1 && groupBy[0] == dynamicSeriesHashLabel
+}
+
 func (p *Proxy) statsGroupMetric(metricObj *fj.Object, vlToLoki map[string]string) map[string]string {
 	metric := make(map[string]string)
 	metricObj.Visit(func(k []byte, mv *fj.Value) {
@@ -2841,8 +2878,11 @@ func addExcludedField(excluded map[string]struct{}, key string) {
 }
 
 type manualSeriesSamples struct {
-	Metric  map[string]string
-	Samples []rangeMetricSample
+	Metric map[string]string
+	// MetricKey marks a series whose key in its map is its metric as the answer writes it (rawMetricJSON), with no
+	// label map kept (Metric nil): the bucket merge's named series (rootSeriesLabels).
+	MetricKey bool
+	Samples   []rangeMetricSample
 	// PresentBuckets distinguishes real zero-byte lines from absent buckets: the
 	// ascending left edges of buckets holding lines. Non-nil (possibly empty) only
 	// for byte sums; raw log samples retain their compact shape.
@@ -3212,7 +3252,8 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 		counts := seriesEntry.Counts          // ascending; avg, stddev and stdvar over time only
 		devs := seriesEntry.Deviations        // ascending; stddev and stdvar over time only
 
-		budget.used += hitsSeriesLabelBytes(seriesEntry.Metric)
+		metric, labelBytes := hitsSeriesMetric(key, seriesEntry)
+		budget.used += labelBytes
 		var points []byte
 		// A point needs a bucket in its window, and a bucket is in the window of
 		// at most window/step+2 evaluation times, so a series with few buckets
@@ -3298,7 +3339,7 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 			continue
 		}
 		var err error
-		if results, err = stream.keep(results, seriesEntry.Metric, points); err != nil {
+		if results, err = stream.keep(results, metric, points); err != nil {
 			return nil, err
 		}
 	}
@@ -3355,6 +3396,15 @@ func sortedHitsSamples(samples []rangeMetricSample) []rangeMetricSample {
 }
 
 // hitsSeriesLabelBytes is what a series' labels add to the encoded response.
+// hitsSeriesMetric is the metric a series of the bucket matrix is written with and its encoded size: its labels, or
+// for a series kept under its written metric (MetricKey) the key itself.
+func hitsSeriesMetric(key string, entry manualSeriesSamples) (any, int) {
+	if entry.MetricKey {
+		return json.RawMessage(key), len(key)
+	}
+	return entry.Metric, hitsSeriesLabelBytes(entry.Metric)
+}
+
 func hitsSeriesLabelBytes(metric map[string]string) int {
 	n := 0
 	for k, v := range metric {

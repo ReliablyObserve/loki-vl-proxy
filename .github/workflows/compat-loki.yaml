@@ -89,7 +89,7 @@ jobs:
       - name: Start pinned stack
         working-directory: test/e2e-compat
         run: |
-          docker compose up -d --no-build loki victorialogs vmalert loki-vl-proxy loki-vl-proxy-underscore
+          docker compose up -d --no-build loki victorialogs vmalert loki-vl-proxy loki-vl-proxy-underscore loki-vl-proxy-line-keys
           docker compose up -d --no-build --no-deps grafana
           bash ../../scripts/ci/wait_loki_track_stack.sh 180
       - name: Run Loki compatibility score
@@ -163,7 +163,7 @@ jobs:
         env:
           LOKI_IMAGE: ${{ format('{0}:{1}', needs.loki-matrix-source.outputs.loki_image_repo, matrix.loki_version) }}
         run: |
-          docker compose up -d --no-build loki victorialogs vmalert loki-vl-proxy loki-vl-proxy-underscore
+          docker compose up -d --no-build loki victorialogs vmalert loki-vl-proxy loki-vl-proxy-underscore loki-vl-proxy-line-keys
           docker compose up -d --no-build --no-deps grafana
           bash ../../scripts/ci/wait_loki_track_stack.sh 180
       - name: Run Loki compatibility score
