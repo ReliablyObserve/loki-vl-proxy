@@ -105,13 +105,13 @@ func hasSeriesTie(s dynWindowScenario) bool {
 }
 
 // TestBareRootBucketMergeMatchesReference: over generated rows and sliding windows (a range equal to the step, twice
-// it, five times it, and one the step does not divide), first, last, avg, stddev and stdvar over time at the root over
+// it, five times it, and one the step does not divide), first, last, avg, stddev, stdvar and sum over time at the root over
 // a json or a logfmt parser answer the reference's series and values from one stats read, with no raw rows, on
 // VictoriaLogs v1.49.0 and v1.54.0.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestBareRootBucketMergeMatchesReference(t *testing.T) {
-	fns := []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time"}
+	fns := []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time", "sum_over_time"}
 	for _, version := range []string{"v1.49.0", "v1.54.0"} {
 		for _, parser := range []string{"json", "logfmt"} {
 			for _, fn := range fns {

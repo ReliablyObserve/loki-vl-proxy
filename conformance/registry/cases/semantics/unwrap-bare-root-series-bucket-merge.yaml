@@ -1,5 +1,5 @@
 id: semantics/unwrap-bare-root-series-bucket-merge
-title: first, last, avg, stddev, stdvar, max and min over time of an unwrapped label after json or logfmt are answered from per-series buckets, not raw rows, with Loki's series
+title: first, last, avg, stddev, stdvar, max, min and sum over time of an unwrapped label after json or logfmt are answered from per-series buckets, not raw rows, with Loki's series
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
@@ -57,7 +57,8 @@ why: |
   Loki labels, answer Loki's series-limit 400 once they pass it, at the count Loki
   answers it; otherwise the answer streams past the buffered bound. max and min over time
   keep a partial per bucket too and take the same identity (before, one series per
-  stream and level); sum over time keeps the stream's series. A window of 360 buckets or
+  stream and level), and so does sum over time (issue 2072,
+  semantics/unwrap-bare-root-sum-series). A window of 360 buckets or
   more, or of 60 buckets and 10,000 rows or more, that the merge lets through reads its
   stats in time parts side by side, up to eight and no more than the stats read slots
   free at the time.
@@ -115,7 +116,7 @@ gap:
   effort: M
   area: 'internal/proxy/bare_root_bucket_merge.go and internal/queryplan/lower/unwrap_dynamic.go (Profile RootIdentity)'
   loki: 'one series per stream and parsed label set, 200 at any answer size'
-  proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one, and sum_over_time names a series per stream; quantile_over_time and rate_counter answered 500 past the buffered bound where Loki answers 200 (now read in time chunks)'
+  proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one; sum_over_time named a series per stream until issue 2072; quantile_over_time and rate_counter answered 500 past the buffered bound where Loki answers 200 (now read in time chunks)'
   planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootOverSeriesLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator, TestBareRootBucketMergeRacesLargeWindows, TestBareRootChunks, TestBareRootChunksLeaveToTheRawEvaluator, TestRootFirstChunk, TestRootChunkBoundAndIdentityAnswer, TestBareRootPartsRead, TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer, TestBareRootStatsAhead, TestRootVerdictTiers and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat); TestFleet_BareRootVerdictsReachPeers (test/e2e-fleet)'
   note: 'census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
   clusters: []

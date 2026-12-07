@@ -50,7 +50,7 @@ var bareRootShapes = []string{
 }
 
 // bareRootFunctions are the functions the bucket merge serves.
-var bareRootFunctions = []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time"}
+var bareRootFunctions = []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time", "sum_over_time"}
 
 // bareRootTies are the shapes over lines of one series at the same time: Loki takes the first and the last of them in
 // its own order, VictoriaLogs keeps the row it meets first, and neither order is one the proxy can read
@@ -166,7 +166,7 @@ func bucketMergeReads(sent []string) int {
 // TestBareRootBucketMergeMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer: the same series (their labels), the same points.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

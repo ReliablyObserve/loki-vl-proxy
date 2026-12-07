@@ -20,7 +20,7 @@ import (
 )
 
 // The bucket merge of a range function at the root of a query over an unwrapped label after a json or logfmt
-// parser (first, last, avg, stddev and stdvar over time: lower.RootDynamicUnwrapIdentity).
+// parser (sum, first, last, avg, stddev, stdvar, max and min over time: lower.RootDynamicUnwrapIdentity).
 //
 // Loki's series of such a query are the stream, its level fields and every key the parser extracts, less the
 // unwrapped one, so a line with a key of its own (a request id) is a series of its own. VictoriaLogs' stats group by
@@ -50,6 +50,8 @@ func rootIdentityFrom(ctx context.Context) bool {
 // other.
 func bareRootMergeFunc(funcName string) string {
 	switch funcName {
+	case "sum_over_time":
+		return "sum"
 	case "first_over_time":
 		return "first"
 	case "last_over_time":

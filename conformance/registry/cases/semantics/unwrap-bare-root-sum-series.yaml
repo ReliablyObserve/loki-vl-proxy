@@ -1,0 +1,52 @@
+id: semantics/unwrap-bare-root-sum-series
+title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per stream and level
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` with no aggregation around
+  it has one series per stream and set of parsed labels in Loki, less the unwrapped one (15
+  series on a stream with three levels, three routes and five users). The proxy answered
+  one series per stream and level (3 series) from the stats fast path of the bare route,
+  which groups by the stream: a sum of the lines of every parsed label set under one
+  series. Same on a window shorter than the step (the raw evaluator was not asked).
+  Instant queries already named Loki's series.
+
+  Now sum over time takes the root dynamic identity of #2006 (lower.RootDynamicUnwrapIdentity,
+  semantics/unwrap-bare-root-series-bucket-merge): the plan writes the canonical value of the
+  stream, its level fields and the parsed labels into __lvp_sid, VictoriaLogs keeps a sum per
+  series and bucket, and the proxy merges the buckets into Loki's windows. A window shorter
+  than the step, and every shape the merge leaves, go to the raw evaluator, which already
+  names Loki's series. Under a vector aggregation (`sum by (x) (sum_over_time(...))`) the
+  sums add up whatever the series identity, so those queries keep their grouped stats.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [series count, series labels, values]
+  expect: |
+    Loki's series (the stream, its level fields and every parsed label less the unwrapped
+    one) and Loki's values.
+gap:
+  status: fixed
+  fixed_by: 'verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0), and on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack (issue 2072)'
+  visual: none
+  visual_reason: 'the series count and labels change in the API answer; held by the recorded Loki differential, the e2e compat test against live Loki and the stack A/B'
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
+  loki: 'one series per stream and parsed label set'
+  proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering (internal/queryplan/lower); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner) and two keys Loki names alike (item 3, its own change).'
+  clusters: []

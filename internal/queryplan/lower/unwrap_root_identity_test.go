@@ -11,10 +11,10 @@ import (
 
 // The root dynamic identity: a range function at the root over an unwrapped label after a json or logfmt parser whose
 // series are the stream, its level fields and every parsed label less the unwrapped one. It is named for the
-// functions whose partial aggregate a bucket keeps (avg, stddev, stdvar, first, last, max and min over time), never for
-// a vector aggregation's operand (DynamicUnwrapIdentity keeps its own table), an extraction list or a sum.
+// functions whose partial aggregate a bucket keeps (sum, avg, stddev, stdvar, first, last, max and min over time), never
+// for a vector aggregation's operand (DynamicUnwrapIdentity keeps its own table) or an extraction list.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestRootDynamicUnwrapIdentity(t *testing.T) {
 	const j = `{app="a"} | json | unwrap n [5m]`
 	for _, tc := range []struct {
@@ -30,17 +30,20 @@ func TestRootDynamicUnwrapIdentity(t *testing.T) {
 		{`last_over_time({app="a"} | json | unwrap n | __error__="" [5m])`, true},
 		{`first_over_time({app="a"} | json | unwrap duration(n) [5m])`, true},
 		{`avg_over_time(` + j + ` offset 5m)`, true},
-		// The extremes keep a partial per bucket too (Loki's series, as the other functions); a sum keeps the stream's
-		// series on the bare route, as before.
+		// The extremes and the sum keep a partial per bucket too (Loki's series, as the other functions; before, the
+		// sum named one series per stream and level).
 		{`max_over_time(` + j + `)`, true},
 		{`min_over_time(` + j + `)`, true},
-		{`sum_over_time(` + j + `)`, false},
+		{`sum_over_time(` + j + `)`, true},
+		{`sum_over_time({app="a"} | logfmt | unwrap n [5m])`, true},
 		{`rate(` + j + `)`, false},
 		{`quantile_over_time(0.9, ` + j + `)`, false},
 		{`rate_counter(` + j + `)`, false},
 		// A range grouping, a vector aggregation and an operation around it are not the root's identity.
 		{`avg_over_time(` + j + `) by (app)`, false},
 		{`sum(avg_over_time(` + j + `))`, false},
+		{`sum(sum_over_time(` + j + `))`, false},
+		{`sum_over_time(` + j + `) by (app)`, false},
 		{`avg_over_time(` + j + `) * 2`, false},
 		{`topk(1, avg_over_time(` + j + `))`, false},
 		// The series are not every parsed label, or the unpack would read another line.
@@ -73,7 +76,7 @@ func TestRootDynamicUnwrapIdentity(t *testing.T) {
 // chain every row needs, and the stats grouped by the value; without the profile flag the text is the stream's and
 // each line's, as before.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 	const key = `| copy _stream_id as __lvp_stream_id | unpack_json from _msg result_prefix "__lvp_p_" | delete __lvp_p_n | set_stream_fields __lvp_p_*, level, detected_level, _stream | rename _stream as __lvp_sid | copy __lvp_stream_id as _stream_id | delete __lvp_stream_id <gate n >`
 	for q, want := range map[string]string{
@@ -104,9 +107,12 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 			t.Errorf("logfmt stdvar: %s holds no %s", got, part)
 		}
 	}
+	// The sum keeps a sum per series and bucket.
+	if got := unwrapText(t, `sum_over_time({app="a"} | json | unwrap n [5m])`, Profile{RootIdentity: true}); !strings.Contains(got, `| stats by (__lvp_sid) sum(__lvp_v)`) {
+		t.Errorf("json sum: %s holds no sum per series", got)
+	}
 	// A query the flag does not name keeps the translator's text.
 	for _, q := range []string{
-		`sum_over_time({app="a"} | json | unwrap n [5m])`,
 		`first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`,
 		`avg_over_time({app="a"} | json | unwrap n [5m]) by (app)`,
 		`avg_over_time({app="a"} | json n | unwrap n [5m])`,
@@ -120,6 +126,7 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 		`first_over_time({app="a"} | json | unwrap n [5m])`,
 		`avg_over_time({app="a"} | logfmt | unwrap n [5m])`,
 		`stddev_over_time({app="a"} | json | n > 5 | unwrap n [5m])`,
+		`sum_over_time({app="a"} | logfmt | unwrap n [5m])`,
 	} {
 		op, err := PlanQuery(q, rangeAggPlan(q), Profile{RootIdentity: true})
 		if err != nil {

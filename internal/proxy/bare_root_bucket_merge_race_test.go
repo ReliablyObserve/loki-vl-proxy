@@ -912,6 +912,8 @@ func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 
 // The chunk bound is the lower of the stats body bound and the decoded body bound; the merge's answer may stream only
 // for the functions it serves, with the lowering on and the Loki-compatible profile.
+//
+// conformance: semantics/unwrap-bare-root-sum-series
 func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 	cfg := Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
 	p, err := New(cfg)
@@ -930,10 +932,11 @@ func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 		t.Errorf("rootChunkBound = %d, want the stats body bound 1024", got)
 	}
 	for q, want := range map[string]bool{
-		`max_over_time({app="a"} | json | unwrap n [5m])`:     true,
-		`sum_over_time({app="a"} | json | unwrap n [5m])`:     false,
-		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`: false,
-		`count_over_time({app="a"} | json [5m])`:              false,
+		`max_over_time({app="a"} | json | unwrap n [5m])`:      true,
+		`sum_over_time({app="a"} | json | unwrap n [5m])`:      true,
+		`sum(sum_over_time({app="a"} | json | unwrap n [5m]))`: false,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`:  false,
+		`count_over_time({app="a"} | json [5m])`:               false,
 	} {
 		if got := p.rootIdentityAnswer(q); got != want {
 			t.Errorf("rootIdentityAnswer(%s) = %v, want %v", q, got, want)

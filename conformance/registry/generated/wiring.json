@@ -3193,6 +3193,13 @@
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
       "test/e2e-fleet/bare_root_verdicts_test.go"
     ],
+    "semantics/unwrap-bare-root-sum-series": [
+      "internal/proxy/bare_root_bucket_merge_race_test.go",
+      "internal/proxy/bare_root_bucket_merge_test.go",
+      "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
+      "internal/queryplan/lower/unwrap_root_identity_test.go",
+      "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go"
+    ],
     "semantics/unwrap-bytes-whole-size-exact": [
       "internal/logql/label_filter_number_literal_loki_test.go",
       "internal/proxy/unwrap_bytes_gate_property_test.go",
@@ -3826,7 +3833,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 830,
+  "registry_items": 831,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4431,10 +4438,12 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_bucket_merge_race_test.go": [
-      "semantics/unwrap-bare-root-series-bucket-merge"
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "semantics/unwrap-bare-root-sum-series"
     ],
     "internal/proxy/bare_root_bucket_merge_test.go": [
-      "semantics/unwrap-bare-root-series-bucket-merge"
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "semantics/unwrap-bare-root-sum-series"
     ],
     "internal/proxy/binary_aggregation_differential_test.go": [
       "loki_api_v1_query",
@@ -6837,7 +6846,8 @@
       "semantics/zero-range-metric"
     ],
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
-      "semantics/unwrap-bare-root-series-bucket-merge"
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "semantics/unwrap-bare-root-sum-series"
     ],
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go": [
       "semantics/json-count-mixed-window-binary-failures"
@@ -7409,7 +7419,8 @@
       "semantics/keep-before-unwrap-series-identity"
     ],
     "internal/queryplan/lower/unwrap_root_identity_test.go": [
-      "semantics/unwrap-bare-root-series-bucket-merge"
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "semantics/unwrap-bare-root-sum-series"
     ],
     "internal/queryplan/lower/unwrap_stats_test.go": [
       "architecture-syntax-package-layering"
@@ -8454,7 +8465,8 @@
     "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
-      "semantics/unwrap-bare-root-series-bucket-merge"
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "semantics/unwrap-bare-root-sum-series"
     ],
     "test/e2e-compat/unwrap_conversion_error_test.go": [
       "loki_api_v1_query",
@@ -8839,5 +8851,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 560
+  "wired_items": 561
 }
