@@ -8,9 +8,10 @@ import (
 
 // orderedLogfmtEvaluatorResponseVersion fences the answers of a metric over `| logfmt` grouped by detected_level that
 // the ordered raw-row evaluator gave while its logfmt stage misread a quoted value with an escaped quote and the keys
-// after it (semantics/ordered-logfmt-escaped-quote). It is on the exact, compatibility and steps caches and their
-// copies on cache peers, through the response key.
-const orderedLogfmtEvaluatorResponseVersion = "@ordered-logfmt-evaluator-v1:"
+// after it (semantics/ordered-logfmt-escaped-quote); v2, while it read a quoted value holding \' as no value, so a
+// key beside a stream label or metadata of its name set no name_extracted (semantics/logfmt-quoted-apostrophe-escape).
+// It is on the exact, compatibility and steps caches and their copies on cache peers, through the response key.
+const orderedLogfmtEvaluatorResponseVersion = "@ordered-logfmt-evaluator-v2:"
 
 // orderedLogfmtEvaluatorResponseKeyVersion is the fence of a query naming logfmt and detected_level whose parsed tree
 // holds a sum grouped by detected_level over a range over `| logfmt` without `| json` (the ordered evaluator's logfmt
