@@ -186,8 +186,43 @@ type deviationPartials struct {
 // deviationSeries is one series' VictoriaLogs groups, in the order they came.
 type deviationSeries struct {
 	metric map[string]string
-	groups map[string]*deviationGroup
-	order  []*deviationGroup
+	// ids and order are the groups' ids and groups in the order they came: a series holds one group, or a few (its rows
+	// apart by the unwrap and level flags), so they are searched in order; byID indexes them once there are more than
+	// deviationGroupsScan (a map per series: a day of a series per line, 472,303 series, allocated 304 MB in add
+	// against 184 MB without it).
+	ids   []string
+	order []*deviationGroup
+	byID  map[string]*deviationGroup
+}
+
+// deviationGroupsScan is the most groups of a series searched in order before they are indexed.
+const deviationGroupsScan = 8
+
+// group is the series' group of id, added when it is new.
+func (s *deviationSeries) group(id string) *deviationGroup {
+	if s.byID != nil {
+		if g, ok := s.byID[id]; ok {
+			return g
+		}
+	} else {
+		for i, have := range s.ids {
+			if have == id {
+				return s.order[i]
+			}
+		}
+	}
+	g := &deviationGroup{}
+	s.ids = append(s.ids, id)
+	s.order = append(s.order, g)
+	if s.byID == nil && len(s.ids) > deviationGroupsScan {
+		s.byID = make(map[string]*deviationGroup, len(s.ids))
+		for i, have := range s.ids {
+			s.byID[have] = s.order[i]
+		}
+	} else if s.byID != nil {
+		s.byID[id] = g
+	}
+	return g
 }
 
 // deviationGroup is one VictoriaLogs group of a series: its mean, count and deviation per bucket.
@@ -225,16 +260,11 @@ func (d *deviationPartials) add(seriesKey, group string, metric map[string]strin
 	}
 	s, ok := d.series[seriesKey]
 	if !ok {
-		s = &deviationSeries{metric: metric, groups: map[string]*deviationGroup{}}
+		s = &deviationSeries{metric: metric}
 		d.series[seriesKey] = s
 		d.order = append(d.order, seriesKey)
 	}
-	g, ok := s.groups[group]
-	if !ok {
-		g = &deviationGroup{}
-		s.groups[group] = g
-		s.order = append(s.order, g)
-	}
+	g := s.group(group)
 	switch name {
 	case deviationMeanName:
 		g.means = appendBucketSamples(g.means, values, start, step)

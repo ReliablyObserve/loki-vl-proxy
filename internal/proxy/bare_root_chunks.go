@@ -2,9 +2,9 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -67,8 +67,8 @@ const rootChunked = "RangeAgg root chunks"
 
 // serveBareRootChunks answers c from time chunks and reports whether it did; false leaves the request to the raw
 // evaluator's answer (a chunk VictoriaLogs did not answer, a single step past a bound, two values of one series).
-// The first chunk is read alone and sizes the others, which are read rootChunkReaders at a time and merged in order;
-// a chunk whose read passes the bound is read again in smaller chunks, one after another.
+// The first chunk is read alone and sizes the others, which are read rootChunkReaders at a time and merged in order
+// (timeChunks); a chunk whose read passes the bound is read again in smaller chunks.
 func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx context.Context, c rootChunkRead) bool {
 	began := time.Now()
 	n := stepCount(c.startT.UnixNano(), c.endT.UnixNano(), c.step.Nanoseconds())
@@ -80,11 +80,11 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 	markQueryStepsRoute(ctx, "root-chunks")
 	noteReadRoute(ctx, "root-chunks")
 	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
-	readCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	next, size, verdict := ch.readInTurn(readCtx, 0, n-1, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound), true)
-	if verdict == "" && next < n {
-		verdict = ch.readTogether(readCtx, next, size)
+	first := min64(n, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound))
+	verdict := ch.readSpans(ctx, []timeSpan{{first: 0, last: first - 1}})
+	if verdict == "" && first < n {
+		size := nextListedChunkSize(ch.lastSteps, ch.bucketSteps, ch.lastMeter, int(ch.limit), int(ch.bound))
+		verdict = ch.readSpans(ctx, chunkSpans(first, n-1, size))
 	}
 	if verdict == "" {
 		series, ok := p.rootSeriesLabels(ctx, ch.merge.series, c.exposure, c.spec)
@@ -117,11 +117,15 @@ const rootChunkReaders = 4
 
 // rootReadParts is the most time parts the stats read of a long window the merge serves is read in, side by side
 // (rootPartsRead): a day of few series read in eight parts took a third of one read's time (0.27 s against 0.79 s,
-// VictoriaLogs v1.54.0). rootPartsBuckets is the fewest buckets a window is split at: a shorter read gains less than
-// the parts cost.
+// VictoriaLogs v1.54.0). rootPartsBuckets is the fewest buckets a window is split at whatever its rows, and
+// rootPartsRows the fewest rows (the field probe's count) of a window of rootPartsMinBuckets buckets or more that is
+// split too: an hour of few series (24,490 JSON rows, 66 buckets) read in six parts took 0.06 s against 0.09 s in one
+// read, and a window of a few thousand rows gains less than the parts cost.
 const (
-	rootReadParts    = 8
-	rootPartsBuckets = 360
+	rootReadParts       = 8
+	rootPartsBuckets    = 360
+	rootPartsRows       = 10_000
+	rootPartsMinBuckets = 60
 )
 
 // rootReadPartsFor is how many parts a long window's stats read is read in: rootReadParts, but no more than the stats
@@ -151,6 +155,9 @@ type rootChunks struct {
 	reads          int
 	readers        int
 	limitErr       error
+	// lastSteps and lastMeter are the steps and the meter of the chunk merged last: they size the next chunks.
+	lastSteps int64
+	lastMeter statsReadMeter
 	// named holds the Loki keys of the merged series once they passed the series limit.
 	named map[string]struct{}
 }
@@ -163,8 +170,6 @@ type rootChunkResult struct {
 	answered    int
 	meter       *statsReadMeter
 	err         error
-	// slot: the read held one of rootChunkReaders, given back when its turn comes.
-	slot bool
 }
 
 // read reads the chunk of the steps [first, last].
@@ -221,90 +226,61 @@ func (ch *rootChunks) name(n *rootNamer, canonical string) bool {
 	return true
 }
 
-// readInTurn reads the steps [first, last] one chunk after another from size steps, each sized by the read before;
-// with one set, it stops after the first chunk that answered. It returns the first step not read and the size of the
-// next chunk, or the verdict that ends the request.
-func (ch *rootChunks) readInTurn(ctx context.Context, first, last, size int64, one bool) (int64, int64, string) {
-	for first <= last {
-		end := min64(last, first+size-1)
-		res := ch.read(ctx, first, end)
-		ch.reads++
-		switch {
-		case res.meter.over && end > first:
-			size = max(1, min64(end-first, (end-first+1)/listedChunkShrinkFor(*res.meter)))
-			continue
-		case res.meter.over || res.err != nil || res.answered < 0:
-			// One step's window past a bound, or a read VictoriaLogs did not answer: the raw evaluator's answer.
-			return first, size, rootReadFailed
-		}
-		if verdict := ch.add(res); verdict != "" {
-			return first, size, verdict
-		}
-		size = nextListedChunkSize(end-first+1, ch.bucketSteps, *res.meter, int(ch.limit), int(ch.bound))
-		first = end + 1
-		if one {
-			break
-		}
+// readSpans reads the steps of spans in chunks, rootChunks.readers at a time, and merges them in order (timeChunks):
+// a chunk past its bound is split into the parts its read sizes (listedChunkShrinkFor) and read the same way. It
+// returns the verdict that ends the request, "" when every chunk merged.
+func (ch *rootChunks) readSpans(ctx context.Context, spans []timeSpan) string {
+	reader := timeChunks[rootChunkResult]{
+		readers: ch.readers,
+		read: func(ctx context.Context, s timeSpan) (rootChunkResult, bool, error) {
+			res := ch.read(ctx, s.first, s.last)
+			return res, res.meter != nil && res.meter.over && s.last > s.first, nil
+		},
+		split: func(_ context.Context, s timeSpan, res rootChunkResult) []timeSpan {
+			ch.reads++
+			return splitTimeSpan(s, max(2, listedChunkShrinkFor(*res.meter)))
+		},
+		add: func(s timeSpan, res rootChunkResult) error {
+			ch.reads++
+			if res.meter == nil || res.meter.over || res.err != nil || res.answered < 0 {
+				// One step's window past a bound, or a read VictoriaLogs did not answer: the raw evaluator's answer.
+				return chunkVerdict(rootReadFailed)
+			}
+			if verdict := ch.add(res); verdict != "" {
+				return chunkVerdict(verdict)
+			}
+			ch.lastSteps, ch.lastMeter = s.last-s.first+1, *res.meter
+			return nil
+		},
 	}
-	return first, size, ""
+	return chunkVerdictOf(reader.run(ctx, spans), rootReadFailed)
 }
 
-// readTogether reads the steps from first on in chunks of size steps, rootChunkReaders at a time, and merges them in
-// order; a chunk past its bound is read again in smaller chunks (readInTurn) when its turn comes.
-func (ch *rootChunks) readTogether(ctx context.Context, first, size int64) string {
-	type job struct {
-		first, last int64
-		done        chan rootChunkResult
+// chunkVerdict is the verdict of a chunk that ends a chunked read, carried out of timeChunks as add's error.
+type chunkVerdict string
+
+func (v chunkVerdict) Error() string { return string(v) }
+
+// chunkVerdictOf is the verdict of a chunked read's error: "" for none, a chunk's verdict, or failed for any other
+// error (a read the request stopped).
+func chunkVerdictOf(err error, failed string) string {
+	var verdict chunkVerdict
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &verdict):
+		return string(verdict)
 	}
-	var jobs []job
-	for f := first; f < ch.n; f += size {
-		jobs = append(jobs, job{first: f, last: min64(ch.n-1, f+size-1), done: make(chan rootChunkResult, 1)})
+	return failed
+}
+
+// chunkSpans cuts the steps [first, last] into spans of about size steps (at least one).
+func chunkSpans(first, last, size int64) []timeSpan {
+	whole, size := timeSpan{first: first, last: last}, max(1, size)
+	if parts := splitTimeSpan(whole, (last-first+size)/size); parts != nil {
+		return parts
 	}
-	// The reads stop with the request's answer, and the request waits for them: none records into it afterwards.
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer cancel()
-	slots := make(chan struct{}, max(1, ch.readers))
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for _, j := range jobs {
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				j.done <- rootChunkResult{err: ctx.Err(), answered: -1, meter: &statsReadMeter{}}
-				continue
-			}
-			wg.Add(1)
-			go func(j job) {
-				defer wg.Done()
-				res := ch.read(ctx, j.first, j.last)
-				res.slot = true
-				j.done <- res
-			}(j)
-		}
-	}()
-	for _, j := range jobs {
-		res := <-j.done
-		if res.slot {
-			<-slots
-		}
-		ch.reads++
-		if res.meter.over && res.last > res.first {
-			if _, _, verdict := ch.readInTurn(ctx, res.first, res.last, max(1, (res.last-res.first+1)/listedChunkShrinkFor(*res.meter)), false); verdict != "" {
-				return verdict
-			}
-			continue
-		}
-		if res.meter.over || res.err != nil || res.answered < 0 {
-			return rootReadFailed
-		}
-		if verdict := ch.add(res); verdict != "" {
-			return verdict
-		}
-	}
-	return ""
+	return []timeSpan{whole}
 }
 
 // recordRootChunksAnswer records the request the chunks answered with status.
@@ -369,8 +345,9 @@ func (p *Proxy) rootIdentityAnswer(query string) bool {
 // too, and a window of rootChunkRows rows or more reads faster in chunks than raw: a raw read still running stops and
 // the chunks start at once. handled is false when the raw evaluator answers (its own answer, or a request the chunks
 // do not serve: an instant query, a Logs Drilldown request that keeps its first series); out is the raw read the
-// caller takes the answer from.
-func (p *Proxy) rootTooLargeChunks(w http.ResponseWriter, r *http.Request, ctx context.Context, raw *rawBareRead, instant bool, c rootChunkRead) (served, handled bool, out *rawBareRead) {
+// caller takes the answer from. A window whose raw read did not start beside the probes starts it here (rawRead), so
+// a raw read past its bound still leaves the window to the chunks.
+func (p *Proxy) rootTooLargeChunks(w http.ResponseWriter, r *http.Request, ctx context.Context, raw *rawBareRead, rawRead rawBareReadFunc, instant bool, c rootChunkRead) (served, handled bool, out *rawBareRead) {
 	if instant || requestKeepsPartialSeries(ctx) {
 		return false, false, raw
 	}
@@ -382,7 +359,10 @@ func (p *Proxy) rootTooLargeChunks(w http.ResponseWriter, r *http.Request, ctx c
 		return p.serveBareRootChunks(w, r, ctx, c), true, nil
 	}
 	if raw == nil {
-		return false, false, nil
+		if rawRead == nil {
+			return false, false, nil
+		}
+		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
 	<-raw.done
 	if raw.rawReadDecides() {
@@ -411,13 +391,14 @@ func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead, parts int) (
 	}
 	ch := p.newRootChunks(ctx, c, n, bucketSteps, time.Now(), parts)
 	size := min64(bucketSteps, (n+int64(parts)-1)/int64(parts))
-	if verdict = ch.readTogether(ctx, 0, size); verdict != "" {
+	if verdict = ch.readSpans(ctx, chunkSpans(0, n-1, size)); verdict != "" {
 		return nil, verdict, ch.limitErr
 	}
 	return ch.merge.series, "", nil
 }
 
-// rootSplitsRead reports a window the merge reads in time parts (rootPartsRead): at least rootPartsBuckets buckets.
-func rootSplitsRead(buckets int64) bool {
-	return buckets >= rootPartsBuckets
+// rootSplitsRead reports a window the merge reads in time parts (rootPartsRead): at least rootPartsBuckets buckets,
+// or rootPartsMinBuckets buckets and rootPartsRows rows (0 when the rows are not known yet).
+func rootSplitsRead(buckets, rows int64) bool {
+	return buckets >= rootPartsBuckets || (buckets >= rootPartsMinBuckets && rows >= rootPartsRows)
 }

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -113,8 +112,9 @@ type rawChunks struct {
 	merged              map[string]*rawChunkSeries
 	reads               int
 	readers             int
-	readChunk           func(ctx context.Context, first, last int64) rawChunkResult
 	limitErr, answerErr error
+	// lastSteps and lastBytes are the steps and the bytes read of the chunk merged last: they size the next chunks.
+	lastSteps, lastBytes int64
 }
 
 // serveRawChunks answers a range query whose raw read passed the buffered bound from time chunks and reports whether
@@ -131,7 +131,6 @@ func (p *Proxy) serveRawChunks(w http.ResponseWriter, r *http.Request, start tim
 	ch := &rawChunks{p: p, originalQuery: originalQuery, spec: spec, startNS: startNanos, stepNS: stepNanos, n: n,
 		bound: int64(p.limits().BufferedBackendBodyBytes), limit: bounds.Value(limitspec.QuerySeries), bounds: bounds,
 		merged: map[string]*rawChunkSeries{}, readers: rawChunkReaders}
-	ch.readChunk = ch.read
 	verdict := ch.run(ctx)
 	p.rootStage("raw_chunks", verdict, began)
 	status := 0
@@ -159,15 +158,47 @@ const rawChunked = "RangeAgg raw chunks"
 // verdict is served, series_limit (limitErr), error (answerErr: a chunk's read answered an error of its own) or
 // too_large (a step's window alone passes the bound).
 func (ch *rawChunks) run(ctx context.Context) string {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	size := max(1, ch.n/8)
-	next, size, verdict := ch.readInTurn(ctx, 0, ch.n-1, size, true)
-	if verdict == "" && next < ch.n {
-		verdict = ch.readTogether(ctx, next, size)
+	first := min64(ch.n, max(1, ch.n/8))
+	verdict := ch.readSpans(ctx, []timeSpan{{first: 0, last: first - 1}})
+	if verdict == "" && first < ch.n {
+		verdict = ch.readSpans(ctx, chunkSpans(first, ch.n-1, ch.nextSize(ch.lastSteps, ch.lastBytes)))
 	}
 	if verdict == "" {
 		return "served"
+	}
+	return verdict
+}
+
+// readSpans reads the steps of spans in chunks, readers at a time, and merges them in order (timeChunks): a chunk past
+// the bound over more than one step is read again in four parts. It returns the verdict that ends the request, ""
+// when every chunk merged.
+func (ch *rawChunks) readSpans(ctx context.Context, spans []timeSpan) string {
+	reader := timeChunks[rawChunkResult]{
+		readers: ch.readers,
+		read: func(ctx context.Context, s timeSpan) (rawChunkResult, bool, error) {
+			res := ch.read(ctx, s.first, s.last)
+			return res, res.err != nil && res.over && s.last > s.first, nil
+		},
+		split: func(_ context.Context, s timeSpan, _ rawChunkResult) []timeSpan {
+			ch.reads++
+			return splitTimeSpan(s, 4)
+		},
+		add: func(s timeSpan, res rawChunkResult) error {
+			ch.reads++
+			if verdict, _ := ch.outcome(res); verdict != "" {
+				return chunkVerdict(verdict)
+			}
+			if verdict := ch.add(res); verdict != "" {
+				return chunkVerdict(verdict)
+			}
+			ch.lastSteps, ch.lastBytes = s.last-s.first+1, res.bytes
+			return nil
+		},
+	}
+	err := reader.run(ctx, spans)
+	verdict := chunkVerdictOf(err, "error")
+	if verdict == "error" && ch.answerErr == nil {
+		ch.answerErr = err // the request stopped: its own error, as a chunk's read would answer it
 	}
 	return verdict
 }
@@ -245,88 +276,6 @@ func (ch *rawChunks) nextSize(steps, bytes int64) int64 {
 		return min64(ch.n, steps*2)
 	}
 	return max(1, min64(ch.n, steps*ch.bound/(2*bytes)))
-}
-
-// readInTurn reads the steps [first, last] one chunk after another from size steps; with one set, it stops after the
-// first chunk that answered. It returns the first step not read, the next chunk's size and the verdict.
-func (ch *rawChunks) readInTurn(ctx context.Context, first, last, size int64, one bool) (int64, int64, string) {
-	for first <= last {
-		end := min64(last, first+size-1)
-		res := ch.readChunk(ctx, first, end)
-		ch.reads++
-		verdict, again := ch.outcome(res)
-		if again {
-			size = max(1, (end-first+1)/4)
-			continue
-		}
-		if verdict != "" {
-			return first, size, verdict
-		}
-		if verdict := ch.add(res); verdict != "" {
-			return first, size, verdict
-		}
-		size = ch.nextSize(end-first+1, res.bytes)
-		first = end + 1
-		if one {
-			break
-		}
-	}
-	return first, size, ""
-}
-
-// readTogether reads the steps from first on in chunks of size steps, readers at a time, and merges them in order; a
-// chunk past the bound is read again in smaller chunks (readInTurn) when its turn comes.
-func (ch *rawChunks) readTogether(ctx context.Context, first, size int64) string {
-	type job struct {
-		first, last int64
-		done        chan rawChunkResult
-	}
-	var jobs []job
-	for f := first; f < ch.n; f += size {
-		jobs = append(jobs, job{first: f, last: min64(ch.n-1, f+size-1), done: make(chan rawChunkResult, 1)})
-	}
-	// The reads stop with the request's answer, and the request waits for them: none records into it afterwards.
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer cancel()
-	slots := make(chan struct{}, max(1, ch.readers))
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for _, j := range jobs {
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				j.done <- rawChunkResult{first: j.first, last: j.last, err: ctx.Err()}
-				continue
-			}
-			wg.Add(1)
-			go func(j job) {
-				defer wg.Done()
-				defer func() { <-slots }()
-				j.done <- ch.readChunk(ctx, j.first, j.last)
-			}(j)
-		}
-	}()
-	for _, j := range jobs {
-		res := <-j.done
-		ch.reads++
-		verdict, again := ch.outcome(res)
-		if again {
-			if _, _, verdict := ch.readInTurn(ctx, res.first, res.last, max(1, (res.last-res.first+1)/4), false); verdict != "" {
-				return verdict
-			}
-			continue
-		}
-		if verdict != "" {
-			return verdict
-		}
-		if verdict := ch.add(res); verdict != "" {
-			return verdict
-		}
-	}
-	return ""
 }
 
 // writeRawChunks writes the merged series as the matrix the raw evaluator writes (its points' timestamps and values

@@ -1284,6 +1284,7 @@
       "internal/cache/peer_protocol_edges_test.go",
       "internal/proxy/drilldown_answer_contained_test.go",
       "internal/proxy/peer_warm_fetch_test.go",
+      "test/e2e-fleet/bare_root_verdicts_test.go",
       "test/e2e-fleet/inventory_warm_horizon_test.go",
       "test/e2e-fleet/inventory_warm_tenant_restore_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
@@ -3152,10 +3153,13 @@
       "internal/proxy/bare_root_bucket_merge_race_test.go",
       "internal/proxy/bare_root_bucket_merge_test.go",
       "internal/proxy/memory_body_test.go",
+      "internal/proxy/root_admission_test.go",
+      "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
-      "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go"
+      "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
+      "test/e2e-fleet/bare_root_verdicts_test.go"
     ],
     "semantics/unwrap-bytes-whole-size-exact": [
       "internal/logql/label_filter_number_literal_loki_test.go",
@@ -6131,6 +6135,12 @@
       "cache-response-key-versions",
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
+    "internal/proxy/root_admission_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/proxy/root_ahead_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "internal/proxy/root_memory_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
@@ -8482,6 +8492,10 @@
     "test/e2e-compat/vl_zstd_response_window_test.go": [
       "vl-zstd-response-window"
     ],
+    "test/e2e-fleet/bare_root_verdicts_test.go": [
+      "peer-cache-fleet-recovery",
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "test/e2e-fleet/drilldown_chart_partial_test.go": [
       "loki_api_v1_query_range",
       "quality/drilldown-answer-budget"
@@ -8588,7 +8602,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1059,
+  "tests_with_markers": 1062,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

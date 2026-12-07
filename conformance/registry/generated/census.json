@@ -2881,6 +2881,8 @@
     "internal/proxy/response_key_fence_parser_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/response_key_fences_test.go | cache-response-key-versions",
     "internal/proxy/response_key_fences_test.go | semantics/ip-filter-ipv4-after-hex-colon",
+    "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/route_gate_test.go | semantics/format-query-parse-like-loki",
     "internal/proxy/route_gate_test.go | semantics/push-route-read-only-answer",
@@ -4226,6 +4228,8 @@
     "test/e2e-compat/vl_stream_grouped_checks_test.go | semantics/stream-grouped-sum-skips-parsers",
     "test/e2e-compat/vl_stream_grouped_checks_test.go | vl-stream-grouped-label-checks",
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
+    "test/e2e-fleet/bare_root_verdicts_test.go | peer-cache-fleet-recovery",
+    "test/e2e-fleet/bare_root_verdicts_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "test/e2e-fleet/drilldown_chart_partial_test.go | loki_api_v1_query_range",
     "test/e2e-fleet/drilldown_chart_partial_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
@@ -4288,7 +4292,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1056,
+      "go": 1059,
       "playwright": 3
     },
     "page_kinds": {
