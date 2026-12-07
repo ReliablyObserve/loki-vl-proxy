@@ -32,7 +32,7 @@ const constantQueryAnswers = "constant_queries"
 // edge values and a comparison that keeps nothing.
 var constantQueryEdges = []string{
 	`1`, `-1`, `(1)`, `((vector(2)))`, `1e3`, `.5`, `00`,
-	`vector(1)`, `vector(-1)`, `vector(1e400)`,
+	`vector(1)`,
 	`1 + 2 * 3`, `2 ^ 0.5`, `2 ^ -1`, `5 % 3`, `vector(-5) % 3`, `0 * -1`, `vector(0) * -1`,
 	`-1 / 0`, `0 / 0`, `1 % 0`, `vector(0) / 0`, `vector(5) % 0`, `2 ^ 1000 * 2 ^ 1000`,
 	`1 > 2`, `1 != 1`, `1 == bool 1`, `1 < bool 2`, `1 > bool 0 > bool 0`, `2.5 <= on (a) group_left () -1`,
@@ -52,20 +52,24 @@ var constantQueryEdges = []string{
 	`label_replace(vector(1) > 2, "a", "x", "", "")`, `label_replace(vector(1), "dst", "a-$1-b", "src", "(.*)")`,
 	`label_replace(label_replace(vector(1), "a", "x", "", ""), "b", "$1", "a", "(.*)")`,
 	strings.Repeat(`label_replace(`, 20) + `vector(1)` + strings.Repeat(`, "a", "x", "", "")`, 20),
+	`LABEL_REPLACE(vector(1), "a", "{x}", "", "")`, `VECTOR(1) + 1`,
 }
 
 // constantQueryControls are data-free queries next to the class that are not constant queries here: a label_replace
-// call inside a binary operation, label_replace over a number and a set operator next to a number. They keep main's route, and are held to Loki too.
+// call inside a binary operation, label_replace over a number, a set operator next to a number and a vector(n) the parser refuses. They keep main's route, and are held to Loki too.
 var constantQueryControls = []string{
 	`label_replace(vector(1), "a", "x", "", "") + vector(1)`,
 	`label_replace(vector(1), "a", "x", "", "") + on() vector(1)`,
 	`label_replace(1.5, "d", "x", "a", "(?P<n>x)")`,
 	`vector(1) or 1`,
+	`vector(-1)`, `vector(1e400)`,
 }
 
 // constantQueryKnown are the control runs that differ from Loki, by query: the request kinds, with the registry case
 // that holds them open. A listed run that matches fails too, so the list only shrinks.
-var constantQueryKnown = map[string]constantKnownRuns{}
+var constantQueryKnown = map[string]constantKnownRuns{
+	`label_replace(1.5, "d", "x", "a", "(?P<n>x)")`: {id: "semantics/label-replace-over-number", runs: []string{"instant", "range", "range-off-grid", "range-off-grid-unaligned"}},
+}
 
 // constantKnownRuns is a registry case and the request kinds it holds open.
 type constantKnownRuns struct {
@@ -127,9 +131,10 @@ func constantQueryDataSet(rows []string) oraclerun.EngineDataSet {
 	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{{
 		Labels: map[string]string{"app": "x"}, Entries: []oraclerun.EngineEntry{{TS: 1700000000 * 1e9, Line: "x"}},
 	}}}
-	for i, q := range rows {
+	for _, q := range rows {
 		for _, r := range constantQueryRequests(q) {
-			set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: fmt.Sprintf("%d/%s", i, r.kind), Instant: r.instant, Unaligned: !r.aligned, Form: r.form.Encode()})
+			// Keyed by the query, so the recording holds when the corpus or a list here changes.
+			set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: r.kind + "/" + q, Instant: r.instant, Unaligned: !r.aligned, Form: r.form.Encode()})
 		}
 	}
 	return set
@@ -167,7 +172,7 @@ func constantQueryServe(t *testing.T, aligned bool, r constantQueryRequest) (*ht
 // milliseconds where Loki's engine writes seconds (semantics/scalar-sample-time-units: Loki's frontend prints the
 // millisecond count). No request reaches VictoriaLogs.
 //
-// conformance: semantics/constant-query-from-plan, semantics/scalar-sample-time-units, semantics/binary-division-by-zero-nan
+// conformance: semantics/constant-query-from-plan, semantics/scalar-sample-time-units, semantics/binary-division-by-zero-nan, semantics/label-replace-over-number
 func TestConstantQueriesMatchLoki(t *testing.T) {
 	rows := constantQueryRows(t)
 	if len(rows) < len(constantQueryEdges) {
@@ -182,7 +187,7 @@ func TestConstantQueriesMatchLoki(t *testing.T) {
 			corpus++
 		}
 		for _, r := range constantQueryRequests(q) {
-			want := loki[fmt.Sprintf("%d/%s", i, r.kind)]
+			want := loki[r.kind+"/"+q]
 			rec, calls := constantQueryServe(t, r.aligned, r)
 			runs++
 			if calls != 0 && !control {

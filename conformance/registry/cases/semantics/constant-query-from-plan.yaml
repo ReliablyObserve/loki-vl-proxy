@@ -50,11 +50,14 @@ why: |
 
   Not a constant query here, and unchanged: a query with a stream selector
   anywhere, a label_replace call inside a binary operation (its labels take
-  part in the matching), label_replace over a number, and more label_replace
-  calls than the lowering writes (LabelReplace nesting). The live lowering
-  shadow does not compare a constant query (construct `<kind> constant`);
-  the corpus shadow holds its rows to the operators the handlers evaluate
-  (native_loki_held) and TestConstantQueriesMatchLoki holds the answers.
+  part in the matching), label_replace over a number, and a set operator
+  next to a number (Loki's parse error, which the validation answers).
+  TestConstantQueriesMatchLoki holds these controls to Loki too. Any number
+  of label_replace calls at the root is a constant query: the handlers apply
+  them in turn. The live lowering shadow does not compare a constant query
+  (construct `<kind> constant`); the corpus shadow holds its rows to the
+  operators the handlers evaluate (native_loki_held), and
+  TestConstantQueriesMatchLoki holds the answers.
 request:
   method: GET
   path: /loki/api/v1/query_range
