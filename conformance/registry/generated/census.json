@@ -3448,6 +3448,8 @@
     "internal/querycorpus/plan_loki_vl_metric_diff_harness_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_loki_vl_metric_diff_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_shadow_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/plan_shadow_test.go | semantics/keep-names-and-matchers",
+    "internal/querycorpus/plan_shadow_test.go | semantics/ungrouped-sum-skips-parsers",
     "internal/querycorpus/plancorpus/plancorpus_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/range_agg_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/range_agg_oracle_test.go | architecture-syntax-package-layering",
