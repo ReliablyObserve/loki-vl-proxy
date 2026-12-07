@@ -459,6 +459,9 @@
     "semantics/composed-parser-count-rate-bytes-vector-fold-values | compare:observed",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values | gap:open",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values | query",
+    "semantics/constant-query-from-plan | compare:exact",
+    "semantics/constant-query-from-plan | gap:fixed",
+    "semantics/constant-query-from-plan | query",
     "semantics/count-over-stdvar-answers-variance | compare:observed",
     "semantics/count-over-stdvar-answers-variance | gap:fixed",
     "semantics/count-over-stdvar-answers-variance | query",
@@ -805,6 +808,9 @@
     "semantics/label-replace-new-label | query",
     "semantics/label-replace-over-log-selector-accepted | compare:observed",
     "semantics/label-replace-over-log-selector-accepted | gap:open",
+    "semantics/label-replace-over-number | compare:observed",
+    "semantics/label-replace-over-number | gap:open",
+    "semantics/label-replace-over-number | query",
     "semantics/label-replace-range-binary-marker | compare:observed",
     "semantics/label-replace-range-binary-marker | gap:fixed",
     "semantics/label-replace-range-binary-marker | perf",
@@ -1971,7 +1977,14 @@
     "internal/proxy/compat_oversized_reply_test.go | semantics/label-filter-before-parser-reads-ingest-json-key",
     "internal/proxy/compat_oversized_reply_test.go | semantics/quantile-over-time-out-of-range",
     "internal/proxy/compat_oversized_reply_test.go | semantics/unpack-non-string-values",
+    "internal/proxy/constant_query_bench_test.go | semantics/constant-query-from-plan",
+    "internal/proxy/constant_query_loki_test.go | semantics/binary-division-by-zero-nan",
+    "internal/proxy/constant_query_loki_test.go | semantics/binary-step-grid",
+    "internal/proxy/constant_query_loki_test.go | semantics/constant-query-from-plan",
+    "internal/proxy/constant_query_loki_test.go | semantics/label-replace-over-number",
+    "internal/proxy/constant_query_loki_test.go | semantics/scalar-sample-time-units",
     "internal/proxy/count_values_test.go | semantics/count-values-unsupported",
+    "internal/proxy/coverage_gaps_test.go | semantics/constant-query-from-plan",
     "internal/proxy/credential_digest_test.go | cache-key-credential-digest",
     "internal/proxy/credential_passthrough_test.go | credential-passthrough-as-configured",
     "internal/proxy/credential_scoped_entries_test.go | cache-key-credential-digest",
@@ -3501,6 +3514,7 @@
     "internal/queryplan/lower/binop_vector_test.go | semantics/vector-call-blank-before-parenthesis-as-query",
     "internal/queryplan/lower/binop_without_empty_test.go | semantics/binary-operand-without-empty-collapses",
     "internal/queryplan/lower/budget_test.go | query-complexity-limits",
+    "internal/queryplan/lower/constant_test.go | semantics/constant-query-from-plan",
     "internal/queryplan/lower/delete_filter_test.go | semantics/delete-api-via-victorialogs",
     "internal/queryplan/lower/detected_level_ast_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/detected_level_test.go | architecture-syntax-package-layering",
@@ -4316,19 +4330,19 @@
   "counts": {
     "case_consumers": {
       "any": 53,
-      "api": 128,
+      "api": 130,
       "drilldown": 79,
       "explore": 298,
       "grafana-datasource": 4,
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1070,
+      "go": 1074,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 164,
+      "explore": 165,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4344,8 +4358,8 @@
     },
     "shape_covers_distinct": 137,
     "shapes_path_only": 10,
-    "unwired_items": 155,
-    "wired_items": 559
+    "unwired_items": 154,
+    "wired_items": 562
   },
   "gates": [
     "A/B shape selection",
@@ -4400,6 +4414,7 @@
     "explore-absent-over-time",
     "explore-bare-json-metric-labels",
     "explore-binary-operand-literals",
+    "explore-constant-vector",
     "explore-drop-read-later",
     "explore-empty-pattern-filter",
     "explore-extracted-filter-metric",

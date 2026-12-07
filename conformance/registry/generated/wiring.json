@@ -1683,6 +1683,7 @@
     "semantics/binary-division-by-zero-nan": [
       "internal/proxy/binary_division_zero_test.go",
       "internal/proxy/binary_operator_loki_answers_test.go",
+      "internal/proxy/constant_query_loki_test.go",
       "test/e2e-compat/binary_division_zero_test.go"
     ],
     "semantics/binary-ignoring-matching": [
@@ -1712,6 +1713,9 @@
       "internal/querycorpus/binop_without_empty_test.go",
       "internal/queryplan/lower/binop_without_empty_test.go"
     ],
+    "semantics/binary-step-grid": [
+      "internal/proxy/constant_query_loki_test.go"
+    ],
     "semantics/blank-before-call-parenthesis-read-unlike-loki": [
       "internal/proxy/keyword_fold_runes_test.go",
       "internal/proxy/plan_spellings_loki_test.go",
@@ -1740,6 +1744,12 @@
       "internal/logql/comments_offsets_test.go",
       "internal/proxy/unknown_logql_names_test.go",
       "test/e2e-compat/comments_offsets_test.go"
+    ],
+    "semantics/constant-query-from-plan": [
+      "internal/proxy/constant_query_bench_test.go",
+      "internal/proxy/constant_query_loki_test.go",
+      "internal/proxy/coverage_gaps_test.go",
+      "internal/queryplan/lower/constant_test.go"
     ],
     "semantics/count-over-stdvar-answers-variance": [
       "internal/proxy/unwrap_count_variance_test.go",
@@ -2377,6 +2387,9 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
     ],
+    "semantics/label-replace-over-number": [
+      "internal/proxy/constant_query_loki_test.go"
+    ],
     "semantics/label-replace-range-binary-marker": [
       "internal/proxy/without_open_shapes_test.go",
       "test/e2e-compat/label_replace_new_label_test.go"
@@ -2806,6 +2819,7 @@
     ],
     "semantics/scalar-sample-time-units": [
       "internal/proxy/binary_matching_test.go",
+      "internal/proxy/constant_query_loki_test.go",
       "internal/proxy/instant_result_type_test.go",
       "test/e2e-compat/instant_result_type_test.go"
     ],
@@ -3822,7 +3836,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 829,
+  "registry_items": 831,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4580,8 +4594,21 @@
       "semantics/quantile-over-time-out-of-range",
       "semantics/unpack-non-string-values"
     ],
+    "internal/proxy/constant_query_bench_test.go": [
+      "semantics/constant-query-from-plan"
+    ],
+    "internal/proxy/constant_query_loki_test.go": [
+      "semantics/binary-division-by-zero-nan",
+      "semantics/binary-step-grid",
+      "semantics/constant-query-from-plan",
+      "semantics/label-replace-over-number",
+      "semantics/scalar-sample-time-units"
+    ],
     "internal/proxy/count_values_test.go": [
       "semantics/count-values-unsupported"
+    ],
+    "internal/proxy/coverage_gaps_test.go": [
+      "semantics/constant-query-from-plan"
     ],
     "internal/proxy/credential_digest_test.go": [
       "cache-key-credential-digest"
@@ -7230,6 +7257,9 @@
     "internal/queryplan/lower/budget_test.go": [
       "query-complexity-limits"
     ],
+    "internal/queryplan/lower/constant_test.go": [
+      "semantics/constant-query-from-plan"
+    ],
     "internal/queryplan/lower/delete_filter_test.go": [
       "semantics/delete-api-via-victorialogs"
     ],
@@ -8674,7 +8704,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1073,
+  "tests_with_markers": 1077,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8740,7 +8770,6 @@
     "quality/stats-volume-freshness",
     "quality/unwrap-multi-contract-cluster-attribution",
     "semantics/bare-selector-fixture-level-metadata",
-    "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",
     "semantics/decolorize-derived-level-content",
     "semantics/detected-level-labels-after-parser",
@@ -8833,5 +8862,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 559
+  "wired_items": 562
 }
