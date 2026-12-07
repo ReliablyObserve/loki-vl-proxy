@@ -80,4 +80,10 @@ gap:
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
   proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise a row of that window or else the earliest row)'
   planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
-  clusters: []
+  clusters:
+    - '0c1cfe6d'
+    - 'a858bec7'
+    - 'a6b7cd98'
+    - '2d2e2fdc'
+    - 'd63105ca'
+    - 'a3a6f6ca'

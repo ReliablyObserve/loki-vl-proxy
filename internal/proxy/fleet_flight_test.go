@@ -171,6 +171,9 @@ type fleetAnswerOf struct {
 }
 
 // get asks replica i for target as a client does.
+// base is the URL of replica i, which listens on loopback.
+func (fp *fleetPeers) base(i int) string { return "http://" + fp.addrs[i] }
+
 func (fp *fleetPeers) get(t testing.TB, i int, target, tenant string) fleetAnswerOf {
 	t.Helper()
 	return fp.getWith(t, i, target, http.Header{"X-Scope-Orgid": {tenant}})
@@ -179,7 +182,7 @@ func (fp *fleetPeers) get(t testing.TB, i int, target, tenant string) fleetAnswe
 // getWith asks replica i for target with header.
 func (fp *fleetPeers) getWith(t testing.TB, i int, target string, header http.Header) fleetAnswerOf {
 	t.Helper()
-	req, _ := http.NewRequest(http.MethodGet, "http://"+fp.addrs[i]+target, nil)
+	req, _ := http.NewRequest(http.MethodGet, fp.base(i)+target, nil)
 	for k, v := range header {
 		req.Header[k] = v
 	}
@@ -570,7 +573,7 @@ func TestFleetFlight_ErrorAnswersComeFromTheLocalErrorLayer(t *testing.T) {
 func TestFleetFlight_OwnerRouteNeedsThePeerTokenAndTheKey(t *testing.T) {
 	fp := newFleetPeers(t, 1, nil)
 	ask := func(token, route, key string) *http.Response {
-		req, _ := http.NewRequest(http.MethodGet, "http://"+fp.addrs[0]+fleetFlightPath+"?"+strings.SplitN(fleetInstantTarget, "?", 2)[1], nil)
+		req, _ := http.NewRequest(http.MethodGet, fp.base(0)+fleetFlightPath+"?"+strings.SplitN(fleetInstantTarget, "?", 2)[1], nil)
 		req.Header.Set("X-Scope-OrgID", "team-a")
 		if token != "" {
 			req.Header.Set("X-Peer-Token", token)
@@ -678,7 +681,7 @@ func TestFleetFlight_CredentialScopedRequestsStayLocal(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				req, _ := http.NewRequest(http.MethodGet, "http://"+fp.addrs[i]+fleetInstantTarget, nil)
+				req, _ := http.NewRequest(http.MethodGet, fp.base(i)+fleetInstantTarget, nil)
 				req.Header.Set("X-Scope-OrgID", "team-a")
 				req.Header.Set("X-Grafana-Id-Token", "user-token")
 				if resp, err := http.DefaultClient.Do(req); err == nil {

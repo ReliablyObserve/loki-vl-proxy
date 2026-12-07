@@ -34,12 +34,17 @@ import (
 // dynWindowScenario is one sliding-window request of a parser's series identity.
 type dynWindowScenario struct {
 	outer, by, fn, parser string
-	window, step          time.Duration
-	start, end            int64 // ns, step-aligned evaluation times
-	rows                  []vlemu.Row
+	// bare is a range function at the root (no vector aggregation): the series are the answer.
+	bare         bool
+	window, step time.Duration
+	start, end   int64 // ns, step-aligned evaluation times
+	rows         []vlemu.Row
 }
 
 func (s dynWindowScenario) query() string {
+	if s.bare {
+		return fmt.Sprintf(`%s({app="dw"} | %s | unwrap amount [%s])`, s.fn, s.parser, uwWindowText(s.window))
+	}
 	clause := ""
 	if s.by != "" {
 		clause = " by (" + s.by + ")"

@@ -31,6 +31,11 @@
 - the committed benchmarks that measure it
 - no regression against base, including the work asked of VictoriaLogs; a touched component as slow as Loki or slower is brought to Loki's speed or better in this PR, or the numbers show why not
 
+## Log changes (when the PR changes a log line, key or level)
+
+- a table of every log change: change, default changes (yes or no), proof, the flag that restores the old output
+- the `docs/logging.md` rows added or changed; a test; the CHANGELOG entry (see "Logging rules" in `AGENTS.md`)
+
 ## Runtime API and Grafana proof (Required for AST/planner changes)
 
 - [ ] Link the current-head registry-selected API A/B and native Explore/Logs Drilldown artifacts, main versus PR versus Loki, with targeted query/scene IDs and general regression controls.
@@ -43,6 +48,7 @@
 
 - the error rows this PR adds or changes (status, errorType, text), base vs PR vs Loki (recorded answer or live), and the wrapper variants checked (`sort`, `topk`, `label_replace`, binary operations, nested aggregations, `offset`)
 - runtime errors included (parser pipeline errors, unwrap conversion, limits), decided from the parsed query, not a text shape
+- no row where Loki answers and the PR answers differently (status, errorType, text, content type, data), including the raw-row route, the regexp twin of a filter, the small-limit e2e variants and adversarial data. "Same as the base" is not an answer: a kept difference needs the owner's decision under "Not covered here", and the PR stays in draft.
 - "no error answer changes" with the test or replay that shows it, when that is the case
 
 ## Security review (Required)

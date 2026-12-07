@@ -223,6 +223,19 @@
       "semantics/parsed-value-restriction",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "M explore volume, json filter on a label with a nested spelling",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
+     "query": "sum by (level, detected_level) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | error_name=\"ErrX\" | drop __error__, __error_details__ [1m]))",
+     "covers": [
+      "semantics/nested-value-guard",
+      "semantics/bounded-raw-row-evaluator",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
@@ -481,6 +494,10 @@
     },
     {
      "name": "DL3 drilldown logfmt field breakdown, level filter",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
      "query": "sum by (job_id) (count_over_time({env=\"production\"} | detected_level=\"info\" | logfmt | job_id!=\"\" [$__auto]))",
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app"
@@ -4283,6 +4300,11 @@
    "shapes": [
     {
      "name": "F1 json line_format count by app",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json | line_format \"{{.method}}\"",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",

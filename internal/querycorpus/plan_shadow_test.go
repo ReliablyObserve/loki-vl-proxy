@@ -112,14 +112,15 @@ var servedDivergences = map[string]string{
 	knownDynamicIdentity: "TestKeepUnwrapIdentityMatchLoki, TestStddevStdvarMatchLoki (internal/querycorpus)",
 	knownCountVariance:   "TestStddevStdvarMatchLoki, TestExtractionListIdentityMatchLoki (internal/querycorpus)",
 	knownSkippedUnpack:   "TestUnpackSumMatchesLoki (internal/querycorpus)",
+	knownSkippedParsers:  "TestParserSumMatchesLoki (internal/querycorpus)",
 	"semantics/translator-writes-reserved-field-names":        "TestReservedFieldLabelsMatchLoki (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	"semantics/translator-reads-quoted-text-as-syntax":        "TestPlanMatchesLokiOnLogQueries (internal/querycorpus)",
 	"semantics/translator-writes-signed-number-with-blank":    "TestPlanMatchesLokiOnLogQueries, TestOddSpellingsMatchLoki (internal/querycorpus)",
 	"semantics/translator-reads-marker-bytes-in-quoted-value": "TestMarkerBytesInLabelValueMeanWhatLokiMeans (internal/queryplan/lower)",
 	// A served row with the unspaced parser is held, on top, to the translator's text for the parser written with the
 	// blank (spacedParserText), which Loki reads as the same parser.
-	knownUnspacedParser:                       "TestUnspacedParserMatchesLoki (internal/queryplan/lower)",
-	"semantics/keep-names-and-matchers":       "TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
+	knownUnspacedParser: "TestUnspacedParserMatchesLoki (internal/queryplan/lower)",
+	knownKeepNames:      "TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	"semantics/label-filter-numeric-equality": "TestNumericEqualityAfterParserMatchesLoki (internal/queryplan/lower), TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	knownLevelAfterStage:                      "TestLevelFilterAfterStageMatchesLoki (internal/queryplan/lower)",
 	knownStoredDottedLabel:                    "TestOTelParsedLabelFilterMatchesLoki (internal/proxy)",
@@ -129,6 +130,10 @@ var servedDivergences = map[string]string{
 // the translation reads from a stored field spelled with dots (host_id is host.id): the plan reads the stored field or
 // the parsed key, the translator the stored field alone.
 const knownStoredDottedLabel = "semantics/otel-name-label-filter-after-parser"
+
+// knownKeepNames is the recorded known divergence of a keep with matchers, which the plan writes with the values Loki's
+// keep removes blanked where a later stage reads the name, and which the translator reads from the stored field.
+const knownKeepNames = "semantics/keep-names-and-matchers"
 
 // knownLevelAfterStage is the recorded known divergence of a filter on detected_level after a stage, which the
 // translator reads from the field the stage leaves.
@@ -324,12 +329,13 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 			}
 			if !ok && lower.WritesKeepStreamValue(plan, prof.lowerProfile()) && !sameAsTranslator(got, legacy) {
 				// A keep behind a parser over a stream label the query reads: the plan keeps its stored value.
-				caseID, ok = "semantics/keep-names-and-matchers", true
+				caseID, ok = knownKeepNames, true
 			}
-			if !ok && lower.WritesKeepBlank(plan) {
+			if !ok && lower.WritesKeepBlank(plan) && !sameAsTranslator(got, legacy) {
 				// A matcher keep before a stage that reads the matcher's name: the plan blanks the values Loki's keep
-				// removes, the translator reads the stored field.
-				caseID, ok = "semantics/keep-names-and-matchers", true
+				// removes, the translator reads the stored field. Where the plan writes the translator's text (no later
+				// stage reads the name, so nothing is blanked), the row is no divergence of text: it is native.
+				caseID, ok = knownKeepNames, true
 			}
 			if c := translatorspelling.Case(q, plan); !ok && !routed && c != "" && !sameAsTranslator(got, legacy) {
 				// A spelling the translator reads otherwise than the plan, which reads the tree: held to a spelling or a
@@ -448,7 +454,7 @@ func sameAsTranslator(got physical.Op, legacy string) bool {
 }
 
 // TestPlanShadow holds the native lowering to the string translator on the whole corpus under every profile.
-// conformance: architecture-syntax-package-layering
+// conformance: architecture-syntax-package-layering, semantics/ungrouped-sum-skips-parsers, semantics/keep-names-and-matchers
 func TestPlanShadow(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	got, problems, slices := runShadowSlices(t, nativeLowering, proxyServed(t), 0)
@@ -623,7 +629,7 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 		// A row whose series a keep before the unwrap, or a parser's labels, decide is held to Loki
 		// (TestKeepUnwrapIdentityMatchLoki), not to the translator: a lowering that differs there is that divergence,
 		// not a mismatch.
-		if bad, _ := runShadow(t, wrong, rows); bad.Native != 0 || bad.Mismatches < sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage]) {
+		if bad, _ := runShadow(t, wrong, rows); bad.Native != 0 || bad.Mismatches < sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
 			t.Fatalf("a lowering that answers `*` for everything: %+v", bad)
 		}
 	})
@@ -635,7 +641,7 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 		return physical.LabelMap{Replace: []physical.LabelReplace{{DstLabel: "x"}}, In: op}, nil
 	}
 	t.Run("a changed post-processing is a mismatch", func(t *testing.T) {
-		if bad, _ := runShadow(t, subtle, rows); bad.Native != 0 || bad.Mismatches != sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage]) {
+		if bad, _ := runShadow(t, subtle, rows); bad.Native != 0 || bad.Mismatches != sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
 			t.Fatalf("a lowering that adds a label_replace to each answer: %+v", bad)
 		}
 	})

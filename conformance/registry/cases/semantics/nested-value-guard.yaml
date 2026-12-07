@@ -1,0 +1,134 @@
+id: semantics/nested-value-guard
+title: A `| json` metric with an exact filter on a label Loki also reads from a nested object answers from VictoriaLogs stats when the line's sources of the label agree
+proves:
+  - parser-error-and-label-collision
+consumer: explore
+pending: true
+why: |
+  Loki's `| json` flattens nested objects into one label per path:
+  `{"error":{"name":"v"}}` gives `error_name=v`, `{"meta":{"error":{"name":"v"}}}`
+  gives `meta_error_name=v`, and a literal key `"error.name"` gives `error_name` too
+  (recorded black-box answers of Loki 3.7.10). unpack_json is path-aware in the same
+  way (`error.name` and `meta.error.name` are separate fields). The stats pushdown
+  unpacked only the top-level key, so the key-spelling probe flagged every line with
+  the nested spelling, and one such line sent the whole window to the raw-row
+  evaluator. With heavy lines and many value lines (here 80% of the value lines carry
+  `error` and `meta.error` objects), the raw read of a 6 h Explore volume passed the
+  decoded-body limit and answered `500 rpc error: code = ResourceExhausted`.
+
+  Decision (chosen over a per-bucket split, a VictoriaLogs-decoded restriction and a
+  streaming raw read, measured in the design run of 2026-12-04): for an exact filter
+  `a_b="v"` after `| json` on a label the plan does not group by, has no stored
+  spelling for and filters once, with v a short identifier no JSON scalar of another
+  type spells, the stats also unpack `a.b` under a prefix of their own and use it for
+  the label when the line holds no `a_b` of its own (an array value excepted, which
+  Loki skips). That is Loki's value whenever the line has one source of the label or
+  several that agree about v. Two sources of one path differ only in the order the two
+  sides read them: Loki keeps the first, VictoriaLogs the last. So the probe now
+  flags a nested-spelling line only when its sources can disagree about v: VictoriaLogs
+  reads v and a source holds another value, VictoriaLogs reads another value and a
+  source holds v or an escape, an object opened by the parent key holds a nested
+  object, VictoriaLogs reads the nested name as empty while a nested source holds
+  v or an empty string (Loki reads an empty string first), or the row carries a stored field named like the nested name (structured
+  metadata or an attribute `error.name`), which the stats do not read. "Another value" is found on a copy of the line in which every source holding v
+  is replaced by a marker (one small replace_regexp pattern instead of an
+  alternation that grows with v, whose parse cost VictoriaLogs about 0.15 s).
+  The alias spellings (`"error-name"`, `"error name"`), lines VictoriaLogs does not
+  parse whole and the partial-parse probe's checks keep flagging as before. A probe
+  verdict found for one value is no verdict for another (the verdict key names the
+  guard). A guarded probe text VictoriaLogs refuses as too long is sent as before the
+  guard. Each guarded probe is counted in
+  loki_vl_proxy_internal_operation_total{operation="nested_value_guard"} (`clean`,
+  `risky`, `too_long`).
+
+  No regression against the base: the first probe round sends the probe without the
+  guard, as before. Only a window that round flags uses the guard, as a race: the
+  raw-row read starts first, and the guarded probe and stats start only when that
+  read ends without an answer. The raw read (in time chunks past its read bounds)
+  runs alone, as on main: started beside it, the guarded side made a 6 h window at a
+  16 MiB limit 1.20x main, and a 24 h raw read of 1.1 GiB of value lines 4.4 s
+  instead of 3.1 s, because its per-line proof costs VictoriaLogs more than the
+  raw read. The
+  first exact answer wins and cancels the other side (outcomes `raw_first`,
+  `stats_first`, `raw_error`; `next_attempt` when the raw rows failed and the
+  guarded stats need the level chain, whose attempt reuses the raw rows' error). The guard texts are built once per guard and
+  memoised; a plan without a guard builds the same texts with the same allocations
+  as before.
+
+  A label regexp that spells only a literal (`error_name=~"ErrX"`) is the exact
+  filter Loki anchors it to, and the plan reads it as one (literalRegexpMatcher), so
+  the guard takes it; a regexp with a meta character or a flag is not guarded.
+
+  A regexp filter (`error_name=~"Err.*"`) is guarded too: the filter is read as Loki
+  reads a label filter's regexp (translate.LokiLabelFilterPattern: `Err.*` is a substring
+  check), and the marks and clauses use that pattern narrowed to JSON string contents (no
+  quote, backslash or newline), so a string holding an escape is "another value". A source
+  holding a number, boolean, null, object or array is a risk for a regexp guard. Not
+  guarded: a pattern accepting the empty value, an anchor or word boundary, a quote or
+  backslash, a negated regexp.
+
+  Per-line split (a range query of a sum over one guard; it runs only when the raw rows
+  end without an answer, see the race below): when the guarded probe finds lines whose
+  sources disagree, those lines are read as raw rows (the guard's risk filter, on a
+  scratch unpack and a marked copy, candidate lines only) and added to the stats' series
+  (mergeOrderedJSONRowSeries), and the stats count the other lines. The guarded probe of a
+  split leaves the guard's own clause out; every other clause and probe still reads every
+  line. Measured cost on VictoriaLogs v1.54.0: 24 h of the adversarial set, probe 0.91 s,
+  split stats 1.04 s, split rows 1.0 s, against guarded stats without the split 0.29 s and
+  raw rows of the exact filter 0.49 s; 6 h of the above-1 GiB set, probe 3.6 s against a
+  1.0 s raw read. So it is
+  kept as the fallback of a failed raw read, not started beside one. Its proof is the
+  recorded oracle and the unit tests; no e2e reaches it.
+
+  Layer: proxy stats pushdown and key-spelling parse-risk probe (typed LogsQL nodes).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({app="ngv"} | json | error_name="ErrX" | drop __error__, __error_details__ [1m]))'
+    start: now-6h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))'
+      - query: 'sum by (level) (rate({app="ngv"} | json | error_name="ErrX" | drop __error__, __error_details__ [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values. A window whose nested-spelling lines all
+    agree about the value is answered by `/select/logsql/stats_query_range` whose pipes
+    hold `unpack_json if (-error_name:*) fields (`error.name`) result_prefix "__vlng_"`
+    and the `format` that copies it onto error_name; no raw-row read. Proof against
+    Loki's engine and VictoriaLogs v1.49.0 and v1.54.0 (LVP_RUN_ORACLES=1, recorded):
+    TestNestedValueGuardMatchesLokiOnVictoriaLogs (every line no probe flags is counted
+    by the guarded stats, on the stored level and on the level chain, exactly when
+    Loki's error_name is the value; a row with a stored error.name is flagged; 39 edge
+    lines and 300 generated lines; the exact and the regexp guard's per-line splits: a line
+    that is no raw row is counted exactly when Loki's own filter keeps it, a raw row is never
+    counted and carries its line byte for byte; the regexp guard without a split, against
+    Loki's recorded answer of the regexp filter per line). Unit: TestNestedValueGuardEligibility,
+    TestNestedValueGuardValueSpellings, TestNestedValueGuardMarkPipes,
+    TestNestedValueGuardEdgeLines, TestNestedValueGuardModelsMatchRecordedOracles,
+    TestNestedValueGuardTextsParse, TestNestedValueGuardSplitTexts, TestNestedValueGuardVerdictKey,
+    TestNestedValueGuardProbeOutcomes, TestNestedValueGuardRace,
+    FuzzNestedValueGuard. Against a real Loki (e2e-compat, semantics group):
+    TestCompat_NestedValueGuardLikeLoki (raw-route parity at the default limits) and
+    TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki (on loki-vl-proxy-raw-limit,
+    256 KiB raw-read limits: the regexp twin, which the guard does not take, and the
+    exact filter answer Loki's status, series and values, the twin from the raw rows
+    read in time chunks (semantics/bounded-raw-row-evaluator), the exact filter from
+    the race, which counts raw_first: the raw rows, read in time chunks, answer; no e2e
+    reaches the guarded stats or the per-line split).
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -448,7 +448,7 @@ func (p *Proxy) processLogQueryResponse(w http.ResponseWriter, r *http.Request, 
 	}
 	streams, err = applyQueryLineFormat(r.Context(), streams, logqlQuery)
 	if err != nil {
-		p.writeError(w, http.StatusBadRequest, err.Error())
+		p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, err.Error())
 		return
 	}
 
