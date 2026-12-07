@@ -32,6 +32,12 @@ import (
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge, peer-cache-fleet-recovery
 func TestFleet_BareRootVerdictsReachPeers(t *testing.T) {
+	// The replication factor names the subtest, so each PASS line says which fleet it proved.
+	rf := fleetReplicationFactor(t)
+	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) { bareRootVerdictsReachPeers(t, rf) })
+}
+
+func bareRootVerdictsReachPeers(t *testing.T, rf int) {
 	app := fmt.Sprintf("root-verdict-%d", time.Now().UnixNano())
 	s0 := time.Now().UTC().Truncate(time.Hour).Add(-9 * time.Hour)
 	ingestRootVerdictFixture(t, app, s0)
@@ -56,7 +62,6 @@ func TestFleet_BareRootVerdictsReachPeers(t *testing.T) {
 	listings := func(c fleetCounters) float64 { return c.vlRoutes["/select/logsql/field_names"] }
 	served := func(idx int) float64 { return op(idx, "bare_root_merge", "served") }
 	ahead := func(idx int) float64 { return op(idx, "bare_root_ahead", "started") }
-	rf := fleetReplicationFactor(t)
 
 	requireFleetUp(t)
 	settleFleet(t, fleetReplicas())
