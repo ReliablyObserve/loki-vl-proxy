@@ -1,0 +1,165 @@
+package proxy
+
+import (
+	"maps"
+	"net/http"
+	"net/url"
+	"regexp"
+	"testing"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+)
+
+// A pattern parser after a template: a leading literal must start the line, a capture reads up to the next literal,
+// the last one the rest, a missing literal stops it with the captures before kept, <_> keeps nothing, a stored name
+// gets the _extracted suffix and a parsed name is left as it is.
+//
+// conformance: semantics/template-function-parsers-and-unwrap
+func TestTemplatePatternParse(t *testing.T) {
+	for _, c := range []struct {
+		pattern, line string
+		stored        map[string]string
+		parsed        map[string]bool
+		want          map[string]string
+	}{
+		{`<verb> <path> <_>`, "get /a 200 1ms", nil, nil, map[string]string{"verb": "get", "path": "/a"}},
+		{`<verb> <path>`, "get /a 200", nil, nil, map[string]string{"verb": "get", "path": "/a 200"}},
+		{`get <path> <_>`, "get /a 200", nil, nil, map[string]string{"path": "/a"}},
+		{`get <path> <_>`, "put /a 200", nil, nil, map[string]string{}},
+		{`<a> zzz <b>`, "x y", nil, nil, map[string]string{}},
+		{`<a> <b> zzz <c>`, "x y z", nil, nil, map[string]string{"a": "x"}},
+		{`<d>ms`, "12ms", nil, nil, map[string]string{"d": "12"}},
+		{`<a>DEV<b>`, "DEV", nil, nil, map[string]string{"a": "", "b": ""}},
+		{`<env> <x>`, "a b", map[string]string{"env": "dev"}, nil, map[string]string{"env": "dev", "env_extracted": "a", "x": "b"}},
+		{`<x> <y>`, "a b", map[string]string{"x": "old"}, map[string]bool{"x": true}, map[string]string{"x": "old", "y": "b"}},
+		{`<a><b>`, "ab", nil, nil, map[string]string{}},
+		{`<a>`, "", nil, nil, map[string]string{"a": ""}},
+	} {
+		labels := maps.Clone(c.stored)
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		parsed := maps.Clone(c.parsed)
+		if parsed == nil {
+			parsed = map[string]bool{}
+		}
+		templatePatternParse(c.pattern, c.line, labels, parsed)
+		if !maps.Equal(labels, c.want) {
+			t.Errorf("%q over %q: %v, want %v", c.pattern, c.line, labels, c.want)
+		}
+	}
+}
+
+// The regexp and unpack parsers over an entry: named groups of the first match as parsed labels (a stream label's
+// name suffixed), nothing without a match; unpack's members and `_entry` as the line, nothing from an object without
+// `_entry`, the error of a line that is no object.
+//
+// conformance: semantics/template-function-parsers-and-unwrap
+func TestTemplateParseRegexpAndUnpack(t *testing.T) {
+	entry := func(line string) *templatePipelineEntry {
+		return &templatePipelineEntry{line: line, labels: map[string]templateLabel{"env": {value: "dev"}}}
+	}
+	re := regexp.MustCompile(`(?P<env>[a-z]+) (?P<path>/[a-z]*)(?P<empty>X?)`)
+	e := entry("get /a")
+	templateParse(&logqlpkg.ParserStage{Type: logqlpkg.ParserRegexp, Param: re.String()}, re, e)
+	want := map[string]string{"env": "dev", "env_extracted": "get", "path": "/a", "empty": ""}
+	if got := e.flat(); !maps.Equal(got, want) || e.labels["path"].category != categoryParsed {
+		t.Errorf("regexp: %v, want %v", got, want)
+	}
+	e = entry("GET")
+	templateParse(&logqlpkg.ParserStage{Type: logqlpkg.ParserRegexp, Param: re.String()}, re, e)
+	if got := e.flat(); len(got) != 1 {
+		t.Errorf("regexp without a match: %v", got)
+	}
+	e = entry(`{"_entry":"line","k":"v","env":"e"}`)
+	templateParse(&logqlpkg.ParserStage{Type: logqlpkg.ParserUnpack}, nil, e)
+	if got := e.flat(); e.line != "line" || got["k"] != "v" || got["env_extracted"] != "e" {
+		t.Errorf("unpack: %q %v", e.line, got)
+	}
+	e = entry("not json")
+	templateParse(&logqlpkg.ParserStage{Type: logqlpkg.ParserUnpack}, nil, e)
+	if e.line != "not json" || !e.hasError() {
+		t.Errorf("unpack of a line that is no object: %q %v", e.line, e.flat())
+	}
+	e = entry(`{"a":"b"}`)
+	templateParse(&logqlpkg.ParserStage{Type: logqlpkg.ParserUnpack}, nil, e)
+	if got := e.flat(); e.line != `{"a":"b"}` || len(got) != 1 {
+		t.Errorf("unpack of an object without _entry: %q %v", e.line, got)
+	}
+}
+
+// FuzzTemplatePatternParse holds that the pattern parser ends on any expression and line and adds only the names its
+// captures hold.
+func FuzzTemplatePatternParse(f *testing.F) {
+	for _, s := range [][2]string{{`<a> <b>`, "x y"}, {`get <p> <_>`, "get /a b"}, {`<a><b>`, "ab"}, {`<d>ms`, "1ms"}, {`<_>`, ""}, {`a<é>b`, "aéb"}} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, pattern, line string) {
+		labels, parsed := map[string]string{}, map[string]bool{}
+		templatePatternParse(pattern, line, labels, parsed)
+		names := map[string]bool{}
+		for _, n := range logqlpkg.PatternNodes(pattern) {
+			if n.Capture {
+				names[n.Text] = true
+			}
+		}
+		for name := range labels {
+			if !names[name] || name == "_" {
+				t.Fatalf("%q over %q added %q", pattern, line, name)
+			}
+		}
+	})
+}
+
+// A metric whose series keep a label a label_format writes or renames, with no grouping that leaves it out, is turned
+// to the template pipeline evaluator (errLabelFormatSeries); a grouping that leaves it out, a label_format no answer
+// reads, a log query keep the native route. absent_over_time over a template is answered through its presence query.
+//
+// conformance: semantics/label-format-label-missing-from-metric-series, semantics/template-function-parsers-and-unwrap
+func TestLabelFormatSeriesRefusal(t *testing.T) {
+	p := lineFormatProxy(t, newLineFormatBackend(t), true)
+	for q, want := range map[string]bool{
+		`count_over_time({app="a"} | label_format x="lit" [1m])`:                                                          true,
+		`count_over_time({app="a"} | label_format x="{{ .env }}" [1m])`:                                                   true,
+		`count_over_time({app="a"} | label_format x=env [1m])`:                                                            true,
+		`sort(count_over_time({app="a"} | label_format x="lit" [1m]))`:                                                    true,
+		`sum by (x) (count_over_time({app="a"} | label_format x="lit" [1m]))`:                                             false,
+		`sum by (env) (count_over_time({app="a"} | label_format x="lit" [1m]))`:                                           false,
+		`count_over_time({app="a"} | label_format x="lit" [1m]) by (env)`:                                                 false,
+		`count_over_time({app="a"} | label_format x="lit" | drop x [1m])`:                                                 false,
+		`count_over_time({app="a"} | label_format x="lit" [1m]) / count_over_time({app="a"} [1m])`:                        true,
+		`sum by (env) (count_over_time({app="a"} | label_format x="lit" [1m]) / on(env) count_over_time({app="a"} [1m]))`: false,
+		`sum by (env) (count_over_time({app="a"} | label_format x="lit" [1m]) / count_over_time({app="a"} [1m]))`:         true,
+		`sum_over_time({app="a"} | label_format n=env | unwrap n [1m])`:                                                   false,
+		`sum_over_time({app="a"} | label_format x="lit" | unwrap d [1m])`:                                                 false,
+		`{app="a"} | label_format x="lit"`:                                                                                false,
+		`count_over_time({app="a"} [1m])`:                                                                                 false,
+	} {
+		err := p.templateRootRefusal(t.Context(), q, false)
+		if got := err == errLabelFormatSeries; got != want {
+			t.Errorf("%s: %v, want %v", q, err, want)
+		}
+	}
+	// A metric the evaluator does not run keeps the native route: 200 on both endpoints.
+	for _, q := range []string{`count_over_time({app="web"} | label_format x="lit" | json y="a" [1m])`} {
+		for _, req := range []string{
+			"/loki/api/v1/query?" + url.Values{"query": {q}, "time": {"1767225602"}}.Encode(),
+			"/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
+		} {
+			if res := doCompatProxyRequest(p, req, nil); res.Code != http.StatusOK {
+				t.Errorf("%s: %d %s", req, res.Code, res.Body)
+			}
+		}
+	}
+	for q, want := range map[string]bool{
+		`absent_over_time({app="a"} | label_format x="{{ .env | upper }}" |= "x" [1m])`: true,
+		`label_replace(absent_over_time({app="a"} [1m]), "y", "", "", "")`:              true,
+		`sum(absent_over_time({app="a"} [1m]))`:                                         true,
+		`count_over_time({app="a"} [1m])`:                                               false,
+		`{app="a"`:                                                                      false,
+	} {
+		if got := absentRoot(q); got != want {
+			t.Errorf("absentRoot(%s): %v, want %v", q, got, want)
+		}
+	}
+}

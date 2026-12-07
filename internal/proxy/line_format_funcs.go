@@ -943,8 +943,43 @@ func (p *Proxy) templateRootRefusal(ctx context.Context, query string, instant b
 	if err != nil && instant && logRoot {
 		return lokierr.InstantLogQuery()
 	}
+	if err != nil && absentRoot(query) {
+		// The absent handlers ask whether each window holds a sample with a presence query of their own, which
+		// decides for itself (presenceAnswer): the absent series' labels are the selector's, never a template's.
+		return nil
+	}
+	if err == nil && !logRoot && queryTemplateFacts(query).seriesLabelFormat {
+		// The evaluator answers it when it runs it; the native routes answer it otherwise.
+		return errLabelFormatSeries
+	}
 	return err
 }
+
+// absentRoot is whether query is an absent_over_time under vector aggregations and label_replace calls.
+func absentRoot(query string) bool {
+	expr, ok := sharedLogQLExpr(query)
+	for ok {
+		switch v := expr.(type) {
+		case *logqlpkg.OpaqueMetricExpr:
+			if v.Func != "label_replace" || v.Inner == nil {
+				return false
+			}
+			expr = v.Inner
+		case *logqlpkg.VectorAggregation:
+			expr = v.Inner
+		case *logqlpkg.RangeAggregation:
+			return v.Op == logqlpkg.RangeAbsentOverTime
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// errLabelFormatSeries is templateRootRefusal's answer for a metric whose label_format without a template function
+// writes a label of its series (labelFormatSeriesReaches): the handlers serve it from the template pipeline evaluator
+// when it runs the query, and from their native routes otherwise. It is never answered to a client.
+var errLabelFormatSeries = errors.New("a label_format label of a metric's series")
 
 // templateFunctionConstruct names the refusal of templateFunctionOnVictoriaLogs in the log line and to the handlers.
 const templateFunctionConstruct = "template-function-on-victorialogs"
@@ -1019,7 +1054,20 @@ func operandTemplateReaches(operand logqlpkg.Expr, kept labelKept, join bool, vm
 	if templateOutputReaches(operand, kept) {
 		return true
 	}
-	return join && templatePipelinePlanOfExpr(operand, false) != nil && templateOutputReaches(operand, matchedLabels(kept, vm))
+	return join && templateOperandRuns(operand) && templateOutputReaches(operand, matchedLabels(kept, vm))
+}
+
+// templateOperandRuns is whether the template pipeline evaluator answers a binary operand asked alone: an expression
+// it plans, under any label_replace calls (serveTemplateLabelReplace).
+func templateOperandRuns(operand logqlpkg.Expr) bool {
+	for {
+		call, ok := operand.(*logqlpkg.OpaqueMetricExpr)
+		if !ok || call.Func != "label_replace" || call.Inner == nil {
+			break
+		}
+		operand = call.Inner
+	}
+	return templatePipelinePlanOfExpr(operand, false) != nil
 }
 
 // matchedLabels is what a join of two vector operands reads of their labels besides what the expressions around keep:
@@ -1055,6 +1103,75 @@ func pipelineTemplateReaches(pipeline []logqlpkg.Stage, kept labelKept, logLines
 				if t := logqlpkg.ParseLineTemplate(f.Value); t != nil && len(t.Funcs) > 0 && labelRead(f.Name, pipeline[i+1:], kept) {
 					return true
 				}
+			}
+		}
+	}
+	return false
+}
+
+// labelFormatSeriesReaches walks e: whether a label_format without a template function writes a label (or, by a
+// rename, removes one) of a metric's series that reaches the answer through the series identity, which the native
+// routes lose (they group the stats of such a series by its stream and level: the label is not among them). identity
+// is false under a vector aggregation that groups by labels, whose stats VictoriaLogs groups by those labels, the
+// written one included. A binary operation asks each operand alone (identity again), and its join reads the labels it
+// matches on. kept is as in templateOutputReaches.
+func labelFormatSeriesReaches(e logqlpkg.Expr, kept labelKept, identity bool) bool {
+	switch v := e.(type) {
+	case *logqlpkg.RangeAggregation:
+		lq, ok := v.Inner.(*logqlpkg.LogQuery)
+		if !ok || !identity || v.Grouping != nil {
+			return false
+		}
+		// An unwrap range function keeps the native route (VictoriaLogs' stats of the unwrapped values).
+		if slices.ContainsFunc(lq.Pipeline, func(s logqlpkg.Stage) bool { _, unwrap := s.(*logqlpkg.UnwrapStage); return unwrap }) {
+			return false
+		}
+		return pipelineLabelFormatReaches(lq.Pipeline, kept)
+	case *logqlpkg.VectorAggregation:
+		inner, id := kept, identity
+		rank := v.Op == logqlpkg.VectorTopK || v.Op == logqlpkg.VectorBottomK || v.Op == logqlpkg.VectorSort || v.Op == logqlpkg.VectorSortDesc
+		switch {
+		case rank:
+		case v.Grouping != nil && v.Grouping.Without:
+			inner = grouped(kept, v.Grouping)
+		case v.Grouping != nil && len(v.Grouping.Labels) > 0:
+			inner, id = grouped(kept, v.Grouping), false
+		default:
+			inner = keepNone // an aggregation with no grouping keeps no label
+		}
+		return labelFormatSeriesReaches(v.Inner, inner, id)
+	case *logqlpkg.BinOpExpr:
+		_, leftScalar := binaryScalarValue(v.Left, 0)
+		_, rightScalar := binaryScalarValue(v.Right, 0)
+		read := kept
+		if !leftScalar && !rightScalar {
+			read = matchedLabels(kept, v.VectorMatching)
+		}
+		// Only an operand the evaluator runs is answered with every label of its series (serveTemplateBinary).
+		return labelFormatSeriesReaches(v.Left, read, true) && templateOperandRuns(v.Left) ||
+			labelFormatSeriesReaches(v.Right, read, true) && templateOperandRuns(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && labelFormatSeriesReaches(v.Inner, kept, identity)
+	}
+	return false
+}
+
+// pipelineLabelFormatReaches is whether a label_format of pipeline without a template function writes a label that
+// reaches the answer (labelRead), or renames a label away that would.
+func pipelineLabelFormatReaches(pipeline []logqlpkg.Stage, kept labelKept) bool {
+	for i, stage := range pipeline {
+		s, ok := stage.(*logqlpkg.LabelFormatStage)
+		if !ok {
+			continue
+		}
+		for _, f := range s.Formats {
+			if !f.Rename {
+				if t := logqlpkg.ParseLineTemplate(f.Value); t == nil || len(t.Funcs) > 0 {
+					continue // a template that calls a function is the refusal's (templateOutputReaches)
+				}
+			}
+			if labelRead(f.Name, pipeline[i+1:], kept) || f.Rename && labelRead(f.Value, pipeline[i+1:], kept) {
+				return true
 			}
 		}
 	}
@@ -1147,6 +1264,9 @@ type templateFacts struct {
 	callsNow, answerChanged bool
 	// reaches is templateOutputReaches of the text as it is: what templateFunctionOnVictoriaLogs refuses.
 	reaches bool
+	// seriesLabelFormat is labelFormatSeriesReaches of the text as it is: what the template pipeline evaluator
+	// answers when it runs the query (the native routes leave the label out of the series).
+	seriesLabelFormat bool
 }
 
 // queryTemplateFacts is the template facts of query, computed once per memoised parse (the plan memo entry keeps
@@ -1168,6 +1288,8 @@ func queryTemplateFacts(query string) templateFacts {
 		callsNow:      exprCallsTemplateFunction(e.expr, []string{"now"}),
 		answerChanged: templateAnswerChanged(query, e.expr),
 		reaches:       templateOutputReaches(e.expr, keepAll),
+		// Metric queries only: a log query's entries carry every label VictoriaLogs' format pipe writes.
+		seriesLabelFormat: labelFormatSeriesReaches(e.expr, keepAll, true),
 	}
 	e.templates.Store(f)
 	return *f
@@ -1242,7 +1364,7 @@ func templateAnswerChanged(query string, expr logqlpkg.Expr) bool {
 	if lq, ok := expr.(*logqlpkg.LogQuery); ok {
 		return logQueryTemplateRefused(lq)
 	}
-	return templateOutputReaches(expr, keepAll)
+	return templateOutputReaches(expr, keepAll) || labelFormatSeriesReaches(expr, keepAll, true)
 }
 
 // logQueryTemplateRefused is templateRootRefusal's answer for a log query, read from its tree alone: a template that

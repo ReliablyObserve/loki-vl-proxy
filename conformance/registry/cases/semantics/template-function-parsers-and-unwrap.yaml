@@ -1,0 +1,63 @@
+id: semantics/template-function-parsers-and-unwrap
+pending: true
+title: A regexp, pattern or unpack parser, an unwrap range function or another wrapper after a template that calls a function answers as Loki (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A template that calls a function is run on the proxy by the template
+  pipeline evaluator (semantics/line-format-template-functions-on-victorialogs).
+  The shapes below answered Loki's fixed `500 Internal Server Error` where Loki
+  answers 200 (main: the template's text, a wrong 200, or 400):
+
+  - a regexp, pattern or unpack parser after the template (stack row U6:
+    `{app="lf"} | line_format "{{ __line__ | lower }}" | regexp "(?P<verb>[a-z]+)"`);
+  - an unwrap range function whose pipeline holds such a template (stack row
+    U2: `sum by (env) (sum_over_time({app="lf"} | label_format n="{{ len .env }}" | unwrap n [10m]))`);
+  - absent_over_time, stddev, stdvar and label_replace around such a metric.
+
+  Fixed: the evaluator runs a regexp parser (the named groups of the first
+  match, a stored name written as name_extracted), a pattern parser (a
+  leading literal must start the line, a capture reads up to the next
+  literal, the last one the rest, a literal the line lacks stops it with the
+  captures before it kept) and unpack (the object's members, `_entry` as the
+  line) after the template, on each entry. An unwrap range function (sum,
+  avg, min, max, first, last, stddev, stdvar, quantile, rate, rate_counter,
+  with bytes(), duration() and duration_seconds()) reads each kept entry's
+  label value as a sample, the label taken out of the series, the label
+  filters after the unwrap applied, a value the conversion rejects Loki's
+  SampleExtractionErr pipeline error, each step's window (t-range, t]
+  evaluated as the raw evaluators do (aggregateManualWindow); a range
+  grouping and the vector aggregations around (stddev and stdvar included)
+  apply to its series. absent_over_time reads the presence of its pipeline
+  through the evaluator, and a label_replace at the root is applied over the
+  evaluator's answer. quantile and count_values are not LogQL vector
+  aggregations: Loki and the proxy answer the same parse error.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api"} | line_format "{{ __line__ | lower }}" | regexp "(?P<verb>[a-z]+)"'
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200, the lowered lines with the first word of each as the parsed
+    label verb, as Loki answers.
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the answer is log lines or a metric; the answers are compared with Loki''s engine over the same lines and on a stack'
+  effort: L
+  area: 'internal/proxy template_pipeline.go (templateParse, templatePatternParse, templateUnwrapMetric, serveTemplateLabelReplace), line_format_funcs.go (templateRootRefusal), absent_over_time.go'
+  loki: 'runs the template on every entry before the next stage, a parser and an unwrap included'
+  proxy: 'answered Loki''s fixed 500 (main: the template''s text, or 400)'
+  planned_test: 'TestTemplateParsersMatchLoki, TestTemplateUnwrapMatchesLoki, TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
+  clusters: []

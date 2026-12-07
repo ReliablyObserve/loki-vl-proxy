@@ -3247,14 +3247,21 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if p.answerEmptyResult(w, r, "query_range", logqlQuery, start) {
 		return
 	}
+	// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
+	if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, false); served {
+		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+		return
+	}
 	// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 	if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
 		status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
-		if !served {
-			status = p.fail(w, r, err)
+		if served || err != errLabelFormatSeries {
+			if !served {
+				status = p.fail(w, r, err)
+			}
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
 		}
-		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
-		return
 	}
 	r = r.WithContext(withTemplatesChecked(r.Context()))
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
@@ -3824,14 +3831,21 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if p.answerEmptyResult(w, r, "query", logqlQuery, start) {
 		return
 	}
+	// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
+	if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+		p.metrics.RecordRequest("query", status, time.Since(start))
+		return
+	}
 	// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 	if err := p.templateRootRefusal(r.Context(), logqlQuery, true); err != nil {
 		status, served := p.serveTemplatePipeline(w, r, logqlQuery, true)
-		if !served {
-			status = p.fail(w, r, err)
+		if served || err != errLabelFormatSeries {
+			if !served {
+				status = p.fail(w, r, err)
+			}
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
 		}
-		p.metrics.RecordRequest("query", status, time.Since(start))
-		return
 	}
 	r = r.WithContext(withTemplatesChecked(r.Context()))
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, false)

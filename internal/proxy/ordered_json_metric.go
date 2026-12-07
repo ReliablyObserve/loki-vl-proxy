@@ -98,6 +98,10 @@ type orderedJSONMetricPlan struct {
 	fetchQuery            string
 	function              string
 	window                time.Duration
+	// unwrapFunc, when set, evaluates each window over its samples (aggregateManualWindow's function name, quantile
+	// its φ) in place of function's sum: a range function over an unwrapped label (templateUnwrapMetric).
+	unwrapFunc string
+	quantile   float64
 	stages                []orderedJSONStage
 	grouping              *logqlpkg.Grouping
 	aggregated            bool
@@ -4655,11 +4659,18 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 				left++
 			}
 			if right > left {
+				value := metricWindowValue(plan.function, total, plan.window)
+				if plan.unwrapFunc != "" {
+					v, ok := aggregateManualWindow(plan.unwrapFunc, plan.quantile, entry.Samples[left:right], eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
+					if !ok {
+						continue
+					}
+					value = v
+				}
 				totalPoints++
 				if int64(totalPoints) > sampleLimit {
 					return nil, newBufferLimitError(flagOrderedJSONMetricMaxSamples, int64(totalPoints), sampleLimit, causeOrderedSamples)
 				}
-				value := metricWindowValue(plan.function, total, plan.window)
 				points = append(points, []interface{}{lokiSampleSeconds(eval.UnixNano()), formatMetricSampleValue(value)})
 			}
 		}

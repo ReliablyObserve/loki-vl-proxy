@@ -2811,6 +2811,18 @@
     {
       "dynamic": false,
       "error_text": false,
+      "error_type": null,
+      "expression": "r, lerr",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/template_pipeline.go serveTemplateLabelReplace",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
       "error_type": "bad_data",
       "expression": "msg",
       "kind": "literal",
@@ -2997,11 +3009,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 210,
+        "count": 211,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 206,
+        "layer_sites": 207,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -3009,6 +3021,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 242
+    "call_sites": 243
   }
 }

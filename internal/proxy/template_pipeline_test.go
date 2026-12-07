@@ -166,7 +166,7 @@ func TestTemplatePipelinePlanShapes(t *testing.T) {
 	for q, want := range map[string]string{
 		`{app="a"} | line_format "{{ upper .a }}" | json foo="bar"`:                                               "",
 		`{app="a"} | line_format "{{ upper .a }}" | logfmt --strict`:                                              "",
-		`{app="a"} | line_format "{{ upper .a }}" | regexp "(?P<x>.)"`:                                            "",
+		`{app="a"} | line_format "{{ upper .a }}" | regexp "(?P<x>.)"`:                                            `{app="a"}`,
 		`{app="a"} | line_format "{{ upper .a }}" |= "A"`:                                                         `{app="a"}`,
 		`{app="a"} |= "x" | label_format y=app | label_format x="{{ upper .app }}" | x > 1 | drop y | decolorize`: `{app="a"} |= "x" | label_format y=app`,
 		`sum by (x) (count_over_time({app="a"} | label_format x="{{ upper .app }}" [1m]))`:                        `{app="a"}`,
@@ -176,7 +176,7 @@ func TestTemplatePipelinePlanShapes(t *testing.T) {
 		`count_over_time({app="a"} | label_format x="{{ upper .app }}" | ip("10.0.0.1")!="" [1m])`:                "",
 		`{app="a"} | line_format "{{ .a }}"`:                                                                      "",
 		`{app="a"} | line_format "{{ upper .a }}" | json`:                                                         `{app="a"}`,
-		`sum_over_time({app="a"} | label_format x="{{ len .app }}" | unwrap x [1m])`:                              "",
+		`sum_over_time({app="a"} | label_format x="{{ len .app }}" | unwrap x [1m])`:                              `{app="a"}`,
 		`count_over_time({app="a"} | label_format x="{{ upper .app }}" [1m] offset 1m)`:                           `{app="a"}`,
 		`count_over_time({app="a"} | label_format x="{{ upper .app }}" [1m]) by (x)`:                              "",
 		`sort(count_over_time({app="a"} | label_format x="{{ upper .app }}" [1m]))`:                               `{app="a"}`,

@@ -128,7 +128,8 @@ func TestLineFormatEntryFunctionsServeATrailingLineFormat(t *testing.T) {
 // label_format value) is run by the proxy (the template pipeline evaluator): the answer holds the template's output,
 // as Loki's does, and VictoriaLogs is never asked to run the template. A trailing line_format is rendered on the
 // proxy in every profile, and a template of fields only is not affected. A shape the evaluator does not run (a
-// regexp parser after the template) answers Loki's fixed 500 instead of the template's text.
+// json parser with expressions or a logfmt parser with flags after the template) answers Loki's fixed 500 instead of the
+// template's text.
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats(t *testing.T) {
 	backend := newLineFormatBackend(t)
@@ -147,6 +148,8 @@ func TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats(t *testing.T) {
 			`{app="web"} | line_format "{{ .app }}" |= "web"`:                            "web",
 			`{app="web"} | line_format "{{ __line__ }}"`:                                 "hello world",
 			`{app="web"} | line_format "{{ __line__ | trunc 5 }}"`:                       "hello",
+			`{app="web"} | line_format "{{ __line__ | upper }}" | regexp "(?P<x>.)"`:     "HELLO WORLD",
+			`{app="web"} | label_format a="{{ .app | upper }}" | regexp "(?P<x>.)"`:      "hello world",
 		} {
 			res := lineFormatQueryRange(p, query)
 			lines := lineFormatLines(t, res)
@@ -158,8 +161,8 @@ func TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats(t *testing.T) {
 			}
 		}
 		for _, query := range []string{
-			`{app="web"} | line_format "{{ __line__ | upper }}" | regexp "(?P<x>.)"`,
-			`{app="web"} | label_format a="{{ .app | upper }}" | regexp "(?P<x>.)"`,
+			`{app="web"} | line_format "{{ __line__ | upper }}" | json x="a"`,
+			`{app="web"} | label_format a="{{ .app | upper }}" | json y="a"`,
 		} {
 			if res := lineFormatQueryRange(p, query); res.Code != http.StatusInternalServerError || !strings.Contains(res.Body.String(), "Internal Server Error") {
 				t.Errorf("loki profile %v, %s: status %d: %s", loki, query, res.Code, res.Body)
@@ -304,9 +307,9 @@ func TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer(t *testing.T) {
 		`sum by (env) (count_over_time({app="lf"} | label_format x="{{ .env | upper }}" [10m]) / on(env) count_over_time({app="lf"} [10m]))`:                               false,
 		`sum by (env) (count_over_time({app="lf"} | label_format x="{{ .env | upper }}" [10m]) / ignoring(x) count_over_time({app="lf"} [10m]))`:                           false,
 		`sum by (env) (count_over_time({app="lf"} | label_format x="{{ .env | upper }}" [10m]) / on(x) count_over_time({app="lf"} [10m]))`:                                 true,
-		// An operand the evaluator does not run keeps the decision of the labels the aggregation keeps.
-		`sum by (env) (sum_over_time({app="lf"} | label_format x="{{ .env | upper }}" | unwrap n [10m]) / count_over_time({app="lf"} [10m]))`:                                 false,
-		`sum by (env) (label_replace(count_over_time({app="lf"} | label_format x="{{ .env | upper }}" [10m]), "y", "$1", "env", "(.*)") / count_over_time({app="lf"} [10m]))`: false,
+		// An operand the evaluator runs (an unwrap, a label_replace over one) is asked alone with every label.
+		`sum by (env) (sum_over_time({app="lf"} | label_format x="{{ .env | upper }}" | unwrap n [10m]) / count_over_time({app="lf"} [10m]))`:                                 true,
+		`sum by (env) (label_replace(count_over_time({app="lf"} | label_format x="{{ .env | upper }}" [10m]), "y", "$1", "env", "(.*)") / count_over_time({app="lf"} [10m]))`: true,
 	} {
 		if got := templateFunctionOnVictoriaLogs(q) != nil; got != refused {
 			t.Errorf("%s: refused %v, want %v", q, got, refused)
@@ -322,7 +325,7 @@ func TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer(t *testing.T) {
 func TestTemplateFunctionRefusedOnEveryRoute(t *testing.T) {
 	backend := newLineFormatBackend(t)
 	p := lineFormatProxy(t, backend, true)
-	sorted := `sum_over_time({app="web"} | label_format x="{{ len .app }}" | unwrap x [1m])`
+	sorted := `sum by (x) (count_over_time({app="web"} | label_format x="{{ len .app }}" | json y="a" [1m]))`
 	for _, req := range []string{
 		"/loki/api/v1/query?" + url.Values{"query": {sorted}, "time": {"1767225602"}}.Encode(),
 		"/loki/api/v1/query_range?" + url.Values{"query": {sorted}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
@@ -341,6 +344,17 @@ func TestTemplateFunctionRefusedOnEveryRoute(t *testing.T) {
 	} {
 		res := doCompatProxyRequest(p, req, nil)
 		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"x":"HEL"`) {
+			t.Errorf("%s: %d %s", req, res.Code, res.Body)
+		}
+	}
+	// A range function over a label the template writes, unwrapped: the label's value, the label left out.
+	unwrapped := `sum_over_time({app="web"} | label_format x="{{ len .app }}" | unwrap x [1m])`
+	for _, req := range []string{
+		"/loki/api/v1/query?" + url.Values{"query": {unwrapped}, "time": {"1767225602"}}.Encode(),
+		"/loki/api/v1/query_range?" + url.Values{"query": {unwrapped}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
+	} {
+		res := doCompatProxyRequest(p, req, nil)
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `,"3"]`) || strings.Contains(res.Body.String(), `"x":`) {
 			t.Errorf("%s: %d %s", req, res.Code, res.Body)
 		}
 	}

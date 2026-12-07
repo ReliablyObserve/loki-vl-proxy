@@ -165,20 +165,26 @@ const templatePipelineVLAnswers = "testdata/template_pipeline_vl_answers.json.gz
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs, loki_api_v1_query_range, loki_api_v1_query
 func TestTemplatePipelineMatchesLoki(t *testing.T) {
+	compareTemplateRowsWithLoki(t, "template_pipeline", templatePipelineVLAnswers, templatePipelineRequests())
+}
+
+// compareTemplateRowsWithLoki sends each request to the proxy over templatePipelineRows against VictoriaLogs v1.49.0
+// and v1.54.0 (their recorded answers in vlAnswers, replayed) and compares its answer with Loki's engine over the same
+// lines (recorded as testdata/loki_engine/<name>.jsonl.gz). LVP_RUN_ORACLES=1 records both again.
+func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests []templatePipelineRequest) {
 	t.Cleanup(querycorpus.PauseRecording())
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0, s0.Add(10*time.Minute)
 	rows := templatePipelineRows(s0)
-	requests := templatePipelineRequests()
 	set := oraclerun.EngineDataSet{Streams: pushdownEngineStreams(rows)}
 	for _, q := range requests {
 		set.Requests = append(set.Requests, q.engineRequest(start, end))
 	}
-	loki := lokiEngineAnswers(t, "template_pipeline", []oraclerun.EngineDataSet{set})
+	loki := lokiEngineAnswers(t, name, []oraclerun.EngineDataSet{set})
 	recording := os.Getenv("LVP_RUN_ORACLES") == "1"
 	recorded := map[string]map[string]vlAnswer{}
 	if !recording {
-		recorded = readVLAnswers(t, templatePipelineVLAnswers)
+		recorded = readVLAnswers(t, vlAnswers)
 	}
 	var mu sync.Mutex
 	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
@@ -223,7 +229,7 @@ func TestTemplatePipelineMatchesLoki(t *testing.T) {
 		}
 	}
 	if recording {
-		writeVLAnswers(t, templatePipelineVLAnswers, recorded)
+		writeVLAnswers(t, vlAnswers, recorded)
 	}
 }
 

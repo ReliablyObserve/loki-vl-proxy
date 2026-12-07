@@ -140,3 +140,31 @@ func chainHoldsSeriesAgg(n queryplan.Node) bool {
 func ranksEveryStep(rank *queryplan.Rank, r MetricRoute) bool {
 	return (rank.Op == logql.VectorTopK || rank.Op == logql.VectorBottomK) && r.Window == WindowTumbling && routeRangeOps[r.Op] && !r.Counted
 }
+
+// AggregatedLabelReplace reports a root of vector aggregations over a label_replace call: a sum, avg, min, max,
+// count, stddev or stdvar right over the call, under any further vector aggregations and rankings (topk, bottomk, sort, sort_desc).
+// levels is how many aggregations and rankings stand above the call. Loki groups the series the call yields, so the
+// handlers ask the call alone (its own route: the call's operand, then the call applied to its answer) and apply the
+// levels to its answer, innermost first. A ranking right over the call is the rankings' own route.
+func AggregatedLabelReplace(n queryplan.Node) (levels int, ok bool) {
+	innermost := queryplan.Node(nil)
+	for {
+		switch v := n.(type) {
+		case *queryplan.VectorAgg:
+			if !routeOps[v.Op] && v.Op != logql.VectorStddev && v.Op != logql.VectorStdvar {
+				return 0, false
+			}
+			innermost, n = v, v.In
+			levels++
+			continue
+		case *queryplan.Rank:
+			innermost, n = v, v.In
+			levels++
+			continue
+		case *queryplan.LabelReplace:
+			_, agg := innermost.(*queryplan.VectorAgg)
+			return levels, agg
+		}
+		return 0, false
+	}
+}
