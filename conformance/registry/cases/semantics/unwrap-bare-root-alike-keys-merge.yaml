@@ -1,5 +1,5 @@
 id: semantics/unwrap-bare-root-alike-keys-merge
-title: keys Loki names alike on different lines (a.b on one, a_b on another) are one series in the bucket merge of a range function at the root, not a 500 past the buffered bound
+title: keys Loki names alike on different lines (a.b on one, a_b on another) are one series in the bucket merge of a range function at the root, not a 500 past the buffered bound (issue #2072 item 3)
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
@@ -44,7 +44,7 @@ compare:
     values, under a buffered bound the window's raw rows pass.
 gap:
   status: fixed
-  fixed_by: 'verified against recorded Loki answers in TestBareRootAlikeKeysMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0), and on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack (issue 2072)'
+  fixed_by: 'issue #2072 item 3: held in CI by TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0, a 256 KiB buffered bound on the merged functions; fails on the code before the fix, whose raw read answers 500), which also asserts every bounded run is served by the bucket merge (no raw read); verified on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack'
   visual: none
   visual_reason: 'a 500 becomes Loki''s 200 at a buffered bound past the raw read; the series and values are the raw evaluator''s where its read fits, held by the recorded API differential'
   impact: explore-visible
