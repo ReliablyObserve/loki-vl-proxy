@@ -1683,7 +1683,6 @@
     "semantics/binary-division-by-zero-nan": [
       "internal/proxy/binary_division_zero_test.go",
       "internal/proxy/binary_operator_loki_answers_test.go",
-      "internal/proxy/constant_query_loki_test.go",
       "test/e2e-compat/binary_division_zero_test.go"
     ],
     "semantics/binary-ignoring-matching": [
@@ -1713,9 +1712,6 @@
       "internal/querycorpus/binop_without_empty_test.go",
       "internal/queryplan/lower/binop_without_empty_test.go"
     ],
-    "semantics/binary-step-grid": [
-      "internal/proxy/constant_query_loki_test.go"
-    ],
     "semantics/blank-before-call-parenthesis-read-unlike-loki": [
       "internal/proxy/keyword_fold_runes_test.go",
       "internal/proxy/plan_spellings_loki_test.go",
@@ -1744,12 +1740,6 @@
       "internal/logql/comments_offsets_test.go",
       "internal/proxy/unknown_logql_names_test.go",
       "test/e2e-compat/comments_offsets_test.go"
-    ],
-    "semantics/constant-query-from-plan": [
-      "internal/proxy/constant_query_bench_test.go",
-      "internal/proxy/constant_query_loki_test.go",
-      "internal/proxy/coverage_gaps_test.go",
-      "internal/queryplan/lower/constant_test.go"
     ],
     "semantics/count-over-stdvar-answers-variance": [
       "internal/proxy/unwrap_count_variance_test.go",
@@ -2184,6 +2174,10 @@
       "internal/proxy/ordered_json_step_wider_test.go",
       "test/e2e-compat/json_metric_step_wider_test.go"
     ],
+    "semantics/json-number-filter-instant-sum": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go",
+      "internal/queryplan/lower/label_filter_numeric_details_test.go"
+    ],
     "semantics/json-parser-error-fail-fast": [
       "internal/proxy/json_parser_error_check_handler_test.go",
       "internal/proxy/json_parser_error_check_test.go",
@@ -2386,9 +2380,6 @@
       "internal/proxy/query_tree_validation_test.go",
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
-    ],
-    "semantics/label-replace-over-number": [
-      "internal/proxy/constant_query_loki_test.go"
     ],
     "semantics/label-replace-range-binary-marker": [
       "internal/proxy/without_open_shapes_test.go",
@@ -2629,6 +2620,22 @@
       "internal/querycorpus/shadow_rejected_loki_test.go",
       "test/e2e-compat/error_answers_like_loki_test.go"
     ],
+    "semantics/parsed-empty-key-before-listing-outside-sums": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go"
+    ],
+    "semantics/parsed-empty-key-before-stream-label-listing": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go",
+      "internal/queryplan/lower/label_filter_numeric_details_test.go"
+    ],
+    "semantics/parsed-empty-key-extracted-log-label": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go"
+    ],
+    "semantics/parsed-empty-key-extracted-series-label": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go"
+    ],
+    "semantics/parsed-empty-key-over-structured-metadata": [
+      "internal/querycorpus/json_number_filter_instant_loki_diff_test.go"
+    ],
     "semantics/parsed-key-sum-skips-logfmt": [
       "internal/proxy/parsed_key_parsers_test.go",
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
@@ -2823,7 +2830,6 @@
     ],
     "semantics/scalar-sample-time-units": [
       "internal/proxy/binary_matching_test.go",
-      "internal/proxy/constant_query_loki_test.go",
       "internal/proxy/instant_result_type_test.go",
       "test/e2e-compat/instant_result_type_test.go"
     ],
@@ -3840,7 +3846,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 832,
+  "registry_items": 836,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4598,21 +4604,8 @@
       "semantics/quantile-over-time-out-of-range",
       "semantics/unpack-non-string-values"
     ],
-    "internal/proxy/constant_query_bench_test.go": [
-      "semantics/constant-query-from-plan"
-    ],
-    "internal/proxy/constant_query_loki_test.go": [
-      "semantics/binary-division-by-zero-nan",
-      "semantics/binary-step-grid",
-      "semantics/constant-query-from-plan",
-      "semantics/label-replace-over-number",
-      "semantics/scalar-sample-time-units"
-    ],
     "internal/proxy/count_values_test.go": [
       "semantics/count-values-unsupported"
-    ],
-    "internal/proxy/coverage_gaps_test.go": [
-      "semantics/constant-query-from-plan"
     ],
     "internal/proxy/credential_digest_test.go": [
       "cache-key-credential-digest"
@@ -6982,6 +6975,14 @@
     "internal/querycorpus/json_line_fields_loki_diff_test.go": [
       "profiles/json-line-stored-without-line"
     ],
+    "internal/querycorpus/json_number_filter_instant_loki_diff_test.go": [
+      "semantics/json-number-filter-instant-sum",
+      "semantics/parsed-empty-key-before-listing-outside-sums",
+      "semantics/parsed-empty-key-before-stream-label-listing",
+      "semantics/parsed-empty-key-extracted-log-label",
+      "semantics/parsed-empty-key-extracted-series-label",
+      "semantics/parsed-empty-key-over-structured-metadata"
+    ],
     "internal/querycorpus/keep_matchers_metric_loki_diff_test.go": [
       "semantics/keep-names-and-matchers"
     ],
@@ -7263,9 +7264,6 @@
     "internal/queryplan/lower/budget_test.go": [
       "query-complexity-limits"
     ],
-    "internal/queryplan/lower/constant_test.go": [
-      "semantics/constant-query-from-plan"
-    ],
     "internal/queryplan/lower/delete_filter_test.go": [
       "semantics/delete-api-via-victorialogs"
     ],
@@ -7299,7 +7297,9 @@
       "semantics/translator-writes-keyword-field-names-bare"
     ],
     "internal/queryplan/lower/label_filter_numeric_details_test.go": [
-      "semantics/label-filter-numeric-error-label"
+      "semantics/json-number-filter-instant-sum",
+      "semantics/label-filter-numeric-error-label",
+      "semantics/parsed-empty-key-before-stream-label-listing"
     ],
     "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go": [
       "semantics/label-filter-numeric-equality",
@@ -8710,7 +8710,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1077,
+  "tests_with_markers": 1074,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8776,6 +8776,7 @@
     "quality/stats-volume-freshness",
     "quality/unwrap-multi-contract-cluster-attribution",
     "semantics/bare-selector-fixture-level-metadata",
+    "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",
     "semantics/decolorize-derived-level-content",
     "semantics/detected-level-labels-after-parser",
@@ -8868,5 +8869,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 563
+  "wired_items": 566
 }

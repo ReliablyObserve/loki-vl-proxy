@@ -64,6 +64,9 @@ type Profile struct {
 	// errorDetailsSummedAway says a sum adds the log query's series up without __error_details__
 	// (errorDetailsSummedAway): a drop of __error__ alone then answers as a drop of both error labels.
 	errorDetailsSummedAway bool
+	// keepStoredFields says the log query is read by a sum whose parser's unpack keeps the stored fields
+	// (sumKeepsStoredFields).
+	keepStoredFields bool
 	// ServiceNameStreamLabelOnly writes a positive service_name selector matcher with the stream filter of the
 	// streams that can hold its rows (translate.SelectorOptions): the operator's -service-name-stream-label-only.
 	ServiceNameStreamLabelOnly bool
@@ -228,6 +231,10 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 		if staged, err = extractedUnpacks(sel, staged, lf.bases); err != nil {
 			return logsql.Query{}, false, false, err
 		}
+	}
+	if prof.keepStoredFields && len(lf.numeric) > 0 {
+		// The comparisons are in the guarded form (lf.numeric: not past the guard's byte bound).
+		keepStoredUnpacks(sel, staged)
 	}
 	q := queryParts{pipes: pipeRoom(sel, staged, lf, len(read) > 0, levels.any), room: filterRoom(sel, lf)}
 	// A stage that is one comparison on a reserved field keeps only the streams with its tag (reservedGuard).
