@@ -1382,6 +1382,7 @@
     "semantics/unwrap-bare-root-series-bucket-merge | query",
     "semantics/unwrap-bare-root-sum-series | compare:observed",
     "semantics/unwrap-bare-root-sum-series | gap:fixed",
+    "semantics/unwrap-bare-root-sum-series | perf",
     "semantics/unwrap-bare-root-sum-series | query",
     "semantics/unwrap-bytes-pushdown-near-2-64 | applies_to",
     "semantics/unwrap-bytes-pushdown-near-2-64 | compare:observed",
@@ -4356,7 +4357,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 137,
+    "shape_covers_distinct": 138,
     "shapes_path_only": 10,
     "unwired_items": 155,
     "wired_items": 561
@@ -5331,6 +5332,9 @@
     "unwrap-gate/G7 duration() of a unit string",
     "unwrap-gate/G8 bytes() of a number",
     "unwrap-gate/G9 json duration_ms max_over_time",
+    "unwrap-root-sum/RS1 json duration_ms sum_over_time at the root",
+    "unwrap-root-sum/RS2 logfmt amount sum_over_time at the root",
+    "unwrap-root-sum/RS3 json duration_ms sum_over_time at the root, every production service",
     "unwrap-sum-without/W1 sum without pod, max_over_time",
     "unwrap-sum-without/W2 sum without pod, sum_over_time",
     "unwrap-sum-without/W3 sum without pod, rate",

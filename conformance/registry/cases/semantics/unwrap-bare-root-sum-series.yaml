@@ -1,5 +1,5 @@
 id: semantics/unwrap-bare-root-sum-series
-title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per stream and level
+title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per stream and level (issue #2072 item 2)
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
@@ -30,7 +30,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+    query: 'sum_over_time({service_name="api-gateway"} | json | unwrap duration_ms [5m])'
     start: 'now-1h'
     end: 'now'
     step: '60'
@@ -44,7 +44,7 @@ compare:
     one) and Loki's values.
 gap:
   status: fixed
-  fixed_by: 'verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0), and on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack (issue 2072)'
+  fixed_by: 'issue #2072 item 2: held in CI by TestBareRootBucketMergeMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0; fails on the code before the fix) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki); verified on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack; perf shapes RS1-RS3 (bench/ab set unwrap-root-sum)'
   visual: none
   visual_reason: 'the series count and labels change in the API answer; held by the recorded Loki differential, the e2e compat test against live Loki and the stack A/B'
   impact: explore-visible
@@ -55,3 +55,10 @@ gap:
   planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
   note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and such a sum under topk, sort_desc or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
