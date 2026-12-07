@@ -780,6 +780,7 @@
       "test/e2e-compat/line_filter_error_runs_test.go",
       "test/e2e-compat/line_filter_invalid_utf8_test.go",
       "test/e2e-compat/marker_text_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
@@ -955,6 +956,7 @@
       "test/e2e-compat/marker_text_test.go",
       "test/e2e-compat/metric_range_extent_cache_test.go",
       "test/e2e-compat/metric_range_extent_large_answer_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
@@ -1720,6 +1722,7 @@
       "internal/proxy/ordered_json_value_restriction_escape_lines_test.go",
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/time_chunks_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go"
     ],
     "semantics/client-cancellation-propagates": [
@@ -3110,11 +3113,13 @@
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/reprint_translation_test.go",
+      "internal/proxy/time_chunks_test.go",
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go",
       "internal/querycorpus/stream_grouped_parsers_loki_diff_test.go",
       "test/e2e-compat/drilldown_field_breakdown_test.go",
       "test/e2e-compat/instant_parser_probe_window_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/parser_sum_metrics_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go"
     ],
@@ -6490,7 +6495,8 @@
     ],
     "internal/proxy/time_chunks_test.go": [
       "semantics/bounded-raw-row-evaluator",
-      "semantics/nested-value-guard"
+      "semantics/nested-value-guard",
+      "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/top_value_series_limit_test.go": [
       "limits/series-limit-error",
@@ -8076,6 +8082,12 @@
       "quality/query-range-extent-cache",
       "quality/query-range-extent-cache-large-answer"
     ],
+    "test/e2e-compat/mixed_parser_raw_limit_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/bounded-raw-row-evaluator",
+      "semantics/two-parsers-keep-one"
+    ],
     "test/e2e-compat/nested_value_guard_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8618,7 +8630,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1062,
+  "tests_with_markers": 1063,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

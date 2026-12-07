@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `| json | logfmt` (or `| logfmt | json`) range or instant metric that the raw-row evaluator answers no longer answers `500 rpc error: code = ResourceExhausted` where Loki answers 200, when the rows of its selector pass the decoded-body limit (`-backend-max-decoded-response-bytes`, 256 MiB by default), `-ordered-json-metric-max-bytes` or `-manual-range-metric-row-limit`. Examples: the panels of Logs Drilldown's Fields tab for a service with JSON and logfmt lines (`sum by (k8s_pod_name) (count_over_time({...} | json | logfmt | drop __error__, __error_details__ [1m]))`), the same with a label filter after both parsers (`| host_id!=""`), and the ungrouped sum with such a filter. The mixed-parser plan kept one read of the window; it is now read in time chunks like the single-parser plans since 2.440.0, and only a single nanosecond whose rows pass a bound keeps that bound's error. A window that fits one read sends the same VictoriaLogs requests as before. (#1937)
+
 ## [2.442.0] - 2026-12-06
 
 ### Fixed

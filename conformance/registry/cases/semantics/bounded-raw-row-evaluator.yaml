@@ -35,9 +35,22 @@ why: |
   to the series limit through the limit resolver (seriesLimitCollecting with the
   tenant's max_query_series) as each part is merged: Loki's own series-limit answer.
   Only a single nanosecond whose rows pass a bound keeps that bound's error. A
-  mixed-parser plan keeps one read (its series order and error answers are not
-  proven over chunks). A pipeline error answer (JSONParserErr) is the same from one
-  read and from chunks (TestOrderedJSONGridRowsMatchOneRead).
+  pipeline error answer (JSONParserErr) is the same from one read and from chunks
+  (TestOrderedJSONGridRowsMatchOneRead).
+
+  A mixed-parser plan (`| json` and `| logfmt`, either order) is read in time chunks
+  too (#1937, shape 2: Logs Drilldown's Fields tab for a service with JSON and logfmt
+  lines, `sum by (k8s_pod_name) (count_over_time({...} | json | logfmt | drop
+  __error__, __error_details__ [1m]))`, and the ungrouped sum with a label filter
+  after both parsers, answered `500 ResourceExhausted` once the selector's rows passed
+  the decoded-body limit). Before, it kept one read. Its series and its pipeline
+  error are the same from one read with a sample per row and from chunks, at random
+  caps, with rows on chunk edges and several rows at one nanosecond, grouped and
+  ungrouped, both parser orders, the four functions, with and without the drop
+  (TestOrderedJSONGridRowsMatchOneReadMixedParsers); the one read is held to Loki by
+  the recorded differentials (TestParsedKeyParsersMatchLoki, TestParserSumMatchesLoki,
+  TestMixedParserForwardOrderSumsMatchLoki). A window that fits one read sends the
+  same VictoriaLogs requests as before.
 
   The generic part is time_chunks.go (timeChunks: ordered results, at most readers
   reads at once over every level of splitting, at most readers results waiting per
@@ -68,12 +81,16 @@ compare:
     TestOrderedJSONGridSamplesBuildPerRowAnswer (grid samples build the per-row
     answer for every function, range and step), TestOrderedJSONGridRowsMatchOneRead
     (the chunked read equals one read at random caps, rows on chunk edges and several
-    rows at one nanosecond), TestParsedValueRestrictionOverCapReadsInChunks,
+    rows at one nanosecond), TestOrderedJSONGridRowsMatchOneReadMixedParsers (the same
+    for mixed-parser plans), TestParsedValueRestrictionOverCapReadsInChunks,
     TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead,
     TestParsedValueRestrictionFailedReadCountsOutcome (one nanosecond past the cap
     keeps the cap's error). Against a real Loki (e2e-compat, semantics group):
     TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki on loki-vl-proxy-raw-limit
-    (256 KiB read limits), the regexp twin at an instant and over a range.
+    (256 KiB read limits), the regexp twin at an instant and over a range;
+    TestCompat_MixedParserSumsUnderRawLimitLikeLoki on the same variant (sums over
+    `| json | logfmt` and `| logfmt | json`, grouped by a parsed key, with a label
+    filter after both parsers, ungrouped, rate).
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

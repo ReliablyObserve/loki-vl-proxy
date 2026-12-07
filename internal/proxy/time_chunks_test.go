@@ -390,6 +390,110 @@ func TestOrderedJSONGridRowsMatchOneRead(t *testing.T) {
 	}
 }
 
+// mixedParserGridRows are JSON and logfmt lines in one stream, as a service with mixed formats writes them: keys both
+// parsers read, a JSON line that holds a logfmt key in a value, empty values, lines that are neither (no key, cut
+// JSON), on random timestamps (several at one nanosecond, rows on steps).
+func mixedParserGridRows(s0 time.Time, n int, r *rand.Rand) []pushdownRow {
+	pad := strings.Repeat("x", 120)
+	rows := make([]pushdownRow, 0, n)
+	for i := 0; i < n; i++ {
+		pod, host, level := "pod-"+strconv.Itoa(i%5), "h"+strconv.Itoa(i%9), []string{"info", "warn", "error"}[i%3]
+		if i%13 == 0 {
+			host = ""
+		}
+		var msg string
+		switch i % 7 {
+		case 0, 2, 4:
+			msg = fmt.Sprintf(`{"level":%q,"caller":"mix.go:%d","k8s_pod_name":%q,"host_id":%q,"pad":%q}`, level, i%40, pod, host, pad)
+		case 1, 3:
+			msg = fmt.Sprintf(`level=%s caller=mix.go:%d k8s_pod_name=%s host_id=%s pad=%s`, level, i%40, pod, host, pad)
+		case 5:
+			msg = fmt.Sprintf(`{"level":%q,"msg":"x host_id=%s k8s_pod_name=%s","pad":%q}`, level, host, pod, pad)
+		default:
+			msg = fmt.Sprintf(`{"level":%q,"caller":"cut %d`, level, i)
+		}
+		ts := s0.Add(time.Duration(r.Int63n(int64(7 * time.Minute))))
+		switch r.Intn(6) {
+		case 0: // on a step
+			ts = s0.Add(time.Duration(r.Intn(8)) * time.Minute)
+		case 1: // at the nanosecond of another row
+			if len(rows) > 0 {
+				ts = rows[r.Intn(len(rows))].ts
+			}
+		}
+		rows = append(rows, pushdownRow{ts: ts, stream: map[string]string{"app": "a"}, msg: msg})
+	}
+	return rows
+}
+
+// A mixed-parser plan (`| json` and `| logfmt`) read in time chunks answers what main's one read with a sample per row
+// answers: grouped by a parsed key, with a label filter after both parsers, both parser orders, every function, and
+// Loki's pipeline error without the drop. The one read is held to Loki by the recorded differentials
+// (TestParsedKeyParsersMatchLoki, TestMixedParserForwardOrderSumsMatchLoki).
+// conformance: semantics/bounded-raw-row-evaluator, semantics/two-parsers-keep-one
+func TestOrderedJSONGridRowsMatchOneReadMixedParsers(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(7*time.Minute)
+	rows := mixedParserGridRows(s0, 1500, rand.New(rand.NewSource(1937)))
+	drop := ` | drop __error__, __error_details__`
+	b := newRestrictionBackend(t, rows)
+	answer := func(p *Proxy, plan *orderedJSONMetricPlan, oneRead bool) ([]byte, error) {
+		var series map[string]manualSeriesSamples
+		var err error
+		if oneRead {
+			series, err = fullReadSeries(t, p, plan, start, end, time.Minute)
+		} else {
+			series, err = p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return buildOrderedJSONMetric(context.Background(), plan, series, start, end, time.Minute, true, 1<<30)
+	}
+	for _, query := range []string{
+		`sum by (k8s_pod_name) (count_over_time({app="a"} | json | logfmt` + drop + ` [1m]))`,
+		`sum by (host_id) (count_over_time({app="a"} | json | logfmt` + drop + ` | host_id!="" [1m]))`,
+		`sum by (host_id) (count_over_time({app="a"} | logfmt | json` + drop + ` | host_id!="" [1m]))`,
+		`sum(count_over_time({app="a"} | json | logfmt` + drop + ` | caller!="" [1m]))`,
+		`sum by (k8s_pod_name) (rate({app="a"} | json | logfmt` + drop + ` [90s]))`,
+		`sum by (k8s_pod_name, level) (bytes_over_time({app="a"} | json | logfmt` + drop + ` [45s]))`,
+		`sum by (host_id) (bytes_rate({app="a"} | logfmt | json` + drop + ` | host_id="h3" [2m]))`,
+	} {
+		plan, ok := compileOrderedJSONMetric(query)
+		if !ok || !plan.mixedParsers {
+			t.Fatalf("not a mixed-parser plan: %s", query)
+		}
+		b.reset()
+		want, wantErr := answer(newRestrictionProxy(t, b.url, 0), plan, true)
+		if wantErr != nil || b.rawReads != 1 || len(want) < 100 {
+			t.Fatalf("%s one read: %v, %d reads, %s", query, wantErr, b.rawReads, want)
+		}
+		read := b.rawBytes
+		for _, limit := range []int{20 << 10, 33 << 10, 47 << 10, 90 << 10} {
+			b.reset()
+			got, err := answer(newRestrictionProxy(t, b.url, limit), plan, false)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("%s at %d: %v\ngot  %s\nwant %s", query, limit, err, got, want)
+			}
+			if read > int64(limit) && (b.rawReads < 3 || b.fake.counts == 0) {
+				t.Fatalf("%s at %d: %d raw reads, %d counts, want the window in chunks sized by a count", query, limit, b.rawReads, b.fake.counts)
+			}
+		}
+	}
+	// Without the drop the cut JSON lines answer Loki's pipeline error: the same error from one read and from chunks.
+	query := `sum by (k8s_pod_name) (count_over_time({app="a"} | json | logfmt [1m]))`
+	plan, _ := compileOrderedJSONMetric(query)
+	_, wantErr := answer(newRestrictionProxy(t, b.url, 0), plan, true)
+	if wantErr == nil || !strings.Contains(wantErr.Error(), "JSONParserErr") {
+		t.Fatalf("%s: %v, want the pipeline error", query, wantErr)
+	}
+	for _, limit := range []int{20 << 10, 47 << 10} {
+		if _, err := answer(newRestrictionProxy(t, b.url, limit), plan, false); err == nil || err.Error() != wantErr.Error() {
+			t.Fatalf("%s at %d: %v, want %v", query, limit, err, wantErr)
+		}
+	}
+}
+
 // A label regexp that spells only a literal is Loki's exact matcher: Loki anchors it at both ends.
 // conformance: semantics/bounded-raw-row-evaluator, semantics/nested-value-guard
 func TestLiteralRegexpMatcher(t *testing.T) {

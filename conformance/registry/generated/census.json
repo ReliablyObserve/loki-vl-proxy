@@ -3094,6 +3094,7 @@
     "internal/proxy/time_bounds_test.go | semantics/request-time-bounds",
     "internal/proxy/time_chunks_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/time_chunks_test.go | semantics/nested-value-guard",
+    "internal/proxy/time_chunks_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/top_value_series_limit_test.go | limits/series-limit-error",
     "internal/proxy/top_value_series_limit_test.go | semantics/unwrap-sum-without-collapses",
     "internal/proxy/topk_fuzz_test.go | semantics/topk-bottomk-range-series",
@@ -3962,6 +3963,10 @@
     "test/e2e-compat/metric_range_extent_large_answer_test.go | loki_api_v1_query_range",
     "test/e2e-compat/metric_range_extent_large_answer_test.go | quality/query-range-extent-cache",
     "test/e2e-compat/metric_range_extent_large_answer_test.go | quality/query-range-extent-cache-large-answer",
+    "test/e2e-compat/mixed_parser_raw_limit_test.go | loki_api_v1_query",
+    "test/e2e-compat/mixed_parser_raw_limit_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/mixed_parser_raw_limit_test.go | semantics/bounded-raw-row-evaluator",
+    "test/e2e-compat/mixed_parser_raw_limit_test.go | semantics/two-parsers-keep-one",
     "test/e2e-compat/nested_value_guard_test.go | loki_api_v1_query",
     "test/e2e-compat/nested_value_guard_test.go | loki_api_v1_query_range",
     "test/e2e-compat/nested_value_guard_test.go | semantics/bounded-raw-row-evaluator",
@@ -4304,7 +4309,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1059,
+      "go": 1060,
       "playwright": 3
     },
     "page_kinds": {
