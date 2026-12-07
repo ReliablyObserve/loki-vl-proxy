@@ -1281,6 +1281,15 @@
    ]
   },
   {
+   "id": "explore-logs-line-format-function",
+   "kind": "explore",
+   "query": "{env=\"production\"} | json | line_format \"{{ .method | ToUpper }} {{ .status }}\"",
+   "covers": [
+    "line-format-template-functions",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-logs-line-format",
    "kind": "explore",
    "query": "{env=\"production\"} | json | line_format \"{{.message}}\"",

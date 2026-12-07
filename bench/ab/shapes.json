@@ -4340,6 +4340,33 @@
      ]
     }
    ]
+  },
+  "line-format-templates": {
+   "description": "line_format and label_format templates that call a function: a log query whose rendered line the proxy writes, and a count grouped by a label the template writes. Queries both sides of the comparison answer.",
+   "ranges": [
+    "1h"
+   ],
+   "shapes": [
+    {
+     "name": "LT1 logs, json then a function line_format",
+     "query": "{env=\"production\"} | json | line_format \"{{ .method | ToUpper }} {{ .status }}\"",
+     "logs": true,
+     "covers": [
+      "line-format-template-functions",
+      "semantics/line-format-template-functions",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LT2 count by a label a function label_format writes",
+     "query": "sum by (x) (count_over_time({env=\"production\"} | label_format x=\"{{ .level | ToUpper }}\" [5m]))",
+     "covers": [
+      "line-format-template-functions",
+      "semantics/line-format-template-functions",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

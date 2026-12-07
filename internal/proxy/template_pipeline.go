@@ -877,6 +877,10 @@ func (p *Proxy) serveTemplateBinary(w http.ResponseWriter, r *http.Request, quer
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
 	setReplayContentType(w, status)
+	if status == http.StatusOK {
+		// Said where the body is written too: a static analyzer reads the type of this response here.
+		w.Header().Set("Content-Type", "application/json")
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the binary evaluator's own JSON or error, Content-Type copied above
 	return status, true

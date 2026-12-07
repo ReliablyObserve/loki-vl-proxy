@@ -95,3 +95,10 @@ gap:
   planned_test: 'TestLineFormatFunctionsMatchRecordedLoki, TestLineFormatFunctionRegistry, TestLineFormatFunctionBounds, TestLineFormatRegexpWorkIsBounded, TestLineFormatEntryFunctionsServeATrailingLineFormat, TestLineFormatFunctionsAreRefusedWhereVictoriaLogsFormats, TestLineFormatNowIsNotCached, TestQueryCallsTemplateFunctionReadsEverySpelling (internal/proxy); query matrix cases line_format_line_function, line_format_timestamp_function, line_format_sprig_functions (test/e2e-compat)'
   fixed_by: "this change"
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

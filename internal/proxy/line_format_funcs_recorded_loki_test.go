@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -404,6 +405,12 @@ func TestLineFormatFunctionsMatchRecordedLoki(t *testing.T) {
 	answers := lokiProcessAnswers(t, "line_format_functions", cases)
 	for i, tmpl := range lineFormatFunctionTemplates {
 		loki := answers[i]
+		// The one row whose answer depends on the CPU. 100*2.675 rounds to 267.5, so round answers 2.68, as Loki
+		// built for the same CPU does. The compiler for arm64, where the rows were recorded, fuses the product
+		// into the subtraction that takes the fraction, which keeps it below one half: 2.67.
+		if tmpl == `{{ round 2.675 2 }}` && runtime.GOARCH != "arm64" {
+			loki.Line = "2.68"
+		}
 		got := lfRender(tmpl, labels, lineFormatFunctionLine, lineFormatFunctionTS)
 		if loki.Error != "" {
 			// Loki refuses the template when it builds the pipeline (a name it does not have): so does the proxy.

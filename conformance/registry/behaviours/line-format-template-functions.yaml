@@ -29,6 +29,7 @@ implementation:
   - internal/logql/stage_validate.go
   - internal/proxy/line_format_funcs.go
   - internal/proxy/postprocess.go
+  - internal/proxy/query_plan.go
   - internal/proxy/template_budget.go
   - internal/proxy/loki_profile.go
   - internal/proxy/query_translation.go
@@ -183,3 +184,10 @@ decisions:
     tests: [TestResponseKeyFencesFireOnTheSpellingsTheParserReads, FuzzResponseKeyFencesMatchParsedTree, TestResponseKeyFencesByteIdentical]
     quality: 'No answer cached before this change is served for a query whose answer it changes.'
     pending: false
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

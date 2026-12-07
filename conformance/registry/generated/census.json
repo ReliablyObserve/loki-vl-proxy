@@ -859,6 +859,7 @@
     "semantics/line-format-template-error-keeps-entry | query",
     "semantics/line-format-template-functions | compare:exact",
     "semantics/line-format-template-functions | gap:fixed",
+    "semantics/line-format-template-functions | perf",
     "semantics/line-format-template-functions | query",
     "semantics/line-format-template-functions-on-victorialogs | compare:exact",
     "semantics/line-format-template-functions-on-victorialogs | gap:fixed",
@@ -4348,7 +4349,7 @@
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 164,
+      "explore": 165,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4362,7 +4363,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 137,
+    "shape_covers_distinct": 139,
     "shapes_path_only": 10,
     "unwired_items": 158,
     "wired_items": 561
@@ -4455,6 +4456,7 @@
     "explore-logs-label-filter-expression",
     "explore-logs-line-filter-or",
     "explore-logs-line-format",
+    "explore-logs-line-format-function",
     "explore-logs-multivalue-regexp",
     "explore-logs-plain",
     "explore-logs-plain-level",
@@ -5169,6 +5171,8 @@
     "level-filter/LF7 logs, json then level equals",
     "level-filter/LF8 logs, logfmt then level regexp",
     "level-filter/LF9 drilldown logs, level pill, logfmt service",
+    "line-format-templates/LT1 logs, json then a function line_format",
+    "line-format-templates/LT2 count by a label a function label_format writes",
     "loki-profile-otel-metadata/O1 explore logs, underscore structured-metadata filter",
     "loki-profile-otel-metadata/O2 explore log volume (Grafana form), underscore structured-metadata filter",
     "loki-profile-otel-metadata/O3 explore logs, dotted structured-metadata filter",
