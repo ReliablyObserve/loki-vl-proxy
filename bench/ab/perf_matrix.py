@@ -52,6 +52,7 @@ Run each proxy build on a port you have verified you own and with a unique
 """
 import argparse
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -575,12 +576,176 @@ def stitched_reference(targets, shape, query, secs, step, end, tenant, timeout, 
     return ref, joined
 
 
+# Bounded compare (shapes.json "bounded_compare"): a query_range answer above CORRECTNESS_BODY_CAP is not kept whole;
+# it is reduced, as it arrives, to its series count, its point count, the sum of its values and its top_n series, and
+# the original window is proved on those. Only this order is read: a series' value is the sum of its points, the
+# highest first, and series of equal value in the order of their label sets (sorted name/value pairs).
+BOUNDED_ORDER = "value-desc-labels-asc"
+BOUNDED_KIND = "bounded-matrix"
+
+
+def bounded_spec(shape):
+    """The shape's valid bounded_compare declaration, or None."""
+    spec = shape.get("bounded_compare")
+    if (isinstance(spec, dict) and set(spec) == {"top_n", "order"} and type(spec["top_n"]) is int and spec["top_n"] > 0
+            and spec["order"] == BOUNDED_ORDER and not shape.get("path") and not shape.get("instant") and not shape.get("logs")):
+        return spec
+    return None
+
+
+def bounded_summary(status, body, top_n):
+    """A query_range matrix answer reduced to what the bounded compare reads, or None for anything else (another
+    status, an error or warnings, a body that does not parse whole, which is how a truncated answer reads)."""
+    if status != 200:
+        return None
+    try:
+        parsed = strict_json(body)
+    except (ValueError, UnicodeError):
+        return None
+    data = parsed.get("data") if isinstance(parsed, dict) else None
+    result = data.get("result") if isinstance(data, dict) else None
+    if (parsed.get("status") != "success" or parsed.get("warnings") or parsed.get("error")
+            or data.get("resultType") != "matrix" or not isinstance(result, list)):
+        return None
+    total, points, ranked = [], 0, []
+    for series in result:
+        metric, values = (series.get("metric"), series.get("values")) if isinstance(series, dict) else (None, None)
+        if (not isinstance(metric, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in metric.items())
+                or not isinstance(values, list)):
+            return None
+        pairs = []
+        for point in values:
+            if (not isinstance(point, list) or len(point) != 2 or type(point[0]) not in (int, float)
+                    or not isinstance(point[1], str)):
+                return None
+            try:
+                pairs.append([float(point[0]), float(point[1])])
+            except ValueError:
+                return None
+        value = math.fsum(v for _, v in pairs)
+        total.extend(v for _, v in pairs)
+        points += len(pairs)
+        ranked.append((-value, json.dumps(sorted(metric.items())), pairs))
+    stats = data.get("stats")
+    top = [{"labels": key, "value": repr(-negative), "values": [[repr(t), repr(v)] for t, v in pairs]}
+           for negative, key, pairs in heapq.nsmallest(top_n, ranked, key=lambda r: (r[0], r[1]))]
+    return dict(kind=BOUNDED_KIND, top_n=top_n, order=BOUNDED_ORDER, series=len(result), points=points,
+                total=repr(math.fsum(total)), top=top, cache_raw=stats.get("cache") if isinstance(stats, dict) else None)
+
+
+def bounded_facets(reference, candidate):
+    """The differences of two bounded summaries: series and point counts, the total, and the top series in order."""
+    if not isinstance(reference, dict) or not isinstance(candidate, dict):
+        return [differ.facet("bounded", "summary unavailable", "loki %s proxy %s" % (reference is not None, candidate is not None))]
+    facets = []
+    for field in ("series", "points", "total"):
+        if reference.get(field) != candidate.get(field):
+            facets.append(differ.facet("bounded", f"{field} differ", f"loki {reference.get(field)} proxy {candidate.get(field)}"))
+    if (reference.get("top_n"), reference.get("order")) != (candidate.get("top_n"), candidate.get("order")):
+        facets.append(differ.facet("bounded", "summaries of another kind", f"loki {reference.get('top_n')} proxy {candidate.get('top_n')}"))
+    elif reference.get("top") != candidate.get("top"):
+        theirs, ours = reference.get("top") or [], candidate.get("top") or []
+        at = next((i for i, (a, b) in enumerate(zip(theirs, ours)) if a != b), min(len(theirs), len(ours)))
+        facets.append(differ.facet("bounded", "top series differ", differ.short(
+            {"rank": at, "loki": theirs[at] if at < len(theirs) else None, "proxy": ours[at] if at < len(ours) else None})))
+    return facets
+
+
+def bounded_reference(base, shape, query, secs, step, end, tenant, timeout, top_n, measured=None):
+    """correctness_reference for a bounded shape: `measured` is the measured Loki row and its summary; without it,
+    Loki is asked again with a correctness spelling and no-cache, and its whole answer is reduced as it arrives."""
+    if measured is not None:
+        row, summary = measured
+        actual, mode = query, "measured"
+        status, size, digest, dt, at = (row.get("status"), row.get("response_bytes"), row.get("body_sha256"),
+                                        row.get("seconds"), row.get("at"))
+        proof, signature_text = row.get("answer_proof"), row.get("signature")
+    else:
+        actual, mode = correctness_spelling(query, shape)
+        headers = {k: v for k, v in request_headers(shape).items() if k.lower() != "cache-control"}
+        headers["Cache-Control"] = "no-cache"
+        status, body, dt, at, _ = request_full(request_url(base, shape, actual, secs, step, end), headers, tenant, timeout)
+        summary = bounded_summary(status, body, top_n)
+        size, digest, dt = len(body), hashlib.sha256(body).hexdigest(), round(dt, 3)
+        proof = answer_proof(status, body, shape) if summary is not None else None
+        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")))
+        del body
+    raw = summary.get("cache_raw") if summary else None
+    cache = report.correctness_cache_projection(raw)
+    record = dict(phase="original-window", end=end, history_start=end-secs-query_lookback(query), at=at, seconds=dt,
+                  status=status, response_bytes=size, body_sha256=digest, answer_proof=proof, original_query=query,
+                  actual_query=actual, correctness_query_mode=mode, url=request_url(base, shape, actual, secs, step, end),
+                  correctness_cache_control=None if measured is not None else "no-cache", cache_raw=raw, cache=cache,
+                  reference_kind=BOUNDED_KIND, cache_status="observed", cache_absent=raw is None,
+                  signature=signature_text if proof else "unavailable", ranked_max_points=None, bounded=summary)
+    record["reference_skip"] = report.reference_skip(record) if cache is not None else "cache-status-invalid-or-hit"
+    record["complete"] = bool(summary is not None and proof == "answer" and not record["reference_skip"])
+    return record
+
+
+def bounded_window_correctness(responses, shape, query, secs, step, end, targets, tenant, timeout, spec, proof):
+    """The original window of a bounded shape whose answers were too large to keep: proved on their summaries."""
+    proof["bounded"] = {"top_n": spec["top_n"], "order": spec["order"]}
+    summaries = {}
+    for name, value in responses.items():
+        summary = value.get("bounded")
+        if summary is None and value.get("reply") is not None:
+            summary = bounded_summary(value["reply"][0], value["reply"][1], spec["top_n"])
+        summaries[name] = summary
+    ref = bounded_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout, spec["top_n"],
+                            measured=(responses["loki"]["row"], summaries["loki"]))
+    proof["measured_reference"] = ref
+    if not ref["complete"] and ref["status"] == 200:
+        ref = bounded_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout, spec["top_n"])
+        proof["extra_reads"] = 1
+    proof["reference"] = ref
+    if not ref["complete"]:
+        return {**proof, "problem": "computed reference unavailable"}
+    for name, value in responses.items():
+        if name == "loki":
+            continue
+        row = value["row"]
+        if summaries[name] is None or row.get("answer_proof") != "answer":
+            return {**proof, "problem": "measured proxy answer incomplete"}
+        facets = bounded_facets(ref["bounded"], summaries[name])
+        proof["targets"][name] = dict(status=row.get("status"), response_bytes=row.get("response_bytes"),
+                                      body_sha256=row.get("body_sha256"), answer_proof=row.get("answer_proof"),
+                                      parity_vs_reference=report.correctness_parity(shape, facets), facets=facets,
+                                      bounded=summaries[name])
+    proof["complete"] = True
+    return proof
+
+
+# A Loki metadata reference that answered empty while every build answered rows (detected labels on a fresh stack)
+# is asked once more after this wait (seconds); the first answer stays on the proof as "empty_reference_retry".
+EMPTY_REFERENCE_WAIT_S = 5
+
+
+def empty_metadata_answer(status, body, shape):
+    """True for a 200 metadata answer that holds no row: `{}`, or the endpoint's rows missing or empty."""
+    endpoint = correctness_endpoint(shape)
+    key = {"labels": "data", "label_values": "data", "patterns": "data", "detected_labels": "detectedLabels",
+           "detected_fields": "fields"}.get(endpoint)
+    if status != 200 or key is None:
+        return False
+    try:
+        parsed = strict_json(body)
+    except (ValueError, UnicodeError):
+        return False
+    return isinstance(parsed, dict) and "error" not in parsed and parsed.get(key) in (None, [])
+
+
 def first_window_correctness(responses, shape, rng, query, secs, step, end, targets, tenant, timeout, stitched=None):
     proof = dict(complete=False, end=end, history_start=end-secs-query_lookback(query), query=query,
                  range=rng, run=0, extra_reads=0, targets={}, measured_reference=None)
     loki = responses.get("loki") or {}
     # Loki's whole request timed out (sent now, or in an earlier pass: loki_timeout): the reference is stitched.
     timed_out = stitched is not None and timed_out_row(loki.get("row"))
+    spec = bounded_spec(shape)
+    if (spec and not timed_out and set(responses) == set(targets) and "loki" in responses
+            and any(v.get("reply") is None for v in responses.values())
+            and any((v.get("row") or {}).get("response_bytes", 0) > CORRECTNESS_BODY_CAP for v in responses.values())):
+        return bounded_window_correctness(responses, shape, query, secs, step, end, targets, tenant, timeout, spec, proof)
     if (set(responses) != set(targets) or "loki" not in responses
             or any(v.get("reply") is None for name, v in responses.items() if not (name == "loki" and timed_out))):
         return {**proof, "problem": "measured body unavailable or retention cap exceeded"}
@@ -603,6 +768,16 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         if not ref["complete"] and ref["status"] == 200 and (not metadata_endpoint(shape) or not ref["cache_absent"]):
             ref, decoded = correctness_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout)
             proof["extra_reads"] = 1
+        elif (not ref["complete"] and empty_metadata_answer(*responses["loki"]["reply"][:2], shape)
+              and all(answer_proof(*v["reply"][:2], shape) == "answer" and not empty_metadata_answer(*v["reply"][:2], shape)
+                      for name, v in responses.items() if name != "loki")):
+            # Loki answered no row where every build answered rows: not ready yet, asked once more after a short wait.
+            # An answer empty on both sides is not asked again.
+            time.sleep(EMPTY_REFERENCE_WAIT_S)
+            first = {k: ref.get(k) for k in ("status", "response_bytes", "body_sha256", "at")}
+            ref, decoded = correctness_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout)
+            proof["extra_reads"] = 1
+            proof["empty_reference_retry"] = dict(first=first, wait_s=EMPTY_REFERENCE_WAIT_S)
     proof["reference"] = ref
     if not ref["complete"]:
         return {**proof, "problem": "computed reference unavailable"}
@@ -1000,6 +1175,9 @@ def main():
                         retained_bytes += len(body)
                         source_bodies[tname] = {"row": row, "reply": (status, body, dt, t0, calls)
                                                if len(body) <= CORRECTNESS_BODY_CAP and retained_bytes <= 3 * CORRECTNESS_BODY_CAP else None}
+                        if source_bodies[tname]["reply"] is None and bounded_spec(shape):
+                            # Too large to keep: kept as its bounded summary (bounded_window_correctness).
+                            source_bodies[tname]["bounded"] = bounded_summary(status, body, bounded_spec(shape)["top_n"])
                     if args.range_plan:
                         row["answer_proof"] = answer_proof(status, body, shape)
                         row["history_start"] = run_end - secs - query_lookback(query)

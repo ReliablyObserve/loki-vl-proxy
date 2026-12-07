@@ -39,6 +39,12 @@ type Profile struct {
 	// step, which takes the function per series and per anchored bucket and merges the windows (the proxy's
 	// dynamicIdentityWindows). The instant and step-bucket texts keep the hash after the gate.
 	IdentityAhead bool
+	// RootIdentity writes the series of a range function at the root over an unwrapped label after a json or logfmt
+	// parser (avg, stddev, stdvar, first, last over time: RootDynamicUnwrapIdentity) as the stream, its level fields
+	// and every parsed label less the unwrapped one, grouped by the canonical value of those fields (__lvp_sid, not
+	// hashed: each series is an answer of its own, so the proxy reads its labels back from the value). The text is the
+	// one the bare root's bucket merge reads (the proxy's bare_root_bucket_merge.go).
+	RootIdentity bool
 	// AliasField returns the stored field whose stream label a label is under an alias (-field-mapping-label-mode
 	// alias and both), "" for any other label, and FieldAlias the alias of such a field: after a parser such a label
 	// is read as Loki reads a stream label a parsed key collides with. Nil (the default mode) writes the text the

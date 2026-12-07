@@ -838,8 +838,11 @@ func BenchmarkWithoutEmptyWitness(b *testing.B) {
 		b.Run(c.name, func(b *testing.B) {
 			b.SetBytes(int64(len(body)))
 			b.ReportAllocs()
+			// The one pass rewrites its body in place: each round strips a fresh copy (copied for both, so they compare).
+			buf := make([]byte, len(body))
 			for b.Loop() {
-				_ = c.strip(body)
+				copy(buf, body)
+				_ = c.strip(buf)
 			}
 		})
 	}

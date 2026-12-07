@@ -154,7 +154,7 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 		root := &statusCapture{ResponseWriter: w, code: http.StatusOK}
 		rt.answerRoot = root
 		ctx := p.withMetadataSeries(context.WithValue(r.Context(), requestTelemetryKey, rt), answerStreamQuery)
-		finish := p.armAnswerStream(ctx, root, "0")
+		finish := p.armAnswerStream(ctx, root, "0", "")
 		if finish == nil {
 			t.Error("the request was not armed")
 			return
