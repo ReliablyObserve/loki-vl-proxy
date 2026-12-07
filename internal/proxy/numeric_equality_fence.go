@@ -22,6 +22,15 @@ const numericEqualityResponseVersion = "@numeric-equality-v3:"
 // are not projected.
 const numericUnpackProjectionResponseVersion = "@numeric-unpack-keep-v1:"
 
+// numericSumStatsResponseVersion fences, in place of numericEqualityResponseVersion, the answers to a sum of a count,
+// a rate or bytes over such a comparison (lower.SummedNumericFilter, under a ranking or label_replace too) cached
+// before its instant request was answered from VictoriaLogs' stats: the row evaluator answered one series per stream
+// for an ungrouped sum of a rate, and for its ranking (semantics/json-number-filter-instant-sum). It also fences the
+// answers of a query with such a sum whose unpack now keeps the stored fields (lower.WritesKeptUnpack, a binary
+// operation's operand included), cached before the listing of the stream label names
+// (semantics/parsed-empty-key-before-stream-label-listing).
+const numericSumStatsResponseVersion = "@numeric-equality-v4:"
+
 // numericEqualityResponseKeyVersion is the fence of a query whose plan writes such a comparison
 // (lower.WritesNumericEquality), read from the query's resolved plan after a screen of the text: the word json or
 // logfmt, then an `=`, `<` or `>` followed by a number (equalityBeforeNumber, orderingBeforeNumber). The response key chain reads the two words once
@@ -43,10 +52,15 @@ func numericEqualityAfterParser(query string) string {
 	if plan == nil || !lower.WritesNumericEquality(plan) {
 		return ""
 	}
-	if _, log := plan.Root.(*queryplan.LogSelect); log {
-		return numericEqualityResponseVersion
+	version := numericEqualityResponseVersion
+	if lower.SummedNumericFilter(plan) || lower.WritesKeptUnpack(plan) {
+		version = numericSumStatsResponseVersion
 	}
-	return numericEqualityResponseVersion + numericUnpackProjectionResponseVersion
+	if _, log := plan.Root.(*queryplan.LogSelect); log {
+		return version
+	}
+	// A metric's counting read may be sent with the projected unpack.
+	return version + numericUnpackProjectionResponseVersion
 }
 
 // equalityBeforeNumber reports an equalityBeforeNumberAt anywhere in query, quoted text and comments included, or an
