@@ -2,76 +2,76 @@
   "answers": {
     "differs": 37,
     "not compared": 15,
-    "same": 830
+    "same": 905
   },
   "by_range": [
     {
       "faster": 23,
       "loki": {
-        "max": 0.41,
-        "p50": 0.166,
-        "p90": 0.201
+        "max": 0.624,
+        "p50": 0.205,
+        "p90": 0.263
       },
-      "pairs": 41,
-      "par": 17,
+      "pairs": 44,
+      "par": 19,
       "proxy": {
-        "max": 0.265,
-        "p50": 0.017,
-        "p90": 0.06
+        "max": 0.359,
+        "p50": 0.03,
+        "p90": 0.12
       },
       "range": "1h",
-      "slower": 1,
+      "slower": 2,
       "workload": "Drilldown and Explore pages"
     },
     {
-      "faster": 27,
+      "faster": 29,
       "loki": {
-        "max": 1.908,
-        "p50": 0.543,
-        "p90": 0.955
+        "max": 2.666,
+        "p50": 0.846,
+        "p90": 1.329
       },
-      "pairs": 37,
-      "par": 10,
+      "pairs": 40,
+      "par": 11,
       "proxy": {
-        "max": 0.653,
-        "p50": 0.073,
-        "p90": 0.378
+        "max": 1.084,
+        "p50": 0.122,
+        "p90": 0.636
       },
       "range": "6h",
       "slower": 0,
       "workload": "Drilldown and Explore pages"
     },
     {
-      "faster": 33,
+      "faster": 34,
       "loki": {
-        "max": 6.861,
-        "p50": 2.752,
-        "p90": 3.532
+        "max": 9.599,
+        "p50": 4.412,
+        "p90": 5.445
       },
-      "pairs": 41,
-      "par": 8,
+      "pairs": 44,
+      "par": 5,
       "proxy": {
-        "max": 3.793,
-        "p50": 0.27,
-        "p90": 1.459
+        "max": 6.427,
+        "p50": 0.47,
+        "p90": 2.578
       },
       "range": "24h",
-      "slower": 0,
+      "slower": 5,
       "workload": "Drilldown and Explore pages"
     },
     {
       "faster": 4,
       "loki": {
-        "max": 0.099,
-        "p50": 0.05,
-        "p90": 0.091
+        "max": 0.304,
+        "p50": 0.055,
+        "p90": 0.096
       },
-      "pairs": 32,
-      "par": 28,
+      "pairs": 35,
+      "par": 31,
       "proxy": {
-        "max": 0.061,
-        "p50": 0.028,
-        "p90": 0.049
+        "max": 0.101,
+        "p50": 0.042,
+        "p90": 0.074
       },
       "range": "1h",
       "slower": 0,
@@ -80,109 +80,109 @@
     {
       "faster": 5,
       "loki": {
-        "max": 0.112,
-        "p50": 0.059,
-        "p90": 0.112
+        "max": 0.154,
+        "p50": 0.07,
+        "p90": 0.154
       },
-      "pairs": 8,
-      "par": 3,
+      "pairs": 9,
+      "par": 4,
       "proxy": {
-        "max": 0.022,
-        "p50": 0.007,
-        "p90": 0.022
+        "max": 0.072,
+        "p50": 0.01,
+        "p90": 0.072
       },
       "range": "3h",
       "slower": 0,
       "workload": "Log queries"
     },
     {
-      "faster": 11,
+      "faster": 12,
       "loki": {
-        "max": 0.406,
-        "p50": 0.059,
-        "p90": 0.235
+        "max": 0.424,
+        "p50": 0.064,
+        "p90": 0.269
       },
-      "pairs": 21,
-      "par": 10,
+      "pairs": 23,
+      "par": 11,
       "proxy": {
-        "max": 0.024,
-        "p50": 0.007,
-        "p90": 0.014
+        "max": 0.096,
+        "p50": 0.011,
+        "p90": 0.039
       },
       "range": "6h",
       "slower": 0,
       "workload": "Log queries"
     },
     {
-      "faster": 12,
+      "faster": 13,
       "loki": {
-        "max": 1.231,
-        "p50": 0.065,
-        "p90": 0.942
+        "max": 1.665,
+        "p50": 0.082,
+        "p90": 1.136
       },
-      "pairs": 21,
+      "pairs": 22,
       "par": 9,
       "proxy": {
-        "max": 0.097,
-        "p50": 0.007,
-        "p90": 0.031
+        "max": 0.053,
+        "p50": 0.011,
+        "p90": 0.038
       },
       "range": "24h",
       "slower": 0,
       "workload": "Log queries"
     },
     {
-      "faster": 70,
+      "faster": 74,
       "loki": {
-        "max": 2.622,
-        "p50": 0.05,
-        "p90": 0.2
+        "max": 3.719,
+        "p50": 0.066,
+        "p90": 0.285
       },
-      "pairs": 154,
+      "pairs": 160,
       "par": 83,
       "proxy": {
-        "max": 0.168,
-        "p50": 0.017,
-        "p90": 0.058
+        "max": 0.309,
+        "p50": 0.03,
+        "p90": 0.101
       },
       "range": "1h",
-      "slower": 1,
+      "slower": 3,
       "workload": "Metric queries"
     },
     {
-      "faster": 93,
+      "faster": 94,
       "loki": {
-        "max": 10.438,
-        "p50": 0.25,
-        "p90": 0.948
+        "max": 14.664,
+        "p50": 0.293,
+        "p90": 1.45
       },
-      "pairs": 125,
+      "pairs": 131,
       "par": 26,
       "proxy": {
-        "max": 0.875,
-        "p50": 0.082,
-        "p90": 0.321
+        "max": 1.648,
+        "p50": 0.154,
+        "p90": 0.547
       },
       "range": "6h",
-      "slower": 6,
+      "slower": 11,
       "workload": "Metric queries"
     },
     {
       "faster": 103,
       "loki": {
-        "max": 23.204,
-        "p50": 0.976,
-        "p90": 3.906
+        "max": 30.775,
+        "p50": 1.234,
+        "p90": 5.968
       },
-      "pairs": 118,
-      "par": 11,
+      "pairs": 124,
+      "par": 18,
       "proxy": {
-        "max": 3.243,
-        "p50": 0.292,
-        "p90": 1.25
+        "max": 6.143,
+        "p50": 0.563,
+        "p90": 1.971
       },
       "range": "24h",
-      "slower": 4,
+      "slower": 3,
       "workload": "Metric queries"
     }
   ],
@@ -225,9 +225,9 @@
     }
   ],
   "commits": [
-    "b357fcf355"
+    "61ccbd621b"
   ],
-  "date": "2026-11-30",
+  "date": "2026-12-07",
   "differences": {
     "open": 201,
     "open_by_impact": {
@@ -237,134 +237,134 @@
       "explore-visible": 113,
       "grafana-datasource": 2
     },
-    "ranked": 233
+    "ranked": 234
   },
   "distribution": [
     {
-      "above": 6,
-      "below": 394,
-      "between": 6,
-      "close": 249,
+      "above": 8,
+      "below": 402,
+      "between": 16,
+      "close": 262,
       "profile": "loki-defaults",
       "request": "first",
-      "rows": 655
-    },
-    {
-      "above": 0,
-      "below": 199,
-      "between": 1,
-      "close": 662,
-      "profile": "loki-defaults",
-      "request": "repeat",
-      "rows": 862
+      "rows": 688
     },
     {
       "above": 6,
-      "below": 350,
-      "between": 6,
-      "close": 161,
-      "profile": "aligned",
-      "request": "first",
-      "rows": 523
+      "below": 157,
+      "between": 4,
+      "close": 755,
+      "profile": "loki-defaults",
+      "request": "repeat",
+      "rows": 922
     },
     {
-      "above": 0,
-      "below": 18,
-      "between": 1,
-      "close": 589,
+      "above": 6,
+      "below": 353,
+      "between": 21,
+      "close": 170,
+      "profile": "aligned",
+      "request": "first",
+      "rows": 550
+    },
+    {
+      "above": 6,
+      "below": 27,
+      "between": 3,
+      "close": 616,
       "profile": "aligned",
       "request": "repeat",
-      "rows": 608
+      "rows": 652
     }
   ],
   "heaviest": [
     {
-      "loki": 30.066,
+      "loki": 41.999,
       "maybe_cached": false,
-      "proxy": 2.346,
+      "proxy": 4.047,
       "range": "24h-20s",
       "shape": "F1 sum by over a ratio of two per-stream metrics, 20s step",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 23.204,
+      "loki": 30.775,
       "maybe_cached": false,
-      "proxy": 2.185,
+      "proxy": 3.552,
       "range": "24h",
       "shape": "B2 sum by over a ratio of two per-stream metrics",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 10.813,
+      "loki": 16.512,
       "maybe_cached": false,
-      "proxy": 1.0,
+      "proxy": 1.763,
       "range": "24h-20s",
       "shape": "F3 avg by service of rate, 20s step",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 10.438,
+      "loki": 14.664,
       "maybe_cached": false,
-      "proxy": 0.551,
+      "proxy": 0.956,
       "range": "6h",
       "shape": "B2 sum by over a ratio of two per-stream metrics",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 8.295,
-      "maybe_cached": true,
-      "proxy": 0.023,
-      "range": "24h-20s",
-      "shape": "F2 count by service of count_over_time, 20s step",
-      "verdict": "faster",
-      "workload": "Metric queries"
-    },
-    {
-      "loki": 7.873,
+      "loki": 12.652,
       "maybe_cached": false,
-      "proxy": 2.378,
+      "proxy": 3.978,
       "range": "24h-20s",
       "shape": "F4 sum of max by service,app, 20s step",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 6.861,
+      "loki": 12.256,
+      "maybe_cached": true,
+      "proxy": 0.007,
+      "range": "24h-20s",
+      "shape": "F2 count by service of count_over_time, 20s step",
+      "verdict": "faster",
+      "workload": "Metric queries"
+    },
+    {
+      "loki": 9.599,
       "maybe_cached": false,
-      "proxy": 0.808,
+      "proxy": 1.141,
       "range": "24h",
       "shape": "DB1 label breakdown pod",
       "verdict": "faster",
       "workload": "Drilldown and Explore pages"
     },
     {
-      "loki": 5.397,
+      "loki": 8.156,
       "maybe_cached": false,
-      "proxy": 0.568,
+      "proxy": 3.55,
       "range": "24h",
-      "shape": "B4 outer sum over ignoring(machine)",
+      "shape": "SF9 volume, logfmt label_format rename",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 4.904,
+      "loki": 7.865,
       "maybe_cached": false,
-      "proxy": 0.808,
+      "proxy": 1.446,
       "range": "24h",
       "shape": "logfmt volume",
       "verdict": "faster",
       "workload": "Metric queries"
     },
     {
-      "loki": 4.751,
+      "loki": 7.646,
       "maybe_cached": false,
-      "proxy": 0.969,
+      "proxy": 0.977,
       "range": "24h",
-      "shape": "G10 logfmt latency_ms sum_over_time, production",
+      "shape": "B4 outer sum over ignoring(machine)",
       "verdict": "faster",
       "workload": "Metric queries"
     }
@@ -372,47 +372,47 @@
   "loki": "3.7.10",
   "losses": [
     {
-      "loki": 0.022,
+      "loki": 0.026,
       "maybe_cached": false,
-      "proxy": 0.198,
+      "proxy": 0.379,
       "range": "1h",
       "shape": "DP1 patterns of a plain-text service",
       "verdict": "slower",
       "workload": "Metadata and label browser"
     },
     {
-      "loki": 0.402,
+      "loki": 0.264,
       "maybe_cached": false,
-      "proxy": 2.212,
-      "range": "24h",
-      "shape": "SG6 count by a parsed key, json, logfmt, drop (control)",
-      "verdict": "slower",
-      "workload": "Metric queries"
-    },
-    {
-      "loki": 0.173,
-      "maybe_cached": false,
-      "proxy": 0.854,
+      "proxy": 1.246,
       "range": "1h",
       "shape": "DP2 patterns of an environment",
       "verdict": "slower",
       "workload": "Metadata and label browser"
     },
     {
-      "loki": 0.03,
+      "loki": 0.217,
       "maybe_cached": false,
-      "proxy": 0.099,
-      "range": "1h",
-      "shape": "SG6 count by a parsed key, json, logfmt, drop (control)",
+      "proxy": 0.692,
+      "range": "6h",
+      "shape": "explicit JSON then logfmt grouped count",
       "verdict": "slower",
       "workload": "Metric queries"
     },
     {
-      "loki": 0.145,
+      "loki": 0.171,
       "maybe_cached": false,
-      "proxy": 0.361,
+      "proxy": 0.5,
       "range": "6h",
-      "shape": "explicit JSON then logfmt grouped count",
+      "shape": "LS8 json count by level_extracted, collision",
+      "verdict": "slower",
+      "workload": "Metric queries"
+    },
+    {
+      "loki": 0.039,
+      "maybe_cached": false,
+      "proxy": 0.107,
+      "range": "1h",
+      "shape": "LS8 json count by level_extracted, collision",
       "verdict": "slower",
       "workload": "Metric queries"
     }
@@ -432,99 +432,99 @@
     "proven": 12,
     "routed": 25
   },
-  "sets": 47,
+  "sets": 50,
   "workloads": [
     {
-      "compared": 8,
+      "compared": 7,
       "faster": 2,
       "first": {
         "loki": {
-          "max": 0.251,
-          "p50": 0.08,
-          "p90": 0.251
+          "max": 0.784,
+          "p50": 0.088,
+          "p90": 0.784
         },
         "proxy": {
-          "max": 0.854,
-          "p50": 0.058,
-          "p90": 0.854
+          "max": 1.246,
+          "p50": 0.221,
+          "p90": 1.246
         }
       },
       "name": "Metadata and label browser",
-      "par": 4,
+      "par": 3,
       "repeat": {
-        "loki": 0.079,
-        "proxy": 0.011
+        "loki": 0.078,
+        "proxy": 0.025
       },
       "slower": 2
     },
     {
-      "compared": 123,
-      "faster": 84,
+      "compared": 132,
+      "faster": 88,
       "first": {
         "loki": {
-          "max": 6.861,
-          "p50": 0.221,
-          "p90": 2.936
+          "max": 9.599,
+          "p50": 0.282,
+          "p90": 4.765
         },
         "proxy": {
-          "max": 3.793,
-          "p50": 0.055,
-          "p90": 0.573
+          "max": 6.427,
+          "p50": 0.087,
+          "p90": 1.01
         }
       },
       "name": "Drilldown and Explore pages",
-      "par": 38,
+      "par": 37,
       "repeat": {
-        "loki": 0.049,
+        "loki": 0.036,
         "proxy": 0.007
       },
-      "slower": 1
+      "slower": 7
     },
     {
-      "compared": 82,
-      "faster": 32,
+      "compared": 89,
+      "faster": 34,
       "first": {
         "loki": {
-          "max": 1.231,
-          "p50": 0.058,
-          "p90": 0.235
+          "max": 1.665,
+          "p50": 0.062,
+          "p90": 0.36
         },
         "proxy": {
-          "max": 0.097,
-          "p50": 0.009,
-          "p90": 0.039
+          "max": 0.101,
+          "p50": 0.016,
+          "p90": 0.068
         }
       },
       "name": "Log queries",
-      "par": 50,
+      "par": 55,
       "repeat": {
-        "loki": 0.058,
-        "proxy": 0.009
+        "loki": 0.066,
+        "proxy": 0.013
       },
       "slower": 0
     },
     {
-      "compared": 444,
-      "faster": 276,
+      "compared": 462,
+      "faster": 278,
       "first": {
         "loki": {
-          "max": 30.066,
-          "p50": 0.164,
-          "p90": 2.793
+          "max": 41.999,
+          "p50": 0.243,
+          "p90": 4.148
         },
         "proxy": {
-          "max": 3.243,
-          "p50": 0.039,
-          "p90": 0.544
+          "max": 6.143,
+          "p50": 0.07,
+          "p90": 0.895
         }
       },
       "name": "Metric queries",
-      "par": 157,
+      "par": 167,
       "repeat": {
         "loki": 0.018,
-        "proxy": 0.005
+        "proxy": 0.007
       },
-      "slower": 11
+      "slower": 17
     }
   ]
 }

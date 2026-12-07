@@ -17,7 +17,8 @@ from the names `go test -list` prints:
   * every other test, and any test added later, goes to the shard its name hashes
     to. A new test therefore always lands in exactly one shard without the weights
     file being edited, and a shard keeps the same tests when unrelated tests are
-    added.
+    added. With --long-alone, a shard whose weighted tests are over 1.25 times the
+    average takes none of these: one test fills its time budget.
 
 Commands (the list is read from --list or stdin):
 
@@ -40,6 +41,7 @@ import zlib
 from pathlib import Path
 
 SALT = "ci-test-shard:"
+OUTLIER = 1.25
 HEAVY_SECONDS = 5.0
 DEFAULT_PACKAGE = "internal/proxy"
 NAME = re.compile(r"(?:Test|Fuzz|Example)\w*")
@@ -89,7 +91,7 @@ def place_heavy(weights_by_package, shards):
     return placed
 
 
-def assign(names, shards, weights, package=DEFAULT_PACKAGE, joint=None):
+def assign(names, shards, weights, package=DEFAULT_PACKAGE, joint=None, long_alone=False):
     """test -> shard (0-based). Total, deterministic and independent of the order of names.
 
     joint, when given, is the {package: weights} of every split package: the heavy tests are placed with theirs
@@ -97,22 +99,32 @@ def assign(names, shards, weights, package=DEFAULT_PACKAGE, joint=None):
     if shards < 1:
         raise SystemExit("test_shards: --shards must be at least 1")
     placed = {}
+    loads = [0.0] * shards
     if joint is not None:
-        together = place_heavy({**joint, package: weights}, shards)
+        everything = {**joint, package: weights}
+        together = place_heavy(everything, shards)
+        for (pkg, name), shard in together.items():
+            loads[shard] += everything[pkg][name]
         for name in names:
             if (package, name) in together:
                 placed[name] = together[(package, name)]
     else:
         listed = {n: weights[n] for n in names if n in weights}
         placed = {name: shard for (_, name), shard in place_heavy({package: listed}, shards).items()}
+        for name, shard in placed.items():
+            loads[shard] += listed[name]
+    # A shard whose weighted tests alone are far above the average holds one test too long to share its time
+    # budget: the other tests hash onto the rest.
+    limit = sum(loads) / shards * OUTLIER if long_alone else float("inf")
+    open_shards = [i for i in range(shards) if loads[i] <= limit]
     for name in names:
         if name not in placed:
-            placed[name] = zlib.crc32((SALT + name).encode()) % shards
+            placed[name] = open_shards[zlib.crc32((SALT + name).encode()) % len(open_shards)]
     return placed
 
 
-def partition(names, shards, weights, package=DEFAULT_PACKAGE, joint=None):
-    placed = assign(names, shards, weights, package, joint)
+def partition(names, shards, weights, package=DEFAULT_PACKAGE, joint=None, long_alone=False):
+    placed = assign(names, shards, weights, package, joint, long_alone)
     return [[n for n in names if placed[n] == i] for i in range(shards)]
 
 
@@ -213,6 +225,8 @@ def main(argv=None):
     parser.add_argument("--joint", action="append", help="directory of a split package whose heavy tests are placed together "
                         "with this one's (repeat; name every split package)")
     parser.add_argument("--assigned", nargs="*", default=[], help="files of assigned test names (verify)")
+    parser.add_argument("--long-alone", action="store_true", help="put no unweighted test on a shard whose weighted "
+                        "tests are over 1.25 times the average")
     args = parser.parse_args(argv)
     packages = [p.strip("/") for p in args.package or [DEFAULT_PACKAGE]]
     package = packages[0]
@@ -243,7 +257,7 @@ def main(argv=None):
     if args.joint:
         joint = {p.strip("/"): parse_weights(weights_path.read_text(), p.strip("/")) if weights_path.exists() else {}
                  for p in args.joint if p.strip("/") != package}
-    parts = partition(names, args.shards, weights, package, joint)
+    parts = partition(names, args.shards, weights, package, joint, args.long_alone)
     if args.command == "assign":
         for index, part in enumerate(parts, 1):
             for name in part:

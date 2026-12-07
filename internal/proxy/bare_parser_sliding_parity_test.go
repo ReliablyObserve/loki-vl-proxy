@@ -267,6 +267,7 @@ func TestBareParserRangeMetric_MergedStreamsKeepTimeOrder(t *testing.T) {
 	}))
 	defer vl.Close()
 	p := newBareParserTestProxy(t, vl.URL, "v1.50.0", nil)
+	p.queryPlanLowering = false // the raw evaluator, which the root bucket merge (bare_root_bucket_merge.go) leaves what it cannot hold to
 	eval := time.Unix(t0+120, 0)
 	for fn, want := range map[string]string{"last_over_time": "1", "first_over_time": "5"} {
 		query := fn + `({app="merged"} | logfmt | unwrap n [2m])`

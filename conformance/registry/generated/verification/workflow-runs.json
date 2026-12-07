@@ -1,199 +1,161 @@
 {
- "fetched": "2026-12-05T08:17:51Z",
+ "fetched": "2026-12-07T08:22:49Z",
  "workflows": {
   "auto-release.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T21:50:25Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47432475058"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683886"
    }
   },
   "cancel-conflicted-pr-runs.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T21:50:25Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47432474932"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683864"
    }
   },
   "changelog-merge.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T08:10:05Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T09:11:17Z",
     "event": "workflow_dispatch",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47497689777"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47631763619"
    }
   },
   "ci.yaml": {
    "main": {
-    "conclusion": "failure",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
+    "conclusion": "success",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976676",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683918",
     "jobs": {
-     "bench": "cancelled",
-     "conformance": "success",
-     "docker": "success",
+     "bench": "skipped",
+     "conformance": "skipped",
+     "docker": "skipped",
      "e2e-compat": "success",
-     "e2e-compat (core)": "success",
-     "e2e-compat (drilldown)": "success",
-     "e2e-compat (error-flights)": "success",
-     "e2e-compat (otel-edge)": "success",
-     "e2e-compat (semantics)": "success",
-     "e2e-compat (tail-multitenancy)": "success",
-     "e2e-fleet": "failure",
-     "e2e-ui (comprehensive-drilldown-mt)": "success",
-     "e2e-ui (drilldown-core-tail)": "success",
-     "e2e-ui (explore-core)": "success",
-     "e2e-ui (ops-mt)": "success",
-     "e2e-ui (regression-datasource)": "success",
+     "e2e-compat (${{ matrix.group.name }})": "skipped",
+     "e2e-fleet": "skipped",
+     "e2e-ui (${{ matrix.shard.name }})": "skipped",
      "fuzz-smoke": "success",
-     "fuzz-smoke-shard (1)": "success",
-     "fuzz-smoke-shard (2)": "success",
-     "fuzz-smoke-shard (3)": "success",
-     "fuzz-smoke-shard (4)": "success",
+     "fuzz-smoke-shard (${{ matrix.shard }})": "skipped",
      "helm": "success",
-     "image": "success",
+     "image": "skipped",
      "lint": "success",
-     "memory-leak-tests": "success",
+     "memory-leak-tests": "skipped",
      "race-stress": "success",
-     "race-stress-shard (1)": "success",
-     "race-stress-shard (10)": "success",
-     "race-stress-shard (2)": "success",
-     "race-stress-shard (3)": "success",
-     "race-stress-shard (4)": "success",
-     "race-stress-shard (5)": "success",
-     "race-stress-shard (6)": "success",
-     "race-stress-shard (7)": "success",
-     "race-stress-shard (8)": "success",
-     "race-stress-shard (9)": "success",
-     "race-stress-shard (other)": "success",
+     "race-stress-shard (${{ matrix.shard }})": "skipped",
      "scope / scope": "success",
-     "stress-tests": "success",
-     "test": "success",
-     "test-shard (1)": "success",
-     "test-shard (10)": "success",
-     "test-shard (11)": "success",
-     "test-shard (12)": "success",
-     "test-shard (13)": "success",
-     "test-shard (14)": "success",
-     "test-shard (15)": "success",
-     "test-shard (16)": "success",
-     "test-shard (2)": "success",
-     "test-shard (3)": "success",
-     "test-shard (4)": "success",
-     "test-shard (5)": "success",
-     "test-shard (6)": "success",
-     "test-shard (7)": "success",
-     "test-shard (8)": "success",
-     "test-shard (9)": "success",
-     "test-shard (rest)": "success",
-     "tuple-contract": "success",
-     "tuple-smoke": "success"
+     "stress-tests": "skipped",
+     "test": "skipped",
+     "test-shard (${{ matrix.shard }})": "skipped",
+     "tuple-contract": "skipped",
+     "tuple-smoke": "skipped"
     }
    }
   },
   "codeql.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
-    "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976740"
+    "date": "2026-12-07",
+    "at": "2026-12-07T06:20:00Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47762911544"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T06:20:43Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T06:20:00Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46365653933"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47762911544"
    }
   },
   "compat-drilldown.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
-    "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976589"
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:45:43Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47744596219"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T03:45:55Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:45:43Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46349092425"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47744596219"
    }
   },
   "compat-loki.yaml": {
    "main": {
-    "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
-    "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418977011"
+    "conclusion": "failure",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:25:29Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47742286970"
    },
    "scheduled": {
     "conclusion": "failure",
-    "date": "2026-11-30",
-    "at": "2026-11-30T03:25:33Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:25:29Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46346989679"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47742286970"
    }
   },
   "compat-vl.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
-    "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418977309"
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:22:28Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47748821071"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T04:22:54Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:22:28Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46352894218"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47748821071"
    }
   },
   "daily-report.yaml": {
    "main": {
     "conclusion": "failure",
-    "date": "2026-12-04",
-    "at": "2026-12-04T08:18:21Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:17:05Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47296367065"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47627074968"
    },
    "scheduled": {
     "conclusion": "failure",
-    "date": "2026-12-04",
-    "at": "2026-12-04T08:18:21Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:17:05Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47296367065"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47627074968"
    }
   },
   "docs-site.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T21:50:25Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47432474836"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683870"
    }
   },
   "e2e-pipeline.yml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976703"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683892"
    }
   },
   "error-answers-record.yaml": {
@@ -215,158 +177,158 @@
   "ghcr-badges.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T04:20:32Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:23:38Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47478127366"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47748953704"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T04:20:32Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:23:38Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47478127366"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47748953704"
    }
   },
   "loc-badges.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:58:51Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976599"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630651332"
    }
   },
   "parity-refresh.yaml": {
    "main": {
     "conclusion": "failure",
-    "date": "2026-11-29",
-    "at": "2026-11-29T08:54:38Z",
-    "event": "workflow_dispatch",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46244818964"
+    "date": "2026-12-05",
+    "at": "2026-12-05T13:46:51Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47526850769"
    },
    "scheduled": {
     "conclusion": "failure",
-    "date": "2026-11-28",
-    "at": "2026-11-28T13:47:10Z",
+    "date": "2026-12-05",
+    "at": "2026-12-05T13:46:51Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46151335701"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47526850769"
    }
   },
   "perf-daily.yaml": {
    "main": {
     "conclusion": "failure",
-    "date": "2026-11-30",
-    "at": "2026-11-30T03:29:25Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:28:35Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46347382818"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47742637003"
    },
    "scheduled": {
     "conclusion": "failure",
-    "date": "2026-11-30",
-    "at": "2026-11-30T03:29:25Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:28:35Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46347382818"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47742637003"
    }
   },
   "pr-evidence-summary.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T08:16:30Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T05:43:38Z",
     "event": "workflow_run",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47498242991"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47758423899"
    }
   },
   "query-corpus.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T02:28:00Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T02:29:55Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47467688040"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47735992099"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T02:28:00Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T02:29:55Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47467688040"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47735992099"
    }
   },
   "release-metadata-merge.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T21:50:25Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47432474984"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683872"
    }
   },
   "release.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T03:29:43Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T03:28:57Z",
     "event": "workflow_dispatch",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46347413518"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47742677996"
    }
   },
   "scorecard.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T21:50:25Z",
-    "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47432474948"
+    "date": "2026-12-07",
+    "at": "2026-12-07T05:41:17Z",
+    "event": "schedule",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47758140930"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T05:41:43Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T05:41:17Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46361303199"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47758140930"
    }
   },
   "security-heavy.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T04:04:29Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T06:06:08Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47476659575"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47761165809"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-12-05",
-    "at": "2026-12-05T04:04:29Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T06:06:08Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47476659575"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47761165809"
    }
   },
   "security-pr.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-12-04",
-    "at": "2026-12-04T20:28:41Z",
+    "date": "2026-12-06",
+    "at": "2026-12-06T08:59:16Z",
     "event": "push",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47418976545"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47630683924"
    }
   },
   "visual-smoke-cleanup.yaml": {
    "main": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T04:43:30Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:43:16Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46355055664"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47751241051"
    },
    "scheduled": {
     "conclusion": "success",
-    "date": "2026-11-30",
-    "at": "2026-11-30T04:43:30Z",
+    "date": "2026-12-07",
+    "at": "2026-12-07T04:43:16Z",
     "event": "schedule",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/46355055664"
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47751241051"
    }
   }
  }

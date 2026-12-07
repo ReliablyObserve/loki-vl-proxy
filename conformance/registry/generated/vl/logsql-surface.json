@@ -313,6 +313,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/numeric_first_slice.go",
@@ -402,6 +403,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/series_fold_stream.go"
@@ -691,6 +693,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/detected_labels_count.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
@@ -747,6 +750,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/label_handlers.go",
         "internal/proxy/rate_counter_singletons.go"
       ]
