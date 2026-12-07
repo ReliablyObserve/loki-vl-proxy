@@ -286,7 +286,7 @@ func instantTimeError(raw string) *lokierr.Error {
 // validator accepts what the parser rejects.
 func (p *Proxy) failUnparseableQuery(w http.ResponseWriter, r *http.Request, parseErr error) {
 	if msg := validateLogQLSyntax(r.FormValue("query")); msg != "" {
-		p.writeError(w, http.StatusBadRequest, truncateQueryError(msg))
+		p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, truncateQueryError(msg))
 		return
 	}
 	p.fail(w, r, unplacedSyntaxError(parseErr))

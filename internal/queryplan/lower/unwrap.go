@@ -413,6 +413,9 @@ func unwrapRange(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 	var pipeBuf [4]string
 	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
+	if prof.RootIdentity && !rate && !prof.StreamIdentity {
+		q.withRootIdentity(ra, u.Label)
+	}
 	switch {
 	case rate:
 		q.rate(op.fn, seconds, ident)

@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -131,6 +132,24 @@ class PluginWaitTest(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertEqual(seen.count("a"), 3)
         self.assertEqual(seen.count("b"), 1)  # answered once, not asked again
+
+    def test_grafana_keeps_the_bundled_loki_client(self):
+        # Grafana's default updates its unversioned default plugins (the Loki data source among them) to the newest
+        # catalog release; the recorded client-error proofs hold the bundled client's stack.
+        runs = []
+        args = type("Args", (), {"project": "vp"})()
+        pins = "victoriametrics-logs-datasource@0.33.1,grafana-lokiexplore-app@3.2.0"
+        with tempfile.TemporaryDirectory() as out, \
+                patch.object(stack, "plugins_and_image", return_value=("grafana/grafana:13.3.1", pins, "")), \
+                patch.object(stack, "sh", side_effect=lambda *a, **kw: runs.append(a)), \
+                patch.object(stack.ab, "wait_http", lambda *a, **kw: None):
+            _, ids = stack.start_grafana(args, "/tree", out)
+        run = next(a for a in runs if a[:2] == ("docker", "run"))
+        env = [run[i + 1] for i, x in enumerate(run) if x == "-e"]
+        self.assertIn("GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false", env)
+        self.assertIn(f"GF_PLUGINS_PREINSTALL={pins}", env)
+        self.assertEqual(run[-1], "grafana/grafana:13.3.1")
+        self.assertEqual(ids, ["victoriametrics-logs-datasource", "grafana-lokiexplore-app"])
 
     def test_a_plugin_that_never_appears_is_reported_not_raised(self):
         with patch.object(stack.urllib.request, "urlopen", side_effect=OSError("404")), patch.object(stack.time, "sleep", lambda s: None):

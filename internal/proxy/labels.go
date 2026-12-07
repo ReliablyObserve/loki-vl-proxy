@@ -670,11 +670,19 @@ func canonicalLabelsKey(labels map[string]string) string {
 		}
 		b.WriteString(key)
 		b.WriteString(`="`)
-		if value := labels[key]; strings.IndexByte(value, '"') >= 0 {
-			b.WriteString(strings.ReplaceAll(value, `"`, `\"`))
-		} else {
-			b.WriteString(value)
+		// Each quote of the value is written escaped, in place: no copy of the value per escaped label (a parser's
+		// series value holds the quotes of every label it packs).
+		value := labels[key]
+		for {
+			at := strings.IndexByte(value, '"')
+			if at < 0 {
+				break
+			}
+			b.WriteString(value[:at])
+			b.WriteString(`\"`)
+			value = value[at+1:]
 		}
+		b.WriteString(value)
 		b.WriteByte('"')
 	}
 	b.WriteByte('}')

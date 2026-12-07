@@ -13,6 +13,10 @@ import (
 // it. A log query first, then a parser's series identity (lowerMetric writes the translator's series for what that
 // does not serve; baseIdentity is a window its evaluators do not read), then a metric construct.
 func (p *Proxy) lowerTranslation(ctx context.Context, canon string, prof lower.Profile, baseIdentity bool) (string, bool) {
+	if prof.RootIdentity {
+		// Only the bare root's bucket merge asks for this text (bare_root_bucket_merge.go): no other flip applies to it.
+		return p.lowerRootIdentity(canon, prof)
+	}
 	if lowered, ok := p.lowerLogSelect(ctx, canon, prof); ok {
 		return lowered, true
 	}

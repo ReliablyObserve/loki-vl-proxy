@@ -75,7 +75,9 @@ func TestCompileOrderedJSONLabelFilterShapes(t *testing.T) {
 				return
 			}
 			got := *compiled.filter
-			if got.Field != oldCond.Field || got.Op != oldCond.Op || got.Value != oldCond.Value {
+			// A literal regexp is the exact matcher it spells (literalRegexpMatcher): it matches the same values.
+			op, value := literalRegexpMatcher(oldCond.Op, oldCond.Value)
+			if got.Field != oldCond.Field || got.Op != op || got.Value != value {
 				t.Fatalf("condition %+v, before %+v", got, oldCond)
 			}
 			for _, v := range probes {

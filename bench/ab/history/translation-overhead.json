@@ -1,8 +1,8 @@
 {
-  "commit": "b357fcf355",
+  "commit": "61ccbd621b",
   "count": 5,
-  "cpu": "AMD EPYC 9V45 96-Core Processor",
-  "date": "2026-11-30",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "date": "2026-12-07",
   "go": "go1.27.4",
   "goarch": "amd64",
   "gomaxprocs": "4",
@@ -10,31 +10,31 @@
     {
       "allocs": 16,
       "benchmark": "BenchmarkTranslateLogQL_Simple",
-      "ns": 3423.0,
+      "ns": 6051.0,
       "runs": 5
     },
     {
       "allocs": 60,
       "benchmark": "BenchmarkTranslate_Rate",
-      "ns": 7940.0,
+      "ns": 14426.0,
       "runs": 5
     },
     {
       "allocs": 52,
       "benchmark": "BenchmarkTranslate_SumRate",
-      "ns": 7675.0,
+      "ns": 13840.0,
       "runs": 5
     },
     {
       "allocs": 28,
       "benchmark": "BenchmarkTranslate_IPFilter",
-      "ns": 5557.0,
+      "ns": 10050.0,
       "runs": 5
     },
     {
       "allocs": 95,
       "benchmark": "BenchmarkTranslate_BinaryRateDiv",
-      "ns": 17190.0,
+      "ns": 30813.0,
       "runs": 5
     }
   ]

@@ -1033,6 +1033,7 @@ func TestOrderedMixedStatsAuxSurvivesSmallDiskRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	line := append(append([]byte(nil), outer...), '\n') // immutable: handlers may run concurrently
 	var statsCalls, rawCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1046,7 +1047,7 @@ func TestOrderedMixedStatsAuxSurvivesSmallDiskRestart(t *testing.T) {
 				return
 			}
 			rawCalls.Add(1)
-			_, _ = w.Write(append(outer, '\n'))
+			_, _ = w.Write(line)
 		case "/select/logsql/field_names":
 			// The field-name certificate is not under test here; without a listing the full class runs.
 			w.WriteHeader(http.StatusServiceUnavailable)

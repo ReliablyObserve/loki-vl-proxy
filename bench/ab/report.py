@@ -263,6 +263,13 @@ def request_samples(by_target, runs, reference, candidate, tolerance=0):
         good, starts, ends = [], [], []
         resource_runs, stitched = 0, 0
         corrected_rejections = []
+        # The reference rejects the query on every run with one status and one fingerprint: that rejection is its
+        # answer, and each run a sample of it, whatever the builds answered. Whether they match it is the
+        # original-window proof's to say. A rejection on some runs only stays no sample.
+        reference_rejects = (target == reference and len(rows) == runs
+                             and len({(r.get("status"), r.get("answer_proof")) for r in rows}) == 1
+                             and rows[0].get("status") in (400, 422, 500)
+                             and str(rows[0].get("answer_proof") or "").startswith("rejection:"))
         for r in rows:
             seconds = r.get("seconds")
             proof = r.get("answer_proof")
@@ -283,7 +290,7 @@ def request_samples(by_target, runs, reference, candidate, tolerance=0):
                     and type(r.get("response_bytes")) is int and r["response_bytes"] > 0
                     and type(r.get("history_start")) is int and type(r.get("end")) is int
                     and (r["history_start"], r["end"]) == (ref.get("history_start"), ref.get("end"))
-                    and (proof == "answer" and r["status"] == 200 or matched_error or corrected)):
+                    and (proof == "answer" and r["status"] == 200 or matched_error or corrected or reference_rejects)):
                 good.append(r["run"])
                 stitched += bool(r.get("stitched_view"))
                 if corrected:
