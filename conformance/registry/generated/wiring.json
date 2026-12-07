@@ -3200,6 +3200,12 @@
     "semantics/unwrap-bare-range-exposes-parsed-labels": [
       "internal/querycorpus/extraction_list_identity_loki_diff_test.go"
     ],
+    "semantics/unwrap-bare-root-alike-keys-merge": [
+      "internal/proxy/bare_root_alike_keys_test.go",
+      "internal/proxy/bare_root_bucket_merge_race_test.go",
+      "internal/proxy/root_memory_test.go",
+      "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go"
+    ],
     "semantics/unwrap-bare-root-series-bucket-merge": [
       "internal/proxy/bare_raw_chunks_test.go",
       "internal/proxy/bare_root_bucket_merge_race_test.go",
@@ -3846,7 +3852,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 836,
+  "registry_items": 837,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4450,7 +4456,11 @@
     "internal/proxy/bare_raw_chunks_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
+    "internal/proxy/bare_root_alike_keys_test.go": [
+      "semantics/unwrap-bare-root-alike-keys-merge"
+    ],
     "internal/proxy/bare_root_bucket_merge_race_test.go": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_bucket_merge_test.go": [
@@ -6228,6 +6238,7 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/root_memory_test.go": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/route_gate_test.go": [
@@ -6855,6 +6866,9 @@
     "internal/proxy/zero_range_test.go": [
       "semantics/range-duration-grammar-wider-than-loki",
       "semantics/zero-range-metric"
+    ],
+    "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go": [
+      "semantics/unwrap-bare-root-alike-keys-merge"
     ],
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
@@ -8710,7 +8724,7 @@
       "observability-metrics-histograms-and-labels"
     ]
   },
-  "tests_with_markers": 1074,
+  "tests_with_markers": 1076,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8869,5 +8883,5 @@
     "versions/rejected-stats-query-wording-vl-1.47",
     "versions/release-unknown-behind-vmauth"
   ],
-  "wired_items": 566
+  "wired_items": 567
 }

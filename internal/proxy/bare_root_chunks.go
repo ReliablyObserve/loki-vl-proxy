@@ -28,7 +28,8 @@ import (
 // The series limit is held as the chunks are merged: once the merged series pass the request's bound (QuerySeries),
 // the series met so far are named by their Loki labels, and when those still pass it, the request answers Loki's
 // series-limit error through the limit resolver, as Loki does at its limit+1st series. Two canonical values that name
-// one Loki series (keys Loki names alike) are not merged here: the raw evaluator answers such a window.
+// one Loki series (keys Loki names alike on different lines) count as one, and their buckets are merged when the series
+// are named (rootSeriesLabels); a value holding two such keys leaves the window to the raw evaluator.
 //
 // The answer streams past the buffered bound (answer_stream.go). Memory: one chunk's read (at most the stats body
 // bound) and the merged series, at most the series limit of them, each with its buckets.
@@ -190,7 +191,7 @@ func (ch *rootChunks) read(ctx context.Context, first, last int64) rootChunkResu
 }
 
 // add merges a chunk that answered within its bound and holds the series limit: rootChunkedLimit once the merged
-// series, named by their Loki labels, pass it (rootLabelsUnproven when two values name one series).
+// series, named by their Loki labels, pass it (rootLabelsUnproven when a value holds two keys Loki names alike).
 func (ch *rootChunks) add(res rootChunkResult) string {
 	c := ch.c
 	ch.merge.addChunk(res.read, res.fetchFrom, c.startT.Add(time.Duration(res.last)*c.step), c.step, c.window, 0, res.first == 0, res.last == ch.n-1)
@@ -198,9 +199,9 @@ func (ch *rootChunks) add(res rootChunkResult) string {
 		return ""
 	}
 	// The canonical values met so far pass the bound: named by their Loki labels, they decide the error. Two values of
-	// one Loki series (keys Loki names alike) leave fewer series than values, which the merge does not prove: the raw
-	// evaluator answers then. Every other count passes the bound too, so the first check ends the request. Only the Loki
-	// keys are kept, each named once: the names of a million series, kept whole, held gigabytes.
+	// one Loki series (keys Loki names alike on different lines) count once; a value holding two such keys is not
+	// proved, and the raw evaluator answers then. Only the Loki keys are kept, each named once: the names of a million
+	// series, kept whole, held gigabytes.
 	n := ch.p.newRootNamer(ch.ctx, c.exposure, c.spec)
 	defer n.close()
 	ch.named = make(map[string]struct{}, len(ch.merge.series))
@@ -216,13 +217,13 @@ func (ch *rootChunks) add(res rootChunkResult) string {
 	return ""
 }
 
-// name counts the Loki series of a merged canonical value; false when another value already names it.
+// name counts the Loki series of a merged canonical value; false when the value holds two keys Loki names alike.
 func (ch *rootChunks) name(n *rootNamer, canonical string) bool {
-	key := canonicalLabelsKey(n.metric(canonical))
-	if _, dup := ch.named[key]; dup {
+	metric, ok := n.metric(canonical)
+	if !ok {
 		return false
 	}
-	ch.named[key] = struct{}{}
+	ch.named[canonicalLabelsKey(metric)] = struct{}{}
 	return true
 }
 

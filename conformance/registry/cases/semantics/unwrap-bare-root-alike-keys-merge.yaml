@@ -1,0 +1,57 @@
+id: semantics/unwrap-bare-root-alike-keys-merge
+title: keys Loki names alike on different lines (a.b on one, a_b on another) are one series in the bucket merge of a range function at the root, not a 500 past the buffered bound
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Loki names the parsed key `a.b` `a_b`, so lines holding `a.b` and lines holding `a_b`
+  with one value are one series of `avg_over_time({app="x"} | json | unwrap duration_ms [5m])`.
+  The bucket merge (semantics/unwrap-bare-root-series-bucket-merge) groups VictoriaLogs'
+  stats by the canonical value of each line's labels, which keeps the two keys apart: two
+  values, one Loki series. The merge gave such a window back to the raw evaluator, which
+  answered Loki's series where its read fit and `500 rpc error: code = ResourceExhausted`
+  past -backend-max-buffered-response-bytes, where Loki answers 200 (issue 2072).
+
+  Now the merge folds the buckets of the values that name one series. The functions whose
+  window is taken from per-bucket partials (avg's sums and counts, max, min, and the means,
+  counts and deviations of stddev and stdvar) keep the buckets of both values in time order;
+  the buckets holding lines are their union. first and last pick a row by its time, which a
+  bucket does not keep: a bucket both values hold goes to the raw evaluator, as before. The
+  time chunks count such values once against the series limit.
+
+  A line holding both keys is a different case: Loki keeps the first of them in line order
+  (the rule of semantics/extracted-metric-known-differences), and the canonical value does
+  not keep the order, so such a value leaves the window to the raw evaluator, as before.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'avg_over_time({job="ka"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Lines alternating `{"a_b":"v0","duration_ms":N}` and `{"a.b":"v0","duration_ms":N}`.
+compare:
+  mode: observed
+  fields: [status, series count, series labels, values]
+  expect: |
+    Loki's 200: one series per value of a_b, whichever key each line held, with Loki's
+    values, under a buffered bound the window's raw rows pass.
+gap:
+  status: fixed
+  fixed_by: 'verified against recorded Loki answers in TestBareRootAlikeKeysMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0), and on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack (issue 2072)'
+  visual: none
+  visual_reason: 'a 500 becomes Loki''s 200 at a buffered bound past the raw read; the series and values are the raw evaluator''s where its read fits, held by the recorded API differential'
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels, mergeAlikeRootSeries) and internal/proxy/bare_root_chunks.go'
+  loki: 'one series for keys it names alike, 200 at any answer size'
+  proxy: 'the raw evaluator answered such a window: 500 past -backend-max-buffered-response-bytes'
+  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle); TestMergeAlikeRootSeries, TestUnionBucketsAndSharesBucket, TestRootChunksNameAtTheLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator and TestBareRootChunksLeaveToTheRawEvaluator (internal/proxy)'
+  note: 'issue 2072 item 3. Not covered here: both keys on one line (Loki keeps the first in line order; the proxy''s log path, label filters and raw evaluator do not), first and last over time when both values hold a bucket, and VictoriaLogs'' own collision of a nested object and a dotted key (a {"b":..} and "a.b" both stored as a.b, the last kept).'
+  clusters: []

@@ -7,6 +7,7 @@ import (
 	fj "github.com/valyala/fastjson"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ import (
 // No raw row crosses the backend, so the read is bounded by the series the query has, not by the lines of the range.
 //
 // The read answers only what the raw evaluator would answer byte for byte; every other shape (a range shorter than
-// the step, no bucket grid, a stored field the canonical value does not carry, two values that name one Loki series,
+// the step, no bucket grid, a stored field the canonical value does not carry, one value holding two keys Loki names alike,
 // a failed or oversized read) goes on to the raw evaluator as before.
 
 // rootIdentityKey marks a translation that writes the root dynamic identity (lower Profile RootIdentity).
@@ -537,25 +538,143 @@ var rootStoredFields = map[string]bool{"_time": true, "_msg": true, "_stream": t
 
 // rootSeriesLabels turns the series the bucket stats read, named by the canonical value of their labels, into the
 // series of the answer, named by their Loki labels exactly as the raw evaluator names them (stream labels, the level
-// fields, the parsed labels under addBareParserMetricFields). ok is false when that cannot be proved: two values that
-// name one series, or a stored field of the selected rows the canonical value does not hold. read is consumed: each
-// series leaves it as it is named, so its canonical key and value are garbage before the next is named (a day of a
-// series per line held both sets of names at once otherwise).
+// fields, the parsed labels under addBareParserMetricFields). Two values that name one series (keys Loki names alike
+// on different lines, such as a.b on one and a_b on another) are one series in Loki: their buckets are merged
+// (mergeAlikeRootSeries). ok is false when the labels cannot be proved: one value holding two keys Loki names alike
+// (rootNamer.metric), two values whose buckets cannot be merged, or a stored field of the selected rows the canonical
+// value does not hold. read is consumed: each series leaves it as it is named, so its canonical key and value are
+// garbage before the next is named (a day of a series per line held both sets of names at once otherwise).
 func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) (map[string]manualSeriesSamples, bool) {
 	n := p.newRootNamer(ctx, exposure, spec)
 	defer n.close()
+	manualFunc := bareRootMergeFunc(spec.funcName)
 	out := make(map[string]manualSeriesSamples, len(read))
 	for canonical, entry := range read {
 		delete(read, canonical)
-		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
-		key := rawMetricJSON(n.metric(rootCanonicalValue(canonical, entry)))
-		if _, dup := out[key]; dup {
+		metric, ok := n.metric(rootCanonicalValue(canonical, entry))
+		if !ok {
 			return nil, false
 		}
+		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
+		key := rawMetricJSON(metric)
 		entry.Metric, entry.MetricKey = nil, true
+		if prev, dup := out[key]; dup {
+			if entry, ok = mergeAlikeRootSeries(manualFunc, prev, entry); !ok {
+				return nil, false
+			}
+		}
 		out[key] = entry
 	}
 	return out, true
+}
+
+// mergeAlikeRootSeries is the series of two canonical values that name one Loki series: Loki's window of that series
+// holds the samples of both. Every function the merge serves but first and last takes its window from the partials
+// of the buckets it holds, whichever value they came from (mergeUnwrapBuckets: the sums, the extremes, avg's sums and
+// counts, the means, counts and deviations of stddev and stdvar), so the buckets of both are kept in time order, a
+// bucket both hold twice. first and last pick a row by its time, which a bucket does not keep: a bucket both values
+// hold cannot be decided, and ok is false. The buckets holding lines (PresentBuckets) are the union of both. A folded
+// series is not merged.
+func mergeAlikeRootSeries(manualFunc string, a, b manualSeriesSamples) (manualSeriesSamples, bool) {
+	if manualFunc == "" || a.Folded || b.Folded || (a.PresentBuckets == nil) != (b.PresentBuckets == nil) {
+		return a, false
+	}
+	if (manualFunc == "first" || manualFunc == "last") && sharesBucket(a.Samples, b.Samples) {
+		return a, false
+	}
+	var ok bool
+	if a.Samples, ok = mergeBucketsInTime(a.Samples, b.Samples); !ok {
+		return a, false
+	}
+	if a.Counts, ok = mergeBucketsInTime(a.Counts, b.Counts); !ok {
+		return a, false
+	}
+	if a.Deviations, ok = mergeBucketsInTime(a.Deviations, b.Deviations); !ok {
+		return a, false
+	}
+	if a.PresentBuckets != nil {
+		if a.PresentBuckets, ok = unionBuckets(a.PresentBuckets, b.PresentBuckets); !ok {
+			return a, false
+		}
+	}
+	return a, true
+}
+
+// unionBuckets is the ascending union of two ascending lists of bucket edges, each edge once. ok is false for a list
+// out of order.
+func unionBuckets(a, b []int64) ([]int64, bool) {
+	if !slices.IsSorted(a) || !slices.IsSorted(b) {
+		return nil, false
+	}
+	out := make([]int64, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		var v int64
+		switch {
+		case j == len(b) || i < len(a) && a[i] < b[j]:
+			v, i = a[i], i+1
+		case i == len(a) || b[j] < a[i]:
+			v, j = b[j], j+1
+		default:
+			v, i, j = a[i], i+1, j+1
+		}
+		if n := len(out); n == 0 || out[n-1] != v {
+			out = append(out, v)
+		}
+	}
+	return out, true
+}
+
+// mergeBucketsInTime merges two ascending bucket lists into one, a before b at an equal time, so the lists of one
+// series (samples, counts, deviations) stay aligned bucket by bucket. ok is false for a list out of order.
+func mergeBucketsInTime(a, b []rangeMetricSample) ([]rangeMetricSample, bool) {
+	if !bucketsAscending(a) || !bucketsAscending(b) {
+		return nil, false
+	}
+	if len(b) == 0 {
+		return a, true
+	}
+	if len(a) == 0 {
+		return b, true
+	}
+	out := make([]rangeMetricSample, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if b[j].ts < a[i].ts {
+			out = append(out, b[j])
+			j++
+		} else {
+			out = append(out, a[i])
+			i++
+		}
+	}
+	out = append(out, a[i:]...)
+	return append(out, b[j:]...), true
+}
+
+// bucketsAscending reports a bucket list in time order (equal times allowed).
+func bucketsAscending(s []rangeMetricSample) bool {
+	for i := 1; i < len(s); i++ {
+		if s[i].ts < s[i-1].ts {
+			return false
+		}
+	}
+	return true
+}
+
+// sharesBucket reports two ascending bucket lists holding a bucket of the same time.
+func sharesBucket(a, b []rangeMetricSample) bool {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i].ts == b[j].ts:
+			return true
+		case a[i].ts < b[j].ts:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
 }
 
 // rootIdentitySeriesKey is the series key of a stats result of a root identity read (on): its canonical value, when
@@ -619,8 +738,10 @@ func (n *rootNamer) close() {
 	metadataMapPool.Put(n.pfBuf)
 }
 
-// metric is the Loki labels of the series of the canonical value.
-func (n *rootNamer) metric(value string) map[string]string {
+// metric is the Loki labels of the series of the canonical value. ok is false for a value holding two parsed keys
+// Loki names alike (a.b and a_b on one line): Loki keeps the first of them in line order, which the value does not
+// keep.
+func (n *rootNamer) metric(value string) (map[string]string, bool) {
 	fields := parseStreamLabelsUncached(value)
 	rawStream := fields["_stream"]
 	row := make(map[string]interface{}, len(fields))
@@ -628,10 +749,15 @@ func (n *rootNamer) metric(value string) map[string]string {
 	if v := fields["level"]; v != "" {
 		row["level"] = v
 	}
+	renamed := false
 	for name, value := range fields {
 		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
 			row[key] = value
+			renamed = renamed || n.lt.ToLoki(key) != key
 		}
+	}
+	if renamed && n.namesAlike(row) {
+		return nil, false
 	}
 	desc := n.p.logQueryStreamDescriptor(n.lt, rawStream, fields["level"], n.streamLabelCache, n.streamDescriptorCache)
 	metric := cloneStringMap(desc.translatedLabels)
@@ -641,7 +767,24 @@ func (n *rootNamer) metric(value string) map[string]string {
 		}
 	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
-	return metric
+	return metric, true
+}
+
+// namesAlike reports two parsed keys of a row that one Loki label name names. Only a row with a key the label
+// translator renames is asked.
+func (n *rootNamer) namesAlike(row map[string]interface{}) bool {
+	seen := make(map[string]struct{}, len(row))
+	for key := range row {
+		if key == "_stream" || key == "level" {
+			continue
+		}
+		name := n.lt.ToLoki(key)
+		if _, dup := seen[name]; dup {
+			return true
+		}
+		seen[name] = struct{}{}
+	}
+	return false
 }
 
 // rootStoredFieldsHeld reports whether every field VictoriaLogs stores for the selected rows is one the canonical value
