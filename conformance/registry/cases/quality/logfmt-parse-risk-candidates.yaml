@@ -80,7 +80,7 @@ compare:
     candidate probe alone.
 gap:
   status: fixed
-  fixed_by: 'perf/logfmt-risk-candidate-gate'
+  fixed_by: "#1099"
   impact: explore-visible
   effort: S
   area: 'internal/proxy/ordered_json_metric.go (logfmtParseRisk, logfmtParseRiskQueries, rememberedRisk, logfmtCandidatesState)'

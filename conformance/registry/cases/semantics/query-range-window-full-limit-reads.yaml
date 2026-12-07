@@ -87,7 +87,7 @@ compare:
     VictoriaLogs that an earlier request read.
 gap:
   status: fixed
-  fixed_by: 'fix/query-range-window-reuse-full-limit'
+  fixed_by: "#1063"
   impact: explore-visible
   effort: S
   area: 'internal/proxy/query_range_windowing.go fetchQueryRangeWindowBatch (window read limit), proxyLogQueryWindowed and fetchQueryRangeWindow'

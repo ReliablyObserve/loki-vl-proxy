@@ -1,0 +1,30 @@
+id: versions/backend-url-path-prefix
+title: 'A backend URL with a path keeps that path on every request the proxy sends'
+pending: true
+proves:
+  - backend-url-path-prefix
+consumer: operator
+why: |
+  With -backend=https://host/logs (VictoriaLogs served under a path behind a reverse proxy) the proxy overwrote the
+  URL path with the request path: queries went to https://host/select/..., the readiness probe to https://host/health,
+  so every query failed and /ready stayed 503 (issue #1340). Live tail alone kept the prefix. The same held for
+  -ruler-backend, -alerts-backend and -cold-backend.
+request:
+  scope: build
+  entry: 'go test ./internal/proxy -run "^(TestBackendRequestURLKeepsTheConfiguredPath|TestBackendUnderAPathPrefixReceivesEveryRequest|TestColdBackendUnderAPathPrefix)$"'
+compare:
+  mode: exact
+  expect: |
+    Every request (queries, label lookups, live tail, /health, the /metrics version and load probes, the ruler and
+    alerts views, the cold routes) reaches the backend under the configured path, with or without a trailing slash.
+gap:
+  status: fixed
+  fixed_by: "#1354"
+  impact: edge
+  effort: S
+  area: 'internal/proxy/backend_url.go backendRequestURL'
+  loki: 'n/a (the backends are the proxy''s own configuration)'
+  proxy: 'the request path replaced the configured path, so a backend under a path prefix was unreachable'
+  planned_test: 'TestBackendRequestURLKeepsTheConfiguredPath, TestBackendUnderAPathPrefixReceivesEveryRequest, TestColdBackendUnderAPathPrefix (internal/proxy)'
+  note: 'Reported in issue #1340.'
+  clusters: []

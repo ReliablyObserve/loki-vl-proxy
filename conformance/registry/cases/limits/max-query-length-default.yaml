@@ -40,7 +40,7 @@ compare:
     covers; a range of exactly 721h runs.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1489"
   impact: api-only
   effort: S
   area: 'cmd/proxy flag default -default-max-query-length (proxy.DefaultMaxQueryLength)'

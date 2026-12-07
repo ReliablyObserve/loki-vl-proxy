@@ -66,7 +66,8 @@ compare:
     field, its own name when it has none. both: the own names and the aliases. Every listed name has values.
 gap:
   status: fixed
-  fixed_by: "#1762"
+  fixed_by: "#1771"
+  note: 'Reported in issue #1762.'
   impact: explore-visible
   effort: S
   area: 'internal/proxy/field_mapping_labels.go, TranslateLabelsList, detected_labels, volume targetLabels'

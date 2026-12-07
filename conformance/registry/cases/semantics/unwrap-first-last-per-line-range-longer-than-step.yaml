@@ -55,7 +55,7 @@ compare:
     Loki's window value at every step.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1828"
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower unwrap_dynamic.go (dynamicIdentity); internal/proxy unwrap_dynamic_identity.go (dynamicWindowRange), query_lowering.go (dynamicIdentityFuncs)'

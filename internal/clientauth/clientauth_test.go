@@ -171,7 +171,7 @@ func TestParseAuthorization(t *testing.T) {
 	}
 }
 
-// conformance: client-authentication
+// conformance: client-authentication, quality/caller-authentication
 func TestAuthenticate_BasicAndBearer(t *testing.T) {
 	a := mustAuth(t, testUsers(t), Options{CacheTTL: time.Minute})
 	ctx := context.Background()

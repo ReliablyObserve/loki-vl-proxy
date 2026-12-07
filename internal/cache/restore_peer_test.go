@@ -83,7 +83,7 @@ func checkProgressSums(t *testing.T, p RestoreProgress) {
 // its peers, into memory and its disk, with the remaining TTL, and nothing it
 // does not replicate.
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestPeerRestore_WipedDiskRefillsReplicatedKeys(t *testing.T) {
 	f := newReplFleet(t, 3, 2, true, time.Second)
 	keys := fillFleet(t, f, 0, 300, 2048, 10*time.Minute)

@@ -30,6 +30,7 @@ compare:
 gap:
   status: fixed
   fixed_by: "#1832"
+  note: 'Reported in issue #1821.'
   impact: api-only
   effort: S
   area: "internal/proxy/step_align.go withLokiRangeBounds, internal/proxy/proxy.go handleQueryRange"
