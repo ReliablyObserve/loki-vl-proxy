@@ -193,7 +193,8 @@
       "internal/proxy/reserved_field_test.go",
       "internal/proxy/response_key_fence_ip_name_test.go",
       "internal/proxy/response_key_fence_parser_test.go",
-      "internal/proxy/response_key_fences_test.go"
+      "internal/proxy/response_key_fences_test.go",
+      "internal/queryplan/lower/unwrap_root_identity_test.go"
     ],
     "cache-restart-handover": [
       "cmd/proxy/answer_cache_ttl_test.go",
@@ -7419,6 +7420,7 @@
       "semantics/keep-before-unwrap-series-identity"
     ],
     "internal/queryplan/lower/unwrap_root_identity_test.go": [
+      "cache-response-key-versions",
       "semantics/unwrap-bare-root-series-bucket-merge",
       "semantics/unwrap-bare-root-sum-series"
     ],

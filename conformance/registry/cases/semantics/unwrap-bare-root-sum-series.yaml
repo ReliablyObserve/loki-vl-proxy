@@ -21,6 +21,11 @@ why: |
   than the step, and every shape the merge leaves, go to the raw evaluator, which already
   names Loki's series. Under a vector aggregation (`sum by (x) (sum_over_time(...))`) the
   sums add up whatever the series identity, so those queries keep their grouped stats.
+
+  An operand of a binary operation (`sum_over_time(...) * 2`, `sum_over_time(a) / sum_over_time(b)`)
+  is evaluated as a root of its own and names Loki's series too. The answers cached while the
+  series were the stream's and level's are fenced (`@unwrap-root-sum-series-v1:`,
+  lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -47,6 +52,6 @@ gap:
   area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
   loki: 'one series per stream and parsed label set'
   proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering (internal/queryplan/lower); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
-  note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner) and two keys Loki names alike (item 3, its own change).'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and such a sum under topk, sort_desc or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []

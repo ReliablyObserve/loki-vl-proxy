@@ -3582,6 +3582,7 @@
     "internal/queryplan/lower/unwrap_dynamic_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_dynamic_window_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_keep_test.go | semantics/keep-before-unwrap-series-identity",
+    "internal/queryplan/lower/unwrap_root_identity_test.go | cache-response-key-versions",
     "internal/queryplan/lower/unwrap_root_identity_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/queryplan/lower/unwrap_root_identity_test.go | semantics/unwrap-bare-root-sum-series",
     "internal/queryplan/lower/unwrap_stats_test.go | architecture-syntax-package-layering",

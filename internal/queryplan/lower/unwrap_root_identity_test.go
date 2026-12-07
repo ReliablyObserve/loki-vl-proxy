@@ -72,6 +72,38 @@ func TestRootDynamicUnwrapIdentity(t *testing.T) {
 	}
 }
 
+// A sum over time joined the root identity (issue 2072): its cached answers are fenced where its series changed, at
+// the root and in an operand of a binary operation the handlers evaluate as a root, not under a vector aggregation, a
+// ranking or a label_replace, and not for another function.
+//
+// conformance: semantics/unwrap-bare-root-sum-series, cache-response-key-versions
+func TestWritesRootSumIdentity(t *testing.T) {
+	const s = `sum_over_time({app="a"} | json | unwrap n [5m])`
+	for q, want := range map[string]bool{
+		s: true,
+		`sum_over_time({app="a"} | logfmt | unwrap n [5m])`: true,
+		s + ` * 2`:         true,
+		`vector(1) - ` + s: true,
+		s + ` / ` + s:      true,
+		`sum(` + s + `)`:   false,
+		`sum_over_time({app="a"} | json | unwrap n [5m]) by (app)`: false,
+		`topk(2, ` + s + `)`: false,
+		`label_replace(` + s + `, "x", "$1", "app", "(.*)")`:  false,
+		`avg_over_time({app="a"} | json | unwrap n [5m])`:     false,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`: false,
+		`sum_over_time({app="a"} | json n | unwrap n [5m])`:   false,
+		`sum_over_time({app="a"} | unwrap n [5m])`:            false,
+	} {
+		p := rangeAggPlan(q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", q)
+		}
+		if got := WritesRootSumIdentity(p); got != want {
+			t.Errorf("%s: WritesRootSumIdentity is %v, want %v", q, got, want)
+		}
+	}
+}
+
 // The root identity's text: the canonical value of the series (no hash) before the unwrap gate, the detected_level
 // chain every row needs, and the stats grouped by the value; without the profile flag the text is the stream's and
 // each line's, as before.

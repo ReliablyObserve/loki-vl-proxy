@@ -189,6 +189,25 @@ func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
 	return ok
 }
 
+// WritesRootSumIdentity reports a sum over time whose series are the root dynamic identity (rootIdentityParser) at
+// the root of p or in an operand of a binary operation at its root, which the handlers evaluate as a root of its own:
+// the series of such a sum were the stream's and level's before it joined the identity (issue 2072), so the proxy
+// fences their cached answers. Under a vector aggregation, a ranking or a label_replace its answers did not change.
+func WritesRootSumIdentity(p *queryplan.Plan) bool {
+	var walk func(n queryplan.Node) bool
+	walk = func(n queryplan.Node) bool {
+		switch n := n.(type) {
+		case *queryplan.RangeAgg:
+			_, ok := rootIdentityParser(n)
+			return ok && n.Op == logql.RangeSumOverTime
+		case *queryplan.BinOp:
+			return walk(n.L) || walk(n.R)
+		}
+		return false
+	}
+	return walk(p.Root)
+}
+
 // rootIdentityParser is the parser of a range aggregation whose series are a root dynamic identity.
 func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 	switch ra.Op {
