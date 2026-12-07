@@ -1,5 +1,5 @@
 id: semantics/parsed-empty-key-before-stream-label-listing
-title: Before the stream label names are listed, an empty JSON key over a stream label of its name is compared (open)
+title: A sum over a number comparison after a parser compares the stream label where the key is empty, before the names are listed
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -10,40 +10,48 @@ why: |
   Over a stream {app="w", status="502"} with the line {"status":"","method":"GET"}, Loki's json parser names the
   parsed key status_extracted="" and `| status >= 500` compares the stream label: the line is counted. The proxy
   reads the stream label after a parser only for the names of the tenant's stream label listing
-  (semantics/plain-name-after-parser-reads-stream-label), which runs in the background. Before it has run (the
-  first requests after start, and a name that was not in the last listing), VictoriaLogs' unpack_json writes the
-  empty value over the stored stream label, so the comparison drops the line.
+  (semantics/plain-name-after-parser-reads-stream-label), which runs in the background. Before it had run, the unpack
+  wrote the empty value over the stored stream label, so `sum(count_over_time({app="w"} | json | status >= 500 [5m]))`
+  counted 10 where Loki counts 13, on every request kind.
 
-  Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0): every
-  request kind of every query over app w differs before the listing (an instant sum counts 10 where Loki counts
-  13) and matches Loki after it. The same holds on main: this is no instant-only difference.
+  Decision (2026-12-07, option B): the unpack keeps the stored fields only where the answer cannot carry the parsed
+  key's label: a sum (of count_over_time, rate, bytes_over_time or bytes_rate, as in
+  semantics/json-number-filter-instant-sum) with no clause, or a by clause that names none of the keys the filter
+  compares and no <name>_extracted label, over one json or logfmt parser (lower.sumKeepsStoredFields, read from the
+  plan). The option is `keep_original_fields`: a name the row already holds keeps its value over the line's key,
+  empty or not, which is Loki's rule (VictoriaLogs lib/logstorage/pipe_unpack.go). `skip_empty_results` was measured
+  on the same shapes and covers the empty key only: a key with another value than the stream label of its name stayed
+  different before the listing. Either option on every guarded pipeline was rejected: log entries and series without
+  a sum gained <key>_extracted="<stored value>", which Loki never writes. Such sums carry the fence
+  @numeric-equality-v4:.
 
-  Measured options (owner decision):
-    a. `| unpack_json skip_empty_results` on the unpack of a pipeline the guarded numeric form writes: VictoriaLogs
-       keeps the stored value per row when the key is empty (lib/logstorage/pipe_unpack.go). The text of the
-       window before the listing counts 13 on both versions, equal to Loki and to the text after the listing. It
-       changes the text of every guarded numeric pipeline, so their recorded VictoriaLogs answers are recorded again
-       (measured with a one-off VictoriaLogs oracle probe over the fixture, not committed).
-    b. The same option inside the projected stats read of #2010 (`unpack_json fields (...) skip_empty_results`),
-       whose prototype measured 0.84-1.08x the whole unpack's cost.
-    c. List the tenant's stream label names before the first translation: one more VictoriaLogs call on a cold
-       tenant's first request, and it also covers a non-empty key.
+  Proof: TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0), every request kind,
+  before and after the listing, over a key that is empty, missing or holds another value than the stored one.
+  logfmt is proven for `sum` and `sum by (method)`, alone and under sort, topk,
+  label_replace, a scalar operation and an offset. `sum without` is held by the unit test only: Loki's own answer to it
+  over this data differs from run to run (two groups print the same labels).
+
+  Held open elsewhere: semantics/parsed-empty-key-before-listing-outside-sums,
+  semantics/parsed-empty-key-extracted-series-label, semantics/parsed-empty-key-extracted-log-label,
+  semantics/parsed-empty-key-over-structured-metadata, and the empty key with no stored field
+  (semantics/label-filter-numeric-error-label).
 request:
   scope: query-grammar
-  entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the cold runs over app w"
+  entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the sums over apps w, b, d, f, g, k, l and m"
   setup: "Send sum(count_over_time({app=\"w\"} | json | status >= 500 [5m])) to a proxy that has not listed the tenant's stream label names."
 compare:
   mode: exact
   fields: [status, series labels, values]
   expect: "Loki's count, which compares the stream label where the parsed key is empty."
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2034"
   impact: explore-visible
   effort: M
-  area: 'internal/queryplan/lower (the unpack of a parser stage); internal/proxy/plain_stream_labels.go (the background listing)'
+  area: 'internal/queryplan/lower/label_filter_numeric_guard.go (sumKeepsStoredFields, keepStoredUnpacks); internal/proxy/numeric_equality_fence.go'
   loki: 'the stream label is compared; the parsed empty key is status_extracted'
-  proxy: 'before the listing, the parsed empty key, which drops the line'
-  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, cold runs held in jsonNumberInstantKnown)'
+  proxy: 'the same for the sums named above'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus); TestSummedNumericUnpackKeepsStoredFields (internal/queryplan/lower)'
   clusters: []
   visual: none
   visual_reason: 'the stack lists the stream label names before its panels load; the difference shows only on a proxy that has not listed them'

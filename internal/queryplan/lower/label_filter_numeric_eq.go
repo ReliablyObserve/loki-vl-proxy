@@ -568,6 +568,27 @@ func selectWritesNumericEquality(sel *queryplan.LogSelect, detailsSummedAway boo
 	return false
 }
 
+// WritesKeptUnpack reports a plan with a sum whose log query's unpack keeps the stored fields (sumKeepsStoredFields),
+// at the root or under a ranking, label_replace or a binary operation: its answer cached before the unpack changed must
+// not be served.
+func WritesKeptUnpack(p *queryplan.Plan) bool {
+	return p != nil && holdsKeepingSum(p.Root)
+}
+
+func holdsKeepingSum(n queryplan.Node) bool {
+	switch n := n.(type) {
+	case *queryplan.VectorAgg:
+		return sumKeepsStoredFields(n) || holdsKeepingSum(n.In)
+	case *queryplan.Rank:
+		return holdsKeepingSum(n.In)
+	case *queryplan.LabelReplace:
+		return holdsKeepingSum(n.In)
+	case *queryplan.BinOp:
+		return holdsKeepingSum(n.L) || holdsKeepingSum(n.R)
+	}
+	return false
+}
+
 // numericErrorPipelineUnwrapped is NumericEqualityErrorPipeline of the stages without their unwrap stage, as the
 // lowering reads them (stripUnwrap).
 func numericErrorPipelineUnwrapped(stages []logql.Stage, detailsSummedAway bool) bool {

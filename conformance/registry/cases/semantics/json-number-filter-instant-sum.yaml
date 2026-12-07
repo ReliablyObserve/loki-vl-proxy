@@ -24,10 +24,11 @@ why: |
   2 raw reads (the first-slice probe, at most 3 rows, and the read of every line of the window); PR 1 probe and 1
   stats query. A repeat is served from the response cache as before.
 
-  Not covered here, held open:
-    - before the proxy has listed the tenant's stream label names, a JSON key present with an empty value over a
-      stream label of its name (semantics/parsed-empty-key-before-stream-label-listing);
-    - the series of a metric without a sum over such a key (semantics/parsed-empty-key-extracted-series-label).
+  A JSON key present with an empty value over a stream label of its name is compared as Loki compares it by these
+  sums before the stream label listing too (semantics/parsed-empty-key-before-stream-label-listing). Not covered
+  here, held open: the other shapes before the listing (semantics/parsed-empty-key-before-listing-outside-sums) and
+  the empty labels Loki writes (semantics/parsed-empty-key-extracted-series-label,
+  semantics/parsed-empty-key-extracted-log-label).
 request:
   scope: query-grammar
   entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the sums over app v and app w"

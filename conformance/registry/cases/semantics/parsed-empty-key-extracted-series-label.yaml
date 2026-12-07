@@ -1,5 +1,5 @@
 id: semantics/parsed-empty-key-extracted-series-label
-title: A metric without a sum over an empty JSON key named like a stream label leaves out Loki's empty name_extracted label (open)
+title: A metric series over an empty parsed key leaves out Loki's empty label (open)
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -10,11 +10,13 @@ why: |
   Over a stream {app="w", status="502"} with the line {"status":"","method":"GET"}, Loki's series of
   `count_over_time({app="w"} | json | status >= 500 [5m])` holds status_extracted="" next to status="502". The
   proxy's series of the same line have no status_extracted label; the values are Loki's once the proxy has listed
-  the tenant's stream label names. A sum, with or without a by clause, has no such label, so it is not affected
-  (semantics/json-number-filter-instant-sum).
+  the tenant's stream label names. A sum has such a label only where its by clause asks for it:
+  `sum by (status_extracted)` misses Loki's {status_extracted=""} series, and `sum by (status)` over a line whose
+  status key is empty with no stored field writes {} where Loki writes {status=""}. A sum with no clause is not
+  affected (semantics/json-number-filter-instant-sum).
 
   Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0) on every
-  request kind of count_over_time and rate over app w, before and after the listing.
+  request kind of count_over_time and rate over app w and of those two sums, before and after the listing.
 request:
   scope: query-grammar
   entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): count_over_time and rate over app w"

@@ -167,7 +167,7 @@ func TestNumericEqualityFenceBlankClass(t *testing.T) {
 		}
 		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{"query": {text}, "step": {"60"}}.Encode(), nil)
 		version := numericEqualityResponseVersion
-		if lower.SummedNumericFilter(plan) {
+		if lower.SummedNumericFilter(plan) || lower.WritesKeptUnpack(plan) {
 			version = numericSumStatsResponseVersion // a sum whose instant request VictoriaLogs' stats answer
 		}
 		for _, site := range []responseKeySite{responseKeyCompatQuery, responseKeyCompatQueryRange, responseKeyInnerQueryRange} {

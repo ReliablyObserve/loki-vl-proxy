@@ -529,6 +529,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 			recs[i].Loki[r.kind] = metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
 		}
 	}
+	recordLogAnswers(t, queries, recs)
 	byVersion := map[string][]diffProfile{}
 	var versions []string
 	for _, prof := range diffProfiles() {

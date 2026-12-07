@@ -281,6 +281,11 @@ why: |
   VictoriaLogs v1.49.0 and v1.54.0; the series themselves and a count of
   them still held).
 
+  Present empty value with no stored field of the name, recorded by TestJSONNumberFilterInstantMatchesLoki (Loki
+  engine, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-07): `sum(count_over_time({app="n"} | json | status >= 500 [5m]))`
+  answers 200 where Loki answers 400, on every request kind, and the log query drops the line Loki keeps with
+  __error__.
+
   This does not close overflow, present-empty, sanitized/extracted-key,
   adjacent-filter or general malformed-parser gaps. The 81-query storage
   oracle still counts 126/7286 differences (semantics/label-filter-numeric-equality).

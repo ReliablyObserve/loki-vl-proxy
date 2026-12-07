@@ -3,6 +3,7 @@ package querycorpus_test
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -91,16 +92,10 @@ var jsonNumberInstantQueries = []string{
 var jsonNumberInstantStreamNames = []string{"app", "pod", "service_name", "status"}
 
 // jsonNumberInstantKnown are the runs that differ from Loki, by query: version, state and request kind. A listed run
-// that matches fails too, so the list only shrinks.
-//   - Cold, over app w: a proxy that has not listed the tenant's stream label names yet reads the parsed key, which the
-//     unpack empties, where Loki reads the stream label of its name, on every request kind
-//     (semantics/parsed-empty-key-before-stream-label-listing; main answers the same).
-//   - Warm and cold, the series of a metric without a sum: Loki names a series with the parsed empty key
-//     status_extracted="", which the proxy's series leave out (semantics/parsed-empty-key-extracted-series-label).
-//     Warm, the values are Loki's. A sum has no such label.
+// that matches fails too, so the list only shrinks. Each entry names the registry case that holds it.
 var jsonNumberInstantKnown = func() map[string]unpackSumOpen {
 	kinds := []string{"instant", "step=range", "step<range", "step>range"}
-	runs := func(states ...string) []string {
+	runs := func(kinds []string, states ...string) []string {
 		var out []string
 		for _, v := range []string{"v1.54.0", "v1.49.0"} {
 			for _, s := range states {
@@ -111,37 +106,69 @@ var jsonNumberInstantKnown = func() map[string]unpackSumOpen {
 		}
 		return out
 	}
-	const cold, series = "semantics/parsed-empty-key-before-stream-label-listing", "semantics/parsed-empty-key-extracted-series-label"
+	const (
+		cold     = "semantics/parsed-empty-key-before-listing-outside-sums"
+		series   = "semantics/parsed-empty-key-extracted-series-label"
+		entries  = "semantics/parsed-empty-key-extracted-log-label"
+		metadata = "semantics/parsed-empty-key-over-structured-metadata"
+		noStored = "semantics/label-filter-numeric-error-label"
+	)
 	out := map[string]unpackSumOpen{}
-	for _, q := range jsonNumberInstantQueries {
-		switch {
-		case !strings.Contains(q, `{app="w"}`):
-		case strings.HasPrefix(q, "sum"):
-			out[q] = unpackSumOpen{cold, runs("cold")}
-		default:
-			out[q] = unpackSumOpen{series, runs("cold", "warm")}
+	add := func(id string, kinds, states []string, queries ...string) {
+		for _, q := range queries {
+			out[q] = unpackSumOpen{id, runs(kinds, states...)}
 		}
 	}
+	both, first, logs := []string{"cold", "warm"}, []string{"cold"}, []string{"logs"}
+	// Before the listing, outside the sums whose unpack keeps the stored fields.
+	add(cold, kinds, first,
+		`sum by (status) (count_over_time({app="w"} | json | status >= 500 [5m]))`,
+		`sum by (method) (sum_over_time({app="f",status="502"} | json | status >= 500 | unwrap n [5m]))`)
+	add(cold, logs, first, `{app="b"} | json | status >= 500`, `{app="l"} | logfmt | status >= 500`)
+	// The series Loki names with the empty parsed key.
+	add(series, kinds, both,
+		`count_over_time({app="w"} | json | status >= 500 [5m])`,
+		`rate({app="w"} | json | status < 600 [5m])`,
+		`sum by (status_extracted) (count_over_time({app="w"} | json | status >= 500 [5m]))`,
+		`sum by (status) (count_over_time({app="f"} | json | n > 1 [5m]))`)
+	// The log entries Loki labels with the empty parsed key; before the listing some are dropped too.
+	add(entries, logs, both,
+		`{app="w"} | json | status >= 500`,
+		`{app="f"} | json | n > 1`,
+		`{app="f"} | json | n > 1 | status = ""`,
+		`{app="f"} | json | n > 1 | status != ""`,
+		`{app="g"} | json | status > 300`)
+	// An empty or missing key over structured metadata, which a stream label listing does not hold.
+	add(metadata, kinds, both,
+		`sum by (status) (rate({app="d"} | json | status >= 500 [5m]))`,
+		`sum by (status) (count_over_time({app="r"} | json | status >= 100 [5m]))`)
+	add(metadata, logs, both,
+		`{app="d"} | json | status >= 500`,
+		`{app="r"} | json | status >= 100`,
+		`{app="m"} | logfmt | status >= 500`)
+	// An empty key with no stored field of its name: Loki fails the metric and keeps the log line with its error.
+	add(noStored, kinds, both,
+		`sum(count_over_time({app="n"} | json | status >= 500 [5m]))`,
+		`sum by (method) (count_over_time({app="n"} | json | status != 200 [5m]))`)
+	add(noStored, logs, both, `{app="n"} | json | status >= 500`)
 	return out
 }()
 
+// extractedValue matches a label of an answer that Loki names <key>_extracted, with a value.
+var extractedValue = regexp.MustCompile(`"\w+_extracted":"[^"]+"`)
+
 // TestJSONNumberFilterInstantMatchesLoki replays the recorded answers through the handlers: a sum of a count, a rate
-// or bytes over a number comparison after `| json` answers Loki's series and values on instant and range requests, on
-// VictoriaLogs v1.49 and v1.54, under the wrappers an instant sum is read under, before and after the proxy has listed
-// the tenant's stream label names. The runs that differ are held in jsonNumberInstantKnown.
+// or bytes over a number comparison after `| json` or `| logfmt` answers Loki's series and values on instant and range
+// requests, on VictoriaLogs v1.49 and v1.54, under the wrappers an instant sum is read under, before and after the
+// proxy has listed the tenant's stream label names, where the parsed key is empty or holds another value over a stream
+// label of its name too.
+// No answer carries a value in a <key>_extracted label that Loki does not write. The runs that differ are held in
+// jsonNumberInstantKnown.
 //
-// conformance: semantics/json-number-filter-instant-sum, semantics/parsed-empty-key-before-stream-label-listing, semantics/parsed-empty-key-extracted-series-label
+// conformance: semantics/json-number-filter-instant-sum, semantics/parsed-empty-key-before-stream-label-listing, semantics/parsed-empty-key-before-listing-outside-sums, semantics/parsed-empty-key-extracted-series-label, semantics/parsed-empty-key-extracted-log-label, semantics/parsed-empty-key-over-structured-metadata
 func TestJSONNumberFilterInstantMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
-	fix := jsonNumberInstantFixture()
-	var queries []metricQuery
-	for _, q := range jsonNumberInstantQueries {
-		p, err := planOfText(q)
-		if err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-		queries = append(queries, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: metricRequests(q, firstRangeOf(p.Root)), streamNames: jsonNumberInstantStreamNames})
-	}
+	queries := jsonNumberDifferentialQueries(t)
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, jsonNumberInstantAnswersPath, queries)
 	}
@@ -161,8 +188,9 @@ func TestJSONNumberFilterInstantMatchesLoki(t *testing.T) {
 				if !ok {
 					t.Fatalf("no Loki answer for %s %s: record them again", mr.kind, mq.q)
 				}
-				if failing := strings.Contains(mq.q, `{app="e"}`); failing != (loki.Status == 400) {
-					t.Fatalf("%s %s: Loki answers %d: only app e holds a line Loki fails to convert", mr.kind, mq.q, loki.Status)
+				failing := mr.kind != "logs" && (strings.Contains(mq.q, `{app="e"}`) || strings.Contains(mq.q, `{app="g"}`) || strings.Contains(mq.q, `{app="n"}`))
+				if failing != (loki.Status == 400) {
+					t.Fatalf("%s %s: Loki answers %d: apps e, g and n hold a value Loki fails to convert", mr.kind, mq.q, loki.Status)
 				}
 				for _, warm := range []bool{false, true} {
 					front := &metricFront{version: prof.version, answers: rec.VL[prof.version]}
@@ -174,8 +202,16 @@ func TestJSONNumberFilterInstantMatchesLoki(t *testing.T) {
 					if missing := answerRequests(run.missing); len(missing) > 0 {
 						t.Fatalf("%s %s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, state, mr.kind, mq.q, missing[0])
 					}
-					diff := parserErrorDiff(loki, run, false)
-					if diff == "" {
+					for _, label := range extractedValue.FindAllString(run.body, -1) {
+						if !strings.Contains(string(loki.Body), label) {
+							t.Errorf("%s %s %s %s writes %s, which Loki does not", prof.name, state, mr.kind, mq.q, label)
+							break
+						}
+					}
+					diff := ""
+					if mr.kind == "logs" {
+						diff, _ = logDiffOf(loki, run)
+					} else if diff = parserErrorDiff(loki, run, false); diff == "" {
 						if d := compareMetric(loki, run); len(d.classes) != 0 {
 							diff = fmt.Sprintf("another answer: %v", d.classes)
 						}
