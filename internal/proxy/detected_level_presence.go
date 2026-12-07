@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -383,7 +382,7 @@ func (p *Proxy) levelWitnessResponse(ctx context.Context, resp *http.Response) (
 		return false, err
 	}
 	body = withoutEmptyWitness(body)
-	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.Body = newMemoryBody(body)
 	resp.ContentLength = int64(len(body))
 	resp.Header.Del("Content-Length")
 	return false, nil
@@ -391,27 +390,29 @@ func (p *Proxy) levelWitnessResponse(ctx context.Context, resp *http.Response) (
 
 // withoutEmptyWitness takes the empty witness label out of every group of body in one pass, with the comma that joins
 // it to the label before it, else to the one after it: as removing every `,"__lw":""`, then every `"__lw":"",`, then
-// every `"__lw":""` would, without a copy of the body per form.
+// every `"__lw":""` would, without a copy of the body per form. The body is rewritten in place (it is the reader's
+// own copy): what is kept moves forward over what is cut, so nothing is written before it is read.
 func withoutEmptyWitness(body []byte) []byte {
 	empty := []byte(`"` + levelWitnessField + `":""`)
 	at := bytes.Index(body, empty)
 	if at < 0 {
 		return body
 	}
-	out := make([]byte, 0, len(body))
+	w, r := 0, 0
 	for at >= 0 {
-		from, to := at, at+len(empty)
+		from, to := r+at, r+at+len(empty)
 		switch {
-		case from > 0 && body[from-1] == ',':
+		case from > r && body[from-1] == ',':
 			from--
 		case to < len(body) && body[to] == ',':
 			to++
 		}
-		out = append(out, body[:from]...)
-		body = body[to:]
-		at = bytes.Index(body, empty)
+		w += copy(body[w:], body[r:from])
+		r = to
+		at = bytes.Index(body[r:], empty)
 	}
-	return append(out, body...)
+	w += copy(body[w:], body[r:])
+	return body[:w]
 }
 
 // detectedLevelPresence returns the level fields and body keys the stats query

@@ -80,6 +80,7 @@ func TestContract_Query_BareParserMetricCompatUnwrapVector(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
+	p.queryPlanLowering = false // the raw evaluator, which the root bucket merge (bare_root_bucket_merge.go) leaves what it cannot hold to
 	req := httptest.NewRequest("GET", "/loki/api/v1/query?query="+url.QueryEscape(`avg_over_time({app="api-gateway"} | json | unwrap duration_ms [5m])`)+"&time="+strconv.FormatInt(evalNanos, 10), nil)
 	resp := httptest.NewRecorder()
 
