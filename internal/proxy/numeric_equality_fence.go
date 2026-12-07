@@ -3,6 +3,7 @@ package proxy
 import (
 	"strings"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
@@ -14,6 +15,12 @@ import (
 // label were kept, and it dropped the values Loki fails to convert (semantics/label-filter-numeric-equality,
 // semantics/label-filter-numeric-error-label). v3 added the orderings and the guarded exact form.
 const numericEqualityResponseVersion = "@numeric-equality-v3:"
+
+// numericUnpackProjectionResponseVersion fences the metric answers cached before the counting read of such a query
+// unpacked only the fields its pipes read, keeping the stored ones (numeric_unpack_projection.go): the whole unpack
+// wrote a parsed key over a stream label or structured metadata of its name, which Loki keeps. A log query's reads
+// are not projected.
+const numericUnpackProjectionResponseVersion = "@numeric-unpack-keep-v1:"
 
 // numericEqualityResponseKeyVersion is the fence of a query whose plan writes such a comparison
 // (lower.WritesNumericEquality), read from the query's resolved plan after a screen of the text: the word json or
@@ -32,10 +39,14 @@ func numericEqualityAfterParser(query string) string {
 	if !equalityBeforeNumber(query) && !orderingBeforeNumber(query) {
 		return ""
 	}
-	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.WritesNumericEquality(plan) {
+	plan := resolvedPlan(fenceVariablesResolved(query))
+	if plan == nil || !lower.WritesNumericEquality(plan) {
+		return ""
+	}
+	if _, log := plan.Root.(*queryplan.LogSelect); log {
 		return numericEqualityResponseVersion
 	}
-	return ""
+	return numericEqualityResponseVersion + numericUnpackProjectionResponseVersion
 }
 
 // equalityBeforeNumber reports an equalityBeforeNumberAt anywhere in query, quoted text and comments included, or an

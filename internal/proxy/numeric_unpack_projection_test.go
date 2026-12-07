@@ -276,3 +276,32 @@ func TestNumericProjectionMemoReset(t *testing.T) {
 		t.Fatal("the lowering's read was kept")
 	}
 }
+
+// A metric whose counting read may be projected keys its answers apart from the ones cached with the whole unpack, on
+// every response key; a log query of the same pipeline keeps its key.
+func TestNumericUnpackProjectionResponseFence(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?step=60", nil)
+	sites := []responseKeySite{responseKeyCompatQuery, responseKeyCompatQueryRange, responseKeyInnerQueryRange}
+	for _, q := range []string{
+		`sum by (method) (count_over_time({app="a"} | json | status >= 500 [5m]))`,
+		`rate({app="a"} | logfmt | size > 1KB [5m])`,
+		`topk(2, sum(count_over_time({app="a"} | json | status = 200 [5m])))`,
+	} {
+		for _, site := range sites {
+			if got := responseKeyFences(r, q, site); !strings.Contains(got, numericUnpackProjectionResponseVersion) {
+				t.Errorf("%s on site %d: %q lacks the projection fence", q, site, got)
+			}
+		}
+	}
+	for _, q := range []string{
+		`{app="a"} | json | status >= 500`,
+		`sum(count_over_time({app="a"} | json | method = "GET" [5m]))`,
+		`sum(count_over_time({app="a"} [5m]))`,
+	} {
+		for _, site := range append(sites, responseKeyLogWindowShape) {
+			if got := responseKeyFences(r, q, site); strings.Contains(got, numericUnpackProjectionResponseVersion) {
+				t.Errorf("%s on site %d: %q carries the projection fence", q, site, got)
+			}
+		}
+	}
+}
