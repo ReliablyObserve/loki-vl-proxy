@@ -76,7 +76,7 @@ func run(dir, imports, anonymize, salt string) error {
 		if err := recordshapes.Check(out); err != nil {
 			return fmt.Errorf("%s not copied: %w", path, err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "imported_"+filepath.Base(path)), out, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "imported_"+filepath.Base(path)), out, 0o644); err != nil { // #nosec G703 -- recording tool run by hand: the operator names the directory, the file name is the base of the import
 			return err
 		}
 	}
