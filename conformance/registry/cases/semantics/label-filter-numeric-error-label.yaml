@@ -304,7 +304,7 @@ why: |
 
   Decision (#2010, 2026-12-04): the marked range read (stats_query_range) of a
   metric over one json or logfmt parser unpacks only the fields its pipes read:
-  `| unpack_json fields (...) skip_empty_results`. Chosen over re-reading the
+  `| unpack_json fields (...) keep_original_fields`. Chosen over re-reading the
   outgoing stats text (it raised the query-text-site ratchet): the lowering
   gives the typed stats read (lower.StatsRead), kept only when it prints the
   translated text; the window phase derives it; the routes that build the
@@ -319,8 +319,8 @@ why: |
   whole base; the lookup of the rows a projected read flags reads the
   projected base, because the whole unpack reads a `_time` key in the line as
   the row's time and missed the flagged row (500 where Loki answers 400).
-  Three range answers change, each to Loki's: an empty key over a stream label
-  of its name, a `_time` key, and a `_time` key on a line Loki fails to
+  Range answers change, each to Loki's: a key over a stream label or
+  structured metadata of its name, empty or with another value, a `_time` key, and a `_time` key on a line Loki fails to
   convert (400 where main answered 200) (TestNumericUnpackProjectionMatchesLoki,
   Loki engine 3.7.10 and VictoriaLogs v1.49.0 and v1.54.0, recorded). The
   instant requests read rows and keep the earlier answer (#2009). Window-phase
@@ -328,6 +328,15 @@ why: |
   Counted in loki_vl_proxy_internal_operation_total{operation="stats_unpack_projection"}.
   Performance: BenchmarkNumericCountingRead, BenchmarkNumericCountingReadMemoMiss,
   BenchmarkNumericCountingReadWindowPhase, TestNumericUnpackProjectionVLCost.
+
+  Decision (2026-12-07): the projected unpack writes `keep_original_fields`,
+  not `skip_empty_results`: a name the row holds keeps its value over the
+  line's key, empty or not, which is Loki's rule. skip_empty_results covered
+  the empty key only, so a key with another value than the stream label of its
+  name stayed different before the stream label listing. Still different on
+  the projected read: a present but empty key with no stored field of the
+  name, which VictoriaLogs' unpack does not tell from a missing key (Loki
+  fails the comparison with 400, and groups it under {name=""}).
 
 request:
   method: GET

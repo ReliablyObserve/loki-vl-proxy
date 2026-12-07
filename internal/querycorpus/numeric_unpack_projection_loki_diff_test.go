@@ -28,8 +28,8 @@ var numericProjectionQueries = []string{
 
 // numericProjectionFixture holds json lines (app p) and logfmt lines (app q) of two streams each: one stream has a
 // stream label named like the compared key (code), the other none. Beside clean lines with the key, lines miss it, hold
-// it empty over the stream label of its name (Loki names the parsed value code_extracted and compares the label; the
-// whole unpack wrote the empty value over it), hold a key the query never reads, a nested object, and a _time key
+// it empty or with another value over the stream label of its name (Loki names the parsed value code_extracted and
+// compares the label; the whole unpack wrote the line's value over it), hold a key the query never reads, a nested object, and a _time key
 // (Loki keeps the entry at its own time; the whole unpack moved it). One json and one logfmt line in the middle hold a
 // _time key and values Loki fails to convert, so the windows that hold them answer Loki's 400.
 func numericProjectionFixture(*queryplan.Plan) metricFixture {
@@ -61,6 +61,9 @@ func numericProjectionFixture(*queryplan.Plan) metricFixture {
 		case 2:
 			// A nested object and a key the query never reads.
 			lines = append(lines, line{1, `{"code":"` + c + `","req":{"method":"PUT","path":"/a"},"size":"` + s + `","method":"` + m + `"}`})
+		case 4:
+			// The key holds another value than the stream label of its name: Loki compares the label.
+			lines = append(lines, line{0, `{"code":"200","size":"` + s + `","method":"` + m + `"}`}, line{2, "code=200 size=" + s + " method=" + m})
 		case 3:
 			// A _time key: Loki keeps the entry at its own time.
 			lines = append(lines, line{1, `{"_time":"2020-01-01T00:00:00Z","code":"` + c + `","size":"` + s + `","method":"` + m + `"}`})
@@ -82,8 +85,8 @@ func numericProjectionFixture(*queryplan.Plan) metricFixture {
 }
 
 // The range answers of a projected counting read are Loki's, on VictoriaLogs v1.49 and v1.54: on the lines the whole
-// unpack read alike, and on the two the projection changes, which move to Loki's answer (an empty key over a stream
-// label of its name, a _time key). The instant requests read rows and keep main's difference for those two lines
+// unpack read alike, and on those the projection changes, which move to Loki's answer (a key over a stream label of
+// its name, empty or not, and a _time key). The instant requests read rows and keep main's difference for those two lines
 // (they are recorded, not compared). The answers are recorded (LVP_RUN_ORACLES=1 records them).
 //
 // conformance: semantics/label-filter-numeric-error-label
@@ -125,7 +128,7 @@ func TestNumericUnpackProjectionMatchesLoki(t *testing.T) {
 				}
 				projected := false
 				for _, q := range sentStatsQueries(run.sent) {
-					projected = projected || strings.Contains(q, " skip_empty_results ")
+					projected = projected || strings.Contains(q, " keep_original_fields ")
 				}
 				if !projected {
 					t.Errorf("%s %s %s: no read was sent with the projected unpack", prof.name, mr.kind, mq.q)

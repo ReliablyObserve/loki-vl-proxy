@@ -16,7 +16,7 @@ import (
 // The projected unpack of a numeric label filter's counting read (stats_query_range). The counting read (the stats
 // read with the conversion-error flag, countingStatsQuery) of a metric whose json or logfmt parser is followed by a
 // numeric, duration or size filter unpacks only the fields its pipes read: `| unpack_json fields (method, status)
-// skip_empty_results` in place of `| unpack_json`, which writes every key of every line.
+// keep_original_fields` in place of `| unpack_json`, which writes every key of every line.
 //
 // The projection is built on a LogsQL tree, never on the outgoing text:
 //   - the translation's lowering keeps the typed stats read of the query from the same build (lower.PlanQueryRead);

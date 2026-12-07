@@ -1107,7 +1107,7 @@ A rising `read_unmarked` share shows queries answered without Loki's conversion 
 stay near zero.
 
 The marked range read of such a metric (`stats_query_range`) unpacks only the fields its pipes read:
-`| unpack_json fields (method, status, ...) skip_empty_results` in place of `| unpack_json`, which writes every key of
+`| unpack_json fields (method, status, ...) keep_original_fields` in place of `| unpack_json`, which writes every key of
 every line. The proxy builds this read from the query plan's typed tree, never from the outgoing text, and only where
 the route that sends the read builds its stats from typed parts: a step equal to the range, and the bucket read of a
 count over a step shorter or longer than the range. Every other read keeps the whole unpack: an instant query, a

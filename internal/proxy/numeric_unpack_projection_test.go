@@ -99,7 +99,7 @@ func TestNumericCountingReadProjectsTheUnpack(t *testing.T) {
 					continue
 				}
 				counting++
-				projected := strings.Contains(q, "| unpack_json fields (__error__, __lvp_nc1, __preserve_error__, method, status) skip_empty_results |")
+				projected := strings.Contains(q, "| unpack_json fields (__error__, __lvp_nc1, __preserve_error__, method, status) keep_original_fields |")
 				if projected != tc.project {
 					t.Errorf("projected=%v, want %v: %s", projected, tc.project, q)
 				}
@@ -176,7 +176,7 @@ func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 		t.Fatal("a window phase read was remembered for the process")
 	}
 	out, _, outcome, _ = check.countingStatsQuery("/select/logsql/stats_query_range", url.Values{"query": {phasedRead}})
-	if outcome != projectionProjected || !strings.Contains(out.Get("query"), " | math ((_time - ") || !strings.Contains(out.Get("query"), "fields (__error__, __lvp_nc1, __preserve_error__, method, status) skip_empty_results") {
+	if outcome != projectionProjected || !strings.Contains(out.Get("query"), " | math ((_time - ") || !strings.Contains(out.Get("query"), "fields (__error__, __lvp_nc1, __preserve_error__, method, status) keep_original_fields") {
 		t.Fatalf("window phase read: %q %s", outcome, out.Get("query"))
 	}
 	// A phased text the check did not note (written without the check) is not admitted.

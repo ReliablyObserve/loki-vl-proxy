@@ -8,15 +8,15 @@ import (
 
 // ProjectUnpack narrows the one json or logfmt unpack of base to the fields the query reads after it: the fields the
 // pipes of base after the unpack read, and tail, the fields the pipes the caller appends to base read up to their first
-// stats pipe (StatsReads). The unpack becomes `unpack_json fields (...) skip_empty_results` (or unpack_logfmt): a
-// listed key that is missing or empty sets nothing, as the whole unpack sets nothing for a missing key. A key that is
-// not listed is not unpacked; no pipe reads it, and the stats answer holds only its groups and results.
+// stats pipe (StatsReads). The unpack becomes `unpack_json fields (...) keep_original_fields` (or unpack_logfmt). A key
+// that is not listed is not unpacked; no pipe reads it, and the stats answer holds only its groups and results.
 //
-// The one difference from the whole unpack: a listed key whose value is empty leaves the value the row already has
-// (a stream label or a stored field of the same name), where the whole unpack writes the empty value over it.
+// The difference from the whole unpack: a listed name the row already has (a stream label or a stored field) keeps the
+// row's value, where the whole unpack writes the line's value, empty or not, over it. That is Loki's reading: the
+// label or structured metadata keeps its name and the parsed key is named <name>_extracted.
 //
 // ok is false, and the caller keeps the whole unpack, for anything the read analysis does not know (default deny):
-// no unpack or more than one; an unpack with a condition, a source, a prefix, a field list or a flag; a pipe, filter
+// no unpack or more than one; an unpack with a condition, a source, a prefix, a field list or skip_empty_results; a pipe, filter
 // or stats function it has no rule for; a format template that reads fields; a read of _time, _msg, _stream or
 // _stream_id, of a wildcard, or of a name that is not letters, digits and underscores. VictoriaLogs refuses a field list that
 // names _time.
@@ -70,9 +70,9 @@ func UnpackProjection(base Query, tail, more []string) (Pipe, int, bool) {
 		}
 	}
 	if _, ok := base.Pipes[at].(PipeUnpackJSON); ok {
-		return PipeUnpackJSON{Fields: reads, SkipEmptyResults: true}, at, true
+		return PipeUnpackJSON{Fields: reads, KeepOriginalFields: true}, at, true
 	}
-	return PipeUnpackLogfmt{Fields: reads, SkipEmptyResults: true}, at, true
+	return PipeUnpackLogfmt{Fields: reads, KeepOriginalFields: true}, at, true
 }
 
 // StatsReads are the fields a stats pipe reads: its grouping fields, the fields of its functions and of their
@@ -106,16 +106,17 @@ func StatsReads(reads []string, p PipeStats) ([]string, bool) {
 	return reads, true
 }
 
-// wholeUnpackJSON reports an unpack_json of every key of _msg, with no condition, prefix or flag.
+// wholeUnpackJSON reports an unpack_json of every key of _msg, with no condition or prefix. It may keep the stored
+// fields already: the projected unpack does.
 func wholeUnpackJSON(u PipeUnpackJSON) bool {
 	return u.If == nil && (u.From == "" || u.From == "_msg") && len(u.Fields) == 0 && len(u.PreserveKeys) == 0 &&
-		u.ResultPrefix == "" && !u.KeepOriginalFields && !u.SkipEmptyResults
+		u.ResultPrefix == "" && !u.SkipEmptyResults
 }
 
 // wholeUnpackLogfmt is wholeUnpackJSON for unpack_logfmt.
 func wholeUnpackLogfmt(u PipeUnpackLogfmt) bool {
 	return u.If == nil && (u.From == "" || u.From == "_msg") && len(u.Fields) == 0 && u.ResultPrefix == "" &&
-		!u.KeepOriginalFields && !u.SkipEmptyResults
+		!u.SkipEmptyResults
 }
 
 // pipeReads appends the fields p reads; ok is false for a pipe it has no rule for.
