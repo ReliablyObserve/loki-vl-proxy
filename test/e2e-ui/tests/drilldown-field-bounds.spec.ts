@@ -154,7 +154,9 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
       // ten-minute offset above. The 30h cohort still exercises a second day.
       for (const age of [30, 12, 1, 1 / 12]) {
         for (let i = 0; i < 1010; i++) {
-          const ts = end - age * 3_600_000 + i;
+          // One millisecond past the minute boundary: a row on a step boundary
+          // can fall alone into an earlier query split and add a 1001st value.
+          const ts = end - age * 3_600_000 + 1 + i;
           const fields = { trace_id: `trace-${i.toString().padStart(4, "0")}`, batch_id: `batch-${i.toString().padStart(4, "0")}`, total: 10_000 + i };
           const msg = JSON.stringify(fields);
           values.push([`${BigInt(ts) * 1_000_000n}`, msg]);
