@@ -1,0 +1,38 @@
+id: semantics/parsed-empty-key-extracted-series-label
+title: A metric series over an empty parsed key leaves out Loki's empty label (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Over a stream {app="w", status="502"} with the line {"status":"","method":"GET"}, Loki's series of
+  `count_over_time({app="w"} | json | status >= 500 [5m])` holds status_extracted="" next to status="502". The
+  proxy's series of the same line have no status_extracted label; the values are Loki's once the proxy has listed
+  the tenant's stream label names. A sum has such a label only where its by clause asks for it:
+  `sum by (status_extracted)` misses Loki's {status_extracted=""} series, and `sum by (status)` over a line whose
+  status key is empty with no stored field writes {} where Loki writes {status=""}. A sum with no clause is not
+  affected (semantics/json-number-filter-instant-sum).
+
+  Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0) on every
+  request kind of count_over_time and rate over app w and of those two sums, before and after the listing.
+request:
+  scope: query-grammar
+  entry: "TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): count_over_time and rate over app w"
+  setup: "Send count_over_time({app=\"w\"} | json | status >= 500 [5m]) over a stream whose status label is also an empty JSON key."
+compare:
+  mode: exact
+  fields: [series labels]
+  expect: "Loki's series, status_extracted=\"\" included."
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'the series labels of a metric over a parser (internal/proxy metric answers)'
+  loki: 'the series holds status_extracted=""'
+  proxy: 'the series has no status_extracted label'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, held in jsonNumberInstantKnown)'
+  clusters: []
+  visual: none
+  visual_reason: 'a label with an empty value is not shown in a Grafana legend; the difference is in the API series only'
