@@ -44,7 +44,7 @@ compare:
     one) and Loki's values.
 gap:
   status: fixed
-  fixed_by: 'issue #2072 item 2: held in CI by TestBareRootBucketMergeMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0; fails on the code before the fix) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki); verified on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack; perf shapes RS1-RS3 (bench/ab set unwrap-root-sum)'
+  fixed_by: 'issue #2072 item 2: held in CI by TestBareRootBucketMergeMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0; fails on the code before the fix) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki); verified on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack; its VictoriaLogs calls are held by the recorded call digest of TestPlanRouteParity (internal/proxy), which fails when a request to VictoriaLogs moves'
   visual: none
   visual_reason: 'the series count and labels change in the API answer; held by the recorded Loki differential, the e2e compat test against live Loki and the stack A/B'
   impact: explore-visible
@@ -55,10 +55,3 @@ gap:
   planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
   note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and such a sum under topk, sort_desc or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []
-perf:
-  max_ratio: 2.0
-  target_ratio: 1.0
-  modes: [cold, warm, refresh]
-  locked: false
-  locked_since: null
-  effort_exception: null

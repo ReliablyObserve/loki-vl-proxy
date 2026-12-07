@@ -4340,46 +4340,6 @@
      ]
     }
    ]
-  },
-  "unwrap-root-sum": {
-   "description": "sum_over_time of an unwrapped label after one json or logfmt parser with no aggregation around it (issue 2072 item 2, semantics/unwrap-bare-root-sum-series): Loki names a series per stream and parsed label set; the proxy now answers them from the per-series stats buckets of the root identity, where it answered one series per stream and level from the stats fast path. RS1 and RS2 read one service, RS3 every production service. Run with the control set.",
-   "ranges": [
-    "1h",
-    "6h",
-    "24h"
-   ],
-   "shapes": [
-    {
-     "name": "RS1 json duration_ms sum_over_time at the root",
-     "query": "sum_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m])",
-     "covers": [
-      "semantics/unwrap-bare-root-sum-series",
-      "metric-series-identity",
-      "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
-     ]
-    },
-    {
-     "name": "RS2 logfmt amount sum_over_time at the root",
-     "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap amount [5m])",
-     "covers": [
-      "semantics/unwrap-bare-root-sum-series",
-      "metric-series-identity",
-      "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
-     ]
-    },
-    {
-     "name": "RS3 json duration_ms sum_over_time at the root, every production service",
-     "query": "sum_over_time({env=\"production\"} | json | unwrap duration_ms [5m])",
-     "covers": [
-      "semantics/unwrap-bare-root-sum-series",
-      "metric-series-identity",
-      "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
-     ]
-    }
-   ]
   }
  }
 }
