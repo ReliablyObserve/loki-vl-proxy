@@ -10,7 +10,9 @@ why: |
 
   In the differential run the type difference is secondary on requests whose
   primary difference is the `_extracted` collision (semantics/extracted-
-  suffix-collision owns those clusters), so this case claims none.
+  suffix-collision owns those clusters). The 2026-12-05 run records the type
+  difference as the primary one on `size_bytes` and `retries`, and this case
+  claims those clusters.
 request:
   method: GET
   path: /loki/api/v1/detected_fields
@@ -33,4 +35,7 @@ gap:
   loki: 'int before duration before string (differential run in this case)'
   proxy: 'different type'
   planned_test: 'TestCompat_DetectedFieldsTypes (test/e2e-compat, group drilldown)'
-  clusters: []
+  clusters:
+    - '5cf9d51c'
+    - 'aab8ba65'
+    - 'e5b7c9dd'

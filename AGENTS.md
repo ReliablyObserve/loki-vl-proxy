@@ -536,6 +536,19 @@ base SHA. The baselines depend on what the change touches.
   place, the limit resolver (`internal/proxy/limit_resolver.go`, the limits registry and `TestLimitSites`), so similar
   queries get the same code. A query Loki rejects fast is rejected at the first step, with Loki's text and as fast as
   the base. No inline bound, no free-text limit error, and no VictoriaLogs status or text reaches a client.
+- **No row may differ from Loki (hard rule).** Full Loki compatibility is the goal on every level: status codes,
+  errorTypes, error texts, content types, data and performance. A PR body does not keep a row where Loki answers and
+  the proxy answers differently, for example `500 ResourceExhausted` where Loki answers 200. "The same as the base",
+  "main's route" and "a follow-up slice" are not reasons to keep it. Fix the row in the PR. If the owner decides to
+  leave it, name the row and the decision under "Not covered here" and keep the PR in draft. Check every route a
+  query can take, not only the optimised one: the regexp twin of an exact filter, the raw-row evaluator, the small
+  limit e2e variants, adversarial data where the sources disagree, and the production default limit with more data
+  than the limit. A buffering cap is never an answer. Memory stays bounded by chunking and streaming, and the answer
+  is Loki's.
+- **Reuse and centralise (hard rule).** Look for the existing mechanism and extend it before you write a new one:
+  the limit resolver for every limit, refusal and code, the one error layer, one shared time-chunked bounded reader,
+  answer streaming, the backend call budget and the registry. A second copy of a mechanism in another PR is a review
+  finding. Extract the shared helper and let both PRs use it.
 - When it is unclear which class the change is in, it touches a Loki component: compare with Loki.
 - State the class and the reason in the body, in the Local proof section. Name the baselines in the table headings:
   Loki version, VictoriaLogs version and the base SHA. A comparison with a baseline that does not apply is not
@@ -750,6 +763,49 @@ merge, not the head: `check_changelog_pr.py` reads the `git merge-tree` result w
 to main, is red while a pull request that changes `CHANGELOG.md` is stale across a release or its merge files an
 entry under a version whose tag lacks it. Do not merge a pull request whose `changelog-merge` status is pending or
 red: update the branch and check the entries are still under `[Unreleased]`.
+
+## Logging rules
+
+The proxy's logs have consumers the repository does not see: dashboards, alert rules, log queries and people who
+search them. [docs/logging.md](docs/logging.md) is the one page for every line, key, limit and flag.
+Rules 1, 3, 4 and 5 name a check. Rules 2, 6 and 7 are review rules: the reviewer reads the diff against them.
+
+1. **Evolution, not revolution.** The default output of a line stays compatible. A default change never renames or
+   removes a line body or a key, and never changes the meaning, unit or type of a key or the severity of a line.
+   Additive changes are always allowed (a new key, a new line, new documentation). A change that removes, merges,
+   limits or re-levels a line is opt-in through a flag (an existing flag if one fits). It may become a default only
+   when the pull request proves that no consumer depends on the old output. It keeps a way to restore the old output.
+   Check: the existing log tests stay unchanged, and a test pins the default output of the changed line.
+2. **Standard names and types.** Keys follow the OpenTelemetry semantic conventions (`http.*`, `url.*`, `server.*`,
+   `client.*`, `error.type`, `exception.*`, `event.name`) and the logs data model (severity, body, `trace_id`,
+   `span_id`).
+3. **Plain shape where no standard exists.** One JSON object per line. Flat keys. Scalar values only for a new key (no array, no
+   map, no nested object; the existing `proxy.steps`, `upstream.calls_by_type` and `severity` stay as they are). Stable snake_case names, or dotted names that follow the existing group. A key with no
+   convention starts with `loki_vl_proxy.`. One unit for each kind of value, in the key name (`_ms`, `_bytes`,
+   `_seconds`); a new duration is a float in milliseconds. A short human message as the body. Bounded values.
+   A request id is for the logs only: it is not sent to a backend, not part of a cache key and not a metric label.
+   Check: `TestLogSitesKeysAreInTheDocsAndFlat` rejects a key that is not a lower-case dotted or snake_case name.
+4. **No query text, client address or credential by default.** A line carries the hash and the length of a query
+   (`redactQuery`), not its text. `-debug-log-raw-queries` and `-slow-query-log-raw-queries` keep their behaviour.
+   The lines that carry query text today are listed in `rawQueryLogSites` in `internal/proxy/log_sites_test.go`.
+   Check: `TestLogSitesWriteNoRawQuery` fails for a new site that logs a query without a redaction helper.
+5. **Every line and key is in the docs table.** Each line body is a row of the table of log lines in
+   `docs/logging.md`: body, level, when, whether it is sampled and by which flag, main keys and the OpenTelemetry
+   convention status. Each key is a row of its key index. Check: `TestLogSitesLineBodiesAreInTheDocs` and
+   `TestLogSitesKeysAreInTheDocsAndFlat`.
+6. **A new limit or error class has a log key and a metric.** Add it to the table in `internal/config/limits.go`
+   (the flag, the error, the metric) and name its key in `docs/logging.md`.
+7. **A pull request that changes logs carries four things:** the update of the docs table, a test, a CHANGELOG
+   entry, and in its description a table of every log change with the columns: change, default changes (yes or no),
+   proof, and the flag that restores the old output.
+
+## Public repository hygiene
+
+This repository is public. Code, tests, docs, `AGENTS.md`, the CHANGELOG, commit messages and pull request text
+carry no deployment-specific name, address, identifier or internal tool name: no company or team name, no cluster,
+pod, tenant, host, datasource or dashboard name, no IP address and no name of an internal pipeline or tool.
+Production evidence appears only in neutral words and numbers (for example "one request made N calls").
+Check: grep the diff and the pull request text for such names before the review.
 
 ## Production investigations
 

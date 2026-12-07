@@ -247,12 +247,12 @@ func (p *Proxy) validateQuery(w http.ResponseWriter, query string, endpoint stri
 // make (a query the validation cache does not hold) counts toward its planning budget.
 func (p *Proxy) validateQueryCtx(ctx context.Context, w http.ResponseWriter, query string, endpoint string) (string, bool) {
 	if err := queryLengthLimit(query, p.limits().QueryLengthBytes); err != nil {
-		p.writeErr(w, context.Background(), err)
+		p.writeErr(w, correlationOnly(ctx), err)
 		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 		return "", false
 	}
 	if err := p.lokiNameError(query); err != "" {
-		p.writeError(w, http.StatusBadRequest, truncateQueryError(err))
+		p.writeErrorCtx(ctx, w, http.StatusBadRequest, truncateQueryError(err))
 		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 		return "", false
 	}
@@ -265,11 +265,11 @@ func (p *Proxy) validateQueryCtx(ctx context.Context, w http.ResponseWriter, que
 	if v.msg != "" {
 		if endpoint == "query" && v.buildLogQuery {
 			// Loki refuses a log query on the instant route before it builds the query's pipeline.
-			p.writeErr(w, context.Background(), lokierr.InstantLogQuery())
+			p.writeErr(w, correlationOnly(ctx), lokierr.InstantLogQuery())
 			p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 			return "", false
 		}
-		p.writeError(w, http.StatusBadRequest, truncateQueryError(v.msg))
+		p.writeErrorCtx(ctx, w, http.StatusBadRequest, truncateQueryError(v.msg))
 		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 		return "", false
 	}
@@ -477,14 +477,25 @@ func sanitizeLimit(limitStr string, maxLimit int) string {
 }
 
 func (p *Proxy) writeError(w http.ResponseWriter, code int, msg string) {
-	p.writeErrorCause(w, code, msg, nil)
+	p.writeErrorCauseCtx(requestLogContext(w), w, code, msg, nil)
+}
+
+// writeErrorCtx is writeError for a handler that holds the request's context: the log line carries the request id
+// and trace context of the other lines of the request, also when w is a recorder that holds no request.
+func (p *Proxy) writeErrorCtx(ctx context.Context, w http.ResponseWriter, code int, msg string) {
+	p.writeErrorCauseCtx(ctx, w, code, msg, nil)
 }
 
 // writeErrorCause writes the error as Loki's query frontend does (see
 // writeLokiErrorBody); cause, when set, is the full error behind msg and goes to
 // the log line only.
 func (p *Proxy) writeErrorCause(w http.ResponseWriter, code int, msg string, cause error) {
-	p.writeErrorShaped(w, code, msg, cause, writeLokiErrorBody)
+	p.writeErrorCauseCtx(requestLogContext(w), w, code, msg, cause)
+}
+
+// writeErrorCauseCtx is writeErrorCause with the request's context for the log line.
+func (p *Proxy) writeErrorCauseCtx(ctx context.Context, w http.ResponseWriter, code int, msg string, cause error) {
+	p.writeErrorShapedCtx(ctx, w, code, msg, cause, writeLokiErrorBody)
 }
 
 // errorShape writes an error body in the shape one Loki component uses.
@@ -494,6 +505,15 @@ type errorShape func(w http.ResponseWriter, code int, msg string)
 // another shape than its query frontend does: the ruler's Prometheus JSON, and
 // the http.Error text of the compactor and ruler.
 func (p *Proxy) writeErrorShaped(w http.ResponseWriter, code int, msg string, cause error, shape errorShape) {
+	p.writeErrorShapedCtx(requestLogContext(w), w, code, msg, cause, shape)
+}
+
+// writeErrorShapedCtx is writeErrorShaped with the request's context for the log line. The context only carries the
+// request id and trace context to the line: the line's keys are the same as without it.
+func (p *Proxy) writeErrorShapedCtx(logCtx context.Context, w http.ResponseWriter, code int, msg string, cause error, shape errorShape) {
+	if logCtx == nil {
+		logCtx = context.Background()
+	}
 	level := slog.LevelInfo
 	switch {
 	case code >= http.StatusInternalServerError:
@@ -501,14 +521,14 @@ func (p *Proxy) writeErrorShaped(w http.ResponseWriter, code int, msg string, ca
 	case code >= http.StatusBadRequest:
 		level = slog.LevelWarn
 	}
-	if p.log != nil && p.log.Enabled(context.Background(), level) {
+	if p.log != nil && p.log.Enabled(logCtx, level) {
 		attrs := []any{"code", code, "error", msg}
 		if cause != nil {
 			// The full error (VictoriaLogs' message, the transport error, the
 			// flag of a proxy queue) is for operators only.
 			attrs = append(attrs, "upstream_error", cause.Error())
 		}
-		p.log.Log(context.Background(), level, "request error", attrs...)
+		p.log.Log(logCtx, level, "request error", attrs...)
 	}
 	shape(w, code, msg)
 }
@@ -634,7 +654,12 @@ func (p *Proxy) logRequestError(ctx context.Context, status int, text string, er
 	}
 	// The step and bucket grid of a range metric read: which step sized a read that passed its bound.
 	attrs = readGridAttrs(ctx, attrs)
-	p.log.LogAttrs(context.Background(), level, "request error", attrs...)
+	logCtx := ctx
+	if logCtx == nil {
+		logCtx = context.Background()
+	}
+	// The request's context, so the line carries the request id with the other lines of the request.
+	p.log.LogAttrs(logCtx, level, "request error", attrs...)
 }
 
 // routeErrorShapes is the body shape Loki answers errors in, per route (the
@@ -1253,7 +1278,7 @@ func (p *Proxy) writeBackendError(w http.ResponseWriter, ctx context.Context, st
 // error contract as other Loki clients. Series-limit partial results are
 // produced by the series-limit paths, which still have an actual result.
 func (p *Proxy) writeGrafanaStatsFailure(w http.ResponseWriter, err error) {
-	p.writeErr(w, context.Background(), err)
+	p.writeErr(w, correlationOnly(requestLogContext(w)), err)
 }
 
 // shouldRecordBreakerFailure reports whether a failed backend call is evidence
@@ -1882,6 +1907,26 @@ type statusCapture struct {
 	wroteHeader  bool
 	// beforeHeader, when set, adds headers once, just before they are sent.
 	beforeHeader func(http.Header)
+	// logCtx, when set, is the context of the client request this writer answers. A log line written from a place that
+	// has only the writer reads it with requestLogContext.
+	logCtx context.Context
+}
+
+// requestLogContext is the context of the client request behind w, or context.Background when w does not belong to a
+// request that the request handler instruments. It lets a line written from a writer-only place (writeError) carry the
+// request id and trace context of the other lines of the request.
+func requestLogContext(w http.ResponseWriter) context.Context {
+	for depth := 0; w != nil && depth < 8; depth++ {
+		if sc, ok := w.(*statusCapture); ok && sc.logCtx != nil {
+			return sc.logCtx
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			break
+		}
+		w = u.Unwrap()
+	}
+	return context.Background()
 }
 
 // sendingHeader runs beforeHeader the first time the headers go out.

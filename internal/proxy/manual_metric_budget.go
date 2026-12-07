@@ -130,7 +130,7 @@ func newSeriesLimitError(ctx context.Context, limit int) error {
 			return lokierr.LimitReached(flagManualRangeMetricRowLimit, int64(limit), seriesLimitBudgetCause)
 		}
 	}
-	return lokierr.SeriesLimitOf(flagMaxStatsQuerySeries, limit, seriesLimitCause)
+	return limitExceeded(limitspec.QuerySeries, int64(limit), int64(limit)+1)
 }
 
 // tenantSeriesLimitContext is ctx for a check against the tenant's own series

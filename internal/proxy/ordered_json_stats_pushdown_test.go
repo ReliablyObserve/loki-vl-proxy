@@ -699,9 +699,11 @@ func TestLevelVolumePlainAndLogfmtUseStatsBuckets(t *testing.T) {
 func TestOrderedJSONMetricMaxBytesFlag(t *testing.T) {
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	row, _ := json.Marshal(map[string]string{"_time": stamp.Format(time.RFC3339Nano), "_msg": strings.Repeat("x", 1<<10), "_stream": `{app="test"}`})
+	// One immutable line for every handler: concurrent part reads must not append into a shared backing array.
+	line := append(append([]byte(nil), row...), '\n')
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for i := 0; i < 8; i++ {
-			_, _ = w.Write(append(row, '\n'))
+			_, _ = w.Write(line)
 		}
 	}))
 	defer backend.Close()

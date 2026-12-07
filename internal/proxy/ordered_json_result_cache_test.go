@@ -386,7 +386,7 @@ func TestOrderedJSONResultCacheExclusions(t *testing.T) {
 func TestOrderedJSONResultCacheFailureRecovery(t *testing.T) {
 	base := time.Unix(1700000400, 0).UTC()
 	shape := dlvBaselineShapes[1]
-	for _, mode := range []string{"backend", "row-limit", "cancelled"} {
+	for _, mode := range []string{"backend", "series-limit", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			backend, fixture := newDLVBaselineBackend(t, shape, base)
 			p := newDLVBaselineProxy(t, backend.URL, false)
@@ -399,10 +399,11 @@ func TestOrderedJSONResultCacheFailureRecovery(t *testing.T) {
 				fixture.fail.Store(true)
 				failed = doCompatProxyRequest(p, target, headers)
 				fixture.fail.Store(false)
-			case "row-limit":
-				p.rangeMetricRowLimit = 1
+			case "series-limit":
+				// A row limit no longer fails a request: it sizes the raw rows' time chunks (time_chunks_rows.go).
+				p.maxStatsQuerySeries = 1
 				failed = doCompatProxyRequest(p, target, headers)
-				p.rangeMetricRowLimit = 100
+				p.maxStatsQuerySeries = 0
 			case "cancelled":
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()

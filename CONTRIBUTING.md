@@ -262,7 +262,7 @@ the reports below list the gap.
 ## Code Style
 
 - Follow standard Go conventions (`gofmt -s`, `go vet`)
-- Use `slog` for structured logging
+- Use `slog` for structured logging, and follow the "Logging rules" in `AGENTS.md` (default output stays compatible, OpenTelemetry names, flat scalar keys, every line and key in `docs/logging.md`)
 - Add tests for all new functionality (TDD preferred)
 - Keep functions small and focused
 - Use `sync.Pool` for hot-path allocations

@@ -82,8 +82,6 @@ gap:
     independent causes. Snapshot ref4a63b99e; run44910591975 artifact14714026577; full response bodies were not
     retained.'
   clusters:
-    - b8948def
-    - b83eded0
     - ea3be474
     - f3a0eb76
     - aeac22da

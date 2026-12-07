@@ -162,6 +162,7 @@ VictoriaLogs, plus every variant above, and checks each against Loki.
 | 13107 | loki-vl-proxy-translated-metadata | Loki (underscores / translated) | off | Dedicated translated-metadata variant for the structured-metadata and line-body tests |
 | 13111 | loki-vl-proxy-otel-hybrid | OTel hybrid (underscores / hybrid) | off | Grafana `Loki (via VL proxy OTel hybrid)`: dotted and underscore metadata names, dotted names accepted in queries |
 | 13106 | loki-vl-proxy-native-metadata | native (underscores / native) | off | Grafana `Loki (via VL proxy native metadata)`: dotted metadata names |
+| 13113 | loki-vl-proxy-raw-limit | Loki (underscores / translated) | off | Raw-row read limits of 256 KiB (`-backend-max-decoded-response-bytes`, `-backend-max-buffered-response-bytes`, `-ordered-json-metric-max-bytes`): a window whose raw read passes them, for the nested-name guard stats test |
 | 13108 | loki-vl-proxy-no-metadata | Loki, `-emit-structured-metadata=false` | off | Structured metadata emission disabled |
 | 13103 | loki-vl-proxy-tail | Loki (default) | off | Synthetic tail mode, browser origin allowlist |
 | 13105 | loki-vl-proxy-tail-native | Loki (default) | off | Native VL tail mode |

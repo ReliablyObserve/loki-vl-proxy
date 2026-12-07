@@ -52,6 +52,8 @@ type pushdownFakeVL struct {
 	// (isLogfmtCandidateProbe), which guards leaves out.
 	candidates []string
 	raw        int
+	// counts counts the raw-row reader's span counts (orderedJSONCountPipe).
+	counts int
 	// listings counts stream_field_names calls.
 	listings int
 	// presence answers the level presence probe from the rows; otherwise the
@@ -1067,6 +1069,23 @@ func newPushdownFakeVL(t testing.TB, rows []pushdownRow, stored func(string) str
 					}
 				}
 				_, _ = w.Write([]byte(line))
+				return
+			}
+			if base, ok := strings.CutSuffix(query, " "+orderedJSONCountPipe.String()); ok {
+				// The raw-row reader's count of a span whose read passed a bound (time_chunks_rows.go).
+				n, b := 0, 0
+				for _, row := range fake.rows {
+					if ts := row.ts.UnixNano(); ts < start || ts >= end {
+						continue
+					}
+					if values, kept := fake.applyPipes(t, base, row); kept {
+						n, b = n+1, b+len(values["_msg"])
+					}
+				}
+				fake.mu.Lock()
+				fake.counts++
+				fake.mu.Unlock()
+				_, _ = fmt.Fprintf(w, "{\"n\":\"%d\",\"b\":\"%d\"}\n", n, b)
 				return
 			}
 			// A `| first 1 by (_time)` lookup is a guard answering its earliest row.

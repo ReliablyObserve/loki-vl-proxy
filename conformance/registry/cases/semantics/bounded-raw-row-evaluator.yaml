@@ -1,0 +1,83 @@
+id: semantics/bounded-raw-row-evaluator
+title: The raw-row evaluator of a `| json` or `| logfmt` metric reads a window past its read limits in time chunks and answers Loki's 200
+proves:
+  - parser-error-and-label-collision
+consumer: explore
+pending: true
+why: |
+  Where the VictoriaLogs stats cannot give Loki's exact answer (a parse-risk probe
+  flagged a line, or the nested value guard found sources that disagree), a `| json`
+  or `| logfmt` range or instant metric is answered by the raw-row evaluator
+  (`raw_rows/probe`). It read the window in one VictoriaLogs call, and its limits
+  bounded the whole request: a read past the decoded-body limit
+  (-backend-max-decoded-response-bytes, or -backend-max-buffered-response-bytes when
+  larger), -ordered-json-metric-max-bytes or -manual-range-metric-row-limit answered
+  `500 rpc error: code = ResourceExhausted` (or the row limit's 400), and it kept one
+  sample per row. Loki answers the same window with 200: its frontend splits the
+  range and each split fits its message size.
+
+  Decision (owner order 2026-12-04, "no 500 where Loki answers 200"; chosen over
+  raising the limits, which only moves the failure, and over eager parallel parts,
+  which would add VictoriaLogs calls to every window that fits one read): the limits
+  bound one read, not the request. A window that fits one read is read in one call,
+  as before. A read past a bound is dropped and its time span is read again in parts
+  sized from VictoriaLogs' count of its rows (one stats call that returns one row,
+  with the bytes a row of the dropped read took; four parts when the count is not
+  known; at most 1024), four reads at a time under one heavy-query slot taken for all
+  of them, as the parts of a split stats scan hold one (statsSplitFetch): a window
+  of many parts waits for admission once, and the replica's heavy-read bound holds, and a part past a bound is split again. Parts are merged
+  per series in time order as they arrive and dropped. Each row adds to its series
+  as it is read, and rows between the same two points of the evaluation grid (an
+  evaluation time, or one less the range) share one sample: every evaluation counts
+  both or neither, and the four functions the evaluator answers (count_over_time,
+  rate, bytes_over_time, bytes_rate) need only the window total. So a request holds
+  at most two samples per series and step whatever the rows, and the series are held
+  to the series limit through the limit resolver (seriesLimitCollecting with the
+  tenant's max_query_series) as each part is merged: Loki's own series-limit answer.
+  Only a single nanosecond whose rows pass a bound keeps that bound's error. A
+  mixed-parser plan keeps one read (its series order and error answers are not
+  proven over chunks). A pipeline error answer (JSONParserErr) is the same from one
+  read and from chunks (TestOrderedJSONGridRowsMatchOneRead).
+
+  The generic part is time_chunks.go (timeChunks: ordered results, at most readers
+  reads at once over every level of splitting, at most readers results waiting per
+  level, split on over, the first error cancels the reads and run waits for them).
+  The guard's race (semantics/nested-value-guard) counts the raw reads' bytes across
+  the parts.
+
+  Layer: proxy raw-row evaluator (collectOrderedJSONMetric, readOrderedJSONMetricRows).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({app="ngv"} | json | error_name=~"ErrX" | drop __error__, __error_details__ [1m]))'
+    start: now-6h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values over a window whose raw rows pass the
+    proxy's read limits. Unit: TestTimeChunksReadsInOrderWithinBounds,
+    TestTimeChunksStopsOnFirstError, TestSplitTimeSpan,
+    TestOrderedJSONSampleGridCanonicalKeepsEvaluations, FuzzOrderedJSONSampleGrid,
+    TestOrderedJSONGridSamplesBuildPerRowAnswer (grid samples build the per-row
+    answer for every function, range and step), TestOrderedJSONGridRowsMatchOneRead
+    (the chunked read equals one read at random caps, rows on chunk edges and several
+    rows at one nanosecond), TestParsedValueRestrictionOverCapReadsInChunks,
+    TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead,
+    TestParsedValueRestrictionFailedReadCountsOutcome (one nanosecond past the cap
+    keeps the cap's error). Against a real Loki (e2e-compat, semantics group):
+    TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki on loki-vl-proxy-raw-limit
+    (256 KiB read limits), the regexp twin at an instant and over a range.
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

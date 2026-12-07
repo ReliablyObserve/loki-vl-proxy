@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
@@ -439,6 +440,10 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		// A bucket row count reads less than the listing it stands in for
 		// (metadata_inventory.go).
 		return noAdmission, nil
+	case isRootFieldListing(ctx):
+		// The bucket merge's field listings of one selector read block headers only (3 to 5 ms on VictoriaLogs v1.54.0
+		// for a day of a million rows): a wait for a scan slot cost its request up to a second (bare_root_bucket_merge.go).
+		return noAdmission, nil
 	case p.heavyQueryLimiter != nil && (isHeavyBackendRequest(path, params, p.backendHeavyQueryMinRange) || statsExtentReadIsHeavy(ctx)):
 		limiter, operation, queueWait = p.heavyQueryLimiter, "backend_heavy_query_admission", p.heavyQueryLimiter.queueWait
 	case p.metadataScanLimiter != nil && (inventoryScan || isMetadataScanRequest(path, params, p.backendHeavyQueryMinRange)):
@@ -560,17 +565,62 @@ func (p *Proxy) sheddable(req *http.Request, a *backendAdmission) (*http.Request
 // trackSelectCall counts a VictoriaLogs select call as in flight until its
 // release runs (when its response body is closed), so the metadata-scan
 // limiter can tell this replica's calls from other clients' in VictoriaLogs'
-// running-select count.
-func (p *Proxy) trackSelectCall(path string, release func()) func() {
+// running-select count. A call whose answer was not read to its end (the proxy
+// stopped it: a raw read the bucket merge gave up, a client that left) stays
+// counted for selectStopGrace more: VictoriaLogs runs it until it notices the
+// closed connection, and counted as another client's work it kept this
+// replica's listings waiting for a slot (a second, measured on VictoriaLogs
+// v1.54.0). call (nil for a call that is no select) marks the answer read to
+// its end: the caller wraps the response body with it (selectCall.watch).
+func (p *Proxy) trackSelectCall(path string, release func()) (func(), *selectCall) {
 	if !strings.HasPrefix(path, "/select/") {
-		return release
+		return release, nil
 	}
 	p.selectCallsInFlight.Add(1)
+	call := &selectCall{}
 	var once sync.Once
 	return func() {
 		release()
-		once.Do(func() { p.selectCallsInFlight.Add(-1) })
+		once.Do(func() {
+			if call.ended.Load() {
+				p.selectCallsInFlight.Add(-1)
+				return
+			}
+			time.AfterFunc(selectStopGrace, func() { p.selectCallsInFlight.Add(-1) })
+		})
+	}, call
+}
+
+// selectStopGrace is how long a select call the proxy stopped stays counted as
+// its own: VictoriaLogs v1.54.0 ended a stopped raw read of 6 h within about a
+// second.
+var selectStopGrace = 2 * time.Second
+
+// selectCall is one tracked select call: ended once its answer was read to its
+// end.
+type selectCall struct{ ended atomic.Bool }
+
+// watch wraps the body of resp so that reading it to its end marks the call
+// ended; nil call or response: resp as it is.
+func (c *selectCall) watch(resp *http.Response) *http.Response {
+	if c == nil || resp == nil || resp.Body == nil {
+		return resp
 	}
+	resp.Body = &selectCallBody{ReadCloser: resp.Body, call: c}
+	return resp
+}
+
+type selectCallBody struct {
+	io.ReadCloser
+	call *selectCall
+}
+
+func (b *selectCallBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.call.ended.Store(true)
+	}
+	return n, err
 }
 
 // attachRelease keeps a slot until the response body is consumed or closed.

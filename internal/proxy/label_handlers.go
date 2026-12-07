@@ -770,14 +770,15 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
 	// detectedFieldsFor reads the fields of the window. Bound the slow
 	// log-scan path so a single Drilldown panel never blocks past
-	// drilldownScanTimeout. When that budget runs out the fields list is
-	// empty — Drilldown shows "no fields" rather than spinning forever, and
-	// the empty-cache guard prevents the empty result from sticking. A
-	// cancelled request, a call that hit -backend-timeout and any other failed
-	// call are errors, as on every other route.
-	// It returns the answer and the TTL to keep it for: a scan cut by the
-	// budget gives a degraded answer, kept for the near-now TTL only.
-	detectedFieldsFor := func(ctx context.Context) (any, time.Duration, error) {
+	// drilldownScanTimeout. A cancelled request, a call that hit
+	// -backend-timeout and any other failed call are errors, as on every
+	// other route.
+	// It returns the answer, the TTL to keep it for and whether the scan
+	// budget cut it: such an answer lists what was found (possibly nothing),
+	// is never kept by any cache, and is answered with Loki's warnings field
+	// (drilldownPartialWarning), never as a complete, silent empty list
+	// (detectedFieldsPartial).
+	detectedFieldsFor := func(ctx context.Context) (any, time.Duration, bool, error) {
 		scanCtx, scanCancel := p.withDrilldownScanTimeout(ctx)
 		defer scanCancel()
 		fields, _, err := p.detectFields(scanCtx, query, startRaw, endRaw, lineLimit)
@@ -787,7 +788,7 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 		scanTimedOut := errors.Is(scanCtx.Err(), context.DeadlineExceeded)
 		if err != nil {
 			if !drilldownScanBudgetSpent(ctx, scanCtx, err) {
-				return nil, 0, err
+				return nil, 0, false, err
 			}
 			p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_fields_handler", 0)
 			fields = nil
@@ -809,20 +810,23 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		return detectedFieldsPayload(fields), ttl, nil
+		return detectedFieldsPayload(fields), ttl, scanTimedOut, nil
 	}
 	lastAnswer := p.drilldownLastAnswerFor(r, "detected_fields", orgID)
 	var edge metadataEdgeAnswer
 	if lastAnswer.ok {
 		edge = p.serveDrilldownLastAnswer(w, r, r.Context(), lastAnswer, cacheKey, start, func(ctx context.Context) ([]byte, error) {
 			readStart := time.Now()
-			payload, ttl, err := detectedFieldsFor(ctx)
+			payload, ttl, partial, err := detectedFieldsFor(ctx)
 			if err != nil {
 				return nil, err
 			}
 			body, err := json.Marshal(payload)
 			if err != nil {
 				return nil, err
+			}
+			if partial {
+				return nil, detectedFieldsPartial{body: withLokiWarning(body, drilldownPartialWarning)}
 			}
 			p.setEndpointReadCacheWithTTL("detected_fields", cacheKey, body, ttl)
 			p.storeDrilldownLastAnswer(lastAnswer, readStart, body)
@@ -834,9 +838,14 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	}
 	var payload any
 	storeTTL := detectedFieldsTTL
+	partial := false
 	err := edge.err
 	if err == nil {
-		payload, storeTTL, err = detectedFieldsFor(r.Context())
+		payload, storeTTL, partial, err = detectedFieldsFor(r.Context())
+	}
+	if err == nil && partial {
+		p.writeDetectedFieldsPartial(w, r.Context(), cacheKey, start, payload)
+		return
 	}
 	if err != nil {
 		if p.serveStaleReadCacheOnError(r.Context(), w, "detected_fields", cacheKey, start, err) {
@@ -849,6 +858,40 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	p.observeDrilldownWait(r.Context(), lastAnswer, start)
 	p.storeAndWriteJSONAnswer(w, lastAnswer, start, "detected_fields", cacheKey, storeTTL, payload)
 	p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
+}
+
+// detectedFieldsPartial is a detected_fields answer cut by the Drilldown scan
+// budget (-drilldown-scan-timeout): the fields of what was read, with Loki's
+// warnings field. It is never kept by a cache; as an error it keeps a
+// detached read from storing it.
+type detectedFieldsPartial struct {
+	body []byte
+}
+
+func (e detectedFieldsPartial) Error() string {
+	return "detected fields scan cut by -drilldown-scan-timeout"
+}
+
+// writeDetectedFieldsPartial answers a request whose scan the budget cut: the
+// complete answer of the same window kept earlier when one exists (served
+// stale, as after a backend failure), else the partial answer with Loki's
+// warnings field. Both carry X-Proxy-Stale-Response, so no cache keeps them.
+func (p *Proxy) writeDetectedFieldsPartial(w http.ResponseWriter, ctx context.Context, cacheKey string, started time.Time, payload any) {
+	p.observeInternalOperation(ctx, "drilldown_scan_timeout", "detected_fields_partial", time.Since(started))
+	body, _, _, ok := p.staleEndpointCacheEntry(ctx, "detected_fields", cacheKey)
+	if !ok || len(body) == 0 {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			status := p.writeErr(w, ctx, err)
+			p.metrics.RecordRequest("detected_fields", status, time.Since(started))
+			return
+		}
+		body = withLokiWarning(raw, drilldownPartialWarning)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	markStaleResponse(w.Header())
+	_, _ = w.Write(body)
+	p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(started))
 }
 
 // handleDetectedFieldValues returns values for a detected field.
@@ -1192,7 +1235,7 @@ func (p *Proxy) lokiQueryParamValidation(endpoint string, next http.HandlerFunc)
 				return
 			}
 			if msg := lokiQueryParamError(rule, r, p.limits().QueryLengthBytes, p.lokiNameCheck()); msg != "" {
-				p.writeError(w, http.StatusBadRequest, truncateQueryError(msg))
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, truncateQueryError(msg))
 				p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 				return
 			}
