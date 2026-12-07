@@ -2231,6 +2231,7 @@
       "internal/logql/drop_keep_order_test.go",
       "internal/proxy/keep_rules_test.go",
       "internal/querycorpus/keep_matchers_metric_loki_diff_test.go",
+      "internal/querycorpus/plan_shadow_test.go",
       "internal/queryplan/lower/keep_blank_test.go",
       "test/e2e-compat/keep_names_matchers_test.go"
     ],
@@ -3140,6 +3141,7 @@
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go",
+      "internal/querycorpus/plan_shadow_test.go",
       "internal/queryplan/lower/parser_skip_test.go",
       "test/e2e-compat/parser_sum_metrics_test.go"
     ],
@@ -7094,7 +7096,9 @@
       "architecture-syntax-package-layering"
     ],
     "internal/querycorpus/plan_shadow_test.go": [
-      "architecture-syntax-package-layering"
+      "architecture-syntax-package-layering",
+      "semantics/keep-names-and-matchers",
+      "semantics/ungrouped-sum-skips-parsers"
     ],
     "internal/querycorpus/plancorpus/plancorpus_test.go": [
       "architecture-syntax-package-layering"
