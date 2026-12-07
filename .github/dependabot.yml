@@ -170,6 +170,10 @@ updates:
       day: monday
     cooldown:
       default-days: 7
+    ignore:
+      # Owned by the compatibility matrix; see the note above.
+      - dependency-name: "grafana/*"
+      - dependency-name: "victoriametrics/victoria-logs"
     groups:
       example-images:
         patterns: ["*"]
