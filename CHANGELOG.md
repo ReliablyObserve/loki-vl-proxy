@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.444.0] - 2026-12-07
+
 ### Fixed
 
 - A range function at the root over an unwrapped label after `| json` or `| logfmt`, such as `avg_over_time(... | json | unwrap duration_ms [5m])`, no longer answers `500` where some lines hold `a.b` and others `a_b`. Loki names both keys `a_b`, so they are one series. The per-series stats buckets (`avg`, `max`, `min`, `stddev` and `stdvar` over time) now fold that series from both keys. Before, the proxy left such a window to its row evaluator, which answered `500` past `-backend-max-buffered-response-bytes` where Loki answers `200` (registry case `semantics/unwrap-bare-root-alike-keys-merge`, issue #2072). Not covered: both keys on one line, where Loki keeps the first, and `first_over_time`/`last_over_time` when both keys fall in one bucket.
