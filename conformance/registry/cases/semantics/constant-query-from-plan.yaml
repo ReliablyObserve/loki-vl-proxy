@@ -29,7 +29,9 @@ why: |
   The plan now lowers a constant query to its operators
   (lower.ConstantPlan, internal/queryplan/lower/constant.go:
   physical.ScalarOp, VectorOp, Binary with its matching, and LabelMap for the
-  label_replace calls), and the query and query_range handlers evaluate them
+  label_replace calls; the binary lowering, internal/queryplan/lower/binop.go,
+  no longer names a binary operation of constants), and the query and
+  query_range handlers evaluate them
   (serveConstantQuery, internal/proxy/constant_plan.go) after the request's
   validation, alignment and the Grafana split residual, before the
   multi-tenant fan-out, the caches and any translation. The evaluation is
@@ -85,3 +87,10 @@ gap:
   loki: 'a constant query is evaluated from its constants at every evaluation time: a scalar on query, one series on query_range'
   proxy: 'answered from the plan''s operators with no VictoriaLogs request; main answered a bare number or vector(n) on query_range, and label_replace around vector(n) on both endpoints, as a log query'
   planned_test: 'TestConstantQueriesMatchLoki, TestConstantPlanEvaluation (internal/proxy); TestPlanLowersConstantQueries, TestPlanConstantQueryBounds (internal/queryplan/lower); TestPlanShadow (internal/querycorpus); TestPlanRouteParity'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -461,6 +461,7 @@
     "semantics/composed-parser-count-rate-bytes-vector-fold-values | query",
     "semantics/constant-query-from-plan | compare:exact",
     "semantics/constant-query-from-plan | gap:fixed",
+    "semantics/constant-query-from-plan | perf",
     "semantics/constant-query-from-plan | query",
     "semantics/count-over-stdvar-answers-variance | compare:observed",
     "semantics/count-over-stdvar-answers-variance | gap:fixed",
@@ -4356,7 +4357,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 137,
+    "shape_covers_distinct": 138,
     "shapes_path_only": 10,
     "unwired_items": 154,
     "wired_items": 562
@@ -5003,6 +5004,9 @@
     "aggregation-over-binary/B2 sum by over a ratio of two per-stream metrics",
     "aggregation-over-binary/B3 sum over a literal times count, instant",
     "aggregation-over-binary/B4 outer sum over ignoring(machine)",
+    "constant-queries/CQ1 vector(1)",
+    "constant-queries/CQ2 vector(1) + vector(2)",
+    "constant-queries/CQ3 vector(1) + vector(2), instant",
     "control/by service_name",
     "control/bytes_over_time by app",
     "control/detected_level volume",

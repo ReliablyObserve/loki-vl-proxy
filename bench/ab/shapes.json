@@ -4340,6 +4340,28 @@
      ]
     }
    ]
+  },
+  "constant-queries": {
+   "description": "Constant queries (numbers, vector(n), binary operations of them and label_replace around one), answered from the query plan with no VictoriaLogs request (semantics/constant-query-from-plan). CQ1 is a log query on main (one VictoriaLogs request, an empty streams answer), CQ2 the binary route's constant operands, CQ3 the instant fold.",
+   "ranges": ["1h", "24h"],
+   "shapes": [
+    {
+     "name": "CQ1 vector(1)",
+     "query": "vector(1)",
+     "covers": ["semantics/constant-query-from-plan", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "CQ2 vector(1) + vector(2)",
+     "query": "vector(1) + vector(2)",
+     "covers": ["semantics/constant-query-from-plan", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "CQ3 vector(1) + vector(2), instant",
+     "query": "vector(1) + vector(2)",
+     "instant": true,
+     "covers": ["semantics/constant-query-from-plan", "loki_api_v1_query"]
+    }
+   ]
   }
  }
 }

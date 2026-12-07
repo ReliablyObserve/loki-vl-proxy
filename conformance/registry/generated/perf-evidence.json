@@ -105257,6 +105257,7 @@
       "warm_p50": 0.007
     }
   ],
+  "semantics/constant-query-from-plan": [],
   "semantics/detected-fields-empty-answer": [
     {
       "baseline": "release",
