@@ -1421,19 +1421,31 @@ func TestQueryRangeWindow_DegradesBatchParallelismOnBackendUnavailable(t *testin
 		calls    atomic.Int64
 		failures atomic.Int64
 		inFlight atomic.Int64
+		overlap  sync.Once
 	)
+	// Closed when a second window read arrives while another is in flight.
+	overlapped := make(chan struct{})
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {
 			t.Fatalf("unexpected backend path: %s", r.URL.Path)
 		}
-		calls.Add(1)
+		call := calls.Add(1)
 		current := inFlight.Add(1)
 		defer inFlight.Add(-1)
 		_ = r.ParseForm()
 		time.Sleep(15 * time.Millisecond)
 
 		// Simulate an overloaded backend that rejects parallel window fetches.
+		// The first read stays in flight until another joins it, so the two
+		// reads of the first batch overlap however busy the machine is.
+		if call == 1 && current == 1 {
+			select {
+			case <-overlapped:
+			case <-time.After(5 * time.Second):
+			}
+		}
 		if current > 1 {
+			overlap.Do(func() { close(overlapped) })
 			failures.Add(1)
 			http.Error(w, "all the 1 backends for the user \"\" are unavailable for proxying the request", http.StatusBadGateway)
 			return

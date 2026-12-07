@@ -17,7 +17,8 @@ import (
 //   - a bound Loki has no counterpart of (Loki answers 200) answers Loki's 400 `limit reached while evaluating the
 //     query` as a last resort, after any lower-memory strategy of the operation (a binary operand over its sample
 //     bound is read again through the join's key filter first); the flag and value go to the request error log line;
-//   - Loki's own bound of 11,000 points per series answers Loki's text.
+//   - Loki's own bound of 11,000 points per series answers Loki's text, and so does Loki's max_query_series
+//     (QuerySeries: `maximum number of series (N) reached for a single query`).
 //
 // Every answer is counted in loki_vl_proxy_limit_hits_total{limit,outcome} where the error layer writes it
 // (writeFailure), and every lower-memory strategy that served a request over a bound where it ran.
@@ -60,6 +61,7 @@ var boundFlags = [limitspec.Count]string{
 	limitspec.JSONErrorMemoBytes:     flagJSONErrorCheckMemoMaxBytes,
 	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
 	limitspec.MetadataSeriesReadRows: flagMetadataSeriesMaxReadRows,
+	limitspec.QuerySeries:            flagMaxStatsQuerySeries,
 	limitspec.InventoryCountBudget:   flagInventoryCountBudget,
 	limitspec.InventoryCountSlowFor:  flagInventoryCountSlowFor,
 }
@@ -80,6 +82,7 @@ var boundWhat = [limitspec.Count]string{
 	limitspec.JSONErrorMemoBytes:     "bytes of marked query texts remembered",
 	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
 	limitspec.MetadataSeriesReadRows: "rows of one VictoriaLogs read with the structured-metadata series identity",
+	limitspec.QuerySeries:            "series of one metric answer",
 	limitspec.InventoryCountBudget:   "wait for one label inventory row count",
 	limitspec.InventoryCountSlowFor:  "time a scope with a slow row count lists without counting",
 }
@@ -115,6 +118,14 @@ func requestBoundsFrom(ctx context.Context) requestBounds {
 	return boundsOf(executionLimitsFrom(ctx))
 }
 
+// requestBounds is requestBoundsFrom(ctx) with the request's series bound (QuerySeries): -max-stats-query-series, or
+// the tenant's own max_query_series, as every metric route of the request reads it (resolvedMaxStatsQuerySeries).
+func (p *Proxy) requestBounds(ctx context.Context) requestBounds {
+	b := requestBoundsFrom(ctx)
+	b.values[limitspec.QuerySeries] = int64(p.resolvedMaxStatsQuerySeries(ctx))
+	return b
+}
+
 // Value is id's bound: the most the request may measure.
 func (b requestBounds) Value(id limitspec.ID) int64 { return b.values[id] }
 
@@ -129,8 +140,12 @@ func (b requestBounds) Check(id limitspec.ID, measured int64) error {
 // limitExceeded is the answer to a request that measured more than limit on id's bound. A check site whose
 // measure runs per sample keeps its own counter and calls it only on the failing branch.
 func limitExceeded(id limitspec.ID, limit, measured int64) error {
-	if id == limitspec.LokiPointsPerSeries {
+	switch id {
+	case limitspec.LokiPointsPerSeries:
 		return lokierr.TooManyPoints()
+	case limitspec.QuerySeries:
+		// Loki's own text; the typed cause tells the series limit apart for the routes that degrade on it.
+		return lokierr.SeriesLimitOf(flagMaxStatsQuerySeries, int(limit), seriesLimitCause)
 	}
 	return limitExceededBy(id, limit, &boundCause{id: id, limit: limit, measured: measured})
 }

@@ -345,7 +345,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 			// answers a smaller batch. A lost backend (502, no answer) whose
 			// reads the shared retry already repeated (doBackendRead) is not
 			// read again.
-			if retryable && batchSize > 1 && !(backendLost(err) && p.retriedByBackendRead(err)) {
+			if retryable && batchSize > 1 && (!backendLost(err) || !p.retriedByBackendRead(err)) {
 				nextBatchSize := max(1, batchSize/2)
 				p.metrics.RecordQueryRangeWindowDegradedBatch()
 				p.metrics.RecordQueryRangeWindowRetry()

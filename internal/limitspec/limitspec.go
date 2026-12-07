@@ -38,6 +38,9 @@ const (
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
 	MetadataSeriesReadRows
+	// QuerySeries is Loki's max_query_series: the series one metric answer may hold (-max-stats-query-series, or the
+	// tenant's own max_query_series). Loki's text; a Logs Drilldown request keeps the first series with a warning.
+	QuerySeries
 	// InventoryCountBudget bounds the wait for one validation row count of the label inventory
 	// (-inventory-count-budget); past it the bucket is listed without the count. InventoryCountSlowFor is how long a
 	// scope whose count ran past the budget lists without counting (-inventory-count-slow-for). Neither answers an
@@ -64,6 +67,7 @@ const (
 	UnitRows
 	UnitEntries
 	UnitBytes
+	UnitSeries
 	// UnitDuration is a time.Duration in nanoseconds.
 	UnitDuration
 )
@@ -98,6 +102,7 @@ var specs = [Count]struct {
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
+	QuerySeries:            {"max_stats_query_series", UnitSeries},
 	InventoryCountBudget:   {"inventory_count_budget", UnitDuration},
 	InventoryCountSlowFor:  {"inventory_count_slow_for", UnitDuration},
 }

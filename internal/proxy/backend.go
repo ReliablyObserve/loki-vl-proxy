@@ -508,12 +508,12 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 		return nil, err
 	}
 	req, release := p.sheddable(req, admission)
-	release = p.trackSelectCall(path, release)
+	release, call := p.trackSelectCall(path, release)
 	start := time.Now()
 	resp, err := p.doBackendRead(req, p.client)
 	p.metadataScanLimiter.detachCancel(admission.scan)
 	admission.observe(ctx, resp, err)
-	resp = attachRelease(resp, release)
+	resp = attachRelease(call.watch(resp), release)
 	duration := time.Since(start)
 	if p.metadataScanLimiter.wasShed(admission.scan) {
 		if resp != nil {
@@ -699,11 +699,11 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	if err != nil {
 		return nil, err
 	}
-	release := p.trackSelectCall(path, admission.Release)
+	release, call := p.trackSelectCall(path, admission.Release)
 	start := time.Now()
 	resp, err := p.doBackendRead(req, p.client)
 	admission.observe(ctx, resp, err)
-	resp = attachRelease(resp, release)
+	resp = attachRelease(call.watch(resp), release)
 	duration := time.Since(start)
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)

@@ -40,6 +40,45 @@ func (p *Proxy) readBufferedBackendBody(r io.Reader) ([]byte, error) {
 	return readBackendBody(r, int64(p.limits().BufferedBackendBodyBytes))
 }
 
+// memoryBody is a response body the proxy rewrote and holds in memory (unwrapStripResponse, levelWitnessResponse):
+// the next reader of the response takes its bytes as they are (takeMemoryBody) instead of copying them into a buffer
+// of its own. A stats answer passes two rewrites and the bucket read; on a day of a series per line (fifty answers of
+// about 13 MB) each copy was an allocation the size of the answer.
+type memoryBody struct {
+	bytes.Reader
+	b []byte
+}
+
+func (*memoryBody) Close() error { return nil }
+
+// newMemoryBody is a response body of b, which the response then owns.
+func newMemoryBody(b []byte) io.ReadCloser {
+	m := &memoryBody{b: b}
+	m.Reset(b)
+	return m
+}
+
+// takeMemoryBody returns the bytes of r when r is a memoryBody nothing has read yet, and empties it: the caller owns
+// the bytes, as it owns a buffer it reads the body into.
+func takeMemoryBody(r io.Reader) ([]byte, bool) {
+	m, ok := r.(*memoryBody)
+	if !ok || m.Len() != len(m.b) {
+		return nil, false
+	}
+	b := m.b
+	m.b = nil
+	m.Reset(nil)
+	return b, true
+}
+
+// limitedMemoryBody is readBodyLimited's answer for the bytes of a memoryBody.
+func limitedMemoryBody(b []byte, limit int64) ([]byte, error) {
+	if limit > 0 && int64(len(b)) > limit {
+		return b[:limit], errBodyTooLarge
+	}
+	return b, nil
+}
+
 func safeAddCap(parts ...int) int {
 	total := 0
 	for _, part := range parts {
@@ -55,6 +94,9 @@ func safeAddCap(parts ...int) int {
 }
 
 func readBodyLimited(r io.Reader, limit int64) ([]byte, error) {
+	if b, ok := takeMemoryBody(r); ok {
+		return limitedMemoryBody(b, limit)
+	}
 	if limit <= 0 {
 		return io.ReadAll(r)
 	}

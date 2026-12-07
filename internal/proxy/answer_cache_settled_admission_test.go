@@ -87,12 +87,14 @@ func TestAnswerCacheSettledTTLKeepsPartialAnswersNearNow(t *testing.T) {
 }
 
 // A Drilldown answer built after a failed or cut read is kept for the
-// near-now TTL only: detected fields and detected field values after the
-// scan ran out of -drilldown-scan-timeout (VictoriaLogs slower than the
-// budget), and detected labels after the level and service_name scan failed.
-// With or without a settled TTL, a repeat inside the near-now TTL is a hit,
-// and a repeat 20 minutes later, once VictoriaLogs answers in time, asks it
-// again: never the degraded answer for the settled TTL.
+// near-now TTL only: detected field values after the scan ran out of
+// -drilldown-scan-timeout (VictoriaLogs slower than the budget), and detected
+// labels after the level and service_name scan failed. With or without a
+// settled TTL, a repeat inside the near-now TTL is a hit, and a repeat 20
+// minutes later, once VictoriaLogs answers in time, asks it again: never the
+// degraded answer for the settled TTL. A detected fields answer the scan
+// budget cut carries Loki's warnings field and is kept by no cache: the
+// repeat asks VictoriaLogs again at once.
 //
 // conformance: cache-answer-settled-ttl
 func TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow(t *testing.T) {
@@ -103,9 +105,11 @@ func TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow(t *testing.T)
 		// degrade makes VictoriaLogs answer r the degraded way; false lets
 		// the request through.
 		degrade func(w http.ResponseWriter, r *http.Request) bool
+		// neverKept: the degraded answer is kept by no cache.
+		neverKept bool
 	}{
-		{"detected_fields", "/loki/api/v1/detected_fields?query=" + q + win, slowerThanTheScanBudget},
-		{"detected_field_values", "/loki/api/v1/detected_field/user/values?query=" + q + win, slowerThanTheScanBudget},
+		{"detected_fields", "/loki/api/v1/detected_fields?query=" + q + win, slowerThanTheScanBudget, true},
+		{"detected_field_values", "/loki/api/v1/detected_field/user/values?query=" + q + win, slowerThanTheScanBudget, false},
 		{"detected_labels", "/loki/api/v1/detected_labels?query=" + q + win, func(w http.ResponseWriter, r *http.Request) bool {
 			// The scan that supplies level and service_name fails; the
 			// stream label reads answer.
@@ -114,7 +118,7 @@ func TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow(t *testing.T)
 			}
 			http.Error(w, "all backends unavailable", http.StatusBadGateway)
 			return true
-		}},
+		}, false},
 	} {
 		for _, settled := range []map[string]time.Duration{nil, {tc.class: time.Hour}} {
 			t.Run(fmt.Sprintf("%s settled=%v", tc.class, settled != nil), func(t *testing.T) {
@@ -136,6 +140,14 @@ func TestAnswerCacheSettledTTLKeepsDegradedDrilldownAnswersNearNow(t *testing.T)
 				}
 				degraded.Store(false)
 				restore := cache.AdvanceClockForTesting(60 * time.Second)
+				if tc.neverKept {
+					s := settledGet(t, p, tc.target, "team-a")
+					restore()
+					if !strings.Contains(first.body, drilldownPartialWarning) || s.result != "miss" || s.calls == 0 || strings.Contains(s.body, drilldownPartialWarning) {
+						t.Fatalf("60s later: %+v, want a miss that reads the whole answer (degraded first answer %.160s)", s, first.body)
+					}
+					return
+				}
 				if s := settledGet(t, p, tc.target, "team-a"); s.result != "hit" || s.calls != 0 || s.body != first.body {
 					restore()
 					t.Fatalf("60s later: %+v, want the near-now hit a proxy without the setting gives", s)

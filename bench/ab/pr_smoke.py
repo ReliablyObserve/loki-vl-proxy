@@ -386,6 +386,19 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
     # Loki's whole request timed out and its answer was stitched from pieces (perf_matrix.stitched_reference):
     # the measured Loki receipt is that timeout, and the reference is checked piece by piece below.
     stitched = ref.get("reference_kind") == perf_matrix.STITCHED_KIND
+    # A shape that declares bounded_compare, whose answers were too large to keep: proved on their bounded summaries
+    # (perf_matrix.bounded_window_correctness), and only then; a smaller answer keeps the full comparison.
+    bounded = "bounded" in proof or ref.get("reference_kind") == perf_matrix.BOUNDED_KIND
+    if bounded:
+        problems = bounded_proof_problems(proof, shape, measured)
+        if problems:
+            return problems
+    cap = math.inf if bounded else perf_matrix.CORRECTNESS_BODY_CAP
+    # Loki answered no row and was asked once more (perf_matrix.EMPTY_REFERENCE_WAIT_S): its measured receipt is that
+    # empty answer, and the reference is the second read.
+    retried = "empty_reference_retry" in proof
+    if retried and empty_retry_problems(proof, shape, old, proof.get("extra_reads")):
+        return empty_retry_problems(proof, shape, old, proof.get("extra_reads"))
     endpoints = {t: answers.source_endpoint(measured[t].get("request_url")) for t in measured}
     if not isinstance(target_urls, dict) or set(target_urls) != set(measured) or any(v is None for v in endpoints.values()) or endpoints["loki"] in (endpoints["base"], endpoints["pr"]):
         return ["invalid or proxy-as-Loki measured source"]
@@ -395,7 +408,7 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
         if (any(measured[target].get(k) != receipt.get(k) for k in ("status", "response_bytes", "body_sha256", "answer_proof"))
                 or measured[target].get("end") != end or measured[target].get("history_start") != proof["history_start"]
                 or (not timeout or receipt.get("skipped") != "loki_timeout") and (
-                    type(receipt.get("response_bytes")) is not int or not 0 < receipt["response_bytes"] <= perf_matrix.CORRECTNESS_BODY_CAP
+                    type(receipt.get("response_bytes")) is not int or not 0 < receipt["response_bytes"] <= cap
                     or not re.fullmatch(r"[0-9a-f]{64}", receipt.get("body_sha256") or ""))):
             return ["original-window body provenance mismatch"]
         if (answers.source_endpoint(target_urls[target]) is None or measured[target]["request_url"] !=
@@ -408,7 +421,8 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
                     or receipt.get("skipped") and (receipt.get("response_bytes"), receipt.get("body_sha256")) != (None, None)):
                 return ["invalid original-window query contract"]
         elif not (receipt.get("status") == 200 and receipt.get("answer_proof") == "answer" or
-                receipt.get("status") in (400, 422, 500) and str(receipt.get("answer_proof", "")).startswith("rejection:")):
+                receipt.get("status") in (400, 422, 500) and str(receipt.get("answer_proof", "")).startswith("rejection:")
+                or retried and target == "loki" and receipt.get("status") == 200 and receipt.get("answer_proof") is None):
             return ["invalid original-window query contract"]
     if stitched:
         problems = stitched_reference_problems(ref, shape, query, secs, step, end, target_urls["loki"])
@@ -429,7 +443,7 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
     expected = perf_matrix.urllib.parse.urlsplit(perf_matrix.request_url(target_urls["loki"], shape, actual, secs, step, end))
     rejection = isinstance(ref.get("answer_proof"), str) and ref["answer_proof"].startswith("rejection:")
     cache = report.correctness_cache_projection(ref.get("cache_raw")) if not stitched else ref.get("cache")
-    observation = report.metadata_observation(shape, ref) and extra == 0
+    observation = report.metadata_observation(shape, ref) and (extra == 0 or retried)
     target_parities = {t: report.correctness_parity(shape, proof["targets"][t].get("facets")) for t in ("base", "pr")}
     if (url.scheme not in ("http", "https") or not url.netloc or
             (url.path, url.query) != (expected.path, expected.query) or ref.get("reference_skip") != ""
@@ -440,9 +454,46 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
         return ["original-window answer differs or reference incomplete"]
     if (not isinstance(proof["targets"]["base"].get("facets"), list)
             or proof["targets"]["base"].get("parity_vs_reference") != target_parities["base"]
-            or type(ref.get("response_bytes")) is not int or not 0 < ref["response_bytes"] <= perf_matrix.CORRECTNESS_BODY_CAP
+            or type(ref.get("response_bytes")) is not int or not 0 < ref["response_bytes"] <= cap
             or not re.fullmatch(r"[0-9a-f]{64}", ref.get("body_sha256") or "")):
         return ["incomplete original-window reference body"]
+    return []
+
+
+def bounded_proof_problems(proof, shape, measured):
+    """A bounded proof stands only for a shape that declares it, when an answer was above the body cap, on summaries
+    of the declared kind: the facets of each build are recomputed here from the summaries."""
+    spec = perf_matrix.bounded_spec(shape)
+    ref = proof.get("reference") or {}
+    sizes = [measured[t].get("response_bytes") for t in measured]
+    def summary_ok(summary):
+        return (isinstance(summary, dict) and summary.get("kind") == perf_matrix.BOUNDED_KIND
+                and (summary.get("top_n"), summary.get("order")) == (spec["top_n"], spec["order"])
+                and all(type(summary.get(k)) is int and summary[k] >= 0 for k in ("series", "points"))
+                and isinstance(summary.get("total"), str) and isinstance(summary.get("top"), list)
+                and len(summary["top"]) == min(spec["top_n"], summary["series"]))
+    if (spec is None or proof.get("bounded") != spec or ref.get("reference_kind") != perf_matrix.BOUNDED_KIND
+            or not any(type(n) is int and n > perf_matrix.CORRECTNESS_BODY_CAP for n in sizes)):
+        return ["invalid bounded comparison"]
+    if not summary_ok(ref.get("bounded")) or ref.get("cache_raw") != ref["bounded"].get("cache_raw"):
+        return ["incomplete bounded Loki summary"]
+    for target in ("base", "pr"):
+        entry = proof["targets"][target]
+        if not summary_ok(entry.get("bounded")) or entry.get("facets") != perf_matrix.bounded_facets(ref["bounded"], entry["bounded"]):
+            return ["invalid bounded comparison"]
+    return []
+
+
+def empty_retry_problems(proof, shape, old, extra):
+    """A metadata reference asked once more after Loki answered no row (perf_matrix.EMPTY_REFERENCE_WAIT_S): the first
+    answer is the measured one, empty, and recorded; the wait is the constant's; it was asked once."""
+    retry = proof.get("empty_reference_retry")
+    if (not isinstance(retry, dict) or extra != 1 or not answers.metadata_endpoint(shape)
+            or retry.get("wait_s") != perf_matrix.EMPTY_REFERENCE_WAIT_S
+            or retry.get("first") != {k: old.get(k) for k in ("status", "response_bytes", "body_sha256", "at")}
+            or old.get("status") != 200 or old.get("complete") is not False
+            or any(proof["targets"][t].get("answer_proof") != "answer" for t in ("base", "pr"))):
+        return ["invalid empty-reference retry"]
     return []
 
 

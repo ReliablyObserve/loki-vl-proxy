@@ -77,7 +77,7 @@ func (s *SharedContext) LeaveWith(why error) {
 		s.left = true
 	}
 	s.mu.Unlock()
-	if last && !(errors.Is(why, context.DeadlineExceeded) && s.deadlinePassed()) {
+	if last && (!errors.Is(why, context.DeadlineExceeded) || !s.deadlinePassed()) {
 		s.cancel()
 	}
 }

@@ -147,6 +147,25 @@ type querySemanticsCase struct {
 	// while answering the case: the route the case exists to prove (parsed_value_restriction/restricted is the
 	// restricted raw read, not the stats pushdown).
 	ExpectProxyOperation string `json:"expect_proxy_operation,omitempty"`
+	// Proxy names the proxy variant that answers the case: "" is the parity proxy, "line_keys" the proxy with
+	// -json-line-fields-as-line-keys on (loki-vl-proxy-line-keys in docker-compose.yml).
+	Proxy string `json:"proxy,omitempty"`
+}
+
+// lineKeysProxyURL is the proxy variant with -json-line-fields-as-line-keys on.
+var lineKeysProxyURL = envOr("PROXY_LINE_KEYS_URL", "http://localhost:13112")
+
+// querySemanticsProxy is the base URL of the proxy that answers tc.
+func querySemanticsProxy(t *testing.T, tc querySemanticsCase) string {
+	t.Helper()
+	switch tc.Proxy {
+	case "":
+		return proxyURL
+	case "line_keys":
+		return lineKeysProxyURL
+	}
+	t.Fatalf("case %s names an unknown proxy variant %q", tc.ID, tc.Proxy)
+	return ""
 }
 
 func querySemanticsOneSource(body string) error {
@@ -1046,6 +1065,7 @@ var matrixRangeWindowRE = regexp.MustCompile(`\[[0-9]+(ms|s|m|h|d|w|y)\]`)
 // conformance: loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
+	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lokiURL+"/ready", 30*time.Second)
 	// Use a unique canonical numeric tenant. The local stack enables numeric
 	// passthrough (AccountID=<OrgID>, ProjectID=0), so this isolates the matrix
@@ -1095,6 +1115,28 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 			},
 		}, tenant)
 	}
+	// JSON lines VictoriaLogs stores without their line (its _msg placeholder): the proxy with
+	// -json-line-fields-as-line-keys reads them as JSON lines of their fields, and the restriction keeps only the
+	// placeholder rows whose field upstream_service holds the value. The env label is not "production": the proxy
+	// shows such a stream with its JSON keys as labels and its line with sorted keys, which the selector-only cases
+	// over every production stream compare line by line with Loki. The second stream of the selector holds one
+	// stored line whose nested key spells the filtered label (upstream.service), as in matrix-restriction-json: the
+	// parse-risk probes read stored lines only (the placeholder rows are left out), find it, and send the metric to
+	// the raw-row evaluator. Without such a line the stats buckets answer and no read is restricted.
+	pushStreamForTenant(t, ingestionAnchor, streamDef{
+		Labels:         map[string]string{"app": "matrix-restriction-placeholder", "env": "placeholder", "query_semantics_run_id": tenant},
+		PlaceholderMsg: true,
+		Lines: []string{
+			`{"level":"error","msg":"request failed","upstream_service":"payment-service"}`,
+			`{"level":"info","msg":"request done","upstream_service":"auth-service"}`,
+			`{"level":"warn","msg":"request slow","upstream_service":"payment-service"}`,
+			`{"level":"info","msg":"request done"}`,
+		},
+	}, tenant)
+	pushStreamForTenant(t, ingestionAnchor, streamDef{
+		Labels: map[string]string{"app": "matrix-restriction-placeholder", "env": "placeholder", "line": "stored", "query_semantics_run_id": tenant},
+		Lines:  []string{`{"level":"error","msg":"busy","upstream":{"service":"payment-service"}}`},
+	}, tenant)
 	// The restriction over lines that hold a \u escape outside the filtered key: the read keeps only the line with
 	// the value and the lines with an escape and the key ID (logfmtKeyPattern), not every line with an escape.
 	pushStreamForTenant(t, ingestionAnchor, streamDef{
@@ -1120,6 +1162,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-json",query_semantics_run_id=%q}`, tenant), tenant)
+	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-placeholder",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-escapes",query_semantics_run_id=%q}`, tenant), tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		selector := fmt.Sprintf(`{app=%q,query_semantics_run_id=%q}`, witness.Stream.Labels["app"], tenant)
@@ -1175,11 +1218,11 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 			if tc.ExpectProxyOperation != "" {
 				name, outcome, _ := strings.Cut(tc.ExpectProxyOperation, "/")
 				operation = fmt.Sprintf(`loki_vl_proxy_internal_operation_total{operation=%q,outcome=%q} `, name, outcome)
-				operationBefore = proxyMetricValue(t, proxyURL, operation)
+				operationBefore = proxyMetricValue(t, querySemanticsProxy(t, tc), operation)
 			}
-			proxyStatus, proxyBody, proxyResp := querySemanticsGET(t, proxyURL, tc.Endpoint, params, tenant)
+			proxyStatus, proxyBody, proxyResp := querySemanticsGET(t, querySemanticsProxy(t, tc), tc.Endpoint, params, tenant)
 			if operation != "" {
-				if after := proxyMetricValue(t, proxyURL, operation); after <= operationBefore {
+				if after := proxyMetricValue(t, querySemanticsProxy(t, tc), operation); after <= operationBefore {
 					t.Fatalf("the proxy did not take the route %s for %s (%s %d -> %d)", tc.ExpectProxyOperation, tc.ID, operation, operationBefore, after)
 				}
 			}
