@@ -3283,6 +3283,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if p.handleMultiTenantFanout(w, r, "query_range") {
 		return
 	}
+	// A constant query is answered from its plan, with no VictoriaLogs request. A multi-tenant request reaches it once
+	// per tenant, through the fan-out above and its limits, as on main.
+	if p.serveConstantQuery(w, r, "query_range", logqlQuery, start) {
+		return
+	}
 	cacheKey := ""
 	// A range the settled steps cache evaluates (serveQueryRangeSteps) is part
 	// of a request: the request is cached, counted and recorded as a whole.
@@ -3822,12 +3827,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		p.log.Debug("query request", "logql", redactQuery(logqlQuery, p.debugLogRawQueries))
 	}
 
-	if body, ok := evaluateConstantInstantQuery(logqlQuery, r.FormValue("time")); ok {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
-		elapsed := time.Since(start)
-		p.metrics.RecordRequest("query", http.StatusOK, elapsed)
-		p.queryTracker.Record("query", logqlQuery, elapsed, false)
+	// A constant query is answered from its plan, with no VictoriaLogs request.
+	if p.serveConstantQuery(w, r, "query", logqlQuery, start) {
 		return
 	}
 	if p.handleMultiTenantFanout(w, r, "query") {

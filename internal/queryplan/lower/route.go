@@ -212,6 +212,9 @@ type QueryRoute struct {
 	// Binary is a binary operation: the handlers translate it, then evaluate each aggregation operand as a query of
 	// its own over the same request (the operand's lowered text, its window and offset), and combine the answers.
 	Binary bool
+	// Constant is a constant query (Constant): the handlers evaluate its operators at every evaluation time and send
+	// nothing to VictoriaLogs. It has no operand route.
+	Constant bool
 	// operands holds the routes of the aggregations, n of them: one for an aggregation at the root, one per
 	// aggregation operand of a binary operation (a number or vector(n) operand has none).
 	operands [2]MetricRoute
@@ -231,6 +234,10 @@ func (q *QueryRoute) Operands() []MetricRoute { return q.operands[:q.n] }
 func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, error) {
 	prof = prof.withAliasReads(p.Root)
 	var out QueryRoute
+	if _, ok, err := ConstantPlan(p.Root); ok {
+		out.Constant = true
+		return out, err
+	}
 	switch p.Root.(type) {
 	case *queryplan.Rank, *queryplan.LabelReplace:
 		// The lowering's own delegation of the whole query comes first, as for the other roots.

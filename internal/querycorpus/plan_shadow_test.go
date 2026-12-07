@@ -247,6 +247,19 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 				fail(fmt.Sprintf("%s: %q: lowering failed: %v", prof.name, q, lerr))
 				continue
 			}
+			if want, constant, _ := lower.ConstantPlan(plan.Root); constant {
+				// A constant query: the handlers evaluate the plan's operators and send nothing (proxy.ServesConstantQuery),
+				// so the row is held to those operators, and its answers to Loki by TestConstantQueriesMatchLoki
+				// (semantics/constant-query-from-plan), not to the translator's text, which no handler sends.
+				if !proxy.ServesConstantQuery(q) || !physical.Equal(want, got) {
+					fail(fmt.Sprintf("%s: %q: a constant query: the lowering writes %s, the handlers evaluate %s (served %v)", prof.name, q, encodeOrEmpty(got), encodeOrEmpty(want), proxy.ServesConstantQuery(q)))
+					continue
+				}
+				sec.Native++
+				sec.NativeLokiHeld++
+				sl.native++
+				continue
+			}
 			// A root the proxy evaluates is held to the proxy's route, which strips the parentheses that wrap the whole
 			// query before it translates the operand: the translator's misreading of them is not in that reference.
 			routed, divergence := routedRoot(plan)
@@ -577,6 +590,10 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	const rows = 300
 	echo := func(q string, p *queryplan.Plan, prof planProfile) (physical.Op, error) {
+		// A constant query is evaluated by the proxy from the plan's operators.
+		if lower.Constant(p.Root) {
+			return lower.Plan(p, prof.lowerProfile())
+		}
 		// A ranking or stddev is evaluated by the proxy: the operators it runs are the route's, not the translator's text.
 		if lower.RoutedBinary(p.Root) {
 			op, _, routed, err := proxy.BinaryOperandsPhysical(routedQuery(q), prof.operandTranslate)

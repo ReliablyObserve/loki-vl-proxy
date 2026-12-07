@@ -234,6 +234,13 @@ func (p *Proxy) runLoweringShadow(s *loweringShadow, in shadowInput) {
 			run.result(shadowBudget)
 			return
 		}
+		if lower.Constant(plan.Root) {
+			// A constant query is evaluated by the handlers from the plan's operators (serveConstantQuery): no text
+			// of it is sent, so the translator's is no reference.
+			run.construct += " constant"
+			run.result(shadowNotLowered)
+			return
+		}
 		// The plan holds no text: a root the proxy evaluates is screened for the route's reading of the query (ScreenRoute).
 		if err = lower.ScreenRoute(in.query, plan); err == nil {
 			lowered, err = s.lower(plan, in.profile())

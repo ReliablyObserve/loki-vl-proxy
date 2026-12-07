@@ -454,6 +454,8 @@ func dynamicIdentityScreen(query string) bool {
 // value as a number as Loki does where the translator writes the literal's exact text
 // (semantics/label-filter-numeric-equality; TestNumericEqualityAfterParserMatchesLoki holds the answers).
 //   - A label filter value the translator reads as syntax (misreadFilterValue).
+//   - A constant query (lower.Constant): the handlers evaluate its plan's operators (serveConstantQuery); a text for
+//     it is only asked for an operand the binary route translates, which keeps the translator's.
 //
 // A label named like a field VictoriaLogs reserves is served from the plan, which filters the stream tag where the
 // translator writes a field filter VictoriaLogs rejects or reads as its own (semantics/translator-writes-reserved-field-names;
@@ -464,7 +466,7 @@ func dynamicIdentityScreen(query string) bool {
 // the plan quotes it and the translator writes it bare, which VictoriaLogs rejects
 // (semantics/translator-writes-keyword-field-names-bare), as the corpus shadow and the log query flip already hold.
 func writesTranslatorText(plan *queryplan.Plan, prof lower.Profile) bool {
-	return !holdsEvaluatedLayer(plan.Root) && !lower.RoutedBinary(plan.Root) && !lower.WritesKeepUnwrapIdentity(plan) &&
+	return !lower.Constant(plan.Root) && !holdsEvaluatedLayer(plan.Root) && !lower.RoutedBinary(plan.Root) && !lower.WritesKeepUnwrapIdentity(plan) &&
 		!lower.UnwrapsReservedFieldOtherCase(plan) && !misreadFilterValue(plan.Root, misreadAny)
 }
 

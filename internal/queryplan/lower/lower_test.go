@@ -28,8 +28,6 @@ func TestPlanDelegatesEveryConstruct(t *testing.T) {
 		"BinOp set operator":                                   `sum(rate({app="a"}[5m])) and 1`,
 		"BinOp operand without empty nest":                     `sum without () (rate({app="a"}[5m])) / sum by (app) (sum without () (rate({app="a"}[5m])))`,
 		"LabelReplace operand Rank":                            `label_replace(topk(3, rate({app="a"}[5m]) > 1), "b", "$1", "app", "(.*)")`,
-		"VectorLit":                                            `vector(1)`,
-		"Scalar":                                               `1`,
 	} {
 		t.Run(construct, func(t *testing.T) {
 			expr, err := logql.Parse(q)

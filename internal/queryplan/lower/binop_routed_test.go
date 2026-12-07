@@ -68,9 +68,9 @@ func TestPlanLowersRoutedBinaries(t *testing.T) {
 	}
 }
 
-// Left to the translator: a set operator next to a number (Loki rejects it at parse) or a vector(n), a bool modifier
-// next to a vector(n) or between constants, a chain of constants (the proxy folds those itself), and a chain whose
-// operand the lowering does not write or that is a chain of numbers (the route folds `2 + 3` to a number).
+// Left to the translator: a set operator next to a number (Loki rejects it at parse) or a vector(n) next to a query, a
+// bool modifier next to a vector(n), and a chain whose operand the lowering does not write or that is a chain of numbers
+// (the route folds `2 + 3` to a number). A query of constants alone is lowered (ConstantPlan, TestPlanLowersConstantQueries).
 //
 // conformance: operator-and, operator-gt
 func TestPlanDelegatesRoutedBinaryEdges(t *testing.T) {
@@ -80,9 +80,6 @@ func TestPlanDelegatesRoutedBinaryEdges(t *testing.T) {
 		`1 unless ` + rate:                      "BinOp set operator",
 		rate + ` or vector(1)`:                  "BinOp set operator",
 		rate + ` > bool vector(1)`:              "BinOp bool",
-		`1 > bool 2`:                            "BinOp bool",
-		`1 + 2 * 3`:                             "BinOp constant operands",
-		`vector(1) + vector(2) * vector(3)`:     "BinOp constant operands",
 		rate + ` * (2 + 3)`:                     "BinOp operand BinOp",
 		rate + ` / (topk(2, ` + rate + `) + 1)`: "BinOp operand BinOp",
 	} {

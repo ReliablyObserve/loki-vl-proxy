@@ -106,6 +106,14 @@ func Plan(p *queryplan.Plan, prof Profile) (physical.Op, error) {
 		return nil, ErrBudgetExhausted
 	}
 	prof = prof.withAliasReads(p.Root)
+	// A constant query reads no log data: its operators are evaluated by the proxy (constant.go).
+	if op, ok, err := ConstantPlan(p.Root); ok {
+		if prof.KeepLine {
+			// A kept line is an option of log queries only, as for every metric query (metricLogQuery).
+			return nil, &NotLoweredError{Construct: Construct(p.Root) + " keepLine"}
+		}
+		return op, err
+	}
 	switch n := p.Root.(type) {
 	case *queryplan.LogSelect:
 		if keepsSpelling(n, prof) {

@@ -115,8 +115,6 @@ func TestRouteQueryComposesTheOperands(t *testing.T) {
 		// what the lowering leaves to the string translator keeps its name
 		{q: `rate({app="a"}[5m]) and rate({app="b"}[5m])`, req: instant, construct: "BinOp set operator"},
 		{q: `rate({app="a"}[5m]) > bool 1`, req: instant, construct: "BinOp bool"},
-		{q: `1 + 2`, req: instant, construct: "BinOp scalar operands"},
-		{q: `vector(1) + 2`, req: instant, construct: "BinOp constant operands"},
 		{q: `label_replace(rate({app="a"}[5m]), "x", "$1", "app", "(.*)") + 1`, req: instant, construct: "BinOp operand LabelReplace"},
 		{q: `topk(1, rate({app="a"}[5m])) + 1`, req: instant, construct: "BinOp operand Rank"},
 		{q: `(rate({app="a"}[5m]) + 1) / 2`, req: instant, construct: "BinOp operand BinOp"},

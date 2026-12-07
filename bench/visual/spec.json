@@ -1392,6 +1392,18 @@
    ]
   },
   {
+   "id": "explore-constant-vector",
+   "kind": "explore",
+   "query": "vector(1)",
+   "covers": [
+    "semantics/constant-query-from-plan",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/constant-query-from-plan"
+   ]
+  },
+  {
    "id": "explore-unwrap-conversion-error",
    "kind": "explore",
    "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))",

@@ -173,6 +173,20 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 		rec.Steps = uniqueSorted(append(rec.Steps, "rewrite "+text))
 		return rec, nil
 	}
+	// A constant query is evaluated from its plan's operators: no VictoriaLogs request and no translation, after
+	// Loki's resolution limit.
+	if lower.Constant(p.Root) {
+		if _, err := lower.RouteQuery(p, routeLoweringProfile(), lower.RouteRequest{Instant: rp.instant, End: routeEnd}); err != nil {
+			return routeRecord{}, err
+		}
+		if !rp.instant {
+			sent, _ := parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
+			if rp.window(rangeDur)/sent > lokiMaxPointsPerSeries {
+				return routeRecord{Status: 400, queryShape: true}, nil
+			}
+		}
+		return routeRecord{Status: 200, queryShape: true}, nil
+	}
 	// The handlers read a range aggregation at the root by its spelling: the rewrite writes it with its parenthesis,
 	// so any other spelling is one the plan does not read.
 	if ra, ok := p.Root.(*queryplan.RangeAgg); ok && !strings.HasPrefix(strings.TrimSpace(q), string(ra.Op)+"(") {
@@ -327,7 +341,8 @@ func routeEvaluatedRows(t *testing.T, n int) []routeRow {
 		default:
 			continue
 		}
-		if _, err := lower.RouteQuery(row.plan, routeLoweringProfile(), lower.RouteRequest{Instant: true, End: routeEnd}); err != nil {
+		if r, err := lower.RouteQuery(row.plan, routeLoweringProfile(), lower.RouteRequest{Instant: true, End: routeEnd}); err != nil || r.Constant {
+			// A constant query has no operand route to mutate.
 			continue
 		}
 		step := lower.RouteRequest{End: routeEnd, Step: row.rangeDur, Span: time.Hour}
@@ -1596,11 +1611,13 @@ func TestMetricRouteBinaryEdges(t *testing.T) {
 		{q: `rate({app="bi"}[5m]) and rate({app="bj"}[5m])`, delegated: "BinOp set operator"},
 		{q: `rate({app="bi"}[5m]) or on() vector(1)`, delegated: "BinOp set operator"},
 		{q: `rate({app="bi"}[5m]) > bool 1`, delegated: "BinOp bool"},
-		{q: `1 + 2`, delegated: "BinOp scalar operands"},
-		{q: `vector(1) + 2`, delegated: "BinOp constant operands"},
 		{q: `label_replace(rate({app="bi"}[5m]), "x", "$1", "app", "(.*)") + 1`, delegated: "BinOp operand LabelReplace"},
 		{q: `topk(1, rate({app="bi"}[5m])) + 1`, delegated: "BinOp operand Rank"},
 		{q: `(rate({app="bi"}[5m]) + 1) / 2`, delegated: "BinOp operand BinOp"},
+		// a constant query is evaluated from its plan, with no VictoriaLogs request
+		{q: `1 + 2`},
+		{q: `vector(1) + 2`},
+		{q: `label_replace(vector(1) > bool 0, "a", "x", "", "")`},
 		// the handlers read the text as the request rewrite leaves it (a comment, a keyword in upper case, a respelled
 		// call or parentheses), and a line filter that looks like a clause as written
 		{q: `rate({app="bi"}[5m]) + 1 # last hour`},

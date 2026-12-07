@@ -378,7 +378,8 @@ var errRouteRulePending = errors.New("route parity: no route rule for the lowere
 
 func nativeRoute(q string, p *queryplan.Plan, rp routeProfile, data bool, _ routeRecord) (routeRecord, error) {
 	switch p.Root.(type) {
-	case *queryplan.RangeAgg, *queryplan.VectorAgg, *queryplan.BinOp, *queryplan.Rank, *queryplan.LabelReplace:
+	case *queryplan.RangeAgg, *queryplan.VectorAgg, *queryplan.BinOp, *queryplan.Rank, *queryplan.LabelReplace,
+		*queryplan.Scalar, *queryplan.VectorLit:
 		return metricRoute(q, p, rp, data)
 	case *queryplan.LogSelect:
 		return logRoute(q, p, rp, data)

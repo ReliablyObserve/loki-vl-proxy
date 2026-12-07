@@ -143,7 +143,9 @@ func TestBinaryRouteLoweringAllocatesNoMoreThanTheRoute(t *testing.T) {
 				continue
 			}
 			queryplan.Resolve(plan)
-			if !lower.RoutedBinary(plan.Root) {
+			if !lower.RoutedBinary(plan.Root) || lower.Constant(plan.Root) {
+				// A constant query takes no binary route: the handlers evaluate its plan (BenchmarkConstantQuery,
+				// internal/proxy).
 				continue
 			}
 			rq := routedQuery(q)

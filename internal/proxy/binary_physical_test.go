@@ -112,6 +112,12 @@ func TestBinaryOperandsPhysicalReadsVectorLiteralLikeTheHandler(t *testing.T) {
 		for _, resultType := range []string{"matrix", "vector"} {
 			value, constant := constantAnswer(t, bin.Right, resultType)
 			vec, isVector := right.(physical.VectorOp)
+			if constant && !isVector && constantPlanOp(bin.Right.String()) != nil {
+				// The handlers answer any constant query from its plan (serveConstantQuery), but the route never asks
+				// for one of these as an operand: it matches a number itself, and the request's rewrite writes
+				// `vector(n)` with no blank before any handler reads it.
+				continue
+			}
 			if isVector != constant {
 				t.Errorf("%s (%s): the route describes %T, the handler answers a constant: %v", query, resultType, right, constant)
 				continue
@@ -223,17 +229,17 @@ func TestLoweringShadow_BinaryWithVectorOperandIsNotCompared(t *testing.T) {
 	if shadowTotal(got, "mismatch") != 0 || got["not_lowered BinOp"] != len(queries) {
 		t.Fatalf("each binary operation with a vector(n) operand is not compared: %v", got)
 	}
-	// Constants only are left to the translator by name. (A vector(n) spelled with blanks reaches no handler: the
-	// request's rewrite writes `vector(n)`.)
+	// Constants only are a constant query, which the handlers evaluate from the plan and the live shadow does not
+	// compare. (A vector(n) spelled with blanks reaches no handler: the request's rewrite writes `vector(n)`.)
 	for q, construct := range map[string]string{
-		`vector(1) + vector(2)`: "BinOp constant operands",
-		`2 * vector(3)`:         "BinOp constant operands",
+		`vector(1) + vector(2)`: "BinOp constant",
+		`2 * vector(3)`:         "BinOp constant",
 	} {
 		if _, err := translateAndSettle(t, p, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 		if got = shadowCounts(t, p); got["not_lowered "+construct] == 0 || shadowTotal(got, "mismatch") != 0 {
-			t.Fatalf("%s is left to the translator as %s: %v", q, construct, got)
+			t.Fatalf("%s is not compared as %s: %v", q, construct, got)
 		}
 	}
 }

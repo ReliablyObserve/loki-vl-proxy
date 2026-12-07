@@ -278,7 +278,8 @@ func TestParseTimestampToUnix(t *testing.T) {
 	}
 }
 
-func TestEvaluateConstantInstantQuery(t *testing.T) {
+// conformance: semantics/constant-query-from-plan
+func TestConstantPlanEvaluation(t *testing.T) {
 	tests := []struct {
 		name       string
 		query      string
@@ -294,18 +295,30 @@ func TestEvaluateConstantInstantQuery(t *testing.T) {
 		{name: "vector plus scalar", query: `vector(1) + 2`, timeParam: "4", wantValue: "3", wantTS: 4, expectEval: true},
 		{name: "scalar times vector", query: `3 * vector(2)`, timeParam: "4", wantValue: "6", wantTS: 4, expectEval: true},
 		{name: "vector divided by scalar zero", query: `vector(1) / 0`, timeParam: "4", wantValue: "NaN", wantTS: 4, expectEval: true},
-		{name: "vector comparison needs the generic path", query: `vector(1) > 0`, timeParam: "4", expectEval: false},
+		{name: "a comparison keeps the vector's sample", query: `2 < vector(3)`, timeParam: "4", wantValue: "3", wantTS: 4, expectEval: true},
+		{name: "a set operation keeps the left sample", query: `vector(1) or vector(2)`, timeParam: "4", wantValue: "1", wantTS: 4, expectEval: true},
+		{name: "label_replace at the root", query: `label_replace(vector(1), "a", "x", "", "")`, timeParam: "4", wantValue: "1", wantTS: 4, expectEval: true},
 		{name: "non vector", query: `{app="api"}`, timeParam: "4", expectEval: false},
+		{name: "a query operand", query: `rate({app="api"}[5m]) + vector(1)`, timeParam: "4", expectEval: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body, ok := evaluateConstantInstantQuery(tt.query, tt.timeParam)
-			if ok != tt.expectEval {
-				t.Fatalf("evaluateConstantInstantQuery(%q) ok=%v, want %v", tt.query, ok, tt.expectEval)
+			op := constantPlanOp(tt.query)
+			if (op != nil) != tt.expectEval {
+				t.Fatalf("constantPlanOp(%q) = %v, want an operator: %v", tt.query, op, tt.expectEval)
 			}
 			if !tt.expectEval {
 				return
+			}
+			value, ok := evalConstant(op)
+			if !ok {
+				t.Fatalf("evalConstant(%q) failed", tt.query)
+			}
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?time="+tt.timeParam, nil)
+			body, err := constantResponse(r, value, true)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			var resp map[string]interface{}
@@ -324,11 +337,11 @@ func TestEvaluateConstantInstantQuery(t *testing.T) {
 				t.Fatalf("expected 1 vector sample, got %v", result)
 			}
 			sample, _ := result[0].(map[string]interface{})
-			value, _ := sample["value"].([]interface{})
-			if got := value[1]; got != tt.wantValue {
+			value2, _ := sample["value"].([]interface{})
+			if got := value2[1]; got != tt.wantValue {
 				t.Fatalf("expected value %q, got %v", tt.wantValue, got)
 			}
-			if got := value[0]; got != tt.wantTS {
+			if got := value2[0]; got != tt.wantTS {
 				t.Fatalf("expected timestamp %v, got %v", tt.wantTS, got)
 			}
 		})
@@ -2684,5 +2697,73 @@ func TestDetectedFields_MetricQueryWrapper(t *testing.T) {
 				t.Errorf("metric query wrapper must return 200, got %d — body: %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+// A constant query is bounded like the binary route's answers, through the limit resolver: the evaluation times by
+// -metric-eval-max-points, the samples by -binary-metric-max-output-samples, each with Loki's limit answer. A query the
+// evaluator cannot take (a label_replace regexp that does not compile) goes on to the request's own path.
+//
+// conformance: semantics/constant-query-from-plan
+func TestConstantQueryLimitsAndFallbacks(t *testing.T) {
+	var calls int
+	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++ }))
+	defer vl.Close()
+	p, err := New(Config{BackendURL: vl.URL, Cache: cache.New(time.Minute, 100), LogLevel: "error", ExecutionLimits: ExecutionLimitsConfig{MetricEvalMaxPoints: 3, BinaryMetricMaxOutputSamples: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	serve := func(path string, form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", "0")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	rangeOf := func(q string, points int) url.Values {
+		return url.Values{"query": {q}, "start": {"1700000000"}, "end": {strconv.Itoa(1700000000 + 30*(points-1))}, "step": {"30"}}
+	}
+	if rec := serve("/loki/api/v1/query_range", rangeOf(`vector(1)`, 2)); rec.Code != http.StatusOK || calls != 0 {
+		t.Fatalf("2 points: %d %s, %d VictoriaLogs requests", rec.Code, rec.Body, calls)
+	}
+	for _, points := range []int{3, 4} { // 3 is over the samples, 4 over the evaluation points
+		if rec := serve("/loki/api/v1/query_range", rangeOf(`vector(1)`, points)); rec.Code == http.StatusOK || calls != 0 {
+			t.Errorf("%d points: %d %s, %d VictoriaLogs requests", points, rec.Code, rec.Body, calls)
+		}
+	}
+	// A comparison that keeps nothing answers no sample, so no bound is reached.
+	if rec := serve("/loki/api/v1/query_range", rangeOf(`vector(1) > 2`, 3)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"result":[]`) {
+		t.Errorf("empty answer: %d %s", rec.Code, rec.Body)
+	}
+	if constantPlanOp(`label_replace(vector(1), "a", "x", "b", "(")`) == nil {
+		t.Fatal("an invalid regexp is not planned as a constant query")
+	}
+	if rec := serve("/loki/api/v1/query", url.Values{"query": {`label_replace(vector(1), "a", "x", "b", "(")`}, "time": {"1700000000"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid regexp: %d %s, want the request's own 400", rec.Code, rec.Body)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?time=1700000000", nil).WithContext(ctx)
+	if _, err := constantResponse(r, constantValue{v: 1, vector: true}, true); err == nil {
+		t.Error("a cancelled request is answered")
+	}
+	r = httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1700000100&end=1700000000&step=30", nil)
+	if _, err := constantResponse(r, constantValue{v: 1}, false); err != errInvalidConstantRange {
+		t.Errorf("end before start: %v", err)
+	}
+	for _, q := range []string{`(vector(1) > 2) + 1`, `1 - (vector(1) > 2)`} {
+		if v, ok := evalConstant(constantPlanOp(q)); !ok || !v.empty || !v.vector {
+			t.Errorf("%s: %+v %v, want an empty vector", q, v, ok)
+		}
+	}
+	if _, ok := evalConstant(nil); ok {
+		t.Error("an operator the evaluator does not know is evaluated")
+	}
+	if ServesConstantQuery(`{app="a"}`) || !ServesConstantQuery(` vector(1) `) {
+		t.Error("ServesConstantQuery")
 	}
 }

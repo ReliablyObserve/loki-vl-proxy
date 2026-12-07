@@ -34,12 +34,11 @@ why: |
   spelled with blanks (`vector (1)`) reaches the route as vector(1): the
   request rewrite respells it first
   (semantics/vector-call-blank-before-parenthesis-as-query). A binary
-  operation of constants only (`2 * vector(3)`, `vector(1) + vector(2)`) stays
-  with the translator by name (BinOp constant operands): an instant query of
-  constants is folded by the proxy before any binary route
-  (evaluateConstantInstantQuery), and the route's answer for a range query is a
-  constant, which costs less than the plan. The set operators and
-  bool stay delegated by name with every other operand.
+  operation of constants only (`2 * vector(3)`, `vector(1) + vector(2)`) is a
+  constant query: the plan lowers it to its operators and the handlers
+  evaluate them on query and query_range with no VictoriaLogs request
+  (semantics/constant-query-from-plan). The set operators and bool next to a
+  query operand stay delegated by name.
 corpus:
   size: 12
   dimensions:

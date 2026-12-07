@@ -49,62 +49,12 @@ func unwrapEmptySumWithout(query string) (logqlpkg.Expr, int) {
 	return expr, count
 }
 
-// evaluateConstantInstantQuery answers an instant query of constants, which has
-// no data behind it. vector(n), and a binary operation of two of them, is a
-// vector of one sample with no labels; a
-// literal, or a binary operation of literals, is a scalar, whose
-// sample time is integer milliseconds (see constantInstantMillis).
-func evaluateConstantInstantQuery(expr, timeParam string) ([]byte, bool) {
-	parsed, err := parseLogQLExpr(noFlowCtx, strings.TrimSpace(expr))
-	if err != nil {
-		return nil, false
-	}
-	value, isVector, ok := binaryConstantValue(parsed, 0)
-	if !ok {
-		return nil, false
-	}
-	if isVector {
-		return buildConstantVectorResponse(timeParam, value), true
-	}
-	result, _ := json.Marshal(map[string]interface{}{
-		"status": "success",
-		"data": map[string]interface{}{
-			"resultType": "scalar",
-			"result":     []interface{}{constantInstantMillis(timeParam), strconv.FormatFloat(value, 'f', -1, 64)},
-		},
-	})
-	return result, true
-}
-
-// constantInstantSeconds is the evaluation time as a vector sample time: seconds
-// with millisecond precision, not the nanoseconds the request carries.
-func constantInstantSeconds(timeParam string) float64 {
-	return float64(constantInstantMillis(timeParam)) / 1e3
-}
-
 // constantInstantMillis is the evaluation time as a scalar sample time. Loki
 // answers it as integer milliseconds, not seconds: the millisecond timestamp of
 // the scalar goes to model.TimeFromUnix, which reads seconds, so
 // model.Time.String prints the millisecond count.
 func constantInstantMillis(timeParam string) int64 {
 	return parseInstantVectorTime(timeParam) / int64(time.Millisecond)
-}
-
-func buildConstantVectorResponse(timeParam string, value float64) []byte {
-	result, _ := json.Marshal(map[string]interface{}{
-		"status": "success",
-		"data": map[string]interface{}{
-			"resultType": "vector",
-			"result": []map[string]interface{}{
-				{
-					"metric": map[string]string{},
-					"value":  []interface{}{constantInstantSeconds(timeParam), strconv.FormatFloat(value, 'f', -1, 64)},
-				},
-			},
-			"stats": map[string]interface{}{},
-		},
-	})
-	return result
 }
 
 func parseInstantVectorTime(timeParam string) int64 {

@@ -41,6 +41,11 @@ func binOpLowering(t testing.TB, q string, prof rangeProfile) (lowered, legacy s
 	if errors.As(lerr, &nl) {
 		return "", legacy, false, nl.Construct, terr == nil
 	}
+	if lerr == nil && Constant(p.Root) {
+		// A constant query is evaluated by the proxy from the plan's operators (ConstantPlan), held to Loki by
+		// TestConstantQueriesMatchLoki: no handler sends the translator's text for it.
+		return "", legacy, false, "constant", terr == nil
+	}
 	if terr != nil {
 		if lerr == nil {
 			t.Fatalf("%s: %s: lowered, the translator rejects it: %v", prof.name, q, terr)
@@ -248,15 +253,13 @@ func TestPlanLowersBinaryOperations(t *testing.T) {
 func TestPlanDelegatesBinaryOperations(t *testing.T) {
 	rate := `rate({app="a"}[5m])`
 	for q, construct := range map[string]string{
-		`1 + 2`:                                  "BinOp scalar operands",
-		`2 * max(sum without () (` + rate + `))`: "BinOp operand without empty nest",
+		`2 * max(sum without () (` + rate + `))`:                                       "BinOp operand without empty nest",
 		`count without () (sum_over_time({app="a"} | unwrap n [5m])) / 2`:              "BinOp operand without empty unwrap",
 		`sum without () (` + rate + `) / sum by (app) (sum without () (` + rate + `))`: "BinOp operand without empty nest",
 		`label_replace(sum without (pod) (` + rate + `) / 2, "a", "b", "c", "d")`:      "LabelReplace operand BinOp",
 		rate + ` and 1`:                         "BinOp set operator",
 		`vector(1) or ` + rate:                  "BinOp set operator",
 		rate + ` > bool vector(1)`:              "BinOp bool",
-		`1 > bool 2`:                            "BinOp bool",
 		rate + ` / (topk(2, ` + rate + `) + 1)`: "BinOp operand BinOp",
 		`topk(2, ` + rate + `) / 2`:             "BinOp operand Rank",
 		`{app="a"} > 1`:                         "BinOp operand LogSelect",
@@ -278,7 +281,6 @@ func TestPlanDelegatesBinaryOperations(t *testing.T) {
 		`2 * rate({app="a"} |= "x__binary__:/:y" [5m])`:                     "BinOp marker text",
 
 		`label_replace(topk(2, ` + rate + ` > 1), "a", "b", "c", "d")`:            "LabelReplace operand Rank",
-		`label_replace(vector(1), "a", "b", "c", "d")`:                            "LabelReplace operand VectorLit",
 		`label_replace(` + rate + ` and ` + rate + `, "a", "b", "c", "d")`:        "LabelReplace operand BinOp",
 		`label_replace(sum by (service_name) (` + rate + `), "a", "b", "c", "d")`: "LabelReplace service_name grouping",
 		`label_replace(` + rate + `, "a", "\x00", "c", "d")`:                      "LabelReplace argument with NUL",

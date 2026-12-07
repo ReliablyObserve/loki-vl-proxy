@@ -53,7 +53,7 @@ gap:
   visual: none
   visual_reason: 'instant scalar literals only; no Explore range panel renders them, the fix is proven by the sample-time comparison against Loki in the e2e'
   effort: S
-  area: 'internal/proxy evaluateConstantInstantQuery (metric_agg.go), binaryConstantResponse (binary_scalar.go)'
+  area: 'internal/proxy serveConstantQuery and constantResponse (constant_plan.go), binaryConstantResponse (binary_scalar.go)'
   loki: 'the answer prints a scalar''s millisecond count as if it were seconds (live answers of Loki 3.7.7, in this case)'
   proxy: 'a scalar answer carries the evaluation time as integer milliseconds; vector() keeps seconds'
   planned_test: 'TestCompat_InstantResultTypeAlwaysSet (test/e2e-compat, subtest constant sample time); TestInstantConstantsCarrySecondsTimestamps and TestBinaryScalarSubtreesAndIEEEValues (internal/proxy)'

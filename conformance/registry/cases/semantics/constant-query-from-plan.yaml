@@ -1,0 +1,83 @@
+id: semantics/constant-query-from-plan
+title: A constant query (numbers, vector(n), binary operations of them and label_replace around one) is answered from the query plan, with no VictoriaLogs request (fixed)
+pending: true
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+  - metric-series-identity
+consumer: api
+why: |
+  A constant query reads no log data: a number (`1`), `vector(n)`, a binary
+  operation of them with any operator, the bool modifier, a vector matching
+  or a set operator (`vector(1) or vector(2) > bool vector(3)`), and
+  label_replace calls around one that answers a vector
+  (`label_replace(vector(1), "a", "x", "", "")`). Loki answers it at every
+  evaluation time from the constants: a scalar on query, one series on
+  query_range (no labels, or the labels label_replace writes), and no series
+  where a comparison or a set operator keeps nothing.
+
+  Main answered some of them otherwise. A number or a vector(n) alone, also in
+  parentheses (`1`, `-1`, `1e3`, `(1)`, `vector(1)`, `((vector(2)))`), went to
+  the log query path on query_range: one VictoriaLogs request for the phrase
+  and the answer `{"resultType":"streams","result":[]}`. label_replace around
+  vector(n) answered the same streams on query_range and Loki's 400 for a log
+  query on query (`log queries are not supported as an instant query type`).
+  The binary operations of constants were right: the instant handler folded
+  them (evaluateConstantInstantQuery, which parsed the query again) and the
+  binary route evaluated each vector(n) operand from its constant.
+
+  The plan now lowers a constant query to its operators
+  (lower.ConstantPlan, internal/queryplan/lower/constant.go:
+  physical.ScalarOp, VectorOp, Binary with its matching, and LabelMap for the
+  label_replace calls), and the query and query_range handlers evaluate them
+  (serveConstantQuery, internal/proxy/constant_plan.go) after the request's
+  validation, alignment and the Grafana split residual, before the
+  multi-tenant fan-out, the caches and any translation. The evaluation is
+  Loki's: arithmetic on the values, a zero divisor of / and % is NaN
+  (semantics/binary-division-by-zero-nan), a comparison of two numbers is 0
+  or 1 with or without bool (recorded in binary_operator_values), a comparison
+  without bool next to a vector keeps the vector's sample, whichever side it
+  is on, and the set operators keep or drop the left sample by the right
+  one's presence (every operand has the same, empty, label set, so every
+  vector matching pairs them). A scalar instant answer stays stamped in
+  integer milliseconds (semantics/scalar-sample-time-units). The samples
+  count against -binary-metric-max-output-samples and the request's
+  metric evaluation points, through the limit resolver; the answer's size
+  follows from them and the query's own text.
+  A scalar NaN on query (`1/0`) is answered as Loki's engine answers it;
+  Loki's frontend answers it 500 after about 40 s, an open owner decision
+  recorded in semantics/scalar-sample-time-units.
+
+  Not a constant query here, and unchanged: a query with a stream selector
+  anywhere, a label_replace call inside a binary operation (its labels take
+  part in the matching), label_replace over a number, and more label_replace
+  calls than the lowering writes (LabelReplace nesting). The live lowering
+  shadow does not compare a constant query (construct `<kind> constant`);
+  the corpus shadow holds its rows to the operators the handlers evaluate
+  (native_loki_held) and TestConstantQueriesMatchLoki holds the answers.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'vector(1)'
+    start: '1700000000'
+    end: '1700000100'
+    step: '30'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, resultType, series_labels, values]
+  expect: |
+    HTTP 200, a matrix of one series with no labels and the value 1 at every
+    step, as Loki answers; no VictoriaLogs request.
+gap:
+  status: fixed
+  impact: explore-visible
+  visual: graph
+  visual_reason: 'explore-constant-vector draws the flat line of the constant query as Loki does.'
+  effort: S
+  area: 'internal/queryplan/lower constant.go (ConstantPlan), internal/proxy constant_plan.go (serveConstantQuery)'
+  loki: 'a constant query is evaluated from its constants at every evaluation time: a scalar on query, one series on query_range'
+  proxy: 'answered from the plan''s operators with no VictoriaLogs request; main answered a bare number or vector(n) on query_range, and label_replace around vector(n) on both endpoints, as a log query'
+  planned_test: 'TestConstantQueriesMatchLoki, TestConstantPlanEvaluation (internal/proxy); TestPlanLowersConstantQueries, TestPlanConstantQueryBounds (internal/queryplan/lower); TestPlanShadow (internal/querycorpus); TestPlanRouteParity'

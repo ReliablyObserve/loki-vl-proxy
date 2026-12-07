@@ -45,13 +45,14 @@ import (
 // operator, while the route reads the query's tree again and evaluates each operand as a query of its own (a binary
 // operand by the same route). Such an operand lowers to its own physical.Binary.
 //
+// A query of numbers and vector(n) only (a constant query, also through a chain, with any operator or modifier) is
+// lowered before any of this, to its own operators, which the handlers evaluate (constant.go); binOpShape still names
+// it for the binary route's decisions (RoutedBinary).
+//
 // Left to the string translator under a construct name:
 //   - and, or and unless with a number or vector(n) operand (BinOp set operator: Loki rejects a number at parse, and the
-//     validation answers its error before any route), and a bool modifier next to a vector(n) or between constants
-//     (BinOp bool);
-//   - two numbers, or numbers and vector(n) only, also through a chain (BinOp constant operands: the proxy folds an instant query of
-//     constants itself, before any binary route, and the route's answer for a range query is a constant, which costs
-//     less than the plan), an operand that is a binary
+//     validation answers its error before any route), and a bool modifier next to a vector(n) (BinOp bool);
+//   - an operand that is a binary
 //     operation, label_replace, a ranking or a log query, an operand the range or vector aggregation lowering leaves
 //     to the translator, and a `without ()` operand over an unwrapped label (BinOp operand without empty unwrap) or
 //     in a nest of vector aggregations (BinOp operand without empty nest: a fold carries one level, and the levels
