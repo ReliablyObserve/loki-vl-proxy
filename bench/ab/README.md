@@ -488,8 +488,26 @@ and `-probes.json`.
    original window, using an equivalent whitespace suffix. Full labels,
    timestamps, values and supported error replies are compared separately;
    this extra read never replaces Loki's measured timings or cache labels.
-   Missing or oversized evidence remains incomplete. Confirmation and refresh
+   Missing or oversized evidence remains incomplete, except for a shape that
+   declares `bounded_compare` (below). Confirmation and refresh
    keep independent receipts for their own first windows.
+   A query_range shape that declares `"bounded_compare": {"top_n": N, "order":
+   "value-desc-labels-asc"}` in `shapes.json` (DL3, about 517,000 series and
+   33.6 MB at 24h) keeps an answer above 32 MiB as its bounded summary: the
+   series count, the point count, the sum of every value and its top N series
+   with their points. A series' value is the sum of its points; the highest
+   come first, and series of equal value in the order of their label sets
+   (sorted name/value pairs). The proof then needs Loki's summary computed (its
+   cache counters, or one correctness read), and each build's series count,
+   point count, sum and top N equal to Loki's. A missing or truncated answer
+   has no summary and stays incomplete. A smaller answer, or a shape that does
+   not declare it, keeps the full comparison and the cap.
+   A Loki metadata reference that answers no row (`{}`, or no labels, fields
+   or values) while every build answered rows is asked once more, after
+   `perf_matrix.EMPTY_REFERENCE_WAIT_S` (5 s), with the correctness spelling; the
+   proof keeps the first answer and the wait as `empty_reference_retry`. An
+   answer still empty leaves the proof incomplete; an answer empty on both
+   sides is not asked again.
    Metadata APIs that genuinely omit cache statistics retain their complete
    measured API response as an observation with cache status unavailable,
    never as a computed cache miss. Present cache statistics remain validated;
@@ -914,7 +932,7 @@ are visible to a log query) has a `400 with different text` facet checked agains
 (`bench/ab/error_series.py`): the same type and text after the series, the proxy's series carrying that `__error__`,
 Loki's first erroring step found by asking growing windows from the request's start, and a line with exactly the
 series' labels in that step's window. Only then is the facet marked with that case; anything else still differs.
-E6, E7 and the control's `json rate by level (no filter, no drop)` declare it.
+E6, E7, F1 of `json-parser-error-fail-fast` and the control's `json rate by level (no filter, no drop)` declare it.
 
 To clear a flagged row: fix the path so the shape is within 2× Loki (target 1×)
 on cold, warm and refresh, and check the comment's PR ÷ Loki column; a row the

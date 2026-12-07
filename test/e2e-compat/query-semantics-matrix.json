@@ -184,6 +184,32 @@
       "expect_proxy_operation": "parsed_value_restriction/restricted"
     },
     {
+      "id": "logfmt_detected_level_volume_backtick_filter",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level, detected_level) (count_over_time({app=\"matrix-restriction\",env=\"production\"} | logfmt | table = `orders` [10s]))",
+      "step": "10",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true,
+      "expect_proxy_operation": "parsed_value_restriction/placeholders_kept",
+      "proxy": "line_keys"
+    },
+    {
+      "id": "json_detected_level_volume_placeholder_filter",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level, detected_level) (count_over_time({app=\"matrix-restriction-placeholder\",env=\"placeholder\"} | json | upstream_service=\"payment-service\" [10s]))",
+      "step": "10",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true,
+      "expect_proxy_operation": "parsed_value_restriction/restricted",
+      "proxy": "line_keys"
+    },
+    {
       "id": "logfmt_detected_level_volume_escape_lines_filter",
       "family": "metric_aggregation",
       "endpoint": "query_range",

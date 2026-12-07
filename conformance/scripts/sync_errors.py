@@ -47,6 +47,8 @@ def error_type(status):
 # write a typed internal/lokierr error as it is (fail).
 WRITERS = {
     "writeError": ("msg", 1, 2), "writeErrorCause": ("msg", 1, 2), "writeErrorShaped": ("msg", 1, 2),
+    # The same writers with the request's context first (for the log line): status and message shift by one.
+    "writeErrorCtx": ("msg", 2, 3), "writeErrorCauseCtx": ("msg", 2, 3), "writeErrorShapedCtx": ("msg", 2, 3),
     "writeDeleteError": ("msg", 1, 2), "writeLokiTextError": ("msg", 1, 2),
     "writeErr": ("layer", None, None), "writeErrShaped": ("layer", None, None),
     "writeBackendError": ("layer", None, None), "writeGrafanaStatsFailure": ("layer", None, None),

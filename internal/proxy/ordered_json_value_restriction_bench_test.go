@@ -72,3 +72,47 @@ func BenchmarkParsedValueRestrictionHandler(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkParsedValueRestrictionLineKeys is the restriction with -json-line-fields-as-line-keys on: its build for a
+// `| json` plan, and the logs volume of `| json | error_name="v"` over a selector of placeholder rows (a JSON line
+// stored without its line) through the query_range handler, with no decoded-body cap. It reports the decoded bytes
+// of the raw-row reads and the VictoriaLogs calls per request.
+func BenchmarkParsedValueRestrictionLineKeys(b *testing.B) {
+	const value = "TimeoutError"
+	query := `sum by (level, detected_level) (count_over_time({k8s_cluster_name="cluster-a"} | json | error_name="` + value + `" [60s]))`
+	b.Run("build", func(b *testing.B) {
+		p := newVolumeProxy(b, "http://127.0.0.1:1", 0, true)
+		plan, ok := compileOrderedJSONMetric(query)
+		if !ok {
+			b.Fatal("no plan")
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = p.parsedValueRestriction(p.labelTranslator, plan)
+		}
+	})
+	b.Run("handler", func(b *testing.B) {
+		s0 := time.Unix(1700000400, 0).UTC()
+		backend := newRestrictionBackend(b, placeholderVolumeRows(s0, value, 0))
+		p := newVolumeProxy(b, backend.url, 0, true)
+		start, end := s0.Add(10*time.Minute), s0.Add(10*time.Minute+3*time.Hour)
+		params := url.Values{
+			"query": {query},
+			"start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}, "step": {"60"},
+		}
+		target := "/loki/api/v1/query_range?" + params.Encode()
+		backend.reset()
+		b.ReportAllocs()
+		for b.Loop() {
+			rec := httptest.NewRecorder()
+			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, target, nil))
+			if rec.Code != http.StatusOK {
+				b.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+		}
+		backend.mu.Lock()
+		b.ReportMetric(float64(backend.rawBytes)/float64(b.N), "rawB/op")
+		b.ReportMetric(float64(len(backend.callPaths))/float64(b.N), "vlcalls/op")
+		backend.mu.Unlock()
+	})
+}

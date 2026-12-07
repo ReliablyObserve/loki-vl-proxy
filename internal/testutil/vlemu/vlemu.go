@@ -167,6 +167,10 @@ func (e *Emulator) Handler() http.Handler {
 				e.serveSeriesFold(w, r)
 				return
 			}
+			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") {
+				e.serveSeriesCount(w, r)
+				return
+			}
 			e.serveRaw(w, r)
 		default:
 			_, _ = w.Write([]byte(`{"values":[]}`))
@@ -608,6 +612,10 @@ func (e *Emulator) statsRecs(r *http.Request, before []string) []emuRec {
 			// pack_json writes the fields in the order of the block's columns: the line's key order.
 			packed = true
 		}
+		if pipe == seriesKeyPipe {
+			// The canonical value of a root identity (lower Profile RootIdentity): the hash pipe does not follow.
+			fieldOps = append(fieldOps, func(f map[string]string) { f[seriesHashField] = e.seriesKey(f) })
+		}
 		if pipe == seriesHashPipe {
 			// The series hash of a parser's dynamic identity: the identity pipes before it are not run.
 			ordered := packed
@@ -825,7 +833,46 @@ func WindowPhaseKeeps(ts, anchor, step, lower, upper int64, float bool) bool {
 const (
 	seriesHashField = "__lvp_sid"
 	seriesHashPipe  = "hash(__lvp_sid) as __lvp_sid"
+	seriesKeyPipe   = "rename _stream as __lvp_sid"
 )
+
+// seriesKey is the canonical value set_stream_fields writes for a root identity (the series hash's input, unhashed):
+// the stream, the stored level fields and every key of the line but the unwrapped one under the identity's prefix,
+// sorted by name, each name="quoted value", the empty ones left out.
+func (e *Emulator) seriesKey(f map[string]string) string {
+	skip := map[string]bool{e.Field: true, strings.ReplaceAll(e.Field, "_", "."): true, strings.ReplaceAll(e.Field, "_", "-"): true}
+	fields := map[string]string{"_stream": f["_stream"], "level": f["level"], "detected_level": f["detected_level"]}
+	if obj, _, ok := jsonObjectInOrder(f["_msg"]); ok {
+		for k, v := range obj {
+			if !skip[k] {
+				fields["__lvp_p_"+k] = fmt.Sprint(v)
+			}
+		}
+	} else {
+		for _, kv := range strings.Fields(f["_msg"]) {
+			if k, v, ok := strings.Cut(kv, "="); ok && v != "" && !skip[k] {
+				fields["__lvp_p_"+k] = v
+			}
+		}
+	}
+	names := make([]string, 0, len(fields))
+	for name, v := range fields {
+		if v != "" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, name := range names {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(name + "=" + strconv.Quote(fields[name]))
+	}
+	b.WriteByte('}')
+	return b.String()
+}
 
 // seriesHash is a stats row's series under a parser's dynamic identity: the stream, the stored level fields and every
 // key of the line (json, else logfmt) but the unwrapped one. The keys are sorted (set_stream_fields), or kept in the
@@ -910,4 +957,36 @@ func (e *Emulator) answerCapabilityProbe(w http.ResponseWriter, r *http.Request)
 		return true
 	}
 	return false
+}
+
+// serveSeriesCount answers the bare root merge's count of the canonical series and their rows
+// (`<base> [| limit N] | stats count_uniq_hash(__lvp_sid) as u, count() as n`) as VictoriaLogs' one row. A limit pipe
+// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way).
+func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
+	pipes := strings.Split(r.FormValue("query"), " | ")
+	first := firstStatsPipe(pipes)
+	if first < 0 {
+		e.T.Fatalf("emulator: no stats pipe in %s", r.FormValue("query"))
+	}
+	limit := -1
+	before := make([]string, 0, first)
+	for _, pipe := range pipes[:first] {
+		if n, ok := strings.CutPrefix(pipe, "limit "); ok {
+			if v, err := strconv.Atoi(n); err == nil {
+				limit = v
+				continue
+			}
+		}
+		before = append(before, pipe)
+	}
+	recs := e.statsRecs(r, before)
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].t < recs[j].t })
+	if limit >= 0 && len(recs) > limit {
+		recs = recs[:limit]
+	}
+	seen := make(map[string]bool, len(recs))
+	for _, rec := range recs {
+		seen[rec.f[seriesHashField]] = true
+	}
+	_, _ = fmt.Fprintf(w, `{"u":"%d","n":"%d"}`+"\n", len(seen), len(recs))
 }

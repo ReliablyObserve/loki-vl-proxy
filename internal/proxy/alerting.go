@@ -114,7 +114,7 @@ func (p *Proxy) handleRules(w http.ResponseWriter, r *http.Request) {
 	}
 	// PrometheusRules rejects any other rule type before it asks the ruler.
 	if ruleType := strings.ToLower(r.URL.Query().Get("type")); ruleType != "" && ruleType != "alert" && ruleType != "record" {
-		p.writeErrorShaped(w, http.StatusBadRequest, fmt.Sprintf("not supported value %q", ruleType), nil, writeLokiRulerError)
+		p.writeErrorShapedCtx(r.Context(), w, http.StatusBadRequest, fmt.Sprintf("not supported value %q", ruleType), nil, writeLokiRulerError)
 		return
 	}
 	if p.rulerBackend == nil {
@@ -597,7 +597,7 @@ func (p *Proxy) handleLegacyRules(w http.ResponseWriter, r *http.Request) {
 				shape = writeLokiHTTPError
 			}
 		}
-		p.writeErrorShaped(w, status, err.Error(), nil, shape)
+		p.writeErrorShapedCtx(r.Context(), w, status, err.Error(), nil, shape)
 		return
 	}
 
@@ -656,13 +656,13 @@ func (p *Proxy) handleLegacyRules(w http.ResponseWriter, r *http.Request) {
 
 	if group != "" {
 		if len(decoded.Data.Groups) == 0 {
-			p.writeErrorShaped(w, http.StatusNotFound, "group does not exist", nil, writeLokiHTTPError) // a missing group
+			p.writeErrorShapedCtx(r.Context(), w, http.StatusNotFound, "group does not exist", nil, writeLokiHTTPError) // a missing group
 			return
 		}
 		out := legacyRuleGroupFromBackend(decoded.Data.Groups[0])
 		data, err := yaml.Marshal(out)
 		if err != nil {
-			p.writeErrorShaped(w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
+			p.writeErrorShapedCtx(r.Context(), w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/yaml")
@@ -676,7 +676,7 @@ func (p *Proxy) handleLegacyRules(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := yaml.Marshal(formatted)
 	if err != nil {
-		p.writeErrorShaped(w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
+		p.writeErrorShapedCtx(r.Context(), w, http.StatusInternalServerError, lokiErrInternal, err, writeLokiHTTPError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml")

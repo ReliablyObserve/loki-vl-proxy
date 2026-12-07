@@ -217,7 +217,7 @@ func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint str
 	orgID := r.Header.Get("X-Scope-OrgID")
 	req, err := parseVolumeRequest(r, rangeQuery, start)
 	if err != nil {
-		p.writeError(w, http.StatusBadRequest, err.Error())
+		p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, err.Error())
 		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, time.Since(start))
 		return
 	}

@@ -830,6 +830,15 @@ type Config struct {
 	SlowUpstreamThreshold time.Duration
 	// SlowQueryLogRawQueries puts the queries' text in slow lines; false puts their sha256 and length.
 	SlowQueryLogRawQueries bool
+	// LogCompact writes fewer log lines for the same facts (-log-compact): one line for a slow request that succeeds,
+	// one WARN line for a background call that ended by cancel or timeout, DEBUG for a routine upstream_request.
+	LogCompact bool
+	// LogFieldSchema is -log-field-schema: legacy (the default, today's keys), both (today's keys and the schema's
+	// keys) or otel (experimental: the schema's keys in place of the old keys they replace).
+	LogFieldSchema string
+	// LogBodyFormat is -log-body-format: event (the default, the body is the event name) or logfmt (the body is the
+	// event name followed by the operational keys as logfmt pairs).
+	LogBodyFormat string
 	// SlowQueryLogLevel is the level slow lines are logged at: warn (also when empty), info, debug, or off, which
 	// logs none and still counts the slow requests (ParseSlowQueryLogLevel).
 	SlowQueryLogLevel string
@@ -956,6 +965,13 @@ var CacheTTLs = map[string]time.Duration{
 	"index_stats":           10 * time.Second,
 	"volume":                10 * time.Second,
 	"volume_range":          10 * time.Second,
+	// The bucket merge's verdicts of a window near now (bare_root_bucket_merge.go, rootVerdictSet), kept in one
+	// replica's memory: a probe verdict (a stored field the series value cannot hold, or too many series) for a minute,
+	// the refreshes of one panel, since rows still arrive in such a window; a selector's pass through the probes, which
+	// only starts the next window's stats read beside its probes, for ten minutes, a dashboard's session of moved
+	// windows. A settled window's verdicts take the history TTL of query_range windows instead.
+	"bare_root_probe":   time.Minute,
+	"bare_root_proceed": 10 * time.Minute,
 }
 
 type Proxy struct {
@@ -1267,6 +1283,9 @@ type Proxy struct {
 	slowQueryThreshold                 time.Duration
 	slowUpstreamThreshold              time.Duration
 	slowQueryLogRawQueries             bool
+	logCompact                         bool
+	logSchema                          logSchema // -log-field-schema
+	logBody                            logBody   // -log-body-format
 	slowLogLevel                       slog.Level
 	slowLogOff                         bool
 	logUser                            logUserHeader // -log-user-header and its trusted peers
@@ -1512,10 +1531,18 @@ func New(cfg Config) (*Proxy, error) {
 	if baseLogger == nil {
 		baseLogger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	}
-	logger := slog.New(NewRedactingHandler(&levelFilterHandler{
+	schema, err := ParseLogFieldSchema(cfg.LogFieldSchema)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ParseLogBodyFormat(cfg.LogBodyFormat)
+	if err != nil {
+		return nil, err
+	}
+	logger := slog.New(NewRedactingHandler(newBodyHandler(newSchemaHandler(&levelFilterHandler{
 		inner: baseLogger.Handler(),
 		min:   level,
-	})).With("component", "proxy")
+	}, schema), body))).With("component", "proxy")
 
 	maxConcurrent := cfg.MaxConcurrent
 	if maxConcurrent < 0 {
@@ -2051,6 +2078,9 @@ func New(cfg Config) (*Proxy, error) {
 		slowQueryThreshold:                    cfg.SlowQueryThreshold,
 		slowUpstreamThreshold:                 cfg.SlowUpstreamThreshold,
 		slowQueryLogRawQueries:                cfg.SlowQueryLogRawQueries,
+		logCompact:                            cfg.LogCompact,
+		logSchema:                             schema,
+		logBody:                               body,
 		slowLogLevel:                          slowLogLevel,
 		slowLogOff:                            slowLogOff,
 		logUser:                               logUser,
@@ -3213,7 +3243,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// sees the step Loki uses.
 	if wholeMs, subMs := lokiWholeMillisecondStep(r); subMs {
 		if wholeMs == 0 {
-			p.writeError(w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
+			p.writeErrorCtx(r.Context(), w, http.StatusInternalServerError, errLokiStepBelowMillisecond)
 			p.recordRangeRequest(r.Context(), "query_range", http.StatusInternalServerError, time.Since(start))
 			return
 		}
@@ -3393,7 +3423,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if startNs, okS := parseLokiTimeToUnixNano(r.FormValue("start")); okS && !requestStepAligned(r) {
 		if endNs, okE := parseLokiTimeToUnixNano(r.FormValue("end")); okE {
 			if errMsg := p.checkQueryRangeLength(r.Context(), startNs, endNs); errMsg != "" {
-				p.writeError(w, http.StatusBadRequest, errMsg)
+				p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, errMsg)
 				p.recordRangeRequest(r.Context(), "query_range", http.StatusBadRequest, time.Since(start))
 				return
 			}
@@ -3442,6 +3472,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	unwrapLookup.setQuery(logqlQuery)
 
 	if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok {
+		// The bucket merge's answer of a window of a series per line streams past the buffered bound
+		// (bare_root_chunks.go): armed here, before the route writes it.
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
+			defer finish()
+		}
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
@@ -3526,7 +3561,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// A top-level answer past the buffered bound streams (answer_stream.go); a binary expression's operands are
 	// answers read back.
 	if _, _, aggregated := binaryAggregationChain(parsedForRouting); !isBinary && !aggregated {
-		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
 			defer finish()
 		}
 	}

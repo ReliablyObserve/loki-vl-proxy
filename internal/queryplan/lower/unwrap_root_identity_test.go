@@ -1,0 +1,132 @@
+package lower
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+)
+
+// The root dynamic identity: a range function at the root over an unwrapped label after a json or logfmt parser whose
+// series are the stream, its level fields and every parsed label less the unwrapped one. It is named for the
+// functions whose partial aggregate a bucket keeps (avg, stddev, stdvar, first, last, max and min over time), never for
+// a vector aggregation's operand (DynamicUnwrapIdentity keeps its own table), an extraction list or a sum.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestRootDynamicUnwrapIdentity(t *testing.T) {
+	const j = `{app="a"} | json | unwrap n [5m]`
+	for _, tc := range []struct {
+		q    string
+		root bool
+	}{
+		{`avg_over_time(` + j + `)`, true},
+		{`stddev_over_time(` + j + `)`, true},
+		{`stdvar_over_time(` + j + `)`, true},
+		{`first_over_time(` + j + `)`, true},
+		{`last_over_time({app="a"} | logfmt | unwrap n [5m])`, true},
+		{`first_over_time({app="a"} |= "x" | json | n > 5 | unwrap n [5m])`, true},
+		{`last_over_time({app="a"} | json | unwrap n | __error__="" [5m])`, true},
+		{`first_over_time({app="a"} | json | unwrap duration(n) [5m])`, true},
+		{`avg_over_time(` + j + ` offset 5m)`, true},
+		// The extremes keep a partial per bucket too (Loki's series, as the other functions); a sum keeps the stream's
+		// series on the bare route, as before.
+		{`max_over_time(` + j + `)`, true},
+		{`min_over_time(` + j + `)`, true},
+		{`sum_over_time(` + j + `)`, false},
+		{`rate(` + j + `)`, false},
+		{`quantile_over_time(0.9, ` + j + `)`, false},
+		{`rate_counter(` + j + `)`, false},
+		// A range grouping, a vector aggregation and an operation around it are not the root's identity.
+		{`avg_over_time(` + j + `) by (app)`, false},
+		{`sum(avg_over_time(` + j + `))`, false},
+		{`avg_over_time(` + j + `) * 2`, false},
+		{`topk(1, avg_over_time(` + j + `))`, false},
+		// The series are not every parsed label, or the unpack would read another line.
+		{`avg_over_time({app="a"} | json | keep app, n | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json | drop pod | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json | line_format "{{.n}}" | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json | label_format m=n | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json | logfmt | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | logfmt --strict | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | regexp "(?P<n>[0-9]+)" | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | unwrap n [5m])`, false},
+		// An extraction list names its labels in the query: it keeps the identity of its own.
+		{`avg_over_time({app="a"} | json n, m | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | logfmt n | unwrap n [5m])`, false},
+	} {
+		p := rangeAggPlan(tc.q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", tc.q)
+		}
+		if got := RootDynamicUnwrapIdentity(p); got != tc.root {
+			t.Errorf("%s: RootDynamicUnwrapIdentity is %v, want %v", tc.q, got, tc.root)
+		}
+		if _, bare := p.Root.(*queryplan.RangeAgg); bare && DynamicUnwrapIdentity(p) {
+			t.Errorf("%s: DynamicUnwrapIdentity names a root range function", tc.q)
+		}
+	}
+}
+
+// The root identity's text: the canonical value of the series (no hash) before the unwrap gate, the detected_level
+// chain every row needs, and the stats grouped by the value; without the profile flag the text is the stream's and
+// each line's, as before.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
+	const key = `| copy _stream_id as __lvp_stream_id | unpack_json from _msg result_prefix "__lvp_p_" | delete __lvp_p_n | set_stream_fields __lvp_p_*, level, detected_level, _stream | rename _stream as __lvp_sid | copy __lvp_stream_id as _stream_id | delete __lvp_stream_id <gate n >`
+	for q, want := range map[string]string{
+		`first_over_time({app="a"} | json | unwrap n [5m])`:  `| unpack_json ` + key + ` | stats by (__lvp_sid) row_min(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats by (__lvp_sid) max(__lvp_inner)`,
+		`last_over_time({app="a"} | json | unwrap n [5m])`:   `| unpack_json ` + key + ` | stats by (__lvp_sid) row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats by (__lvp_sid) max(__lvp_inner)`,
+		`avg_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) avg(__lvp_v)`,
+		`stddev_over_time({app="a"} | json | unwrap n [5m])`: `| unpack_json ` + key + ` | stats by (__lvp_sid) stddev(__lvp_v)`,
+		`max_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) max(__lvp_v)`,
+		`min_over_time({app="a"} | json | unwrap n [5m])`:    `| unpack_json ` + key + ` | stats by (__lvp_sid) min(__lvp_v)`,
+	} {
+		got := unwrapText(t, q, Profile{RootIdentity: true})
+		if !strings.Contains(got, want) || !strings.Contains(got, "<chain>") || strings.Contains(got, "hash(") {
+			t.Errorf("%s:\n got %s\nwant ...%s (with the chain, without a hash)", q, got, want)
+		}
+		off := unwrapText(t, q, Profile{})
+		if strings.Contains(off, "__lvp_sid") || !strings.Contains(off, "stats by (_stream, _msg)") {
+			t.Errorf("%s: without the profile flag the text is %s", q, off)
+		}
+	}
+	// stdvar is the deviation, squared by the proxy; the logfmt parser unpacks the line as logfmt; every spelling of the
+	// unwrapped label leaves the value.
+	got := unwrapText(t, `stdvar_over_time({app="a"} | logfmt | unwrap a_b [5m])`, Profile{RootIdentity: true})
+	for _, part := range []string{
+		`| unpack_logfmt from _msg result_prefix "__lvp_p_" | delete __lvp_p_a_b, "__lvp_p_a.b", "__lvp_p_a-b" |`,
+		`| stats by (__lvp_sid) stddev(__lvp_v)`,
+	} {
+		if !strings.Contains(got, part) {
+			t.Errorf("logfmt stdvar: %s holds no %s", got, part)
+		}
+	}
+	// A query the flag does not name keeps the translator's text.
+	for _, q := range []string{
+		`sum_over_time({app="a"} | json | unwrap n [5m])`,
+		`first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) by (app)`,
+		`avg_over_time({app="a"} | json n | unwrap n [5m])`,
+	} {
+		if got := unwrapText(t, q, Profile{RootIdentity: true}); strings.Contains(got, "__lvp_sid") || strings.Contains(got, "__lvp_p_") {
+			t.Errorf("%s: the root identity is written: %s", q, got)
+		}
+	}
+	// Every text parses as LogsQL.
+	for _, q := range []string{
+		`first_over_time({app="a"} | json | unwrap n [5m])`,
+		`avg_over_time({app="a"} | logfmt | unwrap n [5m])`,
+		`stddev_over_time({app="a"} | json | n > 5 | unwrap n [5m])`,
+	} {
+		op, err := PlanQuery(q, rangeAggPlan(q), Profile{RootIdentity: true})
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if _, err := logsql.Parse(physical.Encode(op)); err != nil {
+			t.Errorf("%s: %s does not parse: %v", q, physical.Encode(op), err)
+		}
+	}
+}
