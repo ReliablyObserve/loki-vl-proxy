@@ -1,0 +1,75 @@
+id: semantics/logfmt-quoted-apostrophe-escape
+title: 'A `| logfmt` metric read a quoted value holding `\''` as no value, so `| ID_extracted=""` kept lines Loki drops (fixed)'
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki's logfmt parser decodes a quoted value with JSON's escapes and also
+  reads `\'` as an apostrophe: `ID="vvv\'"` is the label ID=vvv'. Any other
+  escape outside JSON's (`\a`, `\v`, `\x41`, `\q`, a backslash before
+  non-ASCII) sets no label for the key. Recorded with the pipeline oracle of
+  test/oracle/loki for every printable ASCII escape, with no ID label, a stream
+  label ID and structured metadata ID (TestLogfmtQuotedEscapesMatchRecordedLoki).
+
+  The proxy's logfmt reading of the raw-row evaluator (lokiLogfmtPairs, also
+  used by the mixed-parser evaluator and the unwrap conversion check) rejected
+  `\'` like the other non-JSON escapes, so the key set no label. In a stream
+  labelled ID, Loki names the parsed key ID_extracted (ID_extracted=vvv'); the
+  proxy set none, so `| ID_extracted=""` kept a line Loki drops. Found over the
+  logfmt grid of semantics/parsed-value-restriction (#2032):
+  `sum by (detected_level) (rate({app="g0"} | logfmt | ID="vvv" | ID_extracted="" | drop __error__ [1m]))`
+  answered 0.05 (3 lines) where Loki answered 0.0333 (2 lines) at the first
+  step, for 12 of the grid's 13 values; with `a b`
+  the proxy answered a point Loki does not have. The line comes from the
+  evaluator: a quoted value with `\'` is a line VictoriaLogs' unpack_logfmt may
+  read differently (escapeHazardFilters never counts `'` as safe), so it is
+  read as a raw row whatever the route. detected_level plays no part: the
+  per-line pipeline answers without any grouping show the same line kept by
+  the proxy and dropped by Loki.
+
+  Answers cached before the fix are not served: the response keys of a sum
+  grouped by detected_level over `| logfmt` carry the fence
+  `@ordered-logfmt-evaluator-v2:` (TestOrderedLogfmtEvaluatorFence). Other
+  groupings over `| logfmt` and `| json | logfmt` that read such a line are
+  not fenced: they refresh within the cache lifetime.
+
+  Layer: proxy raw-row evaluator (internal/proxy/unwrap_loki_parsers.go
+  lokiLogfmtUnquote).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (detected_level) (rate({app="logfmt-apostrophe-escape"} | logfmt | ID="vvv" | ID_extracted="" | drop __error__ [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values: a line whose quoted value holds
+    `\'` has that key's value with an apostrophe, named name_extracted beside a
+    stream label or structured metadata of its name. Unit proof against Loki's
+    own answers: TestLogfmtQuotedEscapesMatchRecordedLoki (the evaluator's
+    labels after `| logfmt` equal Loki's recorded pipeline labels for every
+    printable ASCII escape, \u escapes and invalid UTF-8, in three label
+    contexts), TestParsedValueRestrictionGridKeepsLikeLoki (every line of the
+    parsed-value-restriction grid, both parsers and all 13 values, kept by the
+    evaluator exactly where Loki's recorded pipeline keeps it, with Loki's ID,
+    ID_extracted and parser error), FuzzLokiLogfmtPairs (a seed with `\'`).
+gap:
+  status: fixed
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/unwrap_loki_parsers.go lokiLogfmtUnquote'
+  loki: 'a quoted logfmt value is decoded with JSON escapes and \'' (recorded pipeline answers, logfmt_quoted_escapes)'
+  proxy: 'a quoted value holding \'' set no label, so a key beside a stream label of its name set no name_extracted'
+  planned_test: 'TestLogfmtQuotedEscapesMatchRecordedLoki, TestParsedValueRestrictionGridKeepsLikeLoki'
+  fixed_by: "this change"
+  clusters: []
+  visual: none
+  visual_reason: 'the visual stack''s log generator writes no logfmt line with \'' inside a quoted value, so no Grafana page over its data reads such a line; the difference is shown by the recorded per-line differentials'
