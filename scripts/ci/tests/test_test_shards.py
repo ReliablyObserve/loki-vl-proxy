@@ -548,6 +548,8 @@ class WorkflowWiringTest(unittest.TestCase):
         counts = set(re.findall(r"scripts/ci/test_shards\.py (?:check|regex) --shards (\d+)", race))
         self.assertEqual(counts, {str(len(numbered))})
         self.assertNotIn("cksum", race)
+        flags = re.findall(r"scripts/ci/test_shards\.py (?:check|regex) --shards \d+( --long-alone)?", race)
+        self.assertEqual(flags, [" --long-alone"] * 2)
 
     def test_the_check_named_test_fans_in_and_fails_unless_every_shard_passed(self):
         test = self.job("test")
@@ -566,6 +568,18 @@ class WorkflowWiringTest(unittest.TestCase):
         # The fuzz, race and tuple jobs read nothing `test` produces and start next to the shards
         # (test_scope_wiring.INDEPENDENT_OF_TEST); only conformance reads its results.
         self.assertRegex(self.job("conformance"), r"needs: \[[^\]]*\btest\b[^\]]*\]")
+
+
+class LongTestShardTest(unittest.TestCase):
+    def test_a_shard_filled_by_one_long_test_takes_no_other_test(self):
+        names = ["TestHuge", "TestA", "TestB"] + [f"TestOther{i}" for i in range(200)]
+        weights = {"TestHuge": 500.0, "TestA": 100.0, "TestB": 100.0}
+        placed = test_shards.assign(names, 3, weights, long_alone=True)
+        alone = [n for n in names if placed[n] == placed["TestHuge"]]
+        self.assertEqual(alone, ["TestHuge"])
+        self.assertEqual(len({placed[n] for n in names}), 3)
+        default = test_shards.assign(names, 3, weights)
+        self.assertGreater(sum(default[n] == default["TestHuge"] for n in names), 1)
 
 
 if __name__ == "__main__":
