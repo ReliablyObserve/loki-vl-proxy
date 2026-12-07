@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -256,12 +255,13 @@ const tenantRefusalLogBytes = 256
 // writeTenantRefusal writes a tenant refusal in shape and logs it at WARN with
 // its text cut to tenantRefusalLogBytes.
 func (p *Proxy) writeTenantRefusal(w http.ResponseWriter, code int, msg string, shape errorShape) {
-	if p.log != nil && p.log.Enabled(context.Background(), slog.LevelWarn) {
+	logCtx := requestLogContext(w)
+	if p.log != nil && p.log.Enabled(logCtx, slog.LevelWarn) {
 		logged := msg
 		if len(logged) > tenantRefusalLogBytes {
 			logged = logged[:tenantRefusalLogBytes] + "..."
 		}
-		p.log.Warn("request error", "code", code, "error", strings.ToValidUTF8(logged, "\uFFFD"))
+		p.log.Log(logCtx, slog.LevelWarn, "request error", "code", code, "error", strings.ToValidUTF8(logged, "\uFFFD"))
 	}
 	shape(w, code, msg)
 }

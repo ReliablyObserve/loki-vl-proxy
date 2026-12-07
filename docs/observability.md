@@ -106,6 +106,9 @@ That makes the log stream usable in two ways:
 
 ### Log line reference
 
+[Logging](logging.md) lists every line the proxy writes, its level, its limits and flags, every key and how to
+find a failed request. This section describes the lines about client traffic.
+
 Every line is one JSON object. The proxy writes these lines about client
 traffic (the rest of the log, such as `upstream_request` for each call to
 VictoriaLogs or the cache and tail internals, is described under Log Sources):
@@ -114,8 +117,8 @@ VictoriaLogs or the cache and tail internals, is described under Log Sources):
 |---|---|---|
 | `request` | `INFO`; `WARN` for 4xx, `ERROR` for 5xx | once per client request, subject to Adaptive Log Sampling |
 | `request_digest` | `INFO` | a periodic summary (`requests.total`, `requests.ok`, `requests.errors`, `requests.rate_per_sec`, `latency.avg_ms`, `latency.max_ms`, `cache.hit_pct`, an error breakdown) replacing the OK `request` lines above `-log-rate-threshold` |
-| `slow_request` | `WARN` | a client request at or over `-slow-query-threshold`, whatever the sampling |
-| `slow_upstream_request` | `WARN` | one VictoriaLogs call at or over `-slow-upstream-threshold`, whatever the sampling |
+| `slow_request` | `WARN` | a client request at or over `-slow-query-threshold`, whatever the sampling. With `-log-compact` it is the one line of a slow request that succeeds and holds every field of the `request` line |
+| `slow_upstream_request` | `WARN` | one VictoriaLogs call at or over `-slow-upstream-threshold`, whatever the sampling. With `-log-compact` a background call that ended by cancel or timeout writes its `upstream_request` line with these fields instead |
 | `capability set changed` | `INFO` | once per change of the capability gate set (startup, an upgrade or a rollback of VictoriaLogs): the old and new release, the gates turned on and off, the epoch and the digest |
 | `capability mismatch` | `WARN` | a feature probe finds absent a feature the VictoriaLogs release carries (a member of the pool lacks it, or a patched build); the gate is off |
 
@@ -429,6 +432,7 @@ timed to headers; above the 99.9th timed to the end of their bodies).
 | `-slow-upstream-threshold` | `2s` | VictoriaLogs call duration (to the end of its body) at or over which it is slow; `0` turns it off |
 | `-slow-query-log-raw-queries` | `true` | Slow lines carry the queries' text (capped at 8 KB); `false` carries their sha256 and length |
 | `-slow-query-log-level` | `warn` | Level of the slow lines: `warn`, `info`, `debug` (written only when `-log-level` lets it through), or `off` (no lines and no trace; the metric still counts) |
+| `-log-compact` | `false` | Fewer lines for the same facts: one `slow_request` line, with every `request` field, for a slow request that succeeds; `WARN` on one `upstream_request` line for a background call that ended by cancel or timeout; `DEBUG` for a routine `upstream_request` line. See [Logging](logging.md#options-that-write-fewer-lines) |
 
 ### Who is loading the proxy or VictoriaLogs
 

@@ -183,21 +183,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	// time chunks or the raw read. A window it leaves open starts its raw read beside the count over its tail when that
 	// read may be its answer (rootRawReadUseful), at once for a long window or once it holds rootSpeculateRows rows.
 	stage = time.Now()
-	verdict, rawDecides := "", false
-	most, counts := rootSeriesBound(c.statsAggFunc, rows, buckets+1)
-	decided := !counts
-	if counts {
-		verdict, decided = p.rootFirstTail(ctx, base, fetchStart, endT, most, rows)
-	}
-	if !decided {
-		if raw == nil && ahead == nil && rawRead != nil && p.rootRawReadUseful(chunksServe, rows) &&
-			(endT.Sub(fetchStart) >= rootSpeculateSpan || rootSpeculates(rows)) {
-			raw = p.startRawBareRead(r.Context(), rawRead)
-		}
-		verdict, rawDecides = p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
-			return p.rootTailProbe(ctx, base, fetchStart, endT, spec.unwrapField, most, rows)
-		})
-	}
+	verdict, rawDecides, raw := p.rootSeriesVerdict(r, ctx, c, raw, rawRead, ahead == nil, chunksServe, spec.unwrapField, fetchStart, endT, buckets)
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
@@ -228,6 +214,31 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		return served, raw
 	}
 	return p.rootWriteAnswer(w, ctx, c, read, instant), raw
+}
+
+// rootSeriesVerdict is the series probe of a window the field probe let through (c.rows known): the small first
+// count (rootFirstTail) and, when it leaves the window open, the count over the window's tail raced against the raw
+// read, which starts here when that read may be the request's answer (rootRawReadUseful): at once for a long window,
+// or once the window holds rootSpeculateRows rows. noAhead is true when no stats read runs ahead of the probes. out is
+// the raw read the request holds afterwards.
+func (p *Proxy) rootSeriesVerdict(r *http.Request, ctx context.Context, c rootChunkRead, raw *rawBareRead, rawRead rawBareReadFunc, noAhead, chunksServe bool, unwrapField string, fetchStart, endT time.Time, buckets int64) (verdict string, rawDecides bool, out *rawBareRead) {
+	rows := c.rows
+	most, counts := rootSeriesBound(c.statsAggFunc, rows, buckets+1)
+	decided := !counts
+	if counts {
+		verdict, decided = p.rootFirstTail(ctx, c.base, fetchStart, endT, most, rows)
+	}
+	if decided {
+		return verdict, false, raw
+	}
+	if raw == nil && noAhead && rawRead != nil && p.rootRawReadUseful(chunksServe, rows) &&
+		(endT.Sub(fetchStart) >= rootSpeculateSpan || rootSpeculates(rows)) {
+		raw = p.startRawBareRead(r.Context(), rawRead)
+	}
+	verdict, rawDecides = p.rootProbeRace(ctx, raw, func(ctx context.Context) string {
+		return p.rootTailProbe(ctx, c.base, fetchStart, endT, unwrapField, most, rows)
+	})
+	return verdict, rawDecides, raw
 }
 
 // rootWindowOf is the bucket merge's reading of a request before any VictoriaLogs read: the chunk read c of the
