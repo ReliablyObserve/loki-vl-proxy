@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.444.0] - 2026-12-07
+
 ### Fixed
 
 - A metric over `| logfmt` now reads a quoted value holding `\'` as Loki does: Loki decodes it as an apostrophe (`ID="a\'"` is the label `ID=a'`), the proxy's row evaluator set no label for the key. In a stream with a label of the key's name, Loki names the parsed key `name_extracted`; the proxy set none, so a filter such as `| ID="vvv" | ID_extracted=""` kept lines Loki drops: `sum by (detected_level) (rate({app="g0"} | logfmt | ID="vvv" | ID_extracted="" | drop __error__ [1m]))` answered 3 lines where Loki answered 2 (#2032). Other escapes outside JSON's (`\a`, `\x41`, `\q`) still set no label, as in Loki. The decoder is also the one of `| json | logfmt` metrics and of the unwrap conversion check. Cached answers of a sum by `detected_level` over `| logfmt` are not served again (cache fence `@ordered-logfmt-evaluator-v2:`).
