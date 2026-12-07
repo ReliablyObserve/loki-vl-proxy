@@ -2456,7 +2456,9 @@ func (p *Proxy) unwrapStripResponse(resp *http.Response, strip func([]byte) ([]b
 	// a body of unknown length (a chunked answer) grows from a small buffer, not readBodyLimited's 128 KiB.
 	var body []byte
 	var err error
-	if n := resp.ContentLength; n >= 0 && n <= limit {
+	if held, ok := takeMemoryBody(resp.Body); ok {
+		body, err = limitedMemoryBody(held, limit)
+	} else if n := resp.ContentLength; n >= 0 && n <= limit {
 		body, err = readBodyKnownSize(resp.Body, n, limit)
 	} else if body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1)); err == nil && int64(len(body)) > limit {
 		err = errBodyTooLarge
@@ -2472,7 +2474,7 @@ func (p *Proxy) unwrapStripResponse(resp *http.Response, strip func([]byte) ([]b
 	if err != nil {
 		return err
 	}
-	resp.Body = io.NopCloser(bytes.NewReader(out))
+	resp.Body = newMemoryBody(out)
 	resp.ContentLength = int64(len(out))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
 	return nil

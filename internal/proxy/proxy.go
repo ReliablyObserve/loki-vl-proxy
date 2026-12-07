@@ -956,6 +956,13 @@ var CacheTTLs = map[string]time.Duration{
 	"index_stats":           10 * time.Second,
 	"volume":                10 * time.Second,
 	"volume_range":          10 * time.Second,
+	// The bucket merge's verdicts of a window near now (bare_root_bucket_merge.go, rootVerdictSet), kept in one
+	// replica's memory: a probe verdict (a stored field the series value cannot hold, or too many series) for a minute,
+	// the refreshes of one panel, since rows still arrive in such a window; a selector's pass through the probes, which
+	// only starts the next window's stats read beside its probes, for ten minutes, a dashboard's session of moved
+	// windows. A settled window's verdicts take the history TTL of query_range windows instead.
+	"bare_root_probe":   time.Minute,
+	"bare_root_proceed": 10 * time.Minute,
 }
 
 type Proxy struct {
@@ -3450,6 +3457,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	unwrapLookup.setQuery(logqlQuery)
 
 	if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok {
+		// The bucket merge's answer of a window of a series per line streams past the buffered bound
+		// (bare_root_chunks.go): armed here, before the route writes it.
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
+			defer finish()
+		}
 		resolvedSpec, resolved := resolveBareParserMetricRangeWindow(spec, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
 		if !resolved {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
@@ -3534,7 +3546,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// A top-level answer past the buffered bound streams (answer_stream.go); a binary expression's operands are
 	// answers read back.
 	if _, _, aggregated := binaryAggregationChain(parsedForRouting); !isBinary && !aggregated {
-		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+		if finish := p.armAnswerStream(r.Context(), w, r.Header.Get("X-Scope-OrgID"), logqlQuery); finish != nil {
 			defer finish()
 		}
 	}
