@@ -462,7 +462,8 @@ jobs:
     # under -race) and little else; eight held about 555 s, and with weights measured
     # before the route parity runs gated VictoriaLogs calls (#1631) one shard held 660 s
     # and timed out. Twelve since 2026-12-07: shards 1 and 7 of ten reached the 12m budget on
-    # several branches. Regenerate the weights when a shard nears its budget.
+    # several branches. --long-alone keeps every other test off the shard of the heaviest one.
+    # Regenerate the weights when a shard nears its budget.
     # The `other` entry carries the remaining packages and the verbose
     # concurrent-regression step so no proxy shard does.
     name: race-stress-shard (${{ matrix.shard }})
@@ -530,8 +531,8 @@ jobs:
           # -race, are spread longest first over the shards; every other test goes
           # to the shard its name hashes to, so each test is in exactly one shard.
           go test -list '.*' ./internal/proxy/ > shard-list.txt
-          python3 scripts/ci/test_shards.py check --shards 12 --list shard-list.txt
-          python3 scripts/ci/test_shards.py regex --shards 12 --shard "$SHARD" --list shard-list.txt > shard-run.txt
+          python3 scripts/ci/test_shards.py check --shards 12 --long-alone --list shard-list.txt
+          python3 scripts/ci/test_shards.py regex --shards 12 --long-alone --shard "$SHARD" --list shard-list.txt > shard-run.txt
           test -s shard-run.txt
 
       - name: Race-detector tests (internal/proxy shard)
