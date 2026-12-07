@@ -120,6 +120,7 @@ func TestGap_Volume_QueriesVLHits(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newGapTestProxy(t, vlBackend.URL)
+	p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/loki/api/v1/index/volume?query=%7Bnamespace%3D%22prod%22%7D&start=1705312200000000000&end=1705312800000000000", nil)
 	p.handleVolume(w, r)

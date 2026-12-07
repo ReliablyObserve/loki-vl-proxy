@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (390), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (391), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -114,6 +114,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-recent-tail-refresh-enabled` | bool | `true` | `extraArgs.recent-tail-refresh-enabled` | Bypass stale near-now cache hits and fetch latest backend data while preserving historical cache |
 | `-recent-tail-refresh-max-staleness` | duration | `2s` | `extraArgs.recent-tail-refresh-max-staleness` | Maximum acceptable cache age for near-now (live-tail) requests before the response cache is bypassed and fresh data is fetched. Lower = fresher live tail, more backend load; raise to coalesce rapid refreshes. |
 | `-recent-tail-refresh-window` | duration | `2m0s` | `extraArgs.recent-tail-refresh-window` | How close request end must be to now to enable near-now cache freshness bypass |
+| `-volume-segments-after` | duration | `1s` | `extraArgs.volume-segments-after` | How long a whole-window instant /index/volume read of a query may take before that query's reads use time segments for an hour: settled segments are kept in the read cache (memory, disk, peers) and a moved window reads only its edges. A whole-window read that times out does the same. After a slow read that answered, the segments of its window are read in the background (one fill per query, detached from the request, within the background timeout, cancelled at shutdown), so the next request reads only its edges. 0 reads every instant volume of 10 minutes or more from segments; a negative value never does. |
 
 ## cold storage
 

@@ -1940,6 +1940,7 @@ func TestContract_Volume_BypassesNearNowStaleCache(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
+	p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 	p.recentTailRefreshEnabled = true
 	p.recentTailRefreshWindow = time.Hour
 	p.recentTailRefreshMaxStaleness = time.Nanosecond
@@ -1972,6 +1973,7 @@ func TestContract_Volume_ServesStaleCacheWhenNearNowRefreshFails(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newTestProxy(t, vlBackend.URL)
+	p.volumeSegmentsAfter = time.Hour // the whole-window read, as the default -volume-segments-after keeps a fast one
 	p.recentTailRefreshEnabled = true
 	p.recentTailRefreshWindow = time.Hour
 	p.recentTailRefreshMaxStaleness = time.Nanosecond

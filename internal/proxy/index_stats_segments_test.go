@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,7 +181,9 @@ func TestIndexStatsSegmentsConcurrentRequestsShareEveryCall(t *testing.T) {
 	release := make(chan struct{})
 	fake.block = func(*http.Request) bool { return false }
 	srv := fake.server(t)
+	var held atomic.Int64 // the calls the gate holds: the flights' leaders
 	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		held.Add(1)
 		<-release
 		srv.Config.Handler.ServeHTTP(w, r)
 	}))
@@ -189,22 +192,6 @@ func TestIndexStatsSegmentsConcurrentRequestsShareEveryCall(t *testing.T) {
 	end := time.Unix(1790875320, 0)
 	params := indexStatsWindowParams(`{app="nginx"}`, end.Add(-time.Hour).UnixNano(), end.UnixNano())
 	fake.set([]indexStatsRow{{"0", "a", end.Add(-30 * time.Minute).UnixNano()}, {"0", "b", end.Add(-time.Minute).UnixNano()}})
-	const n = 8
-	var wg sync.WaitGroup
-	answers := make([]indexStatsAnswer, n)
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/index/stats?"+params.Encode(), nil)
-			p.handleIndexStats(w, r)
-			_ = jsonUnmarshalStrict(w.Body.Bytes(), &answers[i])
-		}(i)
-	}
-	time.Sleep(300 * time.Millisecond)
-	close(release)
-	wg.Wait()
 	segs, _ := p.statsSegmentPlan(end.Add(-time.Hour).UnixNano(), end.UnixNano()+1, `* | stats by (_stream_id) count() as entries`, time.Now())
 	jobs := len(volumeSegmentJobs(segs, func() []int {
 		all := make([]int, len(segs))
@@ -213,6 +200,36 @@ func TestIndexStatsSegmentsConcurrentRequestsShareEveryCall(t *testing.T) {
 		}
 		return all
 	}(), false))
+	const n = 8
+	var wg sync.WaitGroup
+	var started atomic.Int64
+	answers := make([]indexStatsAnswer, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			started.Add(1)
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/index/stats?"+params.Encode(), nil)
+			p.handleIndexStats(w, r)
+			_ = jsonUnmarshalStrict(w.Body.Bytes(), &answers[i])
+		}(i)
+	}
+	// The gate holds every flight's leader, so the flights stay open until it
+	// releases them. Release only once every request has started and every
+	// job's leader is held, and then after a pause for the last requests to
+	// join their flights: a fixed pause alone let a request scheduled late
+	// (-race under CPU load) start a second round after the first ended.
+	deadline := time.Now().Add(30 * time.Second)
+	for started.Load() < n || held.Load() < int64(jobs) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d requests started, %d of %d leaders held", started.Load(), n, held.Load(), jobs)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	close(release)
+	wg.Wait()
 	fake.mu.Lock()
 	calls := fake.calls
 	fake.mu.Unlock()

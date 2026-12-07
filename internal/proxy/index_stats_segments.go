@@ -52,40 +52,6 @@ var indexStatsSegmentStats = " " + logsql.PipeStats{
 	Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "entries"}},
 }.String()
 
-// indexStatsSlowKey is the mark that sends a query's index/stats to segments.
-func (p *Proxy) indexStatsSlowKey(ctx context.Context, logsqlQuery string) string {
-	if p.indexStatsSegmentsAfter < 0 || !p.metadataInventoryEnabled() {
-		return ""
-	}
-	base, _ := p.statsSegmentKeyBase(ctx, indexStatsSegmentKeyVersion, logsqlQuery+indexStatsSegmentStats)
-	return base + ":slow"
-}
-
-// indexStatsReadsSegments reports whether the query's index/stats is read from
-// segments: its whole-window read was slow or timed out within the last
-// statsSegmentSplitTTL.
-func (p *Proxy) indexStatsReadsSegments(ctx context.Context, slowKey string) bool {
-	if slowKey == "" {
-		return false
-	}
-	if p.indexStatsSegmentsAfter == 0 {
-		return true
-	}
-	// The replica's own memory only: the default route asks no disk or peer.
-	// Each replica learns a slow query from its own read.
-	_, slow := p.cachePeek(ctx, p.cache, slowKey)
-	return slow
-}
-
-// noteIndexStatsWholeRead marks the query for segments when its whole-window
-// read took -index-stats-segments-after or more, or timed out.
-func (p *Proxy) noteIndexStatsWholeRead(slowKey string, took time.Duration, err error) {
-	if slowKey == "" || (took < p.indexStatsSegmentsAfter && !timedOutOrAborted(err)) {
-		return
-	}
-	p.cache.SetWithTTL(slowKey, []byte("1"), statsSegmentSplitTTL)
-}
-
 // indexStatsStreamBytes is what one stream of a window costs the request's
 // sum: its hash and the set's overhead.
 const indexStatsStreamBytes = 16

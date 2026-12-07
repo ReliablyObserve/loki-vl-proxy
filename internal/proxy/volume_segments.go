@@ -69,10 +69,13 @@ import (
 //
 // A sealed segment is kept for the metadata inventory's schedule, and at least
 // for -query-range-extent-cache-ttl (Loki's results cache validity, 1h by
-// default) like the stats extents. Its key carries its tenant's delete epoch
-// (answerEpochs), so a delete request through the proxy makes the tenant's
-// segments unreachable; within the delete quiet period segments keep the
-// shorter schedule.
+// default) like the stats extents. Its key carries no delete epoch: a delete
+// request through the proxy leaves the tenant's kept segments in place until
+// their TTL ends (as before segments were kept longer). Segments stored within
+// the delete quiet period keep the shorter schedule. The epoch is one cache
+// entry: at a replication factor of 1, the replica that owns it and loses its
+// disk makes a new generation while the others keep the old one, so keys that
+// carry it stop matching across the fleet.
 
 const (
 	// volumeSegmentKeyVersion versions the volume segment cache keys.
@@ -226,37 +229,29 @@ func (p *Proxy) volumeSegmentKeyBase(ctx context.Context, statsQuery string) str
 }
 
 // statsSegmentKeyBase identifies the stats query a segment belongs to: tenant,
-// routing scope, auth scope, the tenant's delete epoch and the rendered query,
-// which carries the translated selector, tenant filters and every grouping
-// field. It has no limit: segments hold every row. settled is false while a
-// tenant of the request is within its delete quiet period.
+// routing scope, auth scope and the rendered query, which carries the
+// translated selector, tenant filters and every grouping field. It has no
+// limit: segments hold every row. settled is false while a tenant of the
+// request is within its delete quiet period.
 func (p *Proxy) statsSegmentKeyBase(ctx context.Context, version, statsQuery string) (string, bool) {
 	orgID := getOrgID(ctx)
-	epochs, settled := p.statsSegmentEpochs(orgID, cache.Now().UnixNano())
+	settled := p.statsSegmentsSettled(orgID, cache.Now().UnixNano())
 	sum := sha256.Sum256([]byte(statsQuery))
 	return version + ":" + orgID + ":routing=" + p.scopeFingerprint(ctx, orgID) +
-		":auth=" + p.contextScopeFingerprint(ctx) + ":e" + epochs + ":" + hex.EncodeToString(sum[:]), settled
+		":auth=" + p.contextScopeFingerprint(ctx) + ":" + hex.EncodeToString(sum[:]), settled
 }
 
-// statsSegmentEpochs writes the key generation of each tenant of org
-// (answerEpochs) and reports whether none of them had a delete request within
-// the delete quiet period.
-func (p *Proxy) statsSegmentEpochs(org string, now int64) (string, bool) {
-	var b []byte
-	settled := true
+// statsSegmentsSettled reports whether no tenant of org had a delete request
+// within the delete quiet period (answerEpochs).
+func (p *Proxy) statsSegmentsSettled(org string, now int64) bool {
 	for rest, more := org, true; more; {
 		var tenant string
 		tenant, rest, more = strings.Cut(rest, "|")
-		epoch := p.answerEpochs.epoch(tenant)
-		if epoch.deleted != 0 && now-epoch.deleted < int64(p.answerSettledDeleteQuiet) {
-			settled = false
-		}
-		b = strconv.AppendInt(b, epoch.gen, 36)
-		if more {
-			b = append(b, '.')
+		if epoch := p.answerEpochs.epoch(tenant); epoch.deleted != 0 && now-epoch.deleted < int64(p.answerSettledDeleteQuiet) {
+			return false
 		}
 	}
-	return string(b), settled
+	return true
 }
 
 func volumeSegmentKey(base string, seg inventorySegment) string {
@@ -278,12 +273,32 @@ func (p *Proxy) statsSegmentTTL(seg inventorySegment, now int64, settled bool) t
 // computeVolumeSegmented answers an instant volume from segments. handled is
 // false when the request is not segmented or must be computed whole; the
 // caller then makes the whole-window call. Requests whose rows VictoriaLogs
-// limits (plan.pushLimit) and range volumes keep the whole-window call.
+// limits (plan.pushLimit) and range volumes keep the whole-window call, and so
+// does an instant volume until its whole-window read was slow
+// (volumeSegmentRouteFor).
 func (p *Proxy) computeVolumeSegmented(ctx context.Context, req volumeRequest, logsqlQuery string, plan volumePlan) (map[string]interface{}, bool, error) {
 	if req.stepNs != 0 || plan.pushLimit {
 		return nil, false, nil
 	}
-	rows, handled, err := p.readStatsSegments(ctx, req.startNs, req.endNs, statsSegmentRead{
+	read := volumeSegmentReadFor(req, logsqlQuery, plan)
+	route := p.volumeSegmentRouteFor(ctx, read)
+	if !p.readsStatsSegments(ctx, route) {
+		return nil, false, nil
+	}
+	if route.key != "" {
+		p.waitForInventoryFills(ctx, []string{statsSegmentFillKey(route)})
+	}
+	rows, handled, err := p.readStatsSegments(ctx, req.startNs, req.endNs, read)
+	if !handled || err != nil {
+		return nil, handled, err
+	}
+	return p.volumeSegmentsAnswer(req, plan, rows.(*volumeSegmentMerge).rows), true, nil
+}
+
+// volumeSegmentReadFor is the segmented read of an instant volume whose rows
+// VictoriaLogs does not limit.
+func volumeSegmentReadFor(req volumeRequest, logsqlQuery string, plan volumePlan) statsSegmentRead {
+	return statsSegmentRead{
 		keyVersion: volumeSegmentKeyVersion,
 		operation:  "volume_segments",
 		statsQuery: volumeStatsQuery(volumeRequest{limit: req.limit}, logsqlQuery, plan, true),
@@ -291,11 +306,90 @@ func (p *Proxy) computeVolumeSegmented(ctx context.Context, req volumeRequest, l
 			return volumeStatsQuery(volumeRequest{startNs: startNs, endNs: endNs, stepNs: stepNs}, logsqlQuery, plan, true)
 		},
 		kind: volumeSegmentKind{},
-	})
-	if !handled || err != nil {
-		return nil, handled, err
 	}
-	return p.volumeSegmentsAnswer(req, plan, rows.(*volumeSegmentMerge).rows), true, nil
+}
+
+// volumeSegmentRouteFor is the slow mark of an instant volume's segmented
+// read (-volume-segments-after).
+func (p *Proxy) volumeSegmentRouteFor(ctx context.Context, read statsSegmentRead) statsSegmentRoute {
+	return p.statsSegmentRouteFor(ctx, read.keyVersion, read.statsQuery, p.volumeSegmentsAfter)
+}
+
+// statsSegmentRoute decides when a read uses segments. Segments pay off only
+// where VictoriaLogs' read is slow: a cold window read from segments costs
+// several calls, a fast whole-window read one. So the whole-window read is the
+// route until it takes after or more, or times out; the read then goes to
+// segments for statsSegmentSplitTTL (a `:slow` mark under the segment key
+// base, read from the replica's own memory only, so the default route asks no
+// disk or peer: each replica learns a slow read from its own). after 0 always
+// reads segments; a negative after, or an empty key, never does.
+type statsSegmentRoute struct {
+	key   string
+	after time.Duration
+}
+
+func (p *Proxy) statsSegmentRouteFor(ctx context.Context, version, statsQuery string, after time.Duration) statsSegmentRoute {
+	if after < 0 || !p.metadataInventoryEnabled() {
+		return statsSegmentRoute{}
+	}
+	base, _ := p.statsSegmentKeyBase(ctx, version, statsQuery)
+	return statsSegmentRoute{key: base + ":slow", after: after}
+}
+
+// readsStatsSegments reports whether the read uses segments.
+func (p *Proxy) readsStatsSegments(ctx context.Context, route statsSegmentRoute) bool {
+	if route.key == "" {
+		return false
+	}
+	if route.after == 0 {
+		return true
+	}
+	_, slow := p.cachePeek(ctx, p.cache, route.key)
+	return slow
+}
+
+// noteStatsWholeRead marks the read for segments when its whole-window read
+// took route.after or more, or timed out. It reports whether a read that
+// answered was slow: its segments are then worth filling at once
+// (fillStatsSegmentsInBackground).
+func (p *Proxy) noteStatsWholeRead(route statsSegmentRoute, took time.Duration, err error) bool {
+	if route.key == "" || route.after == 0 || (took < route.after && !timedOutOrAborted(err)) {
+		return false
+	}
+	p.cache.SetWithTTL(route.key, []byte("1"), statsSegmentSplitTTL)
+	return err == nil
+}
+
+// fillStatsSegmentsInBackground reads the segments of [startNs, endNs) after
+// a slow whole-window read answered the request, so the next request (a
+// repeat, a refresh, a tab switch back) sums kept segments and reads only its
+// edges, and no user request pays the cold segment fan-out. It runs in the
+// background inventory lane (runInventoryBackground): one fill at a time per
+// segment key base (statsSegmentFillKey), detached from the request (its VictoriaLogs calls are not
+// the request's), within the background timeout, cancelled at shutdown, and
+// skipped, never queued, when the metadata-scan limiter is closed. A request
+// that failed or was cancelled starts none.
+func (p *Proxy) fillStatsSegmentsInBackground(ctx context.Context, route statsSegmentRoute, startNs, endNs int64, read statsSegmentRead) {
+	if route.key == "" || ctx.Err() != nil {
+		return
+	}
+	p.runInventoryBackground(ctx, statsSegmentFillKey(route), func(bg context.Context) error {
+		started := time.Now()
+		_, _, err := p.readStatsSegments(bg, startNs, endNs, read)
+		outcome := "ok"
+		if err != nil {
+			outcome = "error"
+		}
+		p.observeInternalOperation(bg, read.operation+"_background", outcome, time.Since(started))
+		return err
+	})
+}
+
+// statsSegmentFillKey names the background segment fill of a read's key base.
+// A segmented read waits for it (at most -metadata-edge-refresh-budget)
+// instead of reading the same segments beside it.
+func statsSegmentFillKey(route statsSegmentRoute) string {
+	return route.key + ":fill"
 }
 
 // readStatsSegments reads a stats query over [startNs, endNs) from segments

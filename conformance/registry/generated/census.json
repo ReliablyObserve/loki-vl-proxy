@@ -3252,6 +3252,8 @@
     "internal/proxy/vl_regexp_class_test.go | quality/probe-regexp-parse-cost",
     "internal/proxy/vl_reuse_test.go | observability-cache-reuse-signals",
     "internal/proxy/vl_reuse_test.go | observability-vl-savings",
+    "internal/proxy/volume_background_fill_test.go | quality/index-volume-settled-segments",
+    "internal/proxy/volume_segments_route_test.go | quality/index-volume-settled-segments",
     "internal/proxy/volume_segments_test.go | loki_api_v1_index_volume",
     "internal/proxy/volume_segments_test.go | quality/index-volume-settled-segments",
     "internal/proxy/volume_test.go | drilldown/index_volume/end-millisecond-rounding",
@@ -4311,7 +4313,7 @@
       "operator": 6
     },
     "claiming_tests": {
-      "go": 1056,
+      "go": 1058,
       "playwright": 3
     },
     "page_kinds": {

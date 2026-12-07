@@ -24,9 +24,10 @@ func TestVolumeEndpoint_UsesCacheOnRepeatQueries(t *testing.T) {
 	defer vlBackend.Close()
 
 	p, err := New(Config{
-		BackendURL: vlBackend.URL,
-		Cache:      cache.New(60*time.Second, 1000),
-		LogLevel:   "error",
+		VolumeSegmentsAfter: time.Hour, // the whole-window read, as the default keeps a fast one
+		BackendURL:          vlBackend.URL,
+		Cache:               cache.New(60*time.Second, 1000),
+		LogLevel:            "error",
 	})
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)

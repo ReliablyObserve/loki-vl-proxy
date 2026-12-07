@@ -127,7 +127,7 @@ func TestFlightRunIsCancelledByItsLastRequest(t *testing.T) {
 				backend := httptest.NewServer(http.HandlerFunc(b.handler))
 				defer backend.Close()
 				// index/stats keeps its whole-window read, as -index-stats-segments-after does for a fast read.
-				p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(time.Minute, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0", BackendVersionCheckTimeout: time.Second, IndexStatsSegmentsAfter: time.Hour})
+				p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(time.Minute, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0", BackendVersionCheckTimeout: time.Second, IndexStatsSegmentsAfter: time.Hour, VolumeSegmentsAfter: time.Hour})
 				if err != nil {
 					t.Fatal(err)
 				}

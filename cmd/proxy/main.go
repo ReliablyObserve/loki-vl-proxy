@@ -380,6 +380,7 @@ type proxyRuntimeConfig struct {
 	drilldownChartMaxBytes              int
 	drilldownScanTimeout                time.Duration
 	indexStatsSegmentsAfter             time.Duration
+	volumeSegmentsAfter                 time.Duration
 	peerInsecureIPAllowlist             bool
 	authUsersFile                       string
 	authCacheTTL                        time.Duration
@@ -600,6 +601,7 @@ func run(
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
 	drilldownScanTimeout := fs.Duration("drilldown-scan-timeout", 5*time.Second, "Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. 0 disables the cap (use VL's natural response time).")
 	indexStatsSegmentsAfter := fs.Duration("index-stats-segments-after", time.Second, "How long a whole-window /index/stats read of a query may take before that query's reads use time segments for an hour: settled segments are kept in the read cache (memory, disk, peers) and a moved window reads only its edges. A whole-window read that times out does the same. 0 reads every /index/stats of 10 minutes or more from segments; a negative value never does.")
+	volumeSegmentsAfter := fs.Duration("volume-segments-after", time.Second, "How long a whole-window instant /index/volume read of a query may take before that query's reads use time segments for an hour: settled segments are kept in the read cache (memory, disk, peers) and a moved window reads only its edges. A whole-window read that times out does the same. After a slow read that answered, the segments of its window are read in the background (one fill per query, detached from the request, within the background timeout, cancelled at shutdown), so the next request reads only its edges. 0 reads every instant volume of 10 minutes or more from segments; a negative value never does.")
 
 	// Cache flags
 	cacheTTL := fs.Duration("cache-ttl", 60*time.Second, "Cache TTL for label/metadata queries")
@@ -1466,6 +1468,7 @@ func run(
 			drilldownChartMaxBytes:              *drilldownChartMaxBytes,
 			drilldownScanTimeout:                *drilldownScanTimeout,
 			indexStatsSegmentsAfter:             *indexStatsSegmentsAfter,
+			volumeSegmentsAfter:                 *volumeSegmentsAfter,
 			authUsersFile:                       *authUsersFile,
 			authCacheTTL:                        *authCacheTTL,
 			authMaxConcurrentVerifications:      *authMaxConcurrentVerifications,
@@ -3008,6 +3011,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		DrilldownChartMaxBytes:              cfg.drilldownChartMaxBytes,
 		DrilldownScanTimeout:                cfg.drilldownScanTimeout,
 		IndexStatsSegmentsAfter:             cfg.indexStatsSegmentsAfter,
+		VolumeSegmentsAfter:                 cfg.volumeSegmentsAfter,
 	}, nil
 }
 

@@ -113,13 +113,15 @@ func segReads(calls []segCall, start, end int64) bool {
 	return false
 }
 
-// TestStatsSegmentsSettledTTLAndDeleteEpoch: a sealed segment is kept for at
-// least -query-range-extent-cache-ttl, a delete request through the proxy
-// moves the tenant's segment keys (its segments are not read again) and, within
-// the delete quiet period, segments keep the shorter schedule.
+// TestStatsSegmentsSettledTTLAndDeleteQuietPeriod: a sealed segment is kept for
+// at least -query-range-extent-cache-ttl; a delete request through the proxy
+// starts the delete quiet period, within which new segments keep the shorter
+// schedule, and leaves the segment key base as it was (a key that carried the
+// delete epoch stopped matching across a replication-factor-1 fleet after the
+// epoch's owner lost its disk).
 //
 // conformance: quality/index-volume-settled-segments
-func TestStatsSegmentsSettledTTLAndDeleteEpoch(t *testing.T) {
+func TestStatsSegmentsSettledTTLAndDeleteQuietPeriod(t *testing.T) {
 	p := newSegProxy(t, "http://unused", 0, DefaultMaxStatsCacheFreshness)
 	p.queryRangeExtentCacheTTL = time.Hour
 	p.answerSettledDeleteQuiet = time.Hour
@@ -153,14 +155,17 @@ func TestStatsSegmentsSettledTTLAndDeleteEpoch(t *testing.T) {
 	time.Sleep(2 * time.Millisecond) // a new generation is later than the first one
 	p.answerEpochs.bump("team-a")
 	after, settled := p.statsSegmentKeyBase(ctx, volumeSegmentKeyVersion, "* | stats by (app) count()")
-	if after == before {
-		t.Fatalf("a delete request left the segment key base %s", after)
+	if after != before {
+		t.Fatalf("a delete request moved the segment key base: %s then %s", before, after)
 	}
 	if settled {
 		t.Error("a tenant just after its delete request is not within the quiet period")
 	}
-	if b, _ := p.statsSegmentKeyBase(segOrgCtx("team-b"), volumeSegmentKeyVersion, "* | stats by (app) count()"); b != other {
-		t.Errorf("a delete of team-a moved team-b's segment key base")
+	if b, settledB := p.statsSegmentKeyBase(segOrgCtx("team-b"), volumeSegmentKeyVersion, "* | stats by (app) count()"); b != other || !settledB {
+		t.Errorf("a delete of team-a moved team-b's segment key base or quiet period")
+	}
+	if other == before {
+		t.Errorf("team-a and team-b share the key base %s", before)
 	}
 	if !strings.HasPrefix(after, volumeSegmentKeyVersion+":team-a:") {
 		t.Errorf("key base %s", after)

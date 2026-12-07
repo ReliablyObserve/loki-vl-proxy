@@ -303,6 +303,7 @@
     "TranslateOTel": true,
     "TranslateShadowSample": 0,
     "VLRefusalPredictionDisabled": false,
+    "VolumeSegmentsAfter": 1000000000,
     "WarmupMaxJitter": 0
   }
 }

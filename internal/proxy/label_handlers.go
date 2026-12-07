@@ -589,8 +589,8 @@ func (p *Proxy) computeIndexStatsResult(ctx context.Context, query, start, end s
 	if err != nil {
 		return nil, err
 	}
-	slowKey := p.indexStatsSlowKey(ctx, logsqlQuery)
-	if p.indexStatsReadsSegments(ctx, slowKey) {
+	route := p.statsSegmentRouteFor(ctx, indexStatsSegmentKeyVersion, logsqlQuery+indexStatsSegmentStats, p.indexStatsSegmentsAfter)
+	if p.readsStatsSegments(ctx, route) {
 		if result, handled, err := p.computeIndexStatsSegmented(ctx, logsqlQuery, start, end); handled {
 			return result, err
 		}
@@ -623,7 +623,7 @@ func (p *Proxy) computeIndexStatsResult(ctx context.Context, query, start, end s
 
 	readStart := time.Now()
 	status, body, err := p.vlPostCoalesced(ctx, "index_stats:"+getOrgID(ctx)+":"+params.Encode(), "/select/logsql/query", params)
-	p.noteIndexStatsWholeRead(slowKey, time.Since(readStart), err)
+	p.noteStatsWholeRead(route, time.Since(readStart), err)
 	if err != nil {
 		return nil, err
 	}

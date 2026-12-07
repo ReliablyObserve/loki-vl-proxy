@@ -305,6 +305,14 @@ services:
       # datasource need it on.
       - "-tenant.numeric-passthrough=true"
       - "-backend-timeout=5m"
+      # The stack's reads are fast, so the default -volume-segments-after and
+      # -index-stats-segments-after keep the whole-window read here. This proxy
+      # reads every instant volume and index/stats from segments instead, so the
+      # e2e tests hold the segmented answers against Loki
+      # (TestDrilldown_IndexVolumeSegmentsMatchLokiOnRepeat,
+      # TestDrilldown_IndexStatsLikeLoki); the A/B stacks keep the defaults.
+      - "-volume-segments-after=0"
+      - "-index-stats-segments-after=0"
       - "-ruler-backend=http://vmalert:8880"
       - "-alerts-backend=http://vmalert:8880"
       - "-log-level=info"

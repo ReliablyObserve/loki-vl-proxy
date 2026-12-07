@@ -488,8 +488,16 @@ func (p *Proxy) computeVolume(ctx context.Context, req volumeRequest) (map[strin
 	if result, handled, err := p.computeVolumeSegmented(ctx, req, logsqlQuery, plan); handled {
 		return result, err
 	}
+	var route statsSegmentRoute
+	if req.stepNs == 0 && !plan.pushLimit {
+		route = p.volumeSegmentRouteFor(ctx, volumeSegmentReadFor(req, logsqlQuery, plan))
+	}
 	optimisedQuery := volumeStatsQuery(req, logsqlQuery, plan, true)
+	readStart := time.Now()
 	body, err := p.fetchVolumeStats(ctx, req, optimisedQuery)
+	if p.noteStatsWholeRead(route, time.Since(readStart), err) {
+		p.fillStatsSegmentsInBackground(ctx, route, req.startNs, req.endNs, volumeSegmentReadFor(req, logsqlQuery, plan))
+	}
 	if err != nil {
 		plainQuery := volumeStatsQuery(req, logsqlQuery, plan, false)
 		if plainQuery == optimisedQuery || !isUpstreamQueryRejected(err) {

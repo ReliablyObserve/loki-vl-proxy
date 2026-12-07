@@ -19,8 +19,8 @@ why: |
   milliseconds, where per-stream segment rows cost more than they save (measured on a 5000-stream stack: 7 calls and
   about 80 ms cold against one call of about 7 ms). The segments are
   UTC-aligned day, hour, 5-minute and minute segments, sealed segments kept in the shared read cache (memory, disk
-  and the owner peer) under `vlidxseg-v1` keys with the tenant, routing scope, auth scope, delete epoch and the
-  rendered query, the edges read on every request. Lines are additive over disjoint time ranges, streams are not: a
+  and the owner peer) under `vlidxseg-v1` keys with the tenant, routing scope, auth scope and the rendered query (no delete
+  epoch: see quality/index-volume-settled-segments), the edges read on every request. Lines are additive over disjoint time ranges, streams are not: a
   segment holds its lines and the 64-bit hashes of its streams (from `stats by (_stream_id) count()`), and the
   window's answer is the union of the segments' streams with their lines summed, the same numbers as the whole-window
   count. Windows under

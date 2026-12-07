@@ -27,8 +27,13 @@ var answerTTLBuiltins = map[string]time.Duration{
 
 func newAnswerTTLProxy(t *testing.T, ttls map[string]time.Duration, opts ...testProxyOption) *Proxy {
 	t.Helper()
-	// index/stats keeps its whole-window read here, as -index-stats-segments-after does for a fast read.
-	p := newTestProxyWithOptions(t, append([]testProxyOption{func(c *Config) { c.AnswerCacheTTLs = ttls; c.IndexStatsSegmentsAfter = time.Hour }}, opts...)...)
+	// index/stats and volume keep their whole-window read here, as -index-stats-segments-after and
+	// -volume-segments-after do for a fast read.
+	p := newTestProxyWithOptions(t, append([]testProxyOption{func(c *Config) {
+		c.AnswerCacheTTLs = ttls
+		c.IndexStatsSegmentsAfter = time.Hour
+		c.VolumeSegmentsAfter = time.Hour
+	}}, opts...)...)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	return p
 }

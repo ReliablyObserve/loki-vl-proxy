@@ -35,7 +35,8 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
         shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 20)
+        # 20 metadata shapes, and the wide-metadata set's landing volume (WM1) and index stats (WM2).
+        self.assertEqual(len(shapes), 22)
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
             with self.subTest(path=shape["path"], name=shape.get("name")):
                 body = bodies[shape["path"]]
