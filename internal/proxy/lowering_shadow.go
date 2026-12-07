@@ -45,6 +45,12 @@ const (
 	// shadowFlipped counts a query the lowering answered instead of the string translator (-query-plan-lowering):
 	// nothing is compared for it.
 	shadowFlipped = "flipped"
+	// The speculative raw read of a bare range function (bare_root_bucket_merge.go, construct "RangeAgg root raw
+	// read"): started beside the bucket merge's probes, cancelled when the probes let the stats read through, used
+	// when the request took its answer.
+	shadowSpeculativeStarted   = "speculative_started"
+	shadowSpeculativeCancelled = "speculative_cancelled"
+	shadowSpeculativeUsed      = "speculative_used"
 	// shadowNativeProxyEvaluated counts a query the proxy evaluates in part itself (a ranking, stddev or stdvar,
 	// and the layers above a ranking) whose lowering equals the proxy's route: the operand's request byte for
 	// byte and the levels the proxy applies to its answer (shadowProxyEvaluated); the corpus shadow's
