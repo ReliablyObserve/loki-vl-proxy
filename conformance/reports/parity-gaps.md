@@ -319,6 +319,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/level-filter-after-stage` — `\| detected_level=` after a stage filtered the parsed or stored level field (fixed) | #1768 | 0 | 0 |
 | `semantics/line-filter-or-alternatives` — Line filters with `or` alternatives match like Loki | #669 | 0 | 0 |
 | `semantics/logfmt-existence-filter-ungrouped-sum` — An ungrouped sum over `\| logfmt \| key!=""` retains parsed fields (fixed) | #968 | 0 | 0 |
+| `semantics/logfmt-quoted-apostrophe-escape` — A `\| logfmt` metric read a quoted value holding `\'` as no value, so `\| ID_extracted=""` kept lines Loki drops (fixed) | this change | 0 | 0 |
 | `semantics/lower-bound-exclusive` — the raw-row range evaluator reads the window (t-range, t] for every range function (fixed) | TBD-PR | 0 | 0 |
 | `semantics/marker-text-in-query-strings` — A string in a query that holds the proxy's post-processing marker text is matched as text | #1189 | 0 | 0 |
 | `semantics/matcher-keep-logfmt-filter-row-and-label-loss` — Matcher keep followed by keep-empty logfmt and a label filter loses a parsed label and a retained line (fixed) | #1776 | 0 | 0 |

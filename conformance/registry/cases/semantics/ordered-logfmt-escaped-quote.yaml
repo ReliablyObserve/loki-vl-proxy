@@ -34,7 +34,8 @@ why: |
 
   Answers cached before the fix are not served: the response keys of a sum
   grouped by detected_level over `| logfmt` carry the fence
-  `@ordered-logfmt-evaluator-v1:` (TestOrderedLogfmtEvaluatorFence).
+  `@ordered-logfmt-evaluator-v1:` (TestOrderedLogfmtEvaluatorFence; `-v2:` since
+  semantics/logfmt-quoted-apostrophe-escape).
 
   Layer: proxy raw-row evaluator (internal/proxy/ordered_json_metric.go
   parseLogfmt). The other readers of the tokenizer (detected_fields, the parser
