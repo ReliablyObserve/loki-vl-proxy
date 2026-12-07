@@ -334,6 +334,7 @@
       "the plan does not route it: SeriesAgg operand BinOp": 1,
       "the plan does not route it: VectorAgg LogSelect json extraction": 33,
       "the plan does not route it: VectorAgg LogSelect label filter json extraction label": 1,
+      "the plan does not route it: VectorAgg LogSelect label format function": 1,
       "the plan does not route it: VectorAgg LogSelect unpack parser": 1,
       "the plan does not route it: VectorAgg grouping": 3,
       "the plan does not route it: VectorAgg nested unwrap": 4,

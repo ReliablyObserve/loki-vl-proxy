@@ -773,8 +773,19 @@ func decimalAdd(a, b *big.Rat) (*big.Rat, error) { return new(big.Rat).Add(a, b)
 func decimalSub(a, b *big.Rat) (*big.Rat, error) { return new(big.Rat).Sub(a, b), nil }
 func decimalMul(a, b *big.Rat) (*big.Rat, error) { return new(big.Rat).Mul(a, b), nil }
 
+// boundedInt is v as an int, held to the int range of the platform (int is 64 bits on every platform the proxy ships).
+func boundedInt(v int64) int {
+	if v > math.MaxInt {
+		return math.MaxInt
+	}
+	if v < math.MinInt {
+		return math.MinInt
+	}
+	return int(v)
+}
+
 func registerMath(m map[string]funcCtor) {
-	m["int"] = pure(func(v any) int { return int(toInt64(v)) })
+	m["int"] = pure(func(v any) int { return boundedInt(toInt64(v)) })
 	m["float64"] = pure(toFloat64)
 	m["add"] = pure(func(args ...any) int64 {
 		var sum int64
