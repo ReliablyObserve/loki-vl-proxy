@@ -22,11 +22,15 @@ var errorLayerSitesPath = filepath.Join("..", "..", "conformance", "registry", "
 // the typed error layer does not build. The writers' own bodies are not
 // call sites.
 var freeTextWriters = map[string]int{
-	"writeError":         2,
-	"writeErrorCause":    2,
-	"writeErrorShaped":   2,
-	"writeDeleteError":   2,
-	"writeLokiTextError": 2,
+	"writeError":       2,
+	"writeErrorCause":  2,
+	"writeErrorShaped": 2,
+	// The same writers with the request's context first, for the log line (the message moves to index 3).
+	"writeErrorCtx":       3,
+	"writeErrorCauseCtx":  3,
+	"writeErrorShapedCtx": 3,
+	"writeDeleteError":    2,
+	"writeLokiTextError":  2,
 }
 
 // layerWriters write the text the error layer chose (lokiClientError's or a

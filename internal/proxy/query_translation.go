@@ -56,13 +56,16 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt.start, rt.traceOn = start, p.slowTraceOn()
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
+		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
+			ctx = withLogCorrelation(ctx, r.Header)
+		}
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
 		ctx = clientprofile.With(ctx, grafanaProfile)
 		p.caps.ObserveClient(grafanaProfile.client)
 		ctx = withExecutionLimits(ctx, p.requestExecutionLimits(tenant))
 		reqWithTelemetry := r.WithContext(ctx)
-		sc := &statusCapture{ResponseWriter: w, code: 200}
-		if endpoint == "query_range" && p.structuredMetadataSeries {
+		sc := &statusCapture{ResponseWriter: w, code: 200, logCtx: ctx}
+		if endpoint == "query_range" {
 			rt.answerRoot = sc // the writer a streamed answer goes to (answer_stream.go)
 		}
 		if p.debugVLCallsHeader {
@@ -84,7 +87,12 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		case "miss":
 			answerCacheMisses.Add(1)
 		}
-		p.logSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
+		slow := p.noteSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
+		if slow != nil && !p.logCompact {
+			// The slow line first, whatever the sampling, then the request line: as it always has.
+			p.logSlowRequest(reqWithTelemetry.Context(), slow)
+			slow = nil
+		}
 		proxyOverhead := elapsed - telemetry.upstreamDuration
 		if proxyOverhead < 0 {
 			proxyOverhead = 0
@@ -137,6 +145,113 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			logLevel = slog.LevelWarn
 		}
 		reqCtx := reqWithTelemetry.Context()
+		// -log-compact: a slow request writes its one slow line, with the request line's fields, whatever the
+		// sampling, when the logger lets that line through.
+		slowLine := slow != nil && p.log.Enabled(reqCtx, p.slowLogLevel)
+		// requestAttrs appends the fields of the request line to logAttrs (the caller's stack array, so the default path
+		// allocates what it always did). A slow request writes them on its slow line.
+		requestAttrs := func(logAttrs []interface{}) []interface{} {
+			authUser, authSource := p.resolveAuth(r)
+			clientAddr := forwardedClientAddress(r, p.metricsTrustProxyHeaders)
+			peerAddr, _ := splitHostPortValue(r.RemoteAddr)
+			grafanaVersion := grafanaProfile.version
+			upstreamDurationByTypeMs := make(map[string]int64, len(telemetry.upstreamDurationByType))
+			for key, value := range telemetry.upstreamDurationByType {
+				upstreamDurationByTypeMs[key] = value.Milliseconds()
+			}
+			internalDurationByTypeMs := make(map[string]int64, len(telemetry.internalDurationByType))
+			for key, value := range telemetry.internalDurationByType {
+				internalDurationByTypeMs[key] = value.Milliseconds()
+			}
+			logAttrs = append(logAttrs,
+				"http.route", routeAttr,
+				"url.path", r.URL.Path,
+				"http.request.method", r.Method,
+				"http.response.status_code", sc.code,
+				"loki.request.type", endpointAttr,
+				"loki.api.system", "loki",
+				"proxy.direction", "downstream",
+				"event.duration", elapsed.Nanoseconds(),
+				"loki.tenant.id", tenant,
+				"loki.query", truncateQuery(query, 200),
+				"cache.result", telemetry.cacheResult,
+				"proxy.duration_ms", elapsed.Milliseconds(),
+				"proxy.overhead_ms", proxyOverhead.Milliseconds(),
+				"upstream.calls", telemetry.upstreamCalls,
+				"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
+				"upstream.status_code", telemetry.upstreamLastCode,
+				"upstream.error", telemetry.upstreamErrorSeen,
+			)
+			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
+			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
+			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
+			if telemetry.flow.vlRows > 0 {
+				logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
+			}
+			if telemetry.reuse.recorded > 0 || telemetry.reuse.unknown > 0 {
+				logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
+			}
+			logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
+			logAttrs = appendInventorySlowLogAttrs(reqCtx, logAttrs)
+			logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
+			if len(telemetry.upstreamCallsByType) > 0 {
+				logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))
+			}
+			if len(upstreamDurationByTypeMs) > 0 {
+				logAttrs = append(logAttrs, "upstream.duration_types", len(upstreamDurationByTypeMs))
+			}
+			if len(telemetry.internalOpsByType) > 0 {
+				logAttrs = append(logAttrs, "proxy.operation_types", len(telemetry.internalOpsByType))
+			}
+			if len(internalDurationByTypeMs) > 0 {
+				logAttrs = append(logAttrs, "proxy.operation_duration_types", len(internalDurationByTypeMs))
+			}
+			if p.log.Enabled(reqCtx, slog.LevelDebug) {
+				if len(telemetry.upstreamCallsByType) > 0 {
+					logAttrs = append(logAttrs, "upstream.calls_by_type", telemetry.upstreamCallsByType)
+				}
+				if len(upstreamDurationByTypeMs) > 0 {
+					logAttrs = append(logAttrs, "upstream.duration_ms_by_type", upstreamDurationByTypeMs)
+				}
+				if len(telemetry.internalOpsByType) > 0 {
+					logAttrs = append(logAttrs, "proxy.operations_by_type", telemetry.internalOpsByType)
+				}
+				if len(internalDurationByTypeMs) > 0 {
+					logAttrs = append(logAttrs, "proxy.operation_duration_ms_by_type", internalDurationByTypeMs)
+				}
+			}
+			if clientAddr != "" {
+				logAttrs = append(logAttrs, "client.address", clientAddr)
+			}
+			if peerAddr != "" {
+				logAttrs = append(logAttrs, "network.peer.address", peerAddr)
+			}
+			if userAgent := strings.TrimSpace(r.Header.Get("User-Agent")); userAgent != "" {
+				logAttrs = append(logAttrs, "user_agent.original", userAgent)
+			}
+			if grafanaVersion != "" {
+				logAttrs = append(logAttrs, "grafana.version", grafanaVersion)
+			}
+			if grafanaProfile.runtimeFamily != "" {
+				logAttrs = append(logAttrs, "grafana.runtime.family", grafanaProfile.runtimeFamily)
+			}
+			if grafanaProfile.drilldownProfile != "" {
+				logAttrs = append(logAttrs, "grafana.drilldown.profile", grafanaProfile.drilldownProfile)
+			}
+			if grafanaProfile.datasourceProfile != "" {
+				logAttrs = append(logAttrs, "grafana.datasource.profile", grafanaProfile.datasourceProfile)
+			}
+			if authUser != "" {
+				// authUser is the Basic-Auth username, read from the Authorization
+				// header — credential material. We never emit the value (or anything
+				// derived from it) to the log, only the auth *mechanism* (a constant
+				// like "basic_auth"). Identity for audit is carried by the
+				// trusted-proxy enduser.* fields instead. This keeps credential data
+				// out of logs entirely (CodeQL go/clear-text-logging).
+				logAttrs = append(logAttrs, "auth.source", authSource)
+			}
+			return logAttrs
+		}
 		if !p.log.Enabled(reqCtx, logLevel) {
 			// Still feed the sampler for digest stats even when level is disabled.
 			if p.requestSampler != nil {
@@ -145,6 +260,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 					LatencyMs:  elapsed.Milliseconds(),
 					CacheHit:   telemetry.cacheResult == "hit",
 				})
+			}
+			if slowLine {
+				p.writeSlowRequest(reqCtx, slow, requestAttrs(make([]interface{}, 0, 88)))
 			}
 			return
 		}
@@ -176,111 +294,17 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				shouldLog = false
 			}
 		}
+		if slowLine {
+			// The slow line holds every field of the request line, so an INFO request line is not written beside it.
+			p.writeSlowRequest(reqCtx, slow, requestAttrs(make([]interface{}, 0, 88)))
+			if logLevel == slog.LevelInfo {
+				return
+			}
+		}
 		if !shouldLog {
 			return
 		}
-
-		authUser, authSource := p.resolveAuth(r)
-		clientAddr := forwardedClientAddress(r, p.metricsTrustProxyHeaders)
-		peerAddr, _ := splitHostPortValue(r.RemoteAddr)
-		grafanaVersion := grafanaProfile.version
-		upstreamDurationByTypeMs := make(map[string]int64, len(telemetry.upstreamDurationByType))
-		for key, value := range telemetry.upstreamDurationByType {
-			upstreamDurationByTypeMs[key] = value.Milliseconds()
-		}
-		internalDurationByTypeMs := make(map[string]int64, len(telemetry.internalDurationByType))
-		for key, value := range telemetry.internalDurationByType {
-			internalDurationByTypeMs[key] = value.Milliseconds()
-		}
-		logAttrs := make([]interface{}, 0, 88) // 88 values: 1408 B, a size class
-		logAttrs = append(logAttrs,
-			"http.route", routeAttr,
-			"url.path", r.URL.Path,
-			"http.request.method", r.Method,
-			"http.response.status_code", sc.code,
-			"loki.request.type", endpointAttr,
-			"loki.api.system", "loki",
-			"proxy.direction", "downstream",
-			"event.duration", elapsed.Nanoseconds(),
-			"loki.tenant.id", tenant,
-			"loki.query", truncateQuery(query, 200),
-			"cache.result", telemetry.cacheResult,
-			"proxy.duration_ms", elapsed.Milliseconds(),
-			"proxy.overhead_ms", proxyOverhead.Milliseconds(),
-			"upstream.calls", telemetry.upstreamCalls,
-			"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
-			"upstream.status_code", telemetry.upstreamLastCode,
-			"upstream.error", telemetry.upstreamErrorSeen,
-		)
-		logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
-		// The rows and reuse counts are written only when the request had them, so other lines keep their size.
-		logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
-		if telemetry.flow.vlRows > 0 {
-			logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
-		}
-		if telemetry.reuse.recorded > 0 || telemetry.reuse.unknown > 0 {
-			logAttrs = append(logAttrs, "flow.reuse.recorded", int(telemetry.reuse.recorded), "flow.reuse.unknown", int(telemetry.reuse.unknown))
-		}
-		logAttrs = telemetry.inventory.appendLogAttrs(logAttrs)
-		logAttrs = appendInventorySlowLogAttrs(reqCtx, logAttrs)
-		logAttrs = append(logAttrs, p.callerLogAttrs(reqCtx)...)
-		if len(telemetry.upstreamCallsByType) > 0 {
-			logAttrs = append(logAttrs, "upstream.call_types", len(telemetry.upstreamCallsByType))
-		}
-		if len(upstreamDurationByTypeMs) > 0 {
-			logAttrs = append(logAttrs, "upstream.duration_types", len(upstreamDurationByTypeMs))
-		}
-		if len(telemetry.internalOpsByType) > 0 {
-			logAttrs = append(logAttrs, "proxy.operation_types", len(telemetry.internalOpsByType))
-		}
-		if len(internalDurationByTypeMs) > 0 {
-			logAttrs = append(logAttrs, "proxy.operation_duration_types", len(internalDurationByTypeMs))
-		}
-		if p.log.Enabled(reqCtx, slog.LevelDebug) {
-			if len(telemetry.upstreamCallsByType) > 0 {
-				logAttrs = append(logAttrs, "upstream.calls_by_type", telemetry.upstreamCallsByType)
-			}
-			if len(upstreamDurationByTypeMs) > 0 {
-				logAttrs = append(logAttrs, "upstream.duration_ms_by_type", upstreamDurationByTypeMs)
-			}
-			if len(telemetry.internalOpsByType) > 0 {
-				logAttrs = append(logAttrs, "proxy.operations_by_type", telemetry.internalOpsByType)
-			}
-			if len(internalDurationByTypeMs) > 0 {
-				logAttrs = append(logAttrs, "proxy.operation_duration_ms_by_type", internalDurationByTypeMs)
-			}
-		}
-		if clientAddr != "" {
-			logAttrs = append(logAttrs, "client.address", clientAddr)
-		}
-		if peerAddr != "" {
-			logAttrs = append(logAttrs, "network.peer.address", peerAddr)
-		}
-		if userAgent := strings.TrimSpace(r.Header.Get("User-Agent")); userAgent != "" {
-			logAttrs = append(logAttrs, "user_agent.original", userAgent)
-		}
-		if grafanaVersion != "" {
-			logAttrs = append(logAttrs, "grafana.version", grafanaVersion)
-		}
-		if grafanaProfile.runtimeFamily != "" {
-			logAttrs = append(logAttrs, "grafana.runtime.family", grafanaProfile.runtimeFamily)
-		}
-		if grafanaProfile.drilldownProfile != "" {
-			logAttrs = append(logAttrs, "grafana.drilldown.profile", grafanaProfile.drilldownProfile)
-		}
-		if grafanaProfile.datasourceProfile != "" {
-			logAttrs = append(logAttrs, "grafana.datasource.profile", grafanaProfile.datasourceProfile)
-		}
-		if authUser != "" {
-			// authUser is the Basic-Auth username, read from the Authorization
-			// header — credential material. We never emit the value (or anything
-			// derived from it) to the log, only the auth *mechanism* (a constant
-			// like "basic_auth"). Identity for audit is carried by the
-			// trusted-proxy enduser.* fields instead. This keeps credential data
-			// out of logs entirely (CodeQL go/clear-text-logging).
-			logAttrs = append(logAttrs, "auth.source", authSource)
-		}
-		p.log.Log(reqCtx, logLevel, "request", logAttrs...)
+		p.log.Log(reqCtx, logLevel, "request", requestAttrs(make([]interface{}, 0, 88))...) // 88 values: 1408 B, a size class
 	})
 }
 
@@ -515,6 +539,16 @@ func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (st
 	return query, err
 }
 
+// templateTranslateRefusal is Loki's fixed 500 for a template function VictoriaLogs' format pipe would print as text
+// where the answer reads it. A request whose handler decided it for the whole query (templateRootRefusal) is not
+// decided again for one of its operands, which the aggregations around it may read differently.
+func templateTranslateRefusal(ctx context.Context, logql string) error {
+	if templatesChecked(ctx) {
+		return nil
+	}
+	return templateFunctionOnVictoriaLogs(logql)
+}
+
 // translateQueryOpts translates a query; keepLine translates a log query
 // with translator.TranslateLogQueryKeepingLine.
 func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine bool) (string, error) {
@@ -525,13 +559,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		p.observeInternalOperation(ctx, "translate_query", "passthrough", time.Since(start))
 		return "*", nil
 	}
-	// A template function VictoriaLogs' format pipe would print as text where the answer reads it: Loki's fixed 500.
-	// A request whose handler decided it for the whole query (templateRootRefusal) is not decided again for one of its
-	// operands, which the aggregations around it may read differently.
-	if !templatesChecked(ctx) {
-		if err := templateFunctionOnVictoriaLogs(normalized); err != nil {
-			return "", err
-		}
+	if err := templateTranslateRefusal(ctx, normalized); err != nil {
+		return "", err
 	}
 	cacheKey := normalized
 	if keepLine {
@@ -554,6 +583,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		// the series hash before the unwrap gate, kept apart from the text of the instant and step-bucket requests.
 		cacheKey = "\x00identity-ahead\x00" + cacheKey
 	}
+	cacheKey, rootIdentity := rootIdentityCacheKey(ctx, baseIdentity || ahead, cacheKey)
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
@@ -600,6 +630,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			prof = lt.withAliases(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
+			prof.RootIdentity = rootIdentity
 			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
 			prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
 			// The planning budget (query_budget.go) stops the lowering at a node; a stopped lowering must not fall back
@@ -1584,6 +1615,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	}
 
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	defer recordRawRead(ctx, int64(p.limits().BufferedBackendBodyBytes), limited)
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	seriesByKey := make(map[string]*bareParserMetricSeries, 16)
@@ -1704,17 +1736,27 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		seriesByKey = busiestBareParserSeries(ctx, seriesByKey, limit)
 	}
 
+	return sortedBareParserSeries(ctx, seriesByKey)
+}
+
+// sortedBareParserSeries is the series of the raw evaluator's read in the order of their keys (canonicalLabelsKey of
+// each series' labels), each with its samples in time order. The keys are sorted once: a key written per comparison
+// was the read's largest allocation on a window of a series per line.
+func sortedBareParserSeries(ctx context.Context, seriesByKey map[string]*bareParserMetricSeries) ([]bareParserMetricSeries, error) {
+	keys := make([]string, 0, len(seriesByKey))
+	for key := range seriesByKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	result := make([]bareParserMetricSeries, 0, len(seriesByKey))
-	for _, series := range seriesByKey {
+	for _, key := range keys {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		series := seriesByKey[key]
 		sort.Slice(series.samples, func(i, j int) bool { return series.samples[i].tsNanos < series.samples[j].tsNanos })
 		result = append(result, *series)
 	}
-	sort.Slice(result, func(i, j int) bool {
-		return canonicalLabelsKey(result[i].metric) < canonicalLabelsKey(result[j].metric)
-	})
 	return result, nil
 }
 
@@ -2314,13 +2356,28 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// Stats fast path for unwrap aggregations that compose correctly from
 	// buckets: sum, max, min. The bucket query converts the value itself
 	// (translator.UnwrapGateFor), duration() and bytes() included.
-	if p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+	// max and min over time at the root of a parser of every key name Loki's series (the bucket merge below); the stats
+	// fast path names a series per stream.
+	if !p.rootIdentityAnswer(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		return
 	}
 
 	// Loki's first evaluation includes the complete preceding range window.
 	fetchStart := time.Unix(0, startNanos).Add(-spec.rangeWindow).UTC().Format(time.RFC3339Nano)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, fetchStart, r.FormValue("end"))
+	rawMeter := &rawReadMeter{}
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(context.WithValue(ctx, rawReadMeterKey{}, rawMeter), originalQuery, spec, fetchStart, r.FormValue("end"))
+	}
+	// first, last, avg, stddev and stdvar over time merge from the buckets of each series (bare_root_bucket_merge.go).
+	served, raw := p.tryBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
+	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		// quantile_over_time and rate_counter of a window past the buffered bound, from time chunks (bare_raw_chunks.go).
+		return
+	}
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
@@ -2417,9 +2474,8 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "min_over_time":
 		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
 	}
-	// first_over_time and last_over_time have no VictoriaLogs stats function
-	// (lib/logstorage/stats_*.go has no first/last); VictoriaLogs rejects them as
-	// a query parse error, so they go straight to the exact raw evaluator.
+	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
+	// bare one over a parser is read by tryBareRootBucketMerge.
 	if statsAggFunc == "" {
 		return false
 	}
@@ -2468,7 +2524,14 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	}
 	startWindow := strconv.FormatInt(evalNanos-int64(spec.rangeWindow), 10)
 	endWindow := strconv.FormatInt(evalNanos, 10)
-	series, err := p.fetchBareParserMetricSeries(r.Context(), originalQuery, spec, startWindow, endWindow)
+	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
+		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, startWindow, endWindow)
+	}
+	served, raw := p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos, rawRead)
+	if served {
+		return
+	}
+	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil {
 		status := p.writeErr(w, r.Context(), err)
 		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), status), time.Since(start))

@@ -49,7 +49,7 @@ var shadowSeriesRE = regexp.MustCompile(`(?m)^loki_vl_proxy_lowering_shadow_tota
 
 // shadowCounts reads loki_vl_proxy_lowering_shadow_total from the proxy's /metrics, "result construct" -> count,
 // after the comparisons in flight are done.
-func shadowCounts(t *testing.T, p *Proxy) map[string]int {
+func shadowCounts(t testing.TB, p *Proxy) map[string]int {
 	t.Helper()
 	if p.loweringShadow != nil {
 		p.loweringShadow.wg.Wait()

@@ -38,6 +38,9 @@ const (
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
 	MetadataSeriesReadRows
+	// QuerySeries is Loki's max_query_series: the series one metric answer may hold (-max-stats-query-series, or the
+	// tenant's own max_query_series). Loki's text; a Logs Drilldown request keeps the first series with a warning.
+	QuerySeries
 	// TemplateFunctionBytes bounds the bytes one call of a line_format or label_format template function may return
 	// (-template-function-max-bytes): repeat, indent, the align functions, the regular-expression replacements and the
 	// other functions whose value can outgrow their input.
@@ -66,6 +69,7 @@ const (
 	UnitRows
 	UnitEntries
 	UnitBytes
+	UnitSeries
 	UnitSteps
 )
 
@@ -99,6 +103,7 @@ var specs = [Count]struct {
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
+	QuerySeries:            {"max_stats_query_series", UnitSeries},
 	TemplateFunctionBytes:  {"template_function_max_bytes", UnitBytes},
 	TemplateRegexpWork:     {"template_regexp_max_work", UnitSteps},
 }

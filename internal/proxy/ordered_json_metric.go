@@ -4225,7 +4225,8 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
-		// a fallback reads the full rows into the same reader, its budget already charged.
+		// a fallback reads the full rows into the same reader, the restricted read's series cleared: each read has its
+		// own bounds (readOrderedJSONGridRows).
 		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
 			return series, err
 		}

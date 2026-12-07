@@ -55,7 +55,7 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !p.isAllowedTailOrigin(origin) {
-		p.writeError(w, http.StatusForbidden, "tail origin not allowed")
+		p.writeErrorCtx(r.Context(), w, http.StatusForbidden, "tail origin not allowed")
 		p.metrics.RecordRequest("tail", http.StatusForbidden, time.Since(start))
 		return
 	}

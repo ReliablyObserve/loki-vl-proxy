@@ -107,7 +107,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Observability',
       collapsed: true,
-      items: ['observability'],
+      items: ['observability', 'logging'],
     },
 
     // ── Testing ───────────────────────────────────────────────────────
