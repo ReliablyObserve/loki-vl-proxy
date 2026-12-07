@@ -69,6 +69,8 @@ var constantQueryControls = []string{
 // that holds them open. A listed run that matches fails too, so the list only shrinks.
 var constantQueryKnown = map[string]constantKnownRuns{
 	`label_replace(1.5, "d", "x", "a", "(?P<n>x)")`: {id: "semantics/label-replace-over-number", runs: []string{"instant", "range", "range-off-grid", "range-off-grid-unaligned"}},
+	// A join of two vectors is moved to the step grid whatever -align-queries-with-step says.
+	`label_replace(vector(1), "a", "x", "", "") + on() vector(1)`: {id: "semantics/binary-step-grid", runs: []string{"range-off-grid-unaligned"}},
 }
 
 // constantKnownRuns is a registry case and the request kinds it holds open.
@@ -172,14 +174,19 @@ func constantQueryServe(t *testing.T, aligned bool, r constantQueryRequest) (*ht
 // milliseconds where Loki's engine writes seconds (semantics/scalar-sample-time-units: Loki's frontend prints the
 // millisecond count). No request reaches VictoriaLogs.
 //
-// conformance: semantics/constant-query-from-plan, semantics/scalar-sample-time-units, semantics/binary-division-by-zero-nan, semantics/label-replace-over-number
+// conformance: semantics/constant-query-from-plan, semantics/scalar-sample-time-units, semantics/binary-division-by-zero-nan, semantics/label-replace-over-number, semantics/binary-step-grid
 func TestConstantQueriesMatchLoki(t *testing.T) {
 	rows := constantQueryRows(t)
 	if len(rows) < len(constantQueryEdges) {
 		t.Fatalf("%d constant queries, fewer than the %d edges", len(rows), len(constantQueryEdges))
 	}
 	set := constantQueryDataSet(rows)
-	loki := lokiEngineAnswers(t, constantQueryAnswers, []oraclerun.EngineDataSet{set})
+	checkConstantQueries(t, rows, lokiEngineAnswers(t, constantQueryAnswers, []oraclerun.EngineDataSet{set}))
+}
+
+// checkConstantQueries holds the proxy's answers to the rows and the controls to Loki's, by request ID.
+func checkConstantQueries(t *testing.T, rows []string, loki map[string]lokiEngineAnswer) {
+	t.Helper()
 	runs, ok200, corpus, open := 0, 0, 0, 0
 	for i, q := range append(append([]string(nil), rows...), constantQueryControls...) {
 		control := i >= len(rows)
