@@ -38,6 +38,9 @@ const (
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
 	MetadataSeriesReadRows
+	// QuerySeries is Loki's max_query_series: the series one metric answer may hold (-max-stats-query-series, or the
+	// tenant's own max_query_series). Loki's text; a Logs Drilldown request keeps the first series with a warning.
+	QuerySeries
 
 	// Count is the number of IDs, None included.
 	Count
@@ -58,6 +61,7 @@ const (
 	UnitRows
 	UnitEntries
 	UnitBytes
+	UnitSeries
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -90,6 +94,7 @@ var specs = [Count]struct {
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
+	QuerySeries:            {"max_stats_query_series", UnitSeries},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

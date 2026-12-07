@@ -455,13 +455,15 @@ jobs:
     # derivedFields + autodetect combination.
     #
     # internal/proxy alone takes over 70 minutes of -race test time, so its
-    # top-level tests are split into ten shards by scripts/ci/test_shards.py (the
+    # top-level tests are split into twelve shards by scripts/ci/test_shards.py (the
     # measured -race weights of the slow tests) that run in parallel, each with its own 12m
     # budget. Ten: with the weights of 2026-11-18 a shard holds at most about 495 s of
     # tests, the heaviest single test (TestMetricRouteCatchesAWrongDecision, about 475 s
     # under -race) and little else; eight held about 555 s, and with weights measured
     # before the route parity runs gated VictoriaLogs calls (#1631) one shard held 660 s
-    # and timed out. Regenerate the weights when a shard nears its budget.
+    # and timed out. Twelve since 2026-12-07: shards 1 and 7 of ten reached the 12m budget on
+    # several branches. --long-alone keeps every other test off the shard of the heaviest one.
+    # Regenerate the weights when a shard nears its budget.
     # The `other` entry carries the remaining packages and the verbose
     # concurrent-regression step so no proxy shard does.
     name: race-stress-shard (${{ matrix.shard }})
@@ -471,7 +473,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, other]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, other]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -529,8 +531,8 @@ jobs:
           # -race, are spread longest first over the shards; every other test goes
           # to the shard its name hashes to, so each test is in exactly one shard.
           go test -list '.*' ./internal/proxy/ > shard-list.txt
-          python3 scripts/ci/test_shards.py check --shards 10 --list shard-list.txt
-          python3 scripts/ci/test_shards.py regex --shards 10 --shard "$SHARD" --list shard-list.txt > shard-run.txt
+          python3 scripts/ci/test_shards.py check --shards 12 --long-alone --list shard-list.txt
+          python3 scripts/ci/test_shards.py regex --shards 12 --long-alone --shard "$SHARD" --list shard-list.txt > shard-run.txt
           test -s shard-run.txt
 
       - name: Race-detector tests (internal/proxy shard)
@@ -1233,7 +1235,7 @@ jobs:
             pattern: '^(TestSetup_IngestLogs|TestErrorFlightsLive_.*)$'
             outage: "1"
           - name: semantics
-            pattern: '^(TestSetup_IngestLogs|TestQuerySemanticsMatrix.*|TestQuerySemanticsOperationsInventory|TestOperationsMatrix_.*|TestGrafanaClickout_.*|TestMissingOps_.*|TestRangeMetricCompatibility.*|TestLogQL_Exhaustive_.*|TestPipeline_.*|TestCompat_LabelFilterExpressionSyntax|TestCompat_RepeatedLabelFiltersApplyAllLikeLoki|TestCompat_IPLabelFilterEmbeddedAddressLikeLoki|TestCompat_KeywordLabelNamesLikeLoki|TestCompat_BinaryOperandLiterals|TestCompat_SelectorValueMustBeString|TestCompat_MarkerTextInStrings|TestEdge_DropErrorInstantQueryReturnsAggregatedResult|TestEdge_DetectedFieldsAfterJsonDropPipelineIncludesJsonFields|TestCompat_ReservedFieldNameCaseLikeLoki|TestCompat_ReservedFieldLabelsLikeLoki|TestCompat_UnpackSumsLikeLoki|TestCompat_UngroupedParserSumsLikeLoki)$'
+            pattern: '^(TestSetup_IngestLogs|TestQuerySemanticsMatrix.*|TestQuerySemanticsOperationsInventory|TestOperationsMatrix_.*|TestGrafanaClickout_.*|TestMissingOps_.*|TestRangeMetricCompatibility.*|TestLogQL_Exhaustive_.*|TestPipeline_.*|TestCompat_LabelFilterExpressionSyntax|TestCompat_RepeatedLabelFiltersApplyAllLikeLoki|TestCompat_IPLabelFilterEmbeddedAddressLikeLoki|TestCompat_KeywordLabelNamesLikeLoki|TestCompat_BinaryOperandLiterals|TestCompat_SelectorValueMustBeString|TestCompat_MarkerTextInStrings|TestEdge_DropErrorInstantQueryReturnsAggregatedResult|TestEdge_DetectedFieldsAfterJsonDropPipelineIncludesJsonFields|TestCompat_ReservedFieldNameCaseLikeLoki|TestCompat_ReservedFieldLabelsLikeLoki|TestCompat_UnpackSumsLikeLoki|TestCompat_UngroupedParserSumsLikeLoki|TestCompat_NestedValueGuardLikeLoki|TestCompat_NestedValueGuardStatsUnderRawLimitLikeLoki)$'
     name: e2e-compat (${{ matrix.group.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -1378,7 +1380,7 @@ jobs:
             export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
             docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
             docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-            go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL)$' ./test/e2e-fleet/
+            go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers)$' ./test/e2e-fleet/
             docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
           done
 

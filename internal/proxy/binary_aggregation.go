@@ -58,7 +58,7 @@ func (p *Proxy) proxyBinaryAggregation(w http.ResponseWriter, r *http.Request, r
 		// The request's own query does not parse as the routed one did: answer
 		// Loki's parse error for it.
 		if err := validateLogQLSyntax(binaryRequestQuery(r)); err != "" {
-			p.writeError(w, http.StatusBadRequest, truncateQueryError(err))
+			p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, truncateQueryError(err))
 			return true
 		}
 		p.fail(w, r, notServed("aggregation-over-binary", nil))

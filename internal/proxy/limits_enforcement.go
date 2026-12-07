@@ -548,7 +548,7 @@ func (p *Proxy) tenantLimitsMiddleware(endpoint string, next http.HandlerFunc) h
 			return
 		}
 		reject := func(msg string) {
-			p.writeError(w, http.StatusBadRequest, msg)
+			p.writeErrorCtx(r.Context(), w, http.StatusBadRequest, msg)
 			p.metrics.RecordRequest(endpoint, http.StatusBadRequest, 0)
 		}
 		// Loki's order: decode and parse, max_entries_limit_per_query in the

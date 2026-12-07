@@ -289,9 +289,9 @@ extraArgs:
   # max-query-plan-time: "10s"                          # the proxy's own parse, validation and lowering time per request, not waits or VictoriaLogs calls; HTTP 400 above it; 0 turns it off
   # label-values-max-response-bytes: "67108864"         # 64 MiB read from one VictoriaLogs label values response; HTTP 500 ResourceExhausted (Loki's text) above it
   # series-max-response-bytes: "1073741824"             # 1 GiB Loki JSON answer of /series (the union of every match[]); HTTP 500 ResourceExhausted (Loki's text) above it
-  # manual-range-metric-row-limit: "1000000"  # max log rows per manual range-metric call; exceeding it returns HTTP 400 (the log line names the flag; no truncated results). On extraction-list windows it bounds one time chunk's read: the request is read in more chunks instead
+  # manual-range-metric-row-limit: "1000000"  # max log rows per manual range-metric read; exceeding it returns HTTP 400 (the log line names the flag; no truncated results). On extraction-list windows and on the raw-row evaluator's own step grid it bounds one time chunk's read: the request is read in more chunks instead
   # label-filter-refill-max-pages: "8"   # more pages (of limit rows) a log query reads when a Loki label filter dropped rows VictoriaLogs matched; 0 reads none
-  # ordered-json-metric-max-bytes: "1073741824"  # safety cap on raw rows bytes read by the ordered JSON metric evaluator (0 = 1 GiB default, no upper bound); exceeding it returns HTTP 500 (the log line names the flag; no truncated results)
+  # ordered-json-metric-max-bytes: "1073741824"  # bytes one raw rows read of the ordered JSON metric evaluator takes (0 = 1 GiB default, no upper bound); on the evaluator's own step grid a read past it is read again in time chunks, and only a single nanosecond past it returns HTTP 500 (the log line names the flag; no truncated results)
   # ordered-json-metric-max-samples: "10000000"  # cap on the samples (points of all series) a proxy-evaluated metric answer holds (0 = 10,000,000); also lowered to a quarter of GOMEMLIMIT at ~96 bytes per sample, never below 1,000,000; exceeding it returns HTTP 500 (Loki's response-too-large text; the log line names the flag)
 
   # --- Frontend/client-facing compression ---
@@ -317,6 +317,9 @@ extraArgs:
   # slow-query-log-raw-queries: "true" # "false": slow lines carry the queries' sha256 and length instead of their text
   # translate-shadow-sample: "0"      # share (0-1) of translation cache misses the typed query-plan lowering also translates in the background and compares (loki_vl_proxy_lowering_shadow_total); observe-only, never changes an answer; "0" off
   # slow-query-log-level: "warn"      # level of the slow lines: warn, info, debug, or off (no lines; the metric still counts)
+  # log-body-format: "event"         # "logfmt": the body is the event name plus the operational keys as logfmt pairs, for consumers that parse logfmt at query time; no query text, client address or credential. Default: the body is the event name, as before
+  # log-field-schema: "legacy"       # "both": the standard keys (event.name, trace_id, ...), a per-request id and loki_vl_proxy.* companions beside the old keys; "otel": experimental, old keys with a companion are left out. Default: the keys of earlier releases
+  # log-compact: "false"             # "true": one slow_request line (with every request-line field) for a slow request that succeeds; WARN for a background call ended by cancel or timeout on its one upstream_request line; DEBUG for a routine upstream_request line. Default: every line as before
   # log-user-header: ""               # header naming the user who ran a query in the logs and /debug/queries only (see observability.queryUser)
   # log-user-header-trusted-cidrs: "" # peers (CIDRs/addresses) allowed to send log-user-header; empty trusts every peer
 

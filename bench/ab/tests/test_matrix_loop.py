@@ -753,6 +753,7 @@ class StitchedReferenceTest(unittest.TestCase):
     """A Loki that cannot answer a whole request: its answer is stitched from pieces of the same grid (AGENTS.md)."""
     SHAPE = {"name": "F", "query": 'sum by (app) (count_over_time({env="p"}[5m]))'}
     END = 1_800_000_060  # on the minute, not on the hour: the first and the last piece are partial
+    RANGE, RANGE_SPEC = "24h-20s", [86400, 20]
 
     @staticmethod
     def value(app, t):
@@ -786,11 +787,11 @@ class StitchedReferenceTest(unittest.TestCase):
         return request
 
     def run_matrix(self, request, runs=2, known=None):
-        spec = {"ranges": {"24h-20s": [86400, 20]}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": ["24h-20s"], "shapes": [self.SHAPE]}}}
+        spec = {"ranges": {self.RANGE: self.RANGE_SPEC}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": [self.RANGE], "shapes": [self.SHAPE]}}}
         with tempfile.TemporaryDirectory() as directory:
             output, selection = os.path.join(directory, "raw.json"), os.path.join(directory, "selection.json")
             with open(selection, "w") as handle:
-                json.dump({"runtime_proof": {"cells": {"series-level-fine-step/" + self.SHAPE["name"]: ["24h-20s"]}}}, handle)
+                json.dump({"runtime_proof": {"cells": {"series-level-fine-step/" + self.SHAPE["name"]: [self.RANGE]}}}, handle)
             argv = ["perf_matrix.py", "--set", "series-level-fine-step", "--runs", str(runs), "--end", str(self.END),
                     "--range-plan", selection, "--out", output]
             if known:
@@ -887,6 +888,198 @@ class StitchedReferenceTest(unittest.TestCase):
         samples = report.request_samples(by_target, 2, "loki", "pr")
         # The builds were measured on both runs (the window of each run is known); Loki's answer is missing.
         self.assertEqual((samples["pr"]["measured"], samples["loki"]["measured"], samples["loki"]["complete"]), (2, 0, False))
+
+
+
+class BoundedCompareTest(unittest.TestCase):
+    """DL3 at 24h answers about 517,000 series (33.6 MB), above the 32 MiB body cap every proof keeps: a shape that
+    declares bounded_compare is proved on bounded summaries instead. The cap is lowered here so small answers stand
+    for it."""
+    END = 1_800_000_060
+    CAP = 4000
+    SERIES = 120
+
+    def shape(self):
+        from selection import load_shapes
+        return next(s for g in load_shapes()["sets"].values() for s in g["shapes"] if s["name"].startswith("DL3"))
+
+    def answer(self, start, end, step, extra=0, bump=None, cache=True):
+        result = []
+        for j in range(self.SERIES + extra):
+            # A few series hold two points (value 2), the rest one: a tie at value 1 decided by the label sets.
+            points = [[end, "1"]] + ([[end - step, "1"]] if j % 40 == 7 else [])
+            if bump is not None and j == bump:
+                points = [[end, "5"]]
+            result.append({"metric": {"job_id": "job-%04d" % j}, "values": sorted(points)})
+        data = {"resultType": "matrix", "result": result}
+        if cache:
+            data["stats"] = {"cache": {"result": {"entriesRequested": 1, "entriesFound": 0}}}
+        return json.dumps({"status": "success", "data": data}).encode()
+
+    def run_matrix(self, answers, range_name="1h"):
+        fake = StitchedReferenceTest()
+        fake.SHAPE, fake.END, fake.RANGE = self.shape(), self.END, range_name
+        from selection import load_shapes
+        fake.RANGE_SPEC = load_shapes()["ranges"][range_name]
+        calls = []
+
+        def request(url, headers, tenant, timeout, **kwargs):
+            target = urllib.parse.urlsplit(url).netloc
+            params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            calls.append((target, params["query"][0]))
+            body = answers(target, int(params["start"][0]), int(params["end"][0]), int(params["step"][0]), len(calls))
+            limit = kwargs.get("max_body_bytes")
+            return 200, body if limit is None else body[:limit + 1], 0.1, 1000 + len(calls), None
+        with mock.patch.object(perf_matrix, "CORRECTNESS_BODY_CAP", self.CAP):
+            raw = fake.run_matrix(request)
+        return raw, calls
+
+    def proof_of(self, raw):
+        by_target = {}
+        for r in raw["rows"]:
+            by_target.setdefault(r["target"], []).append(r)
+        samples = report.request_samples(by_target, 2, "loki", "pr")
+        return report.original_window(by_target, "loki", raw["target_urls"]), samples
+
+    def check(self, wrapper, samples, range_name="1h"):
+        import pr_smoke
+        with mock.patch.object(perf_matrix, "CORRECTNESS_BODY_CAP", self.CAP):
+            return pr_smoke.original_window_problems(wrapper, self.shape(), range_name, samples["loki"],
+                                                     {"end": self.END, "seed_s": 90000})
+
+    def test_large_equal_answers_are_proved_on_their_summaries(self):
+        raw, _ = self.run_matrix(lambda t, s, e, st, n: self.answer(s, e, st, cache=t == "loki"))
+        wrapper, samples = self.proof_of(raw)
+        proof = wrapper["proof"]
+        self.assertTrue(proof["complete"], proof.get("problem"))
+        self.assertGreater(min(wrapper["measured"][t]["response_bytes"] for t in ("base", "pr", "loki")), self.CAP)
+        self.assertEqual(proof["bounded"], {"top_n": 100, "order": perf_matrix.BOUNDED_ORDER})
+        summary = proof["reference"]["bounded"]
+        self.assertEqual((summary["series"], len(summary["top"])), (self.SERIES, 100))
+        # The two-point series first, then value-1 series by label set.
+        self.assertEqual([t["value"] for t in summary["top"][:3]], ["2.0"] * 3)
+        self.assertEqual(summary["top"][3]["labels"], json.dumps([["job_id", "job-0000"]]))
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+        self.assertEqual(self.check(wrapper, samples), [])
+        # A forged proof: facets not those of the summaries, a summary of another size, a bounded proof of small answers.
+        from copy import deepcopy
+        for mutation, change in {
+            "facets-dropped": lambda w: w["proof"]["targets"]["pr"]["bounded"].update(series=self.SERIES + 1),
+            "top-short": lambda w: w["proof"]["reference"]["bounded"]["top"].pop(),
+            "other-n": lambda w: w["proof"].update(bounded={"top_n": 10, "order": perf_matrix.BOUNDED_ORDER}),
+            "small-answers": lambda w: [w["measured"][t].update(response_bytes=self.CAP) for t in w["measured"]],
+        }.items():
+            changed = deepcopy(wrapper)
+            change(changed)
+            self.assertTrue(self.check(changed, samples), mutation)
+
+    def test_a_difference_in_the_counts_the_sum_or_the_top_series_fails(self):
+        for name, answers in {
+            "extra-series": lambda t, s, e, st, n: self.answer(s, e, st, extra=1 if t == "pr" else 0, cache=t == "loki"),
+            "top-value": lambda t, s, e, st, n: self.answer(s, e, st, bump=3 if t == "pr" else None, cache=t == "loki"),
+        }.items():
+            raw, _ = self.run_matrix(answers)
+            wrapper, samples = self.proof_of(raw)
+            self.assertTrue(wrapper["proof"]["complete"], name)
+            self.assertEqual(wrapper["proof"]["targets"]["pr"]["parity_vs_reference"], "differs", name)
+            self.assertEqual(self.check(wrapper, samples), ["original-window answer differs or reference incomplete"], name)
+
+    def test_a_truncated_or_uncomputed_loki_answer_has_no_reference(self):
+        # Loki's body cut short: no summary, and the correctness read is cut the same way.
+        raw, calls = self.run_matrix(lambda t, s, e, st, n: self.answer(s, e, st, cache=t == "loki")[:-10] if t == "loki"
+                                     else self.answer(s, e, st, cache=False))
+        wrapper, _ = self.proof_of(raw)
+        self.assertFalse(wrapper["proof"]["complete"])
+        self.assertEqual(wrapper["proof"]["problem"], "computed reference unavailable")
+        self.assertEqual(wrapper["proof"]["extra_reads"], 1)
+        # Loki answers from its results cache on both reads: no computed reference.
+        cached = lambda t, s, e, st, n: self.answer(s, e, st).replace(b'"entriesFound": 0', b'"entriesFound": 1')
+        raw, _ = self.run_matrix(cached)
+        wrapper, _ = self.proof_of(raw)
+        self.assertFalse(wrapper["proof"]["complete"])
+
+    def test_answers_under_the_cap_keep_the_full_comparison(self):
+        self.CAP = 32 * 1024 * 1024
+        raw, _ = self.run_matrix(lambda t, s, e, st, n: self.answer(s, e, st, cache=t == "loki"))
+        wrapper, samples = self.proof_of(raw)
+        self.assertTrue(wrapper["proof"]["complete"], wrapper["proof"].get("problem"))
+        self.assertNotIn("bounded", wrapper["proof"])
+        self.assertEqual(wrapper["proof"]["reference"]["reference_kind"], "computed-query")
+        self.assertEqual(self.check(wrapper, samples), [])
+
+
+
+class EmptyReferenceRetryTest(unittest.TestCase):
+    """Drilldown's detected labels at 1h: Loki answered `{}` where both builds answered nine labels. Such a reference
+    is asked once more after a short wait, and the first answer stays on the proof."""
+    END = 1_800_000_060
+    LABELS = json.dumps({"detectedLabels": [{"label": n, "cardinality": 2} for n in ("app", "cluster", "pod")]}).encode()
+
+    def shape(self):
+        from selection import load_shapes
+        return next(s for g in load_shapes()["sets"].values() for s in g["shapes"] if s["name"] == "drilldown detected labels")
+
+    def run_matrix(self, loki, builds=None):
+        fake = StitchedReferenceTest()
+        fake.SHAPE, fake.END, fake.RANGE, fake.RANGE_SPEC = self.shape(), self.END, "1h", [3600, 5]
+        calls = []
+
+        def request(url, headers, tenant, timeout, **kwargs):
+            target = urllib.parse.urlsplit(url).netloc
+            spelled = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["query"][0] != self.shape()["query"]
+            calls.append((target, spelled))
+            body = loki(spelled) if target == "loki" else (builds or self.LABELS)
+            return 200, body, 0.01, 1000 + len(calls), None
+        with mock.patch.object(perf_matrix.time, "sleep") as sleep:
+            raw = fake.run_matrix(request)
+        return raw, calls, sleep
+
+    def wrapper(self, raw):
+        by_target = {}
+        for r in raw["rows"]:
+            by_target.setdefault(r["target"], []).append(r)
+        return report.original_window(by_target, "loki", raw["target_urls"]), report.request_samples(by_target, 2, "loki", "pr")
+
+    def check(self, wrapper, end):
+        import pr_smoke
+        # Loki's measured samples are taken as complete here: the retry is a matter of the original window only.
+        return pr_smoke.original_window_problems(wrapper, self.shape(), "1h", {"end": end}, {"end": self.END, "seed_s": 90000})
+
+    def test_an_empty_loki_answer_is_asked_once_more_and_kept(self):
+        raw, calls, sleep = self.run_matrix(lambda spelled: self.LABELS if spelled else b"{}\n")
+        wrapper, samples = self.wrapper(raw)
+        proof = wrapper["proof"]
+        self.assertTrue(proof["complete"], proof.get("problem"))
+        sleep.assert_called_once_with(perf_matrix.EMPTY_REFERENCE_WAIT_S)
+        self.assertEqual([c for c in calls if c == ("loki", True)], [("loki", True)])  # asked once more, only once
+        self.assertEqual(proof["empty_reference_retry"]["first"]["response_bytes"], 3)
+        self.assertEqual(proof["extra_reads"], 1)
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+        # The measured Loki answers stay unusable samples: an empty answer is never Loki's timing.
+        self.assertFalse(samples["loki"]["complete"])
+        self.assertEqual(self.check(wrapper, proof["end"]), [])
+        from copy import deepcopy
+        for mutation, change in {
+            "first-not-recorded": lambda w: w["proof"]["empty_reference_retry"].update(first={}),
+            "other-wait": lambda w: w["proof"]["empty_reference_retry"].update(wait_s=0),
+            "retry-removed": lambda w: w["proof"].pop("empty_reference_retry"),
+        }.items():
+            changed = deepcopy(wrapper)
+            change(changed)
+            self.assertTrue(self.check(changed, proof["end"]), mutation)
+
+    def test_still_empty_fails_and_empty_on_both_sides_is_not_asked_again(self):
+        raw, calls, sleep = self.run_matrix(lambda spelled: b"{}\n")
+        proof = self.wrapper(raw)[0]["proof"]
+        self.assertFalse(proof["complete"])
+        self.assertEqual(proof["problem"], "computed reference unavailable")
+        self.assertIn("empty_reference_retry", proof)
+        empty = json.dumps({"detectedLabels": []}).encode()
+        raw, calls, sleep = self.run_matrix(lambda spelled: b"{}\n", builds=empty)
+        proof = self.wrapper(raw)[0]["proof"]
+        sleep.assert_not_called()
+        self.assertNotIn("empty_reference_retry", proof)
+        self.assertFalse(any(spelled for _, spelled in calls))
 
 
 if __name__ == "__main__":

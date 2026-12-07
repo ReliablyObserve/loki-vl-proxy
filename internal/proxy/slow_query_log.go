@@ -152,9 +152,30 @@ func slowUpstreamWindow(start, end, step string) string {
 	return strings.Join(parts, " ")
 }
 
+// callIsBackground reports a VictoriaLogs call that does not belong to a client request: it runs in the background
+// inventory lane, outside any request, or after its request ended (a detached refresh).
+func callIsBackground(ctx context.Context) bool {
+	if isBackgroundInventory(ctx) {
+		return true
+	}
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
+		return true
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.traceClosed
+}
+
 // observeUpstreamDone records a VictoriaLogs call once its body is read (or the call failed): a step of the
 // request's trace and, at or over -slow-upstream-threshold, a slow line and count.
 func (p *Proxy) observeUpstreamDone(ctx context.Context, path string, params url.Values, status int, outcome string, bytes int64, total time.Duration) {
+	p.finishUpstreamCall(ctx, path, params, status, outcome, bytes, total, false)
+}
+
+// finishUpstreamCall is observeUpstreamDone. A caller that already wrote the slow fields on the call's
+// upstream_request line (lineWritten) gets the trace step and the count but no second line.
+func (p *Proxy) finishUpstreamCall(ctx context.Context, path string, params url.Values, status int, outcome string, bytes int64, total time.Duration, lineWritten bool) {
 	if path == "/select/logsql/tail" { // a tail stream lasts as long as its session
 		return
 	}
@@ -174,6 +195,9 @@ func (p *Proxy) observeUpstreamDone(ctx context.Context, path string, params url
 	}
 	route := normalizeObservedRoute(path)
 	p.metrics.RecordSlowRequest("vl", route)
+	if lineWritten {
+		return
+	}
 	meta := requestRouteMetaFromContext(ctx)
 	attrs := []any{
 		"http.route", route,
@@ -181,14 +205,8 @@ func (p *Proxy) observeUpstreamDone(ctx context.Context, path string, params url
 		"proxy.direction", "upstream",
 		"http.response.status_code", status,
 		"event.duration", total.Nanoseconds(),
-		"slow.threshold_ms", p.slowUpstreamThreshold.Milliseconds(),
-		"loki.tenant.id", getOrgID(ctx),
-		"vl.query", p.slowQueryText(query),
-		"vl.window", slowUpstreamWindow(params.Get("start"), params.Get("end"), params.Get("step")),
-		"vl.body_bytes", bytes,
-		"vl.body_outcome", outcome,
 	}
-	attrs = p.appendTenantScopeAttrs(ctx, attrs, getOrgID(ctx))
+	attrs = append(attrs, p.slowUpstreamAttrs(ctx, params, outcome, bytes, true)...)
 	attrs = append(attrs, p.callerLogAttrs(ctx)...)
 	if meta.route != "" {
 		attrs = append(attrs, "http.parent_route", meta.route)
@@ -199,20 +217,62 @@ func (p *Proxy) observeUpstreamDone(ctx context.Context, path string, params url
 	p.log.Log(ctx, p.slowLogLevel, "slow_upstream_request", attrs...)
 }
 
+// slowUpstreamAttrs are the fields only a slow VictoriaLogs call line carries: its threshold, its LogsQL (as the
+// slow lines write queries), its window, its body and its tenant scope. The line of a failed background call
+// (upstream_request) carries them too, so one line says it all. withTenant adds loki.tenant.id after the threshold,
+// where the slow_upstream_request line has always had it (the upstream_request line has its own).
+func (p *Proxy) slowUpstreamAttrs(ctx context.Context, params url.Values, outcome string, bytes int64, withTenant bool) []any {
+	query := params.Get("query")
+	attrs := []any{"slow.threshold_ms", p.slowUpstreamThreshold.Milliseconds()}
+	if withTenant {
+		attrs = append(attrs, "loki.tenant.id", getOrgID(ctx))
+	}
+	attrs = append(attrs,
+		"vl.query", p.slowQueryText(query),
+		"vl.window", slowUpstreamWindow(params.Get("start"), params.Get("end"), params.Get("step")),
+		"vl.body_bytes", bytes,
+		"vl.body_outcome", outcome,
+	)
+	return p.appendTenantScopeAttrs(ctx, attrs, getOrgID(ctx))
+}
+
+// slowUpstreamFailureAttrs are slowUpstreamAttrs for a call that failed before it had a body, when the call is slow
+// (at or over -slow-upstream-threshold) and its slow lines are on; nil otherwise.
+func (p *Proxy) slowUpstreamFailureAttrs(ctx context.Context, path string, params url.Values, total time.Duration) []any {
+	if path == "/select/logsql/tail" || !p.slowTraceOn() || p.slowUpstreamThreshold <= 0 || total < p.slowUpstreamThreshold {
+		return nil
+	}
+	return p.slowUpstreamAttrs(ctx, params, "error", 0, false)
+}
+
 // slowRequestExempt reports a route whose requests last as long as a client keeps them open (live tail).
 func slowRequestExempt(endpoint, route string) bool {
 	return strings.Contains(endpoint, "tail") || strings.HasSuffix(route, "/tail")
 }
 
-// logSlowRequest writes the slow line of a client request at or over -slow-query-threshold, with its trace.
-func (p *Proxy) logSlowRequest(ctx context.Context, endpoint, route, query string, status int, elapsed time.Duration, telemetry requestTelemetrySnapshot) {
+// slowRequest is a client request at or over -slow-query-threshold, ready to be written as a slow line.
+type slowRequest struct {
+	endpoint, route string
+	status          int
+	elapsed         time.Duration
+	telemetry       requestTelemetrySnapshot
+	query           string // the LogQL as a slow line carries it
+	tenant          string
+	trace           []map[string]any
+	dropped         int
+}
+
+// noteSlowRequest ends the request's trace and, for a request at or over -slow-query-threshold, counts it and
+// returns it (nil for a request that is not slow, a live tail, or with the slow lines off). The caller writes the
+// slow line: logSlowRequest, or with -log-compact writeSlowRequest, which holds the request line's fields too.
+func (p *Proxy) noteSlowRequest(ctx context.Context, endpoint, route, query string, status int, elapsed time.Duration, telemetry requestTelemetrySnapshot) *slowRequest {
 	steps, dropped := closeTrace(ctx)
 	if p.slowQueryThreshold <= 0 || elapsed < p.slowQueryThreshold || slowRequestExempt(endpoint, route) {
-		return
+		return nil
 	}
 	p.metrics.RecordSlowRequest("loki", route)
 	if p.slowLogOff {
-		return
+		return nil
 	}
 	// Steps are added as they finish; the line lists them as they started. A query is written once (a split's
 	// checks repeat its base query): a step repeating one names the step that holds it; past the line's budget a
@@ -264,30 +324,64 @@ func (p *Proxy) logSlowRequest(ctx context.Context, endpoint, route, query strin
 			tenant = r.Header.Get("X-Scope-Orgid")
 		}
 	}
-	tenant = sanitizeCallerValue(tenant, callerIdentityMaxBytes)
+	return &slowRequest{endpoint: endpoint, route: route, status: status, elapsed: elapsed, telemetry: telemetry,
+		query: p.slowQueryText(query), tenant: sanitizeCallerValue(tenant, callerIdentityMaxBytes), trace: trace, dropped: dropped}
+}
+
+// logSlowRequest writes the slow line of a client request: its own fields, as it always has.
+func (p *Proxy) logSlowRequest(ctx context.Context, s *slowRequest) {
+	telemetry := s.telemetry
 	attrs := []any{
-		"http.route", route,
-		"loki.request.type", endpoint,
+		"http.route", s.route,
+		"loki.request.type", s.endpoint,
 		"loki.api.system", "loki",
 		"proxy.direction", "downstream",
-		"http.response.status_code", status,
-		"event.duration", elapsed.Nanoseconds(),
+		"http.response.status_code", s.status,
+		"event.duration", s.elapsed.Nanoseconds(),
 		"slow.threshold_ms", p.slowQueryThreshold.Milliseconds(),
-		"loki.tenant.id", tenant,
-		"loki.query", p.slowQueryText(query),
+		"loki.tenant.id", s.tenant,
+		"loki.query", s.query,
 		"cache.result", telemetry.cacheResult,
 		"upstream.calls", telemetry.upstreamCalls,
 		"upstream.duration_ms", telemetry.upstreamDuration.Milliseconds(),
-		"proxy.steps", trace,
+		"proxy.steps", s.trace,
 	}
-	attrs = append(attrs, telemetry.flow.logAttrs(elapsed, telemetry.sharedWait)...)
+	attrs = append(attrs, telemetry.flow.logAttrs(s.elapsed, telemetry.sharedWait)...)
 	attrs = telemetry.inventory.appendLogAttrs(attrs)
 	attrs = appendInventorySlowLogAttrs(ctx, attrs)
 	attrs = append(attrs, "flow.vl.rows", telemetry.flow.vlRows)
-	attrs = p.appendTenantScopeAttrs(ctx, attrs, tenant)
+	attrs = p.appendTenantScopeAttrs(ctx, attrs, s.tenant)
 	attrs = append(attrs, p.callerLogAttrs(ctx)...)
-	if dropped > 0 {
-		attrs = append(attrs, "proxy.steps_dropped", dropped)
+	if s.dropped > 0 {
+		attrs = append(attrs, "proxy.steps_dropped", s.dropped)
+	}
+	p.log.Log(ctx, p.slowLogLevel, "slow_request", attrs...)
+}
+
+// setLogAttr sets key in a key-value list, replacing its value or appending the pair.
+func setLogAttr(attrs []any, key string, value any) []any {
+	for i := 0; i+1 < len(attrs); i += 2 {
+		if k, _ := attrs[i].(string); k == key {
+			attrs[i+1] = value
+			return attrs
+		}
+	}
+	return append(attrs, key, value)
+}
+
+// writeSlowRequest (-log-compact) writes a slow request's one slow line: every field of its request line (requestAttrs) and the
+// slow ones, so the slow line says all the request line says. A key both hold has the slow line's value: the
+// LogQL of the slow line (the request line's is cut at 200 bytes and ignores -slow-query-log-raw-queries), and the
+// tenant as the slow line sanitises it.
+func (p *Proxy) writeSlowRequest(ctx context.Context, s *slowRequest, requestAttrs []any) {
+	attrs := requestAttrs
+	attrs = setLogAttr(attrs, "loki.tenant.id", s.tenant)
+	attrs = setLogAttr(attrs, "loki.query", s.query)
+	attrs = setLogAttr(attrs, "flow.vl.rows", s.telemetry.flow.vlRows)
+	attrs = append(attrs, "slow.threshold_ms", p.slowQueryThreshold.Milliseconds(), "proxy.steps", s.trace)
+	attrs = p.appendTenantScopeAttrs(ctx, attrs, s.tenant)
+	if s.dropped > 0 {
+		attrs = append(attrs, "proxy.steps_dropped", s.dropped)
 	}
 	p.log.Log(ctx, p.slowLogLevel, "slow_request", attrs...)
 }

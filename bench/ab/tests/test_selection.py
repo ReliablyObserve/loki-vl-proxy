@@ -276,10 +276,13 @@ class RangeCellsTest(unittest.TestCase):
             self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in LABEL_BROWSER}, path)
 
     def test_repository_other_shapes_keep_1h(self):
-        # A broad change selects many sets; only the label browser shapes carry their own ranges.
+        # A broad change selects many sets; only the label browser shapes and the nested spelling
+        # guard shape (1 h and 6 h, where its race against the raw rows shows) carry their own ranges.
+        nested = "json-filter-pushdown/M explore volume, json filter on a label with a nested spelling"
         result = selection.select(["internal/proxy/ordered_json_metric.go"])
         self.assertGreater(len(result["sets"]), 10)
-        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in LABEL_BROWSER})
+        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in LABEL_BROWSER} | {nested})
+        self.assertEqual(result["cells"][nested], ["1h", "6h"])
 
 
 if __name__ == "__main__":
