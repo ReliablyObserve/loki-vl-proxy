@@ -41,6 +41,10 @@ type metricFront struct {
 	upstream string
 	tenant   uint32
 	answers  map[string]metricVLAnswer
+	// streamNames, when set, are the tenant's stream label names the front lists to the proxy's background listing
+	// (stream_field_names over the recent window, which holds no data of the fixture): runMetricHandler then
+	// answers the request as a proxy that knows them (warmStreamLabelNames).
+	streamNames []string
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -77,6 +81,17 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	key := metricRequestKey(r, body)
+	if len(s.streamNames) > 0 && answerRequests([]string{key}) == nil {
+		// A background listing of every stream (query=*, answerRequests): the names as the tenant's data holds them.
+		values := make([]map[string]any, len(s.streamNames))
+		for i, n := range s.streamNames {
+			values[i] = map[string]any{"value": n, "hits": 1}
+		}
+		out, _ := json.Marshal(map[string]any{"values": values})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(out)
+		return
+	}
 	s.mu.Lock()
 	s.sent = append(s.sent, key)
 	s.mu.Unlock()
@@ -246,10 +261,17 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	if mr.instant {
 		path = "/loki/api/v1/query"
 	}
-	req := httptest.NewRequest(http.MethodGet, path+"?"+mr.form.Encode(), nil)
-	req.Header.Set("X-Scope-OrgID", "0")
-	if mr.drilldown {
-		req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+	newRequest := func() *http.Request {
+		req := httptest.NewRequest(http.MethodGet, path+"?"+mr.form.Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", "0")
+		if mr.drilldown {
+			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+		}
+		return req
+	}
+	req := newRequest()
+	if len(front.streamNames) > 0 {
+		warmStreamLabelNames(t, mux, newRequest())
 	}
 	rec := httptest.NewRecorder()
 	front.mu.Lock()
@@ -259,6 +281,23 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	front.mu.Lock()
 	defer front.mu.Unlock()
 	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}
+}
+
+// warmStreamLabelNames sends req once, which starts the proxy's background listing of the tenant's stream label names,
+// and waits until the listing stored them (its refresh outcome in loki_vl_proxy_internal_operation_total): the next
+// request is translated with the names, as on a proxy that has run for a while.
+func warmStreamLabelNames(t *testing.T, mux http.Handler, req *http.Request) {
+	t.Helper()
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+	const refreshed = `loki_vl_proxy_internal_operation_total{operation="stream_label_names",outcome="refresh"}`
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if strings.Contains(rec.Body.String(), refreshed) {
+			return
+		}
+	}
+	t.Fatal("the proxy did not list the tenant's stream label names")
 }
 
 // uniqueSorted is the set of lines, sorted.
