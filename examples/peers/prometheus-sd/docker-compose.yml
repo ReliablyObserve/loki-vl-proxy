@@ -24,7 +24,7 @@ services:
 
   # ── VictoriaLogs ───────────────────────────────────────────────────────────
   victorialogs:
-    image: victoriametrics/victoria-logs:v1.55.0
+    image: victoriametrics/victoria-logs:v1.54.0
     command:
       - -retentionPeriod=7d
       - -storageDataPath=/vlogs
