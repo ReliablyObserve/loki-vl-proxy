@@ -281,7 +281,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/absent-over-time-semantics` — absent_over_time is the series valued 1 at the steps without data and nothing at the steps with data, after a parser too (fixed) | #737 | 0 | 0 |
 | `semantics/aggregation-over-binary-dropped` — A vector aggregation over a binary expression aggregates the whole binary, like Loki (fixed) | #741 | 0 | 0 |
 | `semantics/binary-operand-literals-reprint` — Binary metric queries keep compound duration and exponent literals in their operands | #1177 | 0 | 0 |
-| `semantics/constant-query-from-plan` — A constant query (numbers, vector(n), binary operations of them and label_replace around one) is answered from the query plan, with no Vi... |  | 0 | 0 |
+| `semantics/constant-query-from-plan` — A constant query (numbers, vector(n), binary operations of them and label_replace around one) is answered from the query plan, with no Vi... | #2079 | 0 | 0 |
 | `semantics/count-over-stdvar-answers-variance` — count by labels over stdvar_over_time answers a variance where Loki answers the number of series (fixed) | the lowering counts the series of the deviation (varianceVector) and the proxy serves the query from the plan | 0 | 0 |
 | `semantics/detected-level-missing-from-stats-answers` — A bare or without() metric names its series by detected_level, "unknown" included, like Loki (fixed) | #750 | 0 | 0 |
 | `semantics/detected-level-one-value-per-stream` — Every metric series built from one stream carries the same detected_level, the stream's normalised level, whatever the query type or step... | TBD-PR | 0 | 0 |
