@@ -76,7 +76,7 @@ compare:
     step, as Loki answers; no VictoriaLogs request.
 gap:
   status: fixed
-  fixed_by: '#2079'
+  fixed_by: '#2080'
   impact: explore-visible
   visual: graph
   visual_reason: 'explore-constant-vector draws the flat line of the constant query as Loki does.'
