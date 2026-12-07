@@ -68,6 +68,7 @@ func projectionProxy(t *testing.T, backend string) *Proxy {
 // The lookups of flagged rows read the whole base.
 //
 // conformance: semantics/label-filter-numeric-error-label
+// conformance: quality/numeric-filter-unpack-projection
 func TestNumericCountingReadProjectsTheUnpack(t *testing.T) {
 	const query = `sum by (method) (count_over_time({app="a"} | json | status >= 400 [5m]))`
 	for _, tc := range []struct {
@@ -127,6 +128,7 @@ func TestNumericCountingReadProjectsTheUnpack(t *testing.T) {
 // read is never projected.
 //
 // conformance: semantics/label-filter-numeric-error-label
+// conformance: quality/numeric-filter-unpack-projection
 func TestNumericCountingReadKeepsTheWholeUnpack(t *testing.T) {
 	p := newProfileProxy(t, "http://unused", LabelStyleUnderscores, MetadataFieldModeTranslated, false)
 	p.queryPlanLowering = true

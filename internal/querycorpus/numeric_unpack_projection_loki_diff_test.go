@@ -90,6 +90,7 @@ func numericProjectionFixture(*queryplan.Plan) metricFixture {
 // (they are recorded, not compared). The answers are recorded (LVP_RUN_ORACLES=1 records them).
 //
 // conformance: semantics/label-filter-numeric-error-label
+// conformance: quality/numeric-filter-unpack-projection
 func TestNumericUnpackProjectionMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	var queries []metricQuery
