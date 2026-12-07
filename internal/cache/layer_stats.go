@@ -41,7 +41,7 @@ func LayerForKey(key string) Layer {
 		return LayerUnknown
 	}
 	switch prefix {
-	case "vlinv-v1", "sfn", "afn", "query_range_window_has_hits":
+	case "vlinv-v1", "sfn", "afn", "query_range_window_has_hits", "rootv", "rootp":
 		return LayerVL
 	case "query_range", "query_range_window", "query", "series", "labels", "label_values", "index_stats", "volume", "volume_range", "detected_fields", "detected_labels", "detected_field_values", "detect_fields", "detect_labels", "patterns", "patterns_window", "compat", "mt", "label_inventory", "qs-totals":
 		return LayerLoki

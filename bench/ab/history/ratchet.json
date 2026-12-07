@@ -532,6 +532,13 @@
   "shape": "FA1 breakdown of a renamed key, logfmt count"
  },
  {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "field-mapping-alias-collision",
+  "shape": "FA5 label_replace over a grouping by a renamed key"
+ },
+ {
   "added": "2026-11-09",
   "commit": "0843224237dabca214c3d136a9d1db1c100e5987",
   "range": "1h",
@@ -999,6 +1006,41 @@
   "range": "6h",
   "set": "json-filter-pushdown",
   "shape": "I grafana volume of B"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "json-filter-pushdown",
+  "shape": "L explore volume, json exact filter"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "json-filter-pushdown",
+  "shape": "L explore volume, json exact filter"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "json-parser-error-fail-fast",
+  "shape": "F4 json line_format count by app, clean stream"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "json-parser-error-fail-fast",
+  "shape": "F4 json line_format count by app, clean stream"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "json-parser-error-fail-fast",
+  "shape": "F4 json line_format count by app, clean stream"
  },
  {
   "added": "2026-11-30",
@@ -1834,6 +1876,27 @@
   "shape": "LF33 drilldown logs count, level pill, instant"
  },
  {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "level-filter",
+  "shape": "LF36 logs, drop and decolorize then detected_level"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "level-filter",
+  "shape": "LF36 logs, drop and decolorize then detected_level"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "level-filter",
+  "shape": "LF36 logs, drop and decolorize then detected_level"
+ },
+ {
   "added": "2026-11-04",
   "commit": "69d07019b344a30d28e0211a4680852ce35e812b",
   "range": "1h",
@@ -2303,6 +2366,69 @@
   "shape": "N9 instant sum of max"
  },
  {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "numeric-filter-guard",
+  "shape": "NG2 count, json status >= 500"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "numeric-filter-guard",
+  "shape": "NG2 count, json status >= 500"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "numeric-filter-guard",
+  "shape": "NG2 count, json status >= 500"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "numeric-filter-guard",
+  "shape": "NG3 rate by method, json status >= 400"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "numeric-filter-guard",
+  "shape": "NG3 rate by method, json status >= 400"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "numeric-filter-guard",
+  "shape": "NG4 count, json status == 200"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "numeric-filter-guard",
+  "shape": "NG4 count, json status == 200"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "numeric-filter-guard",
+  "shape": "NG6 count, logfmt amount > 5000"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "numeric-filter-guard",
+  "shape": "NG6 count, logfmt amount > 5000"
+ },
+ {
   "added": "2026-10-29",
   "commit": "9aa207755fd60f77fe01ffaa48238528d721508f",
   "range": "1h",
@@ -2693,6 +2819,27 @@
   "range": "6h",
   "set": "parser-stream-grouped",
   "shape": "SG5 grouped count, json, logfmt, no drop"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG7 count by a parsed key, logfmt, json, drop"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "24h",
+  "set": "parser-stream-grouped",
+  "shape": "SG7 count by a parsed key, logfmt, json, drop"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG7 count by a parsed key, logfmt, json, drop"
  },
  {
   "added": "2026-11-30",
@@ -3106,6 +3253,20 @@
   "range": "6h",
   "set": "stage-field-exposure",
   "shape": "SF10 volume, structured-metadata filter"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "3h",
+  "set": "stage-field-exposure",
+  "shape": "SF11 logs, json then numeric label equality"
+ },
+ {
+  "added": "2026-12-07",
+  "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
+  "range": "6h",
+  "set": "stage-field-exposure",
+  "shape": "SF11 logs, json then numeric label equality"
  },
  {
   "added": "2026-11-05",

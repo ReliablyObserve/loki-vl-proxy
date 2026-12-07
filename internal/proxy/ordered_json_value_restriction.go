@@ -44,10 +44,25 @@ import (
 //     spellings to one label), the field names of the window are listed after the read and a name not covered sends
 //     the request back to the full read.
 //
+// With -json-line-fields-as-line-keys, the evaluator reads a row whose _msg is VictoriaLogs' placeholder
+// (placeholderMsg) against a line it rebuilds from the row's fields (placeholderRowLine), so the value can be in that
+// line and not in _msg. Every other row has its stored _msg as its line, and the flag changes nothing else for it, so
+// the proof above holds for it. For a placeholder row:
+//
+//   - after `| json` only (placeholderKeyClause): the rebuilt line is a flat JSON object of the row's stored fields
+//     with string values (stream labels left out), so the parser gives L the stored value of a field whose key
+//     sanitizes to L (orderedJSONLabelName), and a stream label or an exposed stored field named for L keeps its own
+//     value. In both cases a field named for L holds v: the restriction keeps the placeholder rows where one of the
+//     names it lists equals v (`N:="v"`), and only those. A listed field name whose key sanitizes to L and that the
+//     restriction does not list sends the request to the full read, as for the stored names above. A label named
+//     `name_extracted` keeps every placeholder row (the key of name gives it);
+//   - after `| logfmt`: the parser reads the JSON text of the rebuilt line, so v can be the text of any field. The
+//     restriction keeps every placeholder row, and the outcome is placeholders_kept, not restricted.
+//
 // Several such filters are all applied to every row (stages are a conjunction), so their restrictions are joined
 // with AND. Plans the proof does not cover keep the full read: mixed parsers (#1877's route), an unpack or a
-// projected JSON key, a placeholder line built from fields (-json-line-fields-as-line-keys), and the labels the read
-// path derives (detected_level, level, service_name) or Loki reserves (a leading underscore).
+// projected JSON key, and the labels the read path derives (detected_level, level, service_name) or Loki reserves
+// (a leading underscore).
 
 // parsedValueEscapes are the escapes JSON strings and Loki's logfmt values decode (\uXXXX aside, which may decode to
 // any character): the character after the backslash and the one it decodes to.
@@ -69,6 +84,38 @@ type valueRestriction struct {
 	pipe   string
 	// lt is the request's label translator view (labelsFor): the learned aliases of its tenant.
 	lt *LabelTranslator
+	// placeholderKeys holds the labels whose restriction narrows the placeholder rows to the ones a listed name
+	// gives the value (-json-line-fields-as-line-keys after `| json` only): a listed field name whose key sanitizes
+	// to such a label must be one the restriction lists.
+	placeholderKeys map[string]bool
+	// keepsPlaceholders reports that the read keeps every placeholder row (-json-line-fields-as-line-keys and no
+	// label narrows them): its outcome is placeholders_kept.
+	keepsPlaceholders bool
+}
+
+// jsonOnly reports a plan whose every parser is `| json`.
+func (plan *orderedJSONMetricPlan) jsonOnly() bool {
+	for _, stage := range plan.stages {
+		if stage.parser && stage.logfmt {
+			return false
+		}
+	}
+	return true
+}
+
+// placeholderKeyClause is the restriction of the placeholder rows for filter f after `| json` only: one of the
+// listed names equals the value.
+func placeholderKeyClause(names []string, value string) logsql.FilterExpr {
+	var keys logsql.FilterExpr
+	for _, name := range names {
+		exact := logsql.FieldExact(quoteLogsQLIdent(name), value)
+		if keys == nil {
+			keys = exact
+		} else {
+			keys = logsql.OrExpr{Left: keys, Right: exact}
+		}
+	}
+	return keys
 }
 
 // parsedValueFilters returns the exact filters after a parser the restriction covers, nil when the plan has none or
@@ -220,15 +267,13 @@ func (p *Proxy) parsedValueStoredNames(lt *LabelTranslator, label string) []stri
 
 // parsedValueRestriction returns the restriction of the plan's raw read, nil when none applies.
 func (p *Proxy) parsedValueRestriction(lt *LabelTranslator, plan *orderedJSONMetricPlan) *valueRestriction {
-	if p.jsonLineKeysActive() {
-		return nil
-	}
 	filters := plan.parsedValueFilters()
 	if len(filters) == 0 {
 		return nil
 	}
 	r := &valueRestriction{filters: filters, stored: map[string][]string{}, lt: lt}
 	r.verify = lt != nil && !lt.IsPassthrough()
+	lineKeys, jsonOnly := p.jsonLineKeysActive(), plan.jsonOnly()
 	var all logsql.FilterExpr
 	for _, f := range filters {
 		line, ok := translate.LineFilter(&logqlpkg.LineFilterStage{Op: logqlpkg.LineFilterContains, Value: f.value})
@@ -253,12 +298,30 @@ func (p *Proxy) parsedValueRestriction(lt *LabelTranslator, plan *orderedJSONMet
 		for _, name := range r.stored[f.label] {
 			clause = logsql.OrExpr{Left: clause, Right: logsql.FieldAny(quoteLogsQLIdent(name))}
 		}
+		if lineKeys {
+			// A placeholder row's line is rebuilt from its fields: after `| json` only, read the placeholder rows a
+			// listed name gives the value; otherwise read every such row.
+			placeholder := p.placeholderMsg()
+			if jsonOnly && !strings.HasSuffix(f.label, extractedSuffix) {
+				if r.placeholderKeys == nil {
+					r.placeholderKeys = map[string]bool{}
+				}
+				r.placeholderKeys[f.label] = true
+				clause = logsql.OrExpr{
+					Left:  logsql.AndExpr{Left: logsql.NotExpr{Expr: placeholder}, Right: clause},
+					Right: logsql.AndExpr{Left: placeholder, Right: placeholderKeyClause(r.stored[f.label], f.value)},
+				}
+			} else {
+				clause = logsql.OrExpr{Left: clause, Right: placeholder}
+			}
+		}
 		if all == nil {
 			all = clause
 		} else {
 			all = logsql.AndExpr{Left: all, Right: clause}
 		}
 	}
+	r.keepsPlaceholders = lineKeys && len(r.placeholderKeys) == 0
 	r.pipe = " " + logsql.PipeFilter{Expr: all}.String()
 	return r
 }
@@ -291,7 +354,10 @@ func (p *Proxy) exposesLabel(lt *LabelTranslator, name, label string) bool {
 func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 	for label, stored := range r.stored {
 		for _, name := range names {
-			if !slices.Contains(stored, name) && !isVLInternalField(name) && p.exposesLabel(r.lt, name, label) {
+			if slices.Contains(stored, name) || isVLInternalField(name) {
+				continue
+			}
+			if p.exposesLabel(r.lt, name, label) || r.placeholderKeys[label] && orderedJSONLabelName(name, true) == label {
 				return false
 			}
 		}
@@ -302,8 +368,11 @@ func (r *valueRestriction) coversFieldNames(p *Proxy, names []string) bool {
 // readRestrictedOrderedJSONRows reads the rows of the restricted fetch query into reader and returns their series.
 // done is false when the restriction is not proven for the window: the window holds a stored field name the
 // restriction does not cover, its field names cannot be listed, or VictoriaLogs refuses the restricted text (or it is
-// longer than VictoriaLogs' query length limit). The caller then reads the full rows into the same reader, with its
-// series cleared and the rows and bytes read so far still charged: one row limit and one byte limit per evaluation.
+// longer than VictoriaLogs' query length limit). The caller then reads the full rows into the same reader, with the
+// restricted read's series cleared. A read's bounds (the decoded body, the bytes of its rows and their count) are those of
+// the read, not of the request: the reader reads in time chunks, each with its own counts (readOrderedJSONGridRows),
+// so the restricted read leaves nothing charged to the full read, and no read holds the series of the other. The
+// restricted rows are a subset of the full rows, so a restricted read never passes a bound the full read stays under.
 // A request whose restriction was not proven for the same selector and labels within the field names cache's TTL
 // reads the full rows at once (restrictionUnprovenKey). The listing follows the read, so the part of the window the
 // cached listing does not hold (its unsealed edge, metadataInventorySealLag) is listed after the rows were read.
@@ -343,18 +412,24 @@ func (p *Proxy) readRestrictedOrderedJSONRows(ctx context.Context, plan *ordered
 			return nil, false, nil
 		}
 	}
-	p.noteRestriction(ctx, "restricted")
+	if r.keepsPlaceholders {
+		p.noteRestriction(ctx, "placeholders_kept") // every placeholder row was read: not narrowed
+	} else {
+		p.noteRestriction(ctx, "restricted")
+	}
 	series, err := capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))
 	return series, true, err
 }
 
 // noteRestriction records how a request's parsed value restriction ended, in its trace and in
 // loki_vl_proxy_internal_operation_total{operation="parsed_value_restriction"}: restricted (the answer came from the
-// restricted read), uncovered (the window's field names did not prove it, or could not be listed), refused
-// (VictoriaLogs refused the restricted text), too_long (longer than VictoriaLogs' query length limit),
-// unproven_cached (a restriction remembered as not proven) or failed (the restricted read failed, for example at the
-// decoded-body limit or on a backend error, and the request answers that error; a Loki pipeline error answer and a
-// cancelled request count no outcome): every outcome but restricted and failed reads the full rows.
+// restricted read), placeholders_kept (the answer came from a restricted read that kept every placeholder row:
+// -json-line-fields-as-line-keys after `| logfmt`), uncovered (the window's field names did not prove it, or could
+// not be listed), refused (VictoriaLogs refused the restricted text), too_long (longer than VictoriaLogs' query
+// length limit), unproven_cached (a restriction remembered as not proven) or failed (the restricted read failed, for
+// example at the decoded-body limit or on a backend error, and the request answers that error; a Loki pipeline error
+// answer and a cancelled request count no outcome): every outcome but restricted, placeholders_kept and failed reads
+// the full rows.
 func (p *Proxy) noteRestriction(ctx context.Context, outcome string) {
 	traceStep(ctx, slowTraceStep{kind: "operation", route: "json_metric_evaluator", outcome: rangeMetricEvaluatorRawRows + "/restriction_" + outcome})
 	p.observeInternalOperation(ctx, "parsed_value_restriction", outcome, 0)

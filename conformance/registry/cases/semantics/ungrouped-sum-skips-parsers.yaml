@@ -70,6 +70,14 @@ why: |
   probe and no raw-row read; the controls answer as on main.
   TestParserSkipLowering and FuzzParserSkipLowering hold the written text,
   TestUngroupedParserSumSendsNoProbe the requests.
+
+  The corpus shadow (TestPlanShadow) counts the 20 corpus spellings of this
+  case under the 9 profiles as served and held to Loki (native_loki_held): the
+  text the proxy serves for each of them (proxy.PlanServedText) is the plan's
+  text with no unpack pipe, and TestParserSumMatchesLoki is the differential
+  named for the case in servedDivergences. PlanServedText needs no model of the
+  probe skip: the skip reads the same cached translation
+  (translationRunsNoParser), so the two cannot differ.
 request:
   method: GET
   path: /loki/api/v1/query
