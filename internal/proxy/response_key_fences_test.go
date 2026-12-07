@@ -156,6 +156,12 @@ func fenceCorpusYAMLQueries(t *testing.T) []string {
 // fenceSyntheticQueries fire each fence alone and in combination.
 var fenceSyntheticQueries = []string{
 	`{app="a"}`,
+	// Sums whose unpack keeps the stored fields, as an operand too, and shapes over the same filter that keep the plain one.
+	`sum(count_over_time({app="a"} | json | status >= 500 [5m]))`,
+	`sum by (method) (rate({app="a"} | logfmt | size > 1KB [5m]))`,
+	`sum(count_over_time({app="a"} | json | status >= 500 [5m])) / sum(count_over_time({app="a"} [5m]))`,
+	`sum by (status_extracted) (count_over_time({app="a"} | json | status >= 500 [5m]))`,
+	`{app="a"} | json | status >= 500`,
 	`{app="a"} | keep level`,
 	`{app="a"} |keep   level, msg`,
 	`{app="a"} | json | keep detected_level`,
@@ -280,7 +286,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
+				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion,
 				rootSumIdentityResponseVersion,
 			} {
@@ -315,7 +321,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 		detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, levelAfterStageResponseVersion,
+		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
 		orderedLogfmtEvaluatorResponseVersion, rootSumIdentityResponseVersion,
 	} {
