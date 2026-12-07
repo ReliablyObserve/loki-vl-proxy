@@ -189,6 +189,8 @@ gap:
   planned_test: 'TestCompat_TwoParsersOnMixedFormats (categorized log replies and strict logfmt)'
   clusters:
     - 3de57bdc
+    - '07a12fe3'
+    - 'fa173f27'
 
 perf:
   max_ratio: 2.0

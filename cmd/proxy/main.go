@@ -366,6 +366,9 @@ type proxyRuntimeConfig struct {
 	slowQueryThreshold                  time.Duration
 	slowUpstreamThreshold               time.Duration
 	slowQueryLogRawQueries              bool
+	logCompact                          bool
+	logFieldSchema                      string
+	logBodyFormat                       string
 	slowQueryLogLevel                   string
 	logUserHeader                       string
 	logUserHeaderTrustedCIDRs           string
@@ -587,6 +590,9 @@ func run(
 	slowQueryLogLevel := fs.String("slow-query-log-level", "warn", "Level the slow_request and slow_upstream_request lines are logged at: warn, info or debug (logged only when the logger level lets them through), or off: no slow lines and no per-request trace; loki_vl_proxy_slow_requests_total still counts slow requests")
 	logUserHeader := fs.String("log-user-header", "", "Header naming the end user who ran a query (X-Grafana-User with Grafana's [dataproxy] send_user_header=true), logged as enduser.id on the request, upstream_request, slow_request and slow_upstream_request lines and shown in /debug/queries. Logs and the admin view only: never a metric label, never sent to VictoriaLogs, never part of a cache key. The header is client-sent and spoofable: restrict it with -log-user-header-trusted-cidrs. A header that carries credentials (Authorization, Cookie, or a name with token, secret, password, key, session or credential) is refused at startup. Empty: the user is the tenant (or the -metrics.trust-proxy-headers identity)")
 	logUserHeaderTrustedCIDRs := fs.String("log-user-header-trusted-cidrs", "", "Comma-separated CIDRs or addresses of the TCP peers (Grafana, or the load balancer in front of the proxy) allowed to name the user through -log-user-header; a request from any other peer is logged under its tenant. Matches the connection's address, never X-Forwarded-For. Empty trusts every peer")
+	logCompact := fs.Bool("log-compact", false, "Write fewer log lines for the same facts (default false: every line as before). true: a slow request that succeeds writes one slow_request line holding every field of its request line, not a request line too; a background VictoriaLogs call that ends by cancel or timeout is logged at WARN (not ERROR) on its one upstream_request line, with the slow fields, and no slow_upstream_request line; the upstream_request line of a call VictoriaLogs answered below 400 is logged at DEBUG. Failed requests and failed calls keep their lines and levels.")
+	logFieldSchema := fs.String("log-field-schema", "legacy", "Keys of a log line. legacy (default): the keys of earlier releases, byte for byte. both: those keys and, beside them, the standard keys (event.name, error.type and exception.message on a failure, trace_id and span_id from an incoming W3C traceparent), a per-request id (loki_vl_proxy.request_id) and loki_vl_proxy.* companions of the operational keys, with durations in milliseconds. otel (experimental): as both, and an old key that has a companion with the same information is left out.")
+	logBodyFormat := fs.String("log-body-format", "event", "What the body of a client request, upstream call and error line says. event (default): the event name, as in earlier releases. logfmt: the event name followed by the operational keys as logfmt key=value pairs (http.route, http.response.status_code, error.type, durations in ms, loki_vl_proxy.request_id, ...), for consumers that parse logfmt at query time. The pairs carry no query text, client address, user agent, user, tenant or credential, and the body is at most 1 KiB. The JSON keys of the line do not change in any mode.")
 	slowQueryLogRawQueries := fs.Bool("slow-query-log-raw-queries", true, "Slow lines carry the LogQL and LogsQL text (capped at 8 KB each); false carries their sha256 and length instead, as debug logs do without -debug-log-raw-queries")
 	metadataCacheFreshness := fs.Duration("max-metadata-cache-freshness", 24*time.Hour, "Loki max_metadata_cache_freshness, applied to all tenants: a /labels, /label/{name}/values or /series request that ends within this window of now does not reuse a cached answer older than -recent-tail-refresh-max-staleness, so streams written in the window appear like in Loki. Sealed inventory buckets come from the cache; the newest minute, buckets due for revalidation and a row count over each run of counted buckets (every empty bucket, and hour and day buckets that ended an hour ago; stream and field filters only; cheap for * and stream filters, but with a field filter it reads the filtered column of every row in the run's range; reused for -recent-tail-refresh-max-staleness) are read live, and a bucket whose rows changed is rescanned, so rows backfilled into a cached bucket appear on the next request. A non-empty 5m or 1m bucket (no row count) and a bucket with rows from the last hour follow the normal schedule. 0 keeps the previous caching for every range.")
 	maxStatsCacheFreshness := fs.Duration("max-stats-cache-freshness", proxy.DefaultMaxStatsCacheFreshness, "Loki max_stats_cache_freshness, applied to all tenants. An instant /index/volume over at least 10 minutes is summed from UTC-aligned day, hour, 5-minute and minute segments kept in the read cache (memory, disk and peers), so a window moved by seconds reads only its edges from VictoriaLogs; segments that end within this window of now are read from VictoriaLogs on every request, like Loki, which does not cache a volume ending within it. 0 caches every segment but the newest minute. -metadata-inventory-parallelism=0 turns the segments off.")
@@ -597,7 +603,7 @@ func run(
 	drilldownMaxBackgroundRefreshes := fs.Int("drilldown-max-background-refreshes", 16, "Most detached VictoriaLogs reads Logs Drilldown requests answered from their last answer leave running on one replica (one per response cache key; one tenant may hold half of them, rounded up). A Drilldown chart that finds no room is answered at once from the caches (its cut window plus its previous answer's points, marked stale) and its read waits in a queue for the next free slot (one entry per view, newest first, at most this many entries, dropped once older than the tenant's -drilldown-max-staleness, emptied at shutdown); any other request that finds no room waits for VictoriaLogs as without -drilldown-max-staleness. 0 means no bound.")
 	drilldownChartMaxBytes := fs.Int("drilldown-chart-max-bytes", 256*1024, "Largest answer of a Logs Drilldown chart (metric query_range) kept as the chart's previous answer for -drilldown-max-staleness, in bytes of uncompressed JSON. A chart answered after -drilldown-answer-budget gets the exact answer of its window cut at the newest settled step plus this answer's points from the cut to its end, marked stale with the warning \"still loading, refresh to see more\". A larger answer keeps only its read start and window: such a chart is answered up to the cut alone. 0 keeps no answer body.")
 	metadataDefaultLookback := fs.Duration("metadata-default-lookback", 12*time.Hour, "Default time window for /labels, /label/{name}/values, and /series when the client omits start/end. 0 disables (unbounded scan).")
-	drilldownScanTimeout := fs.Duration("drilldown-scan-timeout", 5*time.Second, "Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. 0 disables the cap (use VL's natural response time).")
+	drilldownScanTimeout := fs.Duration("drilldown-scan-timeout", 5*time.Second, "Per-request timeout for the detected_fields / detected_field_values log scan path. Caps the time a single Drilldown panel can spend scanning logs with a parser filter. When it runs out, detected_fields answers the earlier complete answer of the window or the Drilldown last answer of the view, served stale, else what the scan found with Loki's warnings field, kept by no cache. 0 disables the cap (use VL's natural response time).")
 
 	// Cache flags
 	cacheTTL := fs.Duration("cache-ttl", 60*time.Second, "Cache TTL for label/metadata queries")
@@ -1450,6 +1456,9 @@ func run(
 			slowQueryThreshold:                  *slowQueryThreshold,
 			slowUpstreamThreshold:               *slowUpstreamThreshold,
 			slowQueryLogRawQueries:              *slowQueryLogRawQueries,
+			logCompact:                          *logCompact,
+			logFieldSchema:                      *logFieldSchema,
+			logBodyFormat:                       *logBodyFormat,
 			slowQueryLogLevel:                   *slowQueryLogLevel,
 			logUserHeader:                       *logUserHeader,
 			logUserHeaderTrustedCIDRs:           *logUserHeaderTrustedCIDRs,
@@ -2991,6 +3000,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		SlowQueryThreshold:                  cfg.slowQueryThreshold,
 		SlowUpstreamThreshold:               cfg.slowUpstreamThreshold,
 		SlowQueryLogRawQueries:              cfg.slowQueryLogRawQueries,
+		LogCompact:                          cfg.logCompact,
+		LogFieldSchema:                      cfg.logFieldSchema,
+		LogBodyFormat:                       cfg.logBodyFormat,
 		SlowQueryLogLevel:                   cfg.slowQueryLogLevel,
 		LogUserHeader:                       cfg.logUserHeader,
 		LogUserHeaderTrustedCIDRs:           cfg.logUserHeaderTrustedCIDRs,
