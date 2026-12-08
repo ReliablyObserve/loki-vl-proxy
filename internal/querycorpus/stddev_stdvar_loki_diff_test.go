@@ -70,7 +70,6 @@ var stddevExtraQueries = []string{
 // stddevKnown are the runs that differ from Loki, by query and request kind, with the registry case holding the
 // difference open.
 var stddevKnown = func() map[string]map[string]string {
-	all := []string{"instant", "step=range", "step<range", "step>range"}
 	known := map[string]map[string]string{}
 	add := func(q, id string, kinds ...string) {
 		known[q] = map[string]string{}
@@ -85,13 +84,8 @@ var stddevKnown = func() map[string]map[string]string {
 	const residual = "semantics/unwrap-over-time-range-windows-residual-forms"
 	add(`count by (app) (stddev_over_time({job="json"} | json | unwrap duration_ms [5m]))`, residual, sliding...)
 	add(`count by (app) (stdvar_over_time({job="json"} | json | unwrap duration_ms [5m]))`, residual, sliding...)
-	// An aggregation over a range aggregation with a by of its own: not applied (the series of the range by), or on
-	// a sliding window applied over the step buckets.
-	const rangeBy = "semantics/aggregation-over-range-by-not-applied"
-	for _, fn := range []string{"stddev_over_time", "stdvar_over_time"} {
-		add(`sum by (app) (`+fn+`({job="json"} | json | unwrap duration_ms [5m]) by (app, pod))`, rangeBy, all...)
-		add(`max(`+fn+`({job="json"} | json | unwrap duration_ms [5m]) by (pod))`, rangeBy, "instant", "step<range")
-	}
+	// An aggregation over a range aggregation with a by of its own is a vector chain the proxy folds over the range
+	// aggregation's answer (semantics/aggregation-over-range-by-not-applied, fixed): no difference left.
 	return known
 }()
 
