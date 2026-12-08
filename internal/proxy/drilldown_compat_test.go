@@ -1306,11 +1306,11 @@ func TestDrilldown_DetectedFieldValues_IgnoreZeroHitNativeValues(t *testing.T) {
 		switch r.URL.Path {
 		case "/select/logsql/field_names":
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"values":[{"value":"shared_log_type","hits":4}]}`))
+			w.Write([]byte(`{"values":[{"value":"zone_tag","hits":4}]}`))
 		case "/select/logsql/field_values":
 			sawFieldValues = true
-			if got := r.URL.Query().Get("field"); got != "shared_log_type" {
-				t.Fatalf("expected shared_log_type lookup, got %q", got)
+			if got := r.URL.Query().Get("field"); got != "zone_tag" {
+				t.Fatalf("expected zone_tag lookup, got %q", got)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"values":[{"value":"access","hits":4},{"value":"common","hits":0}]}`))
@@ -1338,7 +1338,7 @@ func TestDrilldown_DetectedFieldValues_IgnoreZeroHitNativeValues(t *testing.T) {
 	params.Set("start", "1")
 	params.Set("end", "2")
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/loki/api/v1/detected_field/shared_log_type/values?"+params.Encode(), nil)
+	r := httptest.NewRequest("GET", "/loki/api/v1/detected_field/zone_tag/values?"+params.Encode(), nil)
 	p.handleDetectedFieldValues(w, r)
 
 	var resp map[string]interface{}

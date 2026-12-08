@@ -8,10 +8,10 @@ consumer: explore
 why: |
   Loki renames a parsed key that collides with a stream label or with the entry's structured metadata to
   name_extracted, and the stored label keeps its value. Recorded with Loki 3.7.10 (2026-12-05): a line
-  `{"payload_contractID":"c5","msg":"base"}` with structured metadata
-  payload_contractID="s5", read with `| json`, answers payload_contractID="s5" and
-  payload_contractID_extracted="c5" (categorized: structuredMetadata payload_contractID, parsed
-  payload_contractID_extracted). The proxy's log answer gives payload_contractID="c5" and no _extracted label,
+  `{"attr_itemID":"c5","msg":"base"}` with structured metadata
+  attr_itemID="s5", read with `| json`, answers attr_itemID="s5" and
+  attr_itemID_extracted="c5" (categorized: structuredMetadata attr_itemID, parsed
+  attr_itemID_extracted). The proxy's log answer gives attr_itemID="c5" and no _extracted label,
   on VictoriaLogs v1.49.0 and v1.54.0, with no field mapping; its metric series already answer Loki's names. The
   same holds for a stored level beside a JSON level key once the stored level is shown
   (semantics/stored-level-hidden-beside-json-level-key), and for an alias of a mapped field in

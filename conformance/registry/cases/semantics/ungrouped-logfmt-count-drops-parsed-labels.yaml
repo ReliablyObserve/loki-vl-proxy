@@ -6,8 +6,8 @@ proves:
 consumer: explore
 why: |
   Loki's series of `count_over_time({job="a", case="logfmt_only"} | logfmt [10m])` carry the stream labels and every
-  key the parser extracts. Recorded 2026-12-05 with Loki 3.7.10 on one line `contractID=c3 jobName=j3 msg=x`: one
-  series {case, contractID="c3", detected_level, job, jobName="j3", msg="x", service_name}. The proxy, with no field
+  key the parser extracts. Recorded 2026-12-05 with Loki 3.7.10 on one line `itemID=c3 itemName=j3 msg=x`: one
+  series {case, detected_level, itemID="c3", itemName="j3", job, msg="x", service_name}. The proxy, with no field
   mapping, on VictoriaLogs v1.49.0 and v1.54.0, answers {case, detected_level, job, service_name}: the parsed labels
   are missing, so lines with different keys fold into one series. The same query with `| json` over a JSON line
   answers Loki's series. Found with the alias investigation's harness (not an alias defect).
