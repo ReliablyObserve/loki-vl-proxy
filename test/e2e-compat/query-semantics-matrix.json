@@ -1248,7 +1248,7 @@
       "id": "invalid_metric_aggregation_on_log_query",
       "family": "invalid",
       "endpoint": "query",
-      "query": "sum by(job) ({deployment_environment=\"dev\", k8s_cluster_name=\"ops-sand\"})",
+      "query": "sum by(job) ({deployment_environment=\"dev\", k8s_cluster_name=\"lab-one\"})",
       "expectation": "client_error"
     },
     {

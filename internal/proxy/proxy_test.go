@@ -3341,7 +3341,7 @@ func TestTranslation_DottedLabelFilterTripletForwarded(t *testing.T) {
 	}))
 	defer vlBackend.Close()
 
-	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22k8s-cluster-events%22%7D+%7C+k8s.cluster.name+%3D+%60my-cluster%60&start=1&end=2&limit=10`)
+	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22demo-feed%22%7D+%7C+k8s.cluster.name+%3D+%60my-cluster%60&start=1&end=2&limit=10`)
 
 	if !strings.Contains(receivedQuery, `"k8s.cluster.name":="my-cluster"`) {
 		t.Fatalf("expected translated dotted field filter in backend query, got %q", receivedQuery)
@@ -3360,7 +3360,7 @@ func TestTranslation_UnderscoreLabelFilterTripletPreservedInPassthroughMode(t *t
 	}))
 	defer vlBackend.Close()
 
-	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22k8s-cluster-events%22%7D+%7C+k8s_cluster_name+%3D+%60my-cluster%60&start=1&end=2&limit=10`)
+	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22demo-feed%22%7D+%7C+k8s_cluster_name+%3D+%60my-cluster%60&start=1&end=2&limit=10`)
 
 	if !strings.Contains(receivedQuery, `k8s_cluster_name:="my-cluster"`) {
 		t.Fatalf("expected underscore key to be preserved in passthrough mode, got %q", receivedQuery)
@@ -3379,9 +3379,9 @@ func TestTranslation_MalformedSpacedDottedTripletNormalizedForDatasourceOps(t *t
 	}))
 	defer vlBackend.Close()
 
-	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22k8s-cluster-events%22%7D+%7C+custom+.+%60pipeline.processing.%60+%3D+%60vector-processing%60&start=1&end=2&limit=10`)
+	doGet(t, vlBackend.URL, `/loki/api/v1/query_range?query=%7Bservice_name%3D%22demo-feed%22%7D+%7C+custom+.+%60stage.name.%60+%3D+%60blue-lane%60&start=1&end=2&limit=10`)
 
-	if !strings.Contains(receivedQuery, `"custom.pipeline.processing":="vector-processing"`) {
+	if !strings.Contains(receivedQuery, `"custom.stage.name":="blue-lane"`) {
 		t.Fatalf("expected malformed dotted triplet to normalize to valid dotted equality, got %q", receivedQuery)
 	}
 	if strings.Contains(receivedQuery, "custom . `") {

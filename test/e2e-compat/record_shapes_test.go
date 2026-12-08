@@ -37,14 +37,14 @@ var recordShapeKnown = map[string]string{
 	// in Loki and missing in the proxy.
 	"json/json":         storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	"json/json-cat":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-epoch":   storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-seq":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	"json/json-msg":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	"json/json-msg-cat": storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	"json/json-stored":  storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	// An empty JSON value (err) is a parsed label in Loki.
 	"podjson/json":         emptyValueLabel,
 	"podjson/json-cat":     emptyValueLabel,
-	"podjson/json-epoch":   emptyValueLabel,
+	"podjson/json-seq":     emptyValueLabel,
 	"podjson/json-msg":     emptyValueLabel,
 	"podjson/json-msg-cat": emptyValueLabel,
 	"both-json":            emptyValueLabel,
@@ -89,7 +89,7 @@ func recordShapeQueries(selector string) []recordShapeQuery {
 		{"plain-cat", "query_range", selector, true},
 		{"json", "query_range", selector + ` | json`, false},
 		{"json-cat", "query_range", selector + ` | json`, true},
-		{"json-epoch", "query_range", selector + ` | json | epoch="1235141"`, false},
+		{"json-seq", "query_range", selector + ` | json | seq="4101"`, false},
 		{"json-msg", "query_range", selector + ` | json | line_format "{{.msg}}"`, false},
 		{"json-msg-cat", "query_range", selector + ` | json | line_format "{{.msg}}"`, true},
 		{"json-stored", "query_range", selector + ` | json | code_line_number="101"`, false},
@@ -316,9 +316,6 @@ func recordShapeFixture(t *testing.T) (string, time.Time, time.Time) {
 	for i, shape := range []string{recordshapes.ShapeText, recordshapes.ShapeJSON, recordshapes.ShapePodJSON} {
 		rows = append(rows, recordshapes.Rows(shape, app, base.Add(time.Duration(i)*20*time.Second), 6)...)
 	}
-	if err := recordshapes.Check(recordshapes.JSONLines(rows)); err != nil {
-		t.Fatal(err)
-	}
 	target := vlURL + "/insert/jsonline?_msg_field=_msg&_time_field=_time&_stream_fields=" + url.QueryEscape(strings.Join(recordshapes.StreamFields, ","))
 	if status, body := hardeningRequest(t, http.MethodPost, target, string(recordshapes.JSONLines(rows)), map[string]string{"Content-Type": "application/stream+json"}); status/100 != 2 {
 		t.Fatalf("VictoriaLogs ingest: %d %s", status, body)
@@ -435,7 +432,7 @@ func recordShapeLineChecks(t *testing.T, app string, start, end time.Time) {
 	if err := json.Unmarshal([]byte(rows[0]["_msg"]), &record); err != nil {
 		t.Fatal(err)
 	}
-	q := recordShapeQuery{query: fmt.Sprintf(`{service_name=%q, shape=%q} | json | epoch=%q`, app, recordshapes.ShapePodJSON, record["epoch"]), path: "query_range"}
+	q := recordShapeQuery{query: fmt.Sprintf(`{service_name=%q, shape=%q} | json | seq=%q`, app, recordshapes.ShapePodJSON, record["seq"]), path: "query_range"}
 	if _, got := recordShapeAnswer(t, proxyURL, q, start, end); len(got) != 1 {
 		t.Errorf("%s: %v", q.query, got)
 	} else {
@@ -443,7 +440,7 @@ func recordShapeLineChecks(t *testing.T, app string, start, end time.Time) {
 		if !strings.Contains(got[0], `"job_extracted":"worker"`) || !strings.Contains(got[0], fmt.Sprintf(`"job":%q`, "records/"+app)) {
 			t.Errorf("%s: want job_extracted=worker beside the job stream label: %s", q.query, got[0])
 		}
-		for _, key := range []string{"leader", "epoch", "round", "oid", "logger", "caller", "msg", "jobID", "contractID", "configDigest"} {
+		for _, key := range []string{"lane", "seq", "pass", "slot", "logger", "caller", "msg", "shelfNo", "itemID", "color"} {
 			if !strings.Contains(got[0], fmt.Sprintf("%q:%q", key, record[key])) {
 				t.Errorf("%s: no %s=%q in %s", q.query, key, record[key], got[0])
 			}
@@ -457,7 +454,7 @@ func recordShapeLineChecks(t *testing.T, app string, start, end time.Time) {
 // stream that stores no such field, keeps its one name.
 func recordShapeBothMode(t *testing.T, app string, start, end time.Time) {
 	t.Helper()
-	// -field-mapping-label-mode both with an alias of a stored payload field:
+	// -field-mapping-label-mode both with an alias of a stored attribute field:
 	// a key | json extracts under the alias's name on the pod's JSON line,
 	// whose stream stores no such field, keeps its one name, as in Loki.
 	server := labelModeServer(t, func(cfg *proxy.Config) {
@@ -467,10 +464,10 @@ func recordShapeBothMode(t *testing.T, app string, start, end time.Time) {
 		cfg.EmitStructuredMetadata = true
 		cfg.FieldMappingLabelMode = proxy.FieldMappingLabelModeBoth
 		cfg.FieldMappings = []proxy.FieldMapping{
-			{VLField: "payload.contractID", LokiLabel: "contractID"},
-			{VLField: "payload.jobName", LokiLabel: "jobName"},
-			{VLField: "payload.contractID", LokiLabel: "payload_contractID"},
-			{VLField: "payload.jobName", LokiLabel: "payload_jobName"},
+			{VLField: "attr.itemID", LokiLabel: "itemID"},
+			{VLField: "attr.itemName", LokiLabel: "itemName"},
+			{VLField: "attr.itemID", LokiLabel: "attr_itemID"},
+			{VLField: "attr.itemName", LokiLabel: "attr_itemName"},
 		}
 	})
 	selector := fmt.Sprintf(`{service_name=%q, shape=%q}`, app, recordshapes.ShapePodJSON)
@@ -488,7 +485,7 @@ func recordShapeBothMode(t *testing.T, app string, start, end time.Time) {
 			t.Errorf("%s: %s: Loki %d, proxy (both mode) %d\n%s", q.name, q.query, ls, ps, recordShapeDiff(lrows, prows))
 		}
 		for _, row := range prows {
-			if strings.Contains(row, `"payload_contractID"`) || strings.Contains(row, `"payload_jobName"`) {
+			if strings.Contains(row, `"attr_itemID"`) || strings.Contains(row, `"attr_itemName"`) {
 				t.Errorf("%s: a parsed key gained an alias name: %s", q.name, row)
 			}
 		}

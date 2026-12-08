@@ -156,12 +156,12 @@ func TestLabelTranslator_ToVL_DetectedLevelAliasInPassthrough(t *testing.T) {
 func TestLabelTranslator_ToVL_LearnedCustomAliases(t *testing.T) {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil).forAliasScope(aliasScopeKey{})
 
-	if got := lt.ToVL("custom_pipeline_processing"); got != "custom_pipeline_processing" {
+	if got := lt.ToVL("custom_stage_name"); got != "custom_stage_name" {
 		t.Fatalf("unexpected pre-learn mapping, got %q", got)
 	}
 
-	lt = learnedFieldAliases(lt, []string{"custom.pipeline.processing"})
-	if got := lt.ToVL("custom_pipeline_processing"); got != "custom.pipeline.processing" {
+	lt = learnedFieldAliases(lt, []string{"custom.stage.name"})
+	if got := lt.ToVL("custom_stage_name"); got != "custom.stage.name" {
 		t.Fatalf("learned alias mapping failed, got %q", got)
 	}
 }

@@ -1059,11 +1059,11 @@ func TestDrilldown_DetectedLabels_BackfillsServiceNameFromScanWhenNativeStreamsM
 		case "/select/logsql/streams":
 			streamCalls++
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"values":[{"value":"{cluster=\"ops-sand\",k8s.cluster.name=\"ops-sand\",level=\"info\"}","hits":5}]}`))
+			_, _ = w.Write([]byte(`{"values":[{"value":"{cluster=\"lab-one\",k8s.cluster.name=\"lab-one\",level=\"info\"}","hits":5}]}`))
 		case "/select/logsql/query":
 			scanCalls++
 			w.Header().Set("Content-Type", "application/x-ndjson")
-			_, _ = w.Write([]byte(`{"_time":"2026-04-19T07:00:00Z","_msg":"request ok","k8s.cluster.name":"ops-sand","service.name":"otel-auth-service","level":"info"}` + "\n"))
+			_, _ = w.Write([]byte(`{"_time":"2026-04-19T07:00:00Z","_msg":"request ok","k8s.cluster.name":"lab-one","service.name":"otel-auth-service","level":"info"}` + "\n"))
 		default:
 			t.Fatalf("unexpected backend path %s", r.URL.Path)
 		}
@@ -1082,7 +1082,7 @@ func TestDrilldown_DetectedLabels_BackfillsServiceNameFromScanWhenNativeStreamsM
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/loki/api/v1/detected_labels?query=%7Bk8s_cluster_name%3D%22ops-sand%22%7D&limit=25", nil)
+	r := httptest.NewRequest("GET", "/loki/api/v1/detected_labels?query=%7Bk8s_cluster_name%3D%22lab-one%22%7D&limit=25", nil)
 	p.handleDetectedLabels(w, r)
 
 	var resp map[string]interface{}
@@ -1306,11 +1306,11 @@ func TestDrilldown_DetectedFieldValues_IgnoreZeroHitNativeValues(t *testing.T) {
 		switch r.URL.Path {
 		case "/select/logsql/field_names":
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"values":[{"value":"shared_log_type","hits":4}]}`))
+			w.Write([]byte(`{"values":[{"value":"zone_tag","hits":4}]}`))
 		case "/select/logsql/field_values":
 			sawFieldValues = true
-			if got := r.URL.Query().Get("field"); got != "shared_log_type" {
-				t.Fatalf("expected shared_log_type lookup, got %q", got)
+			if got := r.URL.Query().Get("field"); got != "zone_tag" {
+				t.Fatalf("expected zone_tag lookup, got %q", got)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"values":[{"value":"access","hits":4},{"value":"common","hits":0}]}`))
@@ -1334,11 +1334,11 @@ func TestDrilldown_DetectedFieldValues_IgnoreZeroHitNativeValues(t *testing.T) {
 	}
 
 	params := url.Values{}
-	params.Set("query", `{deployment_environment="dev",k8s_cluster_name="ops-sand"}`)
+	params.Set("query", `{deployment_environment="dev",k8s_cluster_name="lab-one"}`)
 	params.Set("start", "1")
 	params.Set("end", "2")
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/loki/api/v1/detected_field/shared_log_type/values?"+params.Encode(), nil)
+	r := httptest.NewRequest("GET", "/loki/api/v1/detected_field/zone_tag/values?"+params.Encode(), nil)
 	p.handleDetectedFieldValues(w, r)
 
 	var resp map[string]interface{}
@@ -1414,7 +1414,7 @@ func TestDrilldown_DetectedLabels_ServesStaleCacheOnBackendError(t *testing.T) {
 	defer vlBackend.Close()
 
 	p := newGapTestProxy(t, vlBackend.URL)
-	req := httptest.NewRequest("GET", "/loki/api/v1/detected_labels?query=%7Bk8s_cluster_name%3D%22ops-sand%22%7D", nil)
+	req := httptest.NewRequest("GET", "/loki/api/v1/detected_labels?query=%7Bk8s_cluster_name%3D%22lab-one%22%7D", nil)
 	cacheKey := p.canonicalReadCacheKey("detected_labels", "", req)
 	p.setJSONCacheWithTTL(cacheKey, time.Millisecond, map[string]interface{}{
 		"status": "success",
