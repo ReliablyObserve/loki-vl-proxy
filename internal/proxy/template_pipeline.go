@@ -1286,11 +1286,16 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 		rangeText += " offset " + plan.offsetText
 	}
 	query := fn + "(" + plan.prefix + " " + rangeText + ")"
-	switch {
-	case len(grouped) > 0:
-		query = "sum by (" + strings.Join(grouped, ", ") + ") (" + query + ")"
-	case grouped != nil:
-		query = "sum(" + query + ")"
+	if grouped != nil {
+		inner, ok := sharedLogQLExpr(query)
+		if !ok {
+			return nil, fmt.Errorf("template pipeline series read: %q does not parse", query)
+		}
+		sum := &logqlpkg.VectorAggregation{Op: logqlpkg.VectorSum, Inner: inner}
+		if len(grouped) > 0 {
+			sum.Grouping = &logqlpkg.Grouping{Labels: grouped}
+		}
+		query = sum.String()
 	}
 	child := cloneMetricQueryRequest(r, query)
 	buf := &bufferedResponseWriter{header: make(http.Header)}
