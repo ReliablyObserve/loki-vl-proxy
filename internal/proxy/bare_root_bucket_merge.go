@@ -715,8 +715,8 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 	return true, rows, true
 }
 
-// rootFieldListingKey marks the field listings of a selector alone (the bucket merge's rootStoredFields, the presence
-// class's field names): they read block headers only, so they take no metadata-scan slot (admitBackendRequest).
+// rootFieldListingKey marks the bucket merge's field listings of its selector (rootStoredFields): they read block
+// headers only, so they take no metadata-scan slot (admitBackendRequest).
 type rootFieldListingKey struct{}
 
 func isRootFieldListing(ctx context.Context) bool { return ctx.Value(rootFieldListingKey{}) != nil }

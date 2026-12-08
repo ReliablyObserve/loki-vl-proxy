@@ -515,7 +515,8 @@
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
-      "internal/proxy/metadata_scan_sim_scenarios_test.go"
+      "internal/proxy/metadata_scan_sim_scenarios_test.go",
+      "internal/proxy/root_admission_test.go"
     ],
     "limits/metadata-scan-queue-429": [
       "internal/proxy/metadata_inventory_test.go",
@@ -6327,6 +6328,7 @@
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
     "internal/proxy/root_admission_test.go": [
+      "limits/metadata-scan-adaptive-limit",
       "semantics/ungrouped-mixed-parser-sum-filter",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
