@@ -31,7 +31,7 @@ compare:
   expect: "Loki's 400 syntax error at the token after on."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1450"
   impact: api-only
   effort: S
   area: "internal/logql parser (vector matching modifiers)"

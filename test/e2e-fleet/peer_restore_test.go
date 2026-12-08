@@ -29,7 +29,7 @@ import (
 //     VictoriaLogs call (X-Loki-VL-Backend-Calls: 0), no disk read and no peer
 //     read, equal to the first answer.
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestFleet_PeerRestoreRefillsAWipedDisk(t *testing.T) {
 	fleetCompose(t, append([]string{"--profile", "handover", "up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "120"}, handoverServices...)...)
 	t.Cleanup(func() {

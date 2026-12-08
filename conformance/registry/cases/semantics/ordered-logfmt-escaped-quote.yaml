@@ -78,7 +78,7 @@ gap:
   loki: 'a quoted logfmt value is decoded with JSON escapes and the keys after it are read (recorded pipeline answers, ordered_logfmt_labels and unwrap_parsers)'
   proxy: 'the raw-row evaluator kept the escaped text and lost every key after the escaped quote'
   planned_test: 'TestOrderedLogfmtEscapedQuoteMatchesLoki, TestCompat_OrderedLogfmtEscapedQuoteLikeLoki (test/e2e-compat, group core)'
-  fixed_by: "this change"
+  fixed_by: "#1996"
   clusters: []
   visual: none
   visual_reason: 'the visual stack''s log generator writes no logfmt line with an escaped quote inside a quoted value, so no Grafana page over its data reaches the raw-row evaluator with such a line; the difference is shown by the recorded and live differentials (TestOrderedLogfmtEscapedQuoteMatchesLoki) and the case stream of test/casefixtures'

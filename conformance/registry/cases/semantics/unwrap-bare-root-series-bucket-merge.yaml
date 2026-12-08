@@ -91,6 +91,14 @@ why: |
   Equal timestamps within a series: Loki and VictoriaLogs each pick among them in an
   order of their own for first and last (semantics/unwrap-first-last-under-aggregation);
   the differential accepts a different value there and nothing else.
+corpus:
+  dimensions:
+    shapes:
+      - query: 'first_over_time({env="production"} | json | unwrap duration_ms [5m])'
+      - query: 'stddev_over_time({env="production"} | json | unwrap duration_ms [5m])'
+      - query: 'quantile_over_time(0.95, {env="production"} | json | unwrap duration_ms [5m])'
+      - query: 'quantile_over_time(0.95, {env="production"} | logfmt | unwrap duration_ms [5m])'
+      - query: 'rate_counter({env="production"} | json | unwrap duration_ms [5m])'
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -109,7 +117,7 @@ compare:
     of the matching lines.
 gap:
   status: fixed
-  fixed_by: 'verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0)'
+  fixed_by: "#2006"
   visual: none
   visual_reason: 'the series and values were already Loki-shaped on the raw read; the change is where they are read from (stats buckets instead of every line), held by the recorded API differential and the stack A/B'
   impact: explore-visible
@@ -118,5 +126,5 @@ gap:
   loki: 'one series per stream and parsed label set, 200 at any answer size'
   proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one; sum_over_time named a series per stream until issue 2072; quantile_over_time and rate_counter answered 500 past the buffered bound where Loki answers 200 (now read in time chunks)'
   planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootOverSeriesLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator, TestBareRootBucketMergeRacesLargeWindows, TestBareRootChunks, TestBareRootChunksLeaveToTheRawEvaluator, TestRootFirstChunk, TestRootChunkBoundAndIdentityAnswer, TestBareRootPartsRead, TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer, TestBareRootStatsAhead, TestRootVerdictTiers and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat); TestFleet_BareRootVerdictsReachPeers (test/e2e-fleet)'
-  note: 'census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
+  note: 'Reported in issue #1993; the rows still above 2x Loki and the quantile_over_time over logfmt row are in issue #2072. Verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0). census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
   clusters: []

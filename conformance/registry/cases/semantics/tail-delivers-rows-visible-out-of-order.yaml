@@ -44,7 +44,7 @@ compare:
     Every line pushed after the tail went live arrives once, as on Loki.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1535"
   impact: explore-visible
   visual: none
   visual_reason: 'Lines missing from a Grafana live tail; the visual harness has no live view. The unit emulator and the e2e assert the lines a client receives.'

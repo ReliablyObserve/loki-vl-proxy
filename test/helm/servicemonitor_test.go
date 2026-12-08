@@ -26,7 +26,7 @@ func renderChart(t *testing.T, args ...string) string {
 
 // The proxy's "endpoint" label collides with the Operator's target label, so the ServiceMonitor honours the
 // exposed labels unless the operator turns that off.
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestServiceMonitorHonorLabels(t *testing.T) {
 	scoped := []string{"--set", "serviceMonitor.enabled=true", "--set", "networkPolicy.monitoringNamespace=monitoring"}
 	for _, tc := range []struct {
@@ -53,7 +53,7 @@ func TestServiceMonitorHonorLabels(t *testing.T) {
 	}
 }
 
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestMetricsDurationBucketsValue(t *testing.T) {
 	flag := "-metrics.duration-buckets="
 	if strings.Contains(renderChart(t), flag) {

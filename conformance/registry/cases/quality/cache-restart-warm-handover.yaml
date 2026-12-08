@@ -1,0 +1,33 @@
+id: quality/cache-restart-warm-handover
+title: 'A rolling restart keeps the response cache warm: flushed on shutdown, warmed before ready, restored from peers onto a new disk'
+pending: true
+proves:
+  - cache-restart-handover
+consumer: operator
+why: |
+  A rolling restart emptied the memory tier, so for minutes after a rollout Drilldown and dashboards read
+  VictoriaLogs again for answers the fleet held a minute earlier (12-60 s calls on cold storage in the report, issue
+  #1766). The issue asked for a flush of the hot set on shutdown, a warm-up before /ready, a hand-over between peers,
+  chart options and restart metrics. The hand-over was built as a pull: a replica with a new or no disk restores the
+  entries it owns from its peers before ready (owner decision 2026-11-26), which also covers a crash and a lost
+  volume.
+request:
+  scope: build
+  entry: 'go test ./internal/cache -run "^(TestHandover_|TestPeerRestore_)"; go test ./internal/proxy -run "^TestCacheHandover_"; go test -tags=e2e ./test/e2e-fleet -run "^(TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_PeerRestoreRefillsAWipedDisk)$"'
+compare:
+  mode: exact
+  expect: |
+    After a graceful restart the replica answers the hot set from memory before /ready turns 200, within the warm-up
+    budget and timeout, never past an entry's TTL; a replica that starts on an empty disk refills its keys from the peers;
+    the chart renders the grace period, preStop hook and readiness options.
+gap:
+  status: fixed
+  fixed_by: ["#1777", "#1778", "#1788", "#1794", "#1799"]
+  impact: edge
+  effort: M
+  area: 'internal/cache handover and peer restore; internal/proxy cache hand-over; charts/loki-vl-proxy cacheHandover'
+  loki: 'n/a (the proxy''s own cache across restarts)'
+  proxy: 'a restart emptied the memory tier and lost entries kept in memory only, so the first minutes after a rollout read VictoriaLogs again'
+  planned_test: 'TestHandover_RestoresHotSetInRecencyOrderWithHits, TestHandover_FlushWritesWhatTheDiskLacksAndHonoursItsBudget, TestPeerRestore_WipedDiskRefillsReplicatedKeys (internal/cache); TestCacheHandover_ShutdownFlushesAndInitWarms (internal/proxy); TestCacheHandoverChartOptions (test/helm); TestFleet_RestartHandoverKeepsTheResponseCacheWarm, TestFleet_PeerRestoreRefillsAWipedDisk (e2e-fleet)'
+  note: 'Reported in issue #1766. Delivered in four parts; #1799 closed the issue.'
+  clusters: []

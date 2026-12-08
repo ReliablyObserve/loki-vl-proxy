@@ -46,7 +46,7 @@ compare:
     The sum of the lines in (time-2m, time]: a line at time-2m is out, a line at time is in.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#885"
   impact: explore-visible
   visual: none
   visual_reason: 'it moves only a sample that sits exactly on a window edge, one line per window at most, which no panel at Explore''s steps tells apart; proven by the window comparison over lines on every edge against Loki in the e2e'

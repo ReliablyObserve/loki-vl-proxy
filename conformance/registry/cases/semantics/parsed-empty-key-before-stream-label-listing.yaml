@@ -46,6 +46,7 @@ compare:
 gap:
   status: fixed
   fixed_by: "#2034"
+  note: 'Reported in issue #2009.'
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower/label_filter_numeric_guard.go (sumKeepsStoredFields, keepStoredUnpacks); internal/proxy/numeric_equality_fence.go'

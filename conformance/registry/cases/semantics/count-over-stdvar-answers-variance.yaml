@@ -45,7 +45,7 @@ compare:
     The number of series of each group, as Loki answers.
 gap:
   status: fixed
-  fixed_by: 'the lowering counts the series of the deviation (varianceVector) and the proxy serves the query from the plan'
+  fixed_by: "#1609"
   visual: none
   visual_reason: 'the values are held by the recorded Loki differentials (API); the stack check graphs the shape in Explore next to Loki'
   impact: explore-visible
@@ -54,5 +54,5 @@ gap:
   loki: 'count by labels counts the series of each group, whatever the function over them'
   proxy: 'the deviation of each series, then their count per group'
   planned_test: 'TestExtractionListIdentityMatchLoki and TestStddevStdvarMatchLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.53.0); TestCountOverStdvarCountsSeries (internal/queryplan/lower); an e2e test vs Loki in group semantics (TestCompat_CountOverStdvarCountsSeries) when the stack check confirms it'
-  note: 'Found by the extraction-list differential (semantics/unwrap-extraction-list-series-identity); related semantics/stdvar-grouped-pooled-variance (the other aggregations by labels over stdvar_over_time on a range longer than the step).'
+  note: 'The lowering counts the series of the deviation (varianceVector) and the proxy serves the query from the plan. Found by the extraction-list differential (semantics/unwrap-extraction-list-series-identity); related semantics/stdvar-grouped-pooled-variance (the other aggregations by labels over stdvar_over_time on a range longer than the step).'
   clusters: []
