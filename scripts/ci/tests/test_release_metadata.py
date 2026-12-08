@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import stat
@@ -64,7 +66,18 @@ def branch_of(route): return route.split("/heads/", 1)[1]
 if a[0] == "api":
     route = next(x for x in a if x.startswith("repos/"))
     method = flag("-X") or "GET"
-    if method == "GET":
+    if method == "PUT" and route.endswith("/update-branch"):
+        number = route.split("/pulls/", 1)[1].split("/")[0]
+        branch = next(p["headRefName"] for p in prs if str(p["number"]) == number)
+        head = git("rev-parse", "refs/heads/" + branch).stdout.strip()
+        log(op="update", number=number, expected=opt("expected_head_sha"))
+        if os.environ.get("FAIL_UPDATE"): sys.exit("HTTP 422: refusing to allow an update of a workflow")
+        if opt("expected_head_sha") != head: sys.exit("HTTP 422: expected head sha did not match")
+        tree = git("merge-tree", "--write-tree", head, "main").stdout.split()[0]
+        who = ["-c", "user.name=GitHub", "-c", "user.email=g@example.com"]
+        merge = git(*who, "commit-tree", tree, "-p", head, "-p", "main", "-m", "Merge branch 'main'").stdout.strip()
+        git("update-ref", "refs/heads/" + branch, merge)
+    elif method == "GET":
         sys.exit(0 if git("rev-parse", "-q", "--verify", "refs/heads/" + branch_of(route), check=False).returncode == 0 else 1)
     if method == "PATCH":
         log(op="patch", branch=branch_of(route), sha=opt("sha"))
@@ -308,16 +321,68 @@ class RefreshTests(MetadataCase):
         with self.assertRaises(RuntimeError):
             rm.refresh(str(self.work), "o/r", "tok")
 
-    def test_a_branch_that_holds_what_main_needs_is_left_alone_even_when_main_moved(self):
-        # The owner re-signed the commit; main moved on in files the metadata does not touch.
-        self.prs("2.62.1")
+    BRANCH = "release/metadata-v2.62.1"
+
+    def built(self, *older):
+        self.prs(*older, "2.62.1")
         rm.prepare(str(self.work), "2.62.1", "o/r", "tok", "7", "80", "1000")
-        self.main_moves_on(path="docs/other.md", entry=None)
         (self.dir / "fake" / "gh.jsonl").unlink()
+        return sh(str(self.bare), "git", "rev-parse", self.BRANCH)
+
+    def writes(self):
+        return [o["op"] for o in self.ops() if o["op"] in ("update", "patch", "delete", "post", "reopen", "create")]
+
+    def test_a_branch_that_holds_what_main_needs_but_is_behind_gets_main_merged_in(self):
+        # The owner re-signed the commit; main moved on in files the metadata does not touch.
+        head = self.built()
+        self.main_moves_on(path="docs/other.md", entry=None)
+        main = sh(str(self.bare), "git", "rev-parse", "main")
         rm.refresh(str(self.work), "o/r", "tok")
+        self.assertEqual(self.ops(), [{"op": "update", "number": "100", "expected": head}])
+        # a merge on top of the existing commit, not a rewrite
+        self.assertEqual(sh(str(self.bare), "git", "log", "-1", "--format=%P", self.BRANCH), f"{head} {main}")
         self.assertEqual(len(self.commits()), 1)
         self.assertEqual(self.closed(), [])
-        self.assertEqual([o for o in self.ops() if o["op"] in ("patch", "delete", "reopen")], [])
+        # up to date now: the next run touches nothing
+        rm.refresh(str(self.work), "o/r", "tok")
+        self.assertEqual(self.writes(), ["update"])
+
+    def test_a_branch_that_is_up_to_date_is_left_alone(self):
+        head = self.built()
+        rm.refresh(str(self.work), "o/r", "tok")
+        self.assertEqual(self.ops(), [])
+        self.assertEqual(sh(str(self.bare), "git", "rev-parse", self.BRANCH), head)
+
+    def test_a_branch_whose_merge_with_main_would_conflict_is_regenerated(self):
+        # main edits a badge line: the branch's files are still the ones to have
+        # (it keeps its own badges), but merging main into it conflicts.
+        self.built()
+        self.main.write("README.md", self.main.read("README.md").replace("tests-1%20passed", "tests-2%20passed"))
+        self.main_moves_on(path="docs/other.md", entry=None)
+        rm.refresh(str(self.work), "o/r", "tok")
+        self.assertNotIn("update", self.writes())
+        self.assertEqual(len(self.commits()), 2)
+        self.assertEqual(self.commits()[-1]["base"], sh(str(self.bare), "git", "rev-parse", "main"))
+        self.fetch_branch(self.BRANCH)
+        self.assertIn("7%20passed", self.show(self.BRANCH, "README.md"))
+
+    def test_a_refused_update_fails_loudly_without_rewriting_the_branch(self):
+        head = self.built("2.62.0")
+        self.main_moves_on(path="docs/other.md", entry=None)
+        summary = self.dir / "summary.md"
+        for key, value in (("FAIL_UPDATE", "1"), ("GITHUB_STEP_SUMMARY", str(summary))):
+            old = os.environ.get(key)
+            os.environ[key] = value
+            self.addCleanup(lambda k=key, o=old: os.environ.pop(k, None) if o is None else os.environ.__setitem__(k, o))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaisesRegex(RuntimeError, "could not be updated"):
+            rm.refresh(str(self.work), "o/r", "tok")
+        self.assertIn("::error::#101 (release/metadata-v2.62.1) is behind main", out.getvalue())
+        self.assertIn("HTTP 422", out.getvalue())
+        self.assertIn("could not be updated", summary.read_text())
+        self.assertEqual(self.closed(), ["100"])  # the superseded one is closed all the same
+        self.assertEqual(sh(str(self.bare), "git", "rev-parse", self.BRANCH), head)
+        self.assertEqual(len(self.commits()), 1)
 
     def test_a_pull_request_whose_content_main_already_has_is_closed(self):
         self.prs("2.62.1")
