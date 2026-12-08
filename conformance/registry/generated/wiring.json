@@ -1775,6 +1775,7 @@
     ],
     "semantics/bounded-raw-row-evaluator": [
       "internal/proxy/ordered_json_parsed_value_restriction_test.go",
+      "internal/proxy/ordered_json_row_decode_test.go",
       "internal/proxy/ordered_json_value_restriction_escape_lines_test.go",
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/time_chunks_test.go",
@@ -5824,6 +5825,9 @@
       "parser-error-and-label-collision",
       "tenant-numeric-routing"
     ],
+    "internal/proxy/ordered_json_row_decode_test.go": [
+      "semantics/bounded-raw-row-evaluator"
+    ],
     "internal/proxy/ordered_json_stats_join_test.go": [
       "data-probing-and-freshness",
       "semantics/json-detected-level-error-split",
@@ -8862,7 +8866,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1084,
+  "tests_with_markers": 1085,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

@@ -2723,6 +2723,7 @@
     "internal/proxy/ordered_json_result_cache_test.go | loki_api_v1_query_range",
     "internal/proxy/ordered_json_result_cache_test.go | parser-error-and-label-collision",
     "internal/proxy/ordered_json_result_cache_test.go | tenant-numeric-routing",
+    "internal/proxy/ordered_json_row_decode_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/ordered_json_stats_join_test.go | data-probing-and-freshness",
     "internal/proxy/ordered_json_stats_join_test.go | semantics/json-detected-level-error-split",
     "internal/proxy/ordered_json_stats_join_test.go | semantics/json-error-filter-metric-split-pushdown",
@@ -4451,7 +4452,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1081,
+      "go": 1082,
       "playwright": 3
     },
     "page_kinds": {
