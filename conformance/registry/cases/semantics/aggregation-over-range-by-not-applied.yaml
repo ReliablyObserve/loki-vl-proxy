@@ -1,5 +1,5 @@
 id: semantics/aggregation-over-range-by-not-applied
-title: A vector aggregation over a range aggregation with its own by is not applied (open)
+title: A vector aggregation over a range aggregation with its own by is applied (fixed)
 pending: true
 proves:
   - metric-series-identity
@@ -29,14 +29,27 @@ why: |
   semantics/unwrap-first-last-under-aggregation (first and last over time under an
   aggregation answer 200).
 
-  Fix to make: fold the outer aggregation over the range aggregation's series
-  (the plan knows both groupings), on every route.
+  Fixed: a sum, avg, min, max or count (one level or more) over avg, max, min,
+  stddev, stdvar, first or last over time of a label unwrapped after a parser,
+  with a `by` of its own, is a vector chain (lower.VectorChainOf). The proxy
+  answers the range aggregation as a request of its own, through the handler
+  that answers it at the root (VictoriaLogs stats, Loki's series), and folds
+  every level over that answer at each step (internal/proxy/vector_chain.go).
+  Held to Loki 3.7.7's engine over VictoriaLogs v1.54.0 and v1.49.0 on an
+  instant query and query_range with the step equal to the range, a fifth of
+  it and three times it (TestVectorChainsMatchLoki and TestStddevStdvarMatchLoki,
+  internal/querycorpus). The same request count as before: one stats read.
+  A range aggregation with no parser keeps the translator (its series also
+  split by structured metadata, metric-identity/structured-metadata-splits-series),
+  and so do sum_over_time, count_over_time, rate and the other range functions.
 corpus:
-  size: 2
+  size: 4
   dimensions:
     shapes:
       - query: 'sum by (app) (stddev_over_time({app="api-gateway"} | json | unwrap duration_ms [5m]) by (app, pod))'
       - query: 'max(stdvar_over_time({app="api-gateway"} | json | unwrap duration_ms [5m]) by (pod))'
+      - query: 'max(first_over_time({app="payment-service"} | logfmt | unwrap amount [5m]) by (pod))'
+      - query: 'min by (namespace) (avg_over_time({app="payment-service"} | logfmt | unwrap amount [5m]) by (namespace, app))'
 request:
   method: GET
   path: /loki/api/v1/query
@@ -50,13 +63,14 @@ compare:
   expect: |
     One series per app with the sum of the pods' deviations, as Loki.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#PR"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy vector_agg_fold.go (seriesAggregationChain takes no grouped range aggregation) and the translator reading of a range-level by under an outer aggregation'
+  area: 'internal/queryplan/lower/vector_chain.go (VectorChainOf) + internal/proxy/vector_chain.go (serveVectorChain, foldVectorChain)'
   loki: 'the range aggregation groups its samples by its by, then the vector aggregation folds those series'
-  proxy: 'the range aggregation''s series, the outer aggregation dropped (or applied to step buckets on a sliding window)'
-  planned_test: 'TestStddevStdvarMatchLoki (internal/querycorpus) lists the shapes as known differences'
+  proxy: 'the range aggregation at the root (VictoriaLogs stats), each level folded over its series at every step'
+  planned_test: 'TestVectorChainsMatchLoki and TestStddevStdvarMatchLoki (internal/querycorpus, Loki engine vs VictoriaLogs v1.54.0 and v1.49.0); TestVectorChainOfReadsThePlanAndTheTree, TestServeVectorChainHoldsTheSeriesLimitAndReplaysErrors (internal/proxy); TestVectorChainOf, TestPlanLowersVectorChains (internal/queryplan/lower)'
   clusters:
     - "6fb2ff5f"
     - "e31c006f"

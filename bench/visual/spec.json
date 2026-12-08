@@ -1626,6 +1626,38 @@
    ]
   },
   {
+   "id": "explore-vector-chain-range-by",
+   "kind": "explore",
+   "query": "max(avg_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms | __error__=\"\" [5m]) by (pod))",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "covers": [
+    "semantics/aggregation-over-range-by-not-applied",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/aggregation-over-range-by-not-applied"
+   ]
+  },
+  {
+   "id": "explore-empty-without-unwrap",
+   "kind": "explore",
+   "query": "sum without () (max_over_time({service_name=\"payment-service\"} | logfmt amount | unwrap amount [5m]))",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "covers": [
+    "semantics/without-empty-grouping-range-collapses",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/without-empty-grouping-range-collapses"
+   ]
+  },
+  {
    "id": "explore-unwrap-stddev-over-time-step-bucket",
    "kind": "explore",
    "query": "stddev_over_time({app=\"api-gateway\"} | json | unwrap duration_ms [$__auto]) by (app)",

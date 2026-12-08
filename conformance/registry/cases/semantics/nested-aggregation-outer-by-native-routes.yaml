@@ -63,6 +63,20 @@ why: |
   encodes it once (internal/proxy/typed_fold.go).
   Levels the chain does not model (group, topk, stddev, stdvar) keep their own
   paths.
+  Two or more sum, avg, min, max and count levels over avg, max, min, stddev,
+  stdvar, first or last over time of a label unwrapped after a parser are a
+  vector chain (lower.VectorChainOf): the proxy answers the innermost level at
+  the root and folds the outer levels over its answer at each step, so the
+  sliding window, where the window values of the operand were the step
+  buckets', is Loki's too (`max(sum without (pod) (max_over_time(... | logfmt
+  amount | unwrap amount [5m])))`; TestVectorChainNestedWithoutMatchesLoki,
+  internal/proxy, and TestVectorChainsMatchLoki, internal/querycorpus).
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: 'max(sum without (pod) (max_over_time({app="payment-service"} | logfmt amount | unwrap amount [5m])))'
+      - query: 'sum by (namespace) (sum without (pod) (max_over_time({app="payment-service"} | logfmt amount, route | unwrap amount [5m])))'
 request:
   method: GET
   path: /loki/api/v1/query
@@ -84,7 +98,7 @@ gap:
   area: 'internal/translator/without_pushdown.go (PushDownWithout) + internal/proxy/typed_fold.go (foldLevels) + internal/translator/nested_vector_chain.go (tryTranslateVectorChain) + internal/proxy/nested_vector_fold.go (applyWithoutChain) + internal/proxy/vector_agg_fold.go (seriesAggregationChain, innermostByLabels)'
   loki: 'the innermost level folds first and every level keeps exactly its own grouping labels; by keeps the listed labels a series has, without drops the listed ones (TestCompat_NestedVectorAggregation)'
   proxy: 'one stats pipe per level with its own by; an innermost without folds every level in the proxy; a sliding window folds every level over the innermost level series'
-  planned_test: 'TestCompat_NestedVectorAggregation (test/e2e-compat, CI group core); TestNestedVectorAggregationDifferential, TestNestedVectorAggregationOverSeriesWithout and TestNestedVectorAggregationUnderBinaryScalar (internal/proxy); TestNestedVectorAggregationEmitsOneStatsPipePerLevel (internal/translator); TestWithoutNestedAggregationMatchesLoki, TestWithoutPushdownMatchesFoldAndLoki, TestWithoutPushdownDirectedStreams, TestWithoutPushdownOnlyForTumblingWindows and TestTypedFoldMatchesGenericFold (internal/proxy); TestPushDownWithoutEmitsTheFoldAsStatsPipes and TestPushDownWithoutLeavesTheFoldToTheProxyWhenNotExact (internal/translator)'
+  planned_test: 'TestCompat_NestedVectorAggregation (test/e2e-compat, CI group core); TestNestedVectorAggregationDifferential, TestNestedVectorAggregationOverSeriesWithout and TestNestedVectorAggregationUnderBinaryScalar (internal/proxy); TestNestedVectorAggregationEmitsOneStatsPipePerLevel (internal/translator); TestWithoutNestedAggregationMatchesLoki, TestWithoutPushdownMatchesFoldAndLoki, TestWithoutPushdownDirectedStreams, TestWithoutPushdownOnlyForTumblingWindows and TestTypedFoldMatchesGenericFold, TestVectorChainNestedWithoutMatchesLoki (internal/proxy); TestVectorChainsMatchLoki (internal/querycorpus); TestPushDownWithoutEmitsTheFoldAsStatsPipes and TestPushDownWithoutLeavesTheFoldToTheProxyWhenNotExact (internal/translator)'
   note: 'Found while fixing the non-sum vector aggregations; measured on origin/main b20a550f. The sliding windows are covered by the same differential (window != step, count_over_time and rate).'
   clusters: []
 perf:

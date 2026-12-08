@@ -36,6 +36,27 @@ why: |
   series carry no route and every series falls into one group with no labels. On
   VictoriaLogs v1.40 with a start off the epoch grid the raw-row path loses the
   parsed label for a plain `sum by (route)` too.
+  Measured over a parsed label's unwrapped value (Loki 3.7.7's engine against
+  VictoriaLogs v1.54.0 and v1.49.0, TestVectorChainsMatchLoki,
+  internal/querycorpus): `stddev by (pod) (last_over_time(... | logfmt | unwrap
+  amount [5m]))` matches on 6 of 8 runs (not with a step shorter than the
+  range), `stddev by (level) (stddev_over_time(... | json |= "error" | status
+  >= 500 | unwrap duration_ms | __error__="" [5m]))` on 2 of 8 (the instant
+  ones) and `stdvar by (app) (max_over_time(... | logfmt | unwrap amount [5m]))`
+  on none. Evaluating the range aggregation at the root and folding the
+  deviation over its answer matches all 24 runs, but on a cold proxy it sends
+  three VictoriaLogs requests where this route sends one (a field listing and
+  a level probe before the stats read) on three of the four kinds, and reads
+  every row of the window (one raw read) where this route reads stats on the
+  others and on every kind of the `stddev by (level)` shape, so it is not the
+  route; a stats form grouped by the series hash is the open option.
+corpus:
+  size: 3
+  dimensions:
+    shapes:
+      - query: 'stddev by (level) (stddev_over_time({app="api-gateway"} | json |= "error" | status >= 500 | unwrap duration_ms | __error__="" [5m]))'
+      - query: 'stddev by (pod) (last_over_time({app="payment-service"} | logfmt | unwrap amount [5m]))'
+      - query: 'stdvar by (app) (max_over_time({app="payment-service"} | logfmt | unwrap amount [5m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range

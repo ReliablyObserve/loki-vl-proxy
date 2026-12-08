@@ -1,5 +1,5 @@
 id: semantics/without-empty-grouping-range-collapses
-title: sum without () over an over-time unwrap function on query_range answers one series, Loki keeps every series (open)
+title: sum without () over an over-time unwrap function on query_range keeps every series, as Loki (fixed)
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
@@ -24,6 +24,18 @@ why: |
 
   Measured on generator data with `| logfmt amount` (Loki 3.7.7 and VictoriaLogs v1.52.0 on an isolated stack): on query_range over 10 minutes Loki answers 364 series (every stream, `without ()` dropping no label); the proxy answers one series `{}`. At an instant the proxy answers 2035 series that carry every parsed label (msg, error_code, currency) against Loki's 268 (semantics/unwrap-bare-range-exposes-parsed-labels).
 
+  Fixed: a root sum, avg, min or max `without ()` is read as its operand
+  (internal/proxy/empty_without_root.go, servedAsEmptyWithoutOperand, with
+  -query-plan-lowering on): the handlers, the translation and the response key
+  read the operand's text, which answers every series on every request kind.
+  A count, stddev or stdvar under the clause keeps the query, and so does an
+  operand counting the lines of a json or logfmt parser of every key (its
+  series are every parsed label, read from rows on some request kinds,
+  semantics/extracted-ungrouped-metric-raw-rows). Held to Loki's engine through
+  the handlers (TestEmptyWithoutKeepsEverySeriesLikeLoki, internal/proxy) and
+  to Loki over VictoriaLogs v1.54.0 and v1.49.0 (TestVectorChainsMatchLoki,
+  internal/querycorpus).
+
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -40,13 +52,14 @@ compare:
   expect: |
     The series of the inner range aggregation, unchanged.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#PR"
   impact: explore-visible
   effort: S
   area: 'internal/translator extractWithoutLabels / withoutMarkerRE (a clause with no label records no fold); tryTranslateMetricQueryWithout'
   loki: 'without () drops no label, so each input series is its own group and keeps its labels (measured, in this case)'
-  proxy: 'one series on query_range (the last stats pipe has no by); the instant answers a series per stream'
-  planned_test: 'TestWithoutShapesStillDifferFromLoki (internal/proxy, the series of the registered request); an e2e test vs Loki in group core when fixed'
+  proxy: 'the operand answered at the root: every series with its labels, on query_range and at an instant'
+  planned_test: 'TestEmptyWithoutKeepsEverySeriesLikeLoki and TestEmptyWithoutRootKeepsEveryKeyLogRanges (internal/proxy); TestVectorChainsMatchLoki (internal/querycorpus, Loki engine vs VictoriaLogs v1.54.0 and v1.49.0)'
   note: 'Related: semantics/unwrap-sum-without-collapses (fixed; a clause with labels), semantics/unwrap-over-time-range-windows (the values). The empty clause is Loki-correct from the source (Noop grouping); not run against a Loki here.'
   clusters:
     - 69f24906

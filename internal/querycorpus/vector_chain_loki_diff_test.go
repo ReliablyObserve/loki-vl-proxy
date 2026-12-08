@@ -12,9 +12,11 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
-// The Loki differential of the vector chains the plan composes (AST switch step 9a): a vector aggregation over a nest
-// of an unwrapped label, a range aggregation's own `by` under a vector aggregation, a `without ()` clause, and a
-// stddev over the series of a parsed label. Real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs
+// The Loki differential of the vector chains the plan composes: a vector aggregation over a nest of an unwrapped
+// label, a range aggregation's own `by` under a vector aggregation, a `without ()` clause, and a stddev over the
+// series of a parsed label. The proxy folds the chains lower.VectorChainOf names over their operand's answer at the
+// root (internal/proxy/vector_chain.go) and answers a root `without ()` as its operand; the other shapes keep their
+// routes and are listed in vectorChainKnown where they differ. Real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs
 // (the serve oracle, test/oracle/vl, v1.54.0 and v1.49.0) over the same data, through the proxy's real query and
 // query_range handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
@@ -36,6 +38,7 @@ const vectorChainAnswersPath = "testdata/vector-chain-loki-diff.jsonl.gz"
 var vectorChainShapes = []string{
 	// a nest over an unwrapped label (VectorAgg nested unwrap)
 	`max(sum without (pod) (max_over_time({job="vcl"} | logfmt amount | unwrap amount [5m])))`,
+	`sum by (ns) (sum without (pod) (max_over_time({job="vcl"} | logfmt amount, route | unwrap amount [5m])))`,
 	`max(sum without (pod) (rate({job="vcl"} | logfmt amount | unwrap amount [5m])))`,
 	`sum without (pod) (sum by (pod, level) (rate({job="vcl"} | logfmt amount | unwrap amount [5m])))`,
 	`sum without (pod) (sum by (pod, ns) (rate({job="vcm"} | unwrap amount [5m])))`,
@@ -57,8 +60,34 @@ var vectorChainShapes = []string{
 }
 
 // vectorChainKnown are the runs that differ from Loki, by query and request kind, with the registry case holding the
-// difference open.
-var vectorChainKnown = map[string]map[string]string{}
+// difference open. None is a chain the proxy folds (lower.VectorChainOf): each keeps the route it had, with the
+// answers it had.
+var vectorChainKnown = func() map[string]map[string]string {
+	all := []string{"instant", "step=range", "step<range", "step>range"}
+	known := map[string]map[string]string{}
+	add := func(q, id string, kinds ...string) {
+		known[q] = map[string]string{}
+		for _, k := range kinds {
+			known[q][k] = id
+		}
+	}
+	// Loki's series of a range aggregation with no parser also split by structured metadata (vcm lines carry their
+	// amount there); owner-kept.
+	add(`sum without (pod) (sum by (pod, ns) (rate({job="vcm"} | unwrap amount [5m])))`,
+		"metric-identity/structured-metadata-splits-series", all...)
+	// sum_over_time of a parser's unwrapped label at the root reads the stream's series, not the parsed ones.
+	add(`avg by (app) (min by (app, pod) (sum_over_time({job="vcl"} | logfmt | unwrap amount [5m])))`,
+		"semantics/unwrap-per-series-identity-raw-rows", all...)
+	// every parsed label of a parser of every key names a series of the operand.
+	add(`max without () (rate({job="vcl"} | logfmt [5m]))`, "semantics/extracted-ungrouped-metric-raw-rows", all...)
+	// a stddev or stdvar folds the series of the parsed labels, which its operand does not name on these kinds.
+	const deviation = "semantics/stddev-stdvar-parsed-label-series-identity"
+	add(`stddev by (level) (stddev_over_time({job="vcj"} | json |= "error" | status >= 500 | unwrap duration_ms | __error__="" [5m]))`,
+		deviation, "step=range", "step<range", "step>range")
+	add(`stddev by (pod) (last_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, "step<range")
+	add(`stdvar by (app) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, all...)
+	return known
+}()
 
 // vectorChainQueries are the differential's queries over vectorChainFixture.
 func vectorChainQueries(t *testing.T) []metricQuery {
@@ -130,7 +159,7 @@ func vectorChainFixture() metricFixture {
 // TestVectorChainsMatchLoki replays the recorded answers through the handlers and holds every run to Loki's answer, or
 // to its listed difference.
 //
-// conformance: architecture-syntax-package-layering
+// conformance: semantics/aggregation-over-range-by-not-applied, semantics/nested-aggregation-outer-by-native-routes, semantics/without-empty-grouping-range-collapses, architecture-syntax-package-layering
 func TestVectorChainsMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
