@@ -84,7 +84,7 @@ func (c *Cache) memoryEntry(key string) (entry, bool) {
 	return e, ok
 }
 
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestHandover_RestoresHotSetInRecencyOrderWithHits(t *testing.T) {
 	f := openHandoverFixture(t, filepath.Join(t.TempDir(), "c.db"), 1<<20, DiskCacheConfig{})
 	for i := 0; i < 5; i++ {
@@ -523,7 +523,7 @@ func TestHandover_BudgetsDeadlineAndLiveEntries(t *testing.T) {
 	})
 }
 
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestHandover_FlushWritesWhatTheDiskLacksAndHonoursItsBudget(t *testing.T) {
 	t.Run("a refused write is written at shutdown", func(t *testing.T) {
 		f := openHandoverFixture(t, filepath.Join(t.TempDir(), "c.db"), 1<<20, DiskCacheConfig{})

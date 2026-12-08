@@ -14,6 +14,7 @@ import (
 // values.yaml (both active and commented extraArgs) corresponds to a flag
 // registered by the binary's FlagSet. This prevents the class of bug where the
 // chart ships a flag name that does not exist in the binary (issue #391).
+// conformance: limits/helm-chart-args-are-binary-flags
 func TestHelmExtraArgsFlagParity(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -44,6 +45,7 @@ func TestHelmExtraArgsFlagParity(t *testing.T) {
 
 // TestHelmExtraArgsCoverage ensures every Go flag is documented in values.yaml
 // (either as an active key, a commented key, or handled by dedicated Helm values).
+// conformance: limits/helm-chart-args-are-binary-flags
 func TestHelmExtraArgsCoverage(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {

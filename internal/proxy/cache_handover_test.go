@@ -82,7 +82,7 @@ func waitWarmDone(t *testing.T, p *Proxy) {
 	}
 }
 
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestCacheHandover_ShutdownFlushesAndInitWarms(t *testing.T) {
 	backend := healthyBackend(t)
 	path := filepath.Join(t.TempDir(), "cache.db")

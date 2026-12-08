@@ -38,3 +38,16 @@ compare:
   fields: [status, data]
   expect: |
     Loki's answer, which is the proxy's answer with the route off: the same streams, lines and values.
+gap:
+  status: fixed
+  fixed_by: "#1772"
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/service_name_route.go (-service-name-stream-route)'
+  loki: 'a service_name selector reads only the streams of that service (Loki indexes the service_name it derives at ingest)'
+  proxy: 'the derived service_name filter made VictoriaLogs read every stream of the window'
+  planned_test: 'TestServiceNameRoute_CleanWindowIsNarrowed, TestServiceNameRoute_ViolationFallsBackAndIsRemembered, TestServiceNameRoute_OffSendsWhatTheProxyWithoutItSends, TestServiceNameRouteAnswersOnVictoriaLogs (v1.49.0, v1.54.0); e2e TestCompat_ServiceNameStreamFilterLikeLoki (core); fleet TestFleet_ServiceNameRouteViolationReachesPeers'
+  note: 'Reported in issue #1763. Opt in (-service-name-stream-route, off by default): the A/B stack runs without it, so no bench/ab shape holds its speed; the reads are held by the route tests and the answers by the comparison with the route off and with Loki.'
+  clusters: []
+  visual: 'none'
+  visual_reason: 'the answers are the ones the proxy gives with the route off; only the VictoriaLogs reads change'

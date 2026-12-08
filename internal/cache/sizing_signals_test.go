@@ -169,7 +169,7 @@ func TestSizingOffByDefault(t *testing.T) {
 // Hit bytes by tier and requested bytes: hits plus the store that fills a full
 // miss; a store without a miss is not a request.
 //
-// conformance: cache-sizing-signals
+// conformance: cache-sizing-signals, quality/cache-eviction-and-sizing-signals
 func TestSizingByteHitRatio(t *testing.T) {
 	c := NewWithMaxBytes(time.Hour, 100, 1<<20)
 	defer c.Close()
@@ -217,7 +217,7 @@ func TestSizingPendingMissesBounded(t *testing.T) {
 // LRU; a tier twice as large would have answered them: the 2x_bytes ghost
 // counts about that many hits, the 2x_ttl ghost none.
 //
-// conformance: cache-sizing-signals
+// conformance: cache-sizing-signals, quality/cache-eviction-and-sizing-signals
 func TestSizingGhostDoubleBytes(t *testing.T) {
 	const entries, universe, rounds = 1600, 2400, 4
 	c := sizingCache(t, entries, 1<<30)
@@ -301,7 +301,7 @@ func TestSizingGhostDisk(t *testing.T) {
 // The working set counts distinct keys and bytes per window, and forgets keys
 // older than the largest window.
 //
-// conformance: cache-sizing-signals
+// conformance: cache-sizing-signals, quality/cache-eviction-and-sizing-signals
 func TestSizingWorkingSet(t *testing.T) {
 	c := sizingCache(t, 100000, 1<<30)
 	var advanced time.Duration
@@ -341,7 +341,7 @@ func TestSizingWorkingSet(t *testing.T) {
 
 // Keys asked every 25s land in the (10s, 30s] reuse bucket.
 //
-// conformance: cache-sizing-signals
+// conformance: cache-sizing-signals, quality/cache-eviction-and-sizing-signals
 func TestSizingReuseInterval(t *testing.T) {
 	c := sizingCache(t, 100000, 1<<30)
 	var advanced time.Duration

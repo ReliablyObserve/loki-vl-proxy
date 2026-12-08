@@ -130,7 +130,7 @@ func TestRetentionPolicyValidation(t *testing.T) {
 // A capacity flood of entries stored once evicts the entries read again under
 // LRU; with protection they stay, and the flood evicts itself.
 //
-// conformance: cache-reuse-retention
+// conformance: cache-reuse-retention, quality/cache-eviction-and-sizing-signals
 func TestRetentionProtectsReusedEntriesFromAFlood(t *testing.T) {
 	hot := []string{"query:h0", "query:h1", "query:h2", "query:h3"}
 	for _, tc := range []struct {
@@ -213,7 +213,7 @@ func TestRetentionProtectedByteShare(t *testing.T) {
 // Expiry is the same with the policy on: a protected entry is not served past
 // its TTL and leaves as expired.
 //
-// conformance: cache-reuse-retention
+// conformance: cache-reuse-retention, quality/cache-eviction-and-sizing-signals
 func TestRetentionNeverExtendsTTL(t *testing.T) {
 	for _, p := range []RetentionPolicy{{}, {ProtectPercent: 50}, {ProtectPercent: 50, DemoteOnEvict: true}} {
 		c := retentionCache(t, 2, 1<<20, p)
@@ -271,7 +271,7 @@ func TestRetentionRestoredEntries(t *testing.T) {
 // A capacity eviction of an entry read once keeps its disk copy newest in the
 // disk's recency order, so the disk evicts an older record instead.
 //
-// conformance: cache-reuse-retention
+// conformance: cache-reuse-retention, quality/cache-eviction-and-sizing-signals
 func TestRetentionDemoteKeepsTheDiskCopy(t *testing.T) {
 	for _, demote := range []bool{false, true} {
 		t.Run(fmt.Sprint(demote), func(t *testing.T) {
