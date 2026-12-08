@@ -131,19 +131,9 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 		plan.rangeOp, plan.window, plan.offset, lq = v.Op, v.RangeDuration, v.OffsetDuration, inner
 		plan.rangeText, plan.offsetText = v.Range, v.Offset
 		if u >= 0 {
-			plan.unwrap, plan.grouping, plan.quantile = inner.Pipeline[u].(*logqlpkg.UnwrapStage), v.Grouping, v.Param
-			for _, stage := range inner.Pipeline[u+1:] {
-				lf, ok := stage.(*logqlpkg.LabelFilterStage)
-				if !ok {
-					return nil
-				}
-				f, ok := compileTemplateLabelFilter(lf)
-				if !ok {
-					return nil
-				}
-				plan.post = append(plan.post, f)
+			if lq = templateUnwrapPlan(plan, v, inner, u); lq == nil {
+				return nil
 			}
-			lq = &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:u]}
 		}
 	default:
 		return nil
@@ -162,6 +152,24 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	bytesOp := plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate
 	plan.labelOnly = plan.rangeOp != "" && plan.unwrap == nil && !slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool { return !labelOnlyStage(s, bytesOp) })
 	return plan
+}
+
+// templateUnwrapPlan sets the unwrap of plan, the unwrap stage at u of inner, and the label filters after it, and is
+// the log query before it; nil when a stage after the unwrap is not a label filter the evaluator runs.
+func templateUnwrapPlan(plan *templatePipelinePlan, v *logqlpkg.RangeAggregation, inner *logqlpkg.LogQuery, u int) *logqlpkg.LogQuery {
+	plan.unwrap, plan.grouping, plan.quantile = inner.Pipeline[u].(*logqlpkg.UnwrapStage), v.Grouping, v.Param
+	for _, stage := range inner.Pipeline[u+1:] {
+		lf, ok := stage.(*logqlpkg.LabelFilterStage)
+		if !ok {
+			return nil
+		}
+		f, ok := compileTemplateLabelFilter(lf)
+		if !ok {
+			return nil
+		}
+		plan.post = append(plan.post, f)
+	}
+	return &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:u]}
 }
 
 // templatePipelineSplit is where the evaluator splits pipeline, -1 when it does not run it: before the first template
@@ -1340,79 +1348,83 @@ func templateGroupedRead(plan *templatePipelinePlan, builder *orderedJSONMetricP
 	if !builder.aggregated || builder.grouping != nil && builder.grouping.Without {
 		return nil, false
 	}
-	var names []string
-	add := func(name string) bool {
-		if !templateGroupName.MatchString(name) || name == errorLabel || name == errorDetailsLabel || name == "__preserve_error__" {
-			return false
-		}
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+	names := []string{}
+	add := func(read []string) bool {
+		for _, name := range read {
+			if !templateGroupName.MatchString(name) || name == errorLabel || name == errorDetailsLabel || name == "__preserve_error__" {
+				return false
+			}
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
 		return true
 	}
-	var leaf func(*logqlpkg.LabelFilterExpr) bool
-	leaf = func(e *logqlpkg.LabelFilterExpr) bool {
-		if e == nil {
-			return false
-		}
-		if e.Op == logqlpkg.LabelFilterLeaf {
-			return add(e.Name)
-		}
-		return leaf(e.Left) && leaf(e.Right)
-	}
 	for _, stage := range plan.stages {
-		switch s := stage.(type) {
-		case *logqlpkg.LabelFormatStage:
-			for _, f := range s.Formats {
-				if f.Rename {
-					if !add(f.Value) {
-						return nil, false
-					}
-					continue
-				}
-				t := logqlpkg.ParseLineTemplate(f.Value)
-				if t == nil || t.ReadsDot {
-					return nil, false
-				}
-				for _, name := range t.Fields {
-					if !add(name) {
-						return nil, false
-					}
-				}
-			}
-		case *logqlpkg.LabelFilterStage:
-			if !leaf(s.Expr) {
-				return nil, false
-			}
-		case *logqlpkg.DropStage:
-			for _, m := range s.Matchers {
-				if !add(m.Name) {
-					return nil, false
-				}
-			}
-		case *logqlpkg.KeepStage:
-			for _, m := range s.Matchers {
-				if !add(m.Name) {
-					return nil, false
-				}
-			}
-		case *logqlpkg.DecolorizeStage:
-		default:
+		read, ok := templateStageReads(stage)
+		if !ok || !add(read) {
 			return nil, false
 		}
 	}
 	if builder.grouping != nil {
 		for _, name := range builder.grouping.Labels {
 			// A label a stage writes is the stage's, not the series': it is not read from them.
-			if !templateStagesWrite(plan.stages, name) && !add(name) {
+			if !templateStagesWrite(plan.stages, name) && !add([]string{name}) {
 				return nil, false
 			}
 		}
 	}
-	if names == nil {
-		names = []string{}
-	}
 	return names, true
+}
+
+// templateStageReads is the labels a label-only stage reads; ok is false when the stage may read every label (a
+// template over the whole label map) or is not a stage templateGroupedRead knows.
+func templateStageReads(stage logqlpkg.Stage) ([]string, bool) {
+	var read []string
+	switch s := stage.(type) {
+	case *logqlpkg.LabelFormatStage:
+		for _, f := range s.Formats {
+			if f.Rename {
+				read = append(read, f.Value)
+				continue
+			}
+			t := logqlpkg.ParseLineTemplate(f.Value)
+			if t == nil || t.ReadsDot {
+				return nil, false
+			}
+			read = append(read, t.Fields...)
+		}
+	case *logqlpkg.LabelFilterStage:
+		return templateFilterReads(s.Expr)
+	case *logqlpkg.DropStage:
+		for _, m := range s.Matchers {
+			read = append(read, m.Name)
+		}
+	case *logqlpkg.KeepStage:
+		for _, m := range s.Matchers {
+			read = append(read, m.Name)
+		}
+	case *logqlpkg.DecolorizeStage:
+	default:
+		return nil, false
+	}
+	return read, true
+}
+
+// templateFilterReads is the labels a parsed label filter reads.
+func templateFilterReads(e *logqlpkg.LabelFilterExpr) ([]string, bool) {
+	if e == nil {
+		return nil, false
+	}
+	if e.Op == logqlpkg.LabelFilterLeaf {
+		return []string{e.Name}, true
+	}
+	left, ok := templateFilterReads(e.Left)
+	if !ok {
+		return nil, false
+	}
+	right, ok := templateFilterReads(e.Right)
+	return append(left, right...), ok
 }
 
 // templateStagesWrite is whether a label_format of stages writes name.
