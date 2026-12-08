@@ -36,7 +36,7 @@ func PostAggregationOperand(query string, translate func(string) (string, error)
 // changes nothing the proxy does: it is the reference the typed plan's lowering of these roots is held to.
 func PostAggregationPhysical(query string, translate func(string) (string, error)) (op physical.Op, operandText string, routed bool, err error) {
 	if chain, ok := vectorChainOfServed(query); ok {
-		// A vector chain (with -query-plan-lowering, the default): its range aggregation is sent alone, its levels
+		// A vector chain (with -query-plan-lowering, the default): its operand is sent alone, its levels
 		// folded by the proxy (serveVectorChain).
 		operandText, err = translate(chain.operand.String())
 		if err != nil {
