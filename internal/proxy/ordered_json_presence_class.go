@@ -372,9 +372,9 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 		}
 		mergeOrderedJSONRowSeries(clean, rows, false)
 	}
-	// The selector's field listing reads block headers only, as the bucket merge's do (rootFieldListingKey): after a
-	// split scan's parallel parts, VictoriaLogs' memory had not settled, and the metadata-scan limiter held this
-	// listing back for about a second.
+	// The selector's field listing reads block headers only, as the bucket merge's do (rootFieldListingKey). Started as
+	// a split scan's parts ended, the metadata-scan limiter's reading still showed two of their selects running in
+	// VictoriaLogs, counted them as other clients' work (fleet share) and held this listing back for about a second.
 	names, listed := p.mixedClassWindowFieldNames(context.WithValue(ctx, rootFieldListingKey{}, true), base, fetchStart, end, bucket)
 	if !listed || !presenceFieldNamesClean(class.key, names) {
 		p.observeInternalOperation(ctx, "presence_class", "field_names", 0)

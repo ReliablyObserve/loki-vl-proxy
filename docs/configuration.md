@@ -1286,7 +1286,7 @@ A scan is split only when VictoriaLogs' read slots are free:
 
 Otherwise the scan is one call: also when `/metrics` does not answer or lacks the select gauges (a vmauth in front of VictoriaLogs), or the metadata-scan limiter is off (`-backend-max-concurrent-metadata-scans=0`). Decisions are exported as the internal operation `presence_scan_split` (outcome `split`, `short`, `adaptive`, `busy`, `signal` or `streams`). Set `-backend-stats-split-max-parts=1` (Helm `extraArgs.backend-stats-split-max-parts: "1"`) to read every scan as one call.
 
-Measured on VictoriaLogs v1.54.0 and v1.49.0 (8 cores, 192,000 mixed JSON and logfmt rows per stream over 24 h, one-stream selectors), a cold query on a running replica (the window and step never asked before), the split against one call: 1 h 0.73-0.79x, 6 h 0.45-0.49x, 24 h 0.36-0.38x (24 h about 150 ms against about 410 ms), with the same answers. Over 200 streams four parts gained 1.2x and over 400 streams none, which is why many-stream selectors stay in one call.
+Measured 2026-12-08 at the commit that made 4 the default, on VictoriaLogs v1.54.0 and v1.49.0 run as host processes (8 cores, 192,000 mixed JSON and logfmt rows per stream over 24 h, one-stream selectors, window = step = range / 240, 5 samples per cell), a cold query on a running replica (the window and step never asked before), the split against one call: 1 h 0.73-0.79x, 6 h 0.45-0.49x, 24 h 0.36-0.38x (24 h about 150 ms against about 410 ms), with the same answers. Over 200 streams four parts gained 1.2x and over 400 streams none, which is why many-stream selectors stay in one call.
 
 ### Long-range metadata scans
 
