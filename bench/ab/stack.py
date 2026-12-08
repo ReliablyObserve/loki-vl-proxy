@@ -84,14 +84,16 @@ HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the
 # Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
 SEED_ATTEMPTS = 3
 # Flags the A/B Loki runs with on top of the stack's (configure_history; the shared e2e config is not touched):
-# gRPC messages up to 256 MiB between the querier and the frontend, the server limits and the querier's
+# gRPC messages up to 128 MiB between the querier and the frontend, the server limits and the querier's
 # query_frontend_grpc_client and query_scheduler_grpc_client (100 MiB by default; Loki refuses to start when the
 # older grpc_client_config, -querier.frontend-client.*, is set next to them). A sharded inner result travels in one
 # message: B2 1h ending 4 min past the hour (a 56 min split at step 5s) sent 93,196,813 bytes, the 64 MiB server limit
 # refused it ("received message larger than max"), the querier retried until the client timed out at 180 s
 # (perf-smoke; reproduced on a local stack in both profiles), while the same query ending 28 min past the hour
-# answered in 4-5 s. The shared config's own limit was raised from 8 to 64 MiB for the same reason.
-LOKI_GRPC_MSG_BYTES = 256 << 20
+# answered in 4-5 s. 128 MiB holds that message with room; a larger limit buys nothing measured (B2 24h runs
+# Loki out of memory at 8 and 10 GiB with 64 MiB and with 128 MiB alike). The shared config's own limit was raised
+# from 8 to 64 MiB for the same reason.
+LOKI_GRPC_MSG_BYTES = 128 << 20
 LOKI_AB_FLAGS = (
     f"-server.grpc-max-recv-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",
     f"-server.grpc-max-send-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",

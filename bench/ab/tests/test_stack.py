@@ -353,8 +353,8 @@ class FixtureRetentionTest(unittest.TestCase):
                 self.assertEqual(loki[0], "-config.file=/etc/loki/config")
                 for flag in stack.LOKI_AB_FLAGS:
                     self.assertEqual(loki.count(flag), 1)
-                self.assertIn(f"-server.grpc-max-recv-msg-size-bytes={256 << 20}", loki)
-                self.assertIn(f"-querier.frontend-grpc-client.grpc-max-send-msg-size={256 << 20}", loki)
+                self.assertIn(f"-server.grpc-max-recv-msg-size-bytes={128 << 20}", loki)
+                self.assertIn(f"-querier.frontend-grpc-client.grpc-max-send-msg-size={128 << 20}", loki)
                 self.assertNotIn("-server.grpc-max-recv-msg-size-bytes=1", loki)
                 self.assertFalse(any(x.startswith("-querier.frontend-client.") for x in loki))
                 self.assertFalse(any("grpc" in x for x in services["victorialogs"]["command"]))

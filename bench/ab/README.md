@@ -434,7 +434,7 @@ and `-probes.json`.
   went well, so an empty or slow Loki answer can be read against Loki's log.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
   (in the project's generated overlay; the shared e2e config is unchanged):
-  gRPC messages between its querier and frontend may reach 256 MiB (a sharded
+  gRPC messages between its querier and frontend may reach 128 MiB (a sharded
   inner result of B2 at 1h is 93 MB; at 64 MiB the request timed out at 180 s
   instead of answering in seconds). Only `pr_smoke.py` writes that overlay;
   the weekly `daily.py` run does not.
