@@ -328,22 +328,30 @@ class Stack:
         return int(out.strip())
 
     def loki_crash(self):
-        """A description of the Loki process exiting on its own during this container's life, or "".
+        """A description of the Loki process panicking during this container's life, or "".
 
         Loki 3.7.10 can exit with a nil-pointer panic in the pattern ingester's push tee (grafana/loki#23075: whether
         a process holds the nil depends on the order its modules start in), and Docker restarts it; a request in
-        flight then fails (the seed's RemoteDisconnected on run 48157592199). An OOM kill is not that: it says the
-        stack is too small and is reported, not retried. Unknown when Docker cannot be asked."""
+        flight then fails (the seed's RemoteDisconnected on run 48157592199). Only that is retried, so a restart
+        counts only with a "panic:" line in the container's log, which outlives the restart. A process killed for
+        memory leaves none (and after the restart Docker's OOMKilled and exit code describe the new process): B2 24h
+        killed a Loki capped at 8 and at 10 GiB that way, a stack too small, reported and never retried. "" when
+        Docker cannot be asked."""
         try:
             out = subprocess.run(["docker", "inspect", self.loki_container, "--format",
                                   "{{.RestartCount}} {{.State.OOMKilled}} {{.State.Status}} {{.State.ExitCode}}"],
                                  capture_output=True, text=True, check=False, timeout=10, env=self.env).stdout.split()
             restarts, oom, status, code = int(out[0]), out[1] == "true", out[2], out[3]
+            if oom or not (restarts or status in ("restarting", "exited", "dead")):
+                return ""
+            logs = subprocess.run(["docker", "logs", self.loki_container], capture_output=True, text=True,
+                                  check=False, timeout=60, env=self.env)
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
             return ""
-        if oom or not (restarts or status in ("restarting", "exited", "dead")):
+        panic = next((line.strip() for line in (logs.stdout + logs.stderr).splitlines() if line.startswith("panic:")), "")
+        if not panic:
             return ""
-        return f"restarts={restarts} status={status} exit_code={code}"
+        return f"restarts={restarts} status={status} exit_code={code} {panic[:200]}"
 
     def seed_fresh(self, seconds, end, timeout=900, attempts=None):
         """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt; the attempt count.
@@ -351,7 +359,7 @@ class Stack:
         A Loki that exited mid-seed may or may not have stored the push that was in flight, and VictoriaLogs keeps a
         repeated line where Loki may not: a push sent again could leave the two backends unequal. So nothing is sent
         again on the same stack: the whole seed restarts on empty volumes. Any other failure (a refused push, counts
-        that never agree, an OOM kill) ends the run on its first attempt. Each failed attempt keeps its own evidence
+        that never agree, a Loki killed without a panic, for memory) ends the run on its first attempt. Each failed attempt keeps its own evidence
         (capture_seed_failure)."""
         attempts = attempts or SEED_ATTEMPTS
         for attempt in range(1, attempts + 1):
@@ -368,6 +376,11 @@ class Stack:
                 # count every line, but the first profile is to run on the process the seed wrote to.
                 crash = self.loki_crash()
                 if not crash:
+                    if self.loki_restart_count():
+                        error = RuntimeError("Loki restarted during the seed without a panic (killed for memory?): "
+                                             "the first profile would not run on the process the seed wrote to")
+                        self.capture_seed_failure(error)
+                        raise error
                     return attempt
                 error = RuntimeError(f"Loki exited on its own during the seed ({crash})")
                 self.capture_seed_failure(error)

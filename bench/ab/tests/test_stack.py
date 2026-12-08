@@ -153,24 +153,34 @@ class SeedFailureEvidenceTest(unittest.TestCase):
             self.assertEqual(evidence["error"], "original failure")
             self.assertTrue(all("inspect_error" in row and "log_error" in row for row in evidence["backends"].values()))
 
-    def test_loki_crash_is_an_own_exit_docker_restarted_never_an_oom_kill(self):
+    def test_loki_crash_is_a_panic_docker_restarted_never_a_silent_kill(self):
         """Run 48157592199 shard 8: Loki 3.7.10 panicked in the pattern ingester's push tee (exit 2) and Docker
-        restarted it (restart_count 1, not OOM-killed); the seed's push in flight got RemoteDisconnected."""
+        restarted it; the seed's push in flight got RemoteDisconnected. A local B2 24h killed a Loki capped at 8 GiB
+        three times with no panic line, and after each restart Docker said oom_killed false, exit_code 0."""
         st = stack.Stack("proof")
-        cases = {"0 false running 0": "", "1 false running 0": "restarts=1 status=running exit_code=0",
-                 "1 false restarting 2": "restarts=1 status=restarting exit_code=2",
-                 "0 false exited 2": "restarts=0 status=exited exit_code=2", "1 true running 137": "",
-                 "garbage": ""}
-        for out, want in cases.items():
-            with self.subTest(out=out), mock.patch.object(stack.subprocess, "run",
-                                                          return_value=subprocess.CompletedProcess([], 0, out + "\n", "")) as run:
+        tee = ("level=info msg=\"Loki started\"\n"
+               "panic: runtime error: invalid memory address or nil pointer dereference\n"
+               "goroutine 1234 [running]:\n")
+        silent = "level=info msg=\"executing query\"\nlevel=info msg=\"Starting Loki\"\n"
+        panic = "panic: runtime error: invalid memory address or nil pointer dereference"
+        cases = [("0 false running 0", tee, ""),
+                 ("1 false running 0", tee, f"restarts=1 status=running exit_code=0 {panic}"),
+                 ("1 false restarting 2", tee, f"restarts=1 status=restarting exit_code=2 {panic}"),
+                 ("0 false exited 2", tee, f"restarts=0 status=exited exit_code=2 {panic}"),
+                 ("3 false running 0", silent, ""),  # killed for memory: no panic line
+                 ("1 true running 137", tee, ""), ("garbage", tee, "")]
+        for inspect, logs, want in cases:
+            answers = [subprocess.CompletedProcess([], 0, inspect + "\n", ""), subprocess.CompletedProcess([], 0, "", logs)]
+            with self.subTest(inspect=inspect, logs=logs[:20]), \
+                    mock.patch.object(stack.subprocess, "run", side_effect=answers) as run:
                 self.assertEqual(st.loki_crash(), want)
-                self.assertIn("proof-loki", run.call_args.args[0])
+                self.assertTrue(all("proof-loki" in call.args[0] for call in run.call_args_list))
         with mock.patch.object(stack.subprocess, "run", side_effect=OSError("docker unavailable")):
             self.assertEqual(st.loki_crash(), "")
 
-    def seed_runs(self, outcomes, crash):
-        """seed_fresh with seed() answering `outcomes` in turn (an exception or None) and loki_crash() `crash`."""
+    def seed_runs(self, outcomes, crash, restarts=0):
+        """seed_fresh with seed() answering `outcomes` in turn (an exception or None), loki_crash() `crash` and
+        loki_restart_count() `restarts`."""
         st, events = stack.Stack("proof"), []
         outcomes = list(outcomes)
         st.capture_seed_failure = lambda error: events.append(("evidence", str(error)))
@@ -181,6 +191,7 @@ class SeedFailureEvidenceTest(unittest.TestCase):
             if outcome:
                 raise outcome
         crashes = list(crash) if isinstance(crash, list) else None
+        st.loki_restart_count = lambda: restarts
         with mock.patch.object(st, "seed", side_effect=seed), \
                 mock.patch.object(st, "loki_crash", side_effect=lambda: crashes.pop(0) if crashes is not None else crash), \
                 mock.patch.object(st, "down", side_effect=lambda: events.append("down")), \
@@ -210,6 +221,14 @@ class SeedFailureEvidenceTest(unittest.TestCase):
         self.assertIsInstance(got, RuntimeError)
         self.assertIn("exited on its own", str(got))
         self.assertEqual(events.count("down"), stack.SEED_ATTEMPTS - 1)
+
+    def test_a_seed_whose_loki_restarted_without_a_panic_stops_the_run(self):
+        got, events = self.seed_runs([None, None], "", restarts=1)
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("without a panic", str(got))
+        self.assertEqual(events[0], ("seed", 1))
+        self.assertEqual(events[1][0], "evidence")
+        self.assertNotIn("down", events)
 
     def test_a_seed_failure_without_a_loki_crash_is_not_retried(self):
         for failure in (subprocess.CalledProcessError(1, ["generator"]), RuntimeError("did not converge")):

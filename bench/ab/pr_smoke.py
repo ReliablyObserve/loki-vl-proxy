@@ -1260,7 +1260,7 @@ def reuse_per_profile(summaries):
 
 def check_loki_survived(st, profile, set_name, before):
     """Raise when Docker restarted the stack's Loki since `before` (its RestartCount when the profile's Loki was
-    ready): Loki exited on its own during the pass (stack.Stack.loki_crash), so the pass's Loki answers are partly a
+    ready): Loki exited during the pass, for whatever reason (a panic, a memory kill), so the pass's Loki answers are partly a
     dead or a just-restarted process's and no reference. The run stops as not completed, with both backends' state
     and log tails in measure-<profile>-*; it is never measured on."""
     now = st.loki_restart_count()

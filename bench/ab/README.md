@@ -429,7 +429,8 @@ and `-probes.json`.
   runs on the process the seed wrote to. A Loki moved to a profile
   (`set_profile`) that exits on its own is recreated on the same data, at most
   `PROFILE_ATTEMPTS` (3) times (`profile-<profile>-attemptN-*`). Any other
-  failure, an OOM kill included, ends the run at once. Every profile pass
+  failure, a Loki killed for memory (no `panic:` line in its log) included,
+  ends the run at once. Every profile pass
   leaves `profile-<profile>-backends.json` and the log tails, also when it
   went well, so an empty or slow Loki answer can be read against Loki's log.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
