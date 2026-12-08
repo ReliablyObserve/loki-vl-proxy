@@ -154,12 +154,14 @@ func (p *Proxy) routingNamespaceParts(routing requestRouting) []any {
 		// -label-style name; the original mode's answers did not change.
 		// both-stored-v1: the both mode adds the names to a log line's stored
 		// stream labels before its stages, never to a parsed label.
+		// both-keep-drop-v1: a keep or drop of one name of a mapped field acts
+		// on that name only.
 		names := "names-v2"
 		switch lt.labelMode {
 		case FieldMappingLabelModeAlias:
 			names = "names-v2/alias-reads-v1"
 		case FieldMappingLabelModeBoth:
-			names = "names-v2/alias-reads-v1/both-stored-v1"
+			names = "names-v2/alias-reads-v1/both-stored-v1/both-keep-drop-v1"
 		}
 		parts = append(parts, "field-mapping-label-mode", lt.labelMode, lt.listing, names, p.metadataFieldMode)
 	}
