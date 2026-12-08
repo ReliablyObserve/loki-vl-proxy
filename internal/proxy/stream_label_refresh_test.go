@@ -140,7 +140,9 @@ func TestStreamLabelRefresh_SlowListingStillStoresNames(t *testing.T) {
 	if n := internalOperationCount(p, "stream_label_names", "refresh_error"); n != 0 {
 		t.Errorf("refresh_error = %v, want 0", n)
 	}
-	t.Logf("cold refresh: %d stream_field_names calls, %d other calls", b.listed.Load(), b.other.Load())
+	if n := b.listed.Load(); n != 1 {
+		t.Errorf("cold refresh: %d stream_field_names calls, want one over the hour", n)
+	}
 	// The answer: a filter on a stream label after a parser reads the stream
 	// label's value, as Loki does (semantics/plain-name-after-parser-reads-stream-label);
 	// with the names unknown it read the parsed value.
@@ -150,33 +152,13 @@ func TestStreamLabelRefresh_SlowListingStillStoresNames(t *testing.T) {
 	}
 }
 
-// A refresh in the same minute as the last one reads only what is not in the
-// bucket inventory yet.
+// Every refresh is one stream_field_names call over the hour, whatever the
+// bucket inventory holds: a repeat refresh and a refresh after a /labels
+// listing of the same hour each send one call, and the refresh sends no other
+// call.
 //
 // conformance: semantics/stream-label-names-refresh-background
-func TestStreamLabelRefresh_RepeatReadsOnlyTheEdge(t *testing.T) {
-	b := &refreshBackend{names: []string{"app", "level"}}
-	srv := httptest.NewServer(b)
-	defer srv.Close()
-	p := streamLabelsProxy(t, srv.URL, "buffered")
-	ctx := scopedRequest(p, "/").Context()
-	p.tenantStreamLabelNames(ctx)
-	waitRefreshDone(t, p)
-	cold := b.listed.Load()
-	p.streamLabelNames.mu.Lock()
-	for _, e := range p.streamLabelNames.byKey {
-		e.fresh, e.tried = time.Time{}, time.Time{}
-	}
-	p.streamLabelNames.mu.Unlock()
-	p.tenantStreamLabelNames(ctx)
-	waitRefreshDone(t, p)
-	t.Logf("cold %d calls, repeat %d calls", cold, b.listed.Load()-cold)
-}
-
-// A /labels listing of the last hour fills the buckets the refresh reads.
-//
-// conformance: semantics/stream-label-names-refresh-background
-func TestStreamLabelRefresh_AfterLabelsListing(t *testing.T) {
+func TestStreamLabelRefresh_OneCallPerRefresh(t *testing.T) {
 	b := &refreshBackend{names: []string{"app", "level"}}
 	srv := httptest.NewServer(b)
 	defer srv.Close()
@@ -185,11 +167,26 @@ func TestStreamLabelRefresh_AfterLabelsListing(t *testing.T) {
 	q := "/loki/api/v1/labels?start=" + strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10) + "&end=" + strconv.FormatInt(now.UnixNano(), 10)
 	w := httptest.NewRecorder()
 	p.handleLabels(w, httptest.NewRequest(http.MethodGet, q, nil))
-	labels := b.listed.Load()
 	ctx := scopedRequest(p, "/").Context()
-	p.tenantStreamLabelNames(ctx)
-	waitRefreshDone(t, p)
-	t.Logf("labels %d calls (%d), refresh after it %d calls", labels, w.Code, b.listed.Load()-labels)
+	for i := 0; i < 2; i++ {
+		listed, other := b.listed.Load(), b.other.Load()
+		p.streamLabelNames.mu.Lock()
+		for _, e := range p.streamLabelNames.byKey {
+			e.fresh, e.tried = time.Time{}, time.Time{}
+		}
+		p.streamLabelNames.mu.Unlock()
+		p.tenantStreamLabelNames(ctx)
+		waitRefreshDone(t, p)
+		if n := b.listed.Load() - listed; n != 1 {
+			t.Errorf("refresh %d: %d stream_field_names calls, want 1", i, n)
+		}
+		if n := b.other.Load() - other; n != 0 {
+			t.Errorf("refresh %d: %d other VictoriaLogs calls, want 0", i, n)
+		}
+		if names, fresh := knownStreamLabelNames(p); !fresh || strings.Join(names, ",") != "app,level" {
+			t.Errorf("refresh %d: names = %v (stored %v), want app,level", i, names, fresh)
+		}
+	}
 }
 
 // A coalesced metadata call that the proxy abandons at its caller's deadline is

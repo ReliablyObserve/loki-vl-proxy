@@ -311,6 +311,11 @@ func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
 // listing is several VictoriaLogs calls, and a deadline near one call's normal
 // time (it was 1 s) cut the listing off and abandoned its calls in flight.
 // Shutdown cancels it, which is not a failure.
+//
+// The listing is one stream_field_names call over the hour, not the bucket
+// inventory's pieces (five-minute and minute buckets, up to 16 calls on a cold
+// replica): one call per tenant per refresh bounds the refresh's VictoriaLogs
+// cost, and the pieces charged the request that started the refresh with them.
 func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelNamesKey, e *streamLabelNamesEntry) {
 	started := time.Now()
 	defer p.streamLabelNames.wg.Done()
@@ -322,8 +327,12 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelName
 	params.Set("query", "*")
 	params.Set("start", strconv.FormatInt(end.Add(-streamLabelNamesWindow).UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))
-	names, err := p.fetchStreamFieldNamesCached(ctx, params)
+	items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
+	names := listingValues(items)
 	lt := p.labelsFor(ctx)
+	if err == nil {
+		lt.LearnFieldAliases(names)
+	}
 	var usable []string
 	for _, n := range names {
 		if plainLabelNameRE.MatchString(n) && n != "service_name" && n != detectedLevelLabel && lt.ToVL(n) == n {

@@ -10,25 +10,29 @@ why: |
   label's value only once the proxy knows the tenant's stream label names
   (semantics/plain-name-after-parser-reads-stream-label). The proxy lists them
   over the last hour in the background, one refresh per tenant at a time, and
-  no query waits for it. The listing is several VictoriaLogs calls (the
-  hour's 5-minute and minute buckets). A 1 s deadline cut it off whenever
-  one call was slow: the names stayed unknown (the query read the parsed
-  value, unlike Loki) or old, and every call in flight was abandoned and
-  recorded as an upstream 504 or 499. The refresh now gets the background
-  timeout of every other detached metadata refresh, and a Shutdown cancel is
-  not a failure.
+  no query waits for it. The listing was several VictoriaLogs calls (the
+  hour's 5-minute and minute buckets of the label inventory). A 1 s deadline
+  cut it off whenever one call was slow: the names stayed unknown (the query
+  read the parsed value, unlike Loki) or old, and every call in flight was
+  abandoned and recorded as an upstream 504 or 499. The refresh now gets the
+  background timeout of every other detached metadata refresh, a Shutdown
+  cancel is not a failure, and the listing is one stream_field_names call
+  over the hour (owner decision 2026-12-08): run to its end, the inventory's
+  pieces were up to 16 calls on a cold replica, charged to the request that
+  started the refresh.
 request:
   scope: internal
   entry: (*Proxy).refreshStreamLabelNames
   setup: |
     TestStreamLabelRefresh_* (internal/proxy): a fake VictoriaLogs whose
     stream_field_names answers after 1.2 s; the request that started the
-    refresh ends at once; a repeat in the same minute; a refresh after a
-    /labels listing of the same hour.
+    refresh ends at once; two refreshes after a /labels listing of the
+    same hour.
 compare:
   mode: exact
   expect: |
     The names are stored, the filter reads the stream label (the
     translation holds __lxsv_level), no call is abandoned, no upstream 499 or
-    504 and no refresh_error is recorded. A repeat in the same minute sends no
-    call; a refresh after a /labels listing of the hour sends two.
+    504 and no refresh_error is recorded. Every refresh sends exactly one
+    stream_field_names call and no other call, whatever the label inventory
+    holds.

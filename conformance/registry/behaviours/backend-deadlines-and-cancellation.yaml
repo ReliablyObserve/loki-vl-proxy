@@ -112,7 +112,10 @@ decisions:
     chosen: |
       Work the proxy starts for itself runs on its own terms, and its end is
       recorded for what it is. The stream label names refresh lists within
-      the background timeout (labelBackgroundTimeout), not 1 s. A shared call
+      the background timeout (labelBackgroundTimeout), not 1 s, in one
+      stream_field_names call over the hour (not the label inventory's
+      pieces: up to 16 calls on a cold replica, charged to the request that
+      started the refresh; owner decision 2026-12-08). A shared call
       whose last waiter leaves at the call's own inherited deadline is not
       cancelled: it ends at that deadline (504), so it is never recorded as a
       499 client cancel. A read whose context ended before it was sent is not
@@ -130,7 +133,7 @@ decisions:
       microseconds: pieces sent after the listing's deadline.
     evidence: 'go test, fake VictoriaLogs, 2026-12-05. Refresh with 1.2 s per call: main fails (refresh_error 1, 4 calls abandoned, 4 upstream 504), the names stay unknown; PR stores the names in 2.4 s, 0 abandoned, 0 upstream 499/504. Race of a deadline-ended shared call: main 158/200 seen as a cancel, proxy 18/30 recorded as 499; PR 0. Reads on an ended context: main sent nothing but recorded 499 and 504; PR records nothing. Coalescer benchstat (count 6, Apple M3 Max, GOMAXPROCS 4): allocs/op 13 and 15 unchanged, B/op unchanged.'
     code: [internal/proxy/plain_stream_labels.go, internal/middleware/shared_context.go, internal/middleware/coalescer.go, internal/proxy/backend.go, internal/proxy/metadata_inventory_count_budget.go]
-    tests: [TestStreamLabelRefresh_SlowListingStillStoresNames, TestStreamLabelRefresh_OutlivesTheRequestThatStartedIt, TestStreamLabelRefresh_DeadlineAbandonIsNot499, TestSharedContext_LeaveAtTheDeadlineEndsAsADeadline, TestSharedContext_LeaveOnCancelCancels, TestBackend_DeadContextIsNeitherSentNorRecorded, BenchmarkCoalescerCallWithDeadline]
+    tests: [TestStreamLabelRefresh_SlowListingStillStoresNames, TestStreamLabelRefresh_OneCallPerRefresh, TestStreamLabelRefresh_OutlivesTheRequestThatStartedIt, TestStreamLabelRefresh_DeadlineAbandonIsNot499, TestSharedContext_LeaveAtTheDeadlineEndsAsADeadline, TestSharedContext_LeaveOnCancelCancels, TestBackend_DeadContextIsNeitherSentNorRecorded, BenchmarkCoalescerCallWithDeadline]
     quality: 'No query waits for the refresh; no call is recorded as a client cancel that no client made; a real client cancel is still 499.'
   - id: window-reads-repeat-once
     chosen: |
