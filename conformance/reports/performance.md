@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 139 items are locked; 6 carry an effort exception.
+30 of 140 items are locked; 6 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -266,6 +266,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/aggregation-over-binary-dropped` | 5 × 5 ranges | 11 same | worst 4.05s / 0.20s (24h-20s) | 42.00s / 0.15s | differs | not locked |
 | `semantics/binary-operand-literals-reprint` | 1 × 3 ranges | 3 same | worst 0.62s / 0.02s (24h) | 1.23s / 0.01s | same | not locked |
 | `semantics/bounded-raw-row-evaluator` | 1 × 4 ranges | 4 same | worst 0.41s / 0.01s (24h) | 0.71s † / 0.01s | same | not locked |
+| `semantics/constant-query-from-plan` | — | not measured | | | | not locked |
 | `semantics/detected-fields-empty-answer` | 2 × 3 ranges | 6 same | worst 0.10s / 0.00s (24h) | 0.06s † / 0.01s | differs | not locked |
 | `semantics/detected-fields-no-logfmt-token-fields` | 1 × 3 ranges | 3 same | worst 0.05s / 0.00s (24h) | 0.35s † / 0.13s | differs | not locked |
 | `semantics/detected-level-filter-before-parser-pushdown` | 3 × 3 ranges | 9 same | worst 0.46s / 0.01s (24h) | 3.56s / 0.03s | same | not locked |
