@@ -117,6 +117,6 @@ decisions:
         measured: 'split on / main p50 6 h 0.59-0.83, 24 h 0.94-1.32 (one mixed shape 2.20) on a VictoriaLogs container sharing its VM with Loki'
         cause: 'the parts competed for the same cores at 24 h; no gate on VictoriaLogs'' free select slots per part beyond the others check'
         effect: 'the split shipped off by default'
-        fixed_by: 'pending'
+        fixed_by: '#2102'
         after: 'with the read-slot gates, one split per replica and the field listing outside the metadata-scan limiter: 24 h 0.36-0.38x one call (see evidence)'
     pending: true
