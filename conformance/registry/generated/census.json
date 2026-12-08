@@ -1418,6 +1418,9 @@
     "semantics/unwrap-bare-range-exposes-parsed-labels | compare:observed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | gap:fixed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | query",
+    "semantics/unwrap-bare-root-raw-read-once | compare:observed",
+    "semantics/unwrap-bare-root-raw-read-once | gap:fixed",
+    "semantics/unwrap-bare-root-raw-read-once | query",
     "semantics/unwrap-bare-root-series-bucket-merge | compare:observed",
     "semantics/unwrap-bare-root-series-bucket-merge | gap:fixed",
     "semantics/unwrap-bare-root-series-bucket-merge | query",
@@ -2972,6 +2975,8 @@
     "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-raw-read-once",
+    "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/route_gate_test.go | semantics/format-query-parse-like-loki",
     "internal/proxy/route_gate_test.go | semantics/push-route-read-only-answer",
     "internal/proxy/route_gate_test.go | semantics/request-form-decode-like-loki",
@@ -4401,12 +4406,12 @@
       "any": 53,
       "api": 128,
       "drilldown": 79,
-      "explore": 306,
+      "explore": 307,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1073,
+      "go": 1074,
       "playwright": 3
     },
     "page_kinds": {
@@ -4428,7 +4433,7 @@
     "shape_covers_distinct": 139,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 580
+    "wired_items": 581
   },
   "gates": [
     "A/B shape selection",
