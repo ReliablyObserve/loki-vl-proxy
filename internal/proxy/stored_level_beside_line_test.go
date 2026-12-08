@@ -13,15 +13,15 @@ import (
 )
 
 // Rows of a JSON line holding a level key beside a stored level field:
-//   - record: a pipeline stores the record's attributes (payload.contractID,
+//   - record: a pipeline stores the record's attributes (attr.itemID,
 //     code.line.number) and its level beside the line, the way Loki holds a
 //     line with structured metadata; Loki shows level;
 //   - projected: only the level is copied from the line (Loki holds the line
 //     alone and shows no level);
 //   - copied: every key of the line is copied into fields (likewise).
 const (
-	besideLineRecordRow = `{"_time":"2026-10-01T17:21:14Z","_msg":"{\"level\":\"warn\",\"msg\":\"request accepted\",\"epoch\":\"7\"}",` +
-		`"_stream":"{app=\"rec\"}","app":"rec","level":"warn","payload.contractID":"0x00d0d0d0","code.line.number":"101"}`
+	besideLineRecordRow = `{"_time":"2026-10-01T17:21:14Z","_msg":"{\"level\":\"warn\",\"msg\":\"request accepted\",\"seq\":\"7\"}",` +
+		`"_stream":"{app=\"rec\"}","app":"rec","level":"warn","attr.itemID":"it-07","code.line.number":"101"}`
 	besideLineProjectedRow = `{"_time":"2026-10-01T17:21:14Z","_msg":"{\"level\":\"warn\",\"msg\":\"request accepted\"}",` +
 		`"_stream":"{app=\"proj\"}","app":"proj","level":"warn"}`
 	besideLineCopiedRow = `{"_time":"2026-10-01T17:21:14Z","_msg":"{\"level\":\"warn\",\"msg\":\"request accepted\"}",` +
@@ -109,18 +109,18 @@ func TestStoresFieldsBesideLine(t *testing.T) {
 	}{
 		{[]string{"_time", "_msg", "_stream", "app", "level", "detected_level", "msg"}, false},
 		{[]string{"obj.a", "o.k"}, false},
-		{[]string{"msg", "payload.contractID"}, true},
+		{[]string{"msg", "attr.itemID"}, true},
 		{[]string{"code.line.number"}, true},
-		{[]string{"payload"}, true},
+		{[]string{"attr"}, true},
 	} {
 		if got := e.storesFieldsBesideLine(line, keys(tc.fields...), stream); got != tc.want {
 			t.Errorf("fields %v: %v, want %v", tc.fields, got, tc.want)
 		}
 	}
-	if e.storesFieldsBesideLine([]byte("plain text"), keys("payload.x"), stream) {
+	if e.storesFieldsBesideLine([]byte("plain text"), keys("attr.x"), stream) {
 		t.Error("a line that is no JSON object stores no field beside it")
 	}
-	if (*lineFieldExposure)(nil).storesFieldsBesideLine(line, keys("payload.x"), stream) {
+	if (*lineFieldExposure)(nil).storesFieldsBesideLine(line, keys("attr.x"), stream) {
 		t.Error("no exposure reads no field")
 	}
 	written := &lineFieldExposure{names: exposedNames{namePos: map[string]int{"captured": 0}, n: 1}}
@@ -128,7 +128,7 @@ func TestStoresFieldsBesideLine(t *testing.T) {
 		t.Error("a name the stages write is no stored field")
 	}
 	// rowLineKeys drops level from a record row's line keys only.
-	if keys := e.rowLineKeys(line, keys("payload.x"), stream); keys["msg"] || len(keys) != 3 {
+	if keys := e.rowLineKeys(line, keys("attr.x"), stream); keys["msg"] || len(keys) != 3 {
 		t.Errorf("record row line keys %v", keys)
 	} else if _, ok := keys["level"]; ok {
 		t.Errorf("record row keeps level: %v", keys)
@@ -170,8 +170,8 @@ func TestBareParserMetric_StoredLevelBesideLine(t *testing.T) {
 		parser    string
 		wantLevel string
 	}{
-		{"record, extraction list", map[string]string{"payload.contractID": "0x00d0d0d0"}, `json msg="msg"`, "info"},
-		{"record, bare json", map[string]string{"payload.contractID": "0x00d0d0d0", "app": "projection"}, `json`, "info"},
+		{"record, extraction list", map[string]string{"attr.itemID": "it-07"}, `json msg="msg"`, "info"},
+		{"record, bare json", map[string]string{"attr.itemID": "it-07", "app": "projection"}, `json`, "info"},
 		{"projected, extraction list", nil, `json msg="msg"`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,7 +225,7 @@ func TestHidesMetricRowLevel(t *testing.T) {
 		want                 bool
 	}{
 		{``, "warn", `{app="a"}`, true},
-		{`,"payload.x":"1"`, "warn", `{app="a"}`, false},
+		{`,"attr.x":"1"`, "warn", `{app="a"}`, false},
 		{``, "warn", `{app="a",level="warn"}`, false},
 		{``, "", `{app="a"}`, false},
 	} {
