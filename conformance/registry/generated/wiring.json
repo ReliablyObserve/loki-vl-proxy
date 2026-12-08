@@ -2529,6 +2529,7 @@
     ],
     "semantics/line-format-template-functions-on-victorialogs": [
       "internal/proxy/line_format_funcs_route_test.go",
+      "internal/proxy/template_budget_entry_test.go",
       "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/template_pipeline_test.go",
       "internal/proxy/template_prefilter_loki_test.go",
@@ -6638,6 +6639,9 @@
       "semantics/tail-ends-on-vl-row-rate-limit",
       "vl-live-tail-row-rate-limit"
     ],
+    "internal/proxy/template_budget_entry_test.go": [
+      "semantics/line-format-template-functions-on-victorialogs"
+    ],
     "internal/proxy/template_parsers_loki_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8874,7 +8878,7 @@
       "quality/metrics-duration-buckets-and-endpoint-label"
     ]
   },
-  "tests_with_markers": 1087,
+  "tests_with_markers": 1088,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

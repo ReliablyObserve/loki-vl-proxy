@@ -39,7 +39,8 @@ const templatePrefilterVLAnswers = "testdata/template_prefilter_vl_answers.json.
 // byte count of a line_format of labels only is the series' count times its line's length (templateConstantLine), and
 // one of {{ __line__ | trunc n }} n times the count less what the lines shorter than n bytes lack (templateTruncLine);
 // a count of a trunc to n and a |= of n ASCII characters is a count of the lines that start (or end) with them
-// (templateTruncFilter).
+// (templateTruncFilter); a sum of counts over a lower-cased line and a pattern whose captures it does not group by is a
+// sum of the prefix's counts (templateCountedStages). Log answers list their streams in Loki's order.
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs, loki_api_v1_query_range, loki_api_v1_query
 func TestTemplatePrefilterMatchesLoki(t *testing.T) {
@@ -49,6 +50,7 @@ func TestTemplatePrefilterMatchesLoki(t *testing.T) {
 		{"lower", `{app="lfu"} | line_format "{{ __line__ | lower }}" |= "kelvin k"`},
 		{"trunc-upper", `{app="lfu"} | line_format "{{ __line__ | trunc 5 | upper }}" |= "PATCH"`},
 		{"substr", `{app="lfu"} | line_format "{{ substr 0 6 __line__ }}" |= "patch"`},
+		{"pattern-lower", `{app="lfu"} | line_format "{{ __line__ | lower }}" | pattern "<m> <p> <_>"`},
 		{"trunc-exact", `{app="lfs"} | line_format "{{ __line__ | trunc 3 }}" |= "GET"`},
 		{"substr-fails", `{app="lfu"} | line_format "{{ substr 300 400 __line__ }}" |= "USERS"`},
 		{"upper-lowercase-text", `{app="lfu"} | line_format "{{ __line__ | upper }}" |= "patch"`},
@@ -72,6 +74,9 @@ func TestTemplatePrefilterMatchesLoki(t *testing.T) {
 		{"trunc-bytes-end", `sum by (env) (bytes_rate({app="lfs"} | line_format "{{ trunc -2 __line__ }}" [5m]))`},
 		{"trunc-bytes-labels", `sum(bytes_over_time({app="lfs"} | label_format x="{{ .env | upper }}" | line_format "{{ __line__ | trunc 3 }}" | x="DEV" [5m]))`},
 		{"trunc-bytes-filter", `bytes_over_time({app="lfs"} |= "a" | line_format "{{ __line__ | trunc 2 }}" [2m] offset 1m)`},
+		{"pattern-volume", `sum by (env) (count_over_time({app=~"lf[su]"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" | drop __error__ [5m]))`},
+		{"pattern-rate-labels", `sum(rate({app="lfu"} | line_format "{{ __line__ | upper }}" | pattern "<m> <p> <_>" | label_format x="{{ .env | upper }}" [5m]))`},
+		{"pattern-by-capture", `sum by (m) (count_over_time({app="lfu"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" [5m]))`},
 		{"trunc-count", `sum(count_over_time({app="lfs"} | line_format "{{ __line__ | trunc 3 }}" |= "GET" [5m]))`},
 		{"trunc-count-end", `count_over_time({app="lfs"} | line_format "{{ trunc -1 __line__ }}" |= "0" | label_format x="{{ .env | upper }}" [5m])`},
 		{"trunc-count-runes", `sum by (env) (rate({app="lfs"} | line_format "{{ __line__ | trunc 4 }}" |= "GET" [5m]))`},

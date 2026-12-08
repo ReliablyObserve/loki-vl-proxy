@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"regexp"
@@ -157,6 +158,7 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 		prefix, stages = append(prefix, exact), append([]logqlpkg.Stage{stages[0]}, stages[2:]...)
 	}
 	prefix = append(prefix, templatePrefilters(stages)...)
+	stages = templateCountedStages(plan, stages)
 	plan.prefix = (&logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: prefix}).String()
 	plan.stages = stages
 	plan.rawPrefix = !slices.ContainsFunc(prefix, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
@@ -470,6 +472,8 @@ type templatePipelineRun struct {
 	stages []templateStageRun
 	// entry is what __line__ and __timestamp__ of every template of the run read.
 	entry templateEntry
+	// budgets give each template its execution budget again before an entry (instrumentTemplateBudgetPerExecution).
+	budgets map[*template.Template]func()
 }
 
 // newTemplatePipelineRun compiles the stages for the request ctx belongs to. A template that does not parse is Loki's
@@ -539,9 +543,14 @@ func (run *templatePipelineRun) template(name, text string) (*template.Template,
 	if err != nil {
 		return nil, err
 	}
-	if err := instrumentTemplateBudget(tmpl, run.ctx); err != nil {
+	reset, err := instrumentTemplateBudgetPerExecution(tmpl, run.ctx)
+	if err != nil {
 		return nil, err
 	}
+	if run.budgets == nil {
+		run.budgets = map[*template.Template]func(){}
+	}
+	run.budgets[tmpl] = reset
 	return tmpl, nil
 }
 
@@ -549,6 +558,9 @@ func (run *templatePipelineRun) template(name, text string) (*template.Template,
 // limit of the proxy or a canceled request fails the request (err).
 func (run *templatePipelineRun) execute(tmpl *template.Template, e *templatePipelineEntry, data map[string]string) (out string, entryErr, err error) {
 	run.entry = templateEntry{line: e.line, ts: e.ts}
+	if reset := run.budgets[tmpl]; reset != nil {
+		reset()
+	}
 	buf := &templateOutput{remaining: maxFormattedLineBytes}
 	if execErr := tmpl.Execute(buf, data); execErr != nil {
 		if templateRequestFailure(run.ctx, execErr) {
@@ -1200,6 +1212,7 @@ func (p *Proxy) templatePipelineLogs(r *http.Request, plan *templatePipelinePlan
 // stream labels and each entry its structured metadata and parsed labels; otherwise a stream holds every label.
 func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, categorized bool) []byte {
 	type stream struct {
+		order  string
 		labels map[string]string
 		values []interface{}
 	}
@@ -1225,7 +1238,7 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 		key := canonicalLabelsKey(labels)
 		s := byKey[key]
 		if s == nil {
-			s = &stream{labels: labels}
+			s = &stream{order: templateStreamOrderKey(labels), labels: labels}
 			byKey[key] = s
 			order = append(order, s)
 		}
@@ -1235,6 +1248,8 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 			s.values = append(s.values, []interface{}{e.ts, e.line})
 		}
 	}
+	// Loki answers the streams in the order of their labels' text, each value quoted (templateStreamOrderKey).
+	slices.SortFunc(order, func(a, b *stream) int { return strings.Compare(a.order, b.order) })
 	streams := make([]map[string]interface{}, 0, len(order))
 	for _, s := range order {
 		streams = append(streams, map[string]interface{}{"stream": s.labels, "values": s.values})
@@ -1242,6 +1257,95 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 	rec := &bufferedResponseWriter{header: make(http.Header)}
 	writeLokiStreamQueryResponse(rec, streams, categorizedFlag && categorized)
 	return rec.body
+}
+
+// templateCountedStages is the stages a sum of counts reads, when the others change nothing it counts: a sum (or sum by)
+// of count_over_time or rate adds up the entries of each group, and a line_format of the line through functions that
+// never fail (templateLineFuncs) keeps every entry and changes only the line, a pattern parser keeps every entry,
+// sets no error and writes only its captures (and their _extracted names). Those go when every other stage reads and
+// writes labels only (labelOnlyStage) and neither the by clause nor a later stage reads a capture; the rest is a
+// label-only plan (Grafana's log volume over a pattern: sum by (level, detected_level) (count_over_time(… | line_format
+// "{{ __line__ | lower }}" | pattern "…" | drop __error__ [$__auto]))). Any other shape keeps its stages.
+func templateCountedStages(plan *templatePipelinePlan, stages []logqlpkg.Stage) []logqlpkg.Stage {
+	if plan.unwrap != nil || plan.rangeOp != logqlpkg.RangeCountOverTime && plan.rangeOp != logqlpkg.RangeRate || len(plan.aggs) == 0 {
+		return stages
+	}
+	sum := plan.aggs[0]
+	if sum.Op != logqlpkg.VectorSum || sum.Grouping != nil && sum.Grouping.Without {
+		return stages
+	}
+	read := map[string]bool{}
+	if sum.Grouping != nil {
+		for _, name := range sum.Grouping.Labels {
+			read[name] = true
+		}
+	}
+	kept := []logqlpkg.Stage{}
+	removed := false
+	for i := len(stages) - 1; i >= 0; i-- {
+		switch s := stages[i].(type) {
+		case *logqlpkg.LineFormatStage:
+			if t := templateLineChain(s); t != nil && !slices.ContainsFunc(t.LineChain, func(fn string) bool { return !templateLineFuncs[fn] }) {
+				removed = true
+				continue
+			}
+		case *logqlpkg.ParserStage:
+			if s.Type != logqlpkg.ParserPattern {
+				return stages
+			}
+			for _, n := range logqlpkg.PatternNodes(s.Param) {
+				if n.Capture && n.Text != "_" && (read[n.Text] || read[n.Text+"_extracted"]) {
+					return stages
+				}
+			}
+			removed = true
+			continue
+		}
+		names, ok := templateStageReads(stages[i])
+		if !ok || !labelOnlyStage(stages[i], false) {
+			return stages
+		}
+		for _, name := range names {
+			read[name] = true
+		}
+		kept = append(kept, stages[i])
+	}
+	if !removed {
+		return stages
+	}
+	slices.Reverse(kept)
+	return kept
+}
+
+// templateLineChain is the template of a line_format of the line through functions (LineTemplate.LineChain), nil for
+// another.
+func templateLineChain(s *logqlpkg.LineFormatStage) *logqlpkg.LineTemplate {
+	t := s.Tmpl
+	if t == nil {
+		t = logqlpkg.ParseLineTemplate(s.Template)
+	}
+	if t == nil || t.LineChain == nil {
+		return nil
+	}
+	return t
+}
+
+// templateStreamOrderKey is the text Loki orders a streams answer by: the labels by name, each value quoted as Go
+// quotes it ({a="x", b="\x1b[3"}), so a value with an escaped byte sorts by its escape.
+func templateStreamOrderKey(labels map[string]string) string {
+	names := slices.Sorted(maps.Keys(labels))
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, name := range names {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(name)
+		b.WriteByte('=')
+		b.WriteString(strconv.Quote(labels[name]))
+	}
+	b.WriteByte('}')
+	return b.String()
 }
 
 // templatePipelineMetric is the answer to a range aggregation: each entry of its prefix in the windows of the

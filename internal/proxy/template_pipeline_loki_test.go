@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -288,7 +289,35 @@ func templatePipelineDiff(q templatePipelineRequest, want lokiEngineAnswer, got 
 	if g != w {
 		return fmt.Sprintf("\n got: %s\nwant: %s", g, w)
 	}
+	if !q.metric {
+		// Loki answers the streams in the order of their labels; a client that lists them as they come (Grafana's
+		// frame) sees that order.
+		if g, w := templateStreamOrder(got.Body.Bytes()), templateStreamOrder(want.Body); !slices.Equal(g, w) {
+			return fmt.Sprintf("stream order\n got: %v\nwant: %v", g, w)
+		}
+	}
 	return ""
+}
+
+// templateStreamOrder is the label sets of a streams answer in the order it lists them (detected_level left out: the
+// engine oracle does not derive it).
+func templateStreamOrder(body []byte) []string {
+	var r struct {
+		Data struct {
+			Result []struct {
+				Stream map[string]string `json:"stream"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &r) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(r.Data.Result))
+	for _, s := range r.Data.Result {
+		delete(s.Stream, "detected_level")
+		out = append(out, canonicalLabelText(s.Stream))
+	}
+	return out
 }
 
 // templateFusedRounding is whether a query's samples may differ from the recorded ones in their last bit: the recorded

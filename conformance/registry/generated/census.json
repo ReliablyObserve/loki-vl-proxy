@@ -3168,6 +3168,7 @@
     "internal/proxy/tail_vl_row_rate_test.go | semantics/error-layer-internal-go-text",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/tail-ends-on-vl-row-rate-limit",
     "internal/proxy/tail_vl_row_rate_test.go | vl-live-tail-row-rate-limit",
+    "internal/proxy/template_budget_entry_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/template_parsers_loki_test.go | loki_api_v1_query",
     "internal/proxy/template_parsers_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/template_parsers_loki_test.go | semantics/template-function-parsers-and-unwrap",
@@ -4448,7 +4449,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1084,
+      "go": 1085,
       "playwright": 3
     },
     "page_kinds": {

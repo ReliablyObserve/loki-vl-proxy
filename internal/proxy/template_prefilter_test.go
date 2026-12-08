@@ -147,7 +147,8 @@ func FuzzTemplateTruncFilters(f *testing.F) {
 }
 
 // A byte count of a line_format that reads labels only through functions that never fail, or of the line through one
-// trunc, and a count of a trunc of the line, are read as the series' counts (labelOnly), not entry by entry; a template that reads the line otherwise or
+// trunc, and a count of a trunc of the line, are read as the series' counts (labelOnly), not entry by entry, and so is a
+// sum of counts over a line_format of the line and a pattern whose captures it does not read (templateCountedStages); a template that reads the line otherwise or
 // the entry time, or calls a function that can fail, still reads the entries.
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplateConstantLineReadsSeries(t *testing.T) {
@@ -165,6 +166,14 @@ func TestTemplateConstantLineReadsSeries(t *testing.T) {
 		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 1001 }}" [1h])`, false},
 		{`sum(count_over_time({a="b"} | line_format "{{ __line__ | trunc 3 }}" |= "GET" [5m]))`, true},
 		{`count_over_time({a="b"} | line_format "{{ __line__ | trunc 4 }}" |= "GET" [5m])`, false},
+		{`sum by (level, detected_level) (count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<_>\"method\": \"<method>\"<_>" | drop __error__ [1s]))`, true},
+		{`sum(rate({a="b"} | line_format "{{ __line__ | upper }}" | pattern "<m> <_>" | label_format x="{{ .env | upper }}" [5m]))`, true},
+		{`sum by (method) (count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<method> <_>" [1s]))`, false},
+		{`sum by (env) (count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<env> <_>" [1s]))`, false},
+		{`sum without (method) (count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<method> <_>" [1s]))`, false},
+		{`avg by (env) (count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" [1s]))`, false},
+		{`sum(count_over_time({a="b"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" | m="get" [1s]))`, false},
+		{`sum(count_over_time({a="b"} | line_format "{{ __line__ | replace \"a\" \"b\" }}" | pattern "<m> <_>" [1s]))`, false},
 		{`rate({a="b"} | line_format "{{ trunc -3 __line__ }}" |= "200" | label_format x="{{ .env | upper }}" [5m])`, true},
 		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 3 }}" | line_format "{{ __line__ | trunc 2 }}" [1h])`, false},
 		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 3 | upper }}" [1h])`, false},
