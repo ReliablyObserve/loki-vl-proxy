@@ -214,11 +214,12 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 	// The answer is bounded by construction: at most n samples of `[<time>,"<value>"],` (a time in seconds with
 	// milliseconds is at most 24 bytes, a value at most 24), and the labels the query's own label_replace calls write.
 	// The capacity hint is capped (constantAnswerPrealloc): a longer answer grows by append.
-	size, per := 64+len(metric), len(encoded)+30
-	if n > 0 && n <= int64((constantAnswerPrealloc-size)/per) {
-		size += int(n) * per
-	} else if n > 0 {
-		size = constantAnswerPrealloc
+	size := constantAnswerPrealloc
+	if m, per := len(metric), int64(len(encoded)+30); m < constantAnswerPrealloc && per < constantAnswerPrealloc &&
+		n <= constantAnswerPrealloc/per {
+		if want := int64(64+m) + n*per; want < constantAnswerPrealloc {
+			size = int(want)
+		}
 	}
 	buf := make([]byte, 0, size)
 	buf = append(append(append(buf, `{"status":"success","data":{"resultType":"`...), resultType...), `","result":[`...)
@@ -241,10 +242,10 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 	return append(buf, "]}}"...), nil
 }
 
-// appendConstantSample appends the sample `[<time>,"<value>"]`: the time in seconds with milliseconds, as
 // constantAnswerPrealloc is the most a constant answer's buffer reserves before it is written (1 MiB).
 const constantAnswerPrealloc = 1 << 20
 
+// appendConstantSample appends the sample `[<time>,"<value>"]`: the time in seconds with milliseconds, as
 // encoding/json writes it (lokiSampleSeconds).
 func appendConstantSample(buf []byte, ns int64, encoded string) []byte {
 	buf = strconv.AppendFloat(append(buf, '['), lokiSampleSeconds(ns), 'f', -1, 64)
