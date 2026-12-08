@@ -83,6 +83,21 @@ GENERATOR = "test/e2e-compat/log-generator.py"
 HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the CI job timeout
 # Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
 SEED_ATTEMPTS = 3
+# Flags the A/B Loki runs with on top of the stack's (configure_history; the shared e2e config is not touched):
+# gRPC messages up to 256 MiB between the querier and the frontend, the server limits and the querier's
+# query_frontend_grpc_client and query_scheduler_grpc_client (100 MiB by default; Loki refuses to start when the
+# older grpc_client_config, -querier.frontend-client.*, is set next to them). A sharded inner result travels in one
+# message: B2 1h ending 4 min past the hour (a 56 min split at step 5s) sent 93,196,813 bytes, the 64 MiB server limit
+# refused it ("received message larger than max"), the querier retried until the client timed out at 180 s
+# (perf-smoke; reproduced on a local stack in both profiles), while the same query ending 28 min past the hour
+# answered in 4-5 s. The shared config's own limit was raised from 8 to 64 MiB for the same reason.
+LOKI_GRPC_MSG_BYTES = 256 << 20
+LOKI_AB_FLAGS = (
+    f"-server.grpc-max-recv-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",
+    f"-server.grpc-max-send-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",
+    *(f"-querier.{client}.grpc-max-{way}-msg-size={LOKI_GRPC_MSG_BYTES}"
+      for client in ("frontend-grpc-client", "scheduler-grpc-client") for way in ("recv", "send")),
+)
 # Loki recreations of a profile move (Stack.set_profile) when the new process exits on its own.
 PROFILE_ATTEMPTS = 3
 BACKFILL_BATCH = 60
@@ -192,7 +207,10 @@ class Stack:
         return [*PROFILE_OVERLAYS[self.profile], *self.extra_overlays, *self.history_overlays.get(self.profile, ())]
 
     def configure_history(self, out, profiles, oldest_age):
-        """Override only retention in this A/B project's resolved backend commands, across Loki restarts."""
+        """Override only retention in this A/B project's resolved backend commands, across Loki restarts.
+
+        Loki also runs with LOKI_AB_FLAGS (larger gRPC messages between its querier and its frontend). The shared
+        e2e config is not touched."""
         days = max(1, math.ceil((oldest_age + HISTORY_MARGIN_S) / 86400))
         original_profile = self.profile
         try:
@@ -216,6 +234,9 @@ class Stack:
                                 continue
                             command.remove(current)
                         command.append(f"{flag}={duration}")
+                    if service == "loki":
+                        names = {flag.split("=", 1)[0] for flag in LOKI_AB_FLAGS}
+                        command = [x for x in command if x.split("=", 1)[0] not in names] + list(LOKI_AB_FLAGS)
                     overlay[service] = {"command": command}
                 path = os.path.abspath(os.path.join(out, f"fixture-retention-{profile}.json"))
                 with open(path, "w") as f:

@@ -335,6 +335,30 @@ class FixtureRetentionTest(unittest.TestCase):
             self.assertIn("-validation.reject-old-samples.max-age=96h", services["loki"]["command"])
             self.assertIn("-retentionPeriod=7d", services["victorialogs"]["command"])
 
+    def test_every_profile_loki_takes_large_inner_results(self):
+        """perf-smoke: B2 1h timed out when a 93,196,813-byte sharded inner result passed the 64 MiB gRPC limit. Both
+        profiles get the flags once, whatever the resolved command already says; VictoriaLogs gets none of them; the
+        older frontend client (-querier.frontend-client.*), which Loki refuses next to the newer ones, is never set."""
+        st = stack.Stack("proof")
+        config = {"services": {"loki": {"command": ["-config.file=/etc/loki/config",
+                                                    "-server.grpc-max-recv-msg-size-bytes=1"]},
+                               "victorialogs": {"command": ["-retentionPeriod=7d"]}}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(st, "compose", return_value=json.dumps(config)):
+            st.configure_history(tmp, stack.PROFILES, 3600)
+            for profile in stack.PROFILES:
+                st.profile = profile
+                with open(st.overlays[-1]) as f:
+                    services = json.load(f)["services"]
+                loki = services["loki"]["command"]
+                self.assertEqual(loki[0], "-config.file=/etc/loki/config")
+                for flag in stack.LOKI_AB_FLAGS:
+                    self.assertEqual(loki.count(flag), 1)
+                self.assertIn(f"-server.grpc-max-recv-msg-size-bytes={256 << 20}", loki)
+                self.assertIn(f"-querier.frontend-grpc-client.grpc-max-send-msg-size={256 << 20}", loki)
+                self.assertNotIn("-server.grpc-max-recv-msg-size-bytes=1", loki)
+                self.assertFalse(any(x.startswith("-querier.frontend-client.") for x in loki))
+                self.assertFalse(any("grpc" in x for x in services["victorialogs"]["command"]))
+
 
 class LokiDefaultsOverlayTest(unittest.TestCase):
     FLAGS = ["-querier.align-querier-with-step=false", "-frontend.max-cache-freshness=10m"]
