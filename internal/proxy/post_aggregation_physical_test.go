@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
@@ -108,5 +110,58 @@ func TestPostAggOperandTextIsTheRewriteOfTheParsedLabelForm(t *testing.T) {
 	plain, _ := translator.TranslateLogQL(`count_over_time({app="a"} | logfmt [5m])`)
 	if text == "" || text == plain {
 		t.Fatalf("the rewrite is the plain translation %q", text)
+	}
+}
+
+// A stddev or stdvar by labels of an operand with a parser reads its series by the series hash: over max_over_time
+// the form is a min by (a max by of max_over_time folds the rows of its groups, no hash to cut out), over any other
+// function a max by; and on a range longer than the step the request is marked to write the hash ahead of the unwrap
+// gate, so the window evaluator merges each series' buckets into Loki's windows before the deviation folds them.
+//
+// conformance: semantics/stddev-stdvar-parsed-label-series-identity
+func TestDeviationByParsedLabelReadsTheSeriesHash(t *testing.T) {
+	for q, want := range map[string]string{
+		`stdvar by (app) (max_over_time({app="a"} | logfmt | unwrap n [5m]))`:  `min by (app) (max_over_time({app="a"} | logfmt | unwrap n [5m]))`,
+		`stddev by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`: `max by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`,
+		`stddev by (pod) (min_over_time({app="a"} | json | unwrap n [5m]))`:    `max by (pod) (min_over_time({app="a"} | json | unwrap n [5m]))`,
+		`stddev by (pod) (max_over_time({app="a"} | unwrap n [5m]))`:           `max_over_time({app="a"} | unwrap n [5m])`,
+	} {
+		postAgg, ok := parseInstantMetricPostAggQuery(q)
+		if !ok {
+			t.Fatalf("%s: not routed", q)
+		}
+		if got, _ := postAggTranslatedText(postAgg); got != want {
+			t.Errorf("%s: form %q, want %q", q, got, want)
+		}
+	}
+	p := newTestProxy(t, "http://127.0.0.1:1")
+	for _, tc := range []struct {
+		q, step string
+		ahead   bool
+	}{
+		{`stddev by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "60", true},
+		{`stdvar by (app) (max_over_time({app="a"} | logfmt | unwrap n [5m]))`, "60", true},
+		{`stddev by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "300", false},
+		{`stddev by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "900", false},
+		{`stddev by (pod) (last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "", false},
+		// no parser, no by labels, an extraction list, a ranking
+		{`stddev by (pod) (last_over_time({app="a"} | unwrap n [5m]))`, "60", false},
+		{`stddev(last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "60", false},
+		{`stddev by (pod) (last_over_time({app="a"} | logfmt n | unwrap n [5m]))`, "60", false},
+		{`topk(2, last_over_time({app="a"} | logfmt | unwrap n [5m]))`, "60", false},
+	} {
+		postAgg, ok := parseInstantMetricPostAggQuery(tc.q)
+		if !ok {
+			t.Fatalf("%s: not routed", tc.q)
+		}
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?step="+tc.step, nil)
+		out := p.deviationIdentityAhead(r, postAgg)
+		if identityAhead(out.Context()) != tc.ahead {
+			t.Errorf("%s step %q: hash ahead %v, want %v", tc.q, tc.step, identityAhead(out.Context()), tc.ahead)
+		}
+		// A marked request is not marked again.
+		if tc.ahead && p.deviationIdentityAhead(out, postAgg) != out {
+			t.Errorf("%s: marked twice", tc.q)
+		}
 	}
 }

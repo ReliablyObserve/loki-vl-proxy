@@ -4343,6 +4343,118 @@
      ]
     }
    ]
+  },
+  "vector-chain": {
+   "description": "Vector chains the proxy folds over its operand's answer (PR for semantics/aggregation-over-range-by-not-applied and semantics/without-empty-grouping-range-collapses): a sum, avg, min, max or count over a range function taken per series of a label unwrapped after one json or logfmt parser, with a by of its own on the range function (VC2-VC4) or two nested levels (VC1), and a root sum without () read as its operand (VC5). The operand is evaluated through the handler that answers it at the root and the levels are folded by the proxy: one VictoriaLogs stats request as before. VC6-VC7 are instant. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "VC1 max over sum without pod, max_over_time",
+     "query": "max(sum without (pod) (max_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m])))",
+     "covers": [
+      "semantics/nested-aggregation-outer-by-native-routes",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "VC2 max over first_over_time by pod",
+     "query": "max(first_over_time({app=\"payment-service\"} | logfmt | unwrap amount [5m]) by (pod))",
+     "covers": [
+      "semantics/aggregation-over-range-by-not-applied",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "VC3 sum by service_name over stddev_over_time by service_name, pod",
+     "query": "sum by (service_name) (stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]) by (service_name, pod))",
+     "covers": [
+      "semantics/aggregation-over-range-by-not-applied",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "VC4 min by namespace over avg_over_time by namespace, app",
+     "query": "min by (namespace) (avg_over_time({app=\"payment-service\"} | logfmt | unwrap amount [5m]) by (namespace, app))",
+     "covers": [
+      "semantics/aggregation-over-range-by-not-applied",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "VC5 sum without () over max_over_time",
+     "query": "sum without () (max_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m]))",
+     "covers": [
+      "semantics/without-empty-grouping-range-collapses",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "VC6 max over first_over_time by pod, instant",
+     "query": "max(first_over_time({app=\"payment-service\"} | logfmt | unwrap amount [5m]) by (pod))",
+     "instant": true,
+     "covers": [
+      "semantics/aggregation-over-range-by-not-applied",
+      "metric-series-identity",
+      "loki_api_v1_query"
+     ]
+    },
+    {
+     "name": "VC7 max over sum without pod, instant",
+     "query": "max(sum without (pod) (max_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m])))",
+     "instant": true,
+     "covers": [
+      "semantics/nested-aggregation-outer-by-native-routes",
+      "metric-series-identity",
+      "loki_api_v1_query"
+     ]
+    }
+   ]
+  },
+  "deviation-series-hash": {
+   "description": "A stddev or stdvar by labels of a label unwrapped after one json or logfmt parser (PR for semantics/stddev-stdvar-parsed-label-series-identity): the operand is read by the series hash, a min by form over max_over_time (SD2) and the hash written ahead of the unwrap gate on a range longer than the step (every range here: 5m windows at the 5s, 10s and 60s steps). One VictoriaLogs stats request as before. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "SD1 stddev by pod over last_over_time, logfmt",
+     "query": "stddev by (pod) (last_over_time({app=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+     "covers": [
+      "semantics/stddev-stdvar-parsed-label-series-identity",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SD2 stdvar by app over max_over_time, logfmt",
+     "query": "stdvar by (app) (max_over_time({app=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+     "covers": [
+      "semantics/stddev-stdvar-parsed-label-series-identity",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SD3 stddev by pod over avg_over_time, json",
+     "query": "stddev by (pod) (avg_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))",
+     "covers": [
+      "semantics/stddev-stdvar-parsed-label-series-identity",
+      "metric-series-identity",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

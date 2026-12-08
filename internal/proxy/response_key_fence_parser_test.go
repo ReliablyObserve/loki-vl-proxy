@@ -405,6 +405,8 @@ func fenceWants(query string) map[string]bool {
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
 		// A vector chain the handlers serve from its operand's answer (lower.HoldsVectorChain).
 		want["vector-chain"] = lower.HoldsVectorChain(plan)
+		// A stddev or stdvar by labels of a label unwrapped after a parser (lower.HoldsParsedLabelDeviation).
+		want["deviation-series-hash"] = lower.HoldsParsedLabelDeviation(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
 		want["numeric-equality"] = lower.WritesNumericEquality(plan)
 		// A log query with a stage and a label filter value that holds a \x00, \x01 or \x02 byte, read from the values
@@ -427,6 +429,7 @@ func fenceWants(query string) map[string]bool {
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || lower.WritesDynamicUnwrapIdentity(plan)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
 				want["vector-chain"] = want["vector-chain"] || lower.HoldsVectorChain(plan)
+				want["deviation-series-hash"] = want["deviation-series-hash"] || lower.HoldsParsedLabelDeviation(plan)
 			}
 		}
 	}
@@ -882,6 +885,7 @@ func fenceFires(name, query string) bool {
 		"extraction-list-windows":  func() string { return listedWindowsResponseKeyVersion(r, query) },
 		"count-stdvar-series":      func() string { return countVarianceResponseKeyVersion(query) },
 		"vector-chain":             func() string { return vectorChainResponseKeyVersion(query) },
+		"deviation-series-hash":    func() string { return deviationSeriesHashResponseKeyVersion(query) },
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
 		"level-after-stage":        func() string { return levelAfterStageResponseKeyVersion(query) },
@@ -1088,6 +1092,14 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"count-stdvar-series", `count without (x) (stdvar_over_time({a="b"} | unwrap n [5m]))`, false},
 		{"count-stdvar-series", `count by (x) (count_over_time({a="b"} |= "stdvar_over_time unwrap" [5m]))`, false},
 		{"vector-chain", `max(first_over_time({a="b"} | logfmt | unwrap n [5m]) by (pod))`, true},
+		{"deviation-series-hash", `stdvar by (app) (max_over_time({a="b"} | logfmt | unwrap n [5m]))`, true},
+		{"deviation-series-hash", `STDDEV BY (pod) (LAST_OVER_TIME({a="b"} | JSON | UNWRAP n [5m]))`, true},
+		{"deviation-series-hash", "stddev by (pod) (last_over_t\u0130me({a=\"b\"} | logfmt | unwrap n [5m]))", true},
+		{"deviation-series-hash", "Stddev By (pod) (Avg_Over_Time({a=\"b\"} | Json |#c\n unwrap n [5m])) / 2", true},
+		{"deviation-series-hash", `stddev by (pod) (last_over_time({a="b"} | unwrap n [5m]))`, false},
+		{"deviation-series-hash", `stddev(last_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"deviation-series-hash", `stddev by (pod) (count_over_time({a="b"} | json [5m]))`, false},
+		{"deviation-series-hash", `max by (pod) (last_over_time({a="b"} | json | unwrap n [5m]))`, false},
 		{"vector-chain", `MAX(FIRST_OVER_TIME({a="b"} | LOGFMT | UNWRAP n [5m]) BY (pod))`, true},
 		{"vector-chain", "max(first_over_t\u0130me({a=\"b\"} | logfmt | unwrap n [5m]) by (pod))", true},
 		{"vector-chain", "Max(Sum Without (pod) (Max_Over_Time({a=\"b\"} | Json |#c\n unwrap n [5m])))", true},

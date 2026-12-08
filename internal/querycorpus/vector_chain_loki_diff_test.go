@@ -80,12 +80,10 @@ var vectorChainKnown = func() map[string]map[string]string {
 		"semantics/unwrap-per-series-identity-raw-rows", all...)
 	// every parsed label of a parser of every key names a series of the operand.
 	add(`max without () (rate({job="vcl"} | logfmt [5m]))`, "semantics/extracted-ungrouped-metric-raw-rows", all...)
-	// a stddev or stdvar folds the series of the parsed labels, which its operand does not name on these kinds.
-	const deviation = "semantics/stddev-stdvar-parsed-label-series-identity"
+	// a stddev or stdvar by a parsed label over a filtered json operand: a window no longer than the step reads the
+	// series without their parsed level, Loki's per-level series (the instant kind reads raw rows on this route).
 	add(`stddev by (level) (stddev_over_time({job="vcj"} | json |= "error" | status >= 500 | unwrap duration_ms | __error__="" [5m]))`,
-		deviation, "step=range", "step<range", "step>range")
-	add(`stddev by (pod) (last_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, "step<range")
-	add(`stdvar by (app) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, all...)
+		"semantics/stddev-stdvar-parsed-label-series-identity", "step=range", "step>range")
 	return known
 }()
 

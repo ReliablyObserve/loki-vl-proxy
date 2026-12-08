@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 139 items are locked; 6 carry an effort exception.
+30 of 142 items are locked; 6 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -264,6 +264,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `range_function-count-over-time` | 2 × 4 ranges | 7 same | worst 0.53s / 0.02s (24h) | 3.56s / 0.04s | same | locked 2026-10-27 |
 | `range_function-rate` | 5 × 5 ranges | 14 same | worst 0.90s / 0.01s (24h) | 4.65s / 0.04s | differs | not locked |
 | `semantics/aggregation-over-binary-dropped` | 5 × 5 ranges | 11 same | worst 4.05s / 0.20s (24h-20s) | 42.00s / 0.15s | differs | not locked |
+| `semantics/aggregation-over-range-by-not-applied` | — | not measured | | | | not locked |
 | `semantics/binary-operand-literals-reprint` | 1 × 3 ranges | 3 same | worst 0.62s / 0.02s (24h) | 1.23s / 0.01s | same | not locked |
 | `semantics/bounded-raw-row-evaluator` | 1 × 4 ranges | 4 same | worst 0.41s / 0.01s (24h) | 0.71s † / 0.01s | same | not locked |
 | `semantics/detected-fields-empty-answer` | 2 × 3 ranges | 6 same | worst 0.10s / 0.00s (24h) | 0.06s † / 0.01s | differs | not locked |
@@ -322,6 +323,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/query-range-window-lead-window` | 11 × 3 ranges | 29 same | worst 0.07s / 0.05s (1h) | 0.30s / 0.05s | same | not locked |
 | `semantics/ranked-parser-window-fine-step` | 3 × 2 ranges | 6 same | worst 0.02s / 0.01s (80s-50ms) | 0.04s / 0.04s | same | not locked |
 | `semantics/series-level-aggregation-bounded-memory` | 5 × 4 ranges | 7 same | worst 4.05s / 0.20s (24h-20s) | 42.00s / 0.15s | differs | not locked |
+| `semantics/stddev-stdvar-parsed-label-series-identity` | — | not measured | | | | not locked |
 | `semantics/stream-grouped-sum-skips-parsers` | 6 × 4 ranges | 16 same | worst 1.05s / 0.01s (24h) | 0.79s / 0.02s | same; 2 slower than Loki cold | not locked |
 | `semantics/stream-label-shadowed-by-ingest-json-key` | 4 × 3 ranges | 12 same | worst 0.87s / 0.48s (24h) | 0.81s / 0.25s | same | not locked |
 | `semantics/sub-second-step-grid` | 3 × 1 ranges | 3 same | worst 0.02s / 0.01s (5m-200ms) | 0.03s / 0.02s | same | not locked |
@@ -342,6 +344,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/unwrap-sample-validity` | 14 × 4 ranges | 1 faster, 37 same | worst 0.29s / 0.01s (3h) | 0.60s † / 0.05s | same | not locked; exception |
 | `semantics/unwrap-sum-without-collapses` | 8 × 5 ranges | 4 faster, 22 same | worst 1.08s / 0.04s (24h) | 4.15s / 0.07s | same | not locked; exception |
 | `semantics/vector-aggregation-over-log-selector-status` | 4 × 2 ranges | 4 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
+| `semantics/without-empty-grouping-range-collapses` | — | not measured | | | | not locked |
 | `semantics/without-nested-under-aggregation` | 3 × 3 ranges | 5 same | worst 0.33s / 0.01s (6h) | 1.76s / 0.03s | same | not locked |
 | `semantics/without-over-inner-aggregation-collapses` | 3 × 3 ranges | 5 same | worst 0.33s / 0.01s (6h) | 1.76s / 0.03s | same | not locked |
 | `semantics/without-sliding-sum-folded-buckets` | 5 × 4 ranges | 16 same | worst 1.44s / 0.04s (24h) | 3.42s / 0.04s | same | locked 2026-10-28 |

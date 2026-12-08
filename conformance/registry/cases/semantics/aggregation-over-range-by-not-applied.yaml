@@ -74,3 +74,10 @@ gap:
   clusters:
     - "6fb2ff5f"
     - "e31c006f"
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

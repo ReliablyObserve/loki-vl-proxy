@@ -104889,6 +104889,7 @@
       "warm_p50": 0.2
     }
   ],
+  "semantics/aggregation-over-range-by-not-applied": [],
   "semantics/binary-operand-literals-reprint": [
     {
       "baseline": "release",
@@ -137397,6 +137398,7 @@
       "warm_p50": 0.03
     }
   ],
+  "semantics/stddev-stdvar-parsed-label-series-identity": [],
   "semantics/stream-grouped-sum-skips-parsers": [
     {
       "baseline": "release",
@@ -153623,6 +153625,7 @@
       "warm_p50": 0.001
     }
   ],
+  "semantics/without-empty-grouping-range-collapses": [],
   "semantics/without-nested-under-aggregation": [
     {
       "baseline": "release",

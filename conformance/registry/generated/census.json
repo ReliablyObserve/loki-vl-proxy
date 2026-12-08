@@ -433,6 +433,7 @@
     "semantics/aggregation-over-binary-dropped | query",
     "semantics/aggregation-over-range-by-not-applied | compare:observed",
     "semantics/aggregation-over-range-by-not-applied | gap:fixed",
+    "semantics/aggregation-over-range-by-not-applied | perf",
     "semantics/aggregation-over-range-by-not-applied | query",
     "semantics/approx-topk-errors-differ | compare:observed",
     "semantics/approx-topk-errors-differ | gap:open",
@@ -1262,6 +1263,7 @@
     "semantics/stddev-stdvar-over-time-step-bucket | query",
     "semantics/stddev-stdvar-parsed-label-series-identity | compare:observed",
     "semantics/stddev-stdvar-parsed-label-series-identity | gap:open",
+    "semantics/stddev-stdvar-parsed-label-series-identity | perf",
     "semantics/stddev-stdvar-parsed-label-series-identity | query",
     "semantics/stdvar-grouped-binary-marker | compare:observed",
     "semantics/stdvar-grouped-binary-marker | gap:fixed",
@@ -1621,6 +1623,7 @@
     "semantics/without-comparison-inside-ignored | query",
     "semantics/without-empty-grouping-range-collapses | compare:observed",
     "semantics/without-empty-grouping-range-collapses | gap:fixed",
+    "semantics/without-empty-grouping-range-collapses | perf",
     "semantics/without-empty-grouping-range-collapses | query",
     "semantics/without-fold-detected-level-unknown | compare:observed",
     "semantics/without-fold-detected-level-unknown | gap:open",
@@ -2881,6 +2884,7 @@
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-name-before-parenthesis-accepted",
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-unknown-conversion-function-accepted",
     "internal/proxy/post_aggregation_physical_test.go | architecture-syntax-package-layering",
+    "internal/proxy/post_aggregation_physical_test.go | semantics/stddev-stdvar-parsed-label-series-identity",
     "internal/proxy/presence_scan_split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/proxy_helpers_test.go | semantics/absent-over-time-semantics",
     "internal/proxy/proxy_test.go | semantics/error-layer-silent-success",
@@ -3619,6 +3623,7 @@
     "internal/queryplan/lower/detected_level_ast_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/detected_level_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/detected_level_test.go | semantics/level-filter-after-stage",
+    "internal/queryplan/lower/deviation_series_hash_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/drop_blank_test.go | semantics/drop-matcher-later-stage-reads-dropped-value",
     "internal/queryplan/lower/exotic_field_names_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/queryplan/lower/exotic_field_names_test.go | semantics/translator-writes-reserved-field-names",
@@ -4457,7 +4462,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1084,
+      "go": 1085,
       "playwright": 3
     },
     "page_kinds": {
@@ -4476,10 +4481,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 139,
+    "shape_covers_distinct": 142,
     "shapes_path_only": 10,
-    "unwired_items": 159,
-    "wired_items": 585
+    "unwired_items": 158,
+    "wired_items": 586
   },
   "gates": [
     "A/B shape selection",
@@ -5144,6 +5149,9 @@
     "control/stream-label count by app",
     "control/topk rate by app",
     "control/ungrouped rate",
+    "deviation-series-hash/SD1 stddev by pod over last_over_time, logfmt",
+    "deviation-series-hash/SD2 stdvar by app over max_over_time, logfmt",
+    "deviation-series-hash/SD3 stddev by pod over avg_over_time, json",
     "drilldown-breakdown-exact/DB1 label breakdown pod",
     "drilldown-breakdown-exact/DB2 label breakdown namespace",
     "drilldown-breakdown-exact/DB3 json field breakdown user_id",
@@ -5488,6 +5496,13 @@
     "vector-aggregation-log-selector/VA1 topk over a log selector",
     "vector-aggregation-log-selector/VA2 sort over a log selector",
     "vector-aggregation-log-selector/VA3 stddev over a log selector",
-    "vector-aggregation-log-selector/VA4 topk over a log selector, instant"
+    "vector-aggregation-log-selector/VA4 topk over a log selector, instant",
+    "vector-chain/VC1 max over sum without pod, max_over_time",
+    "vector-chain/VC2 max over first_over_time by pod",
+    "vector-chain/VC3 sum by service_name over stddev_over_time by service_name, pod",
+    "vector-chain/VC4 min by namespace over avg_over_time by namespace, app",
+    "vector-chain/VC5 sum without () over max_over_time",
+    "vector-chain/VC6 max over first_over_time by pod, instant",
+    "vector-chain/VC7 max over sum without pod, instant"
   ]
 }

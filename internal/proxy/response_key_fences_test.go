@@ -38,7 +38,8 @@ func oldCompatQueryFences(r *http.Request, query string) string {
 		streamLevelSeriesResponseKeyVersion(query) +
 		emptyWithoutOperandResponseKeyVersion(query) +
 		countVarianceResponseKeyVersion(query) +
-		vectorChainResponseKeyVersion(query)
+		vectorChainResponseKeyVersion(query) +
+		deviationSeriesHashResponseKeyVersion(query)
 }
 
 func oldCompatQueryRangeFences(r *http.Request, query string) string {
@@ -103,6 +104,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	key.WriteString(listedWindowsResponseKeyVersion(r, query))
 	key.WriteString(countVarianceResponseKeyVersion(query))
 	key.WriteString(vectorChainResponseKeyVersion(query))
+	key.WriteString(deviationSeriesHashResponseKeyVersion(query))
 	return key.String()
 }
 

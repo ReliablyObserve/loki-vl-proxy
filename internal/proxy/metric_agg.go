@@ -271,11 +271,63 @@ func postAggOperandText(postAgg instantMetricPostAgg, translate func(string) (st
 	return translate(postAgg.inner)
 }
 
+// deviationIdentityAhead marks a range request of a stddev or stdvar by labels whose series-level form
+// (postAggTranslatedText) is the dynamic identity of a parser of every key over a range longer than the step, as
+// dynamicIdentityWindows marks that form's own request: its operand is translated with the series hash ahead of the
+// unwrap gate (lower.Profile IdentityAhead), so the window evaluator merges each series' anchored buckets into Loki's
+// windows before the deviation folds the series. Any other request is returned as it is.
+func (p *Proxy) deviationIdentityAhead(r *http.Request, postAgg instantMetricPostAgg) *http.Request {
+	if postAgg.name != "stddev" && postAgg.name != "stdvar" || postAgg.outer != nil {
+		return r
+	}
+	form, rewritten := postAggTranslatedText(postAgg)
+	if !rewritten || streamIdentityOnly(r.Context()) || identityAhead(r.Context()) {
+		return r
+	}
+	step, ok := parsePositiveStepDuration(r.FormValue("step"))
+	window, windowed := dynamicWindowRange(form)
+	if !ok || !windowed || window <= step || listedIdentity(form) || !p.dynamicUnwrapIdentity(p.labelsFor(r.Context()), form) ||
+		!identityAheadWritten(form) {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), identityAheadKey{}, true))
+}
+
+// deviationSeriesHashResponseVersion fences the answers cached before a stddev or stdvar by labels of a label unwrapped
+// after a parser read its operand's series by the series hash on every request kind (deviationIdentityAhead, the min
+// by form over max_over_time in postAggTranslatedText): Loki's series on fewer request kinds then
+// (internal/querycorpus TestVectorChainsMatchLoki).
+const deviationSeriesHashResponseVersion = "@deviation-series-hash-v1:"
+
+// deviationSeriesHashResponseKeyVersion is the fence of a query whose plan holds such a stddev or stdvar
+// (lower.HoldsParsedLabelDeviation), read from the query's shared plan after a text screen for its words (read as
+// dynamicQuery lower cases the keywords; a word with U+0130 is compared case-folded), so no other query's key changes.
+func deviationSeriesHashResponseKeyVersion(query string) string {
+	query = dynamicQuery(query)
+	other := strings.Contains(query, "İ")
+	if !containsWord(query, "unwrap", other) || !containsWord(query, "std", other) {
+		return ""
+	}
+	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.HoldsParsedLabelDeviation(plan) {
+		return deviationSeriesHashResponseVersion
+	}
+	return ""
+}
+
 // postAggTranslatedText is the text postAggOperandText translates first for postAgg: for a stddev or stdvar by labels
-// of an operand with a parser, its series-level max by form (rewritten), else the operand.
+// of an operand with a parser, its series-level max by form (rewritten), else the operand. Over max_over_time the
+// form is a min by: a max by of max_over_time folds the rows of its groups in one stats pipe (no series identity to
+// cut out), where a min by keeps each series' maximum in its first stats pipe, as the max by form keeps every other
+// function's.
 func postAggTranslatedText(postAgg instantMetricPostAgg) (text string, rewritten bool) {
 	if g := postAgg.grouping; g != nil && !g.Without && len(g.Labels) > 0 && postAggParserStageRE.MatchString(postAgg.inner) {
-		return "max by (" + strings.Join(g.Labels, ", ") + ") (" + postAgg.inner + ")", true
+		level := "max"
+		if expr, ok := sharedLogQLExpr(postAgg.inner); ok {
+			if ra, ok := expr.(*logqlpkg.RangeAggregation); ok && ra.Op == logqlpkg.RangeMaxOverTime {
+				level = "min"
+			}
+		}
+		return level + " by (" + strings.Join(g.Labels, ", ") + ") (" + postAgg.inner + ")", true
 	}
 	return postAgg.inner, false
 }
@@ -813,6 +865,7 @@ func (p *Proxy) handleRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 // ranking read (rankingRelabel), applied to the answer last.
 func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, postAgg instantMetricPostAgg, relabel labelTransforms) {
 	silent := queryStepsSilent(r.Context())
+	r = p.deviationIdentityAhead(r, postAgg)
 	translatedInner, err := p.translatePostAggOperand(r.Context(), postAgg)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))

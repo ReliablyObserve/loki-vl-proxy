@@ -115,6 +115,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	}
 	b.add(countVarianceResponseKeyVersion(query))
 	b.add(vectorChainResponseKeyVersion(query))
+	b.add(deviationSeriesHashResponseKeyVersion(query))
 	if site == responseKeyCompatQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
