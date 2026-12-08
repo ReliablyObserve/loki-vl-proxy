@@ -34,7 +34,10 @@ why: |
   at most two samples per series and step whatever the rows, and the series are held
   to the series limit through the limit resolver (seriesLimitCollecting with the
   tenant's max_query_series) as each part is merged: Loki's own series-limit answer.
-  Only a single nanosecond whose rows pass a bound keeps that bound's error. A
+  Only a single nanosecond whose rows pass a bound keeps that bound's error. A read
+  whose first row alone passes a byte bound (the decoded body, or the bytes of the
+  rows) keeps it at once, without splitting the window: no span holding the row fits
+  (TestOrderedJSONGridRowsStopOnRowOverBound). A
   pipeline error answer (JSONParserErr) is the same from one read and from chunks
   (TestOrderedJSONGridRowsMatchOneRead).
 
