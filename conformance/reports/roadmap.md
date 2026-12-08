@@ -7,7 +7,7 @@ The proxy serves Loki's read API; write endpoints such as push are not supported
 ## Where we are
 
 - Read endpoints with a test comparing the proxy against Loki: **70%**
-- Behaviour and feature items: **12 proven**, 30 partial, 3 gaps, 0 waived, 22 with no state recorded
+- Behaviour and feature items: **12 proven**, 30 partial, 3 gaps, 0 waived, 23 with no state recorded
 
 
 ## Next: unproven behaviour
@@ -88,6 +88,7 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | — | 0 / 0 | 5 | — |
 | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | — | 0 / 0 | 18 | — |
 | `client-authentication` — Caller authentication is off by default; on, every route but the probes, /metrics and the peer routes needs a Basic or bearer credential | — | 0 / 0 | 5 | — |
+| `docs-site-published-path` — The documentation site is built for the path GitHub Pages serves it at | — | 0 / 0 | 1 | — |
 | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | — | 1 / 1 | 11 | — |
 | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | — | 0 / 0 | 3 | — |
 | `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | — | 0 / 0 | 6 | — |

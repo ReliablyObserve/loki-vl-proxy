@@ -69,7 +69,8 @@ gap:
   loki: 'a quoted logfmt value is decoded with JSON escapes and \'' (recorded pipeline answers, logfmt_quoted_escapes)'
   proxy: 'a quoted value holding \'' set no label, so a key beside a stream label of its name set no name_extracted'
   planned_test: 'TestLogfmtQuotedEscapesMatchRecordedLoki, TestParsedValueRestrictionGridKeepsLikeLoki'
-  fixed_by: "this change"
+  fixed_by: "#2078"
+  note: 'Reported in issue #2032.'
   clusters: []
   visual: none
   visual_reason: 'the visual stack''s log generator writes no logfmt line with \'' inside a quoted value, so no Grafana page over its data reads such a line; the difference is shown by the recorded per-line differentials'

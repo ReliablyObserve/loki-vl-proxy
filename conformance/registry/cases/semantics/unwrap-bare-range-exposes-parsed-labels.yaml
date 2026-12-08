@@ -43,7 +43,7 @@ compare:
     One series per stream, labelled with the stream labels only.
 gap:
   status: fixed
-  fixed_by: 'verified against recorded Loki answers in the extraction-list differential'
+  fixed_by: "#1599"
   visual: none
   visual_reason: 'no code change: the answer already matched; the series labels are held by the recorded Loki differential (API), and the Explore graph of the stack check shows them'
   impact: explore-visible
@@ -52,5 +52,5 @@ gap:
   loki: 'the series are the stream plus the labels the parsers extract, less the unwrapped one (268 series on Loki against 2035 on the proxy, in this case)'
   proxy: 'a series per stream and per value of every parsed key'
   planned_test: 'TestExtractionListIdentityMatchLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.53.0); TestCompat_UnwrapBareRangeSeriesLabels (test/e2e-compat, group core) over rate and the over-time functions, extraction list, range and instant'
-  note: 'Found while fixing semantics/unwrap-sum-without-collapses; related semantics/unwrap-per-series-identity-raw-rows and profiles/json-extraction-list-exposes-only-listed (the same for log queries).'
+  note: 'Verified against recorded Loki answers in the extraction-list differential. Found while fixing semantics/unwrap-sum-without-collapses; related semantics/unwrap-per-series-identity-raw-rows and profiles/json-extraction-list-exposes-only-listed (the same for log queries).'
   clusters: []

@@ -82,7 +82,7 @@ compare:
     One series, Loki's window sum at every step.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#885"
   impact: explore-visible
   effort: M
   area: 'internal/proxy unwrap_samples.go unwrapWindowBuckets, unwrapBucketAgg, mergeUnwrapBuckets; range_metric_compat.go handleStatsCompatRange, buildHitsRangeMetricMatrix'

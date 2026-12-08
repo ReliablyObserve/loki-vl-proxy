@@ -32,7 +32,7 @@ compare:
   expect: "Loki's 400: sort and sort_desc doesn't allow grouping by."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1434"
   impact: api-only
   effort: S
   area: "internal/logql validation of sort and sort_desc"
