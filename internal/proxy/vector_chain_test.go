@@ -216,6 +216,22 @@ func TestFoldedAggregationResponseSplitsAnOversizedRange(t *testing.T) {
 	if got := p.foldedAggregationResponse(r, tooLarge, fold, "vector", 0); got.code != http.StatusInternalServerError {
 		t.Fatalf("an instant answered %d", got.code)
 	}
+	// a half that fails answers its failure; merged halves past the series limit answer the limit error
+	leftFails := func(r *http.Request) *bufferedResponseWriter {
+		if r.FormValue("start") == "0" && r.FormValue("end") != "240" {
+			return &bufferedResponseWriter{code: http.StatusBadRequest, body: []byte("left")}
+		}
+		return evaluate(r)
+	}
+	if got := p.foldedAggregationResponse(r, leftFails, fold, "matrix", 0); got.code != http.StatusBadRequest || string(got.body) != "left" {
+		t.Fatalf("a failed half answered %d %s", got.code, got.body)
+	}
+	limited := newTestProxy(t, "http://127.0.0.1:1")
+	limited.maxStatsQuerySeries = 1
+	keep := func(body []byte) []byte { return body }
+	if got := limited.foldedAggregationResponse(r, evaluate, keep, "matrix", 0); got.code != http.StatusBadRequest || !strings.Contains(string(got.body), "series") {
+		t.Fatalf("two merged series over a limit of one answered %d %s", got.code, got.body)
+	}
 }
 
 // The `without ()` rewrite reads a root sum, avg, min or max `without ()` as its operand, except over the lines of a
@@ -241,6 +257,61 @@ func TestEmptyWithoutRootKeepsEveryKeyLogRanges(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", c.query, got, c.want)
+		}
+	}
+}
+
+// An exact repeat of a vector chain on query_range at a settled window reads nothing from VictoriaLogs (the chain's
+// answer is cached), for a range by and for a nest. An instant repeat sends what the first request sent, as these
+// queries do on the routes that answered them before the chain route (1 request for the range by, 3 for the nest).
+//
+// conformance: semantics/aggregation-over-range-by-not-applied, semantics/nested-aggregation-outer-by-native-routes
+func TestVectorChainExactRepeatReadsNoBackend(t *testing.T) {
+	rows, fixtureEnd := extractionListFixture()
+	end := time.Now().Add(-2 * time.Hour).Truncate(time.Minute).UnixNano()
+	for i := range rows {
+		rows[i].TS += end - fixtureEnd
+	}
+	for _, query := range []string{
+		`max(max_over_time({app="uw"} | logfmt amount | unwrap amount [5m]) by (pod))`,
+		`sum by (ns) (sum without (pod) (max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m])))`,
+	} {
+		for _, mode := range extractionListModes[1:] {
+			t.Run(mode.name+"/"+query[:12], func(t *testing.T) {
+				emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.52.0"}
+				inner := emu.Handler()
+				calls := 0
+				backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasPrefix(r.URL.Path, "/select/logsql/") {
+						calls++
+					}
+					inner.ServeHTTP(w, r)
+				}))
+				defer backend.Close()
+				p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0", BackendVersionCheckTimeout: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = p.Shutdown(context.Background()) }()
+				if err := p.ValidateBackendVersionCompatibility(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				params := url.Values{"query": {query}, "start": {strconv.FormatInt(end/1e9-900, 10)},
+					"end": {strconv.FormatInt(end/1e9, 10)}, "step": {mode.step}}
+				var bodies [2]string
+				var counts [2]int
+				for i := range bodies {
+					before := calls
+					res := doCompatProxyRequest(p, mode.target+params.Encode(), map[string]string{"X-Scope-OrgID": "0"})
+					if res.Code != http.StatusOK {
+						t.Fatalf("%d %.200s", res.Code, res.Body.String())
+					}
+					bodies[i], counts[i] = res.Body.String(), calls-before
+				}
+				if counts[0] == 0 || counts[1] != 0 || bodies[0] != bodies[1] {
+					t.Fatalf("first %d calls, repeat %d calls (want 0), same answer %v", counts[0], counts[1], bodies[0] == bodies[1])
+				}
+			})
 		}
 	}
 }
