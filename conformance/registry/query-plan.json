@@ -1,9 +1,9 @@
 {
   "description": "Ratchets of the query plan (internal/queryplan), one section per gate; a count may only fall, and LVP_QUERY_PLAN_UPDATE=1 rewrites the section of the test that ran. `logical` is the logical plan built from every query of the plan corpus (the curated sources and the capture sample): how many rows parse and build (all of them), and the spots the plan still holds as text, per construct (typing them lowers the count). `logical_key_sound` is, per profile, how the logical keys group the corpus and what the string translator wrote for the queries of a group: no group may differ in structure. `predicate_parity` is, per attribute of the resolver (queryplan.Resolve), the text predicate it replaces and every corpus row where the two differ, each with its reason (internal/proxy TestPlanPredicateParity: an unexplained or stale row fails).",
   "logical": {
-    "rows": 3032,
-    "parsed": 2946,
-    "built": 2946,
+    "rows": 3033,
+    "parsed": 2947,
+    "built": 2947,
     "untyped_by_construct": {
       "labelfilter_untyped": 0,
       "line_format_raw": 3,
@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 2946,
-      "keys": 2891,
+      "rows": 2947,
+      "keys": 2892,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -313,7 +313,7 @@
       "the plan does not route it: RangeAgg route spelling": 2,
       "the plan does not route it: RangeAgg route unwrap absent": 9,
       "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 171,
+      "the plan does not route it: RangeAgg route unwrap pipeline": 172,
       "the plan does not route it: RangeAgg route unwrap quantile": 70,
       "the plan does not route it: RangeAgg route unwrap rate": 2,
       "the plan does not route it: RangeAgg route unwrap rate_counter": 8,
@@ -554,8 +554,8 @@
     }
   },
   "route_parity": {
-    "rows": 2905,
-    "runs": 29050,
+    "rows": 2906,
+    "runs": 29060,
     "profiles": [
       "instant",
       "step=range",
@@ -612,7 +612,7 @@
       "RangeAgg route pipeline": 1290,
       "RangeAgg route unwrap absent": 90,
       "RangeAgg route unwrap grouping": 30,
-      "RangeAgg route unwrap pipeline": 1710,
+      "RangeAgg route unwrap pipeline": 1720,
       "RangeAgg route unwrap quantile": 700,
       "RangeAgg route unwrap rate": 20,
       "RangeAgg route unwrap rate_counter": 80,
@@ -657,7 +657,7 @@
       "VectorLit": 10
     },
     "statuses": {
-      "200": 28256,
+      "200": 28266,
       "400": 764,
       "500": 30
     },
@@ -665,7 +665,7 @@
       "24h chunk/BinOp": "9d1ad7c9c0f6a561",
       "24h chunk/LabelReplace": "a1bd9ffca892e9b5",
       "24h chunk/LogSelect": "38988a7dd2a975b6",
-      "24h chunk/RangeAgg": "d328ac97c1ed3dad",
+      "24h chunk/RangeAgg": "79b4b770209400ba",
       "24h chunk/Rank": "1eb35c97d4c93aed",
       "24h chunk/Scalar": "b01ddfee0a162681",
       "24h chunk/VectorAgg": "11b48330ea0d8d4f",
@@ -673,7 +673,7 @@
       "instant/BinOp": "f9ff490f83f7613b",
       "instant/LabelReplace": "75c3d8becb490ceb",
       "instant/LogSelect": "e73dcfe88070a291",
-      "instant/RangeAgg": "0ce80acf24d9d4bd",
+      "instant/RangeAgg": "f6ec861a0bc7d3b8",
       "instant/Rank": "bd62d50cbe0007dc",
       "instant/Scalar": "058ee94c303a0c46",
       "instant/VectorAgg": "7eb9fcf89fe56baa",
@@ -681,7 +681,7 @@
       "step\u003crange/BinOp": "83391b3316b37bfb",
       "step\u003crange/LabelReplace": "d93904cce8c8f2b7",
       "step\u003crange/LogSelect": "38988a7dd2a975b6",
-      "step\u003crange/RangeAgg": "4085b4415ee9d3b2",
+      "step\u003crange/RangeAgg": "1eb7bfdc554f2b9c",
       "step\u003crange/Rank": "041961c44352237b",
       "step\u003crange/Scalar": "b01ddfee0a162681",
       "step\u003crange/VectorAgg": "5ed40dffd9da1cc7",
@@ -689,7 +689,7 @@
       "step=range/BinOp": "3a33fef69b54a59b",
       "step=range/LabelReplace": "11299881b1ab36d2",
       "step=range/LogSelect": "38988a7dd2a975b6",
-      "step=range/RangeAgg": "ff3923f9993afd80",
+      "step=range/RangeAgg": "ec48ffbaabe20a65",
       "step=range/Rank": "8a1b8e46fa6be36d",
       "step=range/Scalar": "b01ddfee0a162681",
       "step=range/VectorAgg": "3f106cb9137957ff",
@@ -697,7 +697,7 @@
       "step\u003erange/BinOp": "83264f25d786d011",
       "step\u003erange/LabelReplace": "efb1613da1a78eff",
       "step\u003erange/LogSelect": "38988a7dd2a975b6",
-      "step\u003erange/RangeAgg": "baff2ed6a2867670",
+      "step\u003erange/RangeAgg": "a572d9ad496ff197",
       "step\u003erange/Rank": "877ea7a76bda4e77",
       "step\u003erange/Scalar": "b01ddfee0a162681",
       "step\u003erange/VectorAgg": "e6f1546e52485cf0",
@@ -707,7 +707,7 @@
       "24h chunk/BinOp": "e4929fa5d220865f",
       "24h chunk/LabelReplace": "05641173f78d4014",
       "24h chunk/LogSelect": "1baaa7cf2dc84759",
-      "24h chunk/RangeAgg": "253372c347a88099",
+      "24h chunk/RangeAgg": "13e7d609da57dd37",
       "24h chunk/Rank": "e1a45e7e6335c686",
       "24h chunk/Scalar": "4989874b8a3c42dc",
       "24h chunk/VectorAgg": "e217dad041bceadd",
@@ -715,7 +715,7 @@
       "instant/BinOp": "1d4bf9dc96ff938d",
       "instant/LabelReplace": "48a551a782315917",
       "instant/LogSelect": "873437c8562d2138",
-      "instant/RangeAgg": "767806dfbeed7e6d",
+      "instant/RangeAgg": "cf62c40603ca2ff8",
       "instant/Rank": "0a57aa50a7da153a",
       "instant/Scalar": "4989874b8a3c42dc",
       "instant/VectorAgg": "09ad2b3a0f1bee20",
@@ -723,7 +723,7 @@
       "step\u003crange/BinOp": "4b451d1eaafaaeaa",
       "step\u003crange/LabelReplace": "2fd00ac122e98a46",
       "step\u003crange/LogSelect": "cfa3201af87d05df",
-      "step\u003crange/RangeAgg": "22cfdc9ce4eb8286",
+      "step\u003crange/RangeAgg": "3f2ae731341dcaf5",
       "step\u003crange/Rank": "f2cb1cf441bba5db",
       "step\u003crange/Scalar": "4989874b8a3c42dc",
       "step\u003crange/VectorAgg": "5e2dec3947fe56ed",
@@ -731,7 +731,7 @@
       "step=range/BinOp": "bc5adfd308c1a1f8",
       "step=range/LabelReplace": "7b94f39112920fda",
       "step=range/LogSelect": "cfa3201af87d05df",
-      "step=range/RangeAgg": "f4a1d9015f485cfa",
+      "step=range/RangeAgg": "3d4b4694f230374f",
       "step=range/Rank": "7dedb7de3666376f",
       "step=range/Scalar": "4989874b8a3c42dc",
       "step=range/VectorAgg": "8961ffb0830ce965",
@@ -739,7 +739,7 @@
       "step\u003erange/BinOp": "4f54763567a9f72b",
       "step\u003erange/LabelReplace": "f51a79529916176a",
       "step\u003erange/LogSelect": "cfa3201af87d05df",
-      "step\u003erange/RangeAgg": "946b7c2fa22ef28e",
+      "step\u003erange/RangeAgg": "cb488f20c241c9fa",
       "step\u003erange/Rank": "1e54fa119fe60ee1",
       "step\u003erange/Scalar": "4989874b8a3c42dc",
       "step\u003erange/VectorAgg": "bef255148115f4eb",
@@ -765,8 +765,8 @@
         "repeat_runs": 2
       },
       "24h chunk/RangeAgg": {
-        "runs": 1270,
-        "cold": 1679,
+        "runs": 1272,
+        "cold": 1681,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -813,8 +813,8 @@
         "repeat_runs": 0
       },
       "instant/RangeAgg": {
-        "runs": 1270,
-        "cold": 1343,
+        "runs": 1272,
+        "cold": 1345,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -861,8 +861,8 @@
         "repeat_runs": 2
       },
       "step\u003crange/RangeAgg": {
-        "runs": 1270,
-        "cold": 1629,
+        "runs": 1272,
+        "cold": 1631,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -909,8 +909,8 @@
         "repeat_runs": 2
       },
       "step=range/RangeAgg": {
-        "runs": 1270,
-        "cold": 1583,
+        "runs": 1272,
+        "cold": 1585,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -957,8 +957,8 @@
         "repeat_runs": 2
       },
       "step\u003erange/RangeAgg": {
-        "runs": 1270,
-        "cold": 1597,
+        "runs": 1272,
+        "cold": 1599,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -989,9 +989,9 @@
     }
   },
   "shadow": {
-    "rows": 27138,
+    "rows": 27147,
     "profiles": 12,
-    "native": 24971,
+    "native": 24980,
     "native_proxy_evaluated": 4671,
     "native_loki_held": 1937,
     "mismatches": 0,
