@@ -41,7 +41,7 @@ compare:
     200 with Loki's answer.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1210"
   impact: api-only
   effort: M
   area: 'internal/logql parser (lexer: comments, signed durations, flags) + translator'

@@ -1,0 +1,31 @@
+id: quality/caller-authentication
+title: 'Optional caller authentication with Basic and bearer credentials, without TLS'
+pending: true
+proves:
+  - client-authentication
+consumer: operator
+why: |
+  The proxy did not authenticate callers; the documented options were a gateway in front or client certificates
+  (issue #1784). The issue asked for Basic and bearer credentials on the read API from a mounted users file, exempt
+  probe, metrics and peer paths, the user as the request identity, an optional tenant pin, chart options and a failure
+  metric.
+request:
+  scope: build
+  entry: 'go test ./internal/clientauth ./internal/proxy -run "^(TestAuthenticate_|TestParse|TestClientAuth_)"; go test -tags=helm ./test/helm -run "^TestClientAuthMountsTheUsersFile$"'
+compare:
+  mode: exact
+  expect: |
+    Off by default with the mux unchanged; on, every registered route but the probes, /metrics and the peer routes
+    answers 401 with WWW-Authenticate without a valid credential, a pinned user reaches only its tenant, and the failure
+    reason is counted without the credential.
+gap:
+  status: fixed
+  fixed_by: "#1797"
+  impact: edge
+  effort: M
+  area: 'internal/clientauth; internal/proxy WithClientAuth; charts/loki-vl-proxy clientAuth'
+  loki: 'n/a (Loki leaves caller authentication to a gateway; the proxy offers it as an option)'
+  proxy: 'no caller authentication without a gateway or client certificates'
+  planned_test: 'TestClientAuth_EveryRegisteredRouteIsProtectedOrExempt, TestClientAuth_AnswersAndMetrics, TestClientAuth_TenantPinAndCacheIsolation (internal/proxy); TestAuthenticate_BasicAndBearer, FuzzParseAuthorization (internal/clientauth); TestClientAuthMountsTheUsersFile (test/helm, helm job)'
+  note: 'Reported in issue #1784.'
+  clusters: []

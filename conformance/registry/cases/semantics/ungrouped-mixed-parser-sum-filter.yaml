@@ -105,7 +105,7 @@ gap:
   loki: 'both parsers run on every line; a filter on __error__ reads the parsers'' error (recorded: mixed_parser_forward_order, mixed_parser_forward_order_sum, mixed_parser_ungrouped_sum)'
   proxy: 'the parser probe removed one parser, so the lines only the other reads lost the filtered label'
   planned_test: 'TestMixedParserForwardOrderMatchesRecordedLoki, TestMixedParserForwardOrderSumsMatchLoki, TestMixedParserUngroupedSumMatchesLoki, TestPresenceClassGuardsMatchRecordedLoki, TestPresenceClassGuardsMatchEvaluatorGenerated'
-  fixed_by: "this change"
+  fixed_by: "#1998"
   clusters: []
   visual: none
   visual_reason: 'no Grafana page over the visual stack''s data sends an ungrouped sum with a label filter after both parsers; Logs Drilldown sends the unfiltered sum (semantics/ungrouped-sum-skips-parsers). The difference is shown by the recorded differentials and the case stream of test/casefixtures'

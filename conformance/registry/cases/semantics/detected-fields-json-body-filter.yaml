@@ -21,7 +21,7 @@ compare:
   expect: A nonempty sample of the matching JSON lines with the same field labels, parser hints, types and counts as Loki.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1711"
   impact: drilldown-visible
   effort: S
   area: internal/proxy/drilldown.go sampledFieldsFilterQuery

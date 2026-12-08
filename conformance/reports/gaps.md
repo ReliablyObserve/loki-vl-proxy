@@ -83,6 +83,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | data_quality | `data-density-and-chart-quality` — Chart density, zero-fill and high-cardinality behaviour | 6 | 0 | gap |
 | data_quality | `data-probing-and-freshness` — Probes the proxy runs, and their cost and staleness | 12 | 3 | gap |
 | semantics | `delete-api-requires-token` — The delete API is closed unless the caller presents its own delete token | 5 | 4 | proven |
+| architecture | `docs-site-published-path` — The documentation site is built for the path GitHub Pages serves it at | 1 | 1 | unknown |
 | resource_control | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | 14 | 0 | proven |
 | semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 24 | 11 | unknown |
 | semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
@@ -174,6 +175,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/two-parsers-keep-one` | 5 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
+| `semantics/patterns-history-window-reads` | 1 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `semantics/patterns-history-window-row-bound` | 1 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `semantics/ip-filter-json-stats-pushdown` | 3 | 1.08s (IP4 count, json ip=ip(CIDR), 24h) | 0.70s | 0.01s | 0.01s | — |
 | `semantics/ip-label-filter-missing-label` | 3 | 1.08s (IP4 count, json ip=ip(CIDR), 24h) | 0.70s | 0.01s | 0.01s | — |

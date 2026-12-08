@@ -1,0 +1,37 @@
+id: semantics/parsed-empty-key-over-structured-metadata
+title: An empty or missing parsed key over structured metadata of its name answers differently, with the names listed too (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Structured metadata is a stored non-stream field in VictoriaLogs, which the stream label listing does not hold. Loki
+  compares and groups the metadata value where the line's key of the name is empty or missing.
+
+  A sum whose unpack keeps the stored fields reads the stored value and matches Loki
+  (semantics/parsed-empty-key-before-stream-label-listing). The rest differs before and after the listing, recorded by
+  TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0):
+    - `sum by (status)` over the compared name, which keeps the earlier text;
+    - log queries (`{app="d"} | json | status >= 500`, the logfmt form, and a line repeated with other metadata),
+      which drop lines Loki keeps.
+request:
+  scope: query-grammar
+  entry: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the runs over apps d, r and m'
+  setup: 'Send {app="d"} | json | status >= 500 over lines with an empty status key and status structured metadata.'
+compare:
+  mode: exact
+  fields: [status, streams, series labels, values]
+  expect: 'Loki''s lines and series, which compare the structured metadata value.'
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/queryplan/lower (the unpack of a parser stage); the entry labels of a log answer'
+  loki: 'the structured metadata value is compared; the parsed key is status_extracted'
+  proxy: 'the parsed empty key, which drops the line'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, held in jsonNumberInstantKnown)'
+  clusters: []
+  visual: none
+  visual_reason: 'the stack seeds no structured metadata named like an empty JSON key under a number filter'

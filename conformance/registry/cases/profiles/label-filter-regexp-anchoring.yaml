@@ -48,7 +48,7 @@ compare:
     (here svc api, api-gateway and my-api).
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#909"
   impact: explore-visible
   effort: S
   area: 'internal/translator/label_matcher_regexp.go lokiLabelFilterPattern + labelFilterRegexpFieldFilter (label filters, sanitized-key variants, service_name label filter)'

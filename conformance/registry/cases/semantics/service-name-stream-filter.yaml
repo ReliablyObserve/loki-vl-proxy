@@ -56,3 +56,16 @@ compare:
   expect: |
     The answer the proxy gives without the flag, which is Loki's: the same streams, lines and values; only the
     VictoriaLogs reads change.
+gap:
+  status: fixed
+  fixed_by: "#1772"
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/translate service_name stream filter (-service-name-stream-label-only); internal/proxy/service_name_stream_filter.go'
+  loki: 'a service_name selector reads only the streams of that service (Loki indexes the service_name it derives at ingest)'
+  proxy: 'the derived service_name filter, one OR branch per source field and no stream filter, made VictoriaLogs read every stream of the window (8.7 s and 20 s Drilldown calls in the report)'
+  planned_test: 'TestServiceNameStreamLabelOnly_SendsTheStreamFilter, TestServiceNameStreamFilterKeepsEveryDerivedRow, TestServiceNameStreamFilterAnswersOnVictoriaLogs (v1.49.0, v1.54.0); e2e TestCompat_ServiceNameStreamFilterLikeLoki (core), TestVLCapability_ServiceNameStreamFilterLikeLoki (vl-pinned)'
+  note: 'Reported in issue #1763. Opt in (-service-name-stream-label-only, off by default): the A/B stack runs without it, so no bench/ab shape holds its speed; the stream filter the read sends is held by TestServiceNameStreamLabelOnly_SendsTheStreamFilter and the answers by the e2e comparison with Loki.'
+  clusters: []
+  visual: 'none'
+  visual_reason: 'the answers are the ones the proxy gives without the flag; only the VictoriaLogs reads change'

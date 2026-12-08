@@ -34,7 +34,7 @@ compare:
   expect: "Loki's 400 syntax error at the stage after unwrap."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1450"
   impact: api-only
   effort: S
   area: "internal/logql parser parseUnwrap (stages after the unwrap)"

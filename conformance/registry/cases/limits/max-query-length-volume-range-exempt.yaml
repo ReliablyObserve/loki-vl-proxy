@@ -33,7 +33,7 @@ compare:
     parameter` only at 20000h and beyond.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1489"
   impact: api-only
   effort: S
   area: 'internal/proxy request_params.go (no length check on the volume_range route)'

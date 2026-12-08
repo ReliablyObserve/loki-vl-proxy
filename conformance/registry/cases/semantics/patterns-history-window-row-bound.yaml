@@ -80,7 +80,7 @@ compare:
     nothing (TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers).
 gap:
   status: fixed
-  fixed_by: 'this change'
+  fixed_by: "#1989"
   impact: drilldown-visible
   visual: none
   visual_reason: 'the overflow needs a selector whose 21h timeline holds more rows than -patterns-max-counts-rows; the visual-smoke data set does not reach it, so its pages answer alike on main and the change. Shown in a local Logs Drilldown capture (env=production over 24h on the A/B data: the change charts the whole day, main its last three hours) and pinned by the unit, VictoriaLogs-oracle and peer tests'
