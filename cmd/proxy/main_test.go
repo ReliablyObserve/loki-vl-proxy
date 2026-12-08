@@ -731,7 +731,7 @@ func TestApplyEnvOverrides(t *testing.T) {
 		"LABEL_STYLE":                 "underscores",
 		"FIELD_MAPPING":               `[{"vl_field":"service.name","loki_label":"service_name"}]`,
 		"METADATA_FIELD_MODE":         "native",
-		"EXTRA_LABEL_FIELDS":          "host.id,custom.pipeline.processing",
+		"EXTRA_LABEL_FIELDS":          "host.id,custom.stage.name",
 		"OTEL_SERVICE_NAME":           "custom-proxy",
 		"OTEL_SERVICE_NAMESPACE":      "platform",
 		"OTEL_SERVICE_INSTANCE_ID":    "proxy-1",
@@ -753,7 +753,7 @@ func TestApplyEnvOverrides(t *testing.T) {
 	if got.otlpCompression != "gzip" || got.labelStyle != "underscores" || got.metadataFieldMode != "native" {
 		t.Fatalf("unexpected style/compression override result: %+v", got)
 	}
-	if got.extraLabelFields != "host.id,custom.pipeline.processing" {
+	if got.extraLabelFields != "host.id,custom.stage.name" {
 		t.Fatalf("unexpected extra label fields override result: %+v", got)
 	}
 	if got.serviceName != "custom-proxy" || got.serviceNamespace != "platform" || got.serviceInstanceID != "proxy-1" || got.deploymentEnv != "prod" {
@@ -1235,7 +1235,7 @@ func TestBuildProxyConfig(t *testing.T) {
 		metadataFieldMode:               "hybrid",
 		fieldMappingJSON:                `[{"vl_field":"service.name","loki_label":"service_name"}]`,
 		streamFieldsCSV:                 "app,namespace",
-		extraLabelFieldsCSV:             "host.id,custom.pipeline.processing",
+		extraLabelFieldsCSV:             "host.id,custom.stage.name",
 		labelValuesIndexedCache:         true,
 		labelValuesHotLimit:             250,
 		labelValuesIndexMaxEntries:      12345,
@@ -1344,7 +1344,7 @@ func TestBuildProxyConfig(t *testing.T) {
 	if len(got.StreamFields) != 2 || got.StreamFields[0] != "app" {
 		t.Fatalf("unexpected stream fields: %+v", got.StreamFields)
 	}
-	if len(got.ExtraLabelFields) != 2 || got.ExtraLabelFields[0] != "host.id" || got.ExtraLabelFields[1] != "custom.pipeline.processing" {
+	if len(got.ExtraLabelFields) != 2 || got.ExtraLabelFields[0] != "host.id" || got.ExtraLabelFields[1] != "custom.stage.name" {
 		t.Fatalf("unexpected extra label fields: %+v", got.ExtraLabelFields)
 	}
 	if !got.LabelValuesIndexedCache || got.LabelValuesHotLimit != 250 || got.LabelValuesIndexMaxEntries != 12345 {
