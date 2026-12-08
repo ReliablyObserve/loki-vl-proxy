@@ -264,6 +264,7 @@ func TestEmptyWithoutRootKeepsEveryKeyLogRanges(t *testing.T) {
 // An exact repeat of a vector chain on query_range at a settled window reads nothing from VictoriaLogs (the chain's
 // answer is cached), for a range by and for a nest. An instant repeat sends what the first request sent, as these
 // queries do on the routes that answered them before the chain route (1 request for the range by, 3 for the nest).
+// The route's work is counted as operation="vector_chain" in loki_vl_proxy_internal_operation_total.
 //
 // conformance: semantics/aggregation-over-range-by-not-applied, semantics/nested-aggregation-outer-by-native-routes
 func TestVectorChainExactRepeatReadsNoBackend(t *testing.T) {
@@ -310,6 +311,12 @@ func TestVectorChainExactRepeatReadsNoBackend(t *testing.T) {
 				}
 				if counts[0] == 0 || counts[1] != 0 || bodies[0] != bodies[1] {
 					t.Fatalf("first %d calls, repeat %d calls (want 0), same answer %v", counts[0], counts[1], bodies[0] == bodies[1])
+				}
+				// the route's work is counted once: the repeat is the cache's
+				w := httptest.NewRecorder()
+				p.metrics.Handler(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+				if !strings.Contains(w.Body.String(), `loki_vl_proxy_internal_operation_total{operation="vector_chain",outcome="folded"} 1`) {
+					t.Fatal("the chain route's work is not counted once")
 				}
 			})
 		}

@@ -1106,6 +1106,21 @@ the same tenant scope and text (the `-numeric-filter-probe-*` flags). A duration
 A rising `read_unmarked` share shows queries answered without Loki's conversion errors; `lookup_unconfirmed` should
 stay near zero.
 
+### Vector chains
+
+A `sum`, `avg`, `min`, `max` or `count` over a range function taken per series of a label unwrapped after one `| json`
+or `| logfmt` parser, when the range function has a `by` of its own or two or more such levels are nested
+(`max(first_over_time({app="a"} | logfmt | unwrap n [5m]) by (pod))`), is answered by evaluating its operand as a
+request of its own and folding the levels above it. Each such request the cache does not answer is counted in
+`loki_vl_proxy_internal_operation_total` and timed in `loki_vl_proxy_internal_operation_duration_seconds` with
+`operation="vector_chain"`:
+
+| `outcome` | Counted when | Duration |
+|---|---|---|
+| `folded` | the operand answered and the levels were folded | the operand's evaluation and the fold |
+| `operand_failed` | the operand's handler answered an error, sent as written | until the error |
+| `series_limit` | the folded answer has more series than the tenant's series limit (Loki's error) | the operand's evaluation and the fold |
+
 ### Patterns Snapshot Metrics
 
 These metrics track the proxy-side pattern cache and snapshot lifecycle.

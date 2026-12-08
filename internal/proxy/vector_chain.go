@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -91,6 +92,7 @@ func vectorChainScreen(query string, other bool) bool {
 // the chain's answer only. A range whose operand passes the manual metric response limit is evaluated on halves of its
 // steps (foldedAggregationResponse). store keeps a successful answer (the handler's response cache).
 func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain vectorChain, resultType string, store func([]byte)) int {
+	start := time.Now()
 	evaluate := func(r *http.Request) *bufferedResponseWriter {
 		op := p.evaluateBinaryLogQLOperand(r, chain.operand, resultType)
 		return &bufferedResponseWriter{header: op.header, body: op.body.Bytes(), code: op.status, failure: op.failure}
@@ -100,6 +102,7 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 	copyHeaders(w.Header(), buf.Header())
 	if buf.code != 0 && buf.code != http.StatusOK {
 		// The operand's handler answered through the error layer: sent as written.
+		p.observeInternalOperation(r.Context(), vectorChainOperation, "operand_failed", time.Since(start))
 		setReplayContentType(w, buf.code)
 		w.WriteHeader(buf.code)
 		_, _ = w.Write(buf.body)
@@ -107,8 +110,10 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 	}
 	body, err := capSeriesToLimit(r.Context(), buf.body, p.resolvedMaxStatsQuerySeries(r.Context()))
 	if err != nil {
+		p.observeInternalOperation(r.Context(), vectorChainOperation, "series_limit", time.Since(start))
 		return p.writeErr(w, r.Context(), err)
 	}
+	p.observeInternalOperation(r.Context(), vectorChainOperation, "folded", time.Since(start))
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the fold's own JSON
 	if store != nil {
@@ -116,6 +121,11 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 	}
 	return http.StatusOK
 }
+
+// vectorChainOperation names a vector chain's request in loki_vl_proxy_internal_operation_total and
+// loki_vl_proxy_internal_operation_duration_seconds: the operand's evaluation and the fold, by outcome (folded,
+// operand_failed, series_limit).
+const vectorChainOperation = "vector_chain"
 
 // foldVectorChain applies the levels of a chain (sum, avg, min, max and count), innermost first, to a matrix or
 // vector answer, as the levels of an aggregation over a binary operation are folded (foldBinaryAggregation).
