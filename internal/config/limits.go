@@ -769,13 +769,13 @@ var Limits = []Limit{
 	{
 		Flag:       "binary-metric-max-output-samples",
 		Unit:       "samples",
-		Bounds:     "samples of the answers the proxy evaluates for one request: binary metric expressions (every nested join and scalar comparison draws from one budget) and the range metrics the proxy evaluates itself (quantiles and other window functions over raw rows), and the samples one encoded binary answer holds",
-		Error:      "400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-binary-metric-max-output-samples` with its value as `limit_value`",
+		Bounds:     "samples of the answers the proxy evaluates for one request: binary metric expressions (every nested join and scalar comparison draws from one budget) and the range metrics the proxy evaluates itself (quantiles and other window functions over raw rows, read whole or in time chunks, and the bucket merge of a range function at the root of a parser, whole or in time chunks), and the samples one encoded binary answer holds. Every route a query can take checks it before the answer's first byte",
+		Error:      "400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The default is Loki's largest answer (500 series, Loki's default max_query_series, at 11,000 points), so a request over it is one Loki refuses with its own series-limit 400 at its defaults (semantics/metric-answer-samples-loki-maximum). The request error log line names `limit_flag=-binary-metric-max-output-samples` with its value as `limit_value`",
 		Metric:     "loki_vl_proxy_limit_hits_total{limit=\"binary-metric-max-output-samples\"}",
 		Alert:      "none",
 		LokiParity: "",
 		PerTenant:  true,
-		Sizing:     "1,000,000 samples is about 90 series at Loki's 11,000 points, or 300 series at a 24h query's 3,000 points; the answer is held in memory (about 100 bytes a sample) until it is written. Raise it with replica memory for wide answers; set it per tenant (binary_metric_max_output_samples in -tenant-limits).",
+		Sizing:     "5,500,000 samples is Loki's largest answer: 500 series (Loki's default max_query_series) at Loki's 11,000 points. The proxy holds a sample as 16 bytes until the answer is written, and an answer past -backend-max-buffered-response-bytes streams to the client instead of being held encoded (about 31 bytes a sample on the wire), so a 5,500,000-sample answer holds about 88 MB of samples plus at most the buffered bound of encoded text; the raw rows the answer is evaluated from come on top (measured in process for one 5,500,000-sample quantile_over_time answer over raw rows, the rows included: 363 MiB of heap above the base and 636 MiB peak RSS). Lower it to hold less memory per request; raise it with replica memory for tenants whose max_query_series is above 500; set it per tenant (binary_metric_max_output_samples in -tenant-limits).",
 	},
 	{
 		Flag:       "metric-eval-max-points",

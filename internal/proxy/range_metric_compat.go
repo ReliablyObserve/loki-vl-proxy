@@ -909,13 +909,9 @@ func (p *Proxy) proxyManualRangeMetricRange(w http.ResponseWriter, r *http.Reque
 		return true
 	}
 
-	result, err := buildManualRangeMetricMatrixContext(r.Context(), manualFunc, quantile, series, startTS, endTS, step, origSpec.Window, p.manualSeriesLimit(r.Context()))
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
-		return true
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
+	_, _ = p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildManualRangeMetricMatrixStream(r.Context(), manualFunc, quantile, series, startTS, endTS, step, origSpec.Window, p.manualSeriesLimit(r.Context()), stream)
+	})
 	return true
 }
 
@@ -3054,6 +3050,12 @@ func buildManualRangeMetricMatrix(functionName string, quantile float64, series 
 }
 
 func buildManualRangeMetricMatrixContext(ctx context.Context, functionName string, quantile float64, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxSeries int) ([]byte, error) {
+	return buildManualRangeMetricMatrixStream(ctx, functionName, quantile, series, start, end, step, window, maxSeries, nil)
+}
+
+// buildManualRangeMetricMatrixStream is buildManualRangeMetricMatrixContext whose answer past the buffered bound
+// streams (encodeBinarySeries).
+func buildManualRangeMetricMatrixStream(ctx context.Context, functionName string, quantile float64, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxSeries int, stream *answerStream) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -3080,7 +3082,7 @@ func buildManualRangeMetricMatrixContext(ctx context.Context, functionName strin
 		}
 		return aggregateManualWindow(functionName, quantile, samples, windowStart, windowEnd, window.Seconds())
 	}
-	return encodeWindowMatrix(ctx, keys, metric, value, start, end, step, window)
+	return encodeWindowMatrixStream(ctx, keys, metric, value, start, end, step, window, stream)
 }
 
 // encodeWindowMatrix evaluates every series (keys, in order) at each step of
@@ -3088,6 +3090,11 @@ func buildManualRangeMetricMatrixContext(ctx context.Context, functionName strin
 // answers a series' window given its edges in nanoseconds; false leaves the
 // step out, as Loki does for a window without samples.
 func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key string) map[string]string, value func(key string, windowStart, windowEnd int64) (float64, bool), start, end time.Time, step, window time.Duration) ([]byte, error) {
+	return encodeWindowMatrixStream(ctx, keys, metric, value, start, end, step, window, nil)
+}
+
+// encodeWindowMatrixStream is encodeWindowMatrix whose answer past the buffered bound streams (encodeBinarySeries).
+func encodeWindowMatrixStream(ctx context.Context, keys []string, metric func(key string) map[string]string, value func(key string, windowStart, windowEnd int64) (float64, bool), start, end time.Time, step, window time.Duration, stream *answerStream) ([]byte, error) {
 	if outer := quantileOuterFrom(ctx); outer != nil {
 		var err error
 		if keys, metric, value, err = outer.fold(ctx, keys, metric, value); err != nil {
@@ -3106,6 +3113,7 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 	}
 
 	perSeries := make(map[string]*binaryMatchedSeries)
+	budget := binaryOutputBudget(ctx)
 	for t := start; !t.After(end); t = t.Add(step) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -3124,7 +3132,7 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 			if !ok {
 				continue
 			}
-			if err := checkBinaryOutputSample(ctx); err != nil {
+			if err := budget.takeOutputSample(); err != nil {
 				return nil, err
 			}
 
@@ -3138,11 +3146,34 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 				perSeries[key] = dst
 			}
 
-			dst.points = append(dst.points, []any{lokiSampleSeconds(t.UnixNano()), strconv.FormatFloat(v, 'f', -1, 64)})
+			dst.points = append(dst.points, metricPoint{ts: lokiSampleSeconds(t.UnixNano()), v: v})
 		}
 	}
 
-	return encodeBinarySeriesContext(ctx, perSeries, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return encodeBinarySeries(ctx, perSeries, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+}
+
+// writeEvaluatedAnswer writes the answer build encodes, given the request's stream (nil where the answer stays
+// buffered): past the buffered bound the answer streams (answer_stream.go). An error before its first byte is
+// answered as any error is; an error after it cuts the body off. err is the answer's error.
+func (p *Proxy) writeEvaluatedAnswer(ctx context.Context, w http.ResponseWriter, build func(stream *answerStream) ([]byte, error)) (status int, err error) {
+	stream := p.answerStreamFor(ctx, w)
+	body, err := build(stream)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		return http.StatusOK, nil
+	}
+	if err != nil {
+		return p.writeErr(w, ctx, err), err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
+	return http.StatusOK, nil
 }
 
 // buildHitsRangeMetricMatrix builds a Prometheus matrix response from pre-bucketed
@@ -3529,7 +3560,7 @@ func encodeWindowVector(ctx context.Context, keys []string, metric func(key stri
 		if err := checkBinaryOutputLabels(ctx, labels); err != nil {
 			return nil, err
 		}
-		results[key] = &binaryMatchedSeries{labels: labels, points: [][]any{{lokiSampleSeconds(evalTime.UnixNano()), strconv.FormatFloat(v, 'f', -1, 64)}}}
+		results[key] = &binaryMatchedSeries{labels: labels, points: []metricPoint{{ts: lokiSampleSeconds(evalTime.UnixNano()), v: v}}}
 	}
 
 	return encodeBinarySeriesContext(ctx, results, "vector", executionLimitsFrom(ctx).BufferedBackendBodyBytes)

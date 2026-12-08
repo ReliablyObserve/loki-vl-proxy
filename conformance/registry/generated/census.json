@@ -964,6 +964,9 @@
     "semantics/metadata-routes-validate-before-selector-rule | compare:observed",
     "semantics/metadata-routes-validate-before-selector-rule | gap:fixed",
     "semantics/metadata-routes-validate-before-selector-rule | query",
+    "semantics/metric-answer-samples-loki-maximum | compare:observed",
+    "semantics/metric-answer-samples-loki-maximum | gap:fixed",
+    "semantics/metric-answer-samples-loki-maximum | query",
     "semantics/metric-line-format-level-extracted | compare:observed",
     "semantics/metric-line-format-level-extracted | gap:open",
     "semantics/metric-line-format-level-extracted | query",
@@ -1987,6 +1990,7 @@
     "internal/proxy/binary_division_zero_test.go | semantics/binary-division-by-zero-nan",
     "internal/proxy/binary_empty_without_test.go | cache-response-key-versions",
     "internal/proxy/binary_empty_without_test.go | semantics/binary-operand-without-empty-collapses",
+    "internal/proxy/binary_encoding_stream_test.go | semantics/metric-answer-samples-loki-maximum",
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query",
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_ignoring_matching_test.go | semantics/binary-ignoring-matching",
@@ -4430,12 +4434,12 @@
       "any": 54,
       "api": 129,
       "drilldown": 79,
-      "explore": 310,
+      "explore": 311,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1077,
+      "go": 1079,
       "playwright": 3
     },
     "page_kinds": {
@@ -4457,7 +4461,7 @@
     "shape_covers_distinct": 139,
     "shapes_path_only": 10,
     "unwired_items": 157,
-    "wired_items": 583
+    "wired_items": 585
   },
   "gates": [
     "A/B shape selection",

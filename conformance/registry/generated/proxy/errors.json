@@ -1041,18 +1041,6 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/manual_metric_budget.go writeBoundedBareParserMetric",
-      "writer": "writeErr"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
-      "expression": "r.Context(), err",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
       "where": "internal/proxy/metric_agg.go capFoldedGroups",
       "writer": "writeErr"
     },
@@ -1222,6 +1210,18 @@
       "status": null,
       "status_token": null,
       "where": "internal/proxy/metric_agg.go applyOuterPostAggregation",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "ctx, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/metric_answer_samples.go writeRootMatrix",
       "writer": "writeErr"
     },
     {
@@ -2325,18 +2325,6 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/query_translation.go tryUnwrapViaStatsFastPath",
-      "writer": "writeErr"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
-      "expression": "r.Context(), err",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
       "where": "internal/proxy/query_translation.go proxyBareParserMetricQuery",
       "writer": "writeErr"
     },
@@ -2464,18 +2452,6 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
-      "expression": "r.Context(), err",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
-      "where": "internal/proxy/range_metric_compat.go proxyManualRangeMetricRange",
-      "writer": "writeErr"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
       "expression": "correlationOnly(requestLogContext(w)), err",
       "kind": "layer",
       "message": null,
@@ -2554,6 +2530,18 @@
       "status": null,
       "status_token": null,
       "where": "internal/proxy/range_metric_compat.go proxyManualRangeMetricInstant",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "ctx, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/range_metric_compat.go writeEvaluatedAnswer",
       "writer": "writeErr"
     },
     {
@@ -2961,11 +2949,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 207,
+        "count": 206,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 203,
+        "layer_sites": 202,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2973,6 +2961,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 239
+    "call_sites": 238
   }
 }

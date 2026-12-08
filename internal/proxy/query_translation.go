@@ -2491,13 +2491,11 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	endT := time.Unix(0, endNanos)
 	stepD := time.Duration(stepNanos)
 	// fetchBareParserStatsBuckets applied the series limit.
-	result, err := buildManualRangeMetricMatrixContext(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()))
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
+	if _, err := p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildManualRangeMetricMatrixStream(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()), stream)
+	}); err != nil {
 		return true
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter
 	elapsed := time.Since(start)
 	p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), http.StatusOK), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, false)

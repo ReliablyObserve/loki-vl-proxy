@@ -33,7 +33,7 @@ const (
 	DefaultBinaryMetricMaxEvaluations    = 1024      // -binary-metric-max-evaluations
 	DefaultBinaryMetricMaxDepth          = 64        // -binary-metric-max-depth
 	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
-	DefaultBinaryMetricMaxOutputSamples  = 1_000_000 // -binary-metric-max-output-samples
+	DefaultBinaryMetricMaxOutputSamples  = 5_500_000 // -binary-metric-max-output-samples: Loki's largest answer, 500 series x 11,000 points
 	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
 	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
 	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes

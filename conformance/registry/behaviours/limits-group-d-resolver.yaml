@@ -16,7 +16,10 @@ victorialogs: |
 proxy: |
   Five bounds that were hard-coded are limits registry entries with flags, Helm values and, for the sample and point
   bounds, per-tenant overrides: -binary-metric-max-evaluations (1024), -binary-metric-max-depth (64),
-  -binary-metric-max-operand-samples, -binary-metric-max-output-samples and -metric-eval-max-points (1,000,000 each).
+  -binary-metric-max-operand-samples and -metric-eval-max-points (1,000,000 each), and
+  -binary-metric-max-output-samples (5,500,000, Loki's largest answer: 500 series at 11,000 points, since #2072; checked
+  before the answer's first byte on every route of a proxy-evaluated range metric, see
+  semantics/metric-answer-samples-loki-maximum).
   Each check site measures and asks the limit resolver (internal/proxy/limit_resolver.go, IDs in internal/limitspec),
   which knows the bound's value for the request (resolved once per request: tenant override, then
   -tenant-default-limits, then the flag; a multi-tenant request takes the smallest) and its answer. A join that fails on
@@ -41,6 +44,8 @@ implementation:
   - internal/proxy/binary_scalar.go
   - internal/proxy/range_metric_compat.go
   - internal/proxy/manual_metric_budget.go
+  - internal/proxy/metric_answer_samples.go
+  - internal/proxy/bare_raw_chunks.go
   - internal/proxy/metric_eval_limits.go
   - internal/proxy/execution_limits.go
   - internal/config/limits.go

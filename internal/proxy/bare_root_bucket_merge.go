@@ -476,7 +476,7 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
-		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
+		status = p.writeRootMatrix(ctx, w, c, series)
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)

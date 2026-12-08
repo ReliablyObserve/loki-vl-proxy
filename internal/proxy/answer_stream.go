@@ -227,12 +227,14 @@ func answerStreamHoldOf(ctx context.Context) *answerStreamHold {
 
 // armAnswerStream makes a top-level query_range request one whose answer may stream: the identity is declared and
 // marks the request, or query is a range function at the root whose series are a parser's dynamic identity (the bare
-// root bucket merge, bare_root_chunks.go) or one the raw evaluator answers from time chunks (rawChunksAnswer,
-// bare_raw_chunks.go), it names one tenant, and w reaches the request's root writer through links only. The handler
-// arms only a query whose routed expression holds no binary expression (its operands are answers read back). It returns the function the handler defers, or nil.
+// root bucket merge, bare_root_chunks.go), one the raw evaluator answers from time chunks (rawChunksAnswer,
+// bare_raw_chunks.go) or any other range function of an unwrapped label at the root of a parser the proxy evaluates
+// (rawEvaluatorAnswer, manual_metric_budget.go), it names one tenant, and w reaches the request's root writer through
+// links only. The handler arms only a query whose routed expression holds no binary expression (its operands are
+// answers read back). It returns the function the handler defers, or nil.
 func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tenant, query string) func() {
 	declared := p.structuredMetadataSeries && metadataSeriesOf(ctx) != nil
-	if !declared && !p.rootIdentityAnswer(query) && !p.rawChunksAnswer(query) || strings.Contains(tenant, "|") {
+	if !declared && !p.rootIdentityAnswer(query) && !p.rawChunksAnswer(query) && !p.rawEvaluatorAnswer(query) || strings.Contains(tenant, "|") {
 		// A multi-tenant request merges its tenants' answers.
 		return nil
 	}
@@ -311,17 +313,35 @@ type answerStream struct {
 	// unbounded: the request has no lifetime, so the answer is refused where it would start streaming.
 	unbounded bool
 	// folded: the answer the builder folded, which passes the fold links too.
-	folded  bool
-	started bool
-	items   int
-	buf     []byte
-	began   time.Time
-	written int64
-	flushes int64
+	folded bool
+	// envelope is the answer's opening and closing text; nil is the bucket matrix builder's (matrixAnswerEnvelope).
+	envelope *answerEnvelope
+	started  bool
+	items    int
+	buf      []byte
+	began    time.Time
+	written  int64
+	flushes  int64
 	// waited is the time the answer's writes have waited; atLifetime tells that the deadline of the last write was
 	// the lifetime's end, not the pace's.
 	waited     time.Duration
 	atLifetime bool
+}
+
+// answerEnvelope is the text a streamed answer opens with before its first series and closes with after its last.
+type answerEnvelope struct {
+	open, close string
+}
+
+// matrixAnswerEnvelope is the bucket matrix builder's envelope (appendManualMetricResponse's key order).
+var matrixAnswerEnvelope = answerEnvelope{open: `{"data":{"result":[`, close: `],"resultType":"matrix"},"status":"success"}`}
+
+// envelopeOf is the stream's envelope.
+func (s *answerStream) envelopeOf() *answerEnvelope {
+	if s.envelope != nil {
+		return s.envelope
+	}
+	return &matrixAnswerEnvelope
 }
 
 // answerStreamFor returns the stream of an answer the builder writes to w, or nil when the answer stays buffered.
@@ -460,7 +480,7 @@ func (s *answerStream) begin(results []map[string]interface{}) error {
 	h.Del("Content-Length")
 	s.started, s.began = true, time.Now()
 	answerStreamsStarted.Add(1)
-	s.buf = append(make([]byte, 0, answerStreamChunk+answerStreamChunk/4), `{"data":{"result":[`...)
+	s.buf = append(make([]byte, 0, answerStreamChunk+answerStreamChunk/4), s.envelopeOf().open...)
 	for i, item := range results {
 		s.appendItem(item)
 		results[i] = nil
@@ -476,8 +496,17 @@ func (s *answerStream) beginEncoded(items []byte, n int) error {
 	if err := s.begin(nil); err != nil {
 		return err
 	}
-	s.buf, s.items = append(s.buf, items...), n
-	return s.flushFull()
+	s.items = n
+	// Written a chunk at a time: the stream never holds a second copy of the series encoded so far.
+	for len(items) > 0 {
+		k := min(len(items), answerStreamChunk)
+		s.buf = append(s.buf, items[:k]...)
+		items = items[k:]
+		if err := s.flushFull(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addEncoded writes one encoded series of the answer.
@@ -575,7 +604,7 @@ func (s *answerStream) flush() error {
 
 // finish closes the envelope of the complete answer.
 func (s *answerStream) finish() error {
-	s.buf = append(s.buf, `],"resultType":"matrix"},"status":"success"}`...)
+	s.buf = append(s.buf, s.envelopeOf().close...)
 	if err := s.flush(); err != nil {
 		return err
 	}

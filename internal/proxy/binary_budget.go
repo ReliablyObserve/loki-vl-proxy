@@ -59,11 +59,21 @@ func checkBinaryOutputSample(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
-	if state.budget.outputSamples <= 0 {
-		return binaryOutputSamplesExceeded(state.budget, 1)
+	return binaryOutputBudget(ctx).takeOutputSample()
+}
+
+// binaryOutputBudget is the request's binary budget (binaryEvaluationContext), read once by a loop that takes a
+// sample a point (takeOutputSample) instead of walking the context chain a point.
+func binaryOutputBudget(ctx context.Context) *binaryExecutionBudget {
+	return ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget
+}
+
+// takeOutputSample takes one sample of the answer's -binary-metric-max-output-samples budget.
+func (b *binaryExecutionBudget) takeOutputSample() error {
+	if b.outputSamples <= 0 {
+		return binaryOutputSamplesExceeded(b, 1)
 	}
-	state.budget.outputSamples--
+	b.outputSamples--
 	return nil
 }
 

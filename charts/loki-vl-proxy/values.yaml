@@ -247,7 +247,7 @@ extraArgs:
   # binary-metric-max-evaluations: "1024"               # operand evaluations of one request's binary metric expressions; HTTP 400 above it
   # binary-metric-max-depth: "64"                       # nesting depth of one request's binary metric expressions; HTTP 400 above it
   # binary-metric-max-operand-samples: "1000000"        # samples of one binary operand the join reads (read again matched-only first); HTTP 400 above it; per tenant
-  # binary-metric-max-output-samples: "1000000"         # samples of the answers the proxy evaluates for one request; HTTP 400 above it; per tenant
+  # binary-metric-max-output-samples: "5500000"         # samples of the answers the proxy evaluates for one request (Loki's largest answer); HTTP 400 above it; per tenant
   # metric-eval-max-points: "1000000"                   # evaluation points of one proxy-evaluated metric window; HTTP 400 above it; per tenant
   # json-error-check-max-probes: "16"                 # range aggregations of one metric query checked for JSON parser errors; later ones are not checked
   # json-error-check-max-probe-depth: "64"            # query depth the JSON parser error check walks

@@ -331,7 +331,7 @@ func restoreBinaryOperandGrouping(ctx context.Context, body []byte, expr logqlpk
 				return nil, false, err
 			}
 		}
-		series[fmt.Sprintf("%09d", index)] = &binaryMatchedSeries{labels: labels, points: points}
+		series[fmt.Sprintf("%09d", index)] = &binaryMatchedSeries{labels: labels, texts: points}
 	}
 	encoded, err := encodeBinarySeriesContext(ctx, series, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 	return encoded, true, err
