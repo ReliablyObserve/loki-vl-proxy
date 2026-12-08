@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -248,11 +249,12 @@ func templatePipelineDiff(q templatePipelineRequest, want lokiEngineAnswer, got 
 		return fmt.Sprintf("got %d %.400s, want 200", got.Code, got.Body)
 	}
 	ordered := q.metric && q.step == 0 && strings.HasPrefix(q.query, "sort")
-	g, err := templateAnswerOf(got.Body.Bytes(), q.metric, ordered)
+	fused := templateFusedRounding(q.query)
+	g, err := templateAnswerOf(got.Body.Bytes(), q.metric, ordered, fused)
 	if err != nil {
 		return err.Error()
 	}
-	w, err := templateAnswerOf(want.Body, q.metric, ordered)
+	w, err := templateAnswerOf(want.Body, q.metric, ordered, fused)
 	if err != nil {
 		return "Loki: " + err.Error()
 	}
@@ -262,10 +264,17 @@ func templatePipelineDiff(q templatePipelineRequest, want lokiEngineAnswer, got 
 	return ""
 }
 
-// templateSampleText is a sample's value to 15 significant digits. The recorded answers come from Loki's arm64 build,
-// where the Go compiler fuses a multiply and an add into one rounding (a variance's running sum, a quantile's
-// interpolation), and the amd64 build of either side does not: the two builds differ in the last bit of such a value,
-// never in the 15 digits a float64 holds exactly.
+// templateFusedRounding is whether a query's samples may differ from the recorded ones in their last bit: the recorded
+// answers come from Loki's arm64 build, where the Go compiler fuses a multiply and an add into one rounding (a
+// variance's running sum, a quantile's interpolation), and on another CPU neither Loki's build nor the proxy's fuses
+// them. On arm64 every sample is compared exactly; elsewhere the samples of a variance or a quantile are compared to 15
+// significant digits (templateSampleText), every other sample exactly.
+func templateFusedRounding(query string) bool {
+	return runtime.GOARCH != "arm64" && (strings.Contains(query, "stddev") || strings.Contains(query, "stdvar") || strings.Contains(query, "quantile"))
+}
+
+// templateSampleText is a sample's value to 15 significant digits, the digits a float64 holds exactly
+// (templateFusedRounding).
 func templateSampleText(v string) string {
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil {
@@ -278,7 +287,7 @@ func templateSampleText(v string) string {
 // each stream (by its labels) with its entries in order (time, line and categorized labels), for a matrix or a vector
 // each series (by its labels) with its points, in the answer's order when it is ordered (an instant sort). The
 // detected_level Loki's engine oracle does not derive (Loki derives it at ingest) is left out.
-func templateAnswerOf(body []byte, metric, ordered bool) (string, error) {
+func templateAnswerOf(body []byte, metric, ordered, fused bool) (string, error) {
 	var r struct {
 		Data struct {
 			ResultType    string          `json:"resultType"`
@@ -322,7 +331,11 @@ func templateAnswerOf(body []byte, metric, ordered bool) (string, error) {
 			key = strings.NewReplacer(`, detected_level="unknown"`, "", `{detected_level="unknown", `, "{", `{detected_level="unknown"}`, "{}").Replace(key)
 			b.WriteString(key)
 			for _, ts := range times {
-				fmt.Fprintf(&b, " %d=%s", ts, templateSampleText(points[ts]))
+				value := points[ts]
+				if fused {
+					value = templateSampleText(value)
+				}
+				fmt.Fprintf(&b, " %d=%s", ts, value)
 			}
 			lines = append(lines, b.String())
 		}
