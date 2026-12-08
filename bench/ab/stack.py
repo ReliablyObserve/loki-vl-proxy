@@ -301,6 +301,12 @@ class Stack:
             else:
                 crash = self.loki_crash()
                 if not crash:
+                    if self.loki_restart_count():
+                        failure = RuntimeError(f"Loki restarted without a panic (killed for memory?) after it was "
+                                               f"moved to {profile}: the profile would not run on the process "
+                                               f"that was checked")
+                        self.capture_backends(f"profile-{profile}", "set_profile", failure)
+                        raise failure
                     log(f"Loki profile {profile}: {settings}")
                     return settings
                 failure = RuntimeError(f"Loki exited on its own after it was moved to {profile} ({crash})")

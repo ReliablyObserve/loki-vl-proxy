@@ -437,6 +437,7 @@ class ProfileSettingsTest(unittest.TestCase):
         with mock.patch.object(st, "compose", side_effect=lambda *a, **kw: seen.append((a, st.overlays))), \
                 mock.patch.object(stack, "wait_http"), mock.patch.object(stack, "log"), \
                 mock.patch.object(st, "wait_equal_counts") as counts, mock.patch.object(st, "loki_crash", return_value=""), \
+                mock.patch.object(st, "loki_restart_count", return_value=0), \
                 mock.patch.object(st, "loki_settings", return_value=stack.PROFILE_SETTINGS["loki-defaults"]):
             self.assertEqual(st.set_profile("loki-defaults", (100, 200), 5), stack.PROFILE_SETTINGS["loki-defaults"])
             self.assertEqual(seen, [(("up", "-d", "--no-deps", "--force-recreate", "loki"), [stack.LOKI_DEFAULTS_OVERLAY])])
@@ -446,16 +447,18 @@ class ProfileSettingsTest(unittest.TestCase):
             self.assertEqual(seen, [])
         st = stack.Stack("p")
         with mock.patch.object(st, "compose") as compose, mock.patch.object(stack, "wait_http"), \
-                mock.patch.object(st, "loki_crash", return_value=""), \
+                mock.patch.object(st, "loki_crash", return_value=""), mock.patch.object(st, "loki_restart_count", return_value=0), \
                 mock.patch.object(st, "loki_settings", return_value=stack.PROFILE_SETTINGS["aligned"]):
             with self.assertRaises(RuntimeError):
                 st.set_profile("loki-defaults")  # the container came up with the wrong setting
             self.assertEqual(compose.call_count, 1)  # not a crash: not recreated again
 
-    def moves(self, crashes, ready=None):
-        """set_profile("loki-defaults") with loki_crash() answering `crashes` in turn and wait_http `ready`."""
+    def moves(self, crashes, ready=None, restarts=0):
+        """set_profile("loki-defaults") with loki_crash() answering `crashes` in turn, wait_http `ready` and
+        loki_restart_count() `restarts`."""
         st, events = stack.Stack("p"), []
         crashes = list(crashes)
+        st.loki_restart_count = lambda: restarts
         with mock.patch.object(st, "compose", side_effect=lambda *a, **kw: events.append("recreate")), \
                 mock.patch.object(stack, "wait_http", side_effect=ready), mock.patch.object(stack, "log"), \
                 mock.patch.object(st, "wait_equal_counts", side_effect=lambda *a: events.append("counts")), \
@@ -487,6 +490,10 @@ class ProfileSettingsTest(unittest.TestCase):
         got, events = self.moves([""], ready=[not_ready])
         self.assertIs(got, not_ready)
         self.assertEqual(events, ["recreate"])
+        got, events = self.moves([""], restarts=1)  # killed without a panic during the count wait
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("without a panic", str(got))
+        self.assertEqual(events, ["recreate", "counts", "profile-loki-defaults"])
 
 
 def fake_binary(directory, body):
