@@ -125,20 +125,20 @@
     }
   },
   "loki_differential": {
-    "queries": 326,
-    "lines": 12435,
+    "queries": 327,
+    "lines": 12469,
     "profiles": {
       "v1.49 loki profile": {
-        "compared": 288,
+        "compared": 289,
         "not_comparable": {
           "Loki rejects the query": 6,
           "reads detected_level, which Loki derives at ingest": 27,
           "the handler's options are not reproduced": 5
         },
-        "plan_matches_loki": 213,
-        "plan_matches_loki_plain": 215,
-        "plan_matches_loki_categorized": 213,
-        "translator_matches_loki": 192,
+        "plan_matches_loki": 214,
+        "plan_matches_loki_plain": 216,
+        "plan_matches_loki_categorized": 214,
+        "translator_matches_loki": 193,
         "vl_rejects_plan": 1,
         "vl_rejects_translator": 10,
         "weak_fixture": 29,
@@ -193,22 +193,22 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 245,
+          "both": 246,
           "plan": 42,
           "translator": 1
         }
       },
       "v1.54 loki profile": {
-        "compared": 288,
+        "compared": 289,
         "not_comparable": {
           "Loki rejects the query": 6,
           "reads detected_level, which Loki derives at ingest": 27,
           "the handler's options are not reproduced": 5
         },
-        "plan_matches_loki": 213,
-        "plan_matches_loki_plain": 215,
-        "plan_matches_loki_categorized": 213,
-        "translator_matches_loki": 192,
+        "plan_matches_loki": 214,
+        "plan_matches_loki_plain": 216,
+        "plan_matches_loki_categorized": 214,
+        "translator_matches_loki": 193,
         "vl_rejects_plan": 1,
         "vl_rejects_translator": 10,
         "weak_fixture": 29,
@@ -263,7 +263,7 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 245,
+          "both": 246,
           "plan": 42,
           "translator": 1
         }
