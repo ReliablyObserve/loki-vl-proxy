@@ -415,6 +415,23 @@ and `-probes.json`.
 - The VictoriaLogs container's restart count is recorded before and after. A
   run that spans a restart is marked `INVALID` and must be repeated; never
   attribute its errors to either build.
+- The Loki container's restart count is read when a profile's Loki is ready and
+  after each set (`pr_smoke.check_loki_survived`). Loki 3.7.10 can exit on its
+  own with a nil-pointer panic in the pattern ingester's push tee
+  (grafana/loki#23075) and Docker restarts it; a pass that spans that restart
+  stops the run as not completed, with `measure-<profile>-backends.json` and
+  both backends' log tails. A seed during which Loki exited is done again on a
+  fresh stack (`down -v`, `up`), at most `SEED_ATTEMPTS` (3) times
+  (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
+  in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
+  Loki and VictoriaLogs never hold different copies of a line. Any other seed
+  failure, an OOM kill included, ends the run at once. Every profile pass
+  leaves `profile-<profile>-backends.json` and the log tails, also when it
+  went well, so an empty or slow Loki answer can be read against Loki's log.
+- A stitched Loki reference (Loki could not answer the whole request) reads
+  each piece in its own correctness spelling: pieces of one split interval
+  under a shared spelling would be answered from the results-cache entry the
+  first of them stored, and the stitch would rightly fail as not computed.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
 

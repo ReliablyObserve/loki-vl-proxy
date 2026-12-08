@@ -759,10 +759,14 @@ class StitchedReferenceTest(unittest.TestCase):
     def value(app, t):
         return str((t // 20) % 7 + (1 if app == "a" else 3))
 
-    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0):
+    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False):
         """request_full for base, pr and a Loki that times out above whole_limit seconds; `cached` lists the plain
         spelling's pieces (by end) that Loki's results cache answers whole; boundary_shift moves the whole-request
-        check's points (a Loki that would disagree at a cut)."""
+        check's points (a Loki that would disagree at a cut). split_cache models Loki's results cache as it keys an
+        entry: query text, step and the split interval (1h) a request starts in; a request whose key an earlier
+        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with."""
+        stored = set()
+
         def request(url, headers, tenant, timeout, **kwargs):
             target = urllib.parse.urlsplit(url).netloc
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
@@ -781,6 +785,10 @@ class StitchedReferenceTest(unittest.TestCase):
                 if points:
                     result.append({"metric": {"app": app}, "values": points})
             found = int(target == "loki" and not spelled and end in cached)
+            if target == "loki" and split_cache:
+                key = (params["query"][0], step, start // 3600)
+                found = max(found, int(key in stored))
+                stored.add(key)
             body = json.dumps({"status": "success", "data": {"resultType": "matrix", "result": result, "stats": {
                 "cache": {"result": {"entriesRequested": 1, "entriesFound": found}}}}}).encode()
             return 200, body, 0.1, 1000 + len(calls), None

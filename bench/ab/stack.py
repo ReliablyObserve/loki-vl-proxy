@@ -81,6 +81,8 @@ GENERATOR = "test/e2e-compat/log-generator.py"
 # about 75 lines/s across the generator's services (the live generator's rate
 # on the e2e stack), one batch -- a new set of pod streams -- per 10 s.
 HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the CI job timeout
+# Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
+SEED_ATTEMPTS = 3
 BACKFILL_BATCH = 60
 BACKFILL_INTERVAL = 10
 SELECTOR = '{env="production"}'
@@ -274,6 +276,55 @@ class Stack:
         out = subprocess.check_output(["docker", "inspect", self.vl_container, "--format", "{{.RestartCount}}"], text=True)
         return int(out.strip())
 
+    def loki_restart_count(self):
+        """How often Docker restarted this Loki container (restart: unless-stopped). A recreated container
+        (set_profile, a fresh stack) starts at 0."""
+        out = subprocess.check_output(["docker", "inspect", self.loki_container, "--format", "{{.RestartCount}}"],
+                                      text=True, env=self.env, timeout=10)
+        return int(out.strip())
+
+    def loki_crash(self):
+        """A description of the Loki process exiting on its own during this container's life, or "".
+
+        Loki 3.7.10 can exit with a nil-pointer panic in the pattern ingester's push tee (grafana/loki#23075: whether
+        a process holds the nil depends on the order its modules start in), and Docker restarts it; a request in
+        flight then fails (the seed's RemoteDisconnected on run 48157592199). An OOM kill is not that: it says the
+        stack is too small and is reported, not retried. Unknown when Docker cannot be asked."""
+        try:
+            out = subprocess.run(["docker", "inspect", self.loki_container, "--format",
+                                  "{{.RestartCount}} {{.State.OOMKilled}} {{.State.Status}} {{.State.ExitCode}}"],
+                                 capture_output=True, text=True, check=False, timeout=10, env=self.env).stdout.split()
+            restarts, oom, status, code = int(out[0]), out[1] == "true", out[2], out[3]
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            return ""
+        if oom or not (restarts or status in ("restarting", "exited", "dead")):
+            return ""
+        return f"restarts={restarts} status={status} exit_code={code}"
+
+    def seed_fresh(self, seconds, end, timeout=900, attempts=None):
+        """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt; the attempt count.
+
+        A Loki that exited mid-seed may or may not have stored the push that was in flight, and VictoriaLogs keeps a
+        repeated line where Loki may not: a push sent again could leave the two backends unequal. So nothing is sent
+        again on the same stack: the whole seed restarts on empty volumes. Any other failure (a refused push, counts
+        that never agree, an OOM kill) ends the run on its first attempt. Each failed attempt keeps its own evidence
+        (capture_seed_failure)."""
+        attempts = attempts or SEED_ATTEMPTS
+        for attempt in range(1, attempts + 1):
+            self.seed_attempt = attempt
+            try:
+                self.seed(seconds, end, timeout)
+                return attempt
+            except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
+                crash = self.loki_crash()
+                if not crash or attempt == attempts:
+                    raise
+                log(f"seed attempt {attempt} of {attempts} failed ({type(error).__name__}) and Loki exited on its own "
+                    f"({crash}); seeding again on a fresh stack")
+                self.down()
+                self.up()
+        raise AssertionError("unreachable")
+
     def seed(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL):
         env = dict(os.environ, LOKI_URL=self.loki, VL_URL=self.vl, LOG_BATCH=str(batch),
                    LOG_BACKFILL_SECONDS=str(seconds), LOG_BACKFILL_INTERVAL=str(interval),
@@ -298,14 +349,25 @@ class Stack:
         log(f"seeded {seconds}s ending {end} in {time.time() - t0:.0f}s")
 
     def capture_seed_failure(self, error):
-        """Keep bounded backend evidence in the existing shard artifact dir."""
+        """Keep bounded backend evidence of a failed seed attempt in the shard artifact dir: seed-<profile>-*, and
+        seed-<profile>-attempt<n>-* for a later attempt of seed_fresh."""
+        attempt = getattr(self, "seed_attempt", 1)
+        self.capture_backends(f"seed-{self.profile}" + (f"-attempt{attempt}" if attempt > 1 else ""), "seed", error,
+                              extra={"attempt": attempt})
+
+    def capture_backends(self, prefix, phase, error=None, extra=None):
+        """Bounded backend evidence in the shard artifact dir: <prefix>-backends.json (each container's state, its
+        restart count and whether it was OOM-killed) and <prefix>-<backend>.log (the log tail). Best effort: it
+        never raises, so it cannot replace the failure it documents."""
         if not self.artifact_dir:
             return
         out = self.artifact_dir
+        what = type(error).__name__ if error is not None else "evidence"
         try:
             os.makedirs(out, exist_ok=True)
-            evidence = {"phase": "seed", "profile": self.profile, "error_type": type(error).__name__,
-                        "error": str(error), "backends": {}}
+            evidence = {"phase": phase, "profile": self.profile, **(extra or {}),
+                        "error_type": type(error).__name__ if error is not None else None,
+                        "error": str(error) if error is not None else None, "backends": {}}
             state_format = ('{"status":{{json .State.Status}},"oom_killed":{{.State.OOMKilled}},'
                             '"exit_code":{{.State.ExitCode}},"error":{{json .State.Error}},'
                             '"started_at":{{json .State.StartedAt}},"finished_at":{{json .State.FinishedAt}},'
@@ -323,14 +385,15 @@ class Stack:
                         row["state"] = json.loads(result.stdout)
                 except Exception as inspect_error:  # diagnostics must not mask the original failure
                     row["inspect_error"] = str(inspect_error)
-                name = f"seed-{self.profile}-{backend}.log"
+                name = f"{prefix}-{backend}.log"
                 row["log_file"] = name
                 try:
                     path = os.path.join(out, name)
                     # Stream to disk rather than buffering backend logs while
-                    # diagnosing possible memory pressure. Keep only the tail.
+                    # diagnosing possible memory pressure. Keep only the tail:
+                    # enough lines for a crash's stack trace and the restart after it.
                     with open(path, "wb") as target:
-                        result = subprocess.run(["docker", "logs", "--timestamps", "--tail", "200", container],
+                        result = subprocess.run(["docker", "logs", "--timestamps", "--tail", "1000", container],
                                                 stdout=target, stderr=subprocess.STDOUT, check=False, timeout=10,
                                                 env=self.env)
                     row["log_exit"] = result.returncode
@@ -343,11 +406,11 @@ class Stack:
                         row["log_truncated"] = True
                 except Exception as log_error:  # keep collecting the other backend
                     row["log_error"] = str(log_error)
-            with open(os.path.join(out, f"seed-{self.profile}-backends.json"), "w") as target:
+            with open(os.path.join(out, f"{prefix}-backends.json"), "w") as target:
                 json.dump(evidence, target, indent=2)
-            log(f"seed failure diagnostics: seed-{self.profile}-backends.json and backend log tails")
+            log(f"{phase} diagnostics: {prefix}-backends.json and backend log tails")
         except Exception as capture_error:
-            log(f"seed diagnostics failed ({capture_error}); preserving original {type(error).__name__}")
+            log(f"{phase} diagnostics failed ({capture_error}); preserving original {what}")
 
     def counts(self, start, end, slice_s):
         """Lines per slice (T-slice, T] on each backend, for every step-aligned T in (start, end].
@@ -451,6 +514,7 @@ def build_and_seed(st, builds, seed_args):
 
     The seed, time window, density and backend limits are unchanged. A failed
     build never starts ingest. Completed trees remain available for teardown.
+    The seed is seed_fresh's: st.seed_attempts holds how many it took.
     """
     if builds:
         st.artifact_dir = os.path.dirname(os.path.abspath(builds[0][2]))
@@ -458,7 +522,7 @@ def build_and_seed(st, builds, seed_args):
     try:
         for name, ref, out in builds:
             trees[name] = build(ref, out)
-        st.seed(*seed_args)
+        st.seed_attempts = st.seed_fresh(*seed_args)
     except BaseException as e:
         e.trees = trees
         raise

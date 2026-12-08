@@ -469,9 +469,13 @@ def stitch_join(parts, step):
 def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelling=None):
     """(record, decoded): Loki's answer of the window [end-secs, end] put together from stitch_plan's pieces.
 
-    With `spelling` (an (actual query, mode) pair from correctness_spelling) every piece is a correctness read: that
-    spelling and Cache-Control: no-cache; without it the pieces are asked like the measured request. The pieces are
-    asked one after another, so Loki works on one piece at a time; the first piece that fails ends the read."""
+    With `spelling` (an (actual query, mode) pair from correctness_spelling) every piece is a correctness read with
+    Cache-Control: no-cache and a spelling of its own: the first piece `spelling`, each later one a new
+    correctness_spelling. Loki's results cache keys an entry on the query text, the step and the split interval
+    (split_queries_by_interval, 1h) a request falls in, so quarter-hour pieces that shared one spelling found the
+    entry the piece before them stored in the same hour (B2 at 1h: pieces 2 to 4 of 5 counted as cache hits and the
+    reference was dropped). Without `spelling` the pieces are asked like the measured request. The pieces are asked
+    one after another, so Loki works on one piece at a time; the first piece that fails ends the read."""
     actual, mode = spelling or (query, "measured")
     headers = request_headers(shape)
     if spelling:
@@ -485,8 +489,9 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     if len(plan) < 3:  # the whole-request check asks two pieces at once: a smaller window than the whole needs three
         return {**record, "problem": "no stitch plan for this request"}, None
     parts = []
-    for start, stop in plan:
-        url = request_url(base, shape, actual, stop - start, step, stop)
+    for n, (start, stop) in enumerate(plan):
+        spelled = actual if not spelling or n == 0 else correctness_spelling(query, shape)[0]
+        url = request_url(base, shape, spelled, stop - start, step, stop)
         status, body, dt, at, _ = request_full(url, headers, tenant, timeout, max_body_bytes=CORRECTNESS_BODY_CAP)
         try:
             decoded = strict_json(body) if status == 200 and len(body) <= CORRECTNESS_BODY_CAP else None
@@ -495,7 +500,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
         data = decoded.get("data") if isinstance(decoded, dict) else None
         stats = data.get("stats") if isinstance(data, dict) else None
         raw = stats.get("cache") if isinstance(stats, dict) else None
-        piece = dict(start=start, end=stop, url=url, status=status, seconds=round(dt, 3), at=int(at),
+        piece = dict(start=start, end=stop, url=url, actual_query=spelled, status=status, seconds=round(dt, 3), at=int(at),
                      response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                      answer_proof=answer_proof(status, body, shape) if len(body) <= CORRECTNESS_BODY_CAP else None,
                      warnings=bool(isinstance(decoded, dict) and decoded.get("warnings")), cache_raw=raw,

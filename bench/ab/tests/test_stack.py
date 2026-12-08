@@ -40,13 +40,15 @@ class BuildAndSeedResourcesTest(unittest.TestCase):
             self.assertEqual(events, [b[2] for b in builds])
             self.assertEqual(args, (90000, 123456, 15000))
             events.append("seed")
+            return 2
 
-        st.seed.side_effect = seed
+        st.seed_fresh.side_effect = seed
         with mock.patch.object(stack, "build", side_effect=build):
             trees = stack.build_and_seed(st, builds, (90000, 123456, 15000))
         self.assertEqual(trees, {"pr": "/tree/pr", "base": "/tree/old"})
         self.assertEqual(st.artifact_dir, "/tmp/proof")
         self.assertEqual(events[-1], "seed")
+        self.assertEqual(st.seed_attempts, 2)
 
     def test_failed_build_does_not_start_ingest_and_keeps_completed_trees(self):
         st = mock.Mock()
@@ -57,6 +59,7 @@ class BuildAndSeedResourcesTest(unittest.TestCase):
         self.assertIs(raised.exception, failure)
         self.assertEqual(raised.exception.trees, {"pr": "/tree/pr"})
         st.seed.assert_not_called()
+        st.seed_fresh.assert_not_called()
 
     def test_go_build_has_explicit_resource_bounds(self):
         for ref in (None, "old"):
@@ -149,6 +152,75 @@ class SeedFailureEvidenceTest(unittest.TestCase):
                 evidence = json.load(source)
             self.assertEqual(evidence["error"], "original failure")
             self.assertTrue(all("inspect_error" in row and "log_error" in row for row in evidence["backends"].values()))
+
+    def test_loki_crash_is_an_own_exit_docker_restarted_never_an_oom_kill(self):
+        """Run 48157592199 shard 8: Loki 3.7.10 panicked in the pattern ingester's push tee (exit 2) and Docker
+        restarted it (restart_count 1, not OOM-killed); the seed's push in flight got RemoteDisconnected."""
+        st = stack.Stack("proof")
+        cases = {"0 false running 0": "", "1 false running 0": "restarts=1 status=running exit_code=0",
+                 "1 false restarting 2": "restarts=1 status=restarting exit_code=2",
+                 "0 false exited 2": "restarts=0 status=exited exit_code=2", "1 true running 137": "",
+                 "garbage": ""}
+        for out, want in cases.items():
+            with self.subTest(out=out), mock.patch.object(stack.subprocess, "run",
+                                                          return_value=subprocess.CompletedProcess([], 0, out + "\n", "")) as run:
+                self.assertEqual(st.loki_crash(), want)
+                self.assertIn("proof-loki", run.call_args.args[0])
+        with mock.patch.object(stack.subprocess, "run", side_effect=OSError("docker unavailable")):
+            self.assertEqual(st.loki_crash(), "")
+
+    def seed_runs(self, outcomes, crash):
+        """seed_fresh with seed() answering `outcomes` in turn (an exception or None) and loki_crash() `crash`."""
+        st, events = stack.Stack("proof"), []
+        outcomes = list(outcomes)
+
+        def seed(seconds, end, timeout):
+            events.append(("seed", st.seed_attempt))
+            outcome = outcomes.pop(0)
+            if outcome:
+                raise outcome
+        with mock.patch.object(st, "seed", side_effect=seed), mock.patch.object(st, "loki_crash", return_value=crash), \
+                mock.patch.object(st, "down", side_effect=lambda: events.append("down")), \
+                mock.patch.object(st, "up", side_effect=lambda: events.append("up")), mock.patch.object(stack, "log"):
+            try:
+                return st.seed_fresh(90000, 123456, 15000), events
+            except Exception as error:  # noqa: BLE001
+                return error, events
+
+    def test_a_seed_loki_crashed_on_is_done_again_on_a_fresh_stack(self):
+        crashed = subprocess.CalledProcessError(1, ["generator"])
+        got, events = self.seed_runs([crashed, None], "restarts=1 status=running exit_code=2")
+        self.assertEqual(got, 2)
+        # Nothing is pushed again on the stack Loki crashed on: both backends start empty.
+        self.assertEqual(events, [("seed", 1), "down", "up", ("seed", 2)])
+
+    def test_a_seed_failure_without_a_loki_crash_is_not_retried(self):
+        for failure in (subprocess.CalledProcessError(1, ["generator"]), RuntimeError("did not converge")):
+            got, events = self.seed_runs([failure, None], "")
+            self.assertIs(got, failure)
+            self.assertEqual(events, [("seed", 1)])
+
+    def test_seed_attempts_are_bounded(self):
+        failures = [subprocess.CalledProcessError(1, ["generator"]) for _ in range(stack.SEED_ATTEMPTS)]
+        got, events = self.seed_runs(failures, "restarts=1 status=running exit_code=2")
+        self.assertIs(got, failures[-1])
+        self.assertEqual([e for e in events if isinstance(e, tuple)], [("seed", n) for n in range(1, stack.SEED_ATTEMPTS + 1)])
+        self.assertEqual(events.count("down"), stack.SEED_ATTEMPTS - 1)
+
+    def test_each_seed_attempt_keeps_its_own_evidence(self):
+        st = stack.Stack("proof", profile="loki-defaults")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(stack.subprocess, "run", side_effect=OSError("docker unavailable")), \
+                mock.patch.object(stack, "log"):
+            st.artifact_dir = out
+            for attempt in (1, 2):
+                st.seed_attempt = attempt
+                st.capture_seed_failure(RuntimeError(f"attempt {attempt}"))
+            self.assertEqual(sorted(f for f in os.listdir(out) if f.endswith("-backends.json")),
+                             ["seed-loki-defaults-attempt2-backends.json", "seed-loki-defaults-backends.json"])
+            with open(os.path.join(out, "seed-loki-defaults-attempt2-backends.json")) as source:
+                evidence = json.load(source)
+            self.assertEqual((evidence["attempt"], evidence["error"], evidence["phase"]), (2, "attempt 2", "seed"))
 
     def test_unwritable_artifact_dir_does_not_replace_original_failure(self):
         st = stack.Stack("proof")
