@@ -1193,7 +1193,7 @@ func unwrapParamTime(raw string) time.Time {
 }
 
 // rawRowRejected reports a raw row (of the query base, at ts) whose unwrapped value is present and the conversion
-// rejects; value reads a field of the row.
+// rejects inside a window of the probe; value reads a field of the row.
 func (c *unwrapCheck) rawRowRejected(base string, ts int64, value func(field string) string) {
 	if c == nil {
 		return
@@ -1205,6 +1205,11 @@ func (c *unwrapCheck) rawRowRejected(base string, ts int64, value func(field str
 				continue
 			}
 			if _, err := convertUnwrap(v, probe.conv); err == nil {
+				break
+			}
+			// A row no window of the probe holds (a range shorter than the step leaves lines between the windows)
+			// fails no sample in Loki: it is not a hit, so it spends none of the lookups the hits in a window need.
+			if _, _, last := c.windows(probe); !c.visible(ts, probe, last) {
 				break
 			}
 			// A raw row's hit is its own time: the lookup reads that instant (and a nanosecond on either side).
