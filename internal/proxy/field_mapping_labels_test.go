@@ -297,17 +297,17 @@ func mappingVolume(t testing.TB, p *Proxy, params url.Values) []map[string]strin
 // conformance: field-mapping-label-names, semantics/field-mapping-label-modes
 func TestFieldMappingLabelMode_IssueReproduction(t *testing.T) {
 	for mode, want := range map[FieldMappingLabelMode][]string{
-		"":                            {"csa_public_key", "k8s_namespace_name", "service_name"},
-		FieldMappingLabelModeOriginal: {"csa_public_key", "k8s_namespace_name", "service_name"},
-		FieldMappingLabelModeAlias:    {"csa_public_key", "namespace", "service_name"},
-		FieldMappingLabelModeBoth:     {"csa_public_key", "k8s_namespace_name", "namespace", "service_name"},
+		"":                            {"badge_code", "k8s_namespace_name", "service_name"},
+		FieldMappingLabelModeOriginal: {"badge_code", "k8s_namespace_name", "service_name"},
+		FieldMappingLabelModeAlias:    {"badge_code", "namespace", "service_name"},
+		FieldMappingLabelModeBoth:     {"badge_code", "k8s_namespace_name", "namespace", "service_name"},
 	} {
 		t.Run(string(mode), func(t *testing.T) {
 			vl := &mappingVL{fields: map[string]string{"k8s.namespace.name": "prod", "service.name": "api"}}
 			p := newMappingProxy(t, vl.server(t).URL, nil, Config{
 				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
 				FieldMappingLabelMode: mode,
-				ExtraLabelFields:      []string{"k8s.namespace.name", "csa_public_key", "namespace"},
+				ExtraLabelFields:      []string{"k8s.namespace.name", "badge_code", "namespace"},
 				FieldMappings: []FieldMapping{
 					{VLField: "k8s.namespace.name", LokiLabel: "namespace"},
 					{VLField: "k8s.namespace.name", LokiLabel: "k8s_namespace_name"},
