@@ -132,3 +132,32 @@ func TestPlanLowersVectorChains(t *testing.T) {
 		t.Errorf("%s: lowered, want the operand's error", q)
 	}
 }
+
+// HoldsVectorChain finds a chain at the root and under a binary operation, a ranking, a label_replace or a vector
+// aggregation, and nothing in a query without one.
+//
+// conformance: architecture-syntax-package-layering
+func TestHoldsVectorChain(t *testing.T) {
+	const chain = `max(first_over_time({app="a"} | logfmt | unwrap n [5m]) by (pod))`
+	for q, want := range map[string]bool{
+		chain:                    true,
+		chain + ` / 2`:           true,
+		`2 * ` + chain:           true,
+		`topk(2, ` + chain + `)`: true,
+		`label_replace(` + chain + `, "a", "$1", "pod", "(.*)")`: true,
+		`stddev(` + chain + `)`:                                  true,
+		`sum(max_over_time({app="a"} | unwrap n [5m]))`:          false,
+		`sum(count_over_time({app="a"}[5m])) / 2`:                false,
+	} {
+		p := rangeAggPlan(q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", q)
+		}
+		if got := HoldsVectorChain(p); got != want {
+			t.Errorf("%s: got %v, want %v", q, got, want)
+		}
+	}
+	if HoldsVectorChain(nil) {
+		t.Error("a nil plan holds no chain")
+	}
+}

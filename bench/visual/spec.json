@@ -1658,6 +1658,19 @@
    ]
   },
   {
+   "id": "explore-stddev-parsed-label",
+   "kind": "explore",
+   "query": "stdvar by (app) (max_over_time({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "covers": [
+    "semantics/stddev-stdvar-parsed-label-series-identity",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-unwrap-stddev-over-time-step-bucket",
    "kind": "explore",
    "query": "stddev_over_time({app=\"api-gateway\"} | json | unwrap duration_ms [$__auto]) by (app)",

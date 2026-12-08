@@ -16,6 +16,10 @@ func TestHoldsParsedLabelDeviation(t *testing.T) {
 		`label_replace(stddev by (pod) (avg_over_time({app="a"} | json | unwrap n [5m])), "a", "$1", "pod", "(.*)")`:                   true,
 		`sum(stddev by (pod) (max_over_time({app="a"} | logfmt | unwrap n [5m])))`:                                                     true,
 		`stddev by (pod) (sum by (pod) (max_over_time({app="a"} | logfmt | unwrap n [5m])))`:                                           true,
+		`stddev by (pod) (max_over_time({app="a"} | json | unwrap n [5m]) / 2)`:                                                        true,
+		`stddev by (pod) (topk(2, max_over_time({app="a"} | json | unwrap n [5m])))`:                                                   true,
+		`stddev by (pod) (label_replace(max_over_time({app="a"} | json | unwrap n [5m]), "a", "$1", "pod", "(.*)"))`:                   true,
+		`stddev by (pod) (count_over_time({app="a"} [5m]) / 2)`:                                                                        false,
 		// no parser, no unwrap, no by labels
 		`stddev by (pod) (max_over_time({app="a"} | unwrap n [5m]))`:               false,
 		`stddev by (pod) (count_over_time({app="a"} | logfmt [5m]))`:               false,

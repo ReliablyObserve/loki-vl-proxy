@@ -4467,7 +4467,7 @@
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 166,
+      "explore": 167,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4605,6 +4605,7 @@
     "explore-renamed-key-beside-stream-label",
     "explore-sliding-sum-without-stream-fold",
     "explore-stddev-by-app",
+    "explore-stddev-parsed-label",
     "explore-stddev-parsed-method",
     "explore-stddev-trailing-by",
     "explore-stdvar-without-pod",
