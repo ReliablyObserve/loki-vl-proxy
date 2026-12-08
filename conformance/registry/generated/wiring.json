@@ -3219,6 +3219,7 @@
       "internal/proxy/bare_root_bucket_merge_test.go",
       "internal/proxy/unwrap_raw_hit_window_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
+      "internal/querycorpus/parser_error_wrappers_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go"
     ],
@@ -7075,6 +7076,7 @@
       "semantics/json-parser-error-under-wrappers",
       "semantics/logfmt-strict-parser-error-not-raised",
       "semantics/pipeline-error-text-parity",
+      "semantics/unwrap-bare-root-sum-series",
       "semantics/unwrap-conversion-error-set-operand"
     ],
     "internal/querycorpus/parser_grid_test.go": [

@@ -26,6 +26,17 @@ why: |
   is evaluated as a root of its own and names Loki's series too. The answers cached while the
   series were the stream's and level's are fenced (`@unwrap-root-sum-series-v1:`,
   lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
+
+  At a step wider than the range (`[1m]` at a 3m step) the sum is read raw, and the unwrap
+  conversion check of the raw read counted every rejected row as a hit to look up, four at
+  most, in time order. Rows between two windows fail no sample in Loki; when they came
+  first, a rejected row inside a window was never looked up, and the proxy answered 200
+  where Loki answers `pipeline error: 'SampleExtractionErr'` (the recorded parser-error
+  differential). A row no window of the probe holds is no longer a hit (rawRowRejected).
+  `main` answered such a sum from the stats fast path, which missed the error as well: on
+  a local stack, rejected rows at +2m, +3m, +3m30s, +4m and one at +4m50s, `[1m]` at a 5m
+  step, `main` answered 200, Loki and this change 400. avg, max, min, first and stddev over
+  time matched Loki there on `main` already.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -52,6 +63,6 @@ gap:
   area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
   loki: 'one series per stream and parsed label set'
   proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
   note: 'issue 2072 item 2. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and such a sum under topk, sort_desc or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []

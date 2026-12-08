@@ -3431,6 +3431,7 @@
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-under-wrappers",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/logfmt-strict-parser-error-not-raised",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/pipeline-error-text-parity",
+    "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/unwrap-bare-root-sum-series",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/unwrap-conversion-error-set-operand",
     "internal/querycorpus/parser_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/parser_labels_grid_test.go | architecture-syntax-package-layering",
