@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- The raw-row evaluator of `| json` and `| logfmt` metrics reads VictoriaLogs' rows with a scanner for flat objects of plain strings instead of `encoding/json`, interning field names and the values that repeat from row to row: 2.2x faster per row with half the allocations (387 against 839 ns, 2 against 4 allocations for a mixed JSON and logfmt row). Any other row is decoded by `encoding/json` as before, so the answers and errors do not change (#1937).
+
 ### Fixed
 
 - With `-field-mapping-label-mode both`, a `| keep` or `| drop` stage that names one name of a mapped field now acts on that name only, as in a Loki that stores both names. With `pod` and `k8s_pod_name` for the stored field `k8s.pod.name`, `{app="a"} | drop pod` removed both names from a line whose stream stores the field (Loki keeps `k8s_pod_name`), and `{app="a"} | keep pod` kept both names in the structured metadata of a line that stores the field outside its stream (Loki keeps `pod`). Log answers and tail change; the other modes, a field with one name and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-keep-drop-one-name). The cache identity of the both mode changes (`both-keep-drop-v1`): its log answers are read again once after the upgrade.

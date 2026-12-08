@@ -4265,6 +4265,8 @@ type orderedJSONRowReader struct {
 	// firstRowOver reports a read that passed a byte bound on its first row: that row alone is larger than the
 	// bound, so no smaller span holding it fits either (readOrderedJSONGridRows keeps the read's error).
 	firstRowOver bool
+	// decoder reads the rows' JSON (ordered_json_row_decode.go); one per reader, as spans are read side by side.
+	decoder orderedJSONRowDecoder
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4456,7 +4458,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		// Unmarshal preserves keys that are absent from the next row.
 		clear(row)
-		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
+		if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
 			// Scanner emits its final partial token before reporting a read
 			// error. Preserve a size cap or aborted body instead of mistaking
 			// the cut NDJSON row for invalid source JSON.
