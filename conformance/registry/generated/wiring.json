@@ -233,6 +233,9 @@
       "internal/proxy/client_auth_test.go",
       "test/helm/client_auth_test.go"
     ],
+    "column-field-values": [
+      "test/e2e-compat/declared_label_values_test.go"
+    ],
     "credential-passthrough-as-configured": [
       "cmd/proxy/secret_flags_test.go",
       "internal/proxy/client_auth_test.go",
@@ -802,6 +805,7 @@
       "test/e2e-compat/plain_name_after_parser_test.go",
       "test/e2e-compat/query_semantics_matrix_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go",
+      "test/e2e-compat/record_shapes_test.go",
       "test/e2e-compat/reserved_field_labels_test.go",
       "test/e2e-compat/reserved_field_name_case_test.go",
       "test/e2e-compat/selector_value_test.go",
@@ -985,6 +989,7 @@
       "test/e2e-compat/query_range_window_moved_reuse_test.go",
       "test/e2e-compat/query_semantics_matrix_test.go",
       "test/e2e-compat/range_metric_offset_series_limit_test.go",
+      "test/e2e-compat/record_shapes_test.go",
       "test/e2e-compat/repeated_label_filters_test.go",
       "test/e2e-compat/reserved_field_labels_test.go",
       "test/e2e-compat/reserved_field_name_case_test.go",
@@ -2061,6 +2066,10 @@
       "test/e2e-compat/extracted_suffix_collision_test.go",
       "test/e2e-compat/json_label_probe_gates_test.go"
     ],
+    "semantics/field-mapping-both-parsed-key-one-name": [
+      "internal/proxy/field_mapping_parsed_alias_test.go",
+      "test/e2e-compat/record_shapes_test.go"
+    ],
     "semantics/field-mapping-label-modes": [
       "cmd/proxy/field_mapping_label_mode_test.go",
       "internal/proxy/field_mapping_both_answers_test.go",
@@ -2447,7 +2456,8 @@
       "test/e2e-compat/label_replace_new_label_test.go"
     ],
     "semantics/label-values-declared-non-stream-fields": [
-      "internal/proxy/label_values_declared_fields_test.go"
+      "internal/proxy/label_values_declared_fields_test.go",
+      "test/e2e-compat/declared_label_values_test.go"
     ],
     "semantics/label-values-index-store": [
       "internal/proxy/index_store_oracle_test.go",
@@ -2865,6 +2875,11 @@
     "semantics/raw-nul-in-string-literal-accepted": [
       "internal/logql/lexer_edges_loki_test.go"
     ],
+    "semantics/record-shapes-match-loki": [
+      "test/e2e-compat/record_shapes_test.go",
+      "test/recordshapes/cmd/recordfixtures/main_test.go",
+      "test/recordshapes/recordshapes_test.go"
+    ],
     "semantics/repeated-label-filter-replaced-across-label-format": [
       "internal/translator/repeated_label_filter_test.go",
       "test/e2e-compat/repeated_label_filters_test.go"
@@ -3265,6 +3280,9 @@
     "semantics/unwrap-bare-range-exposes-parsed-labels": [
       "internal/querycorpus/extraction_list_identity_loki_diff_test.go"
     ],
+    "semantics/unwrap-bare-root-raw-read-once": [
+      "internal/proxy/root_raw_read_once_test.go"
+    ],
     "semantics/unwrap-bare-root-series-bucket-merge": [
       "internal/proxy/bare_raw_chunks_test.go",
       "internal/proxy/bare_root_bucket_merge_race_test.go",
@@ -3273,6 +3291,7 @@
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
+      "internal/proxy/root_raw_read_once_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
@@ -3917,7 +3936,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 851,
+  "registry_items": 857,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5093,6 +5112,7 @@
     ],
     "internal/proxy/field_mapping_parsed_alias_test.go": [
       "field-mapping-label-names",
+      "semantics/field-mapping-both-parsed-key-one-name",
       "semantics/field-mapping-label-modes"
     ],
     "internal/proxy/field_value_translation_cache_test.go": [
@@ -6333,6 +6353,10 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/root_memory_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/proxy/root_raw_read_once_test.go": [
+      "semantics/unwrap-bare-root-raw-read-once",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/route_gate_test.go": [
@@ -7863,6 +7887,10 @@
     "test/e2e-compat/count_values_test.go": [
       "semantics/count-values-unsupported"
     ],
+    "test/e2e-compat/declared_label_values_test.go": [
+      "column-field-values",
+      "semantics/label-values-declared-non-stream-fields"
+    ],
     "test/e2e-compat/default_max_query_length_like_loki_test.go": [
       "limits/max-query-length-default",
       "limits/max-query-length-volume-range-exempt",
@@ -8431,6 +8459,12 @@
       "series-limits-and-partial-results",
       "window-bounds-and-step-alignment"
     ],
+    "test/e2e-compat/record_shapes_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/field-mapping-both-parsed-key-one-name",
+      "semantics/record-shapes-match-loki"
+    ],
     "test/e2e-compat/repeated_label_filters_test.go": [
       "loki_api_v1_query_range",
       "semantics/repeated-label-filter-replaced-across-label-format"
@@ -8828,9 +8862,15 @@
     "test/helm/servicemonitor_test.go": [
       "observability-metrics-histograms-and-labels",
       "quality/metrics-duration-buckets-and-endpoint-label"
+    ],
+    "test/recordshapes/cmd/recordfixtures/main_test.go": [
+      "semantics/record-shapes-match-loki"
+    ],
+    "test/recordshapes/recordshapes_test.go": [
+      "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1080,
+  "tests_with_markers": 1085,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8939,6 +8979,7 @@
     "semantics/otel-label-grouping-after-parser",
     "semantics/outer-by-over-without-reads-level-as-label",
     "semantics/parse-error-labels-on-log-lines",
+    "semantics/parsed-key-named-like-structured-metadata",
     "semantics/parsed-unwrap-vector-fold-values-residual",
     "semantics/pattern-capture-before-bracket-text",
     "semantics/pattern-capture-label-residual",
@@ -8957,6 +8998,7 @@
     "semantics/sort-offset-ratio-evaluation-failure",
     "semantics/sort-over-keep-read-as-log-query",
     "semantics/stddev-stdvar-parsed-label-series-identity",
+    "semantics/stored-level-hidden-beside-json-level-key",
     "semantics/stream-label-selector-shadowed-by-ingest-json-key",
     "semantics/stream-label-shadowed-after-json-parser",
     "semantics/stream-level-shadowed-by-ingest-json-key",
@@ -8964,6 +9006,7 @@
     "semantics/translator-folds-binary-by-operand-without",
     "semantics/translator-reads-vector-operand-as-text",
     "semantics/typed-negative-filter-stage-composition-extra-entries",
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels",
     "semantics/unpack-logfmt-negative-ip-filter-selection",
     "semantics/unwrap-avg-overflow",
     "semantics/unwrap-bytes-pushdown-near-2-64",
@@ -8987,5 +9030,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 583
+  "wired_items": 587
 }

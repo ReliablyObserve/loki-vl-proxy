@@ -19,7 +19,7 @@
 [![Helm Chart Pulls](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/ghcr-chart-pulls.json)](https://github.com/ReliablyObserve/Loki-VL-proxy/pkgs/container/charts%2Floki-vl-proxy)
 [![Source Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-code.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
 [![Test Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-tests.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
-[![Tests](https://img.shields.io/badge/tests-67095%20passed-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-67145%20passed-brightgreen)](#tests)
 [![Coverage](https://img.shields.io/badge/coverage-92.0%25-brightgreen)](#tests)
 [![LogQL Compatibility](https://img.shields.io/badge/LogQL%20compatibility-tested-blue)](#logql-compatibility)
 [![License](https://img.shields.io/github/license/ReliablyObserve/Loki-VL-proxy)](LICENSE)
@@ -84,15 +84,15 @@ The aim is a production workhorse for the whole query path: Grafana Explore, Log
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-07 on `61ccbd621bcc` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 54 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-08 on `7c62808b92c6` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 50 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 201 open, 208 fixed, 18 documented, 9 owner-kept, 6 upstream; open by impact: 113 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 21 api-only, 47 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 201 match, 94 differ on equal data, 46 not comparable on that day's data, 145 blocked; v1.54.0: 203 match, 91 differ on equal data, 46 not comparable on that day's data, 146 blocked.
+- Registry: 209 open, 228 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 117 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 22 api-only, 50 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 204 match, 91 differ on equal data, 47 not comparable on that day's data, 147 blocked; v1.54.0: 205 match, 90 differ on equal data, 47 not comparable on that day's data, 147 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-07 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
-- Performance, weekly full run verified 2026-11-30 (Loki 3.7.10): 598 comparable shape x range pairs, 381 faster, 205 on par, 12 slower; 3 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-07: 282 rows, 7 above 2x Loki, 5 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-07: registry cases on v1.49.0: 278 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 278 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 20 of 282 rows repeat without calling VictoriaLogs.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-08 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Performance, weekly full run verified 2026-12-07 (Loki 3.7.10): 632 comparable shape x range pairs, 391 faster, 217 on par, 24 slower; 7 rows above 2x Loki.
+- Performance, daily smoke verified 2026-12-08: 282 rows, 7 above 2x Loki, 6 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-08: registry cases on v1.49.0: 279 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 279 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 19 of 282 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -217,8 +217,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 29 partial, 3 gaps |
-| Known differences from Loki (ranked) | **239**: 206 open, 18 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **134 of 206**: 114 Explore, 18 Logs Drilldown, 2 Grafana datasource; 21 API only, 51 edge cases |
+| Known differences from Loki (ranked) | **244**: 210 open, 19 documented, 9 owner-kept, 6 upstream |
+| Open differences visible in Grafana (registry impact) | **137 of 210**: 117 Explore, 18 Logs Drilldown, 2 Grafana datasource; 22 API only, 51 edge cases |
 
 **Readiness by client**
 
@@ -226,10 +226,10 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 114 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 117 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 2 |
-| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 21 |
+| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 22 |
 
 Read routes not implemented: `/loki/api/v1/cache/generation_numbers`, `/loki/api/v1/index/shards` (optional planner gap, low priority).
 

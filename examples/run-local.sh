@@ -132,7 +132,7 @@ args+=( -patterns-enabled=true )
 # args+=( -field-mapping='[{"vl_field":"service.name","loki_label":"service_name"}]' )
 
 # Additional VL field names exposed on /loki/api/v1/labels (comma-separated).
-# args+=( -extra-label-fields=host.id,custom.pipeline.processing )
+# args+=( -extra-label-fields=host.id,custom.stage.name )
 
 # Comma-separated VL _stream_fields labels for stream selector optimisation.
 # args+=( -stream-fields=app,env,namespace )

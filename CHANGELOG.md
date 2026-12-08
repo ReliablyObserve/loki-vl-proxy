@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A constant query (a number, `vector(n)`, a binary operation of them with any operator, `bool`, vector matching or set operator, and `label_replace` calls around one that answers a vector) is answered from the query plan on `/loki/api/v1/query` and `/loki/api/v1/query_range`, with no VictoriaLogs request and no translation. A number or `vector(n)` alone on `query_range` (`1`, `-1`, `(1)`, `vector(1)`) answered `{"resultType":"streams","result":[]}` after one VictoriaLogs request, and `label_replace(vector(1), ...)` answered the same streams on `query_range` and Loki's 400 for a log query on `query`; they now answer Loki's matrix and vector. The plan lowers the query to its operators (`lower.ConstantPlan`) and the handlers evaluate them as Loki does (a zero divisor of `/` and `%` is NaN, a comparison of two numbers is 0 or 1, a comparison next to a vector keeps the vector's sample, a set operator keeps or drops the left sample); a scalar instant answer is still stamped in integer milliseconds. The samples count against `-binary-metric-max-output-samples` and the request's metric evaluation points. A multi-tenant request (`X-Scope-OrgID: a|b`) gets one answer without `__tenant_id__` on both endpoints, as Loki 3.7.10 answers it; `query_range` answered a binary operation of constants once per tenant before. The `-max-query-plan-time` budget is checked before the answer, as before a VictoriaLogs call. A constant query costs less than before: 16 to 17 us instead of 78 us to 1.2 ms for a 121-step range, and the same or less for an instant query. The instant handler no longer parses a constant query a second time (`evaluateConstantInstantQuery` is removed). The live lowering shadow counts a constant query as `<kind> constant`, not compared.
 
+## [2.445.1] - 2026-12-08
+
+### Performance
+
+- A bare `avg_over_time`, `first_over_time`, `last_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time` or `stdvar_over_time` of an unwrapped label after `| json` or `| logfmt` whose window holds about one series per line no longer reads the window's raw rows from VictoriaLogs twice. When the probes sent such a window to the raw evaluator, the answer of the raw read they started was dropped and the same rows were read again. The answer is unchanged (refs #2072).
+
+## [2.445.0] - 2026-12-08
+
+### Fixed
+
+- With `-field-mapping-label-mode both`, a log answer no longer gives a key that `| json` or `| logfmt` extracts the other names of a mapped field. With the mappings `itemID` and `attr_itemID` for the stored field `attr.itemID`, `{job="a"} | json` over a line `{"itemID":"c1"}` whose stream stores no `attr.itemID` answered `attr_itemID="c1"` beside `itemID="c1"` in the plain (not categorized) answer and on tail; Loki gives a parsed label one name. The names of a mapped field are now added to a log line's stored stream labels before its `| drop` and `| keep` stages and before its parsed labels join, so `| keep pod` keeps `pod` only and `| keep k8s_pod_name` keeps `k8s_pod_name`, as in a Loki that stores both names. Categorized answers, the other modes and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-parsed-key-one-name). Open (also on main): the series of a metric over a parser that keep the parsed labels (`count_over_time(… | json …)`, a binary operation on it, `topk`, `sum without`) still give such a key the other names. The cache identity of the both mode changes (`both-stored-v1`): its log answers are read again once after the upgrade.
+
 ## [2.444.0] - 2026-12-07
 
 ### Fixed
@@ -14702,7 +14714,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - harden malformed dotted Drilldown pipeline stages (for example `| custom . \`pipeline.\``) to degrade into safe dotted-prefix regex filters instead of impossible field-existence matchers
 - preserve Grafana datasource dotted-key filter intent by validating `key=value` label filtering for native dotted metadata fields (for example `k8s.cluster.name=my-cluster`) and preventing malformed dot-token fallback regressions
-- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`pipeline.processing.\` = \`vector-processing\``) into valid dotted field comparisons across translated query/query_range datasource operations
+- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`stage.name.\` = \`blue-lane\``) into valid dotted field comparisons across translated query/query_range datasource operations
 
 ### CI
 
