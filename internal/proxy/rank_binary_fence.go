@@ -6,6 +6,23 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
+// fencePlan is the shared plan of a query's text with its Grafana variables resolved (fenceVariablesResolved), read
+// once for the fences of one response key that read it (resolving a variable writes a new text, and its plan is read
+// from the memo by that text).
+type fencePlan struct {
+	query string
+	plan  *queryplan.Plan
+	read  bool
+}
+
+// get is the plan, read at the first call; nil for a text the parser rejects.
+func (fp *fencePlan) get() *queryplan.Plan {
+	if !fp.read {
+		fp.plan, fp.read = resolvedPlan(fenceVariablesResolved(fp.query)), true
+	}
+	return fp.plan
+}
+
 // rankOverBinaryResponseVersion fences the query_range answers cached before a ranking, stddev or stdvar whose operand
 // is a binary operation (or one under aggregations and label_replace calls) was evaluated by the binary route
 // (semantics/rank-over-binary-operation): the range handler sent the translation of the whole operation, a marker of
@@ -24,10 +41,15 @@ const rankOverBinaryResponseVersion = "@rank-over-binary-v1:"
 //
 // The same plan read fences a label_replace around a ranking (labelReplaceRankingResponseVersion).
 func rankOverBinaryResponseKeyVersion(query string, ranked bool) string {
+	return rankOverBinaryFenceOf(&fencePlan{query: query}, ranked)
+}
+
+// rankOverBinaryFenceOf is rankOverBinaryResponseKeyVersion reading the plan of the key's other fences (fencePlan).
+func rankOverBinaryFenceOf(fp *fencePlan, ranked bool) string {
 	if !ranked {
 		return ""
 	}
-	plan := resolvedPlan(fenceVariablesResolved(query))
+	plan := fp.get()
 	if plan == nil {
 		return ""
 	}
@@ -72,10 +94,16 @@ const rankOverBinaryLabelReplaceResponseVersion = "@rank-over-binary-label-repla
 // rankOverBinaryLabelReplaceResponseKeyVersion is that fence of an instant query (the range sites carry it in
 // rankOverBinaryResponseKeyVersion), read like it: a text screen first, then the query's shared plan.
 func rankOverBinaryLabelReplaceResponseKeyVersion(query string, ranked bool) string {
+	return rankOverBinaryLabelReplaceFenceOf(&fencePlan{query: query}, ranked)
+}
+
+// rankOverBinaryLabelReplaceFenceOf is rankOverBinaryLabelReplaceResponseKeyVersion reading the plan of the key's other
+// fences (fencePlan).
+func rankOverBinaryLabelReplaceFenceOf(fp *fencePlan, ranked bool) string {
 	if !ranked {
 		return ""
 	}
-	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && rankOverBinaryLabelReplace(plan.Root) {
+	if plan := fp.get(); plan != nil && rankOverBinaryLabelReplace(plan.Root) {
 		return rankOverBinaryLabelReplaceResponseVersion
 	}
 	return ""

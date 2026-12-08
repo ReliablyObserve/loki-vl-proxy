@@ -120,12 +120,19 @@ func sharedLogQLExpr(query string) (logqlpkg.Expr, bool) {
 // resolvedPlan is the resolved plan of query, memoised by the query text; nil
 // when the query does not parse or build.
 func resolvedPlan(query string) *queryplan.Plan {
+	p, _ := resolvedPlanExpr(query)
+	return p
+}
+
+// resolvedPlanExpr is resolvedPlan with the parsed query it was built from (both nil when there is no plan), for a
+// route that reads the expressions of the plan it was chosen from without parsing the text again. Neither is written.
+func resolvedPlanExpr(query string) (*queryplan.Plan, logqlpkg.Expr) {
 	cacheable := len(query) <= validationCacheMaxQueryBytes || longQuery(query)
 	var expr logqlpkg.Expr
 	if cacheable {
 		if e, ok := planMemoLoad(query); ok {
 			if e.plan != nil {
-				return e.plan
+				return e.plan, e.expr
 			}
 			expr = e.expr
 		}
@@ -133,19 +140,19 @@ func resolvedPlan(query string) *queryplan.Plan {
 	if expr == nil {
 		var err error
 		if expr, err = parseLogQLExpr(noFlowCtx, query); err != nil {
-			return nil
+			return nil, nil
 		}
 	}
 	p, err := queryplan.Build(expr, queryplan.Inputs{})
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	// Resolve before the plan can be shared: it writes into the plan.
 	queryplan.Resolve(p)
 	if cacheable {
 		planMemoStore(query, &planMemoEntry{expr: expr, plan: p})
 	}
-	return p
+	return p, expr
 }
 
 // queryOuterUngrouped reports a query whose outermost vector aggregation (under

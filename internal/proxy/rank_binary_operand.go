@@ -29,23 +29,33 @@ func holdsBinaryOperand(e logqlpkg.Expr) bool {
 	}
 }
 
+// operandAsQuery reports an operand of a ranking, stddev or stdvar the post-aggregation handlers evaluate as a query of
+// its own (serveOperandAsQuery), from the resolver's attribute of the operand's text (queryplan PlanSem.OwnQuery): one
+// that holds a binary operation, a sum, avg, min, max or count over a label_replace call under aggregations and
+// label_replace calls, or a stddev or stdvar (RuleDeviationOperand: its own route folds it per group). The tree
+// decides, never the translation's text.
+func operandAsQuery(operand string) bool {
+	plan := resolvedPlan(operand)
+	return plan != nil && plan.Sem.OwnQuery
+}
+
 // serveRangeBinaryOperand answers the operand of a ranking, stddev or stdvar on query_range when its answer is a binary
 // operation's and reports whether it did: a binary operation by the binary route (proxyBinaryLogQL), operand by operand,
 // as the instant handler and a binary at the root are (the translation drops a bool modifier and the right side of and,
 // or and unless); one under aggregations or label_replace calls as a query of its own (serveOperandAsQuery).
-func (p *Proxy) serveRangeBinaryOperand(w http.ResponseWriter, r *http.Request, operand logqlpkg.Expr) bool {
+func (p *Proxy) serveRangeBinaryOperand(w http.ResponseWriter, r *http.Request, text string, operand logqlpkg.Expr) bool {
 	if binary, ok := operand.(*logqlpkg.BinOpExpr); ok {
 		p.proxyBinaryLogQL(w, r, binary, "matrix")
 		return true
 	}
-	return p.serveWrappedBinaryOperand(w, r, operand, "matrix")
+	return p.serveWrappedBinaryOperand(w, r, text, operand, "matrix")
 }
 
 // serveWrappedBinaryOperand answers an operand that is a binary operation under aggregations or label_replace calls as
 // a query of its own (serveOperandAsQuery) and reports whether it did; a binary operation itself, or any other operand,
 // is left to the caller.
-func (p *Proxy) serveWrappedBinaryOperand(w http.ResponseWriter, r *http.Request, operand logqlpkg.Expr, resultType string) bool {
-	if _, binary := operand.(*logqlpkg.BinOpExpr); binary || !holdsBinaryOperand(operand) {
+func (p *Proxy) serveWrappedBinaryOperand(w http.ResponseWriter, r *http.Request, text string, operand logqlpkg.Expr, resultType string) bool {
+	if _, binary := operand.(*logqlpkg.BinOpExpr); binary || operand == nil || !operandAsQuery(text) {
 		return false
 	}
 	p.serveOperandAsQuery(w, r, operand, resultType)

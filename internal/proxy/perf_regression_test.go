@@ -426,7 +426,7 @@ func TestCollectRangeMetric_GroupByParsedLabel_SlowPath(t *testing.T) {
 	params := url.Values{}
 	// Use a parser stage query so includeParsedLabels=true for slow path.
 	// sum by (method) forces groupBy=["method"] with parsed labels.
-	params.Set("query", `sum by (method) (rate({app="api"} | unpack_json [2m]))`)
+	params.Set("query", `sum by (method) (rate({app="api"} | logfmt [2m]))`)
 	params.Set("start", strconv.FormatInt(base.Unix(), 10))
 	params.Set("end", strconv.FormatInt(base.Add(5*time.Minute).Unix(), 10))
 	params.Set("step", "30")

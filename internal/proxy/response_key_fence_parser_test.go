@@ -53,6 +53,75 @@ type fenceFacts struct {
 	// labelReplaceRanking is label_replace calls at the root around a chain of rankings and vector aggregations that
 	// holds a ranking and no stddev or stdvar.
 	labelReplaceRanking bool
+	// labelReplaceAggregation is a sum, avg, min, max or count whose operand is a label_replace call.
+	labelReplaceAggregation bool
+	// untranslatedMetric is such an aggregation, a constant at the root alone or under label_replace calls, or
+	// label_replace calls at the root around a chain of rankings and aggregations that holds a ranking and a stddev or
+	// stdvar.
+	untranslatedMetric bool
+	// deviationOperand is a ranking, stddev or stdvar at the top of the tree, under label_replace calls and vector
+	// aggregations, whose operand is a stddev or stdvar.
+	deviationOperand bool
+}
+
+// deviationOperandExpr reads deviationOperand from the tree.
+func deviationOperandExpr(e logqlpkg.Expr) bool {
+	deviation := func(e logqlpkg.Expr) bool {
+		agg, ok := e.(*logqlpkg.VectorAggregation)
+		return ok && (agg.Op == logqlpkg.VectorStddev || agg.Op == logqlpkg.VectorStdvar)
+	}
+	for {
+		if call, ok := e.(*logqlpkg.OpaqueMetricExpr); ok && call.Typed && call.Func == "label_replace" && len(call.Args) == 4 {
+			e = call.Inner
+			continue
+		}
+		agg, ok := e.(*logqlpkg.VectorAggregation)
+		if !ok {
+			return false
+		}
+		switch agg.Op {
+		case logqlpkg.VectorTopK, logqlpkg.VectorBottomK, logqlpkg.VectorSort, logqlpkg.VectorSortDesc, logqlpkg.VectorStddev, logqlpkg.VectorStdvar:
+			if deviation(agg.Inner) {
+				return true
+			}
+		}
+		e = agg.Inner
+	}
+}
+
+// untranslatedMetricExpr reads untranslatedMetric from the tree (facts holds labelReplaceAggregation).
+func untranslatedMetricExpr(e logqlpkg.Expr, facts fenceFacts) bool {
+	if facts.labelReplaceAggregation {
+		return true
+	}
+	relabelled := false
+	for {
+		call, ok := e.(*logqlpkg.OpaqueMetricExpr)
+		if !ok || !call.Typed || call.Func != "label_replace" || len(call.Args) != 4 {
+			break
+		}
+		relabelled, e = true, call.Inner
+	}
+	switch x := e.(type) {
+	case *logqlpkg.LiteralExpr:
+		return true
+	case *logqlpkg.OpaqueMetricExpr:
+		return x.Typed && x.Func == "vector"
+	}
+	ranked, deviation := false, false
+	for {
+		agg, ok := e.(*logqlpkg.VectorAggregation)
+		if !ok {
+			return relabelled && ranked && deviation
+		}
+		switch agg.Op {
+		case logqlpkg.VectorTopK, logqlpkg.VectorBottomK, logqlpkg.VectorSort, logqlpkg.VectorSortDesc:
+			ranked = true
+		case logqlpkg.VectorStddev, logqlpkg.VectorStdvar:
+			deviation = true
+		}
+		e = agg.Inner
+	}
 }
 
 // labelReplaceAroundRankingExpr reads labelReplaceRanking from the tree.
@@ -222,6 +291,10 @@ func (f *fenceFacts) expr(e logqlpkg.Expr) {
 		switch e.Op {
 		case logqlpkg.VectorTopK, logqlpkg.VectorBottomK, logqlpkg.VectorSort, logqlpkg.VectorSortDesc:
 			f.perStreamSeries = true
+		case logqlpkg.VectorSum, logqlpkg.VectorAvg, logqlpkg.VectorMin, logqlpkg.VectorMax, logqlpkg.VectorCount:
+			if call, ok := e.Inner.(*logqlpkg.OpaqueMetricExpr); ok && call.Func == "label_replace" {
+				f.labelReplaceAggregation = true
+			}
 		}
 		if e.Grouping != nil && e.Grouping.Without {
 			f.perStreamSeries = true
@@ -259,6 +332,8 @@ func factsOf(query string) (facts fenceFacts, expr logqlpkg.Expr, ok bool) {
 	}
 	facts.expr(expr)
 	facts.labelReplaceRanking = labelReplaceAroundRankingExpr(expr)
+	facts.untranslatedMetric = untranslatedMetricExpr(expr, facts)
+	facts.deviationOperand = deviationOperandExpr(expr)
 	return facts, expr, true
 }
 
@@ -377,6 +452,8 @@ func fenceWants(query string) map[string]bool {
 		"rank-over-binary-lr":      f.rankOverBinaryLabelReplace,
 		"binary-empty-without":     f.emptyWithoutOperand,
 		"label-replace-ranking":    f.labelReplaceRanking,
+		"untranslated-metric":      f.untranslatedMetric,
+		"deviation-operand":        f.deviationOperand,
 		// An unwrap stage of the tree that the text does not write `| unwrap ` (outside quotes and comments): the
 		// printed tree writes each stage so.
 		"unwrap-blank-spelling": strings.Count(textOutsideQuotes(expr.String()), "| unwrap ") >
@@ -420,6 +497,8 @@ func fenceWants(query string) map[string]bool {
 			want["rank-over-binary-lr"] = want["rank-over-binary-lr"] || rf.rankOverBinaryLabelReplace
 			want["binary-empty-without"] = want["binary-empty-without"] || rf.emptyWithoutOperand
 			want["label-replace-ranking"] = want["label-replace-ranking"] || rf.labelReplaceRanking
+			want["untranslated-metric"] = want["untranslated-metric"] || rf.untranslatedMetric
+			want["deviation-operand"] = want["deviation-operand"] || rf.deviationOperand
 			if plan, err := queryplan.Build(rexpr, queryplan.Inputs{}); err == nil {
 				queryplan.Resolve(plan)
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || lower.WritesDynamicUnwrapIdentity(plan)
@@ -496,8 +575,12 @@ var fenceSpellingBases = []string{
 	`label_replace(first_over_time({app="a"} | json | keep x, n | unwrap n [5m]), "b", "$1", "x", "(.*)")`,
 	`label_replace(topk(2, sum by (x) (count_over_time({app="a"}[5m]))), "b", "$1", "x", "(.*)")`,
 	`label_replace(label_replace(sort_desc(sum by (x) (rate({app="a"}[5m]))), "b", "$1", "x", "(.*)"), "c", "", "", "")`,
+	`count by (b) (label_replace(sum by (q) (count_over_time({app="a"} | json q="x" [1h])), "b", "x", "", ""))`,
+	`sort(sum by (n) (label_replace(rate({app="a"}[1m]), "n", "$1", "app", "(.*)")))`,
+	`topk(1, count by (n) (label_replace(sum by (q) (count_over_time({app="a"} | json q="x" [1h])), "n", "x", "", ""))) * 2`,
 	`label_replace(sum(bottomk(1, count_over_time({app="a"}[5m]))), "b", "y", "", "")`,
 	`label_replace(topk(2, stddev by (x) (count_over_time({app="a"}[5m]))), "b", "$1", "x", "(.*)")`,
+	`sort_desc(stdvar by (x) (count_over_time({app="a"}[5m])))`,
 	`{app="a"} | status = ip("10.0.0.0/8")`,
 	`{app="a"} |= ip("10.0.0.1")`,
 	`{app="a"} | json | a="b" | c="d"`,
@@ -721,6 +804,12 @@ func TestResponseKeyFencesKeepTheirOldKeys(t *testing.T) {
 		if labelReplaceRankingOverFires(q) {
 			t.Errorf("%q: the label_replace ranking fence fires and the parsed tree holds no label_replace around a ranking", q)
 		}
+		if untranslatedMetricOverFires(q) {
+			t.Errorf("%q: the untranslated metric fence fires and the parsed tree holds no such expression", q)
+		}
+		if deviationOperandOverFires(q) {
+			t.Errorf("%q: the deviation operand fence fires and the parsed tree holds no such level", q)
+		}
 	}
 	t.Logf("%d of %d corpus queries carry a fence their older screens did not fire, each justified by its parsed tree", changed, len(corpus))
 }
@@ -762,7 +851,29 @@ func FuzzResponseKeyFencesMatchParsedTree(f *testing.F) {
 		if labelReplaceRankingOverFires(query) {
 			t.Fatalf("%+q: the label_replace ranking fence fires and the parsed tree holds no label_replace around a ranking", query)
 		}
+		if untranslatedMetricOverFires(query) {
+			t.Fatalf("%+q: the untranslated metric fence fires and the parsed tree holds no such expression", query)
+		}
+		if deviationOperandOverFires(query) {
+			t.Fatalf("%+q: the deviation operand fence fires and the parsed tree holds no such level", query)
+		}
 	})
+}
+
+// deviationOperandOverFires reports a query the validation accepts whose key carries the deviation operand fence while
+// its parsed tree holds no ranking, stddev or stdvar over a stddev or stdvar (deviationOperandExpr): the fence is new,
+// and must fire nowhere else.
+func deviationOperandOverFires(query string) bool {
+	want := fenceWants(query)
+	return want != nil && fenceFires("deviation-operand", query) && !want["deviation-operand"]
+}
+
+// untranslatedMetricOverFires reports a query the validation accepts whose key carries the untranslated metric fence
+// while its parsed tree holds no such expression (untranslatedMetricExpr): the fence is new, and must fire nowhere else.
+// A query the validation rejects is answered before any cache is read.
+func untranslatedMetricOverFires(query string) bool {
+	want := fenceWants(query)
+	return want != nil && fenceFires("untranslated-metric", query) && !want["untranslated-metric"]
 }
 
 // labelReplaceRankingOverFires reports a query the validation accepts whose range key carries the label_replace
@@ -887,6 +998,12 @@ func fenceFires(name, query string) bool {
 		},
 		"ordered-logfmt-evaluator": func() string {
 			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
+		},
+		"untranslated-metric": func() string {
+			return untranslatedMetricResponseKeyVersion(query, scanFenceWords(query).labelReplace)
+		},
+		"deviation-operand": func() string {
+			return deviationOperandFenceOf(&fencePlan{query: query}, scanFenceWords(query).stddev)
 		},
 	}[name]() != ""
 }
@@ -1176,6 +1293,42 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"label-replace-ranking", `topk(2, label_replace(sum by (x) (count_over_time({a="b"}[5m])), "c", "$1", "x", "(.*)"))`, false},
 		{"label-replace-ranking", `label_replace(stddev(topk(2, count_over_time({a="b"}[5m]))), "c", "$1", "x", "(.*)")`, false},
 		{"label-replace-ranking", `label_replace(topk(2, count_over_time({a="b"}[5m])) / 2, "c", "$1", "x", "(.*)")`, false},
+		// A sum, avg, min, max or count over a label_replace call, in the spellings the parser reads and at any depth; not
+		// a label_replace at the root, under a ranking, or an aggregation that reads no call.
+		{"untranslated-metric", `sum by (c) (label_replace(count_over_time({a="b"}[5m]), "c", "$1", "a", "(.*)"))`, true},
+		{"untranslated-metric", `COUNT BY (c) (LABEL_REPLACE(sum by (q) (count_over_time({a="b"} | json q="x" [1h])), "c", "x", "", ""))`, true},
+		{"untranslated-metric", "Max(#c\nLabel_Replace\t(rate({a=\"b\"}[5m]), \"c\", \"$1\", \"a\", \"(.*)\"))", true},
+		{"untranslated-metric", `sort(avg without (c) (label_replace(rate({a="b"}[5m]), "c", "$1", "a", "(.*)")))`, true},
+		{"untranslated-metric", `label_replace(min(label_replace(rate({a="b"}[$__interval]), "c", "$1", "a", "(.*)")), "d", "x", "", "")`, true},
+		{"untranslated-metric", `sum(label_replace(rate({a="b"}[5m]), "c", "x", "", "")) * 2`, true},
+		{"untranslated-metric", `label_replace(sum by (a) (count_over_time({a="b"}[5m])), "c", "$1", "a", "(.*)")`, false},
+		{"untranslated-metric", `topk(2, label_replace(sum by (a) (count_over_time({a="b"}[5m])), "c", "$1", "a", "(.*)"))`, false},
+		{"untranslated-metric", `stddev(label_replace(rate({a="b"}[5m]), "c", "$1", "a", "(.*)"))`, false},
+		{"untranslated-metric", `sum by (a) (count_over_time({a="b"} | label_format label_replace="x" [5m]))`, false},
+		// A constant at the root, alone or under label_replace calls, and label_replace calls around a ranking of a
+		// stddev; not a binary operation of constants, nor a ranking the ranking route reads under the calls.
+		{"untranslated-metric", `vector(1)`, true},
+		{"untranslated-metric", `VECTOR (2)`, true},
+		{"untranslated-metric", `1`, true},
+		{"untranslated-metric", `label_replace(vector(1), "c", "x", "", "")`, true},
+		{"untranslated-metric", "Label_Replace(#c\nTOPK(2, stddev by (x) (count_over_time({a=\"b\"}[5m]))), \"c\", \"$1\", \"x\", \"(.*)\")", true},
+		{"untranslated-metric", `label_replace(sort_desc(stdvar by (x) (count_over_time({a="b"}[5m]))), "c", "$1", "x", "(.*)")`, true},
+		{"untranslated-metric", "# a {b} c\n1", true},
+		{"untranslated-metric", `vector(1) + 1`, false},
+		{"untranslated-metric", `label_replace(topk(2, count_over_time({a="b"}[5m])), "c", "$1", "x", "(.*)")`, false},
+		{"untranslated-metric", `label_replace(stddev by (x) (count_over_time({a="b"}[5m])), "c", "$1", "x", "(.*)")`, false},
+		{"untranslated-metric", `{a="b"} |= "1"`, false},
+		// A ranking, stddev or stdvar whose operand is a stddev or stdvar, in the spellings the parser reads; not a
+		// stddev alone, a ranking of another operand, or a fold over a stddev.
+		{"deviation-operand", `topk(2, stddev by (a) (count_over_time({a="b"}[5m])))`, true},
+		{"deviation-operand", "SORT_DESC (#c\nStdVar by (a) (count_over_time({a=\"b\"}[5m])))", true},
+		{"deviation-operand", `label_replace(topk(2, stddev by (a) (count_over_time({a="b"}[5m]))), "c", "$1", "a", "(.*)")`, true},
+		{"deviation-operand", `sum(bottomk(1, stdvar by (a) (count_over_time({a="b"}[5m]))))`, true},
+		{"deviation-operand", `stddev(stddev by (a) (count_over_time({a="b"}[5m])))`, true},
+		{"deviation-operand", `stddev by (a) (count_over_time({a="b"}[5m]))`, false},
+		{"deviation-operand", `topk(2, sum by (a) (count_over_time({a="b"}[5m])))`, false},
+		{"deviation-operand", `sum(stddev by (a) (count_over_time({a="b"}[5m])))`, false},
+		{"deviation-operand", `topk(2, stddev_over_time({a="b"} | unwrap x [5m]))`, false},
 	} {
 		if got := fenceFires(tc.fence, tc.query); got != tc.want {
 			t.Errorf("%s: %+q fires %v, want %v", tc.fence, tc.query, got, tc.want)

@@ -1,0 +1,36 @@
+id: semantics/binary-offset-step-over-range-grid
+title: A binary operation of offset operands on query_range with a step longer than the range moves one point (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: api
+evidence: needs recording
+why: |
+  `sum by (app) (count_over_time({job="ok"}[1m] offset 5m)) / on (app) count by (app)
+  (count_over_time({job="ok"}[1m] offset 5m))` over an hour at a 3m step: Loki answers
+  a point at a step where one operand has a sample, the proxy answers the same value
+  at another step of the grid (one point added, one missing; every other point equal).
+  The same operation at a step equal to or under the range, and each operand alone,
+  match Loki. The same on main. Found by TestMetricWrappersMatchLoki
+  (internal/querycorpus), whose operands are the label_replace aggregations and this
+  control without them; held there as a known difference.
+request:
+  scope: query-grammar
+  entry: "internal/proxy handleQueryRange: the binary route with a uniform offset"
+  setup: "Send as the query of /loki/api/v1/query_range over an hour at step 180 (the step longer than the range): sum by (app) (count_over_time({job=\"ok\"}[1m] offset 5m)) / on (app) count by (app) (count_over_time({job=\"ok\"}[1m] offset 5m)) . TestMetricWrappersMatchLoki holds it (not a corpus row)."
+compare:
+  mode: observed
+  fields: [series, values]
+  expect: |
+    Loki's points: a sample at each step where both operands have one.
+gap:
+  status: open
+  impact: edge
+  effort: S
+  area: 'internal/proxy binary_logql.go (alignBinaryRangeRequest) with the offset shift of handleQueryRange'
+  loki: 'each operand evaluated at the steps of the request, shifted by its offset'
+  proxy: 'one point of a sparse operand lands on the next or previous step'
+  planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus, listed in metricWrapperKnown until fixed)'
+  visual: none
+  visual_reason: 'an API shape at a step longer than the range; no Grafana panel sends it by default'
+  clusters: []

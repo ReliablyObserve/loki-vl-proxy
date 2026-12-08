@@ -83,8 +83,8 @@ func TestPlanLowersRankingsToRankSteps(t *testing.T) {
 // and a k below 1 are not routed as a ranking; an operand that is not a range or vector aggregation (or a
 // label_replace around one) is the proxy's other evaluations or a query the plan does not write; a ranking inside a
 // label_replace operand is translated as text by the proxy, which drops it; the spellings are the ones the proxy's
-// route reads unlike the plan (a sort with a blank before its parenthesis, a ranking wrapped whole in parentheses, a
-// blank or parenthesis around the operand's own call).
+// route reads unlike the plan (a ranking wrapped whole in parentheses, a blank or parenthesis around the operand's own
+// call).
 //
 // conformance: architecture-syntax-package-layering
 func TestPlanDelegatesRankShapes(t *testing.T) {
@@ -101,8 +101,6 @@ func TestPlanDelegatesRankShapes(t *testing.T) {
 		`topk(3, sum without () (` + rate + `))`:                                   "VectorAgg without empty",
 		`sort(count_over_time({app="a"} |> "<_> x" [5m]))`:                         "Rank operand pattern",
 		`sort_desc(absent_over_time({app="a"} !> "<_> x" [5m]))`:                   "Rank operand pattern",
-		`sort (` + rate + `)`:                                                      "Rank spelling",
-		`sort_desc (` + rate + `)`:                                                 "Rank spelling",
 		`topk(3, sum_over_time({app="a"} |= "| unwrap m" | json | unwrap x [5m]))`: "Rank operand RangeAgg",
 		`(topk(3, ` + rate + `))`:                                                  "Rank spelling",
 		`label_replace(topk(3, ` + rate + ` > 1), "a", "b", "c", "d")`:             "LabelReplace operand Rank",
@@ -121,8 +119,12 @@ func TestPlanDelegatesRankShapes(t *testing.T) {
 			t.Errorf("%s: the construct name %q is longer than the shadow's label allows", q, construct)
 		}
 	}
-	// Spellings the route and the plan read from the canonical spelling the request's rewrite writes: lowered as it.
+	// Spellings the route and the plan read from the canonical spelling the request's rewrite writes, and sort and
+	// sort_desc with a blank before their parenthesis, which the route reads from the tree (queryplan
+	// RouteRank): lowered as it.
 	for _, q := range []string{
+		`sort (` + rate + `)`,
+		`sort_desc (` + rate + `)`,
 		`topk(3, rate ({app="a"}[5m]))`,
 		`topk(3, (` + rate + `))`,
 		`sort((` + rate + `))`,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sum, avg, min, max or count over a `label_replace` call, such as `count by (n) (label_replace(sum by (q) (count_over_time({app="a"} | json q="query" [1h])), "n", "x", "", ""))`, now answers Loki's vector on `query` and Loki's matrix on `query_range`. Before, the instant query answered `400 log queries are not supported as an instant query type` and the range query a `streams` answer of a phrase search for the query text (an alert rule or a dashboard panel of this shape failed). The proxy evaluates the `label_replace` call as a query of its own and folds its series per step, under every wrapper Loki keeps (`sort`, `sort_desc`, `topk`, `bottomk`, `stddev`, another `label_replace`, a binary operation, nested aggregations), with one VictoriaLogs read for the call and Loki's series limit on the folded answer. A metric expression is never answered as a log query any more: the query plan's resolver decides the route and the class of Loki's answer from the parsed query (`queryplan.Resolve`, route rules with Loki 3.7 rule IDs), not from the translated text, and the handlers read its decision. `vector(n)` and a number on `query_range`, `label_replace` around `vector(n)` and a sum over it (`sum(label_replace(vector(1), ...))`) answer Loki's constant series. `topk`, `bottomk`, `sort_desc` and `sort` of a `stddev` or `stdvar` (also under `label_replace` calls and under a sum), and a `stddev` of a `stddev`, rank or fold the deviation of each group; before, they ranked the group line counts, or answered a log query answer under `label_replace`. `sort` and `sort_desc` as a binary operand (`sort_desc(sum by (app) (...)) * 2`) answer Loki's vector; before, `400 log queries are not supported as an instant query type`. A metric the proxy cannot serve yet answers Loki's `500 Internal Server Error` instead of the log query answers. Answers cached before the fix are not served (response key versions `@untranslated-metric-v1:` and `@deviation-operand-v1:`).
+
 ## [2.444.0] - 2026-12-07
 
 ### Fixed

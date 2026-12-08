@@ -3489,8 +3489,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	}
 	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
 	if err != nil {
-		status := p.fail(w, r, queryRefusal(err))
-		p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+		// The resolver routes a fold over a label_replace call the translation has no text for (a constant operand).
+		status, folded := p.answerRefusedFold(w, r, logqlQuery, "matrix")
+		if !folded {
+			status = p.fail(w, r, queryRefusal(err))
+		}
+		p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
 	// Extract without() labels and label_replace markers for post-processing.
@@ -3599,7 +3603,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryRangeVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
-	} else if p.proxyBinaryAggregation(sc, r, parsedForRouting, "matrix") {
+	} else if p.proxyFoldedAggregation(sc, r, routedQuery, parsedForRouting, "matrix") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
 		if scalarStats, ok := scalarStatsBinaryOf(translatedBin); ok {
@@ -3611,7 +3615,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	} else if isStats {
 		stepsRun.arm()
 		p.proxyStatsQueryRange(sc, r, stats)
-	} else {
+	} else if !p.answerUntranslated(sc, r, routedQuery, parsedForRouting, "matrix") {
 		// A log query of one service reads the streams that can hold it when VictoriaLogs shows, beside each read,
 		// that the narrowing leaves out no row (service_name_route.go).
 		r = p.withServiceNameRoute(r, parsedForRouting)
@@ -3945,8 +3949,12 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 
 	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
 	if err != nil {
-		status := p.fail(w, r, queryRefusal(err))
-		p.metrics.RecordRequest("query", status, time.Since(start))
+		// The resolver routes a fold over a label_replace call the translation has no text for (a constant operand).
+		status, folded := p.answerRefusedFold(w, r, logqlQuery, "vector")
+		if !folded {
+			status = p.fail(w, r, queryRefusal(err))
+		}
+		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
 
@@ -4022,7 +4030,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
-	} else if p.proxyBinaryAggregation(sc, r, parsedForRoutingQ, "vector") {
+	} else if p.proxyFoldedAggregation(sc, r, routedQuery, parsedForRoutingQ, "vector") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
 		if scalarStats, ok := scalarStatsBinaryOf(translatedBin); ok {
@@ -4033,7 +4041,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	} else if isStats {
 		p.proxyStatsQuery(sc, r, stats)
 	} else {
-		p.writeErr(sc, r.Context(), lokierr.InstantLogQuery())
+		p.answerUntranslated(sc, r, routedQuery, parsedForRoutingQ, "vector")
 	}
 
 	if bw != nil && needsCapture && sc.code != http.StatusOK {

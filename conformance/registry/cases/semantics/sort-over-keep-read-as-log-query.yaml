@@ -1,5 +1,5 @@
 id: semantics/sort-over-keep-read-as-log-query
-title: "sort over a range aggregation whose pipeline keeps two labels is read as a log query (open)"
+title: "sort over a range aggregation whose pipeline keeps two labels answers Loki's vector, matrix or pipeline error (fixed)"
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -14,6 +14,20 @@ why: |
   origin/main. Found by TestParserErrorsUnderWrappersMatchLoki while adding a keep leaf to its grid.
 
   Fix to make: route the rewritten keep shape as the metric it is (the plan already reads it as one).
+
+  Closed with proof: at base 0a8af9063 the shape is no longer answered from the
+  translation of the whole query (it no longer reproduces there), and the handlers
+  no longer decide "log query" from a translated text at all (semantics/label-replace-aggregation-over-transform:
+  a metric expression whose translation is no stats query answers from the tree or
+  Loki's 500, never the instant log query 400 or a streams answer).
+  TestMetricWrappersMatchLoki holds sort and sort_desc over `| json | keep app, status`
+  on clean lines and on lines the JSON parser rejects in part of the hour to the Loki
+  engine oracle: 32 of 32 runs per VictoriaLogs version (v1.49.0, v1.54.0) answer
+  Loki's status, error text (the failing series held to its form) and series, on
+  query and three query_range steps, on base and on this branch. A ranking or a
+  label_replace call directly over such a keep (`topk(2, …)`, `sort(label_replace(…))`)
+  keeps the stream's series where Loki keeps the kept labels on query_range: that is
+  semantics/ranked-parser-metric-identity-residual, listed there.
 request:
   scope: query-grammar
   entry: "internal/proxy handleQueryRange and handleQuery: the keep rewrite before the metric route"
@@ -23,11 +37,14 @@ compare:
   fields: [status, body]
   expect: "Loki's vector of one series per kept label set (or its pipeline error)."
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'fix/instant-metric-wrappers (proof; base 0a8af9063 already answers it)'
   impact: edge
   effort: S
   area: 'internal/proxy (the keep rewrite reads sort(...) as a log query)'
   loki: 'a metric answer'
-  proxy: 'a streams answer, 500, or 400 on an instant query'
-  planned_test: 'a row in TestParserErrorsUnderWrappersMatchLoki once fixed'
+  proxy: "Loki's vector, matrix or pipeline error on query and query_range (was a streams answer, 500, or 400 on an instant query)"
+  planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 oracles); TestMetricQueriesAreNeverAnsweredAsLogQueries (internal/proxy)'
+  visual: none
+  visual_reason: 'an API shape; the proof is the Loki engine differential'
   clusters: []

@@ -184,6 +184,14 @@ func foldAcrossSeries(r *http.Request, postAgg instantMetricPostAgg) *http.Reque
 	if postAgg.name != "stddev" && postAgg.name != "stdvar" {
 		return r
 	}
+	return foldIntoGroups(r)
+}
+
+// foldIntoGroups marks r as the request of an operand whose series the proxy folds into groups afterwards (a stddev or
+// stdvar, an aggregation over a label_replace call): Loki counts max_query_series on the groups, so the operand's
+// answer is bounded by foldedGroupsSeriesCeiling (a lower tenant limit keeps its own) and the manual evaluators by
+// their raw-row budget.
+func foldIntoGroups(r *http.Request) *http.Request {
 	ctx := context.WithValue(r.Context(), foldedSumKey{}, true)
 	return r.WithContext(context.WithValue(ctx, foldedGroupsKey{}, true))
 }
@@ -275,25 +283,19 @@ func postAggTranslatedText(postAgg instantMetricPostAgg) (text string, rewritten
 
 func parseInstantMetricPostAggQuery(logql string) (instantMetricPostAgg, bool) {
 	logql = strings.TrimSpace(logql)
-	if strings.HasPrefix(logql, "label_replace") {
-		if _, ok := rankingUnderLabelReplace(logql); !ok {
-			return instantMetricPostAgg{}, false
-		}
+	plan := resolvedPlan(logql)
+	if plan != nil && plan.Sem.Route == queryplan.RouteRankUnderLabelReplace {
 		return parseInstantMetricPostAggQuery(stripLabelTransforms(logql))
+	}
+	if _, relabelled := planRoot(plan).(*queryplan.LabelReplace); relabelled || plan == nil && strings.HasPrefix(logql, "label_replace") {
+		// Any other expression under label_replace calls keeps its own route.
+		return instantMetricPostAgg{}, false
 	}
 	if postAgg, ok := parseAggregationOverRanking(logql); ok {
 		return postAgg, true
 	}
-	for _, name := range []string{"sort_desc", "sort"} {
-		prefix := name + "("
-		if !strings.HasPrefix(logql, prefix) || !strings.HasSuffix(logql, ")") {
-			continue
-		}
-		inner := strings.TrimSpace(logql[len(prefix) : len(logql)-1])
-		if inner == "" {
-			return instantMetricPostAgg{}, false
-		}
-		return instantMetricPostAgg{name: name, inner: inner}, true
+	if postAgg, ok := sortOfPlan(logql, plan); ok {
+		return postAgg, true
 	}
 	// stddev/stdvar as outer aggregations over a metric
 	// (e.g., stddev by (app) (count_over_time({...}[5m]))). The values to fold
@@ -341,25 +343,56 @@ func parseInstantMetricPostAggQuery(logql string) (instantMetricPostAgg, bool) {
 // one (semantics/label-replace-around-ranking-and-vector): Loki rewrites the labels of the series the ranking answers,
 // so the route evaluates the expression under the calls as the query it is (parseInstantMetricPostAggQuery) and the
 // handlers apply the calls to its answer (relabelEvaluated), innermost first, the order Loki applies them in. The
-// calls and the expression are read from the query's plan: a chain of rankings and of the sum, avg, min, max and
-// count the route folds above them, with no stddev or stdvar (a nest of levels the route does not evaluate as one,
-// semantics/stddev-stdvar-nested-or-binary). Any other expression under the calls keeps its own route. A query that
-// does not start with label_replace or names no ranking reads no plan.
+// resolver decides the route (queryplan.RouteRankUnderLabelReplace: a chain of rankings and of the sum, avg, min, max
+// and count above them, whose deepest ranking may rank a stddev or stdvar, RuleDeviationOperand); the calls are read
+// from the plan.
 func rankingUnderLabelReplace(logql string) ([]physical.LabelReplace, bool) {
-	logql = strings.TrimSpace(logql)
-	if !strings.HasPrefix(logql, "label_replace") ||
-		!strings.Contains(logql, "topk") && !strings.Contains(logql, "bottomk") && !strings.Contains(logql, "sort") {
+	plan := resolvedPlan(strings.TrimSpace(logql))
+	if plan == nil || plan.Sem.Route != queryplan.RouteRankUnderLabelReplace {
 		return nil, false
 	}
-	plan := resolvedPlan(logql)
+	specs, _ := lower.LabelReplaces(plan.Root)
+	return specs, len(specs) > 0
+}
+
+// planRoot is the root of plan, nil for no plan.
+func planRoot(plan *queryplan.Plan) queryplan.Node {
 	if plan == nil {
-		return nil, false
+		return nil
 	}
-	specs, operand := lower.LabelReplaces(plan.Root)
-	if len(specs) == 0 || !rankingChain(operand) {
-		return nil, false
+	return plan.Root
+}
+
+// sortOfPlan reads a sort or sort_desc at the root of the query from the resolver (queryplan.RouteRank,
+// RouteRank), whatever its spelling: `sort_desc (x)`, as a binary operand prints it, is the same ranking as
+// `sort_desc(x)`. The operand is the call's argument text (logqlpkg.AggregationArgs, the slice topk and bottomk take),
+// which the route translates as a query of its own. A sort with a grouping keeps its own route.
+//
+// A query with no plan (one the parser rejects, as a Grafana variable left in it) keeps the prefix split, as topk's
+// textual split below does.
+func sortOfPlan(logql string, plan *queryplan.Plan) (instantMetricPostAgg, bool) {
+	if plan == nil {
+		for _, name := range []string{"sort_desc", "sort"} {
+			prefix := name + "("
+			if strings.HasPrefix(logql, prefix) && strings.HasSuffix(logql, ")") {
+				inner := strings.TrimSpace(logql[len(prefix) : len(logql)-1])
+				return instantMetricPostAgg{name: name, inner: inner}, inner != ""
+			}
+		}
+		return instantMetricPostAgg{}, false
 	}
-	return specs, true
+	if plan.Sem.Route != queryplan.RouteRank {
+		return instantMetricPostAgg{}, false
+	}
+	rank := plan.Root.(*queryplan.Rank)
+	if rank.Op != logqlpkg.VectorSort && rank.Op != logqlpkg.VectorSortDesc || rank.By != nil {
+		return instantMetricPostAgg{}, false
+	}
+	inner, ok := aggregationArgs(logql, string(rank.Op))
+	if inner = strings.TrimSpace(inner); !ok || inner == "" {
+		return instantMetricPostAgg{}, false
+	}
+	return instantMetricPostAgg{name: string(rank.Op), inner: inner}, true
 }
 
 // rankingChain reports a chain of vector aggregations and rankings that holds a ranking and no stddev or stdvar.
@@ -658,7 +691,7 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 	innerStats, innerIsStats := translator.DecodeStats(translatedInner)
 
 	r = p.withRequestScope(r)
-	if holdsBinaryOperand(parsedInner) {
+	if operandAsQuery(postAgg.inner) {
 		// The operands of a binary expression fold and are limited on their own.
 		withoutLabels = nil
 	}
@@ -706,7 +739,7 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 		dispatched = true
 	} else {
 		// A binary operation under aggregations or a label_replace: the operand is a query of its own.
-		dispatched = p.serveWrappedBinaryOperand(sc, r, parsedInner, "vector")
+		dispatched = p.serveWrappedBinaryOperand(sc, r, postAgg.inner, parsedInner, "vector")
 	}
 	if dispatched {
 		// The operands apply their own label_replace calls.
@@ -833,7 +866,7 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 
 	r = p.withRequestScope(r)
 	parsedInner, _ := parseLogQLExpr(r.Context(), postAgg.inner)
-	binaryOperand := holdsBinaryOperand(parsedInner)
+	binaryOperand := operandAsQuery(postAgg.inner)
 	if binaryOperand {
 		// The operands of a binary expression fold on their own.
 		withoutLabels = nil
@@ -865,7 +898,7 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 	// Native VL buckets are timestamped at their left edge; ranking those
 	// directly can select the next window's winner and omit the first point.
 	// The manual range adapter still uses VL pre-aggregation when available.
-	if p.serveRangeBinaryOperand(sc, innerR, parsedInner) {
+	if p.serveRangeBinaryOperand(sc, innerR, postAgg.inner, parsedInner) {
 		// A binary operand (or one under aggregations or a label_replace) is
 		// evaluated operand by operand: the translation of the whole operation
 		// is the marker of its operands' queries, never a query VictoriaLogs

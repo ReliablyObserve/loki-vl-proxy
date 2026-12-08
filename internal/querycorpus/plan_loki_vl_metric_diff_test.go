@@ -120,6 +120,9 @@ type metricQuery struct {
 	// streamNames, when set, are the tenant's stream label names: the requests are also recorded as a proxy that
 	// has listed them answers them (metricFront.streamNames).
 	streamNames []string
+	// maxSeries is Loki's max_query_series for the query's requests (0: none), the proxy's -max-stats-query-series
+	// of the runs (runMetricHandler).
+	maxSeries int
 }
 
 // metricRequests are a query's requests: instant at metricEnd, and query_range over metricWindow before it, both
@@ -423,6 +426,9 @@ func sortedKeysOf[V any](m map[string]V) []string {
 func (mq metricQuery) inputsHash() string {
 	var b strings.Builder
 	b.WriteString(mq.fix.hash())
+	if mq.maxSeries > 0 {
+		b.WriteString("\x00max_series=" + strconv.Itoa(mq.maxSeries))
+	}
 	for _, r := range mq.reqs {
 		b.WriteString("\x00" + r.kind + "\x00" + r.form.Encode())
 	}
@@ -515,6 +521,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 	for i, mq := range queries {
 		recs[i] = &metricRecord{Q: mq.q, Inputs: mq.inputsHash(), Loki: map[string]metricLokiAnswer{}, VL: map[string]map[string]metricVLAnswer{}}
 		sets[i].Streams = mq.fix.lokiStreams()
+		sets[i].MaxSeries = mq.maxSeries
 		for _, r := range mq.reqs {
 			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode()})
 		}

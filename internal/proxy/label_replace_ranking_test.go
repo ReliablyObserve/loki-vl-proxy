@@ -20,7 +20,8 @@ import (
 
 // The post-aggregation route reads label_replace calls at the root around a ranking from the query's plan: the
 // ranking the route takes for the query under the calls, and the calls innermost first. Calls around anything else,
-// and around a ranking nested with a stddev or stdvar (semantics/stddev-stdvar-nested-or-binary), keep their routes.
+// and around a stddev or stdvar above a ranking (semantics/stddev-stdvar-nested-or-binary), keep their routes; a ranking
+// of a stddev or stdvar is routed (semantics/ranking-over-stddev-stdvar).
 //
 // conformance: semantics/label-replace-around-ranking-and-vector
 func TestLabelReplaceAroundRankingRoute(t *testing.T) {
@@ -38,6 +39,8 @@ func TestLabelReplaceAroundRankingRoute(t *testing.T) {
 		{q: `label_replace(label_replace(sort(` + agg + `), "a", "$1", "app", "(.*)"), "b", "x$1", "a", "(.*)")`, name: "sort", inner: agg, relabel: []physical.LabelReplace{a, b}},
 		{q: `label_replace(sum(topk(2, ` + agg + `)), "a", "$1", "app", "(.*)")`, name: "topk", inner: agg, relabel: []physical.LabelReplace{a}, outer: "sum"},
 		{q: `label_replace(topk(2, ` + agg + ` / 2), "a", "$1", "app", "(.*)")`, name: "topk", inner: agg + ` / 2`, relabel: []physical.LabelReplace{a}},
+		// A ranking of a stddev: the stddev is the ranking's operand (queryplan.RuleDeviationOperand).
+		{q: `label_replace(topk(2, stddev by (app) (count_over_time({env="production"}[5m]))), "a", "$1", "app", "(.*)")`, name: "topk", inner: `stddev by (app) (count_over_time({env="production"}[5m]))`, relabel: []physical.LabelReplace{a}},
 	} {
 		got, ok := parseInstantMetricPostAggQuery(tc.q)
 		specs, relabelled := rankingUnderLabelReplace(tc.q)
@@ -56,7 +59,6 @@ func TestLabelReplaceAroundRankingRoute(t *testing.T) {
 	for _, q := range []string{
 		`label_replace(` + agg + `, "a", "$1", "app", "(.*)")`,
 		`label_replace(stddev by (app) (count_over_time({env="production"}[5m])), "a", "$1", "app", "(.*)")`,
-		`label_replace(topk(2, stddev by (app) (count_over_time({env="production"}[5m]))), "a", "$1", "app", "(.*)")`,
 		`label_replace(stddev(topk(2, ` + agg + `)), "a", "$1", "app", "(.*)")`,
 		`label_replace(topk(2, ` + agg + `) / 2, "a", "$1", "app", "(.*)")`,
 		`label_replace(vector(1), "a", "$1", "app", "(.*)")`,
