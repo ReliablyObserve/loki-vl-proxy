@@ -64,7 +64,7 @@ compare:
     One series per app with the sum of the pods' deviations, as Loki.
 gap:
   status: fixed
-  fixed_by: "#PR"
+  fixed_by: "#2100"
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower/vector_chain.go (VectorChainOf) + internal/proxy/vector_chain.go (serveVectorChain, foldVectorChain)'

@@ -271,8 +271,8 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/stddev-stdvar-grouped-values` — stddev and stdvar with by or without fold the series of each group, like Loki (fixed) | #738 | 4 | 12 |
 | `semantics/binary-ignoring-matching` — `+ ignoring(label)` between two sums joins the wrong series (fixed) | #741 | 2 | 9 |
 | `semantics/matcher-keep-stream-label-residual` — Matcher keep leaves stream labels in log and grouped metric results (fixed) | #1776 | 3 | 3 |
-| `semantics/aggregation-over-range-by-not-applied` — A vector aggregation over a range aggregation with its own by is applied (fixed) | #PR | 2 | 2 |
-| `semantics/without-empty-grouping-range-collapses` — sum without () over an over-time unwrap function on query_range keeps every series, as Loki (fixed) | #PR | 1 | 1 |
+| `semantics/aggregation-over-range-by-not-applied` — A vector aggregation over a range aggregation with its own by is applied (fixed) | #2100 | 2 | 2 |
+| `semantics/without-empty-grouping-range-collapses` — sum without () over an over-time unwrap function on query_range keeps every series, as Loki (fixed) | #2100 | 1 | 1 |
 | `limits/range-metric-step-adapt` — A range metric query whose read at the requested step passes a proxy read bound is answered at the closest step to it that fits (a multip... | #1854 | 0 | 0 |
 | `profiles/json-extraction-list-exposes-only-listed` — Extraction lists (`\| json msg="msg"`, `\| logfmt op`) expose only selected fields (fixed) | #981 | 0 | 0 |
 | `profiles/keep-removes-derived-service-name` — `\| keep` removes service_name the proxy derived for a stream without one (fixed) | #923 | 0 | 0 |

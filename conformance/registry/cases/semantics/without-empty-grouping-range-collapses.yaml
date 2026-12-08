@@ -53,7 +53,7 @@ compare:
     The series of the inner range aggregation, unchanged.
 gap:
   status: fixed
-  fixed_by: "#PR"
+  fixed_by: "#2100"
   impact: explore-visible
   effort: S
   area: 'internal/translator extractWithoutLabels / withoutMarkerRE (a clause with no label records no fold); tryTranslateMetricQueryWithout'
