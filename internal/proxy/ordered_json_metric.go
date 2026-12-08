@@ -1743,10 +1743,11 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	if err != nil {
 		return nil, false, false, err
 	}
+	copies := storedSpellingCopies(p.labelsFor(ctx), plan.pushdownFilters)
 	windowStart := start.Add(-plan.window)
 	statsCtx, cancelStats := context.WithCancel(ctx)
 	defer cancelStats()
-	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, nil)
+	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, nil, copies)
 	if pipes.shared != nil {
 		statsCtx = withLevelSharedUnpack(statsCtx, pipes.shared)
 	}
@@ -1765,6 +1766,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		bucket, fetchStart, sampleShift = step, start.Add(-step), step-plan.window
 		probeBase = withWindowPhaseFilter(statsCtx, base, start, step, plan.window)
 	}
+	probeBase += copies
 	groupBy, lokiGroupBy, bytesMetric, statsAggFunc, query := pipes.groupBy, pipes.lokiGroupBy, pipes.bytesMetric, pipes.aggFunc, pipes.query
 	if p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
 		return nil, false, false, errLevelNotStored
@@ -1839,7 +1841,7 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 				// The lines whose sources disagree are read as raw rows, the others counted by the stats.
 				guardedBase = base + guards[0].texts().splitStats
 			}
-			guarded := p.orderedJSONStatsPipeline(plan, guardedBase, storedLevel, allKeys, extracted, stored, guards)
+			guarded := p.orderedJSONStatsPipeline(plan, guardedBase, storedLevel, allKeys, extracted, stored, guards, copies)
 			return p.nestedValueGuardRace(ctx,
 				func(ctx context.Context) ([]byte, error) {
 					return p.orderedJSONRawAnswer(ctx, plan, start, end, step, !instant)
@@ -1921,7 +1923,7 @@ type orderedJSONStatsPipes struct {
 
 // orderedJSONStatsPipeline builds the pipes of one attempt of the stats
 // pushdown (see orderedJSONStatsBuckets).
-func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base string, storedLevel bool, allKeys, extracted []string, stored map[string]string, guards []nestedValueGuard) orderedJSONStatsPipes {
+func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base string, storedLevel bool, allKeys, extracted []string, stored map[string]string, guards []nestedValueGuard, copies ...string) orderedJSONStatsPipes {
 	groupBy := plan.statsGroupBy(storedLevel)
 	lokiGroupBy := groupBy
 	if plan.groupServiceName {
@@ -1950,7 +1952,7 @@ func (p *Proxy) orderedJSONStatsPipeline(plan *orderedJSONMetricPlan, base strin
 		// One parse of every line: the chain's unpack reads the plan's labels too.
 		beforeUnpack = " " + translator.BuildDetectedLevelChainShared(translator.DetectedLevelFieldNames, translator.DetectedLevelChainGrouping, nil, shared)
 	}
-	query := base
+	query := base + strings.Join(copies, "")
 	if plan.validOnly {
 		// The copies of the stored level fields come first: nothing of the
 		// split (the splice, the marker, the blanked groups) may touch them.
@@ -2675,7 +2677,16 @@ func (p *Proxy) statsPushdownStoredFieldRisk(ctx context.Context, parser, base s
 	}
 	query := base + " | filter " + strings.Join(present, " or ")
 	if parser != "" {
-		query += " | unpack_" + parser + " fields (" + strings.Join(fields, ", ") + ") | filter " + strings.Join(empty, " or ")
+		unpack := " | unpack_" + parser + " fields (" + strings.Join(fields, ", ") + ")"
+		if slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
+			// A name a stored spelling may have been copied to (storedSpellingCopies): a line the parser rejects
+			// leaves the copy in place, so what the body holds is read under a prefix of its own.
+			unpack += ` result_prefix "` + spellingProbePrefix + `"`
+			for i, field := range fields {
+				empty[i] = quoteLogsQLIdent(spellingProbePrefix+field) + `:=""`
+			}
+		}
+		query += unpack + " | filter " + strings.Join(empty, " or ")
 	}
 	return p.statsPushdownRiskExists(ctx, query+" | limit 1", start, end)
 }

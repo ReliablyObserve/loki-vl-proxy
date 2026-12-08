@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -177,7 +178,8 @@ func metricRoot(n queryplan.Node) bool {
 // metricProfile is the lowering profile of the handler for a diff profile: its VictoriaLogs capabilities and its
 // upstream label names.
 func metricProfile(prof diffProfile) lower.Profile {
-	return lower.Profile{Caps: prof.caps(), Label: translator.WithStreamLabels(prof.toVL(), nil)}
+	return lower.Profile{Caps: prof.caps(), Label: translator.WithStreamLabels(prof.toVL(), nil),
+		StoredSpellings: prof.style == proxy.LabelStyleUnderscores}
 }
 
 // metricScope is the differential's rows and why the other metric rows are left out.

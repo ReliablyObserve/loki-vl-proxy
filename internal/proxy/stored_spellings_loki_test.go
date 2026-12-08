@@ -1,0 +1,181 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
+)
+
+// storedSpellingData is two streams of plain and json lines whose entries store svc_tier and svc_node_zone: structured
+// metadata on Loki, the dotted fields svc.tier and svc.node.zone on VictoriaLogs. Every fifth entry stores neither.
+func storedSpellingData(s0 time.Time) ([]oraclerun.EngineStream, oraclerun.ServeDataSet) {
+	var streams []oraclerun.EngineStream
+	var store oraclerun.ServeDataSet
+	for _, kind := range []string{"plain", "json"} {
+		stream := oraclerun.EngineStream{Labels: map[string]string{"app": "spell", "kind": kind}}
+		for i := 0; i < 48; i++ {
+			ts := s0.Add(time.Duration(i) * 5 * time.Second)
+			line := fmt.Sprintf("handled request %d", i)
+			if kind == "json" {
+				line = fmt.Sprintf(`{"msg":"handled","n":%d}`, i)
+			}
+			entry := oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line}
+			row := oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "spell"}, {"kind", kind}}, Fields: [][2]string{{"_msg", line}}}
+			if i%5 != 4 {
+				tier, zone := []string{"gold", "silver", "gold-edge"}[i%3], fmt.Sprintf("z%d", i%4)
+				entry.Metadata = map[string]string{"svc_tier": tier, "svc_node_zone": zone}
+				row.Fields = append(row.Fields, [2]string{"svc.tier", tier}, [2]string{"svc.node.zone", zone})
+			}
+			stream.Entries = append(stream.Entries, entry)
+			store.Rows = append(store.Rows, row)
+		}
+		streams = append(streams, stream)
+	}
+	return streams, store
+}
+
+var storedSpellingFilters = []string{
+	`svc_tier="gold"`, `svc_tier!="gold"`, `svc_tier=~"(?i).*GOLD.*"`, `svc_tier!~"gold.*"`, `svc_tier=""`, `svc_tier!=""`,
+	`svc_node_zone="z1"`, `svc_tier="gold" and svc_node_zone!="z0"`,
+}
+
+// The metric queries: a filter with no parser, the volume query Grafana sends beside the log list, and a json parser
+// over plain lines without the drop (Loki's pipeline error).
+var storedSpellingQueries = func() []string {
+	var out []string
+	for _, f := range storedSpellingFilters {
+		out = append(out,
+			`sum(count_over_time({app="spell",kind="plain"} | `+f+` [1m]))`,
+			`sum by (kind) (count_over_time({app="spell",kind="json"} | json | `+f+` | drop __error__, __error_details__ [1m]))`,
+			`sum(count_over_time({app="spell",kind="plain"} | json | `+f+` | drop __error__, __error_details__ [1m]))`,
+		)
+	}
+	return append(out, `sum(count_over_time({app="spell",kind="plain"} | json | svc_tier="gold" [1m]))`,
+		`sum by (kind) (count_over_time({app="spell"} | logfmt | svc_tier="gold" | drop __error__, __error_details__ [1m]))`)
+}()
+
+var storedSpellingLogQueries = func() []string {
+	var out []string
+	for _, f := range storedSpellingFilters {
+		out = append(out, `{app="spell",kind="plain"} | `+f, `{app="spell",kind="json"} | json | `+f)
+	}
+	return out
+}()
+
+// TestStoredSpellingFilterMatchesLoki: a filter on the underscore name of a stored dotted field with no
+// -field-mapping pair answers what Loki answers for its label of that name (recorded with the engine and pipeline
+// oracles), through the HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0
+// with LVP_RUN_ORACLES=1. The proxy has learned nothing about the fields.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingFilterMatchesLoki(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	streams, store := storedSpellingData(s0)
+	set := oraclerun.EngineDataSet{Streams: streams}
+	for i, q := range storedSpellingQueries {
+		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("spell/%d", i), q, s0.Add(time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute))
+	}
+	answers := lokiEngineAnswers(t, "stored_spelling_filter", []oraclerun.EngineDataSet{set})
+	var lineCases []oraclerun.ProcessCase
+	for _, q := range storedSpellingLogQueries {
+		for _, stream := range streams {
+			for _, entry := range stream.Entries {
+				lineCases = append(lineCases, oraclerun.ProcessCase{Query: q, Labels: stream.Labels, Line: entry.Line, Metadata: entry.Metadata})
+			}
+		}
+	}
+	kept := lokiProcessAnswers(t, "stored_spelling_filter_lines", lineCases)
+	wantLines := make([][]string, len(storedSpellingLogQueries))
+	for i, c := range lineCases {
+		if kept[i].Error != "" {
+			t.Fatalf("%s over %q: Loki %s", c.Query, c.Line, kept[i].Error)
+		}
+		if kept[i].Selected && kept[i].Keep {
+			at := slices.Index(storedSpellingLogQueries, c.Query)
+			wantLines[at] = append(wantLines[at], c.Line)
+		}
+	}
+	check := func(t *testing.T, p *Proxy) {
+		t.Helper()
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+		for i, q := range storedSpellingLogQueries {
+			form := url.Values{"query": {q}, "start": {strconv.FormatInt(s0.UnixNano(), 10)}, "end": {strconv.FormatInt(s0.Add(5*time.Minute).UnixNano(), 10)},
+				"limit": {"1000"}, "direction": {"forward"}}
+			got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form.Encode(), nil)
+			if got.Code != 200 {
+				t.Errorf("%s: status %d %s", q, got.Code, got.Body.String())
+				continue
+			}
+			want := slices.Sorted(slices.Values(wantLines[i]))
+			if g := otelAnswerLines(t, got.Body.Bytes()); !slices.Equal(g, want) {
+				t.Errorf("%s: %d lines, Loki %d", q, len(g), len(want))
+			}
+		}
+		for i, request := range set.Requests {
+			got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
+			want := answers[request.ID]
+			reference := recordedParserCase{Status: want.Status, Response: want.Body}
+			if want.Status == http.StatusBadRequest {
+				reference.Response, _ = json.Marshal(want.Error) // an engine error is recorded apart from the body
+			}
+			if err := recordedParserDifference(reference, got.Code, got.Body.Bytes()); err != nil {
+				t.Errorf("%s %s: %v", request.ID, storedSpellingQueries[i], err)
+			}
+		}
+	}
+	t.Run("fake", func(t *testing.T) {
+		var rows []pushdownRow
+		for _, row := range store.Rows {
+			pr := pushdownRow{ts: time.Unix(0, row.TS).UTC(), stream: map[string]string{}, vl: map[string]string{}}
+			for _, kv := range row.Stream {
+				pr.stream[kv[0]] = kv[1]
+			}
+			for _, kv := range row.Fields {
+				if kv[0] == "_msg" {
+					pr.msg = kv[1]
+				} else {
+					pr.vl[kv[0]] = kv[1]
+				}
+			}
+			rows = append(rows, pr)
+		}
+		srv, _ := newPushdownFakeVL(t, rows, nil)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", MetadataInventoryParallelism: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		check(t, p)
+	})
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		return
+	}
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+		t.Run(version.name, func(t *testing.T) {
+			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(backend.Stop)
+			p, err := New(Config{BackendURL: backend.URL, Cache: cache.NewDisabled(), LogLevel: "error", MetadataInventoryParallelism: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.storeBackendVersion(version.name, version.name)
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			check(t, p)
+		})
+	}
+}

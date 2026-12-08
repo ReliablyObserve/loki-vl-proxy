@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
+
 ### Performance
 
 - A bare `avg_over_time`, `first_over_time`, `last_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time` or `stdvar_over_time` of an unwrapped label after `| json` or `| logfmt` whose window holds about one series per line no longer reads the window's raw rows from VictoriaLogs twice. When the probes sent such a window to the raw evaluator, the answer of the raw read they started was dropped and the same rows were read again. The answer is unchanged (refs #2072).
