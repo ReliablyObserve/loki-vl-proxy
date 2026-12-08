@@ -40,8 +40,11 @@ func isBinaryBudgetError(err error) bool {
 // compare integers.
 func binaryEvaluationContext(ctx context.Context) context.Context {
 	state, _ := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
-	if state.remaining != nil && state.budget != nil {
+	if state.remaining != nil && state.budget != nil && state.reads != nil {
 		return ctx
+	}
+	if state.reads == nil {
+		state.reads = &binaryReadMemo{}
 	}
 	limits := executionLimitsFrom(ctx)
 	if state.remaining == nil {

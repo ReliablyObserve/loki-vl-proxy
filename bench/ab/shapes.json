@@ -4377,6 +4377,32 @@
       "semantics/template-function-parsers-and-unwrap",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LT4 logs, a selective filter after an upper line_format",
+     "query": "{env=\"production\"} | line_format \"{{ __line__ | upper }}\" |= \"PATCH\"",
+     "logs": true,
+     "covers": [
+      "semantics/line-format-template-functions-on-victorialogs",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LT5 bytes rate of a line_format of labels",
+     "query": "sum by (level) (bytes_rate({env=\"production\"} | line_format \"{{ .level | upper }}\" [5m]))",
+     "covers": [
+      "semantics/line-format-template-functions-on-victorialogs",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LT6 instant ratio of a label_format count to its selector's count",
+     "query": "sum by (level) (count_over_time({env=\"production\"} | label_format x=\"{{ .level | ToUpper }}\" [1h]) / count_over_time({env=\"production\"} [1h]))",
+     "instant": true,
+     "covers": [
+      "semantics/line-format-template-functions-on-victorialogs",
+      "loki_api_v1_query"
+     ]
     }
    ]
   }

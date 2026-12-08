@@ -886,6 +886,7 @@
     "semantics/line-format-template-functions | query",
     "semantics/line-format-template-functions-on-victorialogs | compare:exact",
     "semantics/line-format-template-functions-on-victorialogs | gap:fixed",
+    "semantics/line-format-template-functions-on-victorialogs | perf",
     "semantics/line-format-template-functions-on-victorialogs | query",
     "semantics/listed-label-log-stage-intersections | compare:observed",
     "semantics/listed-label-log-stage-intersections | gap:open",
@@ -3176,6 +3177,10 @@
     "internal/proxy/template_pipeline_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/template_pipeline_loki_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/template_pipeline_test.go | semantics/line-format-template-functions-on-victorialogs",
+    "internal/proxy/template_prefilter_loki_test.go | loki_api_v1_query",
+    "internal/proxy/template_prefilter_loki_test.go | loki_api_v1_query_range",
+    "internal/proxy/template_prefilter_loki_test.go | semantics/line-format-template-functions-on-victorialogs",
+    "internal/proxy/template_prefilter_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/tenant_auth_parity_test.go | semantics/tenant-header-loki-answers",
     "internal/proxy/tenant_auth_parity_test.go | tenant-auth-follows-loki",
     "internal/proxy/tenant_auth_parity_test.go | tenant-numeric-routing",
@@ -4443,12 +4448,12 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1082,
+      "go": 1084,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 166,
+      "explore": 167,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4462,7 +4467,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 142,
+    "shape_covers_distinct": 143,
     "shapes_path_only": 10,
     "unwired_items": 156,
     "wired_items": 584
@@ -4557,6 +4562,7 @@
     "explore-logs-line-format",
     "explore-logs-line-format-function",
     "explore-logs-line-format-pattern",
+    "explore-logs-line-format-upper-filter",
     "explore-logs-multivalue-regexp",
     "explore-logs-plain",
     "explore-logs-plain-level",
@@ -5274,6 +5280,9 @@
     "line-format-templates/LT1 logs, json then a function line_format",
     "line-format-templates/LT2 count by a label a function label_format writes",
     "line-format-templates/LT3 logs, a function line_format then a pattern parser",
+    "line-format-templates/LT4 logs, a selective filter after an upper line_format",
+    "line-format-templates/LT5 bytes rate of a line_format of labels",
+    "line-format-templates/LT6 instant ratio of a label_format count to its selector's count",
     "loki-profile-otel-metadata/O1 explore logs, underscore structured-metadata filter",
     "loki-profile-otel-metadata/O2 explore log volume (Grafana form), underscore structured-metadata filter",
     "loki-profile-otel-metadata/O3 explore logs, dotted structured-metadata filter",

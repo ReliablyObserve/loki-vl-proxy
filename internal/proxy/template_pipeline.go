@@ -146,9 +146,11 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	if split < 0 {
 		return nil
 	}
-	plan.prefix = (&logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: pipeline[:split]}).String()
+	// The prefix also holds the line filters a line the stages keep must pass (templatePrefilters).
+	prefix := append(slices.Clip(pipeline[:split]), templatePrefilters(pipeline[split:])...)
+	plan.prefix = (&logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: prefix}).String()
 	plan.stages = pipeline[split:]
-	plan.rawPrefix = !slices.ContainsFunc(pipeline[:split], func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
+	plan.rawPrefix = !slices.ContainsFunc(prefix, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
 	bytesOp := plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate
 	plan.labelOnly = plan.rangeOp != "" && plan.unwrap == nil && !slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool { return !labelOnlyStage(s, bytesOp) })
 	return plan
@@ -212,7 +214,8 @@ func rawLineFilter(stage logqlpkg.Stage) bool {
 }
 
 // labelOnlyStage is whether a stage reads and writes labels only: a label_format whose templates read neither the line
-// nor the entry time, a label filter, a drop, a keep, or (a count, which does not measure the line) a decolorize.
+// nor the entry time, a label filter, a drop, a keep, (a count, which does not measure the line) a decolorize, or a
+// line_format that writes the same line for every entry of a series (templateConstantLine).
 func labelOnlyStage(stage logqlpkg.Stage, bytesOp bool) bool {
 	switch s := stage.(type) {
 	case *logqlpkg.LabelFormatStage:
@@ -226,8 +229,33 @@ func labelOnlyStage(stage logqlpkg.Stage, bytesOp bool) bool {
 		return true
 	case *logqlpkg.DecolorizeStage:
 		return !bytesOp
+	case *logqlpkg.LineFormatStage:
+		return templateConstantLine(s) != nil
 	}
 	return false
+}
+
+// templateLineFuncs are the template functions a line_format of labels only may call (templateConstantLine): they
+// map their text and never fail, so every entry of a series gets the same line.
+var templateLineFuncs = map[string]bool{"upper": true, "lower": true, "ToUpper": true, "ToLower": true, "trunc": true}
+
+// templateConstantLine is the template of a line_format that writes the same line for every entry of a series: it
+// reads labels only (neither the line nor the entry time) through functions that never fail (templateLineFuncs), so
+// a byte count of its lines is the series' count times the line's length (templateSeriesMetric). nil for any other.
+func templateConstantLine(s *logqlpkg.LineFormatStage) *logqlpkg.LineTemplate {
+	t := s.Tmpl
+	if t == nil {
+		t = logqlpkg.ParseLineTemplate(s.Template)
+	}
+	if t == nil || t.ReadsDot {
+		return nil
+	}
+	for _, fn := range t.Funcs {
+		if !templateLineFuncs[fn] {
+			return nil
+		}
+	}
+	return t
 }
 
 // templateAggregationRuns is whether the evaluator applies the vector aggregation to the series it builds.
@@ -1286,7 +1314,11 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 // series.
 func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, builder *orderedJSONMetricPlan, isRange bool, grouped []string) ([]byte, error) {
 	fn := "count_over_time"
-	if plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate {
+	// A line_format of labels only writes one line per series: its bytes are the series' count times the line's
+	// length, so the count is read.
+	lineWritten := slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool { _, ok := s.(*logqlpkg.LineFormatStage); return ok })
+	bytesOp := plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate
+	if bytesOp && !lineWritten {
 		fn = "bytes_over_time"
 	}
 	rangeText := "[" + plan.rangeText + "]"
@@ -1321,7 +1353,7 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 	}
 	merged := map[string]*templateSeries{}
 	for _, in := range answer.Data.Result {
-		labels, keep, err := templateSeriesLabels(run, builder, in.Metric)
+		labels, line, keep, err := templateSeriesLabels(run, builder, in.Metric)
 		if err != nil || !keep {
 			if err != nil {
 				return nil, err
@@ -1332,7 +1364,11 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 		if !isRange {
 			values = [][2]json.RawMessage{in.Value}
 		}
-		if err := mergeTemplateSeries(merged, labels, values); err != nil {
+		scale := 1.0
+		if bytesOp && lineWritten {
+			scale = float64(len(line))
+		}
+		if err := mergeTemplateSeries(merged, labels, values, scale); err != nil {
 			return nil, err
 		}
 	}
@@ -1404,6 +1440,12 @@ func templateStageReads(stage logqlpkg.Stage) ([]string, bool) {
 		for _, m := range s.Matchers {
 			read = append(read, m.Name)
 		}
+	case *logqlpkg.LineFormatStage:
+		t := templateConstantLine(s)
+		if t == nil {
+			return nil, false
+		}
+		read = append(read, t.Fields...)
 	case *logqlpkg.DecolorizeStage:
 	default:
 		return nil, false
@@ -1467,27 +1509,28 @@ type templateSeriesPoint struct {
 	total float64
 }
 
-// templateSeriesLabels runs the stages over a series' labels: the labels its points add to (those an inner sum keeps),
-// keep false when a stage drops it or a replacement character survives, Loki's pipeline error when an error stays.
-func templateSeriesLabels(run *templatePipelineRun, builder *orderedJSONMetricPlan, metric map[string]string) (map[string]string, bool, error) {
+// templateSeriesLabels runs the stages over a series' labels: the labels its points add to (those an inner sum keeps)
+// and the line a line_format of labels only writes for each of its entries, keep false when a stage drops it or a
+// replacement character survives, Loki's pipeline error when an error stays.
+func templateSeriesLabels(run *templatePipelineRun, builder *orderedJSONMetricPlan, metric map[string]string) (map[string]string, string, bool, error) {
 	e := &templatePipelineEntry{labels: make(map[string]templateLabel, len(metric))}
 	for name, value := range metric {
 		e.labels[name] = templateLabel{value: value}
 	}
 	keep, err := run.apply(e)
 	if err != nil || !keep {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	labels := e.flat()
 	if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
-		return nil, false, lokiPipelineError(labels)
+		return nil, "", false, lokiPipelineError(labels)
 	}
 	labels = builder.groupLabels(labels)
-	return labels, !labelsHoldReplacementChar(labels), nil
+	return labels, e.line, !labelsHoldReplacementChar(labels), nil
 }
 
-// mergeTemplateSeries adds a series' points to the series of its labels.
-func mergeTemplateSeries(merged map[string]*templateSeries, labels map[string]string, values [][2]json.RawMessage) error {
+// mergeTemplateSeries adds a series' points, times scale, to the series of its labels.
+func mergeTemplateSeries(merged map[string]*templateSeries, labels map[string]string, values [][2]json.RawMessage, scale float64) error {
 	key := canonicalLabelsKey(labels)
 	out := merged[key]
 	if out == nil {
@@ -1509,7 +1552,7 @@ func mergeTemplateSeries(merged map[string]*templateSeries, labels map[string]st
 			pt = &templateSeriesPoint{ts: v[0], at: at}
 			out.points[string(v[0])] = pt
 		}
-		pt.total += value
+		pt.total += value * scale
 	}
 	return nil
 }

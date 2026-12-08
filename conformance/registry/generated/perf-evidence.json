@@ -126461,6 +126461,7 @@
     }
   ],
   "semantics/line-format-template-functions": [],
+  "semantics/line-format-template-functions-on-victorialogs": [],
   "semantics/metadata-answers-include-last-24h-like-loki": [
     {
       "baseline": "release",

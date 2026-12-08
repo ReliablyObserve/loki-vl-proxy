@@ -62,6 +62,18 @@ why: |
   layer. A shape the evaluator does not run keeps Loki's fixed 500, open in
   semantics/template-function-stages-the-proxy-does-not-run.
 
+  Reads are narrowed without changing the answer. A |= filter right after a
+  line_format of the line through trunc, substr and at most one case function
+  is also asked of VictoriaLogs, as the filter itself or as the class of every
+  spelling the case function maps to the text (ı and ſ for I and S under
+  upper, the Kelvin sign for k under lower): a necessary condition only, the
+  stages still run over each entry (templatePrefilters,
+  TestTemplatePrefilterMatchesLoki, FuzzTemplatePrefilterNecessary). A byte
+  count of a line_format that reads labels only through functions that never
+  fail is the series' count times its line's length (templateConstantLine). An
+  instant binary expression whose operands read the same stats reads them
+  once (binaryReadMemo).
+
   A template whose output no answer reads (a line_format under
   count_over_time, a label_format the aggregation drops or a later drop
   removes) is sent as before: its text changes nothing, and the answer equals
@@ -93,9 +105,16 @@ gap:
   visual: none
   visual_reason: 'the answer is log lines or a metric; the answers are compared with Loki''s engine over the same lines (TestTemplatePipelineMatchesLoki) and on a stack'
   effort: L
-  area: 'internal/proxy template_pipeline.go (the evaluator), templateRootRefusal (line_format_funcs.go) and the raw-row reader (ordered_json_metric.go, time_chunks_rows.go)'
+  area: 'internal/proxy template_pipeline.go (the evaluator), template_prefilter.go, binary_read_memo.go, internal/logql/line_template.go (LineChain), templateRootRefusal (line_format_funcs.go) and the raw-row reader (ordered_json_metric.go, time_chunks_rows.go)'
   loki: 'runs the template on every entry before the next stage, with the same function set for line_format and label_format'
   proxy: 'answered the template''s text where the answer reads it (a wrong 200, or 400)'
-  planned_test: 'TestTemplatePipelineMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
+  planned_test: 'TestTemplatePipelineMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute, TestTemplatePrefilterMatchesLoki, TestTemplatePrefilterPrefix, TestTemplateConstantLineReadsSeries (internal/proxy)'
   fixed_by: "this change"
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

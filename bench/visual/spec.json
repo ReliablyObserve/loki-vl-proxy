@@ -1299,6 +1299,15 @@
    ]
   },
   {
+   "id": "explore-logs-line-format-upper-filter",
+   "kind": "explore",
+   "query": "{env=\"production\"} | line_format \"{{ __line__ | upper }}\" |= \"PATCH\"",
+   "covers": [
+    "semantics/line-format-template-functions-on-victorialogs",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-logs-line-format",
    "kind": "explore",
    "query": "{env=\"production\"} | json | line_format \"{{.message}}\"",

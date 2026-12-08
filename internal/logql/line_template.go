@@ -30,6 +30,11 @@ type LineTemplate struct {
 	ReadsDot bool
 	// Simple is true when the template is text and {{.name}} actions only.
 	Simple bool
+	// LineChain is the functions the template applies to the line, in order, when the template is one action that
+	// reads __line__ through a pipeline of function calls whose other arguments are number literals and nothing else
+	// ({{ __line__ | upper }}, {{ substr 0 4 __line__ }}, {{ __line__ | trunc 3 | lower }}); nil otherwise. An empty
+	// chain is the line itself ({{ __line__ }}).
+	LineChain []string
 }
 
 // lineTemplates holds the typed template (nil for one that does not parse) of the line_format texts met, while it
@@ -98,6 +103,9 @@ func typeLineTemplateUncached(text string) *LineTemplate {
 			lt.Simple = false
 		}
 	}
+	if len(t.Templates()) == 1 {
+		lt.LineChain = lineChainOf(t.Root)
+	}
 	w.walk(t.Root)
 	defs := t.Templates()
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Name() < defs[j].Name() })
@@ -107,6 +115,44 @@ func typeLineTemplateUncached(text string) *LineTemplate {
 		}
 	}
 	return lt
+}
+
+// lineChainOf is LineTemplate.LineChain of a template's tree: one action, without declarations, whose first command
+// is __line__ alone or a call whose last argument is __line__, and whose later commands are calls, every argument but
+// the line a number literal; nil for any other tree.
+func lineChainOf(root *parse.ListNode) []string {
+	if root == nil || len(root.Nodes) != 1 {
+		return nil
+	}
+	action, ok := root.Nodes[0].(*parse.ActionNode)
+	if !ok || len(action.Pipe.Decl) != 0 || len(action.Pipe.Cmds) == 0 {
+		return nil
+	}
+	chain := []string{}
+	for i, cmd := range action.Pipe.Cmds {
+		args := cmd.Args
+		if i == 0 {
+			last, ok := args[len(args)-1].(*parse.IdentifierNode)
+			if !ok || last.Ident != "__line__" {
+				return nil
+			}
+			args = args[:len(args)-1] // the line, the value the call (or the pipeline) starts from
+			if len(args) == 0 {
+				continue
+			}
+		}
+		fn, ok := args[0].(*parse.IdentifierNode)
+		if !ok || fn.Ident == "__line__" {
+			return nil
+		}
+		for _, arg := range args[1:] {
+			if _, ok := arg.(*parse.NumberNode); !ok {
+				return nil
+			}
+		}
+		chain = append(chain, fn.Ident)
+	}
+	return chain
 }
 
 // simpleFieldAction reports whether a is {{.name}}: one field, no pipe, no

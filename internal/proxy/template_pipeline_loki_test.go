@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,6 +57,16 @@ type templatePipelineRequest struct {
 	categorized bool
 	step        time.Duration // 0: instant metric query, or a log query
 	metric      bool
+	// statsReads, when not 0, is the VictoriaLogs stats reads the answer takes (templateStatsReads).
+	statsReads int
+}
+
+// templateStatsReads are the VictoriaLogs stats reads of an instant binary expression whose operands read the same
+// stats, which it reads once (binaryReadMemo): an operand the evaluator answers reads its prefix's series, the other
+// operand's own read when it is the prefix's metric, and an operand on both sides reads them twice. (A range query's
+// second operand takes the first one's reads from the extent cache.)
+var templateStatsReads = map[string]int{
+	"binary-no-pair": 1, "binary-self": 1, "binary-ignoring": 1, "agg-binary-no-pair": 1, "agg-binary-self": 1,
 }
 
 func templatePipelineRequests() []templatePipelineRequest {
@@ -118,7 +129,7 @@ func templatePipelineRequests() []templatePipelineRequest {
 	for _, m := range metrics {
 		out = append(out,
 			templatePipelineRequest{id: m.id, query: m.q, step: time.Minute, metric: true},
-			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true},
+			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true, statsReads: templateStatsReads[m.id]},
 		)
 	}
 	return out
@@ -173,10 +184,15 @@ func TestTemplatePipelineMatchesLoki(t *testing.T) {
 // and v1.54.0 (their recorded answers in vlAnswers, replayed) and compares its answer with Loki's engine over the same
 // lines (recorded as testdata/loki_engine/<name>.jsonl.gz). LVP_RUN_ORACLES=1 records both again.
 func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests []templatePipelineRequest) {
+	compareRowsWithLoki(t, name, vlAnswers, templatePipelineRows, requests)
+}
+
+// compareRowsWithLoki is compareTemplateRowsWithLoki over the lines rowsOf gives.
+func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.Time) []pushdownRow, requests []templatePipelineRequest) {
 	t.Cleanup(querycorpus.PauseRecording())
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0, s0.Add(10*time.Minute)
-	rows := templatePipelineRows(s0)
+	rows := rowsOf(s0)
 	set := oraclerun.EngineDataSet{Streams: pushdownEngineStreams(rows)}
 	for _, q := range requests {
 		set.Requests = append(set.Requests, q.engineRequest(start, end))
@@ -199,7 +215,14 @@ func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests 
 			upstream = srv.URL
 			recorded[v.version] = map[string]vlAnswer{}
 		}
-		front := httptest.NewServer(vlReplayFront(t, v.version, upstream, recorded[v.version], &mu))
+		var statsReads atomic.Int64
+		replay := vlReplayFront(t, v.version, upstream, recorded[v.version], &mu)
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/select/logsql/stats_query") {
+				statsReads.Add(1)
+			}
+			replay.ServeHTTP(w, r)
+		}))
 		t.Cleanup(front.Close)
 		p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
 			BackendVersionCheckTimeout: time.Second, BackendFeatureProbesDisabled: true, EmitStructuredMetadata: true})
@@ -223,9 +246,13 @@ func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests 
 				req.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
 			}
 			rec := httptest.NewRecorder()
+			statsReads.Store(0)
 			mux.ServeHTTP(rec, req)
 			if diff := templatePipelineDiff(q, loki[q.id], rec); diff != "" {
 				t.Errorf("%s %s %q: %s", v.version, q.id, q.query, diff)
+			}
+			if got := statsReads.Load(); q.statsReads > 0 && got != int64(q.statsReads) {
+				t.Errorf("%s %s %q: %d VictoriaLogs stats reads, want %d", v.version, q.id, q.query, got, q.statsReads)
 			}
 		}
 	}
