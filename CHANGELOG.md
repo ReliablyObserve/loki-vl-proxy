@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- The raw-row evaluator of `| json` and `| logfmt` metrics reads VictoriaLogs' rows with a scanner for flat objects of plain strings instead of `encoding/json`, interning field names and the values that repeat from row to row: 2.2x faster per row with half the allocations (387 against 839 ns, 2 against 4 allocations for a mixed JSON and logfmt row). Any other row is decoded by `encoding/json` as before, so the answers and errors do not change (#1937).
+- The raw-row evaluator of `| json` and `| logfmt` metrics reads VictoriaLogs' rows with a scanner for flat objects of plain strings instead of `encoding/json`, interning field names and the values that repeat from row to row: 2.3x faster per row with half the allocations (346 against 794 ns, 2 against 4 allocations for a mixed JSON and logfmt row; on VictoriaLogs v1.54.0 the 24 h `sum by (worker)` and `sum by (pod)` metrics over 192,000 mixed rows answer in 0.82x the time). Any other row is decoded by `encoding/json` as before, so the answers and errors do not change (#1937).
 
 ### Fixed
 
