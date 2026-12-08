@@ -3415,7 +3415,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// A vector chain folds the answer of its range aggregation, which its handler evaluates with its own checks
+	// A vector chain folds the answer of its operand, which the operand's handler evaluates with its own checks
 	// (vector_chain.go).
 	if chain, ok := p.vectorChainOf(r.Context(), logqlQuery); ok {
 		store := func(body []byte) {
@@ -3911,7 +3911,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		defer rewriter.finish()
 	}
 
-	// A vector chain folds the answer of its range aggregation, which its handler evaluates with its own checks
+	// A vector chain folds the answer of its operand, which the operand's handler evaluates with its own checks
 	// (vector_chain.go).
 	if chain, ok := p.vectorChainOf(r.Context(), logqlQuery); ok {
 		code := p.serveVectorChain(w, r, chain, "vector", nil)
