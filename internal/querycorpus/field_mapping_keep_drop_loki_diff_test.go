@@ -367,6 +367,10 @@ const (
 	// kdKnownBareDrop: a bare range aggregation keeps a stream label a drop removes in its series, also for a name no
 	// mapping reads (drop zone, drop service_name) (semantics/metric-bare-drop-keeps-stream-label).
 	kdKnownBareDrop = "a bare range aggregation keeps a dropped stream label in its series"
+	// kdKnownBothBareDrop: kdKnownBareDrop in the both mode for a drop of one name of a mapped field. A fix of that
+	// class must leave the field's other names (bothNameSurvives): deleting the stored field removes them too, and
+	// these rows must then leave kdKnown.
+	kdKnownBothBareDrop = "both mode: a bare range aggregation keeps a dropped name; the fix must keep the field's other names"
 	// kdKnownDropMatcherSeries: semantics/drop-matcher-metric-series.
 	kdKnownDropMatcherSeries = "a metric over a drop matcher keeps one series per stream with the dropped value"
 	// kdKnownMetadataSeries: metric-identity/structured-metadata-splits-series, accepted.
@@ -405,11 +409,11 @@ var kdKnown = map[string]string{
 	`alias metric sum by (pod, k8s_pod_name) (count_over_time({service_name="fm-kd-stream"} | keep k8s_pod_name [5m]))`: fmKnownAliasBase,
 	`alias metric sum by (service_name, zone) (count_over_time({service_name="fm-kd-meta"} | drop zone="z2" [5m]))`:     kdKnownDropMatcherSeries,
 	`both metric count_over_time({service_name="fm-kd-meta"} [5m])`:                                                     kdKnownMetadataSeries,
-	`both metric count_over_time({service_name="fm-kd-meta"} | drop pod [5m])`:                                          kdKnownBareDrop,
+	`both metric count_over_time({service_name="fm-kd-meta"} | drop pod [5m])`:                                          kdKnownBothBareDrop,
 	`both metric count_over_time({service_name="fm-kd-meta"} | drop service_name [5m])`:                                 kdKnownBareDrop,
 	`both metric count_over_time({service_name="fm-kd-meta"} | drop zone [5m])`:                                         kdKnownBareDrop,
 	`both metric count_over_time({service_name="fm-kd-meta"} | keep k8s_pod_name [5m])`:                                 fmKnownBothBaseGrouping,
-	`both metric count_over_time({service_name="fm-kd-stream"} | drop pod [5m])`:                                        kdKnownBareDrop,
+	`both metric count_over_time({service_name="fm-kd-stream"} | drop pod [5m])`:                                        kdKnownBothBareDrop,
 	`both metric count_over_time({service_name="fm-kd-stream"} | drop service_name [5m])`:                               kdKnownBareDrop,
 	`both metric count_over_time({service_name="fm-kd-stream"} | keep k8s_pod_name [5m])`:                               fmKnownBothBaseGrouping,
 	`both metric sum by (k8s_pod_name) (count_over_time({service_name="fm-kd-meta"} [5m]))`:                             fmKnownBothBaseGrouping,
