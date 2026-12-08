@@ -122,6 +122,9 @@ func Plan(p *queryplan.Plan, prof Profile) (physical.Op, error) {
 	case *queryplan.RangeAgg:
 		return rangeAgg(n, prof)
 	case *queryplan.VectorAgg:
+		if c, ok := vectorChainOf(n); ok {
+			return vectorChain(c, prof)
+		}
 		if evaluates(n) {
 			return evaluated(n, prof)
 		}

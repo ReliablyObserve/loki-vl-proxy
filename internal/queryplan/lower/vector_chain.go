@@ -1,0 +1,100 @@
+package lower
+
+import (
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+)
+
+// VectorChain is a query the proxy answers by evaluating the range aggregation at the bottom of its root's vector
+// aggregations as a request of its own, through the handlers that answer that range aggregation at the root, and
+// folding every vector aggregation above it over that answer itself, innermost first, at each step (the levels Loki
+// evaluates over the range aggregation's series). The string translator writes these chains as one LogsQL query whose
+// series are not Loki's on most request kinds; the range aggregations at the bottom answer Loki's series at the root
+// (internal/querycorpus TestVectorChainsMatchLoki holds the chains, its control shapes their operands). The chains:
+//   - a range aggregation of an unwrapped label with a `by` clause of its own under one or more sum, avg, min, max
+//     and count levels (the range `by` pools the samples of each group, and the levels fold its groups); without the
+//     route the translator reads only the outer clause;
+//   - two or more sum, avg, min, max and count levels over an unwrapped label's range function other than rate and
+//     absent_over_time (a nest of over-time values the translator folds per stream before the levels);
+//   - a stddev or stdvar by labels over an unwrapped label's range function after a parser (the route reads a
+//     parsed label's series, which the post-aggregation route's rewrite of the operand reads per stream).
+//
+// Levels holds the vector aggregations innermost first; Operand is the range aggregation they read.
+type VectorChain struct {
+	Levels  []*queryplan.VectorAgg
+	Operand *queryplan.RangeAgg
+}
+
+// VectorChainOf is the vector chain of a plan's root, and false for any other plan (a label_replace, a ranking or a
+// binary operation anywhere in the chain, a level that is not one of the seven aggregations, an operand that is not a
+// range aggregation of an unwrapped label, or a chain outside the three shapes VectorChain names).
+func VectorChainOf(p *queryplan.Plan) (VectorChain, bool) {
+	if p == nil {
+		return VectorChain{}, false
+	}
+	return vectorChainOf(p.Root)
+}
+
+func vectorChainOf(root queryplan.Node) (VectorChain, bool) {
+	top, ok := root.(*queryplan.VectorAgg)
+	if !ok {
+		return VectorChain{}, false
+	}
+	var buf [4]*queryplan.VectorAgg
+	outer := buf[:0] // outermost first
+	deviation := false
+	var node queryplan.Node = top
+	for {
+		va, ok := node.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		switch va.Op {
+		case logql.VectorSum, logql.VectorAvg, logql.VectorMin, logql.VectorMax, logql.VectorCount:
+		case logql.VectorStddev, logql.VectorStdvar:
+			deviation = true
+		default:
+			return VectorChain{}, false
+		}
+		outer = append(outer, va)
+		node = va.In
+	}
+	ra, ok := node.(*queryplan.RangeAgg)
+	if !ok || ra.In == nil || unwrapStage(ra.In) == nil || ra.Op == logql.RangeAbsentOverTime {
+		return VectorChain{}, false
+	}
+	switch {
+	case deviation:
+		// A lone stddev or stdvar by labels over a parser's unwrapped label; a deviation in a nest is another case
+		// (semantics/stddev-stdvar-nested-or-binary).
+		if len(outer) != 1 || !parsedLabelFold(top) || !hasParserStage(ra) {
+			return VectorChain{}, false
+		}
+	case ra.By != nil:
+		if ra.By.Without {
+			return VectorChain{}, false
+		}
+	case len(outer) < 2 || ra.Op == logql.RangeRate:
+		return VectorChain{}, false
+	}
+	levels := make([]*queryplan.VectorAgg, len(outer))
+	for i, va := range outer {
+		levels[len(outer)-1-i] = va
+	}
+	return VectorChain{Levels: levels, Operand: ra}, true
+}
+
+// vectorChain lowers a vector chain as the proxy runs it: the range aggregation's own operators (rangeAgg, the request
+// the handlers answer it with at the root), under one SeriesAgg for each level, innermost first. A range aggregation
+// the lowering leaves to the translator keeps its construct name under SeriesAgg, as the other evaluated operands do.
+func vectorChain(c VectorChain, prof Profile) (physical.Op, error) {
+	op, err := rangeAgg(c.Operand, prof)
+	if err != nil {
+		return nil, operandError(err, errSeriesOperandRange)
+	}
+	for _, va := range c.Levels {
+		op = evaluatedLevel(va, op)
+	}
+	return op, nil
+}

@@ -81,6 +81,9 @@ func (p *Proxy) lowercaseQueryKeywords(next http.HandlerFunc) http.HandlerFunc {
 				p.failQueryLimit(w, r, err)
 				return
 			}
+			if p.queryPlanLowering {
+				text = servedAsEmptyWithoutOperand(text)
+			}
 			if text != query {
 				setRequestQuery(r, text)
 			}
@@ -100,9 +103,10 @@ func (p *Proxy) failQueryLimit(w http.ResponseWriter, r *http.Request, err error
 }
 
 // RequestQueryText is the query text the handlers read for a query sent as it is, under the default query length
-// limit (lowercaseQueryKeywords): the corpus shadows hold the lowering to what the proxy serves for it.
+// limit (lowercaseQueryKeywords), with a root `without ()` over a range aggregation read as that range aggregation
+// (servedAsEmptyWithoutOperand): the corpus shadows hold the lowering to what the proxy serves for it.
 func RequestQueryText(query string) string {
-	return requestQueryText(query, defaultExecutionLimits().QueryLengthBytes)
+	return servedAsEmptyWithoutOperand(requestQueryText(query, defaultExecutionLimits().QueryLengthBytes))
 }
 
 // requestQueryText is the query as lowercaseQueryKeywords leaves it for the handlers, under the query length limit
