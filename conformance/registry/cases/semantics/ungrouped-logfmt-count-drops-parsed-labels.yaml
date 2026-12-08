@@ -1,0 +1,45 @@
+id: semantics/ungrouped-logfmt-count-drops-parsed-labels
+title: An ungrouped count_over_time over `| logfmt` answers series without the parsed labels by default; -exact-parser-series-identity gives Loki's series (documented)
+pending: true
+proves:
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's series of `count_over_time({job="a", case="logfmt_only"} | logfmt [10m])` carry the stream labels and every
+  key the parser extracts. Recorded 2026-12-05 with Loki 3.7.10 on one line `contractID=c3 jobName=j3 msg=x`: one
+  series {case, contractID="c3", detected_level, job, jobName="j3", msg="x", service_name}. The proxy, with no field
+  mapping, on VictoriaLogs v1.49.0 and v1.54.0, answers {case, detected_level, job, service_name}: the parsed labels
+  are missing, so lines with different keys fold into one series. The same query with `| json` over a JSON line
+  answers Loki's series. Found with the alias investigation's harness (not an alias defect).
+
+  This is the default series identity the owner accepted (behaviour metric-series-identity, waiver
+  metric-identity-metadata-and-dynamic-keys, 2026-09-22, expiry 2027-03-31): the proxy's identity is the stream, its
+  level and the captures a regexp or pattern stage names, because VictoriaLogs cannot group by a key set known only
+  after a row is read. -exact-parser-series-identity opts in per deployment to the parser half of Loki's identity:
+  with it the same query answers the parsed labels, as Loki does (VictoriaLogs v1.49.0 and v1.54.0, 2026-12-06).
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'count_over_time({service_name="payment-service"} | logfmt [5m])'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need the record-shape or alias-harness fixtures; TestCompat_RecordShapes and the recorded harness answers hold them"
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: |
+    One series per stream and parsed label set, with the parsed labels.
+gap:
+  status: documented
+  impact: explore-visible
+  effort: M
+  area: 'the raw-row metric evaluator (range_metric_compat.go manualSeriesEntry: the stream and level identity when no by() names a parsed key)'
+  loki: 'the series carry the parsed labels'
+  proxy: 'the series carry the stream labels only by default (accepted series identity); with -exact-parser-series-identity the parsed labels, as Loki'
+  planned_test: 'an e2e row against Loki in the semantics group'
+  clusters: []
+  visual: none
+  visual_reason: 'found on the API; the Explore graph legend shows the same labels'
