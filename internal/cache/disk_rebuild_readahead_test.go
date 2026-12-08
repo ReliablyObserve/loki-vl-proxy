@@ -44,7 +44,7 @@ func readRebuildState(t *testing.T, path string, readahead bool) rebuildState {
 // total, evictions (expired and over capacity) and stored records a rebuild
 // without it leaves, from identical copies of one file.
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-disk-rebuild-readahead
 func TestRebuildReadahead_LeavesTheSameIndex(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.db")
@@ -115,7 +115,7 @@ func walking(t *testing.T, perMillisecond int64) *atomic.Int64 {
 // The read-ahead reads the whole file when it is given the time, stops at once
 // when stopped, joins every goroutine, and is a no-op for a file it cannot open.
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-disk-rebuild-readahead
 func TestRebuildReadahead_ReadsTheFileAndStops(t *testing.T) {
 	walked := walking(t, 1)
 	before := runtime.NumGoroutine()
@@ -153,7 +153,7 @@ func TestRebuildReadahead_ReadsTheFileAndStops(t *testing.T) {
 // and stops, reading little more than the probe, when the walk alone is as fast
 // (large records, or pages reclaimed under memory pressure).
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-disk-rebuild-readahead
 func TestRebuildReadahead_StopsWhenTheWalkIsAhead(t *testing.T) {
 	// A local test file is read within the probe time, which never stops the
 	// read-ahead (TestRebuildReadahead_FastDeviceNeverStops); decide at once,
@@ -183,7 +183,7 @@ func TestRebuildReadahead_StopsWhenTheWalkIsAhead(t *testing.T) {
 // A device that reads the whole file within the probe time is never stopped,
 // however far ahead the walk is.
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-disk-rebuild-readahead
 func TestRebuildReadahead_FastDeviceNeverStops(t *testing.T) {
 	probeTime := rebuildReadaheadProbeTime
 	rebuildReadaheadProbeTime = time.Hour

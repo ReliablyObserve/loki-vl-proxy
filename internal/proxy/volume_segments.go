@@ -98,6 +98,9 @@ type statsSegmentRead struct {
 	statsQuery string
 	runQuery   func(startNs, endNs, stepNs int64) string
 	kind       statsSegmentKind
+	// sealedOnly reads only the sealed segments that are missing: a
+	// background fill keeps nothing of an edge, so its sum is not an answer.
+	sealedOnly bool
 }
 
 // statsSegmentKind is what one kind of segmented read keeps per segment: how a
@@ -360,10 +363,11 @@ func (p *Proxy) noteStatsWholeRead(route statsSegmentRoute, took time.Duration, 
 	return err == nil
 }
 
-// fillStatsSegmentsInBackground reads the segments of [startNs, endNs) after
-// a slow whole-window read answered the request, so the next request (a
+// fillStatsSegmentsInBackground reads and keeps the sealed segments of
+// [startNs, endNs) after a slow whole-window read answered the request, so the next request (a
 // repeat, a refresh, a tab switch back) sums kept segments and reads only its
-// edges, and no user request pays the cold segment fan-out. It runs in the
+// edges, and no user request pays the cold segment fan-out. The edges are not
+// read here: nothing of them is kept. It runs in the
 // background inventory lane (runInventoryBackground): one fill at a time per
 // segment key base (statsSegmentFillKey), detached from the request (its VictoriaLogs calls are not
 // the request's), within the background timeout, cancelled at shutdown, and
@@ -373,6 +377,7 @@ func (p *Proxy) fillStatsSegmentsInBackground(ctx context.Context, route statsSe
 	if route.key == "" || ctx.Err() != nil {
 		return
 	}
+	read.sealedOnly = true
 	p.runInventoryBackground(ctx, statsSegmentFillKey(route), func(bg context.Context) error {
 		started := time.Now()
 		_, _, err := p.readStatsSegments(bg, startNs, endNs, read)
@@ -430,9 +435,11 @@ func (p *Proxy) readStatsSegments(ctx context.Context, startNs, endNs int64, rea
 	var missing []int
 	reused, scanned := 0, 0
 	for i := range segs {
-		if cached[i] {
+		switch {
+		case cached[i]:
 			reused++
-		} else {
+		case read.sealedOnly && segs[i].level < 0:
+		default:
 			missing = append(missing, i)
 		}
 	}

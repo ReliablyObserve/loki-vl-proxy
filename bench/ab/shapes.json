@@ -561,7 +561,8 @@
       "loki_api_v1_patterns",
       "drilldown/patterns-full-range-counts",
       "drilldown/patterns-one-series-per-level",
-      "semantics/patterns-history-window-row-bound"
+      "semantics/patterns-history-window-row-bound",
+      "semantics/patterns-history-window-reads"
      ]
     }
    ]
@@ -4167,7 +4168,8 @@
       "semantics/parser-probe-drop-keeps-range",
       "parser-json",
       "parser-logfmt",
-      "loki_api_v1_query"
+      "loki_api_v1_query",
+      "semantics/instant-parser-probe-window"
      ],
      "instant": true
     }
@@ -4226,7 +4228,8 @@
       "semantics/ungrouped-sum-skips-parsers",
       "parser-json",
       "parser-logfmt",
-      "loki_api_v1_query"
+      "loki_api_v1_query",
+      "semantics/instant-parser-probe-window"
      ],
      "instant": true
     },

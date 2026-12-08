@@ -84,6 +84,35 @@ func TestVolumeSegmentsSlowReadFillsInBackground(t *testing.T) {
 			}
 		})
 	}
+	// Nothing of an edge is kept, so the background fill reads none: a window
+	// that starts and ends between minutes costs the request's one read and the
+	// calls of its sealed segments.
+	t.Run("the fill reads no edge", func(t *testing.T) {
+		vl := newSegVL(t)
+		vl.add("", rows...)
+		p := newSegProxy(t, vl.URL, 0, DefaultMaxStatsCacheFreshness)
+		p.volumeSegmentsAfter = 30 * time.Millisecond
+		from, to := start.Add(7*time.Second), end.Add(7*time.Second)
+		vl.delay = func(call segCall) time.Duration {
+			if call.start == from.UnixNano() && call.end-call.start > int64(time.Hour) {
+				return 60 * time.Millisecond
+			}
+			return 0
+		}
+		if code, body := segVolumeStatus(t, p, segWindow(landingParams(), from, to), drilldownHeaders); code != 200 {
+			t.Fatalf("slow read: %d %s", code, body)
+		}
+		waitSegmentFills(t, p)
+		calls := vl.take()
+		if len(calls) < 2 {
+			t.Fatalf("no background fill: %+v", calls)
+		}
+		for _, c := range calls[1:] {
+			if c.start%int64(time.Minute) != 0 || c.end%int64(time.Minute) != 0 {
+				t.Errorf("the background fill read an edge: %+v", c)
+			}
+		}
+	})
 	t.Run("failed or cancelled read starts no fill", func(t *testing.T) {
 		vl := newSegVL(t)
 		vl.add("", rows...)

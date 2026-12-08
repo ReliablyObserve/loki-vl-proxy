@@ -108,7 +108,7 @@ compare:
     moved start and the last -max-stats-cache-freshness from VictoriaLogs.
 gap:
   status: fixed
-  fixed_by: 'perf/segmented-volume-cache'
+  fixed_by: "#1043"
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/volume_segments.go (computeVolumeSegmented, readStatsSegments, fillVolumeSegments, statsSegmentTTL, mergeVolumeSegments); internal/proxy/volume.go computeVolume'

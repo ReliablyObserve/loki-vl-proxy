@@ -37,7 +37,8 @@ compare:
     400 text/plain `invalid URL escape "%zz"`.
 gap:
   status: fixed
-  fixed_by: 'router checks (internal/proxy/route_gate.go)'
+  fixed_by: "#1417"
+  note: 'Router checks (internal/proxy/route_gate.go).'
   impact: api-only
   effort: S
   area: 'internal/proxy/route_gate.go decodeRequestForm'

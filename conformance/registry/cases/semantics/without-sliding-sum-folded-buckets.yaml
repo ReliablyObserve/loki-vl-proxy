@@ -51,7 +51,7 @@ compare:
     A series per label set without pod, Loki's window counts at every step.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#915"
   impact: explore-visible
   visual: none
   visual_reason: 'a route change with the same series and values: proven against a reference of Loki''s windows and the per-stream route over generated streams (TestWithoutSlidingSumMatchesFoldAndLoki) and against Loki in the e2e'

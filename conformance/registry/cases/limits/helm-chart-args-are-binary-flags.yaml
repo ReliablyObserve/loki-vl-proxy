@@ -1,0 +1,31 @@
+id: limits/helm-chart-args-are-binary-flags
+title: 'Every argument the Helm chart renders is a flag the binary declares, so a default install starts'
+pending: true
+proves:
+  - operator-configurable-limits
+consumer: operator
+why: |
+  The chart shipped `backend-read-buffer-size` and `backend-write-buffer-size` as active extraArgs, flags the binary
+  never declared, so a chart installed with its default values exited at start with
+  `flag provided but not defined: -backend-read-buffer-size` (issue #391). Every flag named in values.yaml must exist
+  in the binary, every binary flag must be documented in values.yaml, and the rendered chart passes only declared
+  flags.
+request:
+  scope: build
+  entry: 'go test ./cmd/proxy -run "^TestHelmExtraArgs(FlagParity|Coverage)$"; scripts/ci/validate_helm_flags.sh'
+compare:
+  mode: exact
+  expect: |
+    Both tests pass and validate_helm_flags.sh finds no rendered argument the binary does not declare; a flag added
+    to one side only fails the build.
+gap:
+  status: fixed
+  fixed_by: "#394"
+  impact: edge
+  effort: S
+  area: 'charts/loki-vl-proxy/values.yaml; cmd/proxy/helm_parity_test.go; scripts/ci/validate_helm_flags.sh'
+  loki: 'n/a (deployment of the proxy)'
+  proxy: 'the chart rendered two flags the binary does not declare, so the default install did not start'
+  planned_test: 'TestHelmExtraArgsFlagParity, TestHelmExtraArgsCoverage (cmd/proxy, unit shard rest); validate_helm_flags.sh (helm job)'
+  note: 'Reported in issue #391.'
+  clusters: []

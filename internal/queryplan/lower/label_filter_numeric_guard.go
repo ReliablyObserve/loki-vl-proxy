@@ -1,10 +1,13 @@
 package lower
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
 
 // A numeric, duration or size comparison (==, !=, >, >=, <, <=) after a json or logfmt parser, in a pipeline whose
@@ -72,6 +75,93 @@ const (
 
 func fieldFilter(field string, op logsql.FieldOp, value string) logsql.FieldFilter {
 	return logsql.FieldFilter{Field: field, Op: op, Value: value}
+}
+
+// sumKeepsStoredFields reports a sum whose log query's unpack is written with keep_original_fields
+// (keepStoredUnpacks): SummedNumericFilter's shape whose output cannot carry the label of a parsed key the filters
+// compare, a sum with no clause or a by clause that names no compared key, with no _extracted name in a filter or the
+// clause. Every other plan keeps the plain unpack: with the option a row holds the stored value under the parsed key's
+// name, which a row's labels would show as the parsed key's value
+// (semantics/parsed-empty-key-before-stream-label-listing).
+func sumKeepsStoredFields(va *queryplan.VectorAgg) bool {
+	if !errorDetailsSummedAway(va) {
+		return false
+	}
+	sel := va.In.(*queryplan.RangeAgg).In
+	if sel == nil || !numericErrorPipelineUnder(sel.Stages, true) {
+		return false
+	}
+	var by []string
+	if va.By != nil {
+		by = va.By.Labels
+	}
+	if slices.ContainsFunc(by, isExtractedName) {
+		return false
+	}
+	for _, st := range sel.Stages {
+		if f, ok := st.(*queryplan.LabelFilter); ok && f.Expr != nil && (isExtractedName(f.Expr.Name) || slices.Contains(by, f.Expr.Name)) {
+			return false
+		}
+	}
+	return true
+}
+
+// isExtractedName reports a name Loki gives a parsed key or structured metadata that a label of its name collides with.
+func isExtractedName(name string) bool { return strings.HasSuffix(name, "_extracted") }
+
+// keepStoredUnpacks writes the unpack of each json and logfmt stage with keep_original_fields (sumKeepsStoredFields):
+// a name the row already holds (a stream label, structured metadata) keeps its value over the line's key, empty or not.
+// That is Loki's reading, which names the parsed key name_extracted and compares and groups by the label; without the
+// option VictoriaLogs writes the line's value over the field until the proxy has listed the tenant's stream label
+// names. A stage that is the bare unpack alone takes the shared slice; any other is copied, since a stage's pipes may
+// be shared (jsonUnpackPipes).
+func keepStoredUnpacks(sel *queryplan.LogSelect, staged [][]logsql.Pipe) {
+	for i, st := range sel.Stages {
+		if _, ok := st.(*queryplan.Parse); !ok || i >= len(staged) {
+			continue
+		}
+		if shared := sharedKeepStored(staged[i]); shared != nil {
+			staged[i] = shared
+			continue
+		}
+		pipes := slices.Clone(staged[i])
+		for k, pipe := range pipes {
+			switch p := pipe.(type) {
+			case logsql.PipeUnpackJSON:
+				if p.ResultPrefix == "" && !p.SkipEmptyResults {
+					p.KeepOriginalFields = true
+					pipes[k] = p
+				}
+			case logsql.PipeUnpackLogfmt:
+				if p.ResultPrefix == "" && !p.SkipEmptyResults {
+					p.KeepOriginalFields = true
+					pipes[k] = p
+				}
+			}
+		}
+		staged[i] = pipes
+	}
+}
+
+// The pipes of a json and a logfmt stage with no extraction list that keep the stored fields. Like jsonUnpackPipes, the
+// slices are shared and never written to.
+var (
+	jsonKeepStoredPipes   = []logsql.Pipe{logsql.PipeUnpackJSON{KeepOriginalFields: true}}[0:1:1]
+	logfmtKeepStoredPipes = []logsql.Pipe{logsql.PipeUnpackLogfmt{KeepOriginalFields: true}}[0:1:1]
+)
+
+// sharedKeepStored is the shared keeping form of pipes when they are the shared bare unpack, nil otherwise.
+func sharedKeepStored(pipes []logsql.Pipe) []logsql.Pipe {
+	if len(pipes) != 1 {
+		return nil
+	}
+	switch &pipes[0] {
+	case &jsonUnpackPipes[0]:
+		return jsonKeepStoredPipes
+	case &logfmtUnpackPipes[0]:
+		return logfmtKeepStoredPipes
+	}
+	return nil
 }
 
 // numericGuard is the guard of a comparison of e's kind on field.

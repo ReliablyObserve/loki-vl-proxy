@@ -57,7 +57,7 @@ func asList(v any) []any { l, _ := v.([]any); return l }
 // -server.auth-users-file to it, keeps the probes on their open paths, and
 // cannot be combined with the plain flag.
 //
-// conformance: client-authentication
+// conformance: client-authentication, quality/caller-authentication
 func TestClientAuthMountsTheUsersFile(t *testing.T) {
 	pod, err := renderProxyPod(t, "--set", "clientAuth.existingSecret=lvp-users", "--set", "clientAuth.existingSecretKey=auth.yaml")
 	if err != nil {

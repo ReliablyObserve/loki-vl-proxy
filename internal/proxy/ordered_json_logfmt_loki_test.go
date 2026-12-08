@@ -82,7 +82,13 @@ func TestOrderedLogfmtLabelsMatchRecordedLoki(t *testing.T) {
 	// unwrap_parsers is recorded by TestUnwrapParsersMatchRecordedLoki over every parser's lines: only read here.
 	t.Setenv("LVP_RUN_ORACLES", "0")
 	answers = append(lokiProcessAnswers(t, "unwrap_parsers", recorded), answers...)
-	cases := append(recorded, edges...)
+	assertLogfmtLabelsMatchLoki(t, append(recorded, edges...), answers)
+}
+
+// assertLogfmtLabelsMatchLoki holds the labels the ordered evaluator's logfmt stage gives each case's line, beside its
+// stream labels and structured metadata, to the labels of Loki's recorded pipeline answer.
+func assertLogfmtLabelsMatchLoki(t *testing.T, cases []oraclerun.ProcessCase, answers []oraclerun.ProcessAnswer) {
+	t.Helper()
 	// The reading of every key: a plan with no label hints (an ordered plan over `| logfmt` always has some).
 	plan := &orderedJSONMetricPlan{}
 	for i, c := range cases {
@@ -112,6 +118,41 @@ func TestOrderedLogfmtLabelsMatchRecordedLoki(t *testing.T) {
 			t.Errorf("%s %q (metadata %v):\n proxy %s\n Loki  %s", c.ID, c.Line, c.Metadata, g, w)
 		}
 	}
+}
+
+// logfmtQuotedEscapeCases are a quoted value ending in each escape a printable ASCII character makes, \u escapes, a
+// backslash before non-ASCII and invalid UTF-8, an apostrophe escape before and after other keys and an unclosed
+// quote; each line with no ID label, in a stream labelled ID and with ID as structured metadata (the key then
+// becomes ID_extracted).
+func logfmtQuotedEscapeCases() []oraclerun.ProcessCase {
+	var lines []string
+	for c := byte(0x20); c < 0x7f; c++ {
+		lines = append(lines, `ID="v\`+string(c)+`" next=1`)
+	}
+	lines = append(lines, `ID="\'"`, `k=1 ID="v\'" k2=3`, `ID="vA" next=1`, `ID="v\uZZZZ" next=1`, `ID="v\é" next=1`,
+		`ID="v\`+"\xff"+`" next=1`, `ID="v\'`)
+	var cases []oraclerun.ProcessCase
+	for i, line := range lines {
+		for j, labels := range []struct{ stream, metadata map[string]string }{
+			{map[string]string{"app": "x"}, nil},
+			{map[string]string{"app": "x", "ID": "v"}, nil},
+			{map[string]string{"app": "x"}, map[string]string{"ID": "v"}},
+		} {
+			cases = append(cases, oraclerun.ProcessCase{ID: fmt.Sprintf("escape/%d/%d", i, j), Query: `{app="x"} | logfmt`, Labels: labels.stream, Metadata: labels.metadata, Line: line})
+		}
+	}
+	return cases
+}
+
+// TestLogfmtQuotedEscapesMatchRecordedLoki: Loki's logfmt parser reads a quoted value's JSON escapes and \' (an
+// apostrophe), and sets no label for any other escape; the ordered evaluator's logfmt stage gives each escape line
+// Loki's labels, ID_extracted beside a stream label or structured metadata ID included (#2032: `ID="vvv\'"` in a
+// stream labelled ID set no ID_extracted, so `| ID_extracted=""` kept a line Loki drops).
+//
+// conformance: semantics/logfmt-quoted-apostrophe-escape
+func TestLogfmtQuotedEscapesMatchRecordedLoki(t *testing.T) {
+	cases := logfmtQuotedEscapeCases()
+	assertLogfmtLabelsMatchLoki(t, cases, lokiProcessAnswers(t, "logfmt_quoted_escapes", cases))
 }
 
 // TestOrderedLogfmtFilterAfterEscapedQuote is the edge table of the defect: an exact filter on a quoted value with an

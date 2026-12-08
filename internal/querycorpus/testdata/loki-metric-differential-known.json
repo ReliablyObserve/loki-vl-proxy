@@ -2,6 +2,7 @@
   "q-01bec46db2fd": {
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
+      "adds a series Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
       "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
@@ -39,7 +40,6 @@
   "q-381e78b44169": {
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
-      "adds a series Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
       "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
@@ -55,6 +55,7 @@
   "q-4c463098fc89": {
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
+      "adds a series Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
       "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
@@ -63,6 +64,7 @@
   "q-5512c6abb2f1": {
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
+      "adds a series Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
       "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
@@ -100,6 +102,7 @@
   "q-94c7ebd117ba": {
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
+      "adds a series Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
       "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
@@ -131,10 +134,7 @@
     "classes": {
       "adds a point Loki does not have": "semantics/topk-bottomk-range-series",
       "misses a point Loki has": "semantics/topk-bottomk-range-series",
-      "misses a series Loki has": "semantics/topk-bottomk-range-series",
-      "series: misses a label": "semantics/topk-bottomk-range-series",
-      "series: writes another value of a label": "semantics/topk-bottomk-range-series",
-      "series: writes another value of detected_level": "semantics/topk-bottomk-range-series"
+      "misses a series Loki has": "semantics/topk-bottomk-range-series"
     },
     "q": "topk(1, rate({env=\"production\"}[5m])) by( )"
   },

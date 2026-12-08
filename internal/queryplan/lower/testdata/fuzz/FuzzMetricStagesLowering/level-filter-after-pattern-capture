@@ -1,0 +1,9 @@
+go test fuzz v1
+string("a00")
+string("")
+string("detected_level")
+string("a00\xf6\xbb00000(0)")
+uint8(4)
+uint8(44)
+uint8(2)
+uint8(33)

@@ -80,7 +80,7 @@ compare:
     error.
 gap:
   status: fixed
-  fixed_by: 'perf/detected-level-native-count'
+  fixed_by: "#996"
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy ordered_json_valid_split.go (jsonSplitStrict, jsonSplitErrors, jsonUnparsedLineRisk), ordered_json_metric.go pushdownLabelFilters and the split stats query'

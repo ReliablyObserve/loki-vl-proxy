@@ -61,7 +61,7 @@ compare:
     logfmt and plain-text services; fields with the limit when lines match.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1096"
   impact: drilldown-visible
   effort: S
   area: 'internal/proxy/label_handlers.go handleDetectedFields (empty answer); multitenant.go, cache_keys.go'
