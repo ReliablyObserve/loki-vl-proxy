@@ -494,6 +494,88 @@ func TestOrderedJSONGridRowsMatchOneReadMixedParsers(t *testing.T) {
 	}
 }
 
+// A row whose line alone passes a byte bound fits no read, however small its span: the read that meets it first keeps
+// the bound's error and its span is not split again (one row or one nanosecond cannot be split either). Before, such a
+// window was split down to single nanoseconds, about a hundred VictoriaLogs reads for a request that fails anyway.
+// Both byte bounds: the decoded body (-backend-max-decoded-response-bytes) and the bytes of the rows
+// (-ordered-json-metric-max-bytes); single-parser and mixed-parser plans; the row first in the window and in its
+// middle.
+// conformance: semantics/bounded-raw-row-evaluator
+func TestOrderedJSONGridRowsStopOnRowOverBound(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	start, end := s0.Add(time.Minute), s0.Add(7*time.Minute)
+	const limit = 32 << 10
+	for _, at := range []int{0, 900} {
+		rows := restrictionRows(s0, 1500, "json")
+		rows[at].msg = `{"level":"info","ID":"vvv","msg":"wide","pad":"` + strings.Repeat("y", 2*limit) + `"}`
+		b := newRestrictionBackend(t, rows)
+		for _, query := range []string{
+			`sum by (level) (count_over_time({app="a"} | json | ID!="zzz" [1m]))`,
+			`sum by (ID) (count_over_time({app="a"} | json | logfmt | drop __error__, __error_details__ | ID!="" [1m]))`,
+		} {
+			plan, ok := compileOrderedJSONMetric(query)
+			if !ok {
+				t.Fatalf("not an ordered plan: %s", query)
+			}
+			for _, bound := range []string{"decoded", "rows"} {
+				b.reset()
+				var p *Proxy
+				if bound == "decoded" {
+					p = newRestrictionProxy(t, b.url, limit)
+				} else {
+					p = newRestrictionProxy(t, b.url, 0)
+					p.orderedJSONMaxBytes = limit
+				}
+				_, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+				if err == nil || !strings.Contains(err.Error(), "ResourceExhausted") {
+					t.Fatalf("%s, row %d, %s bound: %v, want the size error", query, at, bound, err)
+				}
+				// The row first in the window: the first read alone. In the middle: the reads of the parts up to
+				// the one that holds the row, sized from one count (about two parts per bound's worth of rows),
+				// and no part split again.
+				most := 1
+				if at > 0 {
+					most = 4*int(int64(len(rows))*220/limit) + 8
+				}
+				if b.rawReads > most {
+					t.Fatalf("%s, row %d, %s bound: %d raw reads, want at most %d", query, at, bound, b.rawReads, most)
+				}
+			}
+		}
+	}
+	// A first row just under the bound fits a read of its own: the window is still split and answers.
+	rows := restrictionRows(s0, 1500, "json")
+	rows[0].msg = `{"level":"info","ID":"vvv","msg":"wide","pad":"` + strings.Repeat("y", limit-1024) + `"}`
+	b := newRestrictionBackend(t, rows)
+	query := `sum by (level) (count_over_time({app="a"} | json | ID!="zzz" [1m]))`
+	plan, _ := compileOrderedJSONMetric(query)
+	answer := func(p *Proxy) ([]byte, error) {
+		series, err := p.collectOrderedJSONMetric(context.Background(), plan, start, end, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		return buildOrderedJSONMetric(context.Background(), plan, series, start, end, time.Minute, true, 1<<30)
+	}
+	want, err := answer(newRestrictionProxy(t, b.url, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bound := range []string{"decoded", "rows"} {
+		b.reset()
+		var p *Proxy
+		if bound == "decoded" {
+			p = newRestrictionProxy(t, b.url, limit)
+		} else {
+			p = newRestrictionProxy(t, b.url, 0)
+			p.orderedJSONMaxBytes = limit
+		}
+		got, err := answer(p)
+		if err != nil || !bytes.Equal(got, want) || b.rawReads < 3 {
+			t.Fatalf("row under the %s bound: %v, %d raw reads\ngot  %s\nwant %s", bound, err, b.rawReads, got, want)
+		}
+	}
+}
+
 // A label regexp that spells only a literal is Loki's exact matcher: Loki anchors it at both ends.
 // conformance: semantics/bounded-raw-row-evaluator, semantics/nested-value-guard
 func TestLiteralRegexpMatcher(t *testing.T) {

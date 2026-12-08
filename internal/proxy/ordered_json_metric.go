@@ -4258,6 +4258,9 @@ type orderedJSONRowReader struct {
 	// grid is the evaluation grid of a reader whose answer is built on it (collectOrderedJSONMetric): its rows are
 	// read in time chunks and kept as one sample per grid interval (time_chunks_rows.go). Nil keeps a sample a row.
 	grid *orderedJSONSampleGrid
+	// firstRowOver reports a read that passed a byte bound on its first row: that row alone is larger than the
+	// bound, so no smaller span holding it fits either (readOrderedJSONGridRows keeps the read's error).
+	firstRowOver bool
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4423,6 +4426,8 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			return err
 		}
 		if limited.N <= 0 {
+			// A first row of a fresh read whose line and newline pass the bound cannot fit any read.
+			reader.firstRowOver = reader.rows == 0 && reader.read == 0 && int64(len(scanner.Bytes()))+1 > reader.maxBytes
 			return orderedJSONResponseLimitError(reader.maxBytes)
 		}
 		reader.rows++
@@ -4440,6 +4445,10 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			// error. Preserve a size cap or aborted body instead of mistaking
 			// the cut NDJSON row for invalid source JSON.
 			if readErr := scanner.Err(); readErr != nil {
+				// The read's first row was cut by the decoded-body limit, which hands on the limit's bytes before
+				// failing (decodedLimit): a first row that long alone passes that limit.
+				var capped *backendBodyTooLargeError
+				reader.firstRowOver = reader.rows == 1 && errors.As(readErr, &capped) && int64(len(scanner.Bytes())) >= capped.limit
 				return readErr
 			}
 			return fmt.Errorf("invalid backend metric row: %w", err)
