@@ -30,7 +30,7 @@ compare:
     a separate control.
 gap:
   status: fixed
-  fixed_by: cf203629987b042cb2edb5022c77d6cf1a121c45
+  fixed_by: "#981"
   impact: explore-visible
   effort: S
   area: 'internal/proxy stage-field exposure (extraction lists)'

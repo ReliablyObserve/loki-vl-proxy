@@ -78,7 +78,7 @@ compare:
   expect: "Every series carries the detected_level Loki derives for its lines (the body's or the structured metadata's level, else unknown), at every step as at an instant."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1575"
   impact: explore-visible
   effort: M
   area: 'internal/proxy withLevelLessStreams (detected_level_levelless.go; fetchBareParserStatsBuckets, fetchStatsQueryRangeBody, proxyStatsQuery, collectRangeMetricHitsAux), acceptDerivedLevel (ordered_json_metric.go); internal/logsql WithGroupKeyAfterStream'

@@ -40,7 +40,8 @@ compare:
     {"status":"invalid-query","error":"parse error at line 1, col 2: syntax error: unexpected $end, expecting IDENTIFIER or }"}
 gap:
   status: fixed
-  fixed_by: 'router checks (internal/proxy/patterns.go)'
+  fixed_by: "#1417"
+  note: 'Router checks (internal/proxy/patterns.go).'
   impact: api-only
   effort: S
   area: 'internal/proxy/patterns.go handleFormatQuery, formatQueryError'

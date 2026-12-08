@@ -64,7 +64,7 @@ compare:
     unwrapped and grouped labels.
 gap:
   status: fixed
-  fixed_by: 'perf/unwrap-logfmt-unpack-fields'
+  fixed_by: "#1101"
   impact: explore-visible
   effort: S
   area: 'internal/translator/parsed_key_variants.go (narrowUnwrapLogfmtUnpack); internal/translator/translator.go buildStatsQueryGated'

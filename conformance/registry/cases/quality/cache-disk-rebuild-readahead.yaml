@@ -1,0 +1,32 @@
+id: quality/cache-disk-rebuild-readahead
+title: 'The disk cache index rebuild at start-up reads the file ahead, and the remaining cache items of issue 1767 carry recorded decisions'
+pending: true
+proves:
+  - cache-restart-handover
+consumer: operator
+why: |
+  Follow-up of issue #1767 (issue #1802): neighbour prefetch and batched disk reads, per-request and since-start
+  metrics, reasons on the older eviction families and settable TTLs. The start-up index rebuild walked every record in
+  key order through the mapped file and waited on one scattered read per record on a cold page cache; it now reads the
+  file ahead in file order while the walk runs, and stops when the walk alone is as fast. The other items were closed
+  with recorded decisions (owner review) or delivered by earlier pull requests (cache reads per request and the
+  since-start hit ratios: behaviour observability-query-flow; the TTL decision: cache-answer-ttl-shorten-only).
+request:
+  scope: build
+  entry: 'go test ./internal/cache -run "^TestRebuildReadahead_"'
+compare:
+  mode: exact
+  expect: |
+    The rebuild leaves the same index with and without the read-ahead, reads the file and stops at the end, stops when
+    the walk is ahead, and never stops on a fast device.
+gap:
+  status: fixed
+  fixed_by: "#1853"
+  impact: edge
+  effort: S
+  area: 'internal/cache disk rebuild read-ahead (-disk-cache-rebuild-readahead)'
+  loki: 'n/a (the proxy''s own cache)'
+  proxy: 'the start-up rebuild waited on one scattered read per record on a cold page cache'
+  planned_test: 'TestRebuildReadahead_LeavesTheSameIndex, TestRebuildReadahead_ReadsTheFileAndStops, TestRebuildReadahead_StopsWhenTheWalkIsAhead, TestRebuildReadahead_FastDeviceNeverStops (internal/cache)'
+  note: 'Reported in issue #1802.'
+  clusters: []

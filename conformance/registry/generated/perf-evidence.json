@@ -108568,6 +108568,112 @@
       "warm_p50": 0.013
     }
   ],
+  "semantics/instant-parser-probe-window": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.004,
+      "date": "2026-12-07",
+      "label": "daily-parser-probe-drop-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.048,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 196,
+          "entriesFound": 1,
+          "entriesRequested": 1
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.048,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "instant",
+      "set": "parser-probe-drop",
+      "shape": "PD3 instant Drilldown count, json, logfmt, drop (control)",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.004
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.001,
+      "date": "2026-12-07",
+      "label": "daily-parser-sum-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.054,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 196,
+          "entriesFound": 1,
+          "entriesRequested": 1
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.049,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "instant",
+      "set": "parser-sum",
+      "shape": "PS2 instant Drilldown count, json, logfmt, drop",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.001
+    }
+  ],
   "semantics/ip-filter-json-stats-pushdown": [
     {
       "baseline": "release",
@@ -132994,6 +133100,68 @@
       "valid": true,
       "verdict_vs_baseline": "same",
       "warm_p50": 0.004
+    }
+  ],
+  "semantics/patterns-history-window-reads": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 1.246,
+      "date": "2026-12-07",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.264,
+      "loki_warm_p50": 0.289,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.101
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.221,
+      "date": "2026-12-07",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.19,
+      "loki_warm_p50": 0.181,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.218
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.256,
+      "date": "2026-12-07",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.784,
+      "loki_warm_p50": 0.182,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "6h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.139
     }
   ],
   "semantics/patterns-history-window-row-bound": [

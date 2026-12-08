@@ -41,7 +41,7 @@ compare:
     grows linearly with the depth).
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1649"
   impact: api-only
   effort: S
   area: 'internal/logql parser (parseOpaqueCall, canonFirstArgumentInPlace), canonical.go (CanonicalizeLogRanges, plainArgumentText)'

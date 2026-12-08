@@ -43,7 +43,7 @@ compare:
     Loki's 400 parse error.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1213"
   impact: api-only
   effort: S
   area: 'internal/logql parser validation'

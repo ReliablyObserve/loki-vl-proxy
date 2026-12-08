@@ -60,7 +60,7 @@ compare:
     VictoriaLogs' restart count unchanged.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1313"
   impact: edge
   effort: S
   area: 'internal/logsql GuardReservedFieldCase, internal/proxy guardOutboundQuery (every sender), internal/queryplan/lower unwrap'

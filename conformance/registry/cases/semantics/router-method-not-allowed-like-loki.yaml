@@ -41,7 +41,8 @@ compare:
     GET and POST are served.
 gap:
   status: fixed
-  fixed_by: 'router checks (internal/proxy/route_gate.go)'
+  fixed_by: "#1417"
+  note: 'Router checks (internal/proxy/route_gate.go).'
   impact: api-only
   effort: S
   area: 'internal/proxy/route_gate.go lokiRouteMethods, routeGate'

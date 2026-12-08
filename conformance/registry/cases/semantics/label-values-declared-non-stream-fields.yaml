@@ -53,7 +53,8 @@ compare:
     field answers an empty list.
 gap:
   status: fixed
-  fixed_by: "#1745"
+  fixed_by: "#1748"
+  note: 'Reported in issue #1745.'
   impact: explore-visible
   effort: S
   area: 'internal/proxy/label_metadata.go fetchPreferredLabelValues'

@@ -130,8 +130,8 @@ gap:
   loki: 'what Loki answers, stated as behaviour (Loki v3.7.7); evidence is a recorded answer, an oracle fact or a docs URL, never a source line'
   proxy: 'what the proxy does instead'
   planned_test: 'the test that will prove the fix and stay as its regression guard'
-  fixed_by: '#700'      # required with status fixed: the PR or commit that removed the difference
-  note: 'optional: when and on which code the difference was measured'
+  fixed_by: '#703'      # required with status fixed: the PR number (a list when fixed in parts); a commit only where no PR exists
+  note: 'optional: when and on which code the difference was measured; a case of a GitHub issue starts it "Reported in issue #N."'
   clusters:             # differential-run clusters (bench/parity) this difference accounts for
     - 0a9f54e0
 ```

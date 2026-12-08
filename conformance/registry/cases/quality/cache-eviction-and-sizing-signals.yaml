@@ -1,0 +1,33 @@
+id: quality/cache-eviction-and-sizing-signals
+title: 'The cache says why entries leave or never enter each tier, keeps reused entries longer, and says when a larger cache would help'
+pending: true
+proves:
+  - cache-eviction-signals
+  - cache-sizing-signals
+  - cache-reuse-retention
+consumer: operator
+why: |
+  A fleet cache used under 1% of its budgets yet evicted about 1,100 memory entries an hour, and no metric said
+  whether those were expiries or capacity evictions, or whether a larger cache would answer more (issue #1767). The
+  issue asked for eviction and rejection reasons, a retention that keeps reused entries and demotes instead of dropping,
+  and sizing signals.
+request:
+  scope: build
+  entry: 'go test ./internal/cache -run "^(TestEvictionSignals|TestSizing|TestRetention)"'
+compare:
+  mode: exact
+  expect: |
+    Every eviction and rejection is counted with its reason per tier, reused entries are protected from a flood of
+    one-time entries (never past their TTL) and demoted to disk with their remaining TTL, and the sizing signals (ghost
+    hits at twice the bytes or TTL, working set, reuse interval, byte hit ratio) are exported when turned on.
+gap:
+  status: fixed
+  fixed_by: ["#1779", "#1801"]
+  impact: edge
+  effort: M
+  area: 'internal/cache eviction signals, retention policy and sizing signals; internal/metrics'
+  loki: 'n/a (the proxy''s own cache)'
+  proxy: 'evictions carried no reason, reused entries left with one-time ones, and nothing said whether a larger cache would help'
+  planned_test: 'TestEvictionSignalsMemoryReasons, TestEvictionSignalsDiskReasons, TestEvictionSignalsRandomOperationsBalance, TestRetentionProtectsReusedEntriesFromAFlood, TestRetentionNeverExtendsTTL, TestRetentionDemoteKeepsTheDiskCopy, TestSizingGhostDoubleBytes, TestSizingWorkingSet, TestSizingReuseInterval, TestSizingByteHitRatio (internal/cache)'
+  note: 'Reported in issue #1767. The requests left open went to issue #1802.'
+  clusters: []
