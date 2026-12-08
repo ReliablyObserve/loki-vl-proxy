@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+- A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 
 ## [2.444.0] - 2026-12-07
 
