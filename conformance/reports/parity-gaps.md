@@ -265,7 +265,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/extracted-suffix-collision` — A parsed key named like a stream label is renamed with _extracted in query results (fixed; detected_fields decision unchanged) | #660 | 3 | 28 |
 | `semantics/stddev-stdvar-grouped-values` — stddev and stdvar with by or without fold the series of each group, like Loki (fixed) | #738 | 4 | 12 |
 | `semantics/binary-ignoring-matching` — `+ ignoring(label)` between two sums joins the wrong series (fixed) | #741 | 2 | 9 |
-| `semantics/label-replace-aggregation-over-transform` — An aggregation over a label_replace folds the series the call answers, like Loki (fixed) | fix/instant-metric-wrappers | 1 | 3 |
+| `semantics/label-replace-aggregation-over-transform` — An aggregation over a label_replace folds the series the call answers, like Loki (fixed) | #2088 | 1 | 3 |
 | `semantics/matcher-keep-stream-label-residual` — Matcher keep leaves stream labels in log and grouped metric results (fixed) | #1776 | 3 | 3 |
 | `limits/range-metric-step-adapt` — A range metric query whose read at the requested step passes a proxy read bound is answered at the closest step to it that fits (a multip... | #1854 | 0 | 0 |
 | `profiles/json-extraction-list-exposes-only-listed` — Extraction lists (`\| json msg="msg"`, `\| logfmt op`) expose only selected fields (fixed) | #981 | 0 | 0 |
@@ -345,7 +345,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/rank-binary-operand-label-replace-once` — a label_replace inside the binary operand of topk, bottomk, sort, stddev or stdvar is applied once (fixed) | #1614 | 0 | 0 |
 | `semantics/rank-over-binary-operation` — topk, bottomk, sort, sort_desc, stddev and stdvar over a binary operation answer Loki's range on query_range (fixed) | #1541 | 0 | 0 |
 | `semantics/ranked-parser-window-fine-step` — A topk or sum over a windowed metric with a parser stage on a short range at Grafana's fine step answers Loki's values instead of a limit... | #1807 | 0 | 0 |
-| `semantics/ranking-over-stddev-stdvar` — A ranking, stddev or stdvar of a stddev or stdvar ranks or folds the groups the inner level answers, like Loki (fixed) | fix/instant-metric-wrappers | 0 | 0 |
+| `semantics/ranking-over-stddev-stdvar` — A ranking, stddev or stdvar of a stddev or stdvar ranks or folds the groups the inner level answers, like Loki (fixed) | #2088 | 0 | 0 |
 | `semantics/repeated-label-filter-replaced-across-label-format` — Every filter on a label applies where it stands, even with a label_format between them (fixed) | #1250 | 0 | 0 |
 | `semantics/selector-values-are-strings` — a stream-selector matcher value that is not a string, such as ip("1.2.3.4"), answers 200 with no streams where Loki answers a 400 parse e... | #1180 | 0 | 0 |
 | `semantics/series-level-aggregation-bounded-memory` — count, min, max and avg over a range function, and a sum by over a rate/count ratio, answer wide ranges within the response bound, like Loki | #1056 | 0 | 0 |
@@ -471,15 +471,15 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/ip-filter-ipv4-after-hex-colon` — An IPv4 ip() filter finds an address after hex digits and colons where Loki's scan finds it (fixed) | #1491 | 0 | 0 |
 | `semantics/keep-drop-blank-name-prints-back` — A keep or drop that lists only a blank Loki reads as a name (`\| keep\\v`, `\| drop\\u00a0`) prints as `\| keep \\v`, and a range aggrega... | #1494 | 0 | 0 |
 | `semantics/keyword-fold-runes-read-as-keyword` — A keyword written with the Kelvin sign for a k or U+0130 for an i (`topK(`, `avg_over_tİme(`, `wİthout`) is the lower case query, as in L... | #1544 | 0 | 0 |
-| `semantics/label-replace-around-vector` — label_replace around vector() answers the one relabelled series, like Loki (fixed) | fix/instant-metric-wrappers | 0 | 0 |
+| `semantics/label-replace-around-vector` — label_replace around vector() answers the one relabelled series, like Loki (fixed) | #2088 | 0 | 0 |
 | `semantics/line-filter-invalid-utf8` — A \|= or != line filter whose text is not UTF-8 answers like Loki (fixed) | #1236 | 0 | 0 |
 | `semantics/loki-keyword-label-names` — A label cannot be called after a word Loki's lexer reads as a keyword (of, bool, offset, unwrap, json, regexp, logfmt, unpack, pattern, l... | #1303 | 0 | 0 |
-| `semantics/operand-printed-sort-spelling-not-routed` — A sort or sort_desc that the proxy evaluates as an operand of its own is printed with a blank before its parenthesis and now routed as a ... | fix/instant-metric-wrappers | 0 | 0 |
+| `semantics/operand-printed-sort-spelling-not-routed` — A sort or sort_desc that the proxy evaluates as an operand of its own is printed with a blank before its parenthesis and now routed as a ... | #2088 | 0 | 0 |
 | `semantics/parser-reads-unicode-blank-as-white-space` — The proxy's LogQL parser reads a blank that is no ASCII one (U+00A0, U+0085, U+2003, U+3000, a vertical tab, a form feed) between two tok... | #1450 | 0 | 0 |
 | `semantics/raw-nul-in-string-literal-accepted` — A NUL byte inside a quoted or backquoted string, or a comment, of a query is Loki's lexer error, with Loki's text and position (fixed) | #1544 | 0 | 0 |
 | `semantics/reserved-field-name-case-outbound` — A label named _time, _stream or _stream_id in another letter case (_TIME, _Stream_ID) is filtered as the field it is, through a copy into... | #1313 | 0 | 0 |
 | `semantics/set-operation-folded-literal-operand` — A set operation with a literal operand that is an arithmetic expression (`and 1 + 2`) is rejected with Loki's folded literal (fixed) | #1434 | 0 | 0 |
-| `semantics/sort-over-keep-read-as-log-query` — sort over a range aggregation whose pipeline keeps two labels answers Loki's vector, matrix or pipeline error (fixed) | fix/instant-metric-wrappers (proof; base 0a8af9063 already answers it) | 0 | 0 |
+| `semantics/sort-over-keep-read-as-log-query` — sort over a range aggregation whose pipeline keeps two labels answers Loki's vector, matrix or pipeline error (fixed) | #2088 | 0 | 0 |
 | `semantics/translator-reads-binary-operation-text` — The string translator reads a binary operation's operator, numbers and vector matching from its text; the proxy serves the plan's text, w... | #1661 | 0 | 0 |
 | `semantics/translator-reads-blank-before-range-call-as-text` — A range function spelled with a blank before its parenthesis is answered as Loki reads it (fixed: the request rewrite writes the call wit... | #1644 | 0 | 0 |
 | `semantics/translator-reads-parenthesized-metric-as-text` — A metric query wrapped whole in parentheses is answered as Loki reads it (fixed: the request rewrite removes the parentheses, which the s... | #1644 | 0 | 0 |

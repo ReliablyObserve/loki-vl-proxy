@@ -38,7 +38,7 @@ compare:
   expect: "Loki's vector of one series per kept label set (or its pipeline error)."
 gap:
   status: fixed
-  fixed_by: 'fix/instant-metric-wrappers (proof; base 0a8af9063 already answers it)'
+  fixed_by: '#2088'
   impact: edge
   effort: S
   area: 'internal/proxy (the keep rewrite reads sort(...) as a log query)'

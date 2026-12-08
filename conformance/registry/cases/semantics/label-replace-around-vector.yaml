@@ -38,7 +38,7 @@ compare:
     One series, the value 1 at every step, as Loki answers.
 gap:
   status: fixed
-  fixed_by: 'fix/instant-metric-wrappers'
+  fixed_by: '#2088'
   impact: edge
   effort: S
   area: 'internal/proxy/label_replace_aggregation.go (answerUntranslated, serveConstant), proxy.go (handleQuery, handleQueryRange dispatch)'

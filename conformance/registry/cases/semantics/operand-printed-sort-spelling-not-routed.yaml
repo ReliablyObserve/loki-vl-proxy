@@ -41,7 +41,7 @@ compare:
     Loki's vector: each app's count times two.
 gap:
   status: fixed
-  fixed_by: 'fix/instant-metric-wrappers'
+  fixed_by: '#2088'
   impact: edge
   effort: M
   area: 'internal/queryplan/resolve_route.go (RouteRank), internal/proxy/metric_agg.go (parseInstantMetricPostAggQuery, sortOfPlan), internal/queryplan/lower/rank.go (loneRankOperand)'

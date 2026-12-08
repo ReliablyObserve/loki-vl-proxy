@@ -56,7 +56,7 @@ compare:
     Loki's series and values: the deviation of each group, ranked per step.
 gap:
   status: fixed
-  fixed_by: 'fix/instant-metric-wrappers'
+  fixed_by: '#2088'
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/resolve_route.go (OwnQuery, DeviationOperand, RouteRankUnderLabelReplace), internal/proxy/rank_binary_operand.go (operandAsQuery), metric_agg.go (rankingUnderLabelReplace), label_replace_aggregation.go (deviationOperandFenceOf)'

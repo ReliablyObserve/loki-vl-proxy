@@ -58,7 +58,7 @@ compare:
     One series per svc_short, as Loki answers, on query and query_range.
 gap:
   status: fixed
-  fixed_by: 'fix/instant-metric-wrappers'
+  fixed_by: '#2088'
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/resolve_route.go (RouteFoldOverLabelReplace, RouteConstant, Answer, OwnQuery), internal/proxy/label_replace_aggregation.go (proxyLabelReplaceAggregation, answerRefusedFold, answerUntranslated, untranslatedMetricResponseKeyVersion), rank_binary_operand.go (operandAsQuery), proxy.go (handleQuery, handleQueryRange dispatch)'
