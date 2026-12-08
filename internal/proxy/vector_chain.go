@@ -12,9 +12,8 @@ import (
 // A vector chain (lower.VectorChainOf) is answered by the proxy: its operand (the range aggregation at the bottom of the
 // root's vector aggregations, or the innermost level with it) is evaluated as a request of its own, through the
 // handler that answers it at the root (whose series are Loki's), and every level above it is folded over that answer,
-// innermost first, at each step. The string
-// translator writes these chains as one LogsQL query whose series are not Loki's on most request kinds
-// (internal/querycorpus TestVectorChainsMatchLoki).
+// innermost first, at each step. The string translator writes these chains as one LogsQL query whose series are not
+// Loki's on most request kinds (internal/querycorpus TestVectorChainsMatchLoki).
 
 // vectorChain is a chain as the handlers serve it: its levels as the query's tree holds them, innermost first, and
 // the operand they read (a range aggregation, or a vector aggregation over one).
@@ -24,8 +23,8 @@ type vectorChain struct {
 }
 
 // vectorChainOf is the vector chain of the query the handler reads, and false for any other query: with
-// -query-plan-lowering off, with Loki's structured-metadata series (-structured-metadata-series-identity: the bucket
-// matrix builder folds a lone stddev or stdvar as it builds the operand, withDeviationBuilderFold), and for a query
+// -query-plan-lowering off, with Loki's structured-metadata series (-structured-metadata-series-identity: the operand's
+// series then also split by structured metadata, which the chains' recorded answers do not cover), and for a query
 // without the words every chain holds (vectorChainScreen). The plan decides (lower.VectorChainOf); the levels and the
 // operand are read from the query's shared parse, which the plan was built from.
 func (p *Proxy) vectorChainOf(ctx context.Context, query string) (vectorChain, bool) {
@@ -128,7 +127,7 @@ func foldVectorChain(body []byte, levels []*logqlpkg.VectorAggregation) []byte {
 }
 
 // vectorChainResponseVersion fences the answers cached before the handlers served vector chains by folding the answer
-// of their range aggregation (lower.VectorChainOf): the string translator's single query then, whose series were not
+// of their operand (lower.VectorChainOf): the string translator's single query then, whose series were not
 // Loki's on most request kinds (internal/querycorpus TestVectorChainsMatchLoki).
 const vectorChainResponseVersion = "@vector-chain-v1:"
 

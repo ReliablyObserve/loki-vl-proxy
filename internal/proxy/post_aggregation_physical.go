@@ -90,7 +90,7 @@ func postAggregationOp(postAgg instantMetricPostAgg, operandText string) (physic
 }
 
 // vectorChainOp is the reference the shadows hold the lowering of a vector chain to: the operand's operators
-// (operandText, the text the proxy sends for the range aggregation, decoded) under one SeriesAgg for each level,
+// (operandText, the text the proxy sends for the operand, decoded) under one SeriesAgg for each level,
 // innermost first.
 func vectorChainOp(chain vectorChain, operandText string) (physical.Op, error) {
 	op, err := translator.DecodePhysical(operandText)
