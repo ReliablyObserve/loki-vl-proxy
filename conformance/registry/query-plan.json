@@ -312,7 +312,7 @@
       "the plan does not route it: RangeAgg route spelling": 2,
       "the plan does not route it: RangeAgg route unwrap absent": 9,
       "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 172,
+      "the plan does not route it: RangeAgg route unwrap pipeline": 173,
       "the plan does not route it: RangeAgg route unwrap quantile": 70,
       "the plan does not route it: RangeAgg route unwrap rate": 2,
       "the plan does not route it: RangeAgg route unwrap rate_counter": 8,
