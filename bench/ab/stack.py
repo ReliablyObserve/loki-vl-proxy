@@ -83,6 +83,8 @@ GENERATOR = "test/e2e-compat/log-generator.py"
 HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the CI job timeout
 # Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
 SEED_ATTEMPTS = 3
+# Loki recreations of a profile move (Stack.set_profile) when the new process exits on its own.
+PROFILE_ATTEMPTS = 3
 BACKFILL_BATCH = 60
 BACKFILL_INTERVAL = 10
 SELECTOR = '{env="production"}'
@@ -257,15 +259,34 @@ class Stack:
             raise RuntimeError("--loki-uncached replaces Loki's whole command; it cannot be combined with moving "
                                "the stack between Loki profiles")
         self.profile = profile
-        self.compose("up", "-d", "--no-deps", "--force-recreate", "loki")
-        wait_http(f"{self.loki}/ready", 180, "Loki")
-        settings = self.loki_settings()
-        if settings != PROFILE_SETTINGS[profile]:
-            raise RuntimeError(f"Loki profile {profile}: /config says {settings}, expected {PROFILE_SETTINGS[profile]}")
-        if window:
-            self.wait_equal_counts(window[0], window[1], timeout)
-        log(f"Loki profile {profile}: {settings}")
-        return settings
+        for attempt in range(1, PROFILE_ATTEMPTS + 1):
+            # Recreating Loki pushes nothing: a Loki that exited on its own (loki_crash) is recreated again on the
+            # same data, at most PROFILE_ATTEMPTS times, and the profile runs only on a process that has not.
+            self.compose("up", "-d", "--no-deps", "--force-recreate", "loki")
+            try:
+                wait_http(f"{self.loki}/ready", 180, "Loki")
+                settings = self.loki_settings()
+                if settings != PROFILE_SETTINGS[profile]:
+                    raise RuntimeError(f"Loki profile {profile}: /config says {settings}, "
+                                       f"expected {PROFILE_SETTINGS[profile]}")
+                if window:
+                    self.wait_equal_counts(window[0], window[1], timeout)
+            except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
+                crash, failure = self.loki_crash(), error
+                if not crash or attempt == PROFILE_ATTEMPTS:
+                    raise
+            else:
+                crash = self.loki_crash()
+                if not crash:
+                    log(f"Loki profile {profile}: {settings}")
+                    return settings
+                failure = RuntimeError(f"Loki exited on its own after it was moved to {profile} ({crash})")
+                if attempt == PROFILE_ATTEMPTS:
+                    raise failure
+            self.capture_backends(f"profile-{profile}-attempt{attempt}", "set_profile", failure)
+            log(f"Loki profile {profile}: attempt {attempt} of {PROFILE_ATTEMPTS}: Loki exited on its own ({crash}); "
+                f"recreating it on the same data")
+        raise AssertionError("unreachable")
 
     def loki_settings(self):
         """The two settings that differ between the profiles, as Loki reports them on /config."""
@@ -314,15 +335,26 @@ class Stack:
             self.seed_attempt = attempt
             try:
                 self.seed(seconds, end, timeout)
-                return attempt
             except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
                 crash = self.loki_crash()
                 if not crash or attempt == attempts:
                     raise
-                log(f"seed attempt {attempt} of {attempts} failed ({type(error).__name__}) and Loki exited on its own "
-                    f"({crash}); seeding again on a fresh stack")
-                self.down()
-                self.up()
+                what = f"failed ({type(error).__name__})"
+            else:
+                # A Loki that exited after the last push (in the flush or the count wait) and came back may still
+                # count every line, but the first profile is to run on the process the seed wrote to.
+                crash = self.loki_crash()
+                if not crash:
+                    return attempt
+                error = RuntimeError(f"Loki exited on its own during the seed ({crash})")
+                self.capture_seed_failure(error)
+                if attempt == attempts:
+                    raise error
+                what = "finished"
+            log(f"seed attempt {attempt} of {attempts} {what} and Loki exited on its own ({crash}); "
+                f"seeding again on a fresh stack")
+            self.down()
+            self.up()
         raise AssertionError("unreachable")
 
     def seed(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL):

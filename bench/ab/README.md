@@ -424,7 +424,11 @@ and `-probes.json`.
   fresh stack (`down -v`, `up`), at most `SEED_ATTEMPTS` (3) times
   (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
   in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
-  Loki and VictoriaLogs never hold different copies of a line. Any other seed
+  Loki and VictoriaLogs never hold different copies of a line; a seed that
+  finished on a Loki that restarted is done again too, so the first profile
+  runs on the process the seed wrote to. A Loki moved to a profile
+  (`set_profile`) that exits on its own is recreated on the same data, at most
+  `PROFILE_ATTEMPTS` (3) times (`profile-<profile>-attemptN-*`). Any other
   failure, an OOM kill included, ends the run at once. Every profile pass
   leaves `profile-<profile>-backends.json` and the log tails, also when it
   went well, so an empty or slow Loki answer can be read against Loki's log.
