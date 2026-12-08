@@ -52,7 +52,7 @@ compare:
     The answer of `topk(1, rate({app="api-gateway"}[5m]))`.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1544"
   impact: edge
   effort: S
   area: 'internal/logql canonical.go (LowercaseKeywords, foldsToKeyword), scanner.go (lowerPrefixLen in parenAfter), parser.go (startsWord, the opaque call span, the duration argument column), label_filter_expr.go (isIPCall, keywordName)'

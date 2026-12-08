@@ -63,7 +63,7 @@ compare:
     One unlabelled series, 0 at every step whose window holds a line, as Loki.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#915"
   impact: explore-visible
   visual: graph
   visual_reason: 'the panel showed a rate of 16,471/s (1h) or an error (6h, 24h) where Loki draws 0'

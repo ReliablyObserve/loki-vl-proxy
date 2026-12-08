@@ -50,7 +50,7 @@ compare:
     1011 and Loki's text.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1405"
   impact: explore-visible
   visual: none
   visual_reason: 'The failure shows in Grafana Explore: a live tail frozen on its last line after a VictoriaLogs restart. The visual harness has no restarting backend under a live view, so no capture is wired here; the unit tests and the e2e assert the lines a client receives across an outage. A fix-proof capture (Grafana live tail across a cut of VictoriaLogs, next to Loki) is owed when this lands.'

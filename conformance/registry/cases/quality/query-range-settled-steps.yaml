@@ -81,7 +81,7 @@ compare:
     re-run sequence; a moved window is evaluated only on its new steps.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#915"
   impact: explore-visible
   visual: none
   visual_reason: 'a latency change: every answer, header and error is the uncached one, proven by the cache-on/off differential over the window evaluator''s shapes; the refresh time is measured by the A/B refresh pass'

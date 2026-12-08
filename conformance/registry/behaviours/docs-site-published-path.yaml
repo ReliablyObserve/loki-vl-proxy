@@ -1,0 +1,30 @@
+id: docs-site-published-path
+kind: architecture
+title: The documentation site is built for the path GitHub Pages serves it at
+
+loki: |
+  Not a Loki surface: the project's own documentation site.
+
+victorialogs: |
+  Not a VictoriaLogs surface.
+
+proxy: |
+  GitHub Pages serves a project site at the lowercased repository name, so
+  website/docusaurus.config.ts sets baseUrl to /loki-vl-proxy/, the
+  lowercased module name of go.mod. With the repository's capitals
+  (/Loki-VL-proxy/) the site does not load and its links are broken.
+
+implementation:
+  - website/docusaurus.config.ts
+
+decisions:
+  - id: docs-site-base-url-lowercase
+    chosen: 'baseUrl is the lowercased repository name, checked against go.mod by a Go test in the lint job'
+    over: [the repository name with its capitals (before)]
+    why: |
+      Issue #353: the published site did not load at /loki-vl-proxy/ with
+      baseUrl /Loki-VL-proxy/.
+    evidence: 'TestDocsSiteBaseURLIsThePagesPath fails with baseUrl /Loki-VL-proxy/ and passes with /loki-vl-proxy/ (2026-12-07)'
+    code: [website/docusaurus.config.ts]
+    tests: [TestDocsSiteBaseURLIsThePagesPath]
+    quality: 'The site loads at the path GitHub Pages serves.'

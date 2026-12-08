@@ -59,7 +59,7 @@ compare:
     character NUL`, and no VictoriaLogs request.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1544"
   impact: edge
   effort: S
   area: 'internal/logql scanner.go (stringLexErr, lokiStringError, comments in skipWS), label_filter_expr.go (lexString, skipSpace), canonical.go (StripComments)'
