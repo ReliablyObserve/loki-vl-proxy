@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `loki_vl_proxy_limit_hits_total` counts a limit answer that the step layer gives. When a range metric request went over a read bound the step sizes (`-backend-max-buffered-response-bytes`, `-manual-range-metric-row-limit`, the ordered JSON and binary operand bounds) and no coarser step fitted, the layer answered the limit error with no count. When a coarser step served the request, the fallback was not counted either. Both now count, through the error layer's one record of an answered failure. A body or row bound failure that reaches the error layer without its typed limit answer now counts as `answered` too. `TestLimitHitsCountedOnEveryRoute` drives every route of the error-layer gate over the buffered-bytes bound and holds each limit answer to one count; the cells that do not count are a list in `conformance/registry/limit-sites.json` that may only shrink (empty).
+
+## [2.446.0] - 2026-12-08
+
+### Fixed
+
 - With `-field-mapping-label-mode both`, a `| keep` or `| drop` stage that names one name of a mapped field now acts on that name only, as in a Loki that stores both names. With `pod` and `k8s_pod_name` for the stored field `k8s.pod.name`, `{app="a"} | drop pod` removed both names from a line whose stream stores the field (Loki keeps `k8s_pod_name`), and `{app="a"} | keep pod` kept both names in the structured metadata of a line that stores the field outside its stream (Loki keeps `pod`). Log answers and tail change; the other modes, a field with one name and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-keep-drop-one-name). The cache identity of the both mode changes (`both-keep-drop-v1`): its log answers are read again once after the upgrade.
 
 ## [2.445.1] - 2026-12-08
