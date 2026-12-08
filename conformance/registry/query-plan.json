@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 2948,
-      "keys": 2893,
+      "rows": 2949,
+      "keys": 2894,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -312,10 +312,10 @@
       "the plan does not route it: RangeAgg route spelling": 2,
       "the plan does not route it: RangeAgg route unwrap absent": 9,
       "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 169,
-      "the plan does not route it: RangeAgg route unwrap quantile": 68,
+      "the plan does not route it: RangeAgg route unwrap pipeline": 171,
+      "the plan does not route it: RangeAgg route unwrap quantile": 70,
       "the plan does not route it: RangeAgg route unwrap rate": 2,
-      "the plan does not route it: RangeAgg route unwrap rate_counter": 7,
+      "the plan does not route it: RangeAgg route unwrap rate_counter": 8,
       "the plan does not route it: RangeAgg route unwrap stdvar": 5,
       "the plan does not route it: Rank operand BinOp": 8,
       "the plan does not route it: Rank operand LabelReplace operand BinOp operand VectorAgg route pipeline": 1,
@@ -345,7 +345,7 @@
       "the plan does not route it: VectorAgg route evaluated level": 174,
       "the plan does not route it: VectorAgg route level filter": 12,
       "the plan does not route it: VectorAgg route operand": 8,
-      "the plan does not route it: VectorAgg route pipeline": 313,
+      "the plan does not route it: VectorAgg route pipeline": 314,
       "the plan does not route it: VectorAgg route rewrite": 2,
       "the plan does not route it: VectorAgg route unwrap filter": 1,
       "the plan does not route it: VectorAgg route unwrap pipeline": 121,
@@ -990,11 +990,11 @@
     }
   },
   "shadow": {
-    "rows": 27117,
+    "rows": 27195,
     "profiles": 12,
-    "native": 24917,
+    "native": 24971,
     "native_proxy_evaluated": 4662,
-    "native_loki_held": 1928,
+    "native_loki_held": 1937,
     "mismatches": 0,
     "rejected": 345,
     "delegated_by_construct": {
@@ -1014,7 +1014,7 @@
       "LogSelect json extraction": 12,
       "LogSelect label format function": 36,
       "LogSelect level filter after stage": 2,
-      "LogSelect line format function": 108,
+      "LogSelect line format function": 132,
       "LogSelect unpack line": 48,
       "RangeAgg LogSelect line format function": 9,
       "RangeAgg LogSelect unpack label read": 225,
