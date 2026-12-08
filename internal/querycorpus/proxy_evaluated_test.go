@@ -38,16 +38,12 @@ const knownNestedEvaluation = "semantics/stddev-stdvar-nested-or-binary"
 // so the lowering is held to its route. Otherwise divergence names the registry case of the shapes the proxy sends as
 // the translator's text, which drops a level (a level below the first one the route evaluates, a level under an
 // aggregation or a label_replace the route does not take): the plan is right, the shape is not served from it yet.
-// Both are zero for a plan with no such level. A vector chain (lower.VectorChainOf) is routed.
+// Both are zero for a plan with no such level.
 //
 // The route (parseInstantMetricPostAggQuery) takes, in this order: a chain of layers sum, avg, min, max, count and
 // rankings above the deepest ranking (a stddev or stdvar above it is not taken), the ranking at the top, and a
 // stddev or stdvar at the top; whatever lies under the level it takes is translated as text.
 func evaluatedRoot(p *queryplan.Plan) (routed bool, divergence string) {
-	if _, ok := lower.VectorChainOf(p); ok {
-		// A vector chain: the proxy evaluates its operand and folds the levels (internal/proxy/vector_chain.go).
-		return true, ""
-	}
 	n := p.Root
 	underLabelReplace := false
 	for {
@@ -108,10 +104,15 @@ func evaluatedRoot(p *queryplan.Plan) (routed bool, divergence string) {
 }
 
 // routedRoot is evaluatedRoot, and routed for a binary operation the proxy's binary route evaluates operand by
-// operand (lower.RoutedBinary: an operand with a without clause), which the shadows hold to that route
-// (checkProxyEvaluated, checkBinaryRoute).
+// operand (lower.RoutedBinary: an operand with a without clause) and for a vector chain (lower.VectorChainOf), which
+// the shadows hold to those routes (checkProxyEvaluated, checkBinaryRoute).
 func routedRoot(p *queryplan.Plan) (routed bool, divergence string) {
 	if lower.RoutedBinary(p.Root) {
+		return true, ""
+	}
+	if _, ok := lower.VectorChainOf(p); ok {
+		// A vector chain: the proxy evaluates its operand and folds the levels (internal/proxy/vector_chain.go), and
+		// proxy.PostAggregationPhysical describes that route.
 		return true, ""
 	}
 	return evaluatedRoot(p)

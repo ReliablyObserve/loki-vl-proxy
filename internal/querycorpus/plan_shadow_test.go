@@ -591,7 +591,7 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 			}
 			return op, nil
 		}
-		if routed, _ := evaluatedRoot(p); routed {
+		if routed, _ := routedRoot(p); routed {
 			op, _, routed, err := proxyReference(q, prof)
 			if err != nil || !routed {
 				return nil, &lower.NotLoweredError{Construct: "rejected"}
