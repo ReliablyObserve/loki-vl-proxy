@@ -79,6 +79,44 @@ func templatePrefilters(stages []logqlpkg.Stage) []logqlpkg.Stage {
 	return out
 }
 
+// templateExactCaseFilters is how many line filters right after stages[0] the prefix's filters (templatePrefilters)
+// decide exactly: stages[0] is a line_format of the line through one case function only, and each |= text is one the
+// case function leaves as it is (`{{ __line__ | upper }} |= "PATCH"`), so a line holds a run of runes the function
+// maps to the text exactly when the function's output holds the text, and the class (templateCasePreimage) is that
+// condition. Zero for any other shape.
+func templateExactCaseFilters(stages []logqlpkg.Stage) int {
+	if len(stages) < 2 {
+		return 0
+	}
+	lf, ok := stages[0].(*logqlpkg.LineFormatStage)
+	if !ok {
+		return 0
+	}
+	tmpl := lf.Tmpl
+	if tmpl == nil {
+		tmpl = logqlpkg.ParseLineTemplate(lf.Template)
+	}
+	if tmpl == nil || len(tmpl.LineChain) != 1 || templateCaseFuncs[tmpl.LineChain[0]] == nil {
+		return 0
+	}
+	caseFunc := templateCaseFuncs[tmpl.LineChain[0]]
+	n := 0
+	for _, stage := range stages[1:] {
+		filter, ok := stage.(*logqlpkg.LineFilterStage)
+		text := ""
+		if ok {
+			text = filter.Value
+		}
+		if !ok || filter.Op != logqlpkg.LineFilterContains || filter.IP || len(filter.Or) > 0 || text == "" ||
+			!utf8.ValidString(text) || strings.ContainsRune(text, utf8.RuneError) ||
+			strings.ContainsFunc(text, func(c rune) bool { return caseFunc(c) != c }) {
+			break
+		}
+		n++
+	}
+	return n
+}
+
 // templateCasePreimage is a regular expression that matches, in a line, every run of runes that caseFunc maps to
 // text rune by rune, and text itself (the line of a failed line_format): each rune of text becomes the class of the
 // runes caseFunc maps to it and the rune itself.

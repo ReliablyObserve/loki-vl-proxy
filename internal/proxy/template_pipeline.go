@@ -1263,7 +1263,8 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 // of count_over_time or rate adds up the entries of each group, and a line_format of the line through functions that
 // never fail (templateLineFuncs) keeps every entry and changes only the line, a pattern parser keeps every entry,
 // sets no error and writes only its captures (and their _extracted names). Those go when every other stage reads and
-// writes labels only (labelOnlyStage) and neither the by clause nor a later stage reads a capture; the rest is a
+// writes labels only (labelOnlyStage) and neither the by clause nor a later stage reads a capture, and so does a |=
+// right after a case-only line_format that the prefix's class decides exactly (templateExactCaseFilters); the rest is a
 // label-only plan (Grafana's log volume over a pattern: sum by (level, detected_level) (count_over_time(… | line_format
 // "{{ __line__ | lower }}" | pattern "…" | drop __error__ [$__auto]))). Any other shape keeps its stages.
 func templateCountedStages(plan *templatePipelinePlan, stages []logqlpkg.Stage) []logqlpkg.Stage {
@@ -1282,8 +1283,14 @@ func templateCountedStages(plan *templatePipelinePlan, stages []logqlpkg.Stage) 
 	}
 	kept := []logqlpkg.Stage{}
 	removed := false
+	exact := templateExactCaseFilters(stages)
 	for i := len(stages) - 1; i >= 0; i-- {
 		switch s := stages[i].(type) {
+		case *logqlpkg.LineFilterStage:
+			if i >= 1 && i <= exact {
+				removed = true // the prefix's class decides it (templateExactCaseFilters)
+				continue
+			}
 		case *logqlpkg.LineFormatStage:
 			if t := templateLineChain(s); t != nil && !slices.ContainsFunc(t.LineChain, func(fn string) bool { return !templateLineFuncs[fn] }) {
 				removed = true

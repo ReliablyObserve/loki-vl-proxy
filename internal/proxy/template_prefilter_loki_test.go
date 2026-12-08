@@ -40,7 +40,8 @@ const templatePrefilterVLAnswers = "testdata/template_prefilter_vl_answers.json.
 // one of {{ __line__ | trunc n }} n times the count less what the lines shorter than n bytes lack (templateTruncLine);
 // a count of a trunc to n and a |= of n ASCII characters is a count of the lines that start (or end) with them
 // (templateTruncFilter); a sum of counts over a lower-cased line and a pattern whose captures it does not group by is a
-// sum of the prefix's counts (templateCountedStages). Log answers list their streams in Loki's order.
+// sum of the prefix's counts (templateCountedStages), and so is one over a |= right after an upper or lower line_format whose text the case function
+// keeps (templateExactCaseFilters). Log answers list their streams in Loki's order.
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs, loki_api_v1_query_range, loki_api_v1_query
 func TestTemplatePrefilterMatchesLoki(t *testing.T) {
@@ -74,6 +75,9 @@ func TestTemplatePrefilterMatchesLoki(t *testing.T) {
 		{"trunc-bytes-end", `sum by (env) (bytes_rate({app="lfs"} | line_format "{{ trunc -2 __line__ }}" [5m]))`},
 		{"trunc-bytes-labels", `sum(bytes_over_time({app="lfs"} | label_format x="{{ .env | upper }}" | line_format "{{ __line__ | trunc 3 }}" | x="DEV" [5m]))`},
 		{"trunc-bytes-filter", `bytes_over_time({app="lfs"} |= "a" | line_format "{{ __line__ | trunc 2 }}" [2m] offset 1m)`},
+		{"upper-volume", `sum by (env) (count_over_time({app="lfu"} | line_format "{{ __line__ | upper }}" |= "PATCH" | drop __error__ [5m]))`},
+		{"lower-kelvin-rate", `sum(rate({app="lfu"} | line_format "{{ __line__ | lower }}" |= "kelvin k" [5m]))`},
+		{"upper-mixed-case-count", `sum(count_over_time({app="lfu"} | line_format "{{ __line__ | upper }}" |= "Patch" [5m]))`},
 		{"pattern-volume", `sum by (env) (count_over_time({app=~"lf[su]"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" | drop __error__ [5m]))`},
 		{"pattern-rate-labels", `sum(rate({app="lfu"} | line_format "{{ __line__ | upper }}" | pattern "<m> <p> <_>" | label_format x="{{ .env | upper }}" [5m]))`},
 		{"pattern-by-capture", `sum by (m) (count_over_time({app="lfu"} | line_format "{{ __line__ | lower }}" | pattern "<m> <_>" [5m]))`},
