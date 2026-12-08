@@ -12,7 +12,7 @@ import (
 // string translator writes these chains as one LogsQL query whose series are not Loki's on most request kinds; the
 // operands answer Loki's series at the root, from VictoriaLogs stats (internal/querycorpus TestVectorChainsMatchLoki
 // holds the chains, its control shapes their operands). The range aggregation is a function taken per series of a
-// label unwrapped after a parser (chainOperandFunc). The chains:
+// label unwrapped after a json or logfmt parser (chainOperandFunc, chainOperandPipeline). The chains:
 //   - a range aggregation with a `by` clause of its own under one or more sum, avg, min, max and count levels: the
 //     operand is the range aggregation (its `by` pools the samples of each group, and the levels fold its groups);
 //     without the route the translator reads only the outer clause;
@@ -35,7 +35,7 @@ type VectorChain struct {
 
 // VectorChainOf is the vector chain of a plan's root, and false for any other plan (a label_replace, a ranking or a
 // binary operation anywhere in the chain, a level that is not a sum, avg, min, max or count, an operand that is not a
-// range function taken per series of a label unwrapped after a parser, or a chain outside the two shapes VectorChain
+// range function taken per series of a label unwrapped after a json or logfmt parser (chainOperandPipeline), or a chain outside the two shapes VectorChain
 // names).
 func VectorChainOf(p *queryplan.Plan) (VectorChain, bool) {
 	if p == nil {
@@ -66,7 +66,7 @@ func vectorChainOf(root queryplan.Node) (VectorChain, bool) {
 		node = va.In
 	}
 	ra, ok := node.(*queryplan.RangeAgg)
-	if !ok || ra.In == nil || unwrapStage(ra.In) == nil || !chainOperandFunc(ra.Op) || !hasParserStage(ra) {
+	if !ok || ra.In == nil || !chainOperandFunc(ra.Op) || !chainOperandPipeline(ra.In) {
 		return VectorChain{}, false
 	}
 	var operand queryplan.Node = ra
@@ -116,6 +116,41 @@ func chainOperandFunc(op logql.RangeOp) bool {
 		return true
 	}
 	return false
+}
+
+// chainOperandPipeline reports a pipeline a chain reads, the ones TestVectorChainsMatchLoki records: one json or
+// logfmt parser (logfmt with neither flag; an extraction list or none), line filters and typed label filters, and one
+// unwrap of a label with no conversion, then label filters. Every other stage keeps the routes that answer it now: a
+// keep, drop or label_format before the unwrap changes the series the operand's answer at the root carries
+// (semantics/drop-before-unwrap-stream-label, semantics/keep-identity-outer-by-drops-kept-label), and regexp, pattern
+// and unpack parsers, several parsers, line_format, decolorize and conversions are not recorded.
+func chainOperandPipeline(sel *queryplan.LogSelect) bool {
+	parsers, unwraps := 0, 0
+	for _, st := range sel.Stages {
+		switch v := st.(type) {
+		case *queryplan.LineFilter:
+			if unwraps > 0 {
+				return false
+			}
+		case *queryplan.LabelFilter:
+			if v.Expr == nil {
+				return false
+			}
+		case *queryplan.Parse:
+			if unwraps > 0 || (v.Type != logql.ParserJSON && v.Type != logql.ParserLogfmt) || v.Strict || v.KeepEmpty {
+				return false
+			}
+			parsers++
+		case *queryplan.Unwrap:
+			if v.Converter != "" {
+				return false
+			}
+			unwraps++
+		default:
+			return false
+		}
+	}
+	return parsers == 1 && unwraps == 1
 }
 
 // HoldsVectorChain reports a plan with a vector chain at its root or under it, in an operand of a binary operation, a
