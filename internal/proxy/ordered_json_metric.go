@@ -4219,8 +4219,12 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 		return nil, err
 	}
 	// The answer is built on this grid (orderedJSONRawAnswer): the rows are read in time chunks (time_chunks_rows.go),
-	// a mixed-parser plan's too (TestOrderedJSONGridRowsMatchOneReadMixedParsers).
-	reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+	// a mixed-parser plan's too (TestOrderedJSONGridRowsMatchOneReadMixedParsers). A certified mixed-parser projection
+	// (projectedLabel) keeps its span reads with the request's budgets (readOrderedJSONMetricChunk,
+	// TestOrderedRawMetricChunksKeepRequestBudgets).
+	if plan.projectedLabel == "" {
+		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
 		// a fallback reads the full rows into the same reader, the restricted read's series cleared: each read has its
