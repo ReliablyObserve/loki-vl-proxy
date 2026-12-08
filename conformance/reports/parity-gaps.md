@@ -436,7 +436,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/binary-on-without-label-list-accepted` — A binary operation with `on` and no label list (`+ on 1`, `% on rate(...)`) is accepted (fixed) | #1450 | 0 | 0 |
 | `semantics/comments-signed-compound-offsets` — `#` comments, negative offsets and compound durations parse and answer like Loki | #1209 | 0 | 0 |
 | `semantics/count-values-unsupported` — count_values() is rejected with Loki's own parse error, not a proxy-only message (fixed) | #860 | 0 | 0 |
-| `semantics/field-mapping-both-keep-drop-one-name` — In -field-mapping-label-mode both a keep or drop of one name of a mapped field acts on that name only, as in a Loki that stores both name... | #0 | 0 | 0 |
+| `semantics/field-mapping-both-keep-drop-one-name` — In -field-mapping-label-mode both a keep or drop of one name of a mapped field acts on that name only, as in a Loki that stores both name... | #2087 | 0 | 0 |
 | `semantics/format-query-parse-like-loki` — format_query answers a query it cannot parse 400 with the parser's message as JSON (fixed) | #1417 | 0 | 0 |
 | `semantics/ip-label-filter-invalid-pattern` — An ip() label filter with an invalid pattern is Loki's 400 with Loki's text (fixed) | #1239 | 0 | 0 |
 | `semantics/label-filter-number-literal-scan` — A label filter reads its number, duration and bytes literals as Loki's lexer does (fixed) | #1248 | 0 | 0 |

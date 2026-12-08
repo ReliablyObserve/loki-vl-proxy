@@ -55,7 +55,7 @@ compare:
     only, for a field stored in the stream or outside it.
 gap:
   status: fixed
-  fixed_by: "#0"
+  fixed_by: "#2087"
   impact: api-only
   effort: S
   area: 'internal/proxy/field_mapping_both_answers.go (bothNameSurvives, keepNamedBothNames), internal/proxy/stream_processing.go applyBareDropToStreamLabels, internal/proxy/keep_rules.go'
