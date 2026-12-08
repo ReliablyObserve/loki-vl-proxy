@@ -85,7 +85,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `delete-api-requires-token` — The delete API is closed unless the caller presents its own delete token | 5 | 4 | proven |
 | architecture | `docs-site-published-path` — The documentation site is built for the path GitHub Pages serves it at | 1 | 1 | unknown |
 | resource_control | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | 14 | 0 | proven |
-| semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 24 | 11 | unknown |
+| semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 26 | 13 | unknown |
 | semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
 | limits | `heavy-metric-fetch-bounds` — Metric evaluation reads bounded work from VictoriaLogs, or refuses early | 13 | 7 | partial |
 | semantics | `instrumentation-reveals-no-secrets` — /metrics and /config reveal no secret and no more than Loki's | 2 | 2 | proven |
