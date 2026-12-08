@@ -2431,6 +2431,12 @@ func TestDrilldown_LogsTabCounter_SumCountOverTimeParserReturnsSingleSeries(t *t
 			}
 			return
 		}
+		if r.URL.Path == "/select/logsql/stats_query" {
+			// The instant sum over the number filter reads VictoriaLogs' stats (lower.SummedNumericFilter): one series.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1700000000,"3"]}]}}`))
+			return
+		}
 		// preferWorkingParser probe and any other calls — return empty.
 		w.Header().Set("Content-Type", "application/x-ndjson")
 	}))

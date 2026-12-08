@@ -38,7 +38,7 @@ compare:
     200 with 100 entries, the newest of the window, as Loki.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1476"
   impact: api-only
   effort: S
   area: 'internal/proxy request parameter validation (withDefaultEntryLimit), -max-lines default'

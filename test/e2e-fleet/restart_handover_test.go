@@ -37,7 +37,7 @@ var (
 //   - replica b answers the same data (from VictoriaLogs, or by a peer read of
 //     replica a's copy, which it keeps memory-only).
 //
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestFleet_RestartHandoverKeepsTheResponseCacheWarm(t *testing.T) {
 	fleetCompose(t, append([]string{"--profile", "handover", "up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "120"}, handoverServices...)...)
 	t.Cleanup(func() {

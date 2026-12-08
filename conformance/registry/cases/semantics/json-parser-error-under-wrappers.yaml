@@ -81,7 +81,7 @@ compare:
     __error__, data without such a line).
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1545"
   impact: explore-visible
   effort: M
   area: 'internal/proxy json_parser_error_check.go (the check), backend.go (the stats hook), range_metric_compat.go and query_translation.go (raw rows), proxy.go (the handlers)'

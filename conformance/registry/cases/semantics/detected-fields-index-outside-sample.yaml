@@ -23,7 +23,7 @@ compare:
   expect: The older field is absent with the default sample and present with line_limit=130.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1711"
   impact: drilldown-visible
   effort: S
   area: internal/proxy/drilldown.go detectFields

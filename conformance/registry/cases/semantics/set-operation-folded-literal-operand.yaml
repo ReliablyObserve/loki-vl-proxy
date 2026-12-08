@@ -35,7 +35,7 @@ compare:
   expect: "Loki's 400 naming the folded literal."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1434"
   impact: edge
   effort: S
   area: "internal/logql validateSemantics (set operation operands)"

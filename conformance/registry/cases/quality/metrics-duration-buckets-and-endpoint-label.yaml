@@ -1,0 +1,31 @@
+id: quality/metrics-duration-buckets-and-endpoint-label
+title: 'Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape'
+pending: true
+proves:
+  - observability-metrics-histograms-and-labels
+consumer: operator
+why: |
+  The request and backend duration histograms stopped at 10 s, so requests of 12 s, 19 s, 29 s and a 60 s timeout all
+  fell into +Inf and histogram_quantile answered 10; and a ServiceMonitor without honorLabels renamed the proxy's own
+  endpoint label to exported_endpoint, so every series showed the scrape port (issue #1765). The issue's comments add
+  the chart dashboard's pressure panels that matched no series (window="10" where the proxy writes "10s").
+request:
+  scope: build
+  entry: 'go test ./internal/metrics -run "^(TestDefaultDurationBuckets|TestSlowRequestsAreToldApart|TestNoMetricLabelTakesOverATargetLabel|TestShippedQueriesMatchTheExposition)$"; go test -tags=helm ./test/helm -run "^(TestServiceMonitorHonorLabels|TestMetricsDurationBucketsValue)$"'
+compare:
+  mode: exact
+  expect: |
+    The default buckets reach 120 s (-metrics-duration-buckets sets them), a 12 s request and a 60 s timeout land in
+    different buckets, the chart's ServiceMonitor keeps the proxy's labels, no metric label takes over a target label, and
+    every shipped dashboard and alert query matches the exposition.
+gap:
+  status: fixed
+  fixed_by: "#1773"
+  impact: edge
+  effort: S
+  area: 'internal/metrics/metrics.go defaultBuckets, -metrics-duration-buckets; charts/loki-vl-proxy ServiceMonitor honorLabels; dashboards'
+  loki: 'n/a (the proxy''s own telemetry)'
+  proxy: 'histograms stopped at 10 s and the endpoint label was renamed on scrape'
+  planned_test: 'TestDefaultDurationBuckets, TestSlowRequestsAreToldApart, TestNoMetricLabelTakesOverATargetLabel, TestShippedQueriesMatchTheExposition (internal/metrics); TestServiceMonitorHonorLabels, TestMetricsDurationBucketsValue (test/helm, helm job)'
+  note: 'Reported in issue #1765.'
+  clusters: []

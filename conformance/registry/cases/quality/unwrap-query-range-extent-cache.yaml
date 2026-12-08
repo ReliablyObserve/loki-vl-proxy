@@ -55,7 +55,7 @@ compare:
     refresh of a step or more reads only the new buckets from VictoriaLogs.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#886"
   impact: explore-visible
   visual: none
   visual_reason: 'a latency change: every answer and error is byte for byte the uncached one, proven by the cache-on/off differential; the refresh time is measured by the A/B refresh pass'

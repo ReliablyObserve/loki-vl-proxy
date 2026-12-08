@@ -59,7 +59,7 @@ compare:
     bad_data envelope, at once.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1316"
   impact: api-only
   effort: S
   area: 'internal/logql scanner (scanToken, scanLiteral), parser (parsePipeBody, lokiTokenName); internal/proxy rune_response_fence'
