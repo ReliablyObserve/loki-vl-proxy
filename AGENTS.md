@@ -544,6 +544,15 @@ description before it relies on CI. CI confirms the evidence; it is not the firs
 - Release, documentation, CI and test-only pull requests keep their exemption from product visuals and show their own
   local check results.
 
+## No draft pull requests (hard rule)
+
+Open every pull request as a normal pull request, never as a draft.
+
+- While anything is open (a row that differs from Loki, a missing proof, a slow row, a failing check the change causes,
+  a pending owner decision), the description starts with **Not ready to merge** and a short list of those items.
+- Update the list as the work lands. When nothing is open, remove it and say that the pull request is ready.
+- The other rules do not change: a pull request that lists open items is not merged.
+
 ## Compare with the right baselines in every PR (hard rule)
 
 Every pull request names which baselines it compares with, and shows the comparison as tables with versions and the
@@ -571,7 +580,7 @@ base SHA. The baselines depend on what the change touches.
   errorTypes, error texts, content types, data and performance. A PR body does not keep a row where Loki answers and
   the proxy answers differently, for example `500 ResourceExhausted` where Loki answers 200. "The same as the base",
   "main's route" and "a follow-up slice" are not reasons to keep it. Fix the row in the PR. If the owner decides to
-  leave it, name the row and the decision under "Not covered here" and keep the PR in draft. Check every route a
+  leave it, name the row and the decision under "Not covered here" and under "Not ready to merge". Check every route a
   query can take, not only the optimised one: the regexp twin of an exact filter, the raw-row evaluator, the small
   limit e2e variants, adversarial data where the sources disagree, and the production default limit with more data
   than the limit. A buffering cap is never an answer. Memory stays bounded by chunking and streaming, and the answer

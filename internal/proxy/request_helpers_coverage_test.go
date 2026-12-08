@@ -112,7 +112,7 @@ func TestTranslateStatsResponseLabelsWithContext_Coverage(t *testing.T) {
 		t.Fatalf("unexpected translated metric labels %#v", metric)
 	}
 
-	noServiceBody := []byte(`{"result":[{"metric":{"k8s_cluster_name":"ops-sand"}}]}`)
+	noServiceBody := []byte(`{"result":[{"metric":{"k8s_cluster_name":"lab-one"}}]}`)
 	noServiceGot, _ := p.translateStatsResponseLabelsWithContext(context.Background(), noServiceBody, `sum by(k8s_cluster_name) (rate({deployment_environment="dev"}[1m]))`)
 
 	var noServiceResp struct {
@@ -127,7 +127,7 @@ func TestTranslateStatsResponseLabelsWithContext_Coverage(t *testing.T) {
 	if _, exists := noServiceMetric["service_name"]; exists {
 		t.Fatalf("unexpected synthetic service_name for metric without service signal: %#v", noServiceMetric)
 	}
-	if noServiceMetric["k8s_cluster_name"] != "ops-sand" {
+	if noServiceMetric["k8s_cluster_name"] != "lab-one" {
 		t.Fatalf("expected original metric labels to remain intact, got %#v", noServiceMetric)
 	}
 }
