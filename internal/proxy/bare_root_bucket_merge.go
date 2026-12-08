@@ -172,7 +172,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
+		// The raw read rootTooLargeChunks started or waited for is the request's: kept, so the raw evaluator takes its
+		// answer instead of reading the window again.
+		served, handled, out := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c)
+		raw = out
+		if handled {
 			return served, raw
 		}
 	}
@@ -193,7 +197,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
 	ahead.refused(p, ctx, c, verdict)
 	if verdict == rootTooLarge {
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
+		// The raw read rootTooLargeChunks started or waited for is the request's: kept, so the raw evaluator takes its
+		// answer instead of reading the window again.
+		served, handled, out := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c)
+		raw = out
+		if handled {
 			return served, raw
 		}
 	}
