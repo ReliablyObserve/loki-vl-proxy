@@ -19,7 +19,10 @@ proxy: |
   -binary-metric-max-operand-samples and -metric-eval-max-points (1,000,000 each), and
   -binary-metric-max-output-samples (5,500,000, Loki's largest answer: 500 series at 11,000 points, since #2072; checked
   before the answer's first byte on every route of a proxy-evaluated range metric, see
-  semantics/metric-answer-samples-loki-maximum).
+  semantics/metric-answer-samples-loki-maximum). An answer the proxy holds whole to read it again (a binary operand, a
+  union's answer, the input of label_replace or of an aggregation) that passes -backend-max-buffered-response-bytes is
+  held to -binary-metric-max-operand-samples (heldWholeError, internal/proxy/binary_encoding.go): the samples 400 it
+  answered before the output bound rose, never that bound's 500 past it.
   Each check site measures and asks the limit resolver (internal/proxy/limit_resolver.go, IDs in internal/limitspec),
   which knows the bound's value for the request (resolved once per request: tenant override, then
   -tenant-default-limits, then the flag; a multi-tenant request takes the smallest) and its answer. A join that fails on

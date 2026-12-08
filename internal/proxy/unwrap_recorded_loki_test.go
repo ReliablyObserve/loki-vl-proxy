@@ -423,3 +423,62 @@ func unwrapRegisteredUnevaluated(query string) bool {
 	return strings.Contains(query, `__error_details__!=""`) || strings.Contains(query, `__error__!=""`) ||
 		strings.Contains(query, `__error__="SampleExtractionErr"`)
 }
+
+// unwrapNegativeZeroSets is one data set per spelling of a zero and function that keeps a value's sign: a stream
+// holding one line, and an instant query over it; "computed" negates the value (a zero Loki computes).
+func unwrapNegativeZeroSets() (sets []oraclerun.EngineDataSet, cases [][3]string) {
+	for i, value := range []string{"-0", "-0.0", "-0e5", "-0x0p0", "-.0", "0", "+0", "0.0"} {
+		for _, fn := range []string{"first_over_time", "last_over_time", "min_over_time", "max_over_time", "computed"} {
+			query := fn + `({app="x"} | logfmt | unwrap v [1m])`
+			if fn == "computed" {
+				query = `first_over_time({app="x"} | logfmt | unwrap v [1m]) * -1`
+			}
+			id := fmt.Sprintf("%s/%d", fn, i)
+			form := url.Values{"query": {query}, "time": {strconv.FormatInt(unwrapRecordedT+int64(time.Second), 10)}}
+			sets = append(sets, oraclerun.EngineDataSet{
+				Streams:  []oraclerun.EngineStream{{Labels: map[string]string{"app": "x"}, Entries: []oraclerun.EngineEntry{{TS: unwrapRecordedT, Line: "v=" + value}}}},
+				Requests: []oraclerun.EngineRequest{{ID: id, Instant: true, Form: form.Encode()}},
+			})
+			cases = append(cases, [3]string{id, fn, value})
+		}
+	}
+	return sets, cases
+}
+
+// TestUnwrapNegativeZeroMatchesRecordedLoki: Loki keeps the sign of an unwrapped negative zero, in any spelling,
+// under every function that keeps a value's sign (-0), and `* -1` of it is 0. The proxy's conversion gives the value
+// Loki writes, to the text.
+//
+// conformance: semantics/unwrap-sample-validity
+func TestUnwrapNegativeZeroMatchesRecordedLoki(t *testing.T) {
+	sets, cases := unwrapNegativeZeroSets()
+	answers := lokiEngineAnswers(t, "unwrap_negative_zero", sets)
+	for _, c := range cases {
+		id, fn, value := c[0], c[1], c[2]
+		loki := answers[id]
+		if loki.Status != 200 {
+			t.Fatalf("%s %q: Loki answered %d %s", id, value, loki.Status, loki.Error)
+		}
+		var resp struct {
+			Data struct {
+				Result []struct {
+					Value [2]any `json:"value"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(loki.Body, &resp); err != nil || len(resp.Data.Result) != 1 {
+			t.Fatalf("%s %q: %v %s", id, value, err, loki.Body)
+		}
+		want, _ := resp.Data.Result[0].Value[1].(string)
+		got, err := convertUnwrap(value, "")
+		if err != nil {
+			t.Fatalf("%s %q: %v", id, value, err)
+		}
+		if fn == "computed" {
+			got *= -1
+		}
+		if text := strconv.FormatFloat(got, 'f', -1, 64); text != want {
+			t.Errorf("%s %q: the proxy's value %s, Loki's %s", id, value, text, want)
+		}
+	}
+}

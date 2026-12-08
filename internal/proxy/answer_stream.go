@@ -234,7 +234,17 @@ func answerStreamHoldOf(ctx context.Context) *answerStreamHold {
 // answers read back). It returns the function the handler defers, or nil.
 func (p *Proxy) armAnswerStream(ctx context.Context, w http.ResponseWriter, tenant, query string) func() {
 	declared := p.structuredMetadataSeries && metadataSeriesOf(ctx) != nil
-	if !declared && !p.rootIdentityAnswer(query) && !p.rawChunksAnswer(query) && !p.rawEvaluatorAnswer(query) || strings.Contains(tenant, "|") {
+	if !declared && !p.rootIdentityAnswer(query) && !p.rawChunksAnswer(query) && !p.rawEvaluatorAnswer(query) {
+		return nil
+	}
+	return p.armAnswerStreamNow(ctx, w, tenant)
+}
+
+// armAnswerStreamNow is armAnswerStream for any answer: the request names one tenant and w reaches its root writer
+// through links only. writeEvaluatedAnswer arms an evaluated answer no route armed before it (an aggregation the
+// proxy evaluates over raw rows), so it streams past the buffered bound too.
+func (p *Proxy) armAnswerStreamNow(ctx context.Context, w http.ResponseWriter, tenant string) func() {
+	if strings.Contains(tenant, "|") {
 		// A multi-tenant request merges its tenants' answers.
 		return nil
 	}
@@ -402,11 +412,16 @@ func (s *answerStream) threshold(bound int) int {
 type answerBudget struct {
 	used, max int
 	stream    *answerStream
+	// ctx and samples: the request and the points added so far, for the bound of an answer held whole
+	// (heldWholeError).
+	ctx     context.Context
+	samples int64
 }
 
-// add counts n more encoded bytes. Past the bound the answer is refused with Loki's message-size error, or, with a
+// add counts n more encoded bytes, of one point. Past the bound the answer is refused with Loki's message-size error, or, with a
 // stream, streams from here on (*results written and dropped, no bound left).
 func (b *answerBudget) add(n int, results *[]map[string]interface{}) error {
+	b.samples++
 	if b.used += n; b.used <= b.max {
 		return nil
 	}
@@ -416,7 +431,7 @@ func (b *answerBudget) add(n int, results *[]map[string]interface{}) error {
 // over is add past the bound.
 func (b *answerBudget) over(results *[]map[string]interface{}) error {
 	if b.stream == nil {
-		return answerOverBound(int64(b.max), false)
+		return heldWholeError(b.ctx, answerOverBound(int64(b.max), false), b.samples)
 	}
 	if err := b.stream.begin(*results); err != nil {
 		if errors.Is(err, errAnswerStreamUnbounded) {

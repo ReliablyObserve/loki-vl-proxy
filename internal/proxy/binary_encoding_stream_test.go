@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
@@ -407,7 +410,7 @@ func TestHitsMatrixSamplesCountTheWrittenPoints(t *testing.T) {
 			}
 			series["k"+strconv.Itoa(s)] = entry
 		}
-		body, err := buildHitsRangeMetricMatrixStreamed(fn, series, start, end, step, window, math.MaxInt, nil, nil)
+		body, err := buildHitsRangeMetricMatrixStreamed(nil, fn, series, start, end, step, window, math.MaxInt, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -622,5 +625,172 @@ func TestBinaryEncoderBoundsMatchLegacyEverywhere(t *testing.T) {
 	}
 	if size, err := binaryJSONStringSize(cancelled, "short"); err != nil || size != 7 {
 		t.Fatalf("a short label answered %d %v (checked once a series by its caller)", size, err)
+	}
+}
+
+// An answer past the buffered bound (-backend-max-buffered-response-bytes) is never answered the buffered bound's
+// 500 where it was the output samples 400 before the bound rose: on every route, in the Loki-compatible profile and
+// out of it, a top-level answer streams (the same answer as the one buffered with room for it); an answer held whole
+// (a binary operand, a union, whose series limit reads it) is a typed 400 once its samples pass what an answer held
+// whole may hold (-binary-metric-max-operand-samples). The buffered bound is 512 KiB here: the answers pass it, the
+// backend reads do not. With the default bounds and the stream threshold at 64 KiB (answerStreamThreshold), every
+// top-level answer but a union's streams and is the buffered answer.
+//
+// conformance: semantics/metric-answer-samples-loki-maximum
+func TestBufferedBoundNeverAnswersTheSamples500(t *testing.T) {
+	rnd := rand.New(rand.NewSource(2072))
+	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
+	s.step, s.window = time.Second, 40*time.Second
+	s.start -= s.start % int64(20*time.Second)
+	s.end = s.start + int64(3*time.Hour)
+	from, span := s.start-int64(s.window), s.end-s.start+int64(s.window)
+	var rows []vlemu.Row
+	for i := 0; i < 1200; i++ {
+		rows = append(rows, dynWindowRow(from+int64(i)*span/1200+1, "a", "json", map[string]string{"route": []string{"/x", "/y", "/z"}[i%3], "req": "r" + strconv.Itoa(i%40)}, float64((i*7919)%101)))
+	}
+	target := func(q string) string {
+		return "/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(s.start/1e9, 10)},
+			"end": {strconv.FormatInt(s.end/1e9, 10)}, "step": {"1"}}.Encode()
+	}
+	sel := `{app="dw"} | json`
+	type query struct {
+		q string
+		// held: the answer, or an operand of it, is held whole; streams: the answer streams past the stream
+		// threshold with the default bounds (a union's answer, label_replace's and an aggregation's operand are held
+		// whole: they are read; VictoriaLogs' stats answer of an aggregation is read within the buffered bound).
+		held, streams bool
+	}
+	queries := map[string]query{
+		"bare unwrap":         {`avg_over_time(` + sel + ` | unwrap amount [40s])`, false, true},
+		"bare quantile":       {`quantile_over_time(0.9, ` + sel + ` | unwrap amount [1m])`, false, true},
+		"by route":            {`max_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, false, true},
+		"aggregation":         {`sum by (route) (avg_over_time(` + sel + ` | unwrap amount [40s]))`, false, false},
+		"quantile by":         {`quantile_over_time(0.5, ` + sel + ` | unwrap amount [1m]) by (req)`, false, true},
+		"first, 1m":           {`first_over_time(` + sel + ` | unwrap amount [1m])`, false, true},
+		"binary scalar":       {`avg_over_time(` + sel + ` | unwrap amount [40s]) by (req) * 2`, true, true},
+		"binary join":         {`max_over_time(` + sel + ` | unwrap amount [40s]) by (req) / min_over_time(` + sel + ` | unwrap amount [40s]) by (req)`, true, true},
+		"binary union":        {`max_over_time(` + sel + ` | unwrap amount [40s]) by (req) or min_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, true, false},
+		"aggregated binary":   {`sum by (route) (max_over_time(` + sel + ` | unwrap amount [40s]) by (route, req) * 2)`, true, false},
+		"label_replace":       {`label_replace(max_over_time(` + sel + ` | unwrap amount [40s]) by (req), "r", "$1", "req", "(.*)")`, true, false},
+		"count, bucket route": {`sum by (req) (count_over_time({app="dw"} [40s]))`, false, true},
+	}
+	var jsonEqual func(a, b string) bool
+	run := func(t *testing.T, q string, loki bool, buffered int) (int, string) {
+		emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
+		backend := httptest.NewServer(emu.Handler())
+		defer backend.Close()
+		// With the response cache: a streamed answer passes its capture and is not kept (the second ask below).
+		cfg := Config{MaxStatsQuerySeries: 100_000, StreamedAnswerWriteTimeout: 30 * time.Second, Cache: cache.New(time.Minute, 1000)}
+		if loki {
+			cfg.LabelStyle, cfg.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
+		}
+		cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
+		if buffered > 0 {
+			// What an answer held whole may hold: a few hundred samples here.
+			cfg.ExecutionLimits.BackendMaxBufferedResponseBytes = buffered
+			cfg.ExecutionLimits.BinaryMetricMaxOperandSamples = 400
+		}
+		p, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeTestProxy(p)
+		if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// A served request: a streamed answer needs the connection's write deadline.
+		mux := http.NewServeMux()
+		p.RegisterRoutes(mux)
+		front := httptest.NewServer(mux)
+		defer front.Close()
+		ask := func() (int, string) {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+target(q), nil)
+			req.Header.Set("X-Scope-OrgID", "0")
+			resp, err := front.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp.StatusCode, string(stripQueryStats(body))
+		}
+		code, body := ask()
+		// The same request again: the same answer, never a cut or partial one the cache kept.
+		if again, second := ask(); again != code || !jsonEqual(second, body) {
+			t.Fatalf("second ask: %d %.200s, first %d %.200s", again, second, code, body)
+		}
+		return code, body
+	}
+	jsonEqual = func(a, b string) bool {
+		var x, y any
+		if json.Unmarshal([]byte(a), &x) != nil || json.Unmarshal([]byte(b), &y) != nil {
+			return a == b
+		}
+		sortMatrix(x)
+		sortMatrix(y)
+		return raceAnswerDiff(x, y, "$") == ""
+	}
+	same := func(t *testing.T, got, want string) {
+		t.Helper()
+		var w, g any
+		if err := json.Unmarshal([]byte(got), &g); err != nil {
+			t.Fatalf("%v: %.300s", err, got)
+		}
+		_ = json.Unmarshal([]byte(want), &w)
+		sortMatrix(w)
+		sortMatrix(g)
+		if diff := raceAnswerDiff(g, w, "$"); diff != "" {
+			t.Fatalf("streamed answer: %.300s", diff)
+		}
+	}
+	names := make([]string, 0, len(queries))
+	for name := range queries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, loki := range []bool{true, false} {
+		for _, name := range names {
+			c := queries[name]
+			t.Run(fmt.Sprintf("loki=%v/%s", loki, name), func(t *testing.T) {
+				refCode, ref := run(t, c.q, loki, 0)
+				if refCode != http.StatusOK {
+					t.Fatalf("reference %d: %.300s", refCode, ref)
+				}
+				if len(ref) <= 512<<10 {
+					t.Fatalf("the answer (%d bytes) does not pass the buffered bound", len(ref))
+				}
+				before := answerStreamsStarted.Load()
+				code, got := run(t, c.q, loki, 512<<10)
+				switch {
+				case code == http.StatusOK && strings.Contains(got, "to fit the query limits"):
+					// The proxy raised the step to fit the bound (range_metric_compat.go): no answer past it.
+				case code == http.StatusOK && !c.held:
+					same(t, got, ref)
+					if answerStreamsStarted.Load() == before {
+						t.Fatal("the answer past the buffered bound did not stream")
+					}
+				case code == http.StatusBadRequest && c.held:
+					if !strings.Contains(got, "limit reached while evaluating the query") {
+						t.Fatalf("400 is not the samples limit: %.300s", got)
+					}
+				default:
+					t.Fatalf("%d past the buffered bound: %.300s", code, got)
+				}
+				answerStreamThreshold.Store(64 << 10)
+				defer answerStreamThreshold.Store(0)
+				before = answerStreamsStarted.Load()
+				code, got = run(t, c.q, loki, 0)
+				if code != http.StatusOK {
+					t.Fatalf("%d at the stream threshold: %.300s", code, got)
+				}
+				same(t, got, ref)
+				if streamed := answerStreamsStarted.Load() != before; streamed != c.streams {
+					t.Fatalf("streamed %v at the stream threshold, want %v", streamed, c.streams)
+				}
+			})
+		}
 	}
 }

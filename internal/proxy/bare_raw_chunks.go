@@ -316,7 +316,7 @@ func rawChunksMatrix(ctx context.Context, merged map[string]*rawChunkSeries, max
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream}
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: ctx}
 	results := make([]map[string]interface{}, 0, len(keys))
 	for _, key := range keys {
 		if err := ctx.Err(); err != nil {

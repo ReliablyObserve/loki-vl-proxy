@@ -337,6 +337,38 @@ func restoreBinaryOperandGrouping(ctx context.Context, body []byte, expr logqlpk
 	return encoded, true, err
 }
 
+// binaryAnswer runs match, a binary expression's match of its operands read and its answer's encoding. With streams,
+// the answer of a top-level binary expression past the buffered bound streams to w (answer_stream.go), as any
+// evaluated answer does (writeEvaluatedAnswer): the request is armed only now, its operands read, so their backend
+// reads are not held by the answer's hold. streamed reports an answer that streamed (written, or cut off by err).
+func (p *Proxy) binaryAnswer(ctx context.Context, w http.ResponseWriter, streams bool, match func(ctx context.Context) ([]byte, error)) (body []byte, err error, streamed bool) {
+	var finish func()
+	if streams {
+		finish = p.armEvaluatedAnswer(ctx, w)
+	}
+	if finish == nil {
+		body, err = match(ctx)
+		return body, err, false
+	}
+	defer finish()
+	stream := p.answerStreamFor(ctx, w)
+	if stream == nil {
+		body, err = match(ctx)
+		return body, err, false
+	}
+	body, err = match(context.WithValue(ctx, binaryAnswerStreamKey{}, stream))
+	if !stream.started {
+		return body, err, false
+	}
+	if err == nil {
+		err = stream.finish()
+	}
+	if err != nil {
+		stream.abort(err)
+	}
+	return nil, nil, true
+}
+
 func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *logqlpkg.BinOpExpr, resultType string) {
 	if resultType != "matrix" && r.FormValue("time") == "" {
 		r = cloneMetricQueryRequest(r, r.FormValue("query"))
@@ -380,20 +412,33 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 	}
 	var result []byte
 	var err error
+	var streamed bool
+	// A union is held whole: its series limit reads the answer (capSeriesToLimit).
+	streams := expr.Op != "or"
 	if leftScalar {
-		result, err = matchBinaryScalarContext(r.Context(), bodies[1], leftValue, true, expr.Op, resultType, expr.ReturnBool)
+		result, err, streamed = p.binaryAnswer(r.Context(), w, streams, func(ctx context.Context) ([]byte, error) {
+			return matchBinaryScalarContext(ctx, bodies[1], leftValue, true, expr.Op, resultType, expr.ReturnBool)
+		})
 	} else if rightScalar {
-		result, err = matchBinaryScalarContext(r.Context(), bodies[0], rightValue, false, expr.Op, resultType, expr.ReturnBool)
+		result, err, streamed = p.binaryAnswer(r.Context(), w, streams, func(ctx context.Context) ([]byte, error) {
+			return matchBinaryScalarContext(ctx, bodies[0], rightValue, false, expr.Op, resultType, expr.ReturnBool)
+		})
 	} else {
 		budget := r.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState).budget
 		before := *budget
-		result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
-		if p.readOperandsUnderSampleBound(r, expr, resultType, &bodies, budget, before, err) {
-			result, err = matchBinaryMetricResultsContext(r.Context(), bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+		match := func(ctx context.Context) ([]byte, error) {
+			return matchBinaryMetricResultsContext(ctx, bodies[0], bodies[1], expr.Op, resultType, binOpExprToVMInfo(expr), expr.ReturnBool)
+		}
+		result, err, streamed = p.binaryAnswer(r.Context(), w, streams, match)
+		if !streamed && p.readOperandsUnderSampleBound(r, expr, resultType, &bodies, budget, before, err) {
+			result, err, streamed = p.binaryAnswer(r.Context(), w, streams, match)
 			if err == nil {
 				p.metrics.RecordLimitHit(strings.TrimPrefix(flagBinaryMetricMaxOperandSamples, "-"), limitspec.Fallback.String())
 			}
 		}
+	}
+	if streamed {
+		return
 	}
 	if err != nil {
 		p.writeErr(w, r.Context(), err)

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
 // Compute encoding/json's quoted size without allocating its escaped copy. Cancellation is checked every 4 KiB of a
@@ -239,8 +240,13 @@ func (s *binaryMatchedSeries) samples() int { return len(s.points) + len(s.texts
 var binaryMatrixEnvelope = answerEnvelope{close: "]}}"}
 
 func encodeBinarySeriesContext(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int) ([]byte, error) {
-	return encodeBinarySeries(ctx, series, resultType, limit, nil)
+	stream, _ := ctx.Value(binaryAnswerStreamKey{}).(*answerStream)
+	return encodeBinarySeries(ctx, series, resultType, limit, stream)
 }
+
+// binaryAnswerStreamKey carries the stream of a binary expression's own answer (Proxy.binaryAnswer) to its one
+// encoding, the last step of the match.
+type binaryAnswerStreamKey struct{}
 
 // encodeBinarySeries encodes series as a Loki answer of resultType within limit bytes. With a stream (a matrix answer
 // written to the request's root writer, answer_stream.go), an answer past limit streams instead: the series encoded so
@@ -248,6 +254,32 @@ func encodeBinarySeriesContext(ctx context.Context, series map[string]*binaryMat
 // (its samples against -binary-metric-max-output-samples among them) is made before its first byte goes out; what
 // can fail after is the write itself or the request's end. A streamed series' points are dropped once encoded.
 func encodeBinarySeries(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int, stream *answerStream) ([]byte, error) {
+	samples := int64(0)
+	for _, s := range series {
+		samples += int64(s.samples())
+	}
+	body, err := encodeBinarySeriesBody(ctx, series, resultType, limit, stream)
+	return body, heldWholeError(ctx, err, samples)
+}
+
+// heldWholeError is err, the answer of an encoding of samples samples, unless err is the buffered bound's
+// (-backend-max-buffered-response-bytes: an answer that cannot stream, held whole) and the samples pass
+// -binary-metric-max-operand-samples, the samples an answer held whole may hold: then that bound's 400. An answer that
+// streams is held to -binary-metric-max-output-samples alone; one held whole answered the samples 400 from 1,000,000
+// samples before it streamed, and keeps answering it rather than the buffered bound's 500.
+func heldWholeError(ctx context.Context, err error, samples int64) error {
+	if typed, ok := lokierr.As(err); ok && ctx != nil {
+		if flag, _, _ := typed.Limit(); flag == flagBackendMaxBufferedResponseBytes {
+			if held := requestBoundsFrom(ctx).Check(limitspec.BinaryOperandSamples, samples); held != nil {
+				return held
+			}
+		}
+	}
+	return err
+}
+
+// encodeBinarySeriesBody is encodeBinarySeries before heldWholeError.
+func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int, stream *answerStream) ([]byte, error) {
 	ctx = binaryEvaluationContext(ctx)
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	if resultType != "matrix" {
