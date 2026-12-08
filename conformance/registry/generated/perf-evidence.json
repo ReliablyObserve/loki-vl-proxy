@@ -122757,6 +122757,7 @@
       "warm_p50": 0.001
     }
   ],
+  "semantics/label-replace-aggregation-over-transform": [],
   "semantics/label-replace-around-ranking-and-vector": [
     {
       "baseline": "release",
@@ -128405,6 +128406,7 @@
       "warm_p50": 0.007
     }
   ],
+  "semantics/operand-printed-sort-spelling-not-routed": [],
   "semantics/ordered-logfmt-escaped-quote": [
     {
       "baseline": "release",
@@ -137031,6 +137033,7 @@
       "warm_p50": 0.009
     }
   ],
+  "semantics/ranking-over-stddev-stdvar": [],
   "semantics/series-level-aggregation-bounded-memory": [
     {
       "baseline": "release",

@@ -51,3 +51,10 @@ gap:
   visual: none
   visual_reason: 'an API shape; no Grafana panel sends a ranking under a binary operation by default'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

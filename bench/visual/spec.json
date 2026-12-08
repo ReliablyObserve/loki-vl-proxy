@@ -1679,6 +1679,33 @@
    ]
   },
   {
+   "id": "explore-sum-by-over-label-replace",
+   "kind": "explore",
+   "query": "sum by (svc_short) (label_replace(sum by (service_name) (rate({env=\"production\"}[$__auto])), \"svc_short\", \"$1\", \"service_name\", \"(.*)-.*\"))",
+   "covers": [
+    "semantics/label-replace-aggregation-over-transform",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-topk-over-stddev",
+   "kind": "explore",
+   "query": "topk(2, stddev by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[$__auto])))",
+   "covers": [
+    "semantics/ranking-over-stddev-stdvar",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-sort-desc-operand",
+   "kind": "explore",
+   "query": "sort_desc(sum by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[$__auto]))) * 2",
+   "covers": [
+    "semantics/operand-printed-sort-spelling-not-routed",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-label-replace-keep-unwrap",
    "kind": "explore",
    "query": "label_replace(first_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]), \"svc\", \"$1\", \"app\", \"(.*)\")",
