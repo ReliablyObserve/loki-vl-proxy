@@ -20,7 +20,10 @@ func TestTemplatePrefilterPrefix(t *testing.T) {
 	cases := []struct{ query, prefix string }{
 		{`{a="b"} | line_format "{{ __line__ | upper }}" |= "PATCH /API/USERS 204"`, `{a="b"} |~ "[Pp][Aa][Tt][Cc][Hh] /[Aa][Pp][Iiı]/[Uu][Ssſ][Ee][Rr][Ssſ] 204"`},
 		{`{a="b"} | line_format "{{ substr 0 4 __line__ }}" |= "GET"`, `{a="b"} |= "GET"`},
-		{`{a="b"} | line_format "{{ __line__ | trunc 3 }}" |= "GET" |= "E"`, `{a="b"} |= "GET" |= "E"`},
+		{`{a="b"} | line_format "{{ __line__ | trunc 3 }}" |= "GET" |= "E"`, `{a="b"} |~ "^GET" |= "E"`},
+		{`{a="b"} | line_format "{{ trunc -4 __line__ }}" |= "a.b)"`, `{a="b"} |~ "a\\.b\\)$"`},
+		{`{a="b"} | line_format "{{ __line__ | trunc 4 }}" |= "GET"`, `{a="b"} |= "GET"`},
+		{`{a="b"} | line_format "{{ __line__ | trunc 2 }}" |= "é"`, `{a="b"} |= "é"`},
 		{`{a="b"} | line_format "{{ __line__ | lower }}" |= "k"`, "{a=\"b\"} |~ \"[kK\u212a]\""},
 		{`{a="b"} | line_format "{{ __line__ | upper }}" != "GET"`, `{a="b"}`},
 		{`{a="b"} | line_format "{{ __line__ | upper }}" |~ "GET"`, `{a="b"}`},
@@ -118,9 +121,34 @@ func FuzzTemplatePrefilterNecessary(f *testing.F) {
 	})
 }
 
-// A byte count of a line_format that reads labels only through functions that never fail is read as the series'
-// counts (labelOnly), not entry by entry; a template that reads the line or the entry time, or calls a function that
-// can fail, still reads the entries.
+// The filter a trunc and a |= of as many ASCII characters make keeps exactly the lines they keep
+// (templateTruncFilter), and a line shorter than n bytes has fewer than n characters (templateTruncShortLines), for
+// any line, text and n.
+func FuzzTemplateTruncFilters(f *testing.F) {
+	f.Add("GET /x", "GET", 3)
+	f.Add("x GET", "GET", -3)
+	f.Add("GE", "GE", 2)
+	f.Add("éGET", "GET", 3)
+	f.Add("a\xffb", "b", -1)
+	f.Fuzz(func(t *testing.T, line, text string, n int) {
+		n %= 2000
+		tmpl := "{{ __line__ | trunc " + strconv.Itoa(n) + " }}"
+		lf := &logqlpkg.LineFormatStage{Template: tmpl}
+		if exact := templateTruncFilter([]logqlpkg.Stage{lf, &logqlpkg.LineFilterStage{Op: logqlpkg.LineFilterContains, Value: text}}); exact != nil {
+			want := strings.Contains(truncText(n, line), text)
+			if got := regexp.MustCompile(exact.Value).MatchString(line); got != want {
+				t.Fatalf("%s |= %q on %q: the filter %s keeps %v, the stages %v", tmpl, text, line, exact, got, want)
+			}
+		}
+		if n > 0 && n <= templateTruncMaxBytes && len(line) < n && regexp.MustCompile("^(?s)."+"{"+strconv.Itoa(n)+"}").MatchString(line) {
+			t.Fatalf("%q is shorter than %d bytes and holds %d characters", line, n, n)
+		}
+	})
+}
+
+// A byte count of a line_format that reads labels only through functions that never fail, or of the line through one
+// trunc, and a count of a trunc of the line, are read as the series' counts (labelOnly), not entry by entry; a template that reads the line otherwise or
+// the entry time, or calls a function that can fail, still reads the entries.
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplateConstantLineReadsSeries(t *testing.T) {
 	cases := []struct {
@@ -132,6 +160,14 @@ func TestTemplateConstantLineReadsSeries(t *testing.T) {
 		{`bytes_over_time({a="b"} | line_format "{{ __line__ | upper }}" [5m])`, false},
 		{`bytes_over_time({a="b"} | line_format "{{ __timestamp__ | unixEpoch }}" [5m])`, false},
 		{`bytes_over_time({a="b"} | line_format "{{ div 1 .n }}" [5m])`, false},
+		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 3 }}" [1h])`, true},
+		{`sum(bytes_rate({a="b"} | label_format x="{{ .env | upper }}" | line_format "{{ trunc -2 __line__ }}" | x="DEV" [5m]))`, true},
+		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 1001 }}" [1h])`, false},
+		{`sum(count_over_time({a="b"} | line_format "{{ __line__ | trunc 3 }}" |= "GET" [5m]))`, true},
+		{`count_over_time({a="b"} | line_format "{{ __line__ | trunc 4 }}" |= "GET" [5m])`, false},
+		{`rate({a="b"} | line_format "{{ trunc -3 __line__ }}" |= "200" | label_format x="{{ .env | upper }}" [5m])`, true},
+		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 3 }}" | line_format "{{ __line__ | trunc 2 }}" [1h])`, false},
+		{`bytes_over_time({a="b"} | line_format "{{ __line__ | trunc 3 | upper }}" [1h])`, false},
 	}
 	for _, c := range cases {
 		plan := templatePipelinePlanOf(c.query, false)

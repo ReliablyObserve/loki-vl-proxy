@@ -62,6 +62,10 @@ type templatePipelinePlan struct {
 	post     []templateLabelFilter
 	quantile float64
 	grouping *logqlpkg.Grouping
+	// truncBytes, when truncLine, is n of a byte count's {{ __line__ | trunc n }}, the one line_format of stages that
+	// are otherwise labels only (templateTruncLine): an entry's bytes are its length up to n.
+	truncBytes int
+	truncLine  bool
 }
 
 // templateUnwrapFuncs are the range functions over an unwrapped label the evaluator answers, by the name
@@ -146,13 +150,19 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	if split < 0 {
 		return nil
 	}
-	// The prefix also holds the line filters a line the stages keep must pass (templatePrefilters).
-	prefix := append(slices.Clip(pipeline[:split]), templatePrefilters(pipeline[split:])...)
+	// The prefix also holds the line filters a line the stages keep must pass (templatePrefilters), and a filter after
+	// a trunc that keeps the same entries read on the line as read (templateTruncFilter).
+	prefix, stages := slices.Clip(pipeline[:split]), pipeline[split:]
+	if exact := templateTruncFilter(stages); exact != nil {
+		prefix, stages = append(prefix, exact), append([]logqlpkg.Stage{stages[0]}, stages[2:]...)
+	}
+	prefix = append(prefix, templatePrefilters(stages)...)
 	plan.prefix = (&logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: prefix}).String()
-	plan.stages = pipeline[split:]
+	plan.stages = stages
 	plan.rawPrefix = !slices.ContainsFunc(prefix, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
 	bytesOp := plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate
 	plan.labelOnly = plan.rangeOp != "" && plan.unwrap == nil && !slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool { return !labelOnlyStage(s, bytesOp) })
+	plan.planTruncBytes(bytesOp)
 	return plan
 }
 
@@ -230,6 +240,9 @@ func labelOnlyStage(stage logqlpkg.Stage, bytesOp bool) bool {
 	case *logqlpkg.DecolorizeStage:
 		return !bytesOp
 	case *logqlpkg.LineFormatStage:
+		if _, ok := templateTruncOf(s); ok && !bytesOp {
+			return true // a count reads no line, and a trunc never fails
+		}
 		return templateConstantLine(s) != nil
 	}
 	return false
@@ -1321,6 +1334,13 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 	if bytesOp && !lineWritten {
 		fn = "bytes_over_time"
 	}
+	var short <-chan templateShortLines
+	if plan.truncLine && plan.truncBytes > 0 {
+		// Each entry is counted as n bytes; the lines shorter than n bytes are read meanwhile, to take off what they lack.
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		short = p.startTemplateTruncShortLines(r.WithContext(ctx), plan, builder, isRange)
+	}
 	rangeText := "[" + plan.rangeText + "]"
 	if plan.offsetText != "" {
 		rangeText += " offset " + plan.offsetText
@@ -1365,11 +1385,25 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 			values = [][2]json.RawMessage{in.Value}
 		}
 		scale := 1.0
-		if bytesOp && lineWritten {
+		switch {
+		case plan.truncLine:
+			scale = float64(plan.truncBytes)
+		case bytesOp && lineWritten:
 			scale = float64(len(line))
 		}
 		if err := mergeTemplateSeries(merged, labels, values, scale); err != nil {
 			return nil, err
+		}
+	}
+	if short != nil {
+		lines := <-short
+		if lines.err != nil {
+			return nil, lines.err
+		}
+		for _, in := range lines.series {
+			if err := mergeTemplateSeries(merged, in.metric, in.values, 1); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return templateSeriesBody(merged, plan, isRange), nil
@@ -1441,6 +1475,9 @@ func templateStageReads(stage logqlpkg.Stage) ([]string, bool) {
 			read = append(read, m.Name)
 		}
 	case *logqlpkg.LineFormatStage:
+		if _, ok := templateTruncOf(s); ok {
+			break // reads the line only
+		}
 		t := templateConstantLine(s)
 		if t == nil {
 			return nil, false

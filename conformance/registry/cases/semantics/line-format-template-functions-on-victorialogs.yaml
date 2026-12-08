@@ -70,7 +70,12 @@ why: |
   stages still run over each entry (templatePrefilters,
   TestTemplatePrefilterMatchesLoki, FuzzTemplatePrefilterNecessary). A byte
   count of a line_format that reads labels only through functions that never
-  fail is the series' count times its line's length (templateConstantLine). An
+  fail is the series' count times its line's length (templateConstantLine);
+  one of {{ __line__ | trunc n }} is the count times n less what the lines
+  shorter than n bytes lack, those read alone (!~ "^(?s).{n}") alongside the
+  counts (templateTruncLine); a trunc to n and a |= of n ASCII characters
+  keep the lines that start (or, for -n, end) with them, asked of
+  VictoriaLogs as |~ "^text" (templateTruncFilter). An
   instant binary expression whose operands read the same stats reads them
   once (binaryReadMemo).
 
@@ -105,10 +110,10 @@ gap:
   visual: none
   visual_reason: 'the answer is log lines or a metric; the answers are compared with Loki''s engine over the same lines (TestTemplatePipelineMatchesLoki) and on a stack'
   effort: L
-  area: 'internal/proxy template_pipeline.go (the evaluator), template_prefilter.go, binary_read_memo.go, internal/logql/line_template.go (LineChain), templateRootRefusal (line_format_funcs.go) and the raw-row reader (ordered_json_metric.go, time_chunks_rows.go)'
+  area: 'internal/proxy template_pipeline.go (the evaluator), template_prefilter.go, template_trunc_bytes.go, binary_read_memo.go, internal/logql/line_template.go (LineChain, LineChainArgs), templateRootRefusal (line_format_funcs.go) and the raw-row reader (ordered_json_metric.go, time_chunks_rows.go)'
   loki: 'runs the template on every entry before the next stage, with the same function set for line_format and label_format'
   proxy: 'answered the template''s text where the answer reads it (a wrong 200, or 400)'
-  planned_test: 'TestTemplatePipelineMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute, TestTemplatePrefilterMatchesLoki, TestTemplatePrefilterPrefix, TestTemplateConstantLineReadsSeries (internal/proxy)'
+  planned_test: 'TestTemplatePipelineMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute, TestTemplatePrefilterMatchesLoki, TestTemplatePrefilterPrefix, TestTemplateConstantLineReadsSeries, FuzzTemplateTruncFilters (internal/proxy)'
   fixed_by: "this change"
   clusters: []
 perf:

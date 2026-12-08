@@ -272,3 +272,4 @@ smoke	internal/proxy	FuzzOrderedJSONSampleGrid	12s	-	a raw row counted at its gr
 smoke	internal/proxy	FuzzParseTraceparent	12s	-	traceparent header parsing: accepts only 32 and 16 lower-case hex digits that are not all zero
 smoke	internal/proxy	FuzzTemplatePatternParse	12s	-	pattern parser after a template ends on any expression and line
 smoke	internal/proxy	FuzzTemplatePrefilterNecessary	12s	-	prefilter of a line filter after a case or part template: every line the filter keeps passes it
+smoke	internal/proxy	FuzzTemplateTruncFilters	12s	-	trunc filters: the exact filter of a trunc and a |= keeps the same lines, a line shorter than n bytes has fewer than n characters
