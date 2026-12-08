@@ -22,15 +22,17 @@ import (
 // buckets are stored like any other read. The parts run side by side under one -backend-max-concurrent-heavy-queries
 // slot (statsSplitGroupKey): the slot a heavy scan holds as one call, or for a shorter scan a slot free at once
 // (without one the scan stays one call), and the request splits
-// only while this replica runs no other heavy call, VictoriaLogs runs no select for other clients (its /metrics, read
-// by the metadata-scan limiter), and the adaptive query_range parallelism measures VictoriaLogs below its backoff
-// latency and error rate (the parts' latencies feed it); otherwise the scan is one call, as before.
+// only while this replica runs no other heavy call and no other split scan, VictoriaLogs' /metrics (read by the
+// metadata-scan limiter) shows its select gauges with no select for other clients and two free select slots per part,
+// and the adaptive query_range parallelism measures VictoriaLogs below its backoff latency and error rate (the parts'
+// latencies feed it); otherwise the scan is one call, as before.
 
 const (
-	// DefaultBackendStatsSplitMaxParts is the default -backend-stats-split-max-parts: off (every scan one call). On a
-	// 4-core VictoriaLogs four parts were the fastest (six were slower again), but on a shared VictoriaLogs container
-	// four parts gained at 6 h and lost at 24 h (configuration.md, Split presence scans), so the split is opt-in.
-	DefaultBackendStatsSplitMaxParts = 1
+	// DefaultBackendStatsSplitMaxParts is the default -backend-stats-split-max-parts. On a 4-core VictoriaLogs four
+	// parts were the fastest (six were slower again); VictoriaLogs' free select slots lower it further (two per part).
+	// A scan splits only while VictoriaLogs' /metrics shows its select gauges and no select for other clients, and
+	// only one scan of a replica at a time is split (statsSplitActive), so a burst of heavy scans reads one call each.
+	DefaultBackendStatsSplitMaxParts = 4
 	// MaxBackendStatsSplitParts bounds -backend-stats-split-max-parts.
 	MaxBackendStatsSplitParts = 16
 	// presenceSplitFewStreams is the stream count from which a scan is not split: VictoriaLogs already reads a
@@ -84,22 +86,27 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 	if inUse, queued := p.heavyQueryLimiter.stats(); inUse > 0 || queued > 0 {
 		return 1, "busy"
 	}
-	if l := p.metadataScanLimiter; l != nil {
-		s := l.signals(ctx, presenceSplitSignalAge)
-		if s.failed {
-			return 1, "busy"
-		}
-		if s.concOK {
-			if s.others > 0 {
-				return 1, "busy"
-			}
-			if s.selectCapacity > 0 {
-				parts = statsExtentMin(parts, int64(s.selectCapacity-s.selectCurrent)/2)
-			}
-		}
-		if parts < 2 {
-			return 1, "busy"
-		}
+	// Without a reading of VictoriaLogs' select gauges (the metadata-scan limiter off, a /metrics that fails or
+	// lacks them, such as a vmauth's) nothing shows that its read slots are free: the scan stays one call.
+	l := p.metadataScanLimiter
+	if l == nil {
+		return 1, "signal"
+	}
+	s := l.signals(ctx, presenceSplitSignalAge)
+	if s.failed {
+		return 1, "busy"
+	}
+	if !s.concOK {
+		return 1, "signal"
+	}
+	if s.others > 0 {
+		return 1, "busy"
+	}
+	if s.selectCapacity > 0 {
+		parts = statsExtentMin(parts, int64(s.selectCapacity-s.selectCurrent)/2)
+	}
+	if parts < 2 {
+		return 1, "busy"
 	}
 	if !p.presenceSplitFewStreams(ctx, base, params) {
 		return 1, "streams"
@@ -137,6 +144,7 @@ func (p *Proxy) queryRangeBackendStressed() bool {
 // call: release when statsExtentSplit took a free slot for a shorter scan, otherwise the slot a heavy scan waits for
 // as its one call would (admitBackendRequest). The parts' latencies feed the adaptive query_range parallelism.
 func (p *Proxy) statsSplitFetch(ctx context.Context, req *statsExtentRequest, gaps [][2]int64, release func(), fragments []*statsExtentFragment, resps []*http.Response, errs []error) error {
+	defer p.statsSplitActive.Store(false)
 	if release == nil {
 		admission, err := p.admitBackendRequest(ctx, statsQueryRangePath, req.params)
 		if err != nil {
@@ -178,8 +186,8 @@ func (p *Proxy) statsSplitFreeSlot(ctx context.Context, req *statsExtentRequest)
 
 // presenceSplitFewStreams reports whether the selector holds fewer than presenceSplitFewStreams streams over the
 // scan's window: one streams listing capped at that count, remembered per tenant scope and selector for
-// presenceSplitStreamTTL. The listing never waits for a metadata-scan slot; a listing that cannot run at once, or
-// fails, keeps the scan in one call.
+// presenceSplitStreamTTL. The listing takes no metadata-scan slot (it reads VictoriaLogs' stream index, capped); a
+// listing that fails keeps the scan in one call.
 func (p *Proxy) presenceSplitFewStreams(ctx context.Context, base string, scan url.Values) bool {
 	key := p.contextScopeFingerprint(ctx) + "\x00" + base
 	if few, ok := p.statsSplitStreams.get(key); ok {
@@ -190,7 +198,7 @@ func (p *Proxy) presenceSplitFewStreams(ctx context.Context, base string, scan u
 	params.Set("start", scan.Get("start"))
 	params.Set("end", scan.Get("end"))
 	params.Set("limit", strconv.Itoa(presenceSplitFewStreams))
-	streams, listed := p.mixedClassListing(withBackgroundInventory(ctx), "/select/logsql/streams", params)
+	streams, listed := p.mixedClassListing(withSplitStreamListing(withBackgroundInventory(ctx)), "/select/logsql/streams", params)
 	if !listed {
 		return false
 	}

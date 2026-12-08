@@ -310,6 +310,14 @@ func isBackgroundInventory(ctx context.Context) bool {
 	return ctx.Value(backgroundInventoryKey{}) != nil
 }
 
+// splitStreamListingKey marks the capped streams listing that decides a presence scan's split
+// (presenceSplitFewStreams).
+type splitStreamListingKey struct{}
+
+func withSplitStreamListing(ctx context.Context) context.Context {
+	return context.WithValue(ctx, splitStreamListingKey{}, true)
+}
+
 // rawFetchRowBound returns the row bound of a /select/logsql/query call: the
 // smaller of the limit argument and a trailing limit pipe. Zero means unbounded.
 func rawFetchRowBound(params url.Values) int {
@@ -439,6 +447,11 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	case isInventoryCount(ctx):
 		// A bucket row count reads less than the listing it stands in for
 		// (metadata_inventory.go).
+		return noAdmission, nil
+	case ctx.Value(splitStreamListingKey{}) != nil:
+		// The split's stream count reads at most presenceSplitFewStreams streams from VictoriaLogs' stream index (about
+		// 1 ms over 24 h on v1.54.0): admitted as a listing nobody has measured, it waited for the admission jitter and
+		// held back the presence class's own field listing behind it for up to a second.
 		return noAdmission, nil
 	case isRootFieldListing(ctx):
 		// The bucket merge's field listings of one selector read block headers only (3 to 5 ms on VictoriaLogs v1.54.0

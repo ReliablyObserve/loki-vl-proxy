@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- The native scan of an ungrouped `| json | logfmt` presence sum, such as `sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))` (also `sum by ()`, `rate`, `bytes_over_time`, `bytes_rate`, and an equality filter), is now read in up to four parallel time parts by default over a window of at least 1 h and a selector of fewer than 64 streams (#1937): `-backend-stats-split-max-parts` defaults to `4` (was `1`, off). Measured cold on a running replica with VictoriaLogs v1.54.0 and v1.49.0 (8 cores, 192,000 mixed rows a day in one stream): 1 h 0.73-0.79x, 6 h 0.45-0.49x and 24 h 0.36-0.38x the time of one call, with the same answers. The split runs only while VictoriaLogs' read slots are free: no other heavy call or split scan on the replica, VictoriaLogs' `/metrics` showing its select gauges with no select for other clients and two free select slots per part (the parts are lowered to fit). A `/metrics` without the gauges (a vmauth in front), or the metadata-scan limiter off (`-backend-max-concurrent-metadata-scans=0`), now keeps one call (decision outcome `signal`). Turn the split off with `-backend-stats-split-max-parts=1` (Helm `extraArgs.backend-stats-split-max-parts: "1"`).
+- The presence class's listing of its selector's field names, and the split's capped stream count, no longer wait for a metadata-scan slot: they read block headers and the stream index only (about 1 ms over 24 h), and after a split scan's parts the limiter held the field listing back for about a second.
+
 ## [2.446.0] - 2026-12-08
 
 ### Fixed

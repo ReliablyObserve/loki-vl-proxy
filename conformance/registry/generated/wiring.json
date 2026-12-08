@@ -3224,6 +3224,7 @@
       "internal/proxy/mixed_parser_ungrouped_loki_test.go",
       "internal/proxy/ordered_json_presence_class_test.go",
       "internal/proxy/presence_scan_split_test.go",
+      "internal/proxy/root_admission_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go"
     ],
     "semantics/ungrouped-sum-skips-parsers": [
@@ -6326,6 +6327,7 @@
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
     "internal/proxy/root_admission_test.go": [
+      "semantics/ungrouped-mixed-parser-sum-filter",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/root_ahead_test.go": [

@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
-// The bucket merge's field listings of its selector take no metadata-scan slot: with the only slot held and the
-// queue short, a listing of a day waits for the slot and is refused, the merge's listing is admitted at once.
+// The bucket merge's and the presence class's field listings of their selector, and the stream count that decides a
+// presence scan's split, take no metadata-scan slot: with the only slot held and the queue short, a listing of a day
+// waits for the slot and is refused, these listings are admitted at once.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/ungrouped-mixed-parser-sum-filter
 func TestRootFieldListingTakesNoScanSlot(t *testing.T) {
 	p := &Proxy{metadataScanLimiter: newMetadataScanLimiter(1, 1, 50*time.Millisecond, 0, 0, nil), backendHeavyQueryMinRange: 6 * time.Hour}
 	day := url.Values{"query": {`app:="a"`}, "start": {"2026-12-01T00:00:00Z"}, "end": {"2026-12-02T00:00:00Z"}}
@@ -29,6 +30,11 @@ func TestRootFieldListingTakesNoScanSlot(t *testing.T) {
 	a, err := p.admitBackendRequest(context.WithValue(context.Background(), rootFieldListingKey{}, true), "/select/logsql/field_names", day)
 	if err != nil || a != noAdmission || time.Since(began) > 20*time.Millisecond {
 		t.Fatalf("the merge's listing: %v, %v after %s, want no admission at once", a, err, time.Since(began))
+	}
+	began = time.Now()
+	a, err = p.admitBackendRequest(withSplitStreamListing(withBackgroundInventory(context.Background())), "/select/logsql/streams", day)
+	if err != nil || a != noAdmission || time.Since(began) > 20*time.Millisecond {
+		t.Fatalf("the split's stream count: %v, %v after %s, want no admission at once", a, err, time.Since(began))
 	}
 	if !isRootFieldListing(context.WithValue(context.Background(), rootFieldListingKey{}, true)) || isRootFieldListing(context.Background()) {
 		t.Fatal("isRootFieldListing does not follow its mark")
