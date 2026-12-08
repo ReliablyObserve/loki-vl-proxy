@@ -44,7 +44,7 @@ compare:
     values, under a buffered bound the window's raw rows pass.
 gap:
   status: fixed
-  fixed_by: 'issue #2072 item 3: held in CI by TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0, a 256 KiB buffered bound on the merged functions; fails on the code before the fix, whose raw read answers 500), which also asserts every bounded run is served by the bucket merge (no raw read); verified on a local Loki 3.7.10 / VictoriaLogs v1.54.0 stack'
+  fixed_by: '#2084'
   visual: none
   visual_reason: 'a 500 becomes Loki''s 200 at a buffered bound past the raw read; the series and values are the raw evaluator''s where its read fits, held by the recorded API differential'
   impact: explore-visible
@@ -53,5 +53,5 @@ gap:
   loki: 'one series for keys it names alike, 200 at any answer size'
   proxy: 'the raw evaluator answered such a window: 500 past -backend-max-buffered-response-bytes'
   planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle); TestMergeAlikeRootSeries, TestUnionBucketsAndSharesBucket, TestRootChunksNameAtTheLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator and TestBareRootChunksLeaveToTheRawEvaluator (internal/proxy)'
-  note: 'issue 2072 item 3. Not covered here: both keys on one line (Loki keeps the first in line order; the proxy''s log path, label filters and raw evaluator do not), first and last over time when both values hold a bucket, and VictoriaLogs'' own collision of a nested object and a dotted key (a {"b":..} and "a.b" both stored as a.b, the last kept).'
+  note: 'Reported in issue #2072 (item 3). Held in CI by TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0, a 256 KiB buffered bound), which fails with the fix reverted (500 where Loki answers 200) and asserts every bounded run is served by the bucket merge. Not covered here: both keys on one line (Loki keeps the first in line order; the proxy''s log path, label filters and raw evaluator do not), first and last over time when both values hold a bucket, and VictoriaLogs'' own collision of a nested object and a dotted key (a {"b":..} and "a.b" both stored as a.b, the last kept).'
   clusters: []
