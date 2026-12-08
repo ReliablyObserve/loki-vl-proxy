@@ -369,6 +369,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/transient-backend-failure-is-retried` — A transient VictoriaLogs failure is retried and the client gets the answer Loki gives (fixed) | #1413 | 0 | 0 |
 | `semantics/unpack-instant-grouped-sum-reads-every-line` — An instant grouped sum of a count or a rate over an unpack answers from stats, not from every line | #1758 | 0 | 0 |
 | `semantics/unwrap-bare-range-exposes-parsed-labels` — a range function with unwrap and no outer aggregation exposes every parsed label although the parser names one key (fixed) | #1599 | 0 | 0 |
+| `semantics/unwrap-bare-root-raw-read-once` — A bare unwrap range function whose window the bucket merge leaves to the raw evaluator reads the window's raw rows once (issue #2072, col... | #2089 | 0 | 0 |
 | `semantics/unwrap-bare-root-series-bucket-merge` — first, last, avg, stddev, stdvar, max, min and sum over time of an unwrapped label after json or logfmt are answered from per-series buck... | #2006 | 0 | 0 |
 | `semantics/unwrap-bare-root-sum-series` — sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per strea... | #2085 | 0 | 0 |
 | `semantics/unwrap-conversion-error` — An unwrap over a value its conversion rejects fails like Loki, with a 400 SampleExtractionErr (fixed) | #704 | 0 | 0 |
