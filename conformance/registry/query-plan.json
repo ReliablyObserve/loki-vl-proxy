@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 2949,
-      "keys": 2894,
+      "rows": 2952,
+      "keys": 2897,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -335,10 +335,11 @@
       "the plan does not route it: VectorAgg LogSelect json extraction": 33,
       "the plan does not route it: VectorAgg LogSelect label filter json extraction label": 1,
       "the plan does not route it: VectorAgg LogSelect label format function": 1,
+      "the plan does not route it: VectorAgg LogSelect line format function": 1,
       "the plan does not route it: VectorAgg LogSelect unpack parser": 1,
       "the plan does not route it: VectorAgg grouping": 3,
       "the plan does not route it: VectorAgg nested unwrap": 4,
-      "the plan does not route it: VectorAgg operand": 22,
+      "the plan does not route it: VectorAgg operand": 23,
       "the plan does not route it: VectorAgg parser extracted label": 5,
       "the plan does not route it: VectorAgg parser label filter": 8,
       "the plan does not route it: VectorAgg route absent operand": 9,
@@ -555,8 +556,8 @@
     }
   },
   "route_parity": {
-    "rows": 2908,
-    "runs": 29080,
+    "rows": 2911,
+    "runs": 29110,
     "profiles": [
       "instant",
       "step=range",
@@ -598,7 +599,7 @@
       "LabelReplace service_name grouping": 40,
       "LogSelect json extraction": 10,
       "LogSelect label format function": 30,
-      "LogSelect line format function": 110,
+      "LogSelect line format function": 120,
       "LogSelect route translator text": 10,
       "LogSelect route working parser probe": 70,
       "LogSelect unpack line": 40,
@@ -635,10 +636,11 @@
       "VectorAgg LogSelect json extraction": 330,
       "VectorAgg LogSelect label filter json extraction label": 10,
       "VectorAgg LogSelect label format function": 10,
+      "VectorAgg LogSelect line format function": 10,
       "VectorAgg LogSelect unpack parser": 10,
       "VectorAgg grouping": 30,
       "VectorAgg nested unwrap": 40,
-      "VectorAgg operand": 220,
+      "VectorAgg operand": 230,
       "VectorAgg parser extracted label": 50,
       "VectorAgg parser label filter": 80,
       "VectorAgg route absent operand": 90,
@@ -658,92 +660,92 @@
       "VectorLit": 10
     },
     "statuses": {
-      "200": 28264,
-      "400": 778,
+      "200": 28292,
+      "400": 780,
       "500": 38
     },
     "routes": {
       "24h chunk/BinOp": "414f8802a35ca69a",
       "24h chunk/LabelReplace": "6f398bcd94e3c201",
-      "24h chunk/LogSelect": "417fbad555285b62",
+      "24h chunk/LogSelect": "dafcfcdc7cc2c135",
       "24h chunk/RangeAgg": "439374ab7ac62b0c",
       "24h chunk/Rank": "ad8de6f0dbb3ea6c",
       "24h chunk/Scalar": "b01ddfee0a162681",
-      "24h chunk/VectorAgg": "1b4fc84b09f505d5",
+      "24h chunk/VectorAgg": "7efaf59b68c33a12",
       "24h chunk/VectorLit": "fafe78111335aec9",
       "instant/BinOp": "e8fbf489643a96b3",
       "instant/LabelReplace": "e5147fb2eeb20423",
-      "instant/LogSelect": "f9a9e39ace50c143",
+      "instant/LogSelect": "e4a08cdcca93f19c",
       "instant/RangeAgg": "5b37d55c757ead4d",
       "instant/Rank": "31b930491a8d5436",
       "instant/Scalar": "058ee94c303a0c46",
-      "instant/VectorAgg": "37657ec1c6fd2cb9",
+      "instant/VectorAgg": "c46f0cfd48cc3bd6",
       "instant/VectorLit": "29ac61516bcfbcbb",
       "step\u003crange/BinOp": "522d0f887cedea46",
       "step\u003crange/LabelReplace": "09bdb3a4778b35db",
-      "step\u003crange/LogSelect": "417fbad555285b62",
+      "step\u003crange/LogSelect": "dafcfcdc7cc2c135",
       "step\u003crange/RangeAgg": "a445f7f476cb9460",
       "step\u003crange/Rank": "f24fab1a6bf18754",
       "step\u003crange/Scalar": "b01ddfee0a162681",
-      "step\u003crange/VectorAgg": "309e82eb640cbbd0",
+      "step\u003crange/VectorAgg": "3918f682eab7589e",
       "step\u003crange/VectorLit": "fafe78111335aec9",
       "step=range/BinOp": "b9b413e7989d0221",
       "step=range/LabelReplace": "f31e194d26db4d73",
-      "step=range/LogSelect": "417fbad555285b62",
+      "step=range/LogSelect": "dafcfcdc7cc2c135",
       "step=range/RangeAgg": "e14eb71ce97b6c67",
       "step=range/Rank": "f2ce18bffbf16ac8",
       "step=range/Scalar": "b01ddfee0a162681",
-      "step=range/VectorAgg": "dcd01c2a9ed6598a",
+      "step=range/VectorAgg": "551015cd57a87c18",
       "step=range/VectorLit": "fafe78111335aec9",
       "step\u003erange/BinOp": "4b573b4a0a74946b",
       "step\u003erange/LabelReplace": "99466b385c5b623c",
-      "step\u003erange/LogSelect": "417fbad555285b62",
+      "step\u003erange/LogSelect": "dafcfcdc7cc2c135",
       "step\u003erange/RangeAgg": "2551ee04804c8c96",
       "step\u003erange/Rank": "00b37cd8a0cb653d",
       "step\u003erange/Scalar": "b01ddfee0a162681",
-      "step\u003erange/VectorAgg": "ae11e93ba0ff764b",
+      "step\u003erange/VectorAgg": "a709c1d540a8de4c",
       "step\u003erange/VectorLit": "fafe78111335aec9"
     },
     "calls": {
       "24h chunk/BinOp": "d214b3b96f82db0a",
       "24h chunk/LabelReplace": "097c3a709888f867",
-      "24h chunk/LogSelect": "f411a22af5c44c0d",
+      "24h chunk/LogSelect": "81c06a8b8c520a4c",
       "24h chunk/RangeAgg": "0b441c8639d89a33",
       "24h chunk/Rank": "9ec60b9898ac2adb",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "0ef06a0f3e0ac669",
+      "24h chunk/VectorAgg": "44f81934cf5e3caf",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
-      "instant/BinOp": "8540ff312be92a79",
-      "instant/LabelReplace": "b0f5a401123077b5",
-      "instant/LogSelect": "67301fa909ce5b95",
+      "instant/BinOp": "23d9ee70f1415401",
+      "instant/LabelReplace": "3bc14a552efced8d",
+      "instant/LogSelect": "271859c3dc2faec0",
       "instant/RangeAgg": "a1c868610a9bcb99",
       "instant/Rank": "a6b52c436d62e494",
       "instant/Scalar": "4989874b8a3c42dc",
-      "instant/VectorAgg": "8758269be0137dd5",
+      "instant/VectorAgg": "0c903f0e8c63095a",
       "instant/VectorLit": "0dc325c3d1510308",
       "step\u003crange/BinOp": "011eab050a14c2e9",
       "step\u003crange/LabelReplace": "8a330b816621bd49",
-      "step\u003crange/LogSelect": "0dc04d68aa619990",
+      "step\u003crange/LogSelect": "d6c73fb43053b443",
       "step\u003crange/RangeAgg": "aa46edb78dd31c46",
       "step\u003crange/Rank": "2d3c42a439f1b526",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "dbdaf1b46b789e34",
+      "step\u003crange/VectorAgg": "0c1247440f903382",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
       "step=range/BinOp": "a7d4da57a5df5916",
       "step=range/LabelReplace": "12491bacf9523d17",
-      "step=range/LogSelect": "0dc04d68aa619990",
+      "step=range/LogSelect": "d6c73fb43053b443",
       "step=range/RangeAgg": "3623ac226274c868",
       "step=range/Rank": "3941da6b14686322",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "fc5d290719c8a4e3",
+      "step=range/VectorAgg": "6a3d60dd6c8dda58",
       "step=range/VectorLit": "58ad28055f0b3615",
       "step\u003erange/BinOp": "d6c145dadaa90fd2",
       "step\u003erange/LabelReplace": "8af917c0d1eb293c",
-      "step\u003erange/LogSelect": "0dc04d68aa619990",
+      "step\u003erange/LogSelect": "d6c73fb43053b443",
       "step\u003erange/RangeAgg": "5e29ad06fddccec7",
       "step\u003erange/Rank": "343fd0fd3c2e554c",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "6e2aabcc75f02e4c",
+      "step\u003erange/VectorAgg": "26f76975184fb8d1",
       "step\u003erange/VectorLit": "58ad28055f0b3615"
     },
     "vl_calls": {
@@ -760,8 +762,8 @@
         "repeat_runs": 0
       },
       "24h chunk/LogSelect": {
-        "runs": 682,
-        "cold": 696,
+        "runs": 684,
+        "cold": 698,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -784,8 +786,8 @@
         "repeat_runs": 0
       },
       "24h chunk/VectorAgg": {
-        "runs": 2490,
-        "cold": 4080,
+        "runs": 2494,
+        "cold": 4089,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -797,18 +799,18 @@
       },
       "instant/BinOp": {
         "runs": 640,
-        "cold": 852,
+        "cold": 756,
         "repeat": 0,
         "repeat_runs": 0
       },
       "instant/LabelReplace": {
         "runs": 288,
-        "cold": 322,
+        "cold": 306,
         "repeat": 0,
         "repeat_runs": 0
       },
       "instant/LogSelect": {
-        "runs": 682,
+        "runs": 684,
         "cold": 0,
         "repeat": 0,
         "repeat_runs": 0
@@ -832,8 +834,8 @@
         "repeat_runs": 0
       },
       "instant/VectorAgg": {
-        "runs": 2490,
-        "cold": 2904,
+        "runs": 2494,
+        "cold": 2908,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -856,8 +858,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/LogSelect": {
-        "runs": 682,
-        "cold": 696,
+        "runs": 684,
+        "cold": 698,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -880,8 +882,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/VectorAgg": {
-        "runs": 2490,
-        "cold": 4076,
+        "runs": 2494,
+        "cold": 4085,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -904,8 +906,8 @@
         "repeat_runs": 0
       },
       "step=range/LogSelect": {
-        "runs": 682,
-        "cold": 696,
+        "runs": 684,
+        "cold": 698,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -928,8 +930,8 @@
         "repeat_runs": 0
       },
       "step=range/VectorAgg": {
-        "runs": 2490,
-        "cold": 4063,
+        "runs": 2494,
+        "cold": 4072,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -952,8 +954,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/LogSelect": {
-        "runs": 682,
-        "cold": 696,
+        "runs": 684,
+        "cold": 698,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -976,8 +978,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/VectorAgg": {
-        "runs": 2490,
-        "cold": 4065,
+        "runs": 2494,
+        "cold": 4074,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -990,7 +992,7 @@
     }
   },
   "shadow": {
-    "rows": 27195,
+    "rows": 27225,
     "profiles": 12,
     "native": 24971,
     "native_proxy_evaluated": 4662,
@@ -1014,7 +1016,7 @@
       "LogSelect json extraction": 12,
       "LogSelect label format function": 36,
       "LogSelect level filter after stage": 2,
-      "LogSelect line format function": 132,
+      "LogSelect line format function": 144,
       "LogSelect unpack line": 48,
       "RangeAgg LogSelect line format function": 9,
       "RangeAgg LogSelect unpack label read": 225,
@@ -1027,10 +1029,11 @@
       "VectorAgg LogSelect json extraction": 297,
       "VectorAgg LogSelect label filter json extraction label": 9,
       "VectorAgg LogSelect label format function": 9,
+      "VectorAgg LogSelect line format function": 9,
       "VectorAgg LogSelect unpack parser": 9,
       "VectorAgg grouping": 27,
       "VectorAgg nested unwrap": 36,
-      "VectorAgg operand": 198,
+      "VectorAgg operand": 207,
       "VectorAgg parser extracted label": 45,
       "VectorAgg parser label filter": 62,
       "VectorAgg stddev parsed label operand": 18,
