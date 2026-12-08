@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- An ungrouped sum over `| json | logfmt | drop __error__, __error_details__ | K!=""` or `K="v"` (the presence class) reads NaN and Inf on a JSON line with VictoriaLogs' `i(nan)` and `i(inf)` instead of sixteen case phrases. Measured 2026-12-08 directly against VictoriaLogs v1.49.0 and v1.54.0 run as host processes (8 cores, 192,000 mixed JSON and logfmt rows a day in one stream, 24 h, 11 runs), the scan takes 409-443 ms instead of 446-495 ms (5-17% less). The rows marked for a raw read are the same, plus lines holding `İnf` (VictoriaLogs lowers `İ` to `i`), which are read raw like any marked row; answers do not change (#1937).
+
 ## [2.446.0] - 2026-12-08
 
 ### Fixed
