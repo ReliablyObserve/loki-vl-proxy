@@ -35,7 +35,7 @@ why: |
   answers the range aggregation as a request of its own, through the handler
   that answers it at the root (VictoriaLogs stats, Loki's series), and folds
   every level over that answer at each step (internal/proxy/vector_chain.go).
-  Held to Loki 3.7.7's engine over VictoriaLogs v1.54.0 and v1.49.0 on an
+  Held to Loki 3.7.10's engine over VictoriaLogs v1.54.0 and v1.49.0 on an
   instant query and query_range with the step equal to the range, a fifth of
   it and three times it (TestVectorChainsMatchLoki and TestStddevStdvarMatchLoki,
   internal/querycorpus). The same request count as before: one stats read.

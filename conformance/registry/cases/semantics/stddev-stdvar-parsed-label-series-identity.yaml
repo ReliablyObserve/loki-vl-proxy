@@ -36,7 +36,7 @@ why: |
   series carry no route and every series falls into one group with no labels. On
   VictoriaLogs v1.40 with a start off the epoch grid the raw-row path loses the
   parsed label for a plain `sum by (route)` too.
-  Measured over a parsed label's unwrapped value (Loki 3.7.7's engine against
+  Measured over a parsed label's unwrapped value (Loki 3.7.10's engine against
   VictoriaLogs v1.54.0 and v1.49.0, TestVectorChainsMatchLoki,
   internal/querycorpus): `stddev by (pod) (last_over_time(... | logfmt | unwrap
   amount [5m]))` matches on 6 of 8 runs (not with a step shorter than the
