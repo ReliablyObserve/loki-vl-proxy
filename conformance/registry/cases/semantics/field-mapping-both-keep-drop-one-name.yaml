@@ -1,0 +1,67 @@
+id: semantics/field-mapping-both-keep-drop-one-name
+title: In -field-mapping-label-mode both a keep or drop of one name of a mapped field acts on that name only, as in a Loki that stores both names (fixed for log answers and tail)
+pending: true
+proves:
+  - field-mapping-label-names
+  - loki_api_v1_query_range
+consumer: api
+why: |
+  -field-mapping-label-mode both gives a mapped field every listed name (its aliases and its -label-style name), as
+  a Loki that stores both names would. A keep or a drop stage names labels, so in that Loki `| drop pod` removes pod
+  and leaves k8s_pod_name, and `| keep k8s_pod_name` keeps k8s_pod_name alone.
+
+  The log routes resolved a stage's name to the stored field and acted on the field:
+  - a bare drop of one name of a field stored in the stream (`| drop pod`, `| drop k8s_pod_name`) removed every
+    name of the field from the line's stream labels;
+  - a bare keep of one name of a field stored outside the stream (`| keep pod`) kept every name of the field in
+    the line's structured metadata, because VictoriaLogs' projection keeps the field for any of its names.
+  The same happened on tail. A drop with a matcher already removed the one name, and so did a drop of a field
+  stored outside the stream.
+
+  Now a bare drop removes the stored field only when it names every listed name of the field; otherwise it removes
+  the names it lists. The structured metadata of a line keeps only the names of a mapped field that a keep stage
+  lists. The other modes are unchanged: a field there has one name.
+
+  Reference: TestFieldMappingKeepDropOneNameMatchesLoki records Loki 3.7.10 (the process oracle per line, the engine
+  oracle for metric queries) with both names stored as stream labels or as structured metadata, and the proxy over
+  VictoriaLogs v1.49.0 and v1.54.0. Before: 24 both-mode log rows differ (12 shapes on each version). After: every
+  both-mode log row equals Loki; the unset and original modes answer byte for byte as before.
+
+  Not this class, each shown on a control shape without the stage (kdKnown): a bare range aggregation keeps a
+  dropped stream label in its series also with no mapping (semantics/metric-bare-drop-keeps-stream-label), a
+  grouping by two names of one field (semantics/field-mapping-both-grouping-two-names), a grouping by the
+  -label-style name at step = range (semantics/field-mapping-label-modes), a drop matcher in a metric
+  (semantics/drop-matcher-metric-series) and structured metadata in bare series
+  (metric-identity/structured-metadata-splits-series). A parsed key named like a stored one is
+  semantics/parsed-key-named-like-structured-metadata.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="fm-kd-stream"} | drop pod'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "no proxy of the e2e stack sets field mappings; TestFieldMappingKeepDropOneNameMatchesLoki holds the recorded Loki answers and TestFieldMappingLabelMode_BothKeepDropOneName every log route and tail in process"
+compare:
+  mode: exact
+  fields: [status, stream labels, structured metadata]
+  expect: |
+    A drop of one name removes that name and leaves the field's other names; a keep of one name keeps that name
+    only, for a field stored in the stream or outside it.
+gap:
+  status: fixed
+  fixed_by: "#2087"
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/field_mapping_both_answers.go (bothNameSurvives, keepNamedBothNames), internal/proxy/stream_processing.go applyBareDropToStreamLabels, internal/proxy/keep_rules.go'
+  loki: 'a keep or a drop acts on the names it lists'
+  proxy: 'the same in log answers and tail'
+  planned_test: 'TestFieldMappingKeepDropOneNameMatchesLoki (internal/querycorpus; LVP_RUN_ORACLES=1 over VictoriaLogs v1.49.0 and v1.54.0), TestFieldMappingLabelMode_BothKeepDropOneName'
+  clusters: []
+  visual: none
+  visual_reason: 'no proxy of the e2e or visual-smoke stack sets field mappings'
