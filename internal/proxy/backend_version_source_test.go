@@ -96,7 +96,7 @@ func versionOnlyGates(p *Proxy) [3]bool {
 
 // Every way the version URL can answer: what the gates become, what the gauge says and what the WARN line names.
 //
-// conformance: vl-backend-version-source, backend-version-source
+// conformance: vl-backend-version-source, backend-version-source, versions/release-unknown-behind-vmauth
 func TestVersionURLAnswers(t *testing.T) {
 	release := make(chan struct{})
 	elsewhere := newVersionServer(t, answerText(metricsLine(buildV154)))
@@ -205,7 +205,7 @@ func TestVersionURLAnswers(t *testing.T) {
 
 // Without a named source the reason of the failed read is on the WARN line too: the status, the other program.
 //
-// conformance: vl-backend-version-source, backend-version-source
+// conformance: vl-backend-version-source, backend-version-source, versions/release-unknown-behind-vmauth
 func TestPartialCheckNamesTheReason(t *testing.T) {
 	p := newCapProxy(t, behindVMAuth(t, buildV154), nil)
 	logs := captureLog(p)
@@ -271,7 +271,7 @@ func TestVersionReadFailureWarnsOncePerChange(t *testing.T) {
 // -backend-version against the probes: confirmed it enables what they prove, contradicted it is not used, and it is
 // reported once.
 //
-// conformance: vl-backend-version-source, backend-version-source
+// conformance: vl-backend-version-source, backend-version-source, versions/release-unknown-behind-vmauth
 func TestDeclaredVersionAgainstProbes(t *testing.T) {
 	for _, tc := range []struct {
 		name, declared, actual string

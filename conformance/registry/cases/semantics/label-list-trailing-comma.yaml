@@ -60,7 +60,7 @@ compare:
     400, errorType bad_data, Loki's parse error text.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1333"
   impact: api-only
   effort: S
   area: 'internal/logql parseLabelList, parseGrouping, parseDropKeepList (the label list of a grouping, a vector matching, group_left/group_right, drop and keep)'

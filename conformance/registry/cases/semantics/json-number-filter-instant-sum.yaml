@@ -40,6 +40,7 @@ compare:
 gap:
   status: fixed
   fixed_by: "#2034"
+  note: 'Reported in issue #2009.'
   impact: explore-visible
   effort: S
   area: 'internal/queryplan/lower/label_filter_numeric_eq.go (SummedNumericFilter); internal/proxy/range_metric_compat.go (instantDropAnsweredByStats); internal/proxy/numeric_equality_fence.go (numericSumStatsResponseVersion)'

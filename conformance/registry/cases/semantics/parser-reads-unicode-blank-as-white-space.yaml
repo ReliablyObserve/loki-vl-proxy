@@ -47,7 +47,7 @@ compare:
     ASCII white space between two tokens.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1450"
   impact: edge
   effort: S
   area: "internal/logql scanner.go skipWS"

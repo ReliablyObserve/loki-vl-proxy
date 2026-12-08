@@ -34,7 +34,7 @@ compare:
     length is not over 721h.
 gap:
   status: fixed
-  fixed_by: 'pending'
+  fixed_by: "#1489"
   impact: api-only
   effort: S
   area: 'internal/proxy request_params.go (ckLengthSeconds on the volume route)'

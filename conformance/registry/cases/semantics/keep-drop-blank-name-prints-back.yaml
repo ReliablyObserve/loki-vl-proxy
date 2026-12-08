@@ -50,7 +50,7 @@ compare:
     200 with one series `{}` holding the count of every stream's lines, as Loki answers.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1494"
   impact: edge
   effort: S
   area: "internal/logql ast.go (dropKeepList); internal/proxy keep_series_grouping.go (withoutBlankKeep)"

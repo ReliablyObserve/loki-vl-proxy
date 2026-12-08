@@ -51,7 +51,7 @@ compare:
     One series per service_name, Loki's one-minute window sum at every 10-minute step.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#885"
   impact: explore-visible
   visual: none
   visual_reason: 'a fix proof is captured at the ranges Loki holds in the visual stack (up to 1.5h), where Explore''s auto step is a few seconds and any range a panel can show is longer than the step (semantics/unwrap-over-time-range-windows); range < step needs a step of minutes (7d), proven by the window comparison against Loki in the e2e'

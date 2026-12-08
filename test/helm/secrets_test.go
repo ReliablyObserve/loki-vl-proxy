@@ -23,7 +23,7 @@ var everySecret = []string{
 // -file flag: nothing in the arguments or environment holds it, and a binary
 // that predates the flag exits on it instead of starting without the secret.
 //
-// conformance: secrets-outside-process-arguments
+// conformance: secrets-outside-process-arguments, quality/secrets-outside-process-arguments
 func TestSecretsAreMountedFiles(t *testing.T) {
 	for _, kind := range []string{"Deployment", "StatefulSet"} {
 		rendered := renderChart(t, append([]string{"--set", "workload.kind=" + kind}, everySecret...)...)
@@ -59,7 +59,7 @@ func TestSecretsAreMountedFiles(t *testing.T) {
 	}
 }
 
-// conformance: secrets-outside-process-arguments
+// conformance: secrets-outside-process-arguments, quality/secrets-outside-process-arguments
 func TestPeerSecretSource(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
@@ -130,7 +130,7 @@ func TestSecretMountsNestUnderNoMount(t *testing.T) {
 // Plain values in extraArgs, value or file, keep rendering as written; next to
 // the same secret from a Secret they fail rendering.
 //
-// conformance: secrets-outside-process-arguments
+// conformance: secrets-outside-process-arguments, quality/secrets-outside-process-arguments
 func TestSecretExtraArgs(t *testing.T) {
 	for _, s := range []struct {
 		flag, key string

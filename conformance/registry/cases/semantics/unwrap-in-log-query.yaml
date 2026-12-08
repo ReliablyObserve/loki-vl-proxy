@@ -43,7 +43,7 @@ compare:
     Loki's 400 syntax error at the unwrap token.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1450"
   impact: api-only
   effort: M
   area: 'internal/logql parser.go parseUnwrap / parseLogQuery (unwrap accepted outside a range aggregation)'

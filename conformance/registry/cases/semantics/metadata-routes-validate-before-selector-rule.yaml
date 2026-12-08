@@ -49,7 +49,7 @@ compare:
   expect: "Loki's 400: parse error : sort and sort_desc doesn't allow grouping by "
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1434"
   impact: api-only
   effort: S
   area: "internal/proxy/query_tree_validation.go (validateMatchersQuery, validateLogSelectorQuery), internal/proxy/label_handlers.go lokiQueryParamError"

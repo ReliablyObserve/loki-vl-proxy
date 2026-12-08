@@ -63,7 +63,7 @@ compare:
   expect: "Two series, each with the detected_level of its stream's level label (error, info), as Loki answers."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1479"
   impact: explore-visible
   effort: S
   area: "internal/proxy buildMetricSeriesEntry and streamDetectedLevel (the series of a per-stream read)"

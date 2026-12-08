@@ -269,30 +269,30 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/binary-ignoring-matching` — `+ ignoring(label)` between two sums joins the wrong series (fixed) | #741 | 2 | 9 |
 | `semantics/matcher-keep-stream-label-residual` — Matcher keep leaves stream labels in log and grouped metric results (fixed) | #1776 | 3 | 3 |
 | `limits/range-metric-step-adapt` — A range metric query whose read at the requested step passes a proxy read bound is answered at the closest step to it that fits (a multip... | #1854 | 0 | 0 |
-| `profiles/json-extraction-list-exposes-only-listed` — Extraction lists (`\| json msg="msg"`, `\| logfmt op`) expose only selected fields (fixed) | cf203629987b042cb2edb5022c77d6cf1a121c45 | 0 | 0 |
-| `profiles/keep-removes-derived-service-name` — `\| keep` removes service_name the proxy derived for a stream without one (fixed) | 90dc4542842eb4c03fea851b52bbda94dce08910 | 0 | 0 |
+| `profiles/json-extraction-list-exposes-only-listed` — Extraction lists (`\| json msg="msg"`, `\| logfmt op`) expose only selected fields (fixed) | #981 | 0 | 0 |
+| `profiles/keep-removes-derived-service-name` — `\| keep` removes service_name the proxy derived for a stream without one (fixed) | #923 | 0 | 0 |
 | `profiles/keep-structured-metadata-key` — `\| keep` retains a mapped structured-metadata key (fixed) | #971 | 0 | 0 |
-| `profiles/label-filter-regexp-anchoring` — A label-filter regexp after a parser matches what Loki's simplified, anchored filter matches (fixed) | TBD-PR | 0 | 0 |
-| `profiles/stream-selector-regexp-anchoring` — A stream-selector regexp matcher matches the whole label value, on every route and for __tenant_id__ (fixed) | TBD-PR | 0 | 0 |
+| `profiles/label-filter-regexp-anchoring` — A label-filter regexp after a parser matches what Loki's simplified, anchored filter matches (fixed) | #909 | 0 | 0 |
+| `profiles/stream-selector-regexp-anchoring` — A stream-selector regexp matcher matches the whole label value, on every route and for __tenant_id__ (fixed) | #909 | 0 | 0 |
 | `quality/json-label-probe-gates` — The parse-risk probes of a `\| json` metric run their key regexps only on lines that can hold the key they look for (fixed) | #1058 | 0 | 0 |
-| `quality/logfmt-parse-risk-candidates` — A `\| logfmt` metric refreshed over lines that carry the grouped label as a stored field is answered without the line-shape probe (fixed) | perf/logfmt-risk-candidate-gate | 0 | 0 |
+| `quality/logfmt-parse-risk-candidates` — A `\| logfmt` metric refreshed over lines that carry the grouped label as a stored field is answered without the line-shape probe (fixed) | #1099 | 0 | 0 |
 | `quality/probe-regexp-parse-cost` — The parse-risk probes and the JSON hazard filter hold no regexp class that costs VictoriaLogs milliseconds to parse | #1573 | 0 | 0 |
-| `quality/query-range-settled-steps` — a window-evaluated metric moved by a refresh or a re-run evaluates only the steps it does not hold, with the same answers, headers and 40... | TBD-PR | 0 | 0 |
+| `quality/query-range-settled-steps` — a window-evaluated metric moved by a refresh or a re-run evaluates only the steps it does not hold, with the same answers, headers and 40... | #915 | 0 | 0 |
 | `quality/stats-tumbling-relabel-one-parse` — A range-equals-step answer within the pooled parser's bound is translated and relabelled in one parse, with the same series limit and answer | #1097 | 0 | 0 |
-| `quality/unwrap-logfmt-narrowed-unpack` — An unwrap metric over `\| logfmt` grouped by plain labels unpacks only the labels it reads (fixed) | perf/unwrap-logfmt-unpack-fields | 0 | 0 |
-| `quality/unwrap-query-range-extent-cache` — an unwrap metric moved by a refresh or a re-run of a step or more reads only the VictoriaLogs buckets not read before, with the same answ... | TBD-PR | 0 | 0 |
+| `quality/unwrap-logfmt-narrowed-unpack` — An unwrap metric over `\| logfmt` grouped by plain labels unpacks only the labels it reads (fixed) | #1101 | 0 | 0 |
+| `quality/unwrap-query-range-extent-cache` — an unwrap metric moved by a refresh or a re-run of a step or more reads only the VictoriaLogs buckets not read before, with the same answ... | #886 | 0 | 0 |
 | `semantics/absent-over-time-semantics` — absent_over_time is the series valued 1 at the steps without data and nothing at the steps with data, after a parser too (fixed) | #737 | 0 | 0 |
 | `semantics/aggregation-over-binary-dropped` — A vector aggregation over a binary expression aggregates the whole binary, like Loki (fixed) | #741 | 0 | 0 |
 | `semantics/binary-operand-literals-reprint` — Binary metric queries keep compound duration and exponent literals in their operands | #1177 | 0 | 0 |
-| `semantics/count-over-stdvar-answers-variance` — count by labels over stdvar_over_time answers a variance where Loki answers the number of series (fixed) | the lowering counts the series of the deviation (varianceVector) and the proxy serves the query from the plan | 0 | 0 |
+| `semantics/count-over-stdvar-answers-variance` — count by labels over stdvar_over_time answers a variance where Loki answers the number of series (fixed) | #1609 | 0 | 0 |
 | `semantics/detected-level-missing-from-stats-answers` — A bare or without() metric names its series by detected_level, "unknown" included, like Loki (fixed) | #750 | 0 | 0 |
-| `semantics/detected-level-one-value-per-stream` — Every metric series built from one stream carries the same detected_level, the stream's normalised level, whatever the query type or step... | TBD-PR | 0 | 0 |
-| `semantics/detected-level-stream-stats-without-level` — A metric series read per stream from a stream without a level field carries the level of its lines, as in Loki (fixed) | TBD-PR | 0 | 0 |
+| `semantics/detected-level-one-value-per-stream` — Every metric series built from one stream carries the same detected_level, the stream's normalised level, whatever the query type or step... | #1490 | 0 | 0 |
+| `semantics/detected-level-stream-stats-without-level` — A metric series read per stream from a stream without a level field carries the level of its lines, as in Loki (fixed) | #1575 | 0 | 0 |
 | `semantics/drop-matcher-later-stage-reads-dropped-value` — A stage after a drop reads the value the drop removed (fixed) | #1776 | 0 | 0 |
-| `semantics/error-layer-cancel-deadline` — A tail whose VictoriaLogs call times out or is cancelled ends the way Loki's does, with Loki's texts (fixed) | TBD-PR | 0 | 0 |
-| `semantics/error-layer-internal-go-text` — A tail stream that breaks after the upgrade closes with Loki's error, not a bare disconnect or Go reader wording (fixed) | TBD-PR | 0 | 0 |
+| `semantics/error-layer-cancel-deadline` — A tail whose VictoriaLogs call times out or is cancelled ends the way Loki's does, with Loki's texts (fixed) | #1396 | 0 | 0 |
+| `semantics/error-layer-internal-go-text` — A tail stream that breaks after the upgrade closes with Loki's error, not a bare disconnect or Go reader wording (fixed) | #1396 | 0 | 0 |
 | `semantics/error-layer-transport-text` — Backend transport failures use sanitized Loki errors for every client | #941 | 0 | 0 |
-| `semantics/field-mapping-label-modes` — The answers show the names of a mapped field that -field-mapping-label-mode selects | #1762 | 0 | 0 |
+| `semantics/field-mapping-label-modes` — The answers show the names of a mapped field that -field-mapping-label-mode selects | #1771 | 0 | 0 |
 | `semantics/first-last-over-time-translation` — first_over_time and last_over_time with offset or a line filter, proof against Loki pending (open) | #1059 | 0 | 0 |
 | `semantics/instant-bare-range-detected-level-unknown` — an instant bare range function carries the detected_level=unknown label Loki puts on a stream with no level | #750 | 0 | 0 |
 | `semantics/ip-filter-json-stats-pushdown` — An ip() label filter after \| json in a metric query matches no line on the stats pushdown; Loki counts the lines in range (fixed) | #1156 | 0 | 0 |
@@ -305,9 +305,9 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/json-metric-detected-level-derivation` — sum by (detected_level) over a JSON pipeline follows the level Loki's ingest gave each line, by level key in document order, by keyword s... | #760 | 0 | 0 |
 | `semantics/json-number-filter-instant-sum` — An instant sum over a number comparison after a parser answers Loki's series from stats | #2034 | 0 | 0 |
 | `semantics/json-parser-error-fail-fast` — A JSON parser error fails a metric whose pipeline ends in line_format or label_format, and a read that meets one ends there (fixed; Loki-... | #2002 | 0 | 0 |
-| `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | TBD-PR | 0 | 0 |
+| `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | #1545 | 0 | 0 |
 | `semantics/keep-before-unwrap-identity-in-operands` — Under label_replace, a keep before an unwrap decides the operand's series like Loki (fixed) | #1726 | 0 | 0 |
-| `semantics/keep-before-unwrap-series-identity` — A keep before an unwrap decides the series of first, last, quantile, stddev, stdvar, avg, max, sum and rate_counter over time (fixed) | this change | 0 | 0 |
+| `semantics/keep-before-unwrap-series-identity` — A keep before an unwrap decides the series of first, last, quantile, stddev, stdvar, avg, max, sum and rate_counter over time (fixed) | #1445 | 0 | 0 |
 | `semantics/keep-derived-label-matcher-metric-series` — A metric over a keep matcher on detected_level or service_name keeps one series per stream (fixed) | #1776 | 0 | 0 |
 | `semantics/keep-leaves-labels-loki-drops` — `\| keep` leaves labels Loki drops: a parsed key renamed name_extracted, the stream labels under a vector aggregation (fixed) | #1100 | 0 | 0 |
 | `semantics/keep-names-and-matchers` — `\| keep` with matchers, alone or beside bare names, answers other labels, entries and metric series than Loki (fixed) | #1776 | 0 | 0 |
@@ -318,20 +318,21 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/label-replace-instant-vector` — label_replace around a vector at an instant adds the destination label, like Loki (fixed) | #744 | 0 | 0 |
 | `semantics/label-replace-new-label` — label_replace adds its destination label to every series, instant and range (fixed) | #744 | 0 | 0 |
 | `semantics/label-replace-range-binary-marker` — label_replace around a binary expression on query_range evaluates the binary, then replaces the label, like Loki (fixed) | #744 | 0 | 0 |
-| `semantics/label-values-declared-non-stream-fields` — A label the operator declared lists its values when it is not a VictoriaLogs stream field | #1745 | 0 | 0 |
+| `semantics/label-values-declared-non-stream-fields` — A label the operator declared lists its values when it is not a VictoriaLogs stream field | #1748 | 0 | 0 |
 | `semantics/labels-end-inclusive-like-loki` — /labels and /label/{name}/values include data at the request's end, so a zero-width request (Grafana "Show context") lists the row's labe... | #703 | 0 | 0 |
 | `semantics/labels-point-window-is-the-index-day` — /labels with start equal to end (Grafana "Show context") lists the ingester window or the index day, like Loki (fixed) | #1715 | 0 | 0 |
 | `semantics/level-filter-after-stage` — `\| detected_level=` after a stage filtered the parsed or stored level field (fixed) | #1768 | 0 | 0 |
 | `semantics/line-filter-or-alternatives` — Line filters with `or` alternatives match like Loki | #669 | 0 | 0 |
+| `semantics/log-volume-numeric-filter-keeps-unconvertible-line` — Grafana's logs volume over a numeric filter after a parser keeps the line whose value Loki cannot convert, as Loki does (fixed) | #2015 | 0 | 0 |
 | `semantics/logfmt-existence-filter-ungrouped-sum` — An ungrouped sum over `\| logfmt \| key!=""` retains parsed fields (fixed) | #968 | 0 | 0 |
-| `semantics/logfmt-quoted-apostrophe-escape` — A `\| logfmt` metric read a quoted value holding `\'` as no value, so `\| ID_extracted=""` kept lines Loki drops (fixed) | this change | 0 | 0 |
-| `semantics/lower-bound-exclusive` — the raw-row range evaluator reads the window (t-range, t] for every range function (fixed) | TBD-PR | 0 | 0 |
+| `semantics/logfmt-quoted-apostrophe-escape` — A `\| logfmt` metric read a quoted value holding `\'` as no value, so `\| ID_extracted=""` kept lines Loki drops (fixed) | #2078 | 0 | 0 |
+| `semantics/lower-bound-exclusive` — the raw-row range evaluator reads the window (t-range, t] for every range function (fixed) | #885 | 0 | 0 |
 | `semantics/marker-text-in-query-strings` — A string in a query that holds the proxy's post-processing marker text is matched as text | #1189 | 0 | 0 |
 | `semantics/matcher-keep-logfmt-filter-row-and-label-loss` — Matcher keep followed by keep-empty logfmt and a label filter loses a parsed label and a retained line (fixed) | #1776 | 0 | 0 |
 | `semantics/nested-aggregation-outer-by-native-routes` — A vector aggregation over another one keeps every level's own by on the native routes (fixed) | #746 | 0 | 0 |
 | `semantics/non-sum-vector-aggregation-unreduced` — max, min, count and avg over a range function are one series per group on query_range, like Loki (fixed) | #734 | 0 | 0 |
-| `semantics/ordered-logfmt-escaped-quote` — A by (detected_level) metric over `\| logfmt` read a quoted value with an escaped quote, and the keys after it, unlike Loki (fixed) | this change | 0 | 0 |
-| `semantics/otel-name-label-filter-after-parser` — Under the default label style, a label filter after a parser on a known OpenTelemetry name read the dotted field, not the line's key (fixed) | this change | 0 | 0 |
+| `semantics/ordered-logfmt-escaped-quote` — A by (detected_level) metric over `\| logfmt` read a quoted value with an escaped quote, and the keys after it, unlike Loki (fixed) | #1996 | 0 | 0 |
+| `semantics/otel-name-label-filter-after-parser` — Under the default label style, a label filter after a parser on a known OpenTelemetry name read the dotted field, not the line's key (fixed) | #1997 | 0 | 0 |
 | `semantics/parenthesized-log-range` — A parenthesized log expression under a range function evaluates like the plain form | #669 | 0 | 0 |
 | `semantics/parsed-empty-key-before-stream-label-listing` — A sum over a number comparison after a parser compares the stream label where the key is empty, before the names are listed | #2034 | 0 | 0 |
 | `semantics/parsed-key-sum-skips-logfmt` — A sum over `\| json` and `\| logfmt` grouped by a parsed key is counted from the json query where no line holds a logfmt key of it, like ... | #1877 | 0 | 0 |
@@ -340,52 +341,52 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/proxy-accepts-operators-not-in-loki` — group(), label_join() and other names Loki does not have are answered; uppercase keywords are not (fixed) | #748 | 0 | 0 |
 | `semantics/query-range-step-alignment` — A metric query_range is answered on Loki's step grid by default (-align-queries-with-step) and a refresh inside one step is served from t... | #989 | 0 | 0 |
 | `semantics/query-range-window-budget` — A shifted log range does not reuse a window truncated by an earlier request's remaining limit | #929 | 0 | 0 |
-| `semantics/query-range-window-full-limit-reads` — A moved, longer or shorter log range reuses every history window an earlier range read (fixed) | fix/query-range-window-reuse-full-limit | 0 | 0 |
+| `semantics/query-range-window-full-limit-reads` — A moved, longer or shorter log range reuses every history window an earlier range read (fixed) | #1063 | 0 | 0 |
 | `semantics/query-range-window-lead-window` — A windowed log query reads its first window alone and stops there when it holds the limit (fixed) | #1074 | 0 | 0 |
 | `semantics/rank-binary-operand-label-replace-once` — a label_replace inside the binary operand of topk, bottomk, sort, stddev or stdvar is applied once (fixed) | #1614 | 0 | 0 |
 | `semantics/rank-over-binary-operation` — topk, bottomk, sort, sort_desc, stddev and stdvar over a binary operation answer Loki's range on query_range (fixed) | #1541 | 0 | 0 |
-| `semantics/ranked-parser-window-fine-step` — A topk or sum over a windowed metric with a parser stage on a short range at Grafana's fine step answers Loki's values instead of a limit... | #1795 | 0 | 0 |
+| `semantics/ranked-parser-window-fine-step` — A topk or sum over a windowed metric with a parser stage on a short range at Grafana's fine step answers Loki's values instead of a limit... | #1807 | 0 | 0 |
 | `semantics/repeated-label-filter-replaced-across-label-format` — Every filter on a label applies where it stands, even with a label_format between them (fixed) | #1250 | 0 | 0 |
 | `semantics/selector-values-are-strings` — a stream-selector matcher value that is not a string, such as ip("1.2.3.4"), answers 200 with no streams where Loki answers a 400 parse e... | #1180 | 0 | 0 |
 | `semantics/series-level-aggregation-bounded-memory` — count, min, max and avg over a range function, and a sum by over a rate/count ratio, answer wide ranges within the response bound, like Loki | #1056 | 0 | 0 |
-| `semantics/stddev-stdvar-over-time-range-window` — stddev and stdvar over time with unwrap and a range that is not the step answer Loki's window (fixed) | this change | 0 | 0 |
-| `semantics/stddev-stdvar-over-time-step-bucket` — stddev and stdvar over time with unwrap and range == step are the window ending at T, like Loki (fixed) | this change | 0 | 0 |
-| `semantics/stdvar-grouped-binary-marker` — stdvar_over_time under a grouping, a ranking or without a parser answers 200, and with its own by() has Loki's values (fixed) | this change | 0 | 0 |
+| `semantics/stddev-stdvar-over-time-range-window` — stddev and stdvar over time with unwrap and a range that is not the step answer Loki's window (fixed) | #1437 | 0 | 0 |
+| `semantics/stddev-stdvar-over-time-step-bucket` — stddev and stdvar over time with unwrap and range == step are the window ending at T, like Loki (fixed) | #1368 | 0 | 0 |
+| `semantics/stdvar-grouped-binary-marker` — stdvar_over_time under a grouping, a ranking or without a parser answers 200, and with its own by() has Loki's values (fixed) | #1368 | 0 | 0 |
 | `semantics/stream-grouped-sum-skips-parsers` — A sum grouped by stream labels over `\| json` and `\| logfmt` with the errors dropped is counted by VictoriaLogs stats with no parser, li... | #1860 | 0 | 0 |
 | `semantics/sub-second-step-grid` — a query_range step under a second answers a point every step at Loki's millisecond times, a step under a millisecond is Loki's 500 (fixed) | #1004 | 0 | 0 |
-| `semantics/tail-delivers-rows-visible-out-of-order` — A live tail delivers every line of a stream, also when VictoriaLogs makes them searchable out of order (fixed) | TBD-PR | 0 | 0 |
+| `semantics/tail-delivers-rows-visible-out-of-order` — A live tail delivers every line of a stream, also when VictoriaLogs makes them searchable out of order (fixed) | #1535 | 0 | 0 |
 | `semantics/tail-ignores-drop-keep` — Live tail applies drop and keep stages to the labels it sends (fixed) | #1776 | 0 | 0 |
-| `semantics/tail-survives-backend-outage` — A live tail rides out a short VictoriaLogs restart and carries on without repeating or skipping a line (fixed) | TBD-PR | 0 | 0 |
+| `semantics/tail-survives-backend-outage` — A live tail rides out a short VictoriaLogs restart and carries on without repeating or skipping a line (fixed) | #1405 | 0 | 0 |
 | `semantics/topk-bottomk-range-series` — A plain topk/bottomk on query_range ranks every step like Loki; ties at the k-th place follow Loki's map order (fixed) | #736 | 0 | 0 |
 | `semantics/topk-bottomk-without-strips-label` — topk without and bottomk without keep every label of the winning series, like Loki (fixed) | #736 | 0 | 0 |
 | `semantics/topk-grouped-spellings` — topk/bottomk with by()/without() rank k series per group at every step, in every spelling Loki accepts (fixed) | #736 | 0 | 0 |
 | `semantics/topk-over-vector-aggregation` — An aggregation around a topk, bottomk or sort folds what the ranking kept at each step (fixed) | #749 | 0 | 0 |
-| `semantics/transient-backend-failure-is-retried` — A transient VictoriaLogs failure is retried and the client gets the answer Loki gives (fixed) | TBD-PR | 0 | 0 |
+| `semantics/transient-backend-failure-is-retried` — A transient VictoriaLogs failure is retried and the client gets the answer Loki gives (fixed) | #1413 | 0 | 0 |
 | `semantics/unpack-instant-grouped-sum-reads-every-line` — An instant grouped sum of a count or a rate over an unpack answers from stats, not from every line | #1758 | 0 | 0 |
-| `semantics/unwrap-bare-range-exposes-parsed-labels` — a range function with unwrap and no outer aggregation exposes every parsed label although the parser names one key (fixed) | verified against recorded Loki answers in the extraction-list differential | 0 | 0 |
-| `semantics/unwrap-bare-root-series-bucket-merge` — first, last, avg, stddev, stdvar, max and min over time of an unwrapped label after json or logfmt are answered from per-series buckets, ... | verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0) | 0 | 0 |
+| `semantics/unwrap-bare-range-exposes-parsed-labels` — a range function with unwrap and no outer aggregation exposes every parsed label although the parser names one key (fixed) | #1599 | 0 | 0 |
+| `semantics/unwrap-bare-root-series-bucket-merge` — first, last, avg, stddev, stdvar, max and min over time of an unwrapped label after json or logfmt are answered from per-series buckets, ... | #2006 | 0 | 0 |
 | `semantics/unwrap-conversion-error` — An unwrap over a value its conversion rejects fails like Loki, with a 400 SampleExtractionErr (fixed) | #704 | 0 | 0 |
 | `semantics/unwrap-duration-seconds` — `unwrap duration_seconds(label)` is converted like duration(), as Loki does (fixed) | #729 | 0 | 0 |
-| `semantics/unwrap-first-last-per-line-range-longer-than-step` — first_over_time and last_over_time with unwrap over a series per line read Loki's window for a range longer than the step | this change | 0 | 0 |
-| `semantics/unwrap-first-last-range-longer-than-step` — first_over_time and last_over_time with unwrap on query_range answer Loki's window for a range longer than the step (fixed) | this change | 0 | 0 |
+| `semantics/unwrap-first-last-per-line-range-longer-than-step` — first_over_time and last_over_time with unwrap over a series per line read Loki's window for a range longer than the step | #1828 | 0 | 0 |
+| `semantics/unwrap-first-last-range-longer-than-step` — first_over_time and last_over_time with unwrap on query_range answer Loki's window for a range longer than the step (fixed) | #1454 | 0 | 0 |
 | `semantics/unwrap-first-last-range-timestamps` — first_over_time and last_over_time with unwrap answer Loki's query_range timestamps for a range up to the step (fixed) | #1059 | 0 | 0 |
 | `semantics/unwrap-first-last-under-aggregation` — first_over_time and last_over_time with unwrap under an aggregation answer 200 with Loki's series, and Loki's values at an instant (fixed) | #728 | 0 | 0 |
-| `semantics/unwrap-over-time-range-windows` — sum, avg, max and min over time with unwrap answer Loki's window on query_range for a range longer than the step (fixed) | TBD-PR | 0 | 0 |
-| `semantics/unwrap-over-time-short-range-windows` — sum, avg, max and min over time with unwrap and a range shorter than the step answer Loki's window on query_range (fixed) | TBD-PR | 0 | 0 |
+| `semantics/unwrap-over-time-range-windows` — sum, avg, max and min over time with unwrap answer Loki's window on query_range for a range longer than the step (fixed) | #885 | 0 | 0 |
+| `semantics/unwrap-over-time-short-range-windows` — sum, avg, max and min over time with unwrap and a range shorter than the step answer Loki's window on query_range (fixed) | #885 | 0 | 0 |
 | `semantics/unwrap-per-series-identity-label-filter` — A label filter between a json or logfmt parser and an unwrapped label whose name holds an underscore keeps the stream and each line as th... | #1536 | 0 | 0 |
 | `semantics/unwrap-quantile-response-limit` — quantile_over_time over a JSON unwrap answers long ranges from VictoriaLogs value counts, like Loki (fixed) | #731 | 0 | 0 |
 | `semantics/unwrap-range-last-point` — A grouped unwrap range metric has the sample at `end`, like Loki (fixed) | #727 | 0 | 0 |
-| `semantics/unwrap-rate-counter-one-sample-series` — A sum of rate_counter over `\| logfmt` whose every parsed series holds one sample answers Loki's zeros from VictoriaLogs stats (fixed) | TBD-PR | 0 | 0 |
+| `semantics/unwrap-rate-counter-one-sample-series` — A sum of rate_counter over `\| logfmt` whose every parsed series holds one sample answers Loki's zeros from VictoriaLogs stats (fixed) | #915 | 0 | 0 |
 | `semantics/unwrap-rate-ungrouped-sum-per-stream` — An ungrouped sum over rate with unwrap is one series on query_range, like Loki (fixed) | #716 | 0 | 0 |
 | `semantics/unwrap-sample-validity` — unwrap emits no sample for a missing label or a value that does not convert, and converts like Loki (fixed) | #680 | 0 | 0 |
 | `semantics/unwrap-sum-without-collapses` — sum without over an unwrap range function keeps a series per remaining stream label set, like Loki (fixed) | #739 | 0 | 0 |
 | `semantics/vector-aggregation-over-log-selector-status` — topk, bottomk, sort, sort_desc and stddev over a bare log selector answer 500 where Loki answers a 400 parse error (fixed) | #1106 | 0 | 0 |
 | `semantics/without-comparison-inside-ignored` — sum without over a range function filtered by a comparison inside the aggregation sums only the series that pass, like Loki (fixed) | #741 | 0 | 0 |
-| `semantics/without-fold-stream-detected-level` — The series of a per-stream read (a without fold, an unwrap function, topk/bottomk/sort/label_replace over a range function) carry the str... | TBD-PR | 0 | 0 |
+| `semantics/without-fold-stream-detected-level` — The series of a per-stream read (a without fold, an unwrap function, topk/bottomk/sort/label_replace over a range function) carry the str... | #1479 | 0 | 0 |
 | `semantics/without-instant-detected-level-unknown` — an instant without answer retains the detected_level=unknown label Loki puts on a stream with no level | #750 | 0 | 0 |
 | `semantics/without-nested-under-aggregation` — a without nested under an outer aggregation folds level by level, like Loki (fixed) | #746 | 0 | 0 |
 | `semantics/without-over-inner-aggregation-collapses` — sum without over an inner sum by or count_over_time aggregation keeps a series per remaining label set, like Loki (fixed) | #746 | 0 | 0 |
-| `semantics/without-sliding-sum-folded-buckets` — sum without over count_over_time or bytes_over_time on a sliding window reads its buckets folded by VictoriaLogs, with Loki's series and ... | TBD-PR | 0 | 0 |
+| `semantics/without-sliding-sum-folded-buckets` — sum without over count_over_time or bytes_over_time on a sliding window reads its buckets folded by VictoriaLogs, with Loki's series and ... | #915 | 0 | 0 |
 | `severity/otlp-severity-before-vl-1.50` — OTLP rows stored by VictoriaLogs before v1.50 (one `severity` field, no severity_number) get detected_level "Unspecified" / "Info2" (fixed) | #666 | 0 | 0 |
 | `versions/rejected-stats-query-wording-vl-1.47` — The proxy did not recognise VictoriaLogs v1.47 parse errors, so a rejected query was not Loki's 400 (fixed) | #659 | 0 | 0 |
 | `semantics/detected-fields-extracted-suffix` — detected_fields lists a parsed key named like a label of the row's own stream as name_extracted, as Loki does (fixed) | #1928 | 2 | 8 |
@@ -395,73 +396,87 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `drilldown/patterns-range-end-inside-sample` — A patterns range ending inside a 10 s sample lost that sample's lines after the end (fixed) | #1473 | 0 | 0 |
 | `drilldown/patterns-rows-fields` — The sampled /patterns read keeps only the fields mining reads, and a read VictoriaLogs refuses for memory is sent again with fewer rows (... | #1852 | 0 | 0 |
 | `limits/drilldown-series-limit-range-cut-at-trip-step` — A Logs Drilldown range answer over the series limit ends at the step where the limit trips, as on Loki (fixed; -drilldown-series-limit-mo... | #1672 | 0 | 0 |
-| `quality/index-volume-settled-segments` — An instant /index/volume moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window call (fixed) | perf/segmented-volume-cache | 0 | 0 |
-| `semantics/detected-fields-empty-answer` — detected_fields of a query that matches no line answers Loki's empty body (fixed) | TBD-PR | 0 | 0 |
-| `semantics/detected-fields-index-outside-sample` — The Loki profile discovers fields from the sampled lines | TBD-PR | 0 | 0 |
-| `semantics/detected-fields-json-body-filter` — Field discovery preserves a JSON parser before a filter on a body field | TBD-PR | 0 | 0 |
+| `quality/index-volume-settled-segments` — An instant /index/volume moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window call (fixed) | #1043 | 0 | 0 |
+| `semantics/detected-fields-empty-answer` — detected_fields of a query that matches no line answers Loki's empty body (fixed) | #1096 | 0 | 0 |
+| `semantics/detected-fields-index-outside-sample` — The Loki profile discovers fields from the sampled lines | #1711 | 0 | 0 |
+| `semantics/detected-fields-json-body-filter` — Field discovery preserves a JSON parser before a filter on a body field | #1711 | 0 | 0 |
 | `semantics/detected-fields-no-logfmt-token-fields` — detected_fields with a level pill or a field filter lists Loki's fields, not the words of each line (fixed) | #1032 | 0 | 0 |
 | `semantics/instant-parser-probe-window` — The parser probe of an instant query reads the window the query evaluates (fixed) | #1825 | 0 | 0 |
-| `semantics/json-detected-level-error-split` — `sum by (detected_level)` over `\| json` with the parser errors kept, or `\| json \| __error__!=""`, is answered from VictoriaLogs stats,... | perf/detected-level-native-count | 0 | 0 |
-| `semantics/json-metric-step-wider-than-range` — A `\| json` metric whose range is shorter than the step (`[1m]` at a 120 s step) is answered from VictoriaLogs stats over the lines insid... | perf/dlv-step-longer-than-range | 0 | 0 |
+| `semantics/json-detected-level-error-split` — `sum by (detected_level)` over `\| json` with the parser errors kept, or `\| json \| __error__!=""`, is answered from VictoriaLogs stats,... | #996 | 0 | 0 |
+| `semantics/json-metric-step-wider-than-range` — A `\| json` metric whose range is shorter than the step (`[1m]` at a 120 s step) is answered from VictoriaLogs stats over the lines insid... | #1057 | 0 | 0 |
 | `semantics/parser-probe-drop-keeps-range` — Keeping one of `\| json` and `\| logfmt` leaves the range of a metric query in place (fixed) | #1832 | 0 | 0 |
 | `semantics/pattern-line-filter-anchoring` — A pattern line filter (`\|>`, `!>`) keeps exactly the lines Loki's pattern matcher accepts (fixed) | #747 | 0 | 0 |
-| `semantics/patterns-history-window-row-bound` — A 24h patterns range counts its history within the counts row bound, splitting a read only when it does not fit (fixed) | this change | 0 | 0 |
+| `semantics/patterns-history-window-reads` — A long patterns range reads its cached history windows in parallel, answering as before | #1887 | 0 | 0 |
+| `semantics/patterns-history-window-row-bound` — A 24h patterns range counts its history within the counts row bound, splitting a read only when it does not fit (fixed) | #1989 | 0 | 0 |
 | `semantics/query-range-span-reads` — A sparse windowed log query reads its uncached windows in spans, answering as window reads do (fixed) | #1903 | 0 | 0 |
-| `semantics/query-range-window-grid-pieces` — A refreshed windowed log query reads only its newest pieces; the head and tail windows are kept under keys a moved range asks for again (... | this change | 0 | 0 |
+| `semantics/query-range-window-grid-pieces` — A refreshed windowed log query reads only its newest pieces; the head and tail windows are kept under keys a moved range asks for again (... | #1956 | 0 | 0 |
+| `semantics/service-name-stream-filter` — A service_name selector reads only that service's streams when the operator declares service_name a stream label | #1772 | 0 | 0 |
+| `semantics/service-name-stream-route` — A one-service log query reads that service's streams when VictoriaLogs shows, beside the read, that nothing is left out | #1772 | 0 | 0 |
 | `semantics/stream-label-shadowed-by-ingest-json-key` — A metric grouped by a stream label that a JSON line's key shadows in VictoriaLogs groups by the stream label, like Loki (fixed) | #1065 | 0 | 0 |
-| `semantics/ungrouped-mixed-parser-sum-filter` — An ungrouped sum over `\| json \| logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; the pre... | this change | 0 | 0 |
+| `semantics/ungrouped-mixed-parser-sum-filter` — An ungrouped sum over `\| json \| logfmt` with a label filter after the parsers kept one parser and counted too few lines (fixed; the pre... | #1998 | 0 | 0 |
+| `semantics/ungrouped-sum-skips-parsers` — A sum with no clause or an empty by clause of a count_over_time or a rate over bare `\| json` and `\| logfmt` runs no parser and sends no... | #1855 | 0 | 0 |
 | `severity/detected-level-filter-json-level` — `\| detected_level=` filters select different lines than Loki (JSON-level lines, stream level precedence) (fixed) | #1037 | 0 | 0 |
 | `semantics/instant-result-type-missing` — An instant query answers its failure status and a resultType, like Loki (fixed) | #735 | 0 | 0 |
 | `semantics/scalar-sample-time-units` — A scalar instant answer is stamped in integer milliseconds, like Loki (fixed) | #752 | 0 | 0 |
-| `semantics/proxy-rejects-valid-logql` — LogQL Loki accepts that the proxy rejected: comments, signed and compound offsets, logfmt flags (fixed) | pending | 1 | 3 |
+| `semantics/proxy-rejects-valid-logql` — LogQL Loki accepts that the proxy rejected: comments, signed and compound offsets, logfmt flags (fixed) | #1210 | 1 | 3 |
 | `drilldown/index_volume/end-millisecond-rounding` — The last index volume sample is stamped at the end rounded up to the millisecond (fixed) | #1048 | 0 | 0 |
 | `drilldown/patterns-non-selector-query` — /patterns with a query that is not a bare stream selector is a 400, as in Loki (fixed; the proxy once answered patterns for its selector) | #554 | 0 | 0 |
-| `limits/max-query-length-default` — With no limit configured, a range longer than Loki's default max_query_length (721h) fails as in Loki (fixed) | pending | 0 | 0 |
-| `limits/max-query-length-volume-range-exempt` — index/volume_range is not bound by max_query_length, only by the 11,000-point resolution, as Loki (fixed) | pending | 0 | 0 |
-| `limits/max-query-length-volume-whole-seconds` — index/volume checks max_query_length on a start and end rounded down to whole seconds, as Loki (fixed) | pending | 0 | 0 |
+| `limits/max-query-length-default` — With no limit configured, a range longer than Loki's default max_query_length (721h) fails as in Loki (fixed) | #1489 | 0 | 0 |
+| `limits/max-query-length-volume-range-exempt` — index/volume_range is not bound by max_query_length, only by the 11,000-point resolution, as Loki (fixed) | #1489 | 0 | 0 |
+| `limits/max-query-length-volume-whole-seconds` — index/volume checks max_query_length on a start and end rounded down to whole seconds, as Loki (fixed) | #1489 | 0 | 0 |
 | `quality/index-stats-default-window` — index/stats without start reads Loki's default hour before end (or now), or `since` (fixed) | #988 | 0 | 0 |
 | `semantics/binary-division-by-zero-nan` — A zero divisor of `/` and `%` is NaN, like Loki (fixed) | #745 | 0 | 0 |
-| `semantics/binary-on-without-label-list-accepted` — A binary operation with `on` and no label list (`+ on 1`, `% on rate(...)`) is accepted (fixed) | TBD-PR | 0 | 0 |
-| `semantics/comments-signed-compound-offsets` — `#` comments, negative offsets and compound durations parse and answer like Loki | pending | 0 | 0 |
+| `semantics/binary-on-without-label-list-accepted` — A binary operation with `on` and no label list (`+ on 1`, `% on rate(...)`) is accepted (fixed) | #1450 | 0 | 0 |
+| `semantics/comments-signed-compound-offsets` — `#` comments, negative offsets and compound durations parse and answer like Loki | #1209 | 0 | 0 |
 | `semantics/count-values-unsupported` — count_values() is rejected with Loki's own parse error, not a proxy-only message (fixed) | #860 | 0 | 0 |
-| `semantics/format-query-parse-like-loki` — format_query answers a query it cannot parse 400 with the parser's message as JSON (fixed) | router checks (internal/proxy/patterns.go) | 0 | 0 |
+| `semantics/format-query-parse-like-loki` — format_query answers a query it cannot parse 400 with the parser's message as JSON (fixed) | #1417 | 0 | 0 |
 | `semantics/ip-label-filter-invalid-pattern` — An ip() label filter with an invalid pattern is Loki's 400 with Loki's text (fixed) | #1239 | 0 | 0 |
 | `semantics/label-filter-number-literal-scan` — A label filter reads its number, duration and bytes literals as Loki's lexer does (fixed) | #1248 | 0 | 0 |
 | `semantics/label-filter-regex-parse-error` — A label filter, drop or keep regex Loki cannot parse is Loki's 400, reported in Loki's order (fixed) | #1242 | 0 | 0 |
-| `semantics/label-list-trailing-comma` — A label list with a trailing, doubled or leading comma, an empty drop or keep, or two names without a comma is Loki's 400 with Loki's tex... | this change | 0 | 0 |
+| `semantics/label-list-trailing-comma` — A label list with a trailing, doubled or leading comma, an empty drop or keep, or two names without a comma is Loki's 400 with Loki's tex... | #1333 | 0 | 0 |
 | `semantics/line-filter-error-quotes-the-run` — A line filter error quotes the run of line filters Loki builds together and names the filter Loki names (fixed) | #1242 | 0 | 0 |
-| `semantics/log-query-default-limit` — A range log query that sends no limit gets Loki's default of 100 entries (fixed) | pending | 0 | 0 |
+| `semantics/log-query-default-limit` — A range log query that sends no limit gets Loki's default of 100 entries (fixed) | #1476 | 0 | 0 |
 | `semantics/log-range-default-window` — A log query_range without start or end reads the hour before now, as Loki does (fixed) | #1832 | 0 | 0 |
-| `semantics/logql-unicode-runes` — LogQL reads the characters of every Unicode category as Loki's lexer does: only an ASCII digit starts a number, and the parser returns on... | this change | 0 | 0 |
+| `semantics/logql-unicode-runes` — LogQL reads the characters of every Unicode category as Loki's lexer does: only an ASCII digit starts a number, and the parser returns on... | #1316 | 0 | 0 |
 | `semantics/loki-error-phase-order` — A query with two errors answers the one Loki answers, in Loki's order of checks (fixed; residuals open) | #1580 | 0 | 0 |
-| `semantics/metadata-routes-validate-before-selector-rule` — Metadata routes report Loki's validation error of a query before `only label matchers` or `only log selector` (fixed for the tree checks) | TBD-PR | 0 | 0 |
-| `semantics/nested-calls-linear-work` — The rewrite of alternative log ranges no longer doubles its work per level of nested label_replace calls, and nested calls are accepted a... | this change | 0 | 0 |
-| `semantics/nested-calls-read-once` — Queries that nest label_replace calls deeply are parsed, validated and respelled once per request in time that grows with their length, a... | this change | 0 | 0 |
+| `semantics/metadata-routes-validate-before-selector-rule` — Metadata routes report Loki's validation error of a query before `only label matchers` or `only log selector` (fixed for the tree checks) | #1434 | 0 | 0 |
+| `semantics/nested-calls-linear-work` — The rewrite of alternative log ranges no longer doubles its work per level of nested label_replace calls, and nested calls are accepted a... | #1649 | 0 | 0 |
+| `semantics/nested-calls-read-once` — Queries that nest label_replace calls deeply are parsed, validated and respelled once per request in time that grows with their length, a... | #1651 | 0 | 0 |
 | `semantics/pattern-line-filter-invalid-captures` — A pattern line filter with consecutive or named captures is Loki's 400 with Loki's text (fixed) | #1239 | 0 | 0 |
-| `semantics/proxy-accepts-invalid-logql` — Queries Loki rejects with 400 are rejected by the proxy with Loki's parse error (fixed) | pending | 0 | 0 |
-| `semantics/quantile-over-time-parameter-required` — quantile_over_time without its quantile is rejected with Loki's parse error at validation (fixed) | TBD-PR | 0 | 0 |
-| `semantics/query-stats-shards-empty-pieces` — A repeated log query reports as shards only the 1h pieces that hold a returned entry, like Loki; the first answer of a query text reports... | fix/query-stats-shards-pieces-with-data | 0 | 0 |
-| `semantics/request-form-decode-like-loki` — The URL query and the form body are decoded before any parameter is read (fixed) | router checks (internal/proxy/route_gate.go) | 0 | 0 |
-| `semantics/router-method-not-allowed-like-loki` — A method a Loki read route does not serve answers 405 with no body (fixed) | router checks (internal/proxy/route_gate.go) | 0 | 0 |
-| `semantics/router-unknown-paths-and-redirects-like-loki` — Unknown paths answer 404 page not found and paths Loki cleans answer an empty 301 (fixed) | router checks (internal/proxy/route_gate.go) | 0 | 0 |
-| `semantics/sort-grouping-accepted` — sort and sort_desc with a grouping clause are rejected with Loki's parse error (fixed) | TBD-PR | 0 | 0 |
-| `semantics/stage-after-unwrap-accepted` — A stage after `unwrap` in a range aggregation (`\| unwrap c \| drop __error__`) is accepted where Loki answers a syntax error (fixed) | TBD-PR | 0 | 0 |
-| `semantics/stage-name-followed-by-more-of-stage` — A stage that opens with a name followed by more of the stage (`\| a, b`, `\| a .5`, `\| a:b`) is Loki's 400 with Loki's text (fixed) | this change | 0 | 0 |
+| `semantics/proxy-accepts-invalid-logql` — Queries Loki rejects with 400 are rejected by the proxy with Loki's parse error (fixed) | #1213 | 0 | 0 |
+| `semantics/quantile-over-time-parameter-required` — quantile_over_time without its quantile is rejected with Loki's parse error at validation (fixed) | #1434 | 0 | 0 |
+| `semantics/query-stats-shards-empty-pieces` — A repeated log query reports as shards only the 1h pieces that hold a returned entry, like Loki; the first answer of a query text reports... | #1376 | 0 | 0 |
+| `semantics/request-form-decode-like-loki` — The URL query and the form body are decoded before any parameter is read (fixed) | #1417 | 0 | 0 |
+| `semantics/router-method-not-allowed-like-loki` — A method a Loki read route does not serve answers 405 with no body (fixed) | #1417 | 0 | 0 |
+| `semantics/router-unknown-paths-and-redirects-like-loki` — Unknown paths answer 404 page not found and paths Loki cleans answer an empty 301 (fixed) | #1417 | 0 | 0 |
+| `semantics/sort-grouping-accepted` — sort and sort_desc with a grouping clause are rejected with Loki's parse error (fixed) | #1434 | 0 | 0 |
+| `semantics/stage-after-unwrap-accepted` — A stage after `unwrap` in a range aggregation (`\| unwrap c \| drop __error__`) is accepted where Loki answers a syntax error (fixed) | #1450 | 0 | 0 |
+| `semantics/stage-name-followed-by-more-of-stage` — A stage that opens with a name followed by more of the stage (`\| a, b`, `\| a .5`, `\| a:b`) is Loki's 400 with Loki's text (fixed) | #1344 | 0 | 0 |
 | `semantics/step-duration-grammar-wider-than-loki` — the proxy accepted step durations Loki rejects (`1.5s`, `500us`, `1h30m5.5s`) where Loki answers 400 (fixed) | #1419 | 0 | 0 |
 | `semantics/step-nonpositive-or-unparsable-is-400` — query_range with a step of 0, a negative step or an unparsable step answers 400 as Loki does, not an empty 200 (fixed) | #1419 | 0 | 0 |
 | `semantics/topk-first-argument-error-text` — A topk or bottomk whose first argument is not a number followed by a comma is answered with Loki's parse error (fixed) | #1558 | 0 | 0 |
-| `semantics/unwrap-in-log-query` — A log query with an unwrap stage is accepted where Loki answers a syntax error (fixed) | TBD-PR | 0 | 0 |
+| `semantics/unwrap-in-log-query` — A log query with an unwrap stage is accepted where Loki answers a syntax error (fixed) | #1450 | 0 | 0 |
 | `semantics/unwrap-unknown-conversion-function-accepted` — `unwrap foo(c)`, a conversion function Loki does not have, is accepted (fixed) | #1661 | 0 | 0 |
+| `limits/helm-chart-args-are-binary-flags` — Every argument the Helm chart renders is a flag the binary declares, so a default install starts | #394 | 0 | 0 |
+| `quality/cache-disk-rebuild-readahead` — The disk cache index rebuild at start-up reads the file ahead, and the remaining cache items of issue 1767 carry recorded decisions | #1853 | 0 | 0 |
+| `quality/cache-eviction-and-sizing-signals` — The cache says why entries leave or never enter each tier, keeps reused entries longer, and says when a larger cache would help | ["#1779", "#1801"] | 0 | 0 |
+| `quality/cache-restart-warm-handover` — A rolling restart keeps the response cache warm: flushed on shutdown, warmed before ready, restored from peers onto a new disk | ["#1777", "#1778", "#1788", "#1794", "#1799"] | 0 | 0 |
+| `quality/caller-authentication` — Optional caller authentication with Basic and bearer credentials, without TLS | #1797 | 0 | 0 |
+| `quality/chart-image-digest` — The chart can pin the released image by digest, and each release publishes that digest | #1792 | 0 | 0 |
+| `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
+| `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
+| `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
+| `quality/secrets-outside-process-arguments` — The proxy reads its secrets from files or the environment, so none is in the process command line | #1790 | 0 | 0 |
 | `semantics/ip-filter-ipv4-after-dot-run` — An IPv4 ip() filter does not match an address after a run of dots that a digit or a dot precedes (fixed) | #1273 | 0 | 0 |
 | `semantics/ip-filter-ipv4-after-hex-colon` — An IPv4 ip() filter finds an address after hex digits and colons where Loki's scan finds it (fixed) | #1491 | 0 | 0 |
-| `semantics/keep-drop-blank-name-prints-back` — A keep or drop that lists only a blank Loki reads as a name (`\| keep\\v`, `\| drop\\u00a0`) prints as `\| keep \\v`, and a range aggrega... | TBD-PR | 0 | 0 |
-| `semantics/keyword-fold-runes-read-as-keyword` — A keyword written with the Kelvin sign for a k or U+0130 for an i (`topK(`, `avg_over_tİme(`, `wİthout`) is the lower case query, as in L... | this change | 0 | 0 |
+| `semantics/keep-drop-blank-name-prints-back` — A keep or drop that lists only a blank Loki reads as a name (`\| keep\\v`, `\| drop\\u00a0`) prints as `\| keep \\v`, and a range aggrega... | #1494 | 0 | 0 |
+| `semantics/keyword-fold-runes-read-as-keyword` — A keyword written with the Kelvin sign for a k or U+0130 for an i (`topK(`, `avg_over_tİme(`, `wİthout`) is the lower case query, as in L... | #1544 | 0 | 0 |
 | `semantics/line-filter-invalid-utf8` — A \|= or != line filter whose text is not UTF-8 answers like Loki (fixed) | #1236 | 0 | 0 |
-| `semantics/loki-keyword-label-names` — A label cannot be called after a word Loki's lexer reads as a keyword (of, bool, offset, unwrap, json, regexp, logfmt, unpack, pattern, l... | this change | 0 | 0 |
-| `semantics/parser-reads-unicode-blank-as-white-space` — The proxy's LogQL parser reads a blank that is no ASCII one (U+00A0, U+0085, U+2003, U+3000, a vertical tab, a form feed) between two tok... | TBD-PR | 0 | 0 |
-| `semantics/raw-nul-in-string-literal-accepted` — A NUL byte inside a quoted or backquoted string, or a comment, of a query is Loki's lexer error, with Loki's text and position (fixed) | this change | 0 | 0 |
-| `semantics/reserved-field-name-case-outbound` — A label named _time, _stream or _stream_id in another letter case (_TIME, _Stream_ID) is filtered as the field it is, through a copy into... | this change | 0 | 0 |
-| `semantics/set-operation-folded-literal-operand` — A set operation with a literal operand that is an arithmetic expression (`and 1 + 2`) is rejected with Loki's folded literal (fixed) | TBD-PR | 0 | 0 |
+| `semantics/loki-keyword-label-names` — A label cannot be called after a word Loki's lexer reads as a keyword (of, bool, offset, unwrap, json, regexp, logfmt, unpack, pattern, l... | #1303 | 0 | 0 |
+| `semantics/parser-reads-unicode-blank-as-white-space` — The proxy's LogQL parser reads a blank that is no ASCII one (U+00A0, U+0085, U+2003, U+3000, a vertical tab, a form feed) between two tok... | #1450 | 0 | 0 |
+| `semantics/raw-nul-in-string-literal-accepted` — A NUL byte inside a quoted or backquoted string, or a comment, of a query is Loki's lexer error, with Loki's text and position (fixed) | #1544 | 0 | 0 |
+| `semantics/reserved-field-name-case-outbound` — A label named _time, _stream or _stream_id in another letter case (_TIME, _Stream_ID) is filtered as the field it is, through a copy into... | #1313 | 0 | 0 |
+| `semantics/set-operation-folded-literal-operand` — A set operation with a literal operand that is an arithmetic expression (`and 1 + 2`) is rejected with Loki's folded literal (fixed) | #1434 | 0 | 0 |
 | `semantics/translator-reads-binary-operation-text` — The string translator reads a binary operation's operator, numbers and vector matching from its text; the proxy serves the plan's text, w... | #1661 | 0 | 0 |
 | `semantics/translator-reads-blank-before-range-call-as-text` — A range function spelled with a blank before its parenthesis is answered as Loki reads it (fixed: the request rewrite writes the call wit... | #1644 | 0 | 0 |
 | `semantics/translator-reads-parenthesized-metric-as-text` — A metric query wrapped whole in parentheses is answered as Loki reads it (fixed: the request rewrite removes the parentheses, which the s... | #1644 | 0 | 0 |
@@ -472,6 +487,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/unwrap-identity-nan-partials` — A parser's series whose value is NaN answers 0 or leaves the sum over the series (fixed) | #1667 | 0 | 0 |
 | `semantics/unwrap-name-before-parenthesis-accepted` — An unwrap of a name that is no conversion followed by a parenthesis (`\| unwrap x(a)`) is Loki's syntax error, and the proxy answers it (... | #1661 | 0 | 0 |
 | `semantics/vector-call-blank-before-parenthesis-as-query` — A vector(n) operand spelled with blanks around its parenthesis is answered from the constant, as Loki reads it (fixed: the request rewrit... | #1644 | 0 | 0 |
-| `semantics/zero-range-metric` — A range metric over a zero range is answered with Loki's empty result, and absent_over_time over one with Loki's 1 at every step (fixed) | TBD-PR | 0 | 0 |
+| `semantics/zero-range-metric` — A range metric over a zero range is answered with Loki's empty result, and absent_over_time over one with Loki's 1 at every step (fixed) | #1434 | 0 | 0 |
+| `versions/backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | #1354 | 0 | 0 |
 | `versions/capabilities-floor-vs-matrix` — logsql.Capabilities treated VictoriaLogs below v1.40 as unsupported while the matrix claimed v1.30 (fixed) | #659 | 0 | 0 |
-| `versions/release-unknown-behind-vmauth` — Behind vmauth the proxy never learned the VictoriaLogs release, so release-only gates stayed off (fixed by naming the version source) | #1769 | 0 | 0 |
+| `versions/release-unknown-behind-vmauth` — Behind vmauth the proxy never learned the VictoriaLogs release, so release-only gates stayed off (fixed by naming the version source) | #1774 | 0 | 0 |
