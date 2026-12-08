@@ -29,6 +29,8 @@ func (p *Proxy) handleReady(w http.ResponseWriter, r *http.Request) {
 		warming = "response cache warming"
 	case p.labelValuesIndexedCache && !p.labelValuesIndexWarmReady.Load():
 		warming = "label values index warming"
+	case p.deleteTombstonesWarming():
+		warming = "delete tombstones syncing with VictoriaLogs"
 	}
 	if warming != "" {
 		w.WriteHeader(http.StatusServiceUnavailable)

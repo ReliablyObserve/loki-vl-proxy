@@ -91,6 +91,13 @@ func (p *Proxy) scopeFingerprint(ctx context.Context, orgID string) string {
 	if orgID == "" {
 		return namespace
 	}
+	// A tenant with a delete known carries its delete generation and active
+	// tombstones (delete_tombstones.go): answers cached before a delete are
+	// not read again, and answers computed under a tombstone are kept apart.
+	if del := p.deleteScopeForOrg(ctx, orgID); del != "" {
+		sum := sha256.Sum256([]byte(namespace + orgID + "\n" + del))
+		return hex.EncodeToString(sum[:])
+	}
 	sum := sha256.Sum256([]byte(namespace + orgID))
 	return hex.EncodeToString(sum[:])
 }

@@ -2082,6 +2082,8 @@
     "internal/proxy/delete_route_test.go | delete-api-requires-token",
     "internal/proxy/delete_route_test.go | loki_api_v1_delete",
     "internal/proxy/delete_route_test.go | semantics/delete-route-disabled-like-loki",
+    "internal/proxy/delete_tombstones_peer_test.go | semantics/delete-api-via-victorialogs",
+    "internal/proxy/delete_tombstones_test.go | semantics/delete-api-via-victorialogs",
     "internal/proxy/detected_backend_failure_test.go | semantics/detected-fields-scan-budget-answer",
     "internal/proxy/detected_backend_failure_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_fields_empty_answer_test.go | loki_api_v1_detected_fields",
@@ -4467,7 +4469,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1088,
+      "go": 1090,
       "playwright": 3
     },
     "page_kinds": {

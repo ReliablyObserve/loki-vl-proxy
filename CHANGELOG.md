@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki hides them
+  from the moment its compactor receives a delete request (its queriers filter them out of every log and metric
+  read), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
+  `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
+  the task's tenant, id and filter, and every read of the tenant's rows (`/select/logsql/query`, `stats_query`,
+  `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)` for each tombstone, which VictoriaLogs
+  ANDs with the query and every subquery. The tombstone is pushed to every peer of the peer cache (the everywhere
+  class, as held refusals travel), so the fleet hides the rows within a push; every replica also reads
+  VictoriaLogs' task list (`GET /delete/active_tasks`) every `-delete-tombstone-sync-interval` (1m) and at startup,
+  which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with
+  the list's filter and retires a tombstone whose task is gone: a task leaves the list when every vlstorage node
+  finished it. A cancel retires the task's tombstone. A refused list (a vlstorage node down, the delete API off)
+  keeps the set; `-delete-tombstone-max-age` (168h) is the safety net. The tenant's cache identity carries its
+  delete generation (the largest task id seen, kept in the primary cache) and the digest of its active task ids, so
+  an answer cached before the delete is not read again and an answer computed under a tombstone is kept apart; the
+  reads of a tenant with no delete known keep their identities. Readiness waits up to 30s for the first read of
+  the task list. Off with `-delete-tombstones=false`. A tenant's answers from the index
+  segments, Drilldown's last answers and the settled epoch are fenced on every replica that learns of the delete, as
+  they were on the replica that served it.
+
 ## [2.449.0] - 2026-12-09
 
 ### Performance

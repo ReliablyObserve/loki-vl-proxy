@@ -1818,6 +1818,8 @@
     ],
     "semantics/delete-api-via-victorialogs": [
       "internal/proxy/delete_api_test.go",
+      "internal/proxy/delete_tombstones_peer_test.go",
+      "internal/proxy/delete_tombstones_test.go",
       "internal/queryplan/lower/delete_filter_test.go"
     ],
     "semantics/delete-route-disabled-like-loki": [
@@ -4758,6 +4760,12 @@
       "delete-api-requires-token",
       "loki_api_v1_delete",
       "semantics/delete-route-disabled-like-loki"
+    ],
+    "internal/proxy/delete_tombstones_peer_test.go": [
+      "semantics/delete-api-via-victorialogs"
+    ],
+    "internal/proxy/delete_tombstones_test.go": [
+      "semantics/delete-api-via-victorialogs"
     ],
     "internal/proxy/detected_backend_failure_test.go": [
       "semantics/detected-fields-scan-budget-answer",
@@ -8902,7 +8910,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1091,
+  "tests_with_markers": 1093,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

@@ -1,0 +1,656 @@
+package proxy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+)
+
+// Delete tombstones: Loki hides the lines of a delete request from the moment
+// its compactor receives it (its queriers filter them out of every log and
+// metric read), while VictoriaLogs shows them until its delete task has
+// rewritten the parts that hold them, node by node. A tombstone is a delete
+// task the proxy knows of: the VictoriaLogs tenant it runs for, its task id and
+// its filter. While a tenant has tombstones, every read of its rows (the paths
+// of readsQueryRows, and tail) carries `extra_filters=-(<filter>)` for each,
+// which VictoriaLogs ANDs with the query and every subquery, so the rows the
+// task will remove are left out at once, on this replica.
+//
+// A tombstone is created by this replica's delete handler (createDelete), by a
+// peer's push (every replica of the ring hears a delete within a push: the
+// everywhere class of the peer cache, as held refusals travel) and by the sync
+// with VictoriaLogs' task list (/delete/active_tasks, every
+// -delete-tombstone-sync-interval and at startup), which also retires a
+// tombstone whose task is gone: a task leaves the list when every vlstorage
+// node finished it. The list is the record: a replica that missed a push, or
+// restarted, rebuilds from it; a task submitted to VictoriaLogs directly is
+// found there too. A tombstone also expires after -delete-tombstone-max-age.
+//
+// Cache identity: the tenant's scope fingerprint (scopeFingerprint, which every
+// cache identity of the tenant carries) gains the tenant's delete generation
+// and the digest of its active task ids (deleteTombstones.scope). The
+// generation is the largest task id the replica has seen for the tenant (a
+// task id is VictoriaLogs' nanosecond timestamp of the request), stored in the
+// primary cache so a restart finds it: keys go (g0, none) before a delete,
+// (g1, D) while the task runs and (g1, none) after, never back, so an answer
+// cached before the delete is not read again, and one computed under the
+// tombstone, which is correct, ages out under its own key.
+
+const (
+	// DefaultDeleteTombstoneSyncInterval is how often a replica reads VictoriaLogs' active delete tasks.
+	DefaultDeleteTombstoneSyncInterval = time.Minute
+	// DefaultDeleteTombstoneMaxAge bounds a tombstone's life when its task is never seen to end.
+	DefaultDeleteTombstoneMaxAge = 7 * 24 * time.Hour
+	// deleteTombstoneReadyWait is how long readiness waits for the first sync with VictoriaLogs.
+	deleteTombstoneReadyWait = 30 * time.Second
+	// deleteTombstoneGenTTL keeps a tenant's generation in the cache across restarts; a lost entry only costs
+	// the tenant's cached answers once.
+	deleteTombstoneGenTTL = answerSettledEpochTTL
+	// deleteTombstoneGenRecheck bounds how often a replica re-reads a tenant's stored generation.
+	deleteTombstoneGenRecheck = answerSettledEpochRecheck
+	// deleteTombstoneGenKeyPrefix starts the cache keys of a tenant's delete generation.
+	deleteTombstoneGenKeyPrefix = "delete-gen:v1:"
+	// deleteTombstoneSyncKeyPrefix starts the peer keys of pushed tombstones.
+	deleteTombstoneSyncKeyPrefix = cache.EverywherePrefix + "deltomb:v1:"
+	// deleteTombstoneOperation labels the internal operation metrics of this file.
+	deleteTombstoneOperation = "delete_tombstones"
+	vlTailPath               = "/select/logsql/tail"
+)
+
+// vlTenant is a VictoriaLogs tenant, AccountID and ProjectID in decimal.
+type vlTenant struct {
+	Account string `json:"a"`
+	Project string `json:"p"`
+}
+
+func (t vlTenant) String() string { return t.Account + ":" + t.Project }
+
+// deleteTombstone is one delete task the proxy hides the rows of. Query, Start
+// and End are the Loki request the task came from, known when a replica of the
+// ring accepted it; a tombstone rebuilt from VictoriaLogs' list has only the
+// filter.
+type deleteTombstone struct {
+	Tenant  vlTenant `json:"t"`
+	TaskID  string   `json:"id"`
+	Filter  string   `json:"f"`
+	Query   string   `json:"q,omitempty"`
+	Start   int64    `json:"s,omitempty"` // unix ns
+	End     int64    `json:"e,omitempty"` // unix ns
+	Created int64    `json:"c"`           // unix ms
+	Expires int64    `json:"x"`           // unix ms
+	// Retired marks a pushed retirement (a cancel): the task id is dropped.
+	Retired bool `json:"r,omitempty"`
+}
+
+// deleteTombstones is a replica's set of tombstones, by VictoriaLogs tenant,
+// with each tenant's delete generation.
+type deleteTombstones struct {
+	c      *cache.Cache // generation store; nil keeps generations in memory only
+	maxAge time.Duration
+
+	mu       sync.RWMutex
+	byTenant map[vlTenant]map[string]*deleteTombstone
+	gen      map[vlTenant]deleteGen
+	scopes   map[vlTenant]string
+
+	synced    atomic.Bool
+	syncedAt  atomic.Int64 // unix ms of the last successful sync
+	startedAt time.Time
+}
+
+type deleteGen struct {
+	gen    int64
+	readAt int64
+}
+
+func newDeleteTombstones(c *cache.Cache, maxAge time.Duration) *deleteTombstones {
+	if maxAge <= 0 {
+		maxAge = DefaultDeleteTombstoneMaxAge
+	}
+	return &deleteTombstones{
+		c: c, maxAge: maxAge,
+		byTenant:  map[vlTenant]map[string]*deleteTombstone{},
+		gen:       map[vlTenant]deleteGen{},
+		scopes:    map[vlTenant]string{},
+		startedAt: cache.Now(),
+	}
+}
+
+// taskGen is the generation a task id carries: VictoriaLogs' nanosecond
+// timestamp of the request, or 0 for an id of another form.
+func taskGen(taskID string) int64 {
+	n, err := strconv.ParseInt(taskID, 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// add holds t and reports whether it is new to the set. The tenant's generation
+// moves to the task's when later.
+func (d *deleteTombstones) add(t *deleteTombstone) bool {
+	if d == nil || t == nil || t.TaskID == "" || t.Filter == "" {
+		return false
+	}
+	now := cache.Now()
+	if t.Expires == 0 || t.Expires > now.Add(d.maxAge).UnixMilli() {
+		t.Expires = now.Add(d.maxAge).UnixMilli()
+	}
+	if t.Created == 0 {
+		t.Created = now.UnixMilli()
+	}
+	d.mu.Lock()
+	set := d.byTenant[t.Tenant]
+	if set == nil {
+		set = map[string]*deleteTombstone{}
+		d.byTenant[t.Tenant] = set
+	}
+	_, known := set[t.TaskID]
+	if !known {
+		set[t.TaskID] = t
+	} else if cur := set[t.TaskID]; cur.Query == "" && t.Query != "" {
+		cur.Query, cur.Start, cur.End = t.Query, t.Start, t.End // a pushed original after a rebuild
+	}
+	d.raiseGenLocked(t.Tenant, taskGen(t.TaskID), now)
+	delete(d.scopes, t.Tenant)
+	d.mu.Unlock()
+	return !known
+}
+
+// retire drops the tenant's tombstone of taskID and reports whether one was held.
+func (d *deleteTombstones) retire(tenant vlTenant, taskID string) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	set := d.byTenant[tenant]
+	if _, ok := set[taskID]; !ok {
+		return false
+	}
+	delete(set, taskID)
+	if len(set) == 0 {
+		delete(d.byTenant, tenant)
+	}
+	delete(d.scopes, tenant)
+	return true
+}
+
+// raiseGenLocked moves the tenant's generation to gen when later, in memory
+// and in the cache.
+func (d *deleteTombstones) raiseGenLocked(tenant vlTenant, gen int64, now time.Time) {
+	cur := d.gen[tenant]
+	if gen <= cur.gen {
+		return
+	}
+	d.gen[tenant] = deleteGen{gen: gen, readAt: now.UnixNano()}
+	delete(d.scopes, tenant)
+	if d.c != nil {
+		d.c.SetWithTTL(deleteTombstoneGenKey(tenant), strconv.AppendInt(nil, gen, 10), deleteTombstoneGenTTL)
+	}
+}
+
+func deleteTombstoneGenKey(tenant vlTenant) string {
+	return deleteTombstoneGenKeyPrefix + tenant.Account + ":" + tenant.Project
+}
+
+// generation is the tenant's delete generation, 0 for a tenant with no delete
+// this replica or the cache knows of. The cache is read at most once per
+// deleteTombstoneGenRecheck.
+func (d *deleteTombstones) generation(tenant vlTenant) int64 {
+	if d == nil {
+		return 0
+	}
+	now := cache.Now()
+	d.mu.RLock()
+	cur, ok := d.gen[tenant]
+	d.mu.RUnlock()
+	if ok && now.UnixNano()-cur.readAt < int64(deleteTombstoneGenRecheck) {
+		return cur.gen
+	}
+	var stored int64
+	if d.c != nil {
+		if raw, found := d.c.Get(deleteTombstoneGenKey(tenant)); found {
+			stored, _ = strconv.ParseInt(string(raw), 10, 64)
+		}
+	}
+	d.mu.Lock()
+	cur = d.gen[tenant]
+	if stored > cur.gen {
+		cur.gen = stored
+		delete(d.scopes, tenant)
+	}
+	cur.readAt = now.UnixNano()
+	d.gen[tenant] = cur
+	d.mu.Unlock()
+	return cur.gen
+}
+
+// active is the tenant's live tombstones, by task id.
+func (d *deleteTombstones) active(tenant vlTenant) []*deleteTombstone {
+	if d == nil {
+		return nil
+	}
+	now := cache.Now().UnixMilli()
+	d.mu.RLock()
+	set := d.byTenant[tenant]
+	out := make([]*deleteTombstone, 0, len(set))
+	for _, t := range set {
+		if t.Expires > now {
+			out = append(out, t)
+		}
+	}
+	d.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].TaskID < out[j].TaskID })
+	return out
+}
+
+// extraFilters is what the tenant's reads of rows carry: one negated filter
+// per tombstone.
+func (d *deleteTombstones) extraFilters(tenant vlTenant) []string {
+	active := d.active(tenant)
+	if len(active) == 0 {
+		return nil
+	}
+	out := make([]string, len(active))
+	for i, t := range active {
+		out[i] = "-(" + t.Filter + ")"
+	}
+	return out
+}
+
+// scope is the part of the tenant's cache identity its deletes decide: "" for
+// a tenant with no delete known, else its generation and the digest of its
+// active task ids. The same on every replica that knows the same tasks.
+func (d *deleteTombstones) scope(tenant vlTenant) string {
+	if d == nil {
+		return ""
+	}
+	gen := d.generation(tenant)
+	if gen == 0 {
+		return ""
+	}
+	d.mu.RLock()
+	s, ok := d.scopes[tenant]
+	d.mu.RUnlock()
+	if ok {
+		return s
+	}
+	var b strings.Builder
+	b.WriteString("del:")
+	b.WriteString(strconv.FormatInt(gen, 36))
+	if active := d.active(tenant); len(active) > 0 {
+		h := sha256.New()
+		for _, t := range active {
+			h.Write([]byte(t.TaskID))
+			h.Write([]byte{0})
+		}
+		b.WriteByte(':')
+		b.WriteString(hex.EncodeToString(h.Sum(nil)[:8]))
+	}
+	s = b.String()
+	d.mu.Lock()
+	d.scopes[tenant] = s
+	d.mu.Unlock()
+	return s
+}
+
+// expire drops tombstones past their max age and reports how many.
+func (d *deleteTombstones) expire(now time.Time) int {
+	if d == nil {
+		return 0
+	}
+	ms := now.UnixMilli()
+	n := 0
+	d.mu.Lock()
+	for tenant, set := range d.byTenant {
+		for id, t := range set {
+			if t.Expires <= ms {
+				delete(set, id)
+				delete(d.scopes, tenant)
+				n++
+			}
+		}
+		if len(set) == 0 {
+			delete(d.byTenant, tenant)
+		}
+	}
+	d.mu.Unlock()
+	return n
+}
+
+// count is the number of tombstones held, over every tenant.
+func (d *deleteTombstones) count() int {
+	if d == nil {
+		return 0
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	n := 0
+	for _, set := range d.byTenant {
+		n += len(set)
+	}
+	return n
+}
+
+// retireUnlisted drops every held tombstone whose task VictoriaLogs' active
+// task list no longer has, and reports how many. A task over several tenants
+// is not one the proxy runs; it is hidden by none.
+func (d *deleteTombstones) retireUnlisted(tasks []vlDeleteTask) (retired int) {
+	if d == nil {
+		return 0
+	}
+	listed := map[vlTenant]map[string]struct{}{}
+	for _, t := range tasks {
+		if len(t.TenantIDs) != 1 || t.TaskID == "" {
+			continue
+		}
+		tenant := vlTenant{Account: strconv.FormatUint(uint64(t.TenantIDs[0].AccountID), 10), Project: strconv.FormatUint(uint64(t.TenantIDs[0].ProjectID), 10)}
+		if listed[tenant] == nil {
+			listed[tenant] = map[string]struct{}{}
+		}
+		listed[tenant][t.TaskID] = struct{}{}
+	}
+	type held struct {
+		tenant vlTenant
+		id     string
+	}
+	var gone []held
+	d.mu.RLock()
+	for tenant, set := range d.byTenant {
+		for id := range set {
+			if _, ok := listed[tenant][id]; !ok {
+				gone = append(gone, held{tenant, id})
+			}
+		}
+	}
+	d.mu.RUnlock()
+	for _, g := range gone {
+		if d.retire(g.tenant, g.id) {
+			retired++
+		}
+	}
+	return retired
+}
+
+// vlTenantForOrg is the VictoriaLogs tenant the request's org reads, as
+// setResolvedTenantHeaders sends it; false for an org that is refused.
+func (p *Proxy) vlTenantForOrg(ctx context.Context) (vlTenant, bool) {
+	orgID := getOrgID(ctx)
+	route := p.resolveTenant(orgID, p.routingForContext(ctx))
+	switch route.kind {
+	case tenantMapped:
+		return vlTenant{Account: canonicalTenantID(route.mapping.AccountID), Project: canonicalTenantID(route.mapping.ProjectID)}, true
+	case tenantNumeric:
+		return vlTenant{Account: canonicalTenantID(orgID), Project: "0"}, true
+	case tenantDefault:
+		return vlTenant{Account: "0", Project: "0"}, true
+	}
+	return vlTenant{}, false
+}
+
+// canonicalTenantID is a tenant id as VictoriaLogs reports it: decimal without
+// leading zeros; an empty id is 0.
+func canonicalTenantID(id string) string {
+	id = strings.TrimSpace(id)
+	if n, err := strconv.ParseUint(id, 10, 32); err == nil {
+		return strconv.FormatUint(n, 10)
+	}
+	if id == "" {
+		return "0"
+	}
+	return id
+}
+
+// orgsForVLTenant is every org of the tenant map that reads tenant, plus the
+// numeric org when tenant is a numeric one: the orgs whose Drilldown answers,
+// index segments and settled epoch a delete of the tenant touches.
+func (p *Proxy) orgsForVLTenant(tenant vlTenant) []string {
+	var orgs []string
+	p.configMu.RLock()
+	for org, m := range p.tenantMap {
+		if canonicalTenantID(m.AccountID) == tenant.Account && canonicalTenantID(m.ProjectID) == tenant.Project {
+			orgs = append(orgs, org)
+		}
+	}
+	p.configMu.RUnlock()
+	if tenant.Project == "0" && tenant.Account != "0" {
+		orgs = append(orgs, tenant.Account)
+	}
+	sort.Strings(orgs)
+	return orgs
+}
+
+// readsRowsOfTenant reports a VictoriaLogs path whose answer holds or counts
+// rows of the request's query: the paths of readsQueryRows and tail.
+func readsRowsOfTenant(path string) bool {
+	return readsQueryRows(path) || path == vlTailPath
+}
+
+// withDeleteTombstoneParams adds the tenant's tombstones to a read of its
+// rows as extra_filters, one negated filter per tombstone.
+func (p *Proxy) withDeleteTombstoneParams(ctx context.Context, path string, params url.Values) url.Values {
+	if p.deleteTombstones == nil || !readsRowsOfTenant(path) {
+		return params
+	}
+	tenant, ok := p.vlTenantForOrg(ctx)
+	if !ok {
+		return params
+	}
+	filters := p.deleteTombstones.extraFilters(tenant)
+	if len(filters) == 0 {
+		return params
+	}
+	out := cloneURLValues(params)
+	for _, f := range filters {
+		out.Add("extra_filters", f)
+	}
+	return out
+}
+
+// deleteScopeForOrg is the delete part of an org's cache identity, "" when
+// the org's tenant has no delete known (scopeFingerprint).
+func (p *Proxy) deleteScopeForOrg(ctx context.Context, orgID string) string {
+	if p.deleteTombstones == nil || orgID == "" {
+		return ""
+	}
+	route := p.resolveTenant(orgID, p.routingForContext(ctx))
+	var tenant vlTenant
+	switch route.kind {
+	case tenantMapped:
+		tenant = vlTenant{Account: canonicalTenantID(route.mapping.AccountID), Project: canonicalTenantID(route.mapping.ProjectID)}
+	case tenantNumeric:
+		tenant = vlTenant{Account: canonicalTenantID(orgID), Project: "0"}
+	case tenantDefault:
+		tenant = vlTenant{Account: "0", Project: "0"}
+	default:
+		return ""
+	}
+	return p.deleteTombstones.scope(tenant)
+}
+
+// holdDeleteTombstone adds t to this replica and fences what a delete of its
+// tenant touches on this replica (as createDelete does for the org it served):
+// the orgs' Drilldown answers, index segments and settled epoch. It reports
+// whether t was new.
+func (p *Proxy) holdDeleteTombstone(t *deleteTombstone) bool {
+	if !p.deleteTombstones.add(t) {
+		return false
+	}
+	for _, org := range p.orgsForVLTenant(t.Tenant) {
+		p.noteDrilldownDelete(org)
+		p.indexStore.dropTenantScopes(org)
+		p.answerEpochs.bump(org)
+	}
+	return true
+}
+
+// pushDeleteTombstone sends t to every peer of the ring, in the background. A
+// peer that is not up or whose breaker is open misses it and finds the task in
+// VictoriaLogs' list on its next sync.
+func (p *Proxy) pushDeleteTombstone(ctx context.Context, t *deleteTombstone) {
+	if p.peerCache == nil || t == nil {
+		return
+	}
+	msg, err := json.Marshal(t)
+	if err != nil {
+		return
+	}
+	sum := sha256.Sum256([]byte(t.Tenant.String() + "\n" + t.TaskID + "\n" + strconv.FormatBool(t.Retired)))
+	ttl := time.UnixMilli(t.Expires).Sub(cache.Now())
+	if t.Retired || ttl <= 0 {
+		ttl = time.Hour
+	}
+	if p.peerCache.Broadcast(deleteTombstoneSyncKeyPrefix+hex.EncodeToString(sum[:16]), msg, ttl) {
+		p.observeInternalOperation(ctx, deleteTombstoneOperation, "pushed", 0)
+	}
+}
+
+// receiveDeleteTombstone holds a tombstone a peer pushed, or retires one.
+func (p *Proxy) receiveDeleteTombstone(_ string, value []byte, _ time.Duration) {
+	outcome := "peer_rejected"
+	defer func() { p.observeInternalOperation(context.Background(), deleteTombstoneOperation, outcome, 0) }()
+	// The peer cache bounds a pushed value before it reaches here (peer.go, the set body limit).
+	if p.deleteTombstones == nil {
+		return
+	}
+	var t deleteTombstone
+	if err := json.Unmarshal(value, &t); err != nil || t.TaskID == "" || t.Tenant.Account == "" || t.Tenant.Project == "" ||
+		t.Tenant != (vlTenant{Account: canonicalTenantID(t.Tenant.Account), Project: canonicalTenantID(t.Tenant.Project)}) {
+		return
+	}
+	if t.Retired {
+		if p.deleteTombstones.retire(t.Tenant, t.TaskID) {
+			outcome = "peer_retired"
+		}
+		return
+	}
+	if t.Filter == "" || t.Expires <= cache.Now().UnixMilli() {
+		return
+	}
+	if p.holdDeleteTombstone(&t) {
+		outcome = "peer_received"
+		p.log.Warn("DELETE tombstone from peer", "tenant", t.Tenant.String(), "task_id", t.TaskID)
+	} else {
+		outcome = "peer_known"
+	}
+}
+
+// syncDeleteTombstones is one read of VictoriaLogs' active delete tasks: the
+// listed tasks this replica does not hold are added with the list's filter,
+// held tasks the list no longer has are retired, expired tombstones dropped.
+// On an error (a vlstorage node down makes vlselect refuse the whole list;
+// the delete API off answers one) the set is kept as it is.
+func (p *Proxy) syncDeleteTombstones(ctx context.Context) error {
+	if p.deleteTombstones == nil {
+		return nil
+	}
+	start := time.Now()
+	body, err := p.vlDeleteCall(ctx, http.MethodGet, vlDeleteActiveTasksPath, nil)
+	if err != nil {
+		p.observeInternalOperation(ctx, deleteTombstoneOperation, "sync_error", time.Since(start))
+		return err
+	}
+	var tasks []vlDeleteTask
+	if err := json.Unmarshal(body, &tasks); err != nil {
+		p.observeInternalOperation(ctx, deleteTombstoneOperation, "sync_error", time.Since(start))
+		return errors.New("reading VictoriaLogs' delete tasks: " + err.Error())
+	}
+	now := cache.Now()
+	before := p.deleteTombstones.count()
+	added, retired := 0, 0
+	for _, t := range tasks {
+		if len(t.TenantIDs) != 1 || t.TaskID == "" || t.Filter == "" {
+			continue
+		}
+		tenant := vlTenant{Account: strconv.FormatUint(uint64(t.TenantIDs[0].AccountID), 10), Project: strconv.FormatUint(uint64(t.TenantIDs[0].ProjectID), 10)}
+		created := now.UnixMilli()
+		if !t.StartTime.IsZero() {
+			created = t.StartTime.UnixMilli()
+		}
+		if p.holdDeleteTombstone(&deleteTombstone{Tenant: tenant, TaskID: t.TaskID, Filter: t.Filter, Created: created}) {
+			added++
+			p.log.Warn("DELETE tombstone from VictoriaLogs' task list", "tenant", tenant.String(), "task_id", t.TaskID)
+		}
+	}
+	retired = p.deleteTombstones.retireUnlisted(tasks)
+	expired := p.deleteTombstones.expire(now)
+	p.deleteTombstones.synced.Store(true)
+	p.deleteTombstones.syncedAt.Store(now.UnixMilli())
+	p.observeInternalOperation(ctx, deleteTombstoneOperation, "synced", time.Since(start))
+	if added+retired+expired > 0 {
+		p.log.Info("delete tombstones synced", "held", p.deleteTombstones.count(), "before", before, "added", added, "retired", retired, "expired", expired)
+	}
+	return nil
+}
+
+// StartDeleteTombstoneSync starts the periodic sync with VictoriaLogs' delete
+// task list (every -delete-tombstone-sync-interval, jittered, and once at
+// once); it stops with the proxy. An interval of zero starts nothing. Calling
+// it twice starts one loop.
+func (p *Proxy) StartDeleteTombstoneSync() {
+	if p == nil || p.deleteTombstones == nil || p.deleteTombstoneSyncInterval <= 0 || !p.deleteSyncStarted.CompareAndSwap(false, true) {
+		return
+	}
+	stop := p.keepWarmStop
+	if !p.joinKeepWarm() {
+		p.deleteSyncStarted.Store(false)
+		return
+	}
+	go func() {
+		defer p.keepWarmWG.Done()
+		interval := max(p.deleteTombstoneSyncInterval, time.Second)
+		round := func() {
+			timeout := 30 * time.Second
+			if interval < timeout {
+				timeout = interval
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			go func() {
+				select {
+				case <-stop:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			if err := p.syncDeleteTombstones(ctx); err != nil {
+				p.log.Warn("delete tombstones: VictoriaLogs' task list not read; the set is kept", "error", err)
+			}
+		}
+		round()
+		timer := time.NewTimer(jittered(interval))
+		defer timer.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-timer.C:
+			}
+			round()
+			timer.Reset(jittered(interval))
+		}
+	}()
+}
+
+// deleteTombstonesWarming reports whether readiness should wait for the first
+// sync: tombstones on, no sync yet, within deleteTombstoneReadyWait of start.
+func (p *Proxy) deleteTombstonesWarming() bool {
+	d := p.deleteTombstones
+	if d == nil || p.deleteTombstoneSyncInterval <= 0 || d.synced.Load() {
+		return false
+	}
+	return cache.Now().Sub(d.startedAt) < deleteTombstoneReadyWait
+}

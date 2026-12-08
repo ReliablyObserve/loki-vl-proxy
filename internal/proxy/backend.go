@@ -484,7 +484,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err != nil {
 		return nil, err
 	}
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))))
 	u := backendRequestURL(p.backend, path)
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
@@ -665,7 +665,7 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		})
 	}
 	params, witness := p.pruneLevelChain(ctx, path, params)
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))))
 	sendPath, sendParams := path, params
 	if folded {
 		var err error

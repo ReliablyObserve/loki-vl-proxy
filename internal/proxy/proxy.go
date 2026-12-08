@@ -350,6 +350,16 @@ type Config struct {
 	// DeleteAPIAuthToken is the delete API's own credential (X-Delete-Token or
 	// Authorization: Bearer); it plays no part on the admin routes.
 	DeleteAPIAuthToken string
+	// DeleteTombstones hides the rows of a running VictoriaLogs delete task from
+	// the tenant's reads, as Loki hides them from the moment a delete request
+	// is received (delete_tombstones.go). It needs DeleteAPIEnabled.
+	DeleteTombstones bool
+	// DeleteTombstoneSyncInterval is how often a replica reads VictoriaLogs'
+	// active delete tasks (0: never; the default when unset is
+	// DefaultDeleteTombstoneSyncInterval).
+	DeleteTombstoneSyncInterval time.Duration
+	// DeleteTombstoneMaxAge bounds a tombstone whose task is never seen to end.
+	DeleteTombstoneMaxAge time.Duration
 	// PatternsAutodetectFromQueries passively extracts patterns from successful
 	// log query/query_range responses and warms /patterns cache entries.
 	PatternsAutodetectFromQueries bool
@@ -1056,6 +1066,9 @@ type Proxy struct {
 	patternsEnabled                   bool
 	deleteAPIEnabled                  bool
 	deleteAPIAuthToken                string
+	deleteTombstones                  *deleteTombstones // nil: a running delete task hides nothing until it ends
+	deleteTombstoneSyncInterval       time.Duration
+	deleteSyncStarted                 atomic.Bool
 	clientAuth                        *clientauth.Authenticator // nil: caller authentication off
 	forwardsAuthorization             bool                      // Authorization is in forwardHeaders
 	tenantMapFileSet                  bool
@@ -1943,6 +1956,8 @@ func New(cfg Config) (*Proxy, error) {
 		patternsEnabled:                       patternsEnabled,
 		deleteAPIEnabled:                      cfg.DeleteAPIEnabled,
 		deleteAPIAuthToken:                    cfg.DeleteAPIAuthToken,
+		deleteTombstones:                      newDeleteTombstonesFor(cfg),
+		deleteTombstoneSyncInterval:           deleteTombstoneSyncIntervalOf(cfg),
 		clientAuth:                            cfg.ClientAuth,
 		forwardsAuthorization:                 forwardsAuthorizationHeader(cfg.ForwardHeaders),
 		tenantMapFileSet:                      cfg.TenantMapFile != "",
@@ -4091,4 +4106,25 @@ func waitKeepWarm(ctx context.Context, wg *sync.WaitGroup) {
 	case <-done:
 	case <-ctx.Done():
 	}
+}
+
+// newDeleteTombstonesFor is the tombstone set of a configuration: one when
+// the delete API and tombstones are on, else nil.
+func newDeleteTombstonesFor(cfg Config) *deleteTombstones {
+	if !cfg.DeleteAPIEnabled || !cfg.DeleteTombstones {
+		return nil
+	}
+	return newDeleteTombstones(cfg.Cache, cfg.DeleteTombstoneMaxAge)
+}
+
+// deleteTombstoneSyncIntervalOf is the sync interval of a configuration: the
+// default when unset, 0 when set below zero (never).
+func deleteTombstoneSyncIntervalOf(cfg Config) time.Duration {
+	switch {
+	case cfg.DeleteTombstoneSyncInterval == 0:
+		return DefaultDeleteTombstoneSyncInterval
+	case cfg.DeleteTombstoneSyncInterval < 0:
+		return 0
+	}
+	return cfg.DeleteTombstoneSyncInterval
 }
