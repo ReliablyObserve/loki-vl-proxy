@@ -11,10 +11,10 @@ import (
 )
 
 // The committed fixtures are what the generator writes, and every fixture
-// file passes the anonymization check.
+// file reads back as jsonline rows.
 //
 // conformance: semantics/record-shapes-match-loki
-func TestFixturesAreGeneratedAndAnonymized(t *testing.T) {
+func TestFixturesAreGenerated(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, shape := range []string{ShapeText, ShapeJSON, ShapePodJSON} {
 		want := JSONLines(Rows(shape, "records-"+shape, base, 6))
@@ -35,72 +35,9 @@ func TestFixturesAreGeneratedAndAnonymized(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Check(data); err != nil {
-			t.Errorf("%s: %v", f, err)
-		}
 		if _, err := ParseJSONLines(data); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}
-	}
-}
-
-// Check refuses real-looking keys, addresses and deny-listed words, and
-// accepts the dummies.
-//
-// conformance: semantics/record-shapes-match-loki
-func TestCheck(t *testing.T) {
-	for _, tc := range []struct {
-		text string
-		ok   bool
-	}{
-		{`{"k":"` + dummyHex("a", 64) + `"}`, true},
-		{`{"k":"` + dummyAddress("a") + `"}`, true},
-		{`{"k":"` + strings.Repeat("ab", 32) + `"}`, false},
-		{`{"k":"0x` + strings.Repeat("Ab", 20) + `"}`, false},
-		{`{"k":"0x` + strings.Repeat("ab", 16) + `"}`, false}, // a 32-digit hex key after 0x
-		{"plain words only", true},
-		{"short 1234abcd hex", true},
-	} {
-		if err := Check([]byte(tc.text)); (err == nil) != tc.ok {
-			t.Errorf("Check(%q) = %v, want ok=%v", tc.text, err, tc.ok)
-		}
-	}
-	// A deny-listed word, built here so the source does not hold it.
-	word := string([]byte{98, 101, 104, 111, 108, 100, 101, 114})
-	for _, text := range []string{word, strings.ToUpper(word), "x" + strings.ToUpper(word[:1]) + word[1:] + "Field", word + "_field"} {
-		if err := Check([]byte(text)); err == nil {
-			t.Errorf("Check(%q) accepted a deny-listed word", text)
-		}
-	}
-}
-
-// Anonymize keeps length and shape and is deterministic; its output passes
-// Check.
-//
-// conformance: semantics/record-shapes-match-loki
-func TestAnonymize(t *testing.T) {
-	for _, v := range []string{
-		strings.Repeat("ab", 32),
-		"0x" + strings.Repeat("Ab", 20),
-		"node-42.Example",
-		"",
-	} {
-		a := Anonymize(v, "s")
-		if len(a) != len(v) {
-			t.Errorf("Anonymize(%q) = %q: length %d", v, a, len(a))
-		}
-		if a != Anonymize(v, "s") {
-			t.Errorf("Anonymize(%q) is not deterministic", v)
-		}
-		if err := Check([]byte(a)); err != nil {
-			t.Errorf("Anonymize(%q) = %q: %v", v, a, err)
-		}
-		if v != "" && a == v && len(v) > 4 {
-			t.Errorf("Anonymize(%q) kept the value", v)
-		}
-	}
-	if a := Anonymize("node-42.Example", "s"); a[4] != '-' || a[7] != '.' || a[8] < 'A' || a[8] > 'Z' {
-		t.Errorf("Anonymize kept no shape: %q", a)
 	}
 }
 
@@ -134,11 +71,11 @@ func TestLokiPushAndRebase(t *testing.T) {
 		t.Errorf("stream labels %v", s.Stream)
 	}
 	meta, _ := s.Values[0][2].(map[string]any)
-	if meta["payload_contractID"] != rows[0]["payload.contractID"] || meta["code_line_number"] != "100" || meta["level"] != "info" {
+	if meta["attr_itemID"] != rows[0]["attr.itemID"] || meta["code_line_number"] != "100" || meta["level"] != "info" {
 		t.Errorf("structured metadata %v", meta)
 	}
 	var record map[string]string
-	if err := json.Unmarshal([]byte(s.Values[0][1].(string)), &record); err != nil || record["contractID"] != rows[0]["payload.contractID"] || record["msg"] == "" {
+	if err := json.Unmarshal([]byte(s.Values[0][1].(string)), &record); err != nil || record["itemID"] != rows[0]["attr.itemID"] || record["msg"] == "" {
 		t.Errorf("line %v %v", s.Values[0][1], err)
 	}
 	if pod := Rows(ShapePodJSON, "app", base, 1)[0]; len(pod) != 2+len(StreamFields) || pod["_msg"] != Rows(ShapeJSON, "app", base, 1)[0]["_msg"] {

@@ -131,8 +131,8 @@ func TestTranslateLogQLWithLabels(t *testing.T) {
 		},
 		{
 			name:  "malformed spaced dotted triplet with trailing dot normalizes to valid dotted filter",
-			logql: `{deployment_environment="dev",k8s_namespace_name="sample_ns"} | custom . ` + "`pipeline.processing.`" + ` = ` + "`vector-processing`",
-			want:  `"deployment.environment":="dev" "k8s.namespace.name":="sample_ns" "custom.pipeline.processing":="vector-processing"`,
+			logql: `{deployment_environment="dev",k8s_namespace_name="sample_ns"} | custom . ` + "`stage.name.`" + ` = ` + "`blue-lane`",
+			want:  `"deployment.environment":="dev" "k8s.namespace.name":="sample_ns" "custom.stage.name":="blue-lane"`,
 		},
 		{
 			name:  "malformed dotted stage from drilldown degrades to dotted-prefix regex filter",
@@ -252,8 +252,8 @@ func TestTranslateSingleLabelFilter_DottedTripletKeyOperatorValue(t *testing.T) 
 		},
 		{
 			name:  "malformed spaced dotted key with trailing dot is sanitized",
-			stage: "custom . `pipeline.processing.` = `vector-processing`",
-			want:  `"custom.pipeline.processing":="vector-processing"`,
+			stage: "custom . `stage.name.` = `blue-lane`",
+			want:  `"custom.stage.name":="blue-lane"`,
 		},
 		{
 			name:  "complex dotted value is quoted for valid logsql",
