@@ -163,7 +163,7 @@ func makeTupleContractBackend(t *testing.T) *httptest.Server {
 		tenant := r.Header.Get("X-Scope-OrgID")
 		switch tenant {
 		case "tenant-a":
-			_, _ = w.Write([]byte(`{"_time":"2026-04-10T10:00:00Z","_msg":"time=\"2026-04-10T10:00:00Z\" level=error msg=\"Drop if no profiles matched -j DROP\" chain.link.env=dev","_stream":"{job=\"tuple-contract\",level=\"error\"}","job":"tuple-contract","level":"error","chain.link.env":"dev"}` + "\n"))
+			_, _ = w.Write([]byte(`{"_time":"2026-04-10T10:00:00Z","_msg":"time=\"2026-04-10T10:00:00Z\" level=error msg=\"packet filtered by rule\" ops.env=dev","_stream":"{job=\"tuple-contract\",level=\"error\"}","job":"tuple-contract","level":"error","ops.env":"dev"}` + "\n"))
 		case "tenant-b":
 			_, _ = w.Write([]byte(`{"_time":"2026-04-10T10:00:01Z","_msg":"time=\"2026-04-10T10:00:01Z\" level=error msg=\"fromYaml not defined\" app.label.component=notifications-controller","_stream":"{job=\"tuple-contract\",level=\"error\"}","job":"tuple-contract","level":"error","app.label.component":"notifications-controller"}` + "\n"))
 		default:
