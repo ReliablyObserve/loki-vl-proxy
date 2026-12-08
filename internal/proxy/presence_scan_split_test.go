@@ -40,7 +40,6 @@ func presenceSplitConfigHeavyFrom(backend string, parts int, heavyFrom time.Dura
 // idleSelectGauges is a VictoriaLogs /metrics exposition with every select slot free.
 const idleSelectGauges = "vl_concurrent_select_current 0\nvl_concurrent_select_capacity 16\n"
 
-
 // TestPresenceScanSplitMatchesLoki reads the presence class over a 2 h window whose rows sit on every bucket edge and
 // a nanosecond either side of it, with the scan split in parts and as one call, against VictoriaLogs v1.49.0 and
 // v1.54.0 (test/oracle/vl serve, LVP_RUN_ORACLES=1): both answers equal Loki's recorded ones, the split proxy
