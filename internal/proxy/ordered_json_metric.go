@@ -4286,6 +4286,19 @@ func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 	}, nil
 }
 
+// noteRowOverBytes marks a read that passed the bytes of the rows (-ordered-json-metric-max-bytes) on its first row:
+// a first row of a fresh read whose line and newline pass the bound cannot fit any read.
+func (reader *orderedJSONRowReader) noteRowOverBytes(line []byte) {
+	reader.firstRowOver = reader.rows == 0 && reader.read == 0 && int64(len(line))+1 > reader.maxBytes
+}
+
+// noteRowOverDecoded marks a read whose first row was cut by the decoded-body limit, which hands on the limit's bytes
+// before failing (decodedLimit): a first row that long alone passes that limit.
+func (reader *orderedJSONRowReader) noteRowOverDecoded(line []byte, readErr error) {
+	var capped *backendBodyTooLargeError
+	reader.firstRowOver = reader.rows == 1 && errors.As(readErr, &capped) && int64(len(line)) >= capped.limit
+}
+
 // readOrderedJSONMetricRows reads the rows query selects in [from, to] (both
 // inclusive) and adds the samples of the evaluations at start, start+step, ...
 // up to end to reader.
@@ -4430,8 +4443,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			return err
 		}
 		if limited.N <= 0 {
-			// A first row of a fresh read whose line and newline pass the bound cannot fit any read.
-			reader.firstRowOver = reader.rows == 0 && reader.read == 0 && int64(len(scanner.Bytes()))+1 > reader.maxBytes
+			reader.noteRowOverBytes(scanner.Bytes())
 			return orderedJSONResponseLimitError(reader.maxBytes)
 		}
 		reader.rows++
@@ -4449,10 +4461,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			// error. Preserve a size cap or aborted body instead of mistaking
 			// the cut NDJSON row for invalid source JSON.
 			if readErr := scanner.Err(); readErr != nil {
-				// The read's first row was cut by the decoded-body limit, which hands on the limit's bytes before
-				// failing (decodedLimit): a first row that long alone passes that limit.
-				var capped *backendBodyTooLargeError
-				reader.firstRowOver = reader.rows == 1 && errors.As(readErr, &capped) && int64(len(scanner.Bytes())) >= capped.limit
+				reader.noteRowOverDecoded(scanner.Bytes(), readErr)
 				return readErr
 			}
 			return fmt.Errorf("invalid backend metric row: %w", err)
