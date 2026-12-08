@@ -11,7 +11,7 @@ import (
 )
 
 // A pattern parser after a template: a leading literal must start the line, a capture reads up to the next literal,
-// the last one the rest, a missing literal stops it with the captures before kept, <_> keeps nothing, a stored name
+// the last one the rest, a capture whose literal is missing reads the rest and stops it, <_> keeps nothing, a stored name
 // gets the _extracted suffix and a parsed name is left as it is.
 //
 // conformance: semantics/template-function-parsers-and-unwrap
@@ -26,10 +26,11 @@ func TestTemplatePatternParse(t *testing.T) {
 		{`<verb> <path>`, "get /a 200", nil, nil, map[string]string{"verb": "get", "path": "/a 200"}},
 		{`get <path> <_>`, "get /a 200", nil, nil, map[string]string{"path": "/a"}},
 		{`get <path> <_>`, "put /a 200", nil, nil, map[string]string{}},
-		{`<a> zzz <b>`, "x y", nil, nil, map[string]string{}},
-		{`<a> <b> zzz <c>`, "x y z", nil, nil, map[string]string{"a": "x"}},
+		{`<a> zzz <b>`, "x y", nil, nil, map[string]string{"a": "x y"}},
+		{`<a> <b> zzz <c>`, "x y z", nil, nil, map[string]string{"a": "x", "b": "y z"}},
 		{`<d>ms`, "12ms", nil, nil, map[string]string{"d": "12"}},
 		{`<a>DEV<b>`, "DEV", nil, nil, map[string]string{"a": "", "b": ""}},
+		{`<a>DEV<b>`, "PROD", nil, nil, map[string]string{"a": "PROD"}},
 		{`<env> <x>`, "a b", map[string]string{"env": "dev"}, nil, map[string]string{"env": "dev", "env_extracted": "a", "x": "b"}},
 		{`<x> <y>`, "a b", map[string]string{"x": "old"}, map[string]bool{"x": true}, map[string]string{"x": "old", "y": "b"}},
 		{`<a><b>`, "ab", nil, nil, map[string]string{}},

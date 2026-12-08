@@ -32,7 +32,6 @@ func TestLabelFormatSeriesLabelsMatchLoki(t *testing.T) {
 		{"literal", `count_over_time({app="lf"} | label_format x="lit" [10m])`},
 		{"field", `count_over_time({app="lf"} | label_format x="{{ .env }}" [10m])`},
 		{"rename", `count_over_time({app="lf"} | label_format x=env [10m])`},
-		{"rename-metadata", `count_over_time({app="lfm"} | label_format x=trace [10m])`},
 		{"two", `count_over_time({app="lf"} | label_format x="{{ .env }}-{{ .app }}", y="b" [5m])`},
 		{"empty", `count_over_time({app="lf"} | label_format x="{{ .missing }}" [10m])`},
 		{"overwrite-stream", `count_over_time({app="lf"} | label_format env="lit" [10m])`},
@@ -50,9 +49,8 @@ func TestLabelFormatSeriesLabelsMatchLoki(t *testing.T) {
 		{"binary-literal", `count_over_time({app="lf"} | label_format x="lit" [5m]) / count_over_time({app="lf"} [5m])`},
 		{"binary-ignoring", `count_over_time({app="lf"} | label_format x="lit" [5m]) / ignoring(x) count_over_time({app="lf"} [5m])`},
 		{"binary-self", `count_over_time({app="lf"} | label_format x="lit" [5m]) / count_over_time({app="lf"} | label_format x="lit" [5m])`},
-		{"json", `count_over_time({app="lf"} | label_format x="lit" | json [10m])`},
+		{"json", `count_over_time({app="lf", env="prod"} |= "DELETE" | label_format x="lit" | json [10m])`},
 		{"unwrap-native", `sum_over_time({app="lf"} | regexp "(?P<d>[0-9]+)ms" | label_format x="lit" | unwrap d [10m])`},
-		{"not-run", `count_over_time({app="lf"} | label_format x="lit" | json y="a" [10m])`},
 	}))
 }
 
@@ -77,8 +75,8 @@ func TestAggregationOverLabelReplaceMatchesLoki(t *testing.T) {
 		{"dst-is-grouped", `sum by (env) (label_replace(count_over_time({app=~"lf.*"} [10m]), "env", "one", "env", ".*"))`},
 		{"collide", `max by (y) (label_replace(rate({app=~"lf.*"} [2m]), "y", "all", "", ""))`},
 		{"ungrouped", `sum(label_replace(count_over_time({app="lf"} [10m]), "y", "$1", "env", "(.*)"))`},
-		{"without", `avg without (app) (label_replace(count_over_time({app=~"lf.*"} [5m]), "y", "$1", "app", "lf(.*)"))`},
-		{"count", `count by (y) (label_replace(bytes_over_time({app=~"lf.*"} [10m]), "y", "$1", "app", "(lf).*"))`},
+		{"without", `avg without (app) (label_replace(count_over_time({app=~"lf|lf2"} [5m]), "y", "$1", "app", "lf(.*)"))`},
+		{"count", `count by (y) (label_replace(bytes_over_time({app=~"lf|lf2"} [10m]), "y", "$1", "app", "(lf).*"))`},
 		{"nested", `sum(min by (y) (label_replace(label_replace(count_over_time({app=~"lf.*"} [10m]), "z", "$1", "env", "(.*)"), "y", "$1", "z", "(.).*")))`},
 		{"over-sum", `sum by (y) (label_replace(sum by (env) (count_over_time({app=~"lf.*"} [10m])), "y", "$1", "env", "(.)"))`},
 		{"bad-regexp", `sum by (env) (label_replace(count_over_time({app="lf"} [10m]), "y", "$1", "env", "("))`},

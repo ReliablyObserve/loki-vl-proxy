@@ -1122,11 +1122,13 @@ func labelFormatSeriesReaches(e logqlpkg.Expr, kept labelKept, identity bool) bo
 		if !ok || !identity || v.Grouping != nil {
 			return false
 		}
-		// An unwrap range function keeps the native route (VictoriaLogs' stats of the unwrapped values).
-		if slices.ContainsFunc(lq.Pipeline, func(s logqlpkg.Stage) bool { _, unwrap := s.(*logqlpkg.UnwrapStage); return unwrap }) {
+		if !pipelineLabelFormatReaches(lq.Pipeline, kept) {
 			return false
 		}
-		return pipelineLabelFormatReaches(lq.Pipeline, kept)
+		// Only a metric the evaluator answers from the prefix's series (the metric routes' counts per series, the stages
+		// run once per series) leaves the native route: an unwrap or a stage that reads the line would read raw rows.
+		plan := templatePipelinePlanOfExpr(v, false)
+		return plan != nil && plan.labelOnly
 	case *logqlpkg.VectorAggregation:
 		inner, id := kept, identity
 		rank := v.Op == logqlpkg.VectorTopK || v.Op == logqlpkg.VectorBottomK || v.Op == logqlpkg.VectorSort || v.Op == logqlpkg.VectorSortDesc

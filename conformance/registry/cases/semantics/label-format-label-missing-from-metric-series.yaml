@@ -33,7 +33,10 @@ why: |
   Loki's labels builder keeps them. A grouping that leaves the label out
   (`sum by (env)`, a `by` range grouping) keeps the native route, so its
   series limit and speed do not change. When the evaluator does not run the
-  rest of the pipeline the native route answers as before.
+  rest of the pipeline the native route answers as before. A rename of
+  structured metadata (`label_format x=trace`) splits Loki's series by the
+  metadata's values, which the proxy's default series identity does not
+  (metric-identity/structured-metadata-splits-series, owner-accepted).
 request:
   method: GET
   path: /loki/api/v1/query

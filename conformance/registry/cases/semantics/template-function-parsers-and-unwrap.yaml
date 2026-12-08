@@ -20,15 +20,16 @@ why: |
   Fixed: the evaluator runs a regexp parser (the named groups of the first
   match, a stored name written as name_extracted), a pattern parser (a
   leading literal must start the line, a capture reads up to the next
-  literal, the last one the rest, a literal the line lacks stops it with the
-  captures before it kept) and unpack (the object's members, `_entry` as the
+  literal, the last one the rest, a capture whose literal the rest of the
+  line lacks reads the rest and stops it) and unpack (the object's members, `_entry` as the
   line) after the template, on each entry. An unwrap range function (sum,
   avg, min, max, first, last, stddev, stdvar, quantile, rate, rate_counter,
   with bytes(), duration() and duration_seconds()) reads each kept entry's
   label value as a sample, the label taken out of the series, the label
   filters after the unwrap applied, a value the conversion rejects Loki's
-  SampleExtractionErr pipeline error, each step's window (t-range, t]
-  evaluated as the raw evaluators do (aggregateManualWindow); a range
+  SampleExtractionErr pipeline error (its series keeps the label), each
+  step's window (t-range, t] evaluated as the raw evaluators do
+  (aggregateManualWindow; stddev and stdvar with a running mean); a range
   grouping and the vector aggregations around (stddev and stdvar included)
   apply to its series. absent_over_time reads the presence of its pipeline
   through the evaluator, and a label_replace at the root is applied over the

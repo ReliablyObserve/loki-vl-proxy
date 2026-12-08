@@ -94,14 +94,14 @@ type orderedJSONStage struct {
 }
 
 type orderedJSONMetricPlan struct {
-	selector              string
-	fetchQuery            string
-	function              string
-	window                time.Duration
+	selector   string
+	fetchQuery string
+	function   string
+	window     time.Duration
 	// unwrapFunc, when set, evaluates each window over its samples (aggregateManualWindow's function name, quantile
 	// its φ) in place of function's sum: a range function over an unwrapped label (templateUnwrapMetric).
-	unwrapFunc string
-	quantile   float64
+	unwrapFunc            string
+	quantile              float64
 	stages                []orderedJSONStage
 	grouping              *logqlpkg.Grouping
 	aggregated            bool
@@ -4615,6 +4615,20 @@ func orderedJSONSampleVisible(ts, start, end, step, window int64) bool {
 	return eval <= end && ts <= eval && uint64(eval)-uint64(ts) < uint64(window)
 }
 
+// runningVariance is the population variance of the samples' values computed as stddev_over_time and
+// stdvar_over_time compute it (a running mean and sum of squared deviations, one sample at a time), so the last digits
+// of the answer are Loki's (recorded: TestTemplateUnwrapMatchesLoki).
+func runningVariance(samples []rangeMetricSample) float64 {
+	var count, mean, aux float64
+	for _, s := range samples {
+		count++
+		delta := s.value - mean
+		mean += delta / count
+		aux += delta * (s.value - mean)
+	}
+	return aux / count
+}
+
 // orderedJSONResponseLimitError names the flag that bounds the raw rows read.
 func orderedJSONResponseLimitError(maxBytes int64) error {
 	return newBufferLimitError(flagOrderedJSONMetricMaxBytes, maxBytes+1, maxBytes, causeOrderedResponse)
@@ -4660,7 +4674,12 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 			}
 			if right > left {
 				value := metricWindowValue(plan.function, total, plan.window)
-				if plan.unwrapFunc != "" {
+				if plan.unwrapFunc == "stddev" || plan.unwrapFunc == "stdvar" {
+					value = runningVariance(entry.Samples[left:right])
+					if plan.unwrapFunc == "stddev" {
+						value = math.Sqrt(value)
+					}
+				} else if plan.unwrapFunc != "" {
 					v, ok := aggregateManualWindow(plan.unwrapFunc, plan.quantile, entry.Samples[left:right], eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
 					if !ok {
 						continue

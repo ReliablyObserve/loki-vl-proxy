@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -614,8 +615,8 @@ func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePi
 
 // templatePatternParse runs a pattern parser's expression over line as the documentation describes it: a literal at
 // the start must start the line; each capture reads up to the next occurrence of the literal after it (the rest of the
-// line for a last capture), and the parser stops at a literal the rest of the line does not hold, keeping the
-// captures read before. A named capture is a parsed label (a stream label or structured metadata of that name gets
+// line for a last capture, and for a capture whose literal the rest of the line does not hold, where the parser stops;
+// recorded from Loki's engine, TestTemplateParsersMatchLoki). A named capture is a parsed label (a stream label or structured metadata of that name gets
 // the _extracted suffix; a parsed label already there is left), <_> reads and keeps nothing.
 func templatePatternParse(param, line string, labels map[string]string, parsed map[string]bool) {
 	nodes := logqlpkg.PatternNodes(param)
@@ -645,6 +646,8 @@ func templatePatternParse(param, line string, labels map[string]string, parsed m
 		next := nodes[i+1].Text
 		at := strings.Index(line[pos:], next)
 		if at < 0 {
+			// The literal is not in the rest of the line: the capture reads the rest, and the parser stops.
+			add(n.Text, line[pos:])
 			return
 		}
 		add(n.Text, line[pos:pos+at])
@@ -1221,7 +1224,18 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 		builder.aggregated, builder.grouping, aggs = true, aggs[0].Grouping, aggs[1:]
 	}
 	if plan.labelOnly {
-		body, err := p.templateSeriesMetric(r, plan, run, builder, isRange)
+		var body []byte
+		var err error
+		if names, ok := templateGroupedRead(plan, builder); ok {
+			body, err = p.templateSeriesMetric(r, plan, run, builder, isRange, names)
+			var pipelineErr *orderedJSONPipelineError
+			if errors.As(err, &pipelineErr) {
+				// The error names a whole series of the prefix: read them one by one.
+				body, err = p.templateSeriesMetric(r, plan, run, builder, isRange, nil)
+			}
+		} else {
+			body, err = p.templateSeriesMetric(r, plan, run, builder, isRange, nil)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1258,7 +1272,11 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 // (or the bytes) of the prefix per series (a nested request: VictoriaLogs' stats, no raw rows), the stages run once
 // per series, and the series that end with the same labels are added up point by point, the rate taken at the end as
 // the raw-row evaluator takes it (metricWindowValue). A series left with an error is Loki's pipeline error.
-func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, builder *orderedJSONMetricPlan, isRange bool) ([]byte, error) {
+//
+// grouped, when not nil, are the labels the request groups the prefix's series by (templateGroupedRead): the sum of
+// the series that agree on them, one series per group, which the stages and the sum around read as they read each
+// series.
+func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, builder *orderedJSONMetricPlan, isRange bool, grouped []string) ([]byte, error) {
 	fn := "count_over_time"
 	if plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate {
 		fn = "bytes_over_time"
@@ -1267,7 +1285,14 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 	if plan.offsetText != "" {
 		rangeText += " offset " + plan.offsetText
 	}
-	child := cloneMetricQueryRequest(r, fn+"("+plan.prefix+" "+rangeText+")")
+	query := fn + "(" + plan.prefix + " " + rangeText + ")"
+	switch {
+	case len(grouped) > 0:
+		query = "sum by (" + strings.Join(grouped, ", ") + ") (" + query + ")"
+	case grouped != nil:
+		query = "sum(" + query + ")"
+	}
+	child := cloneMetricQueryRequest(r, query)
 	buf := &bufferedResponseWriter{header: make(http.Header)}
 	if isRange {
 		p.handleQueryRange(buf, child)
@@ -1300,6 +1325,107 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 	}
 	return templateSeriesBody(merged, plan, isRange), nil
 }
+
+// templateGroupedRead is the labels the prefix's series may be summed by before the stages run, when a sum by (or a
+// sum) takes the series the stages yield: the labels the stages read and the sum's own labels. Every stage then
+// yields the same labels for each series of a group, the sum keeps none the group does not decide, and a count or a
+// byte count adds up, so the answer is the one per series. ok is false for any other shape: another aggregation, a
+// without clause, a template that reads the whole label map, a name a by clause does not hold, the error labels.
+func templateGroupedRead(plan *templatePipelinePlan, builder *orderedJSONMetricPlan) ([]string, bool) {
+	if !builder.aggregated || builder.grouping != nil && builder.grouping.Without {
+		return nil, false
+	}
+	var names []string
+	add := func(name string) bool {
+		if !templateGroupName.MatchString(name) || name == errorLabel || name == errorDetailsLabel || name == "__preserve_error__" {
+			return false
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+		return true
+	}
+	var leaf func(*logqlpkg.LabelFilterExpr) bool
+	leaf = func(e *logqlpkg.LabelFilterExpr) bool {
+		if e == nil {
+			return false
+		}
+		if e.Op == logqlpkg.LabelFilterLeaf {
+			return add(e.Name)
+		}
+		return leaf(e.Left) && leaf(e.Right)
+	}
+	for _, stage := range plan.stages {
+		switch s := stage.(type) {
+		case *logqlpkg.LabelFormatStage:
+			for _, f := range s.Formats {
+				if f.Rename {
+					if !add(f.Value) {
+						return nil, false
+					}
+					continue
+				}
+				t := logqlpkg.ParseLineTemplate(f.Value)
+				if t == nil || t.ReadsDot {
+					return nil, false
+				}
+				for _, name := range t.Fields {
+					if !add(name) {
+						return nil, false
+					}
+				}
+			}
+		case *logqlpkg.LabelFilterStage:
+			if !leaf(s.Expr) {
+				return nil, false
+			}
+		case *logqlpkg.DropStage:
+			for _, m := range s.Matchers {
+				if !add(m.Name) {
+					return nil, false
+				}
+			}
+		case *logqlpkg.KeepStage:
+			for _, m := range s.Matchers {
+				if !add(m.Name) {
+					return nil, false
+				}
+			}
+		case *logqlpkg.DecolorizeStage:
+		default:
+			return nil, false
+		}
+	}
+	if builder.grouping != nil {
+		for _, name := range builder.grouping.Labels {
+			// A label a stage writes is the stage's, not the series': it is not read from them.
+			if !templateStagesWrite(plan.stages, name) && !add(name) {
+				return nil, false
+			}
+		}
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names, true
+}
+
+// templateStagesWrite is whether a label_format of stages writes name.
+func templateStagesWrite(stages []logqlpkg.Stage, name string) bool {
+	for _, stage := range stages {
+		if s, ok := stage.(*logqlpkg.LabelFormatStage); ok {
+			for _, f := range s.Formats {
+				if f.Name == name {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// templateGroupName is a label name a by clause holds as it is.
+var templateGroupName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // templateSeriesAnswer is a matrix or vector answer of the metric routes.
 type templateSeriesAnswer struct {
@@ -1445,35 +1571,26 @@ func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan
 	if plan.grouping != nil {
 		builder.aggregated, builder.grouping = true, plan.grouping
 	}
+	from, to := start.Add(-plan.offset), end.Add(-plan.offset)
+	// A pipeline error is Loki's for the earliest entry that holds one in a window of the evaluations: its first
+	// erroring step names one of that step's series (quality/pipeline-error-series-chosen-at-random), so the read
+	// goes on and keeps the earliest.
 	var mu sync.Mutex
+	var firstErr error
+	firstErrNs := int64(math.MaxInt64)
 	sample := func(e *templatePipelineEntry) (map[string]string, float64, bool, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		keep, err := run.apply(e)
-		if err != nil || !keep {
-			return nil, 0, false, err
-		}
-		raw, held := e.labels[plan.unwrap.Label]
-		delete(e.labels, plan.unwrap.Label)
-		if !held || raw.value == "" {
+		labels, value, keep, err := templateUnwrapSample(run, plan, builder, e)
+		var pipelineErr *orderedJSONPipelineError
+		if errors.As(err, &pipelineErr) {
+			if e.ns < firstErrNs && orderedJSONSampleVisible(e.ns, from.UnixNano(), to.UnixNano(), int64(step), int64(plan.window)) {
+				firstErr, firstErrNs = err, e.ns
+			}
 			return nil, 0, false, nil
 		}
-		value, convErr := convertUnwrap(raw.value, plan.unwrap.Converter)
-		if convErr != nil && !e.hasError() {
-			e.setError("SampleExtractionErr", convErr.Error())
-		}
-		for _, f := range plan.post {
-			if !templateLabelFilterKeeps(f, e) {
-				return nil, 0, false, nil
-			}
-		}
-		labels := e.flat()
-		if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
-			return nil, 0, false, lokiPipelineError(labels)
-		}
-		return builder.groupLabels(labels), value, true, nil
+		return labels, value, keep, err
 	}
-	from, to := start.Add(-plan.offset), end.Add(-plan.offset)
 	var series map[string]manualSeriesSamples
 	var err error
 	if plan.rawPrefix {
@@ -1481,12 +1598,45 @@ func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan
 	} else {
 		series, err = p.templatePagedSeriesOf(r, plan, sample, from, to, step, false)
 	}
+	if err == nil {
+		err = firstErr
+	}
 	if err != nil {
 		return nil, err
 	}
 	series = shiftSeriesSamples(series, plan.offset)
 	builder.unwrapFunc, builder.quantile = templateUnwrapFuncs[plan.rangeOp], plan.quantile
 	return buildOrderedJSONMetric(withMetricSampleLimit(ctx, p.maxMetricSamples()), builder, series, start, end, step, isRange, p.orderedJSONMetricMaxBytes())
+}
+
+// templateUnwrapSample is an entry's sample of a range function over an unwrapped label (templateUnwrapMetric).
+func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, builder *orderedJSONMetricPlan, e *templatePipelineEntry) (map[string]string, float64, bool, error) {
+	keep, err := run.apply(e)
+	if err != nil || !keep {
+		return nil, 0, false, err
+	}
+	raw, held := e.labels[plan.unwrap.Label]
+	if !held || raw.value == "" {
+		delete(e.labels, plan.unwrap.Label)
+		return nil, 0, false, nil
+	}
+	value, convErr := convertUnwrap(raw.value, plan.unwrap.Converter)
+	if convErr == nil {
+		delete(e.labels, plan.unwrap.Label)
+	} else if !e.hasError() {
+		// The error's series keeps the label whose value the conversion rejects (recorded from Loki's engine).
+		e.setError("SampleExtractionErr", convErr.Error())
+	}
+	for _, f := range plan.post {
+		if !templateLabelFilterKeeps(f, e) {
+			return nil, 0, false, nil
+		}
+	}
+	labels := e.flat()
+	if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
+		return nil, 0, false, lokiPipelineError(labels)
+	}
+	return builder.groupLabels(labels), value, true, nil
 }
 
 // templateRawSeries reads the prefix as raw rows with the raw-row evaluator's reader (one streamed VictoriaLogs read

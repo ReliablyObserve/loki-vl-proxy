@@ -306,7 +306,9 @@ func templateAnswerOf(body []byte, metric, ordered bool) (string, error) {
 			}
 			sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 			var b strings.Builder
-			b.WriteString(strings.ReplaceAll(key, `, detected_level="unknown"`, ""))
+			// The label may sort first ({detected_level="unknown", env="dev"}) or be the only one.
+			key = strings.NewReplacer(`, detected_level="unknown"`, "", `{detected_level="unknown", `, "{", `{detected_level="unknown"}`, "{}").Replace(key)
+			b.WriteString(key)
 			for _, ts := range times {
 				fmt.Fprintf(&b, " %d=%s", ts, points[ts])
 			}
