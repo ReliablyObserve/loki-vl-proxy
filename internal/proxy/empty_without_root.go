@@ -27,7 +27,10 @@ func servedAsEmptyWithoutOperand(text string) string {
 // operand's text, which reads the series as Loki does on every request kind. The operand is the query's own text, cut
 // at each level's parentheses and respelled (logql.CanonicalSpelling), and is used only when it parses to the
 // operand the tree holds. A count, stddev or stdvar under the clause (each series answers 1 or 0) keeps the query.
-// A query with no empty `without` clause pays one scan of its text (emptyWithoutClauseIn).
+// A query with no empty `without` clause pays one scan of its text (emptyWithoutClauseIn). An operand that counts the
+// lines of a json or logfmt parser of every key (everyKeyLogRange) keeps the query: its series are every parsed label,
+// which its answer at the root does not read on every request kind and reads from rows on some
+// (semantics/extracted-ungrouped-metric-raw-rows).
 func emptyWithoutRootOperand(query string) (string, bool) {
 	if !emptyWithoutClauseIn(query) {
 		return "", false
@@ -37,7 +40,7 @@ func emptyWithoutRootOperand(query string) (string, bool) {
 		return "", false
 	}
 	operand := emptyWithoutOperand(expr)
-	if operand == expr {
+	if operand == expr || everyKeyLogRange(operand) {
 		return "", false
 	}
 	text := query
@@ -55,4 +58,28 @@ func emptyWithoutRootOperand(query string) (string, bool) {
 		return "", false
 	}
 	return text, true
+}
+
+// everyKeyLogRange reports a range aggregation of lines (no unwrap) after a json or logfmt parser of every key.
+func everyKeyLogRange(expr logqlpkg.Expr) bool {
+	ra, ok := expr.(*logqlpkg.RangeAggregation)
+	if !ok {
+		return false
+	}
+	lq, ok := ra.Inner.(*logqlpkg.LogQuery)
+	if !ok {
+		return false
+	}
+	everyKey := false
+	for _, st := range lq.Pipeline {
+		switch v := st.(type) {
+		case *logqlpkg.UnwrapStage:
+			return false
+		case *logqlpkg.ParserStage:
+			if (v.Type == logqlpkg.ParserJSON || v.Type == logqlpkg.ParserLogfmt) && v.Fields == nil && v.Param == "" {
+				everyKey = true
+			}
+		}
+	}
+	return everyKey
 }

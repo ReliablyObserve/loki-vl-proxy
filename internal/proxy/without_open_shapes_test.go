@@ -136,46 +136,24 @@ func openShapeKeys(series map[string]string) map[string]string {
 	return out
 }
 
-// TestWithoutShapesStillDifferFromLoki: the registered shapes, with the answer
-// the proxy gives and Loki's. See the rows semantics/without-* and
-// semantics/label-replace-instant-vector. topk and bottomk without moved to
-// TestWithoutTopKBottomKKeepsEveryLabelLikeLoki when
-// semantics/topk-bottomk-without-strips-label was fixed.
+// TestEmptyWithoutKeepsEverySeriesLikeLoki: `without ()` drops no label, so a sum, avg, min or max `without ()` at the
+// root is its operand, and the proxy answers it as that operand (servedAsEmptyWithoutOperand): every series stays with
+// Loki's values, on query_range and at an instant, where origin/main folded the range answer into one series. See
+// semantics/without-empty-grouping-range-collapses; topk and bottomk without moved to
+// TestWithoutTopKBottomKKeepsEveryLabelLikeLoki when semantics/topk-bottomk-without-strips-label was fixed.
 //
 // conformance: semantics/without-empty-grouping-range-collapses, metric-series-identity
-func TestWithoutShapesStillDifferFromLoki(t *testing.T) {
-	for _, tc := range []struct {
-		row     string
-		query   string
-		instant bool
-		// onlySeries compares the label sets only: the values of a range query
-		// over an over-time function are an open row of their own
-		// (semantics/unwrap-over-time-range-windows).
-		onlySeries bool
-		got        string // the proxy's answer now
-	}{
-		// sum without () (max_over_time ...) on query_range: `without ()` drops no
-		// label, so every series stays
-		// (the proxy folds them into one); at an instant the proxy keeps them.
-		{"without-empty-grouping-range-collapses", `sum without () (max_over_time({app="uw"} | unwrap amount [5m]))`, false, true, `{-}=`},
-	} {
-		name := fmt.Sprintf("%s/%s/instant=%v", tc.row, tc.query, tc.instant)
-		t.Run(name, func(t *testing.T) {
-			got := openShapeRun(t, tc.query, tc.instant)
+func TestEmptyWithoutKeepsEverySeriesLikeLoki(t *testing.T) {
+	const query = `sum without () (max_over_time({app="uw"} | unwrap amount [5m]))`
+	for _, instant := range []bool{false, true} {
+		t.Run(fmt.Sprintf("instant=%v", instant), func(t *testing.T) {
+			got := openShapeRun(t, query, instant)
 			if got.code != http.StatusOK {
 				t.Fatalf("%d %s", got.code, got.raw)
 			}
-			want := openShapeLoki(t, tc.query, tc.instant)
-			gotCanon, wantCanon := openShapeCanon(got.series), openShapeCanon(want)
-			if tc.onlySeries {
-				gotCanon, wantCanon = openShapeCanon(openShapeKeys(got.series)), openShapeCanon(openShapeKeys(want))
-			}
-			t.Logf("proxy %s | Loki %s", gotCanon, wantCanon)
-			if gotCanon == wantCanon {
-				t.Fatalf("the proxy now answers Loki's %s: update the case and the registry row %s", wantCanon, tc.row)
-			}
-			if gotCanon != tc.got {
-				t.Fatalf("the proxy answered %s, the registry row %s states %s\nLoki: %s", gotCanon, tc.row, tc.got, wantCanon)
+			gotCanon, wantCanon := openShapeCanon(got.series), openShapeCanon(openShapeLoki(t, query, instant))
+			if gotCanon != wantCanon {
+				t.Fatalf("proxy %s\nLoki  %s", gotCanon, wantCanon)
 			}
 		})
 	}

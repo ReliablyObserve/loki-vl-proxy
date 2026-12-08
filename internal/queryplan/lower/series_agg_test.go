@@ -95,7 +95,7 @@ func TestPlanDelegatesStddevShapes(t *testing.T) {
 		`stddev by (app) (rate({app="a"} | json [5m]))`:                                      "",
 		`stdvar by (a) (sum by (a) (count_over_time({app="a"} | logfmt [5m])))`:              "",
 		`stddev by (route) (topk(2, count_over_time({app="a"} | json [5m])))`:                "VectorAgg stddev parsed label",
-		`stddev by (route) (last_over_time({app="a"} | json | unwrap x [5m]))`:               "",
+		`stddev by (route) (last_over_time({app="a"} | json | unwrap x [5m]))`:               "VectorAgg stddev parsed label operand",
 		`stddev by (route) (label_replace(rate({app="a"} | json [5m]), "a", "b", "c", "d"))`: "VectorAgg stddev parsed label operand",
 		`stddev by (route) (min without (pod) (rate({app="a"} | json [5m])))`:                "",
 		`stddev by (_Time) (rate({app="a"} | json [5m]))`:                                    "VectorAgg stddev parsed label reserved name",

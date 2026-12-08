@@ -103,7 +103,7 @@ func (p *Proxy) failQueryLimit(w http.ResponseWriter, r *http.Request, err error
 }
 
 // RequestQueryText is the query text the handlers read for a query sent as it is, under the default query length
-// limit (lowercaseQueryKeywords), with a root `without ()` over a range aggregation read as that range aggregation
+// limit (lowercaseQueryKeywords), with a root sum, avg, min or max `without ()` read as its operand
 // (servedAsEmptyWithoutOperand): the corpus shadows hold the lowering to what the proxy serves for it.
 func RequestQueryText(query string) string {
 	return servedAsEmptyWithoutOperand(requestQueryText(query, defaultExecutionLimits().QueryLengthBytes))

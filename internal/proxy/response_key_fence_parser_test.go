@@ -403,6 +403,8 @@ func fenceWants(query string) map[string]bool {
 			}
 		}
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
+		// A vector chain the handlers serve from its operand's answer (lower.HoldsVectorChain).
+		want["vector-chain"] = lower.HoldsVectorChain(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
 		want["numeric-equality"] = lower.WritesNumericEquality(plan)
 		// A log query with a stage and a label filter value that holds a \x00, \x01 or \x02 byte, read from the values
@@ -424,6 +426,7 @@ func fenceWants(query string) map[string]bool {
 				queryplan.Resolve(plan)
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || lower.WritesDynamicUnwrapIdentity(plan)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
+				want["vector-chain"] = want["vector-chain"] || lower.HoldsVectorChain(plan)
 			}
 		}
 	}
@@ -878,6 +881,7 @@ func fenceFires(name, query string) bool {
 		"unwrap-conversion-blank":  func() string { return unwrapConversionBlankResponseKeyVersion(query) },
 		"extraction-list-windows":  func() string { return listedWindowsResponseKeyVersion(r, query) },
 		"count-stdvar-series":      func() string { return countVarianceResponseKeyVersion(query) },
+		"vector-chain":             func() string { return vectorChainResponseKeyVersion(query) },
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
 		"level-after-stage":        func() string { return levelAfterStageResponseKeyVersion(query) },
@@ -1083,6 +1087,17 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"count-stdvar-series", `count(stdvar_over_time({a="b"} | unwrap n [5m]))`, false},
 		{"count-stdvar-series", `count without (x) (stdvar_over_time({a="b"} | unwrap n [5m]))`, false},
 		{"count-stdvar-series", `count by (x) (count_over_time({a="b"} |= "stdvar_over_time unwrap" [5m]))`, false},
+		{"vector-chain", `max(first_over_time({a="b"} | logfmt | unwrap n [5m]) by (pod))`, true},
+		{"vector-chain", `MAX(FIRST_OVER_TIME({a="b"} | LOGFMT | UNWRAP n [5m]) BY (pod))`, true},
+		{"vector-chain", "max(first_over_t\u0130me({a=\"b\"} | logfmt | unwrap n [5m]) by (pod))", true},
+		{"vector-chain", "Max(Sum Without (pod) (Max_Over_Time({a=\"b\"} | Json |#c\n unwrap n [5m])))", true},
+		{"vector-chain", `stddev by (pod) (last_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"vector-chain", `max(first_over_time({a="b"} | logfmt | unwrap n [5m]) by (pod)) / 2`, true},
+		{"vector-chain", `max(first_over_time({a="b"} | unwrap n [5m]) by (pod))`, false},
+		{"vector-chain", `max(sum(rate({a="b"} | unwrap n [5m])))`, false},
+		{"vector-chain", `max(first_over_time({a="b"} | unwrap n [5m]))`, false},
+		{"vector-chain", `stddev by (pod) (last_over_time({a="b"} | unwrap n [5m]))`, false},
+		{"vector-chain", `max(sum(count_over_time({a="b"} |= "max_over_time unwrap" [5m])))`, false},
 		{"marker-bytes-label-value", `{app="x"} | o="\x02\x00\x02" | json | K_extracted!~"p|q"`, true},
 		{"marker-bytes-label-value", "{app=\"x\"} | o=`\x02b\x02` | logfmt", true},
 		{"marker-bytes-label-value", `{app="x"} | o="\u0002" | JSON`, true},

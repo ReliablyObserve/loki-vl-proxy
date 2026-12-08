@@ -35,6 +35,16 @@ func PostAggregationOperand(query string, translate func(string) (string, error)
 // whole query is never translated on this route). translate stands in for the proxy's translation of a query. It
 // changes nothing the proxy does: it is the reference the typed plan's lowering of these roots is held to.
 func PostAggregationPhysical(query string, translate func(string) (string, error)) (op physical.Op, operandText string, routed bool, err error) {
+	if chain, ok := vectorChainOfServed(query); ok {
+		// A vector chain (with -query-plan-lowering, the default): its range aggregation is sent alone, its levels
+		// folded by the proxy (serveVectorChain).
+		operandText, err = translate(chain.operand.String())
+		if err != nil {
+			return nil, "", true, err
+		}
+		op, err = vectorChainOp(chain, operandText)
+		return op, operandText, true, err
+	}
 	postAgg, routed := parseInstantMetricPostAggQuery(query)
 	if !routed {
 		return nil, "", false, nil
@@ -75,6 +85,24 @@ func postAggregationOp(postAgg instantMetricPostAgg, operandText string) (physic
 		default:
 			op = physical.SeriesAgg{Op: layer.name, By: clause, In: op}
 		}
+	}
+	return op, nil
+}
+
+// vectorChainOp is the reference the shadows hold the lowering of a vector chain to: the operand's operators
+// (operandText, the text the proxy sends for the range aggregation, decoded) under one SeriesAgg for each level,
+// innermost first.
+func vectorChainOp(chain vectorChain, operandText string) (physical.Op, error) {
+	op, err := translator.DecodePhysical(operandText)
+	if err != nil {
+		return nil, err
+	}
+	for _, agg := range chain.levels {
+		var clause *physical.Grouping
+		if agg.Grouping != nil {
+			clause = &physical.Grouping{Labels: agg.Grouping.Labels, Without: agg.Grouping.Without}
+		}
+		op = physical.SeriesAgg{Op: string(agg.Op), By: clause, In: op}
 	}
 	return op, nil
 }

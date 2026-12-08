@@ -114,6 +114,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		b.add(listedWindowsResponseKeyVersion(r, query))
 	}
 	b.add(countVarianceResponseKeyVersion(query))
+	b.add(vectorChainResponseKeyVersion(query))
 	if site == responseKeyCompatQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}

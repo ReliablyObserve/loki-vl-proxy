@@ -443,6 +443,8 @@ func dynamicIdentityScreen(query string) bool {
 //   - A ranking, stddev or stdvar at any level: the handlers evaluate it themselves and translate its operand, so the
 //     lowering writes the operand's request and the proxy's evaluation (internal/querycorpus native_proxy_evaluated),
 //     and the translator's text for the whole query drops the level (semantics/stddev-stdvar-nested-or-binary).
+//   - A vector chain at any depth (lower.HoldsVectorChain): the handlers serve it from its range aggregation's answer
+//     and fold its levels themselves, so the lowering writes the operand's request and the proxy's evaluation.
 //   - A binary operation the binary route evaluates operand by operand (lower.RoutedBinary: a without clause or a
 //     vector(n) operand).
 //   - The recorded known divergences the plan writes as Loki reads them, where the translator writes another text:
@@ -464,7 +466,7 @@ func dynamicIdentityScreen(query string) bool {
 // the plan quotes it and the translator writes it bare, which VictoriaLogs rejects
 // (semantics/translator-writes-keyword-field-names-bare), as the corpus shadow and the log query flip already hold.
 func writesTranslatorText(plan *queryplan.Plan, prof lower.Profile) bool {
-	return !holdsEvaluatedLayer(plan.Root) && !lower.RoutedBinary(plan.Root) && !lower.WritesKeepUnwrapIdentity(plan) &&
+	return !holdsEvaluatedLayer(plan.Root) && !lower.HoldsVectorChain(plan) && !lower.RoutedBinary(plan.Root) && !lower.WritesKeepUnwrapIdentity(plan) &&
 		!lower.UnwrapsReservedFieldOtherCase(plan) && !misreadFilterValue(plan.Root, misreadAny)
 }
 

@@ -3,22 +3,24 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
-// A vector chain (lower.VectorChainOf) is answered by the proxy: the range aggregation at the bottom of the root's
-// vector aggregations is evaluated as a request of its own, through the handler that answers it at the root (whose
-// series are Loki's), and every level above it is folded over that answer, innermost first, at each step. The string
+// A vector chain (lower.VectorChainOf) is answered by the proxy: its operand (the range aggregation at the bottom of the
+// root's vector aggregations, or the innermost level with it) is evaluated as a request of its own, through the
+// handler that answers it at the root (whose series are Loki's), and every level above it is folded over that answer,
+// innermost first, at each step. The string
 // translator writes these chains as one LogsQL query whose series are not Loki's on most request kinds
 // (internal/querycorpus TestVectorChainsMatchLoki).
 
 // vectorChain is a chain as the handlers serve it: its levels as the query's tree holds them, innermost first, and
-// the range aggregation they read.
+// the operand they read (a range aggregation, or a vector aggregation over one).
 type vectorChain struct {
 	levels  []*logqlpkg.VectorAggregation
-	operand *logqlpkg.RangeAggregation
+	operand logqlpkg.Expr
 }
 
 // vectorChainOf is the vector chain of the query the handler reads, and false for any other query: with
@@ -27,7 +29,16 @@ type vectorChain struct {
 // without the words every chain holds (vectorChainScreen). The plan decides (lower.VectorChainOf); the levels and the
 // operand are read from the query's shared parse, which the plan was built from.
 func (p *Proxy) vectorChainOf(ctx context.Context, query string) (vectorChain, bool) {
-	if !p.queryPlanLowering || metadataSeriesOf(ctx) != nil || !vectorChainScreen(query, spelledOtherwise(query)) {
+	if !p.queryPlanLowering || metadataSeriesOf(ctx) != nil {
+		return vectorChain{}, false
+	}
+	return vectorChainOfServed(query)
+}
+
+// vectorChainOfServed is the vector chain of a query the handlers read, after the text screen (vectorChainScreen),
+// and false for any other query.
+func vectorChainOfServed(query string) (vectorChain, bool) {
+	if !vectorChainScreen(query, spelledOtherwise(query)) {
 		return vectorChain{}, false
 	}
 	return vectorChainOfQuery(query)
@@ -52,11 +63,11 @@ func vectorChainOfQuery(query string) (vectorChain, bool) {
 		levels[i] = agg
 		expr = agg.Inner
 	}
-	operand, ok := expr.(*logqlpkg.RangeAggregation)
-	if !ok {
-		return vectorChain{}, false
+	switch expr.(type) {
+	case *logqlpkg.RangeAggregation, *logqlpkg.VectorAggregation:
+		return vectorChain{levels: levels, operand: expr}, true
 	}
-	return vectorChain{levels: levels, operand: operand}, true
+	return vectorChain{}, false
 }
 
 // vectorChainScreen reports the words every vector chain holds, in every spelling the parser reads (containsWord): an
@@ -85,7 +96,7 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 		op := p.evaluateBinaryLogQLOperand(r, chain.operand, resultType)
 		return &bufferedResponseWriter{header: op.header, body: op.body.Bytes(), code: op.status, failure: op.failure}
 	}
-	fold := func(body []byte) []byte { return foldVectorChain(body, chain.levels, resultType) }
+	fold := func(body []byte) []byte { return foldVectorChain(body, chain.levels) }
 	buf := p.foldedAggregationResponse(withFoldedGroups(r), evaluate, fold, resultType, 0)
 	copyHeaders(w.Header(), buf.Header())
 	if buf.code != 0 && buf.code != http.StatusOK {
@@ -107,19 +118,32 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 	return http.StatusOK
 }
 
-// foldVectorChain applies the levels of a chain, innermost first, to a matrix or vector answer: a sum, avg, min, max
-// or count as an aggregation over a binary operation is folded (foldBinaryAggregation), a stddev or stdvar as the
-// post-aggregation route folds it (applyMatrixStddevAgg, applyInstantStddevAgg).
-func foldVectorChain(body []byte, levels []*logqlpkg.VectorAggregation, resultType string) []byte {
+// foldVectorChain applies the levels of a chain (sum, avg, min, max and count), innermost first, to a matrix or
+// vector answer, as the levels of an aggregation over a binary operation are folded (foldBinaryAggregation).
+func foldVectorChain(body []byte, levels []*logqlpkg.VectorAggregation) []byte {
 	for _, agg := range levels {
-		switch {
-		case agg.Op != logqlpkg.VectorStddev && agg.Op != logqlpkg.VectorStdvar:
-			body = foldBinaryAggregation(body, agg)
-		case resultType == "matrix":
-			body = applyMatrixStddevAgg(body, string(agg.Op), agg.Grouping)
-		default:
-			body = applyInstantStddevAgg(body, string(agg.Op), agg.Grouping)
-		}
+		body = foldBinaryAggregation(body, agg)
 	}
 	return body
+}
+
+// vectorChainResponseVersion fences the answers cached before the handlers served vector chains by folding the answer
+// of their range aggregation (lower.VectorChainOf): the string translator's single query then, whose series were not
+// Loki's on most request kinds (internal/querycorpus TestVectorChainsMatchLoki).
+const vectorChainResponseVersion = "@vector-chain-v1:"
+
+// vectorChainResponseKeyVersion is the fence of a query whose plan holds a vector chain (lower.HoldsVectorChain). It
+// is read from the query's shared plan after the chain's text screen (vectorChainScreen, read as dynamicQuery lower
+// cases the keywords; a word with U+0130, which lower cases to i, is compared case-folded), so no other query's key
+// changes. It does not read the -query-plan-lowering flag or the structured-metadata series identity: where the
+// handlers do not serve the chain, the fence costs one more cache miss.
+func vectorChainResponseKeyVersion(query string) string {
+	query = dynamicQuery(query)
+	if !vectorChainScreen(query, strings.Contains(query, "İ")) {
+		return ""
+	}
+	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.HoldsVectorChain(plan) {
+		return vectorChainResponseVersion
+	}
+	return ""
 }

@@ -3,6 +3,7 @@ package lower
 import (
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 )
 
@@ -13,9 +14,11 @@ import (
 func TestVectorChainOf(t *testing.T) {
 	for q, want := range map[string]int{
 		// a nest over a range function taken per series
-		`max(sum without (pod) (max_over_time({job="vcl"} | logfmt amount | unwrap amount [5m])))`: 2,
-		`sum(max by (app) (last_over_time({app="a"} | json | unwrap x [5m])))`:                     2,
-		`avg(min(max(first_over_time({app="a"} | unwrap x [5m]))))`:                                3,
+		`max(sum without (pod) (max_over_time({job="vcl"} | logfmt amount | unwrap amount [5m])))`: 1,
+		`sum(max by (app) (last_over_time({app="a"} | json | unwrap x [5m])))`:                     1,
+		`avg(min(max(first_over_time({app="a"} | logfmt | unwrap x [5m]))))`:                       2,
+		// no parser: the series also split by structured metadata
+		`avg(min(max(first_over_time({app="a"} | unwrap x [5m]))))`: 0,
 		// a rate, a sum or a count of an unwrapped label reads the stream's series at the root on a range, not the
 		// parsed ones: left to the routes that answer them now
 		`max(sum without (pod) (rate({job="vcl"} | logfmt amount | unwrap amount [5m])))`:                  0,
@@ -42,16 +45,21 @@ func TestVectorChainOf(t *testing.T) {
 		`max(stdvar_over_time({job="vcj"} | json | unwrap duration_ms [5m]) by (pod))`:                1,
 		`sum by (app) (stddev_over_time({job="vcj"} | json | unwrap duration_ms [5m]) by (app, pod))`: 1,
 		`min by (ns) (avg_over_time({job="vcl"} | logfmt | unwrap amount [5m]) by (ns, app))`:         1,
-		`count(avg_over_time({app="a"} | unwrap n [5m]) by (x))`:                                      1,
-		`sum(sum by (app) (avg_over_time({app="a"} | unwrap n [5m]) by (x)))`:                         2,
+		`count(avg_over_time({app="a"} | unwrap n [5m]) by (x))`:                                      0,
+		`count(avg_over_time({app="a"} | json | unwrap n [5m]) by (x))`:                               1,
+		`sum(sum by (app) (avg_over_time({app="a"} | unwrap n [5m]) by (x)))`:                         0,
+		`sum(sum by (app) (avg_over_time({app="a"} | logfmt | unwrap n [5m]) by (x)))`:                2,
 		`sum(sum_over_time({app="a"} | unwrap n [5m]) by (x))`:                                        0,
 		// a without () root is the request rewrite's, not a chain
 		`sum without () (max_over_time({job="vcl"} | logfmt amount | unwrap amount [5m]))`: 0,
 		`max without () (rate({job="vcl"} | logfmt [5m]))`:                                 0,
-		// a lone stddev or stdvar by labels over a parser's unwrapped label
-		`stddev by (level) (stddev_over_time({job="vcj"} | json |= "error" | status >= 500 | unwrap duration_ms | __error__="" [5m]))`: 1,
-		`stddev by (pod) (last_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`:                                                  1,
-		`stdvar by (app) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`:                                                   1,
+		// a stddev or stdvar at any level keeps the post-aggregation route: over the range aggregation alone the operand
+		// reads every row on some request kinds where that route reads stats
+		`stddev by (level) (stddev_over_time({job="vcj"} | json |= "error" | status >= 500 | unwrap duration_ms | __error__="" [5m]))`: 0,
+		`stddev by (pod) (last_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`:                                                  0,
+		`stdvar by (app) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`:                                                   0,
+		`stddev(max_over_time({job="vcl"} | logfmt | unwrap amount [5m]) by (pod))`:                                                    0,
+		`sum(stddev by (pod) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m])))`:                                              0,
 	} {
 		p := rangeAggPlan(q)
 		if p == nil {
@@ -83,8 +91,8 @@ func TestPlanLowersVectorChains(t *testing.T) {
 		t.Fatal(err)
 	}
 	levels, operand := physical.SplitEval(op)
-	if len(levels) != 3 {
-		t.Fatalf("got %d evaluated levels, want 3: %#v", len(levels), op)
+	if len(levels) != 2 {
+		t.Fatalf("got %d evaluated levels, want 2 (the innermost level is the operand's): %#v", len(levels), op)
 	}
 	if !physical.Evaluated(op) {
 		t.Error("a chain is evaluated by the proxy")
@@ -93,7 +101,7 @@ func TestPlanLowersVectorChains(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s: no chain", q)
 	}
-	want, err := rangeAgg(c.Operand, Profile{})
+	want, err := vectorAgg(c.Operand.(*queryplan.VectorAgg), Profile{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +113,7 @@ func TestPlanLowersVectorChains(t *testing.T) {
 		t.Errorf("outer level: %#v", op)
 	}
 	// The operand's own lowering error is named as the operand of a series aggregation.
-	q = `max(sum(max_over_time({app="a"} |= "| json" | unwrap n [5m])))`
+	q = `max(sum by (app) (max_over_time({app="a"} |= "| stats by (x)" | logfmt | unwrap n [5m])))`
 	if _, err := PlanQuery(q, rangeAggPlan(q), Profile{}); err == nil {
 		t.Errorf("%s: lowered, want the operand's error", q)
 	}

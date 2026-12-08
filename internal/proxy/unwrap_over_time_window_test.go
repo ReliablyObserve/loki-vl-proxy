@@ -759,7 +759,9 @@ func TestUnwrapOverTimeUngroupedSumIgnoresSeriesLimit(t *testing.T) {
 // row semantics/unwrap-over-time-range-windows-residual-forms. A function taken
 // per series under sum, max, min or avg after a parser (a parser's series
 // identity) is merged per series hash instead
-// (TestDynamicIdentityWindowsMatchLokiReference).
+// (TestDynamicIdentityWindowsMatchLokiReference). A sum `without ()` is its
+// operand (TestEmptyWithoutKeepsEverySeriesLikeLoki), so it is answered as the
+// operand at the root, from the window merge.
 //
 // conformance: semantics/unwrap-over-time-range-windows-residual-forms, semantics/unwrap-over-time-range-windows, semantics/unwrap-per-series-identity-raw-rows
 func TestUnwrapOverTimeResidualShapesKeepStatsBuckets(t *testing.T) {
@@ -773,7 +775,6 @@ func TestUnwrapOverTimeResidualShapesKeepStatsBuckets(t *testing.T) {
 		`max by (pod) (sum_over_time({app="uw"} | json | unwrap amount [5m]))`,
 		`sum by (pod) (sum by (pod, app) (max_over_time({app="uw"} | unwrap amount [5m])))`,
 		`max(sum without (pod) (max_over_time({app="uw"} | unwrap amount [5m])))`,
-		`sum without () (max_over_time({app="uw"} | unwrap amount [5m]))`,
 	} {
 		t.Run(query, func(t *testing.T) {
 			emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
