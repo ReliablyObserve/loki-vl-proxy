@@ -128,14 +128,6 @@ func openShapeCanon(series map[string]string) string {
 	return strings.Join(parts, " ")
 }
 
-func openShapeKeys(series map[string]string) map[string]string {
-	out := map[string]string{}
-	for k := range series {
-		out[k] = ""
-	}
-	return out
-}
-
 // TestEmptyWithoutKeepsEverySeriesLikeLoki: `without ()` drops no label, so a sum, avg, min or max `without ()` at the
 // root is its operand, and the proxy answers it as that operand (servedAsEmptyWithoutOperand): every series stays with
 // Loki's values, on query_range and at an instant, where origin/main folded the range answer into one series. See
