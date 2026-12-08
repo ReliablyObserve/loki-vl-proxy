@@ -3801,6 +3801,8 @@
     "test/e2e-compat/compat_option_matrix_test.go | profiles/label-browse-params-ignored",
     "test/e2e-compat/compat_option_matrix_test.go | profiles/structured-metadata-keys-per-profile",
     "test/e2e-compat/count_values_test.go | semantics/count-values-unsupported",
+    "test/e2e-compat/declared_label_values_test.go | column-field-values",
+    "test/e2e-compat/declared_label_values_test.go | semantics/label-values-declared-non-stream-fields",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-default",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-range-exempt",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-whole-seconds",
@@ -4406,7 +4408,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1073,
+      "go": 1074,
       "playwright": 3
     },
     "page_kinds": {
@@ -4428,7 +4430,7 @@
     "shape_covers_distinct": 139,
     "shapes_path_only": 10,
     "unwired_items": 154,
-    "wired_items": 580
+    "wired_items": 581
   },
   "gates": [
     "A/B shape selection",

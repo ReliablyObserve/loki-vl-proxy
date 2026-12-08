@@ -233,6 +233,9 @@
       "internal/proxy/client_auth_test.go",
       "test/helm/client_auth_test.go"
     ],
+    "column-field-values": [
+      "test/e2e-compat/declared_label_values_test.go"
+    ],
     "credential-passthrough-as-configured": [
       "cmd/proxy/secret_flags_test.go",
       "internal/proxy/client_auth_test.go",
@@ -2432,7 +2435,8 @@
       "test/e2e-compat/label_replace_new_label_test.go"
     ],
     "semantics/label-values-declared-non-stream-fields": [
-      "internal/proxy/label_values_declared_fields_test.go"
+      "internal/proxy/label_values_declared_fields_test.go",
+      "test/e2e-compat/declared_label_values_test.go"
     ],
     "semantics/label-values-index-store": [
       "internal/proxy/index_store_oracle_test.go",
@@ -7829,6 +7833,10 @@
     "test/e2e-compat/count_values_test.go": [
       "semantics/count-values-unsupported"
     ],
+    "test/e2e-compat/declared_label_values_test.go": [
+      "column-field-values",
+      "semantics/label-values-declared-non-stream-fields"
+    ],
     "test/e2e-compat/default_max_query_length_like_loki_test.go": [
       "limits/max-query-length-default",
       "limits/max-query-length-volume-range-exempt",
@@ -8796,7 +8804,7 @@
       "quality/metrics-duration-buckets-and-endpoint-label"
     ]
   },
-  "tests_with_markers": 1076,
+  "tests_with_markers": 1077,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8954,5 +8962,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 580
+  "wired_items": 581
 }
