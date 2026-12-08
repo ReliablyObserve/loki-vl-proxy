@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `loki_vl_proxy_limit_hits_total` counts a limit answer that the step layer gives. When a range metric request went over a read bound the step sizes (`-backend-max-buffered-response-bytes`, `-manual-range-metric-row-limit`, the ordered JSON and binary operand bounds) and no coarser step fitted, the layer answered the limit error with no count. When a coarser step served the request, the fallback was not counted either. Both now count, through the error layer's one record of an answered failure. A body or row bound failure that reaches the error layer without its typed limit answer now counts as `answered` too. `TestLimitHitsCountedOnEveryRoute` drives every route of the error-layer gate over the buffered-bytes bound and holds each limit answer to one count; the cells that do not count are a list in `conformance/registry/limit-sites.json` that may only shrink (empty).
 
+## [2.445.1] - 2026-12-08
+
 ### Performance
 
 - A bare `avg_over_time`, `first_over_time`, `last_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time` or `stdvar_over_time` of an unwrapped label after `| json` or `| logfmt` whose window holds about one series per line no longer reads the window's raw rows from VictoriaLogs twice. When the probes sent such a window to the raw evaluator, the answer of the raw read they started was dropped and the same rows were read again. The answer is unchanged (refs #2072).
