@@ -172,7 +172,7 @@ func isCallerAuthRefusal(rec *httptest.ResponseRecorder) bool {
 // own handler. A route added later is protected by default and this test
 // lists it.
 //
-// conformance: client-authentication
+// conformance: client-authentication, quality/caller-authentication
 func TestClientAuth_EveryRegisteredRouteIsProtectedOrExempt(t *testing.T) {
 	vl := (&stubVL{}).server(t)
 	p := newAuthTestProxy(t, vl.URL)
@@ -271,7 +271,7 @@ func TestClientAuth_OffLeavesTheMuxAsItIs(t *testing.T) {
 // "unauthorized" with WWW-Authenticate and counts its reason; the same text
 // for every reason, so a wrong password and an unknown user look alike.
 //
-// conformance: client-authentication
+// conformance: client-authentication, quality/caller-authentication
 func TestClientAuth_AnswersAndMetrics(t *testing.T) {
 	vl := (&stubVL{}).server(t)
 	p := newAuthTestProxy(t, vl.URL)
@@ -335,7 +335,7 @@ func TestClientAuth_AnswersAndMetrics(t *testing.T) {
 // tenant whatever it sends (another tenant, a|b, two header lines are
 // refused), so it never receives an answer cached for another tenant.
 //
-// conformance: client-authentication, tenant-auth-follows-loki
+// conformance: client-authentication, tenant-auth-follows-loki, quality/caller-authentication
 func TestClientAuth_TenantPinAndCacheIsolation(t *testing.T) {
 	stub := &stubVL{}
 	vl := stub.server(t)

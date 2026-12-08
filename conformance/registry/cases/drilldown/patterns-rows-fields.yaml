@@ -50,5 +50,5 @@ gap:
   planned_test: 'TestPatternRowFieldsMineAsWholeRows, TestPatternRowFieldsMissingMessageLevel, TestPatternRowsQueryKeepsTheFilter, TestPatternRowsMemoryRefusalReadsFewerRows, TestPatternRowsReducedAnswerIsNotKept, TestIsVLMemoryLimitMessage (internal/proxy)'
   visual: none
   visual_reason: 'the refusal needs a cluster vlselect with a low memory allowance, which the visual-smoke stack does not run; the Patterns tab before and after is in PR #1852 local proof'
-  note: 'Verified 2026-12-01 on a VictoriaLogs v1.54.0 select node with -memory.allowedBytes=64MiB and lines carrying 40 stored fields (issue #1821 closing run, -patterns-exact-max-lines=0 -patterns-counts=false): v2.366.0 answers 500 on a 15m /patterns request (VictoriaLogs refuses its 20,000-row sort for memory); main b817597fd''s 20,000-row read keeping the mining fields is refused, the 10,000-row retry answers 200.'
+  note: 'Reported in issue #1821 (item 2). Verified 2026-12-01 on a VictoriaLogs v1.54.0 select node with -memory.allowedBytes=64MiB and lines carrying 40 stored fields (issue #1821 closing run, -patterns-exact-max-lines=0 -patterns-counts=false): v2.366.0 answers 500 on a 15m /patterns request (VictoriaLogs refuses its 20,000-row sort for memory); main b817597fd''s 20,000-row read keeping the mining fields is refused, the 10,000-row retry answers 200.'
   clusters: []

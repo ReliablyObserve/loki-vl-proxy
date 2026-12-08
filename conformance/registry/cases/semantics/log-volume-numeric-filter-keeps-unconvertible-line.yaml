@@ -1,0 +1,60 @@
+id: semantics/log-volume-numeric-filter-keeps-unconvertible-line
+title: 'Grafana''s logs volume over a numeric filter after a parser keeps the line whose value Loki cannot convert, as Loki does (fixed)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Grafana's Logs volume of a query with a numeric label filter after a parser,
+  `sum by (level, detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m]))`:
+  Loki keeps a line whose status it cannot convert ("abc"), marked with the error
+  labels the drop removes, and counts it. The proxy answered this level-grouped
+  volume from the ordered-JSON level evaluator, outside the query plan, which
+  dropped the line: recorded against the Loki engine, the proxy missed the
+  {detected_level="error"} series and a point of {detected_level="info"}, and
+  added a {detected_level="unknown"} series, on VictoriaLogs v1.49.0 and v1.54.0
+  (issue #2003). The same count without the level grouping already answered as
+  Loki does through the plan's guarded numeric form.
+
+  The lowering now writes such a sum in the guarded numeric form
+  (lower.SummedNumericErrorDrop) and the proxy sends that text to VictoriaLogs'
+  stats for range and instant requests, so the line is kept and counted under
+  its level. The query of the issue and its form with a drop of __error__ alone
+  are in the closed list of
+  TestNumericFilterErrorMetricMatchLoki: every instant and range request is held
+  to the recorded Loki engine answer on v1.49.0 and v1.54.0. The other shapes
+  of semantics/label-filter-numeric-error-label stay open there.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__, __error_details__ [5m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: 'the stack holds no app x with a status Loki cannot convert; the recorded differential holds the fixture (internal/querycorpus numericFilterErrorFixture)'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values: the line whose status Loki cannot
+    convert is counted under its level, and no {detected_level="unknown"}
+    series is added.
+gap:
+  status: fixed
+  fixed_by: "#2015"
+  note: 'Reported in issue #2003. The cold time of the level-grouped volume is issue #2004 (open).'
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower/label_filter_numeric_guard.go (SummedNumericErrorDrop); internal/proxy numeric drop route'
+  loki: 'a line whose value the numeric filter cannot convert is kept with the error labels, which the drop removes (recorded Loki engine answers, numeric-filter-error-metric-loki-diff)'
+  proxy: 'the level-grouped volume dropped the line: a missing error series, a missing point and an added unknown series'
+  planned_test: 'TestNumericFilterErrorMetricMatchLoki (internal/querycorpus, recorded Loki engine and VictoriaLogs v1.49.0 and v1.54.0 answers)'
+  clusters: []
+  visual: none
+  visual_reason: 'the stack holds no line Loki fails to convert under a level-grouped volume; the difference is held by the recorded differential'

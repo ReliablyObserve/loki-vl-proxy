@@ -75,7 +75,7 @@ compare:
     results cache).
 gap:
   status: fixed
-  fixed_by: 'fix/query-stats-shards-pieces-with-data'
+  fixed_by: "#1376"
   impact: api-only
   effort: M
   area: 'internal/proxy entryPieces, queryStatsWriter.lokiLogHitShards (query_stats_loki.go), entryCounter.keepTimestamp (query_stats.go), the stats trailer of a cached answer (query_stats_cache.go)'

@@ -22,7 +22,7 @@ func proxyImage(t *testing.T, args ...string) string {
 	return match[0][1]
 }
 
-// conformance: release-image-pinned-by-digest
+// conformance: release-image-pinned-by-digest, quality/chart-image-digest
 func TestProxyImageReference(t *testing.T) {
 	appVersion := regexp.MustCompile(`app\.kubernetes\.io/version: "([^"]+)"`).FindStringSubmatch(renderChart(t))[1]
 	const repo = "ghcr.io/reliablyobserve/loki-vl-proxy"
@@ -46,7 +46,7 @@ func TestProxyImageReference(t *testing.T) {
 	}
 }
 
-// conformance: release-image-pinned-by-digest
+// conformance: release-image-pinned-by-digest, quality/chart-image-digest
 func TestProxyImageDigestRejected(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
@@ -69,7 +69,7 @@ func TestProxyImageDigestRejected(t *testing.T) {
 
 // Every image the chart's own templates name is built by one helper.
 //
-// conformance: release-image-pinned-by-digest
+// conformance: release-image-pinned-by-digest, quality/chart-image-digest
 func TestEveryImageUsesTheHelper(t *testing.T) {
 	var templates []string
 	for _, pattern := range []string{"*.yaml", "tests/*.yaml"} {

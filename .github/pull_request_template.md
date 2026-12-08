@@ -24,6 +24,11 @@
 - the README and `docs/` pages this change affects (compatibility coverage, performance, query plan, configuration, observability), updated in this PR, or why none are
 - a new or changed working convention added to `AGENTS.md`
 
+## Registry (Required)
+
+- the registry rows this PR adds or changes, verbatim (new rows `pending: true`), and the tests wired to them
+- with `Closes #N`: the case naming issue #N (`note: 'Reported in issue #N. ...'`, `fixed_by: "#<this PR>"`) with the issue's exact request, the CI-run test comparing with Loki wired to it and proof that a new test fails with the fix reverted, plus the `bench/ab/shapes.json` shape covering it for a latency issue (AGENTS.md, "A fixed issue stays a conformance case")
+
 ## Performance (Required)
 
 - base vs PR on the same machine (`benchstat`, ≥ 6 runs; machine and `GOMAXPROCS`): CPU `ns/op`, memory `B/op` and `allocs/op`, latency per request or p50/p95

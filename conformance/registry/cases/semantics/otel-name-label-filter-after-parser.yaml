@@ -98,7 +98,7 @@ gap:
   loki: 'after a parser, a label is the stored value where the entry holds it and the parsed key otherwise (Loki oracle 2026-11-12 above; recorded engine answers, otel_parsed_label_filter)'
   proxy: 'the filter read the stored OpenTelemetry field alone'
   planned_test: 'TestOTelParsedLabelFilterMatchesLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries (internal/querycorpus), TestCompat_OTelNamedLabelFilterAfterParserLikeLoki (test/e2e-compat, group core)'
-  fixed_by: "this change"
+  fixed_by: "#1997"
   clusters: []
   visual: none
   visual_reason: 'the visual stack''s log generator writes OpenTelemetry-named keys only on entries that also store the dotted field (otel-collector stores service.version), so no Grafana page over its data shows the difference; the scenes explore-A and explore-F run the changed filter over the stored field (their answers must not change). The difference is shown by the recorded differential, the e2e test and the case stream of test/casefixtures'

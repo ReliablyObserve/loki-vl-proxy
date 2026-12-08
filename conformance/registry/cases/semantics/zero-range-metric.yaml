@@ -36,7 +36,7 @@ compare:
   expect: "Loki's 200 answer: an empty matrix."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1434"
   impact: edge
   effort: S
   area: "internal/proxy manual range metric path (a zero range)"

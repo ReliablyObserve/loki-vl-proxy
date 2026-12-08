@@ -100,7 +100,7 @@ compare:
   expect: "Every series carries the detected_level of its stream (error, info), as Loki answers, and the same value as count_over_time and rate of the same streams."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1490"
   impact: explore-visible
   effort: S
   area: "internal/proxy ensureStreamDetectedLevel (fetchBareParserStatsBuckets, logQueryStreamDescriptorMiss, levelGroupingRequest.apply), buildMetricSeriesEntry (raw-row reads); internal/translate storedLevelPicks and internal/queryplan/lower levelChainPipes (the chain)"

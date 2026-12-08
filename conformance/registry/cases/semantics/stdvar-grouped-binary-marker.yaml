@@ -74,7 +74,7 @@ compare:
     stdvar_over_time(...) by (app) are Loki's.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1368"
   impact: explore-visible
   effort: S
   area: 'internal/proxy scalar_binary_stats.go (scalarStatsBinaryOf, proxyScalarStatsBinary, rejectBinaryMarker) and the dispatch of handleQueryRange, handleQuery and the ranking handlers (metric_agg.go)'

@@ -19,7 +19,7 @@ import (
 // startup probe, one pod at a time (rollout strategy, PodDisruptionBudget,
 // minReadySeconds), explicit settings winning over each, and the refusal to
 // enable it without a disk cache.
-// conformance: cache-restart-handover
+// conformance: cache-restart-handover, quality/cache-restart-warm-handover
 func TestCacheHandoverChartOptions(t *testing.T) {
 	t.Run("off by default", func(t *testing.T) {
 		pod := renderPodSpec(t, nil)

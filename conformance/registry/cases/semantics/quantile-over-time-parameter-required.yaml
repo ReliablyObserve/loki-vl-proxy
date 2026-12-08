@@ -35,7 +35,7 @@ compare:
   expect: "Loki's 400: parameter required for operation quantile_over_time."
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1434"
   impact: api-only
   effort: S
   area: "internal/logql validation of range aggregations (parameter of quantile_over_time)"

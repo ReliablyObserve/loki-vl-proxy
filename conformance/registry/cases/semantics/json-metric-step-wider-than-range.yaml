@@ -88,7 +88,7 @@ compare:
     with Loki's 400 pipeline error only for a rejected line inside a window.
 gap:
   status: fixed
-  fixed_by: 'perf/dlv-step-longer-than-range'
+  fixed_by: "#1057"
   impact: drilldown-visible
   effort: S
   area: 'internal/proxy/ordered_json_metric.go orderedJSONStatsBuckets (window phase filter, step buckets, relabelling); internal/proxy/ordered_json_valid_split.go addOrderedJSONRowLines, jsonUnparsedLineRisk'
