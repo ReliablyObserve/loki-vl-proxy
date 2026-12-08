@@ -63,7 +63,7 @@ compare:
     once, from the newest tail piece edge on.
 gap:
   status: fixed
-  fixed_by: 'this change'
+  fixed_by: "#1956"
   impact: drilldown-visible
   visual: none
   visual_reason: 'a VictoriaLogs call, bytes and cache-write change: every answer is the one a cold proxy gives (random differential with moving clock, ranges and starts over ties, undecodable rows and window-end rows; real VictoriaLogs v1.54.0 refresh measurement), so panels are unchanged'

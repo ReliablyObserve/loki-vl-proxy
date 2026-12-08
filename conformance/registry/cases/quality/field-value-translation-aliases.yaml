@@ -1,0 +1,32 @@
+id: quality/field-value-translation-aliases
+title: 'A query with an alias of a field value reads the canonical value the operator named (-field-value-translation)'
+pending: true
+proves:
+  - field-value-translation
+consumer: operator
+why: |
+  One field may hold several spellings of a value (prod, production, prd), so a query for one spelling misses rows
+  stored under another (issue #1951). The issue proposed a value table per field with a translate mode and a match mode,
+  and canonical values in answers. #1954 built the translate mode: an alias in a query is replaced by its canonical
+  value before VictoriaLogs is asked, a canonical value passes through byte for byte, and a value in no class is left
+  as sent. The match mode and the canonical values in answers were not built; the issue was closed as superseded by
+  #1954.
+request:
+  scope: build
+  entry: 'go test ./internal/proxy -run "^(TestParseFieldValueTranslation|TestFieldValueTranslation_)"'
+compare:
+  mode: exact
+  expect: |
+    Every route sends VictoriaLogs the canonical value for an alias, the table is refused at start when a value is in
+    two classes, and a query the request validation rejects is left as sent.
+gap:
+  status: fixed
+  fixed_by: "#1954"
+  impact: edge
+  effort: M
+  area: 'internal/proxy field value translation (-field-value-translation)'
+  loki: 'n/a (an operator mapping of stored values; Loki has none)'
+  proxy: 'no mapping of field values: a query matched only the spelling it named'
+  planned_test: 'TestFieldValueTranslation_Translate, TestFieldValueTranslation_VictoriaLogsReceivesTheCanonicalValue, TestFieldValueTranslation_EveryRouteReachesVictoriaLogsTranslated, TestParseFieldValueTranslation_RejectsAmbiguousTables (internal/proxy)'
+  note: 'Reported in issue #1951 (translate mode only).'
+  clusters: []

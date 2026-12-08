@@ -21,6 +21,13 @@ why: |
   needs no blanking. Behind a parser, a keep and the stages after it read a
   stream label from its stored value, which the plan keeps through the
   projection.
+
+  The corpus shadow (TestPlanShadow) counts a row of this case as a known
+  divergence only where the plan's text differs from the translator's. A
+  matcher keep that no later stage reads writes the same text in both, so its
+  12 corpus rows are native. The 9 rows of `sum without() (... | keep ...) +
+  on() vector(0)` stay delegated: the proxy serves no vector(n) operand from
+  the plan yet (VectorLit is not a flipped construct).
 corpus:
   size: 38
   dimensions:

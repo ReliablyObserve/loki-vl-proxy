@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 137 items are locked; 6 carry an effort exception.
+30 of 139 items are locked; 6 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -146,7 +146,7 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | shape | range | proxy cold | Loki cold | proxy warm | Loki warm | registry items |
 |---|---|---|---|---|---|---|
 | DP1 patterns of a plain-text service | 1h | 0.38s | 0.03s | 0.01s | 0.02s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
-| DP2 patterns of an environment | 1h | 1.25s | 0.26s | 0.10s | 0.29s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-row-bound` |
+| DP2 patterns of an environment | 1h | 1.25s | 0.26s | 0.10s | 0.29s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-reads`, `semantics/patterns-history-window-row-bound` |
 | FA2 breakdown of a renamed key, json rate | 1h | 0.10s | 0.05s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
 | FA2 breakdown of a renamed key, json rate | 6h | 0.52s | 0.21s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
 | FA3 breakdown of a renamed key beside its stream label, logfmt count | 6h | 0.12s | 0.06s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
@@ -271,6 +271,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/detected-level-filter-before-parser-pushdown` | 3 × 3 ranges | 9 same | worst 0.46s / 0.01s (24h) | 3.56s / 0.03s | same | not locked |
 | `semantics/drop-matcher-later-stage-reads-dropped-value` | 1 × 3 ranges | 3 same | worst 0.04s / 0.03s (1h) | 0.02s / 0.02s | same | not locked |
 | `semantics/extracted-suffix-collision` | 22 × 5 ranges | 48 same | worst 6.14s / 0.01s (24h) | 5.78s / 0.04s | same; 5 slower than Loki cold | not locked |
+| `semantics/instant-parser-probe-window` | 2 × 1 ranges | 2 same | worst 0.00s / 0.00s (instant) | 0.05s / 0.05s | same | not locked |
 | `semantics/ip-filter-json-stats-pushdown` | 2 × 3 ranges | 6 same | worst 1.08s / 0.01s (24h) | 0.70s / 0.01s | same; 3 slower than Loki cold | not locked |
 | `semantics/ip-label-filter-missing-label` | 5 × 3 ranges | 15 same | worst 1.08s / 0.01s (24h) | 0.70s / 0.01s | same; 3 slower than Loki cold | not locked |
 | `semantics/json-detected-level-error-split` | 4 × 3 ranges | 12 same | worst 2.80s / 0.01s (24h) | 5.98s / 0.04s | same | not locked |
@@ -313,6 +314,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.05s / 0.05s | same | not locked |
 | `semantics/pattern-line-filter` | 4 × 1 ranges | 4 same | worst 0.04s / 0.03s (1h) | 0.03s / 0.03s | same | locked 2026-10-27 |
 | `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.26s / 0.01s (24h) | 0.16s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/patterns-history-window-reads` | 1 × 3 ranges | 3 same | worst 1.25s / 0.10s (1h) | 0.26s / 0.29s | differs; 1 slower than Loki cold | not locked |
 | `semantics/patterns-history-window-row-bound` | 1 × 3 ranges | 3 same | worst 1.25s / 0.10s (1h) | 0.26s / 0.29s | differs; 1 slower than Loki cold | not locked |
 | `semantics/pipeline-error-text-parity` | 2 × 4 ranges | 4 same | worst 1.12s / 0.01s (24h) | 0.92s / 0.02s | same | not locked |
 | `semantics/plain-name-after-parser-reads-stream-label` | 12 × 5 ranges | 26 same | worst 0.15s / 0.03s (24h) | 1.07s † / 1.24s | same | locked 2026-10-27 |

@@ -47,7 +47,7 @@ gap:
   status: fixed
   visual: none
   visual_reason: 'Grafana and Drilldown write neither comments nor negative offsets; hand-written queries do, and the answers are pinned by the e2e test against Loki'
-  fixed_by: 'pending'
+  fixed_by: "#1209"
   impact: api-only
   effort: S
   area: 'internal/logql/scanner.go (skipWS, scanNumberOrDuration), internal/logql/parser.go (offsetDuration), internal/logql/canonical.go (StripComments), internal/proxy/http_utils.go (lowercaseQueryKeywords)'

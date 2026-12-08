@@ -70,6 +70,14 @@ why: |
   probe and no raw-row read; the controls answer as on main.
   TestParserSkipLowering and FuzzParserSkipLowering hold the written text,
   TestUngroupedParserSumSendsNoProbe the requests.
+
+  The corpus shadow (TestPlanShadow) counts the 20 corpus spellings of this
+  case under the 9 profiles as served and held to Loki (native_loki_held): the
+  text the proxy serves for each of them (proxy.PlanServedText) is the plan's
+  text with no unpack pipe, and TestParserSumMatchesLoki is the differential
+  named for the case in servedDivergences. PlanServedText needs no model of the
+  probe skip: the skip reads the same cached translation
+  (translationRunsNoParser), so the two cannot differ.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -104,3 +112,16 @@ perf:
   locked: false
   locked_since: null
   effort_exception: null
+gap:
+  status: fixed
+  fixed_by: "#1855"
+  impact: drilldown-visible
+  effort: S
+  area: 'internal/queryplan/lower parser skip; internal/proxy parser probe (ungrouped sums)'
+  loki: 'a sum with no grouping over bare | json and | logfmt counts the lines of the window; the parsers change no answer'
+  proxy: 'ran a 25-line parser probe and made VictoriaLogs unpack every selected line (19.4 s for a 3h count over a busy selector in the report)'
+  planned_test: 'TestUngroupedParserSumSendsNoProbe (internal/proxy); the parser-sum differential (internal/querycorpus parser_sum_loki_diff_test.go); TestCompat_UngroupedParserSumsLikeLoki (e2e-compat core); bench/ab set parser-sum (PS1-PS4)'
+  note: 'Reported in issue #1821 (item 4).'
+  clusters: []
+  visual: 'none'
+  visual_reason: 'the answer is unchanged (one series, Lokis counts); only the VictoriaLogs reads change'

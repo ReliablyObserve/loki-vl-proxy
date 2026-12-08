@@ -51,7 +51,7 @@ compare:
     webhook.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#909"
   impact: explore-visible
   effort: S
   area: 'internal/translator/label_matcher_regexp.go selectorRegexpFieldFilter (streamMatcherToFieldFilter) + internal/proxy/multitenant.go applyTenantMatch'

@@ -1,0 +1,28 @@
+id: quality/chart-image-digest
+title: 'The chart can pin the released image by digest, and each release publishes that digest'
+pending: true
+proves:
+  - release-image-pinned-by-digest
+consumer: operator
+why: |
+  The chart rendered `<repository>:<tag>` with no digest field, so an operator who mirrors the image could pin the
+  signed digest only by writing it into image.tag, which breaks tools that read the tag as a version (issue #1785).
+request:
+  scope: build
+  entry: 'go test -tags=helm ./test/helm -run "^(TestProxyImageReference|TestProxyImageDigestRejected|TestEveryImageUsesTheHelper)$"'
+compare:
+  mode: exact
+  expect: |
+    image.digest renders <repository>@<digest> (or <repository>:<tag>@<digest>), an invalid digest is refused, and
+    every image of the chart is built by the same helper.
+gap:
+  status: fixed
+  fixed_by: "#1792"
+  impact: edge
+  effort: S
+  area: 'charts/loki-vl-proxy image helper and values; release workflows (image-digests.txt)'
+  loki: 'n/a (deployment of the proxy)'
+  proxy: 'no digest field: a pinned digest had to be written into the tag'
+  planned_test: 'TestProxyImageReference, TestProxyImageDigestRejected, TestEveryImageUsesTheHelper (test/helm, helm job)'
+  note: 'Reported in issue #1785.'
+  clusters: []

@@ -1,0 +1,57 @@
+id: semantics/unwrap-bare-root-raw-read-once
+title: A bare unwrap range function whose window the bucket merge leaves to the raw evaluator reads the window's raw rows once (issue #2072, cold time)
+proves:
+  - heavy-metric-fetch-bounds
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  `stddev_over_time({service_name="api-gateway"} | json | unwrap duration_ms [5m])` over 1h,
+  with a trace id on every line, is a window of about one series per line: the bucket merge
+  (semantics/unwrap-bare-root-series-bucket-merge) proves it too large for one stats
+  answer and gives it to the raw evaluator. The raw read the merge started for it (or waited
+  for) answered, but its answer was dropped: the variable that held it was declared again
+  inside the `if` around rootTooLargeChunks, so the caller got no read and read the same
+  rows again. On a local stack of synthetic data (VictoriaLogs v1.54.0, 22,745 rows,
+  11,372 series) the window was read twice, 6.3 MB each, about 100 ms of the request's
+  306 ms. Both places that follow a too-large verdict had it: the series count of a first
+  request and the cached verdict of a later request of the same window.
+
+  Now the raw read rootTooLargeChunks started or waited for is the request's, and the raw
+  evaluator takes its answer. The answer is the same; one raw read fewer.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'stddev_over_time({service_name="api-gateway"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    A trace id (or any key of its own) on every line of the window, so the window holds
+    about one series per line and the merge's series count refuses it.
+  verify:
+    blocked_by: fixture
+    reason: "needs a window of about one series per line (a trace id of its own on every line), too many for one stats answer; the shared stack does not hold it"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    The raw evaluator's answer (Loki's series and values), with one raw row read of the
+    window (`X-Loki-VL-Backend-Calls`: one `/select/logsql/query` that ends in the row
+    budget's `| limit`).
+gap:
+  status: fixed
+  fixed_by: '#2089'
+  visual: none
+  visual_reason: 'the answer does not change; only the VictoriaLogs calls and the time to answer do'
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/bare_root_bucket_merge.go (serveBareRootBucketMergeRace, after rootTooLargeChunks)'
+  loki: 'one read of the window'
+  proxy: 'the raw rows of the window read twice; the first read answered and was dropped'
+  planned_test: 'TestBareRootTooLargeReadsRawOnce (internal/proxy): one raw read per request, for a first request and for a later one of the same window that the cached verdict refuses, and the raw evaluator answer with the merge off'
+  note: 'Reported in issue #2072 (its cold rows above 2x Loki; N4 and X3 at 1h). Held in CI by TestBareRootTooLargeReadsRawOnce, a VictoriaLogs call-budget test that fails with the fix reverted (two raw reads). The answers it compares are the raw evaluator''s, which TestBareRootBucketMergeMatchesLoki (internal/querycorpus) holds to recorded Loki answers. Not covered here: the rest of the cold time of these rows (building the answer of about one series per line), and the L rows, whose cold time is the VictoriaLogs stats read. Benchmark: BenchmarkBareRootTooLargeRawRead (internal/proxy), which reports raw reads per request.'
+  clusters: []

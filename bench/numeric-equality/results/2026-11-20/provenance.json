@@ -21,7 +21,7 @@
     "internal/queryplan/lower/label_filter_numeric_syntax.go": "f3752085061067cc803b4f55f7d3597b638d4856322d278cf70acd4921bf6362",
     "internal/querycorpus/numeric_equality_vlcost_test.go": "8d89c91b751e7f117801c243d5100e3c3a7571c9cc80426d722619bb3be45a89"
   },
-  "e2e_artifact_sha256": "16c6a97d6db98dffb351c68216cffdc8e6e135d0517faa658d3e74cd0cc41388",
+  "e2e_artifact_sha256": "ef891a035fa0bf469017215c90f0bff0fda7f969399f85b7b0f7b67b21bfb776",
   "historical_regex_only": {
     "baseline": "8dfb84cd4e6884da36cd6c2dc24be46ff44ab80c",
     "comparison": "previous PR query text versus optimized query text; not main or Loki latency",

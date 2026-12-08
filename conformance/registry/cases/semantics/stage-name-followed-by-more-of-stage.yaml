@@ -63,7 +63,7 @@ compare:
     error: unexpected ,`.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1344"
   impact: api-only
   effort: S
   area: 'internal/logql parser.go parseNameStage (atStageEnd), appendStageToken (opaqueText)'
