@@ -22,7 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `loki_vl_proxy_limit_hits_total` counts a limit answer that the step layer gives. When a range metric request went over a read bound the step sizes (`-backend-max-buffered-response-bytes`, `-manual-range-metric-row-limit`, the ordered JSON and binary operand bounds) and no coarser step fitted, the layer answered the limit error with no count. When a coarser step served the request, the fallback was not counted either. Both now count, through the error layer's one record of an answered failure. A body or row bound failure that reaches the error layer without its typed limit answer now counts as `answered` too. `TestLimitHitsCountedOnEveryRoute` drives every route of the error-layer gate over the buffered-bytes bound and holds each limit answer to one count; the cells that do not count are a list in `conformance/registry/limit-sites.json` that may only shrink (empty).
-- With `-field-mapping-label-mode both`, a log answer no longer gives a key that `| json` or `| logfmt` extracts the other names of a mapped field. With the mappings `contractID` and `payload_contractID` for the stored field `payload.contractID`, `{job="a"} | json` over a line `{"contractID":"c1"}` whose stream stores no `payload.contractID` answered `payload_contractID="c1"` beside `contractID="c1"` in the plain (not categorized) answer and on tail; Loki gives a parsed label one name. The names of a mapped field are now added to a log line's stored stream labels before its `| drop` and `| keep` stages and before its parsed labels join, so `| keep pod` keeps `pod` only and `| keep k8s_pod_name` keeps `k8s_pod_name`, as in a Loki that stores both names. Categorized answers, the other modes and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-parsed-key-one-name). Open (also on main): the series of a metric over a parser that keep the parsed labels (`count_over_time(… | json …)`, a binary operation on it, `topk`, `sum without`) still give such a key the other names. The cache identity of the both mode changes (`both-stored-v1`): its log answers are read again once after the upgrade.
+
+### Performance
+
+- A bare `avg_over_time`, `first_over_time`, `last_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time` or `stdvar_over_time` of an unwrapped label after `| json` or `| logfmt` whose window holds about one series per line no longer reads the window's raw rows from VictoriaLogs twice. When the probes sent such a window to the raw evaluator, the answer of the raw read they started was dropped and the same rows were read again. The answer is unchanged (refs #2072).
+
+## [2.445.0] - 2026-12-08
+
+### Fixed
+
+- With `-field-mapping-label-mode both`, a log answer no longer gives a key that `| json` or `| logfmt` extracts the other names of a mapped field. With the mappings `itemID` and `attr_itemID` for the stored field `attr.itemID`, `{job="a"} | json` over a line `{"itemID":"c1"}` whose stream stores no `attr.itemID` answered `attr_itemID="c1"` beside `itemID="c1"` in the plain (not categorized) answer and on tail; Loki gives a parsed label one name. The names of a mapped field are now added to a log line's stored stream labels before its `| drop` and `| keep` stages and before its parsed labels join, so `| keep pod` keeps `pod` only and `| keep k8s_pod_name` keeps `k8s_pod_name`, as in a Loki that stores both names. Categorized answers, the other modes and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-parsed-key-one-name). Open (also on main): the series of a metric over a parser that keep the parsed labels (`count_over_time(… | json …)`, a binary operation on it, `topk`, `sum without`) still give such a key the other names. The cache identity of the both mode changes (`both-stored-v1`): its log answers are read again once after the upgrade.
 
 ## [2.444.0] - 2026-12-07
 
@@ -14715,7 +14724,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - harden malformed dotted Drilldown pipeline stages (for example `| custom . \`pipeline.\``) to degrade into safe dotted-prefix regex filters instead of impossible field-existence matchers
 - preserve Grafana datasource dotted-key filter intent by validating `key=value` label filtering for native dotted metadata fields (for example `k8s.cluster.name=my-cluster`) and preventing malformed dot-token fallback regressions
-- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`pipeline.processing.\` = \`vector-processing\``) into valid dotted field comparisons across translated query/query_range datasource operations
+- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`stage.name.\` = \`blue-lane\``) into valid dotted field comparisons across translated query/query_range datasource operations
 
 ### CI
 

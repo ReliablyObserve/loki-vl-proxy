@@ -47,7 +47,7 @@ data:
   # FIELD_MAPPING: '[{"vl_field":"service.name","loki_label":"service_name"}]'
 
   # Additional VL field names exposed on /labels.  Comma-separated.
-  # EXTRA_LABEL_FIELDS: "host.id,custom.pipeline.processing"
+  # EXTRA_LABEL_FIELDS: "host.id,custom.stage.name"
 
   # ── Tenant routing ──────────────────────────────────────────────────────────
   # Option A — inline JSON (small, static maps):

@@ -279,19 +279,19 @@ Examples:
   -label-style=underscores \
   -metadata-field-mode=translated \
   -emit-structured-metadata=true \
-  -extra-label-fields='host.id,k8s.cluster.name,custom.pipeline.processing'
+  -extra-label-fields='host.id,k8s.cluster.name,custom.stage.name'
 ```
 
 ```bash
 # Equivalent via env
-export EXTRA_LABEL_FIELDS='host.id,k8s.cluster.name,custom.pipeline.processing'
+export EXTRA_LABEL_FIELDS='host.id,k8s.cluster.name,custom.stage.name'
 ./loki-vl-proxy -label-style=underscores -metadata-field-mode=translated
 ```
 
 When to also use `-field-mapping`:
 
 - Use `-extra-label-fields` to extend discovery and alias resolution.
-- Use `-field-mapping` when you need a non-default alias name (for example `custom.pipeline.processing` &lt;-&gt; `pipeline_proc`).
+- Use `-field-mapping` when you need a non-default alias name (for example `custom.stage.name` &lt;-&gt; `stage_alias`).
 
 ### Indexed Label Values Browse Cache (Optional)
 
