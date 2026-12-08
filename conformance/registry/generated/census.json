@@ -600,6 +600,11 @@
     "semantics/extraction-list-empty-label | compare:observed",
     "semantics/extraction-list-empty-label | gap:open",
     "semantics/extraction-list-empty-label | query",
+    "semantics/field-mapping-both-grouping-two-names | compare:observed",
+    "semantics/field-mapping-both-grouping-two-names | gap:open",
+    "semantics/field-mapping-both-keep-drop-one-name | compare:exact",
+    "semantics/field-mapping-both-keep-drop-one-name | gap:fixed",
+    "semantics/field-mapping-both-keep-drop-one-name | query",
     "semantics/field-mapping-both-parsed-key-one-name | compare:exact",
     "semantics/field-mapping-both-parsed-key-one-name | gap:open",
     "semantics/field-mapping-both-parsed-key-one-name | query",
@@ -964,6 +969,8 @@
     "semantics/metadata-routes-validate-before-selector-rule | compare:observed",
     "semantics/metadata-routes-validate-before-selector-rule | gap:fixed",
     "semantics/metadata-routes-validate-before-selector-rule | query",
+    "semantics/metric-bare-drop-keeps-stream-label | compare:observed",
+    "semantics/metric-bare-drop-keeps-stream-label | gap:open",
     "semantics/metric-line-format-level-extracted | compare:observed",
     "semantics/metric-line-format-level-extracted | gap:open",
     "semantics/metric-line-format-level-extracted | query",
@@ -2278,6 +2285,8 @@
     "internal/proxy/field_mapping_both_answers_test.go | loki_api_v1_query_range",
     "internal/proxy/field_mapping_both_answers_test.go | loki_api_v1_series",
     "internal/proxy/field_mapping_both_answers_test.go | semantics/field-mapping-label-modes",
+    "internal/proxy/field_mapping_both_keep_drop_test.go | field-mapping-label-names",
+    "internal/proxy/field_mapping_both_keep_drop_test.go | semantics/field-mapping-both-keep-drop-one-name",
     "internal/proxy/field_mapping_both_names_test.go | field-mapping-label-names",
     "internal/proxy/field_mapping_both_names_test.go | semantics/field-mapping-label-modes",
     "internal/proxy/field_mapping_collision_test.go | field-mapping-label-names",
@@ -3407,6 +3416,8 @@
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-extraction-list-series-identity",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-over-time-range-windows-residual-forms",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
+    "internal/querycorpus/field_mapping_keep_drop_loki_diff_test.go | field-mapping-label-names",
+    "internal/querycorpus/field_mapping_keep_drop_loki_diff_test.go | semantics/field-mapping-both-keep-drop-one-name",
     "internal/querycorpus/field_mapping_label_mode_loki_diff_test.go | field-mapping-label-names",
     "internal/querycorpus/field_mapping_label_mode_loki_diff_test.go | semantics/field-mapping-label-modes",
     "internal/querycorpus/first_last_loki_diff_test.go | semantics/keep-before-unwrap-series-identity",
@@ -4428,14 +4439,14 @@
   "counts": {
     "case_consumers": {
       "any": 54,
-      "api": 129,
+      "api": 131,
       "drilldown": 79,
-      "explore": 310,
+      "explore": 311,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1077,
+      "go": 1080,
       "playwright": 3
     },
     "page_kinds": {
@@ -4456,8 +4467,8 @@
     },
     "shape_covers_distinct": 139,
     "shapes_path_only": 10,
-    "unwired_items": 157,
-    "wired_items": 583
+    "unwired_items": 159,
+    "wired_items": 585
   },
   "gates": [
     "A/B shape selection",
