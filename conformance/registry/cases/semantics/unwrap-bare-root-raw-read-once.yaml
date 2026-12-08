@@ -41,7 +41,7 @@ compare:
     budget's `| limit`).
 gap:
   status: fixed
-  fixed_by: '#2087'
+  fixed_by: '#2089'
   visual: none
   visual_reason: 'the answer does not change; only the VictoriaLogs calls and the time to answer do'
   impact: explore-visible
