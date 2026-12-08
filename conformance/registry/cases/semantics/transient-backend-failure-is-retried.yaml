@@ -60,7 +60,7 @@ compare:
     (500 for a failed backend, 429 for a full queue), unchanged from before.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1413"
   impact: explore-visible
   visual: none
   visual_reason: 'The failure is a moment of a failing backend call; the visual harness has no fault-injecting VictoriaLogs under a Grafana panel, so no capture is wired here. The unit tests assert the answers a client receives.'

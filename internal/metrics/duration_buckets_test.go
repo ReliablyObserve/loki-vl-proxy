@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestDefaultDurationBuckets(t *testing.T) {
 	want := []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 30, 45, 60, 90, 120}
 	got := DefaultDurationBuckets()
@@ -242,7 +242,7 @@ func TestDurationHistogramsExposeTheBuckets(t *testing.T) {
 }
 
 // The incident's requests (12 s, 19 s, 29 s and a 60 s VictoriaLogs timeout) must fall into different buckets.
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestSlowRequestsAreToldApart(t *testing.T) {
 	m := NewMetricsWithOptions(256, 256, false)
 	for _, d := range []time.Duration{12 * time.Second, 19 * time.Second, 29 * time.Second, 59999 * time.Millisecond, 130 * time.Second} {

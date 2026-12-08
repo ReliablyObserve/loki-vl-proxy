@@ -44,7 +44,7 @@ compare:
     Loki's samples at every step, the values equal to 1e-9 relative.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1368"
   impact: explore-visible
   effort: S
   area: 'internal/proxy metric_binary.go (statsRateRangeEqualsStepShift, logRangeFunctions)'

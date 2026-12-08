@@ -14,6 +14,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/labels` and the other label listings no longer wait for a slow row count of the label inventory. New flags `-inventory-count-budget` (default `2s`) and `-inventory-count-slow-for` (default `5m`), Helm `extraArgs`, both in the limits registry and the limit resolver. A validation count waits at most the budget. Past it the count is stopped and counted as `loki_vl_proxy_internal_operation_total{operation="backend_call_abandoned"}` and `loki_vl_proxy_limit_hits_total{limit="inventory-count-budget",outcome="fallback"}` (not as an upstream failure), the bucket is listed without a count, and the tenant's counts of that query are not started again for `-inventory-count-slow-for`. On a large tenant such a count can take far longer than the listing it validates, and `/labels` could answer `504` at the client's timeout. Answers are unchanged while counts answer within the budget. While a scope's counts are slow, cached buckets inside `-max-metadata-cache-freshness` are listed again once their last read is `-inventory-count-slow-for` old, so a stream backfilled into such a bucket appears within that time instead of on the next request.
 - A failed `query_range` window read is no longer repeated on top of the backend retry, and never at the same deadline. The window reads repeat only a failure the backend retry does not repeat (a VictoriaLogs `500`) that is no deadline; reading fewer windows at once after a deadline, `429` or `503` stays. A `502` outage now costs 3 VictoriaLogs calls per request instead of 21, with the same client answer. Every repeated read is counted by reason in `loki_vl_proxy_internal_operation_total{operation="backend_retry_reason"}` (`status_<code>`, `deadline`, `transport`).
 
+## [2.445.1] - 2026-12-08
+
+### Performance
+
+- A bare `avg_over_time`, `first_over_time`, `last_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time` or `stdvar_over_time` of an unwrapped label after `| json` or `| logfmt` whose window holds about one series per line no longer reads the window's raw rows from VictoriaLogs twice. When the probes sent such a window to the raw evaluator, the answer of the raw read they started was dropped and the same rows were read again. The answer is unchanged (refs #2072).
+
+## [2.445.0] - 2026-12-08
+
+### Fixed
+
+- With `-field-mapping-label-mode both`, a log answer no longer gives a key that `| json` or `| logfmt` extracts the other names of a mapped field. With the mappings `itemID` and `attr_itemID` for the stored field `attr.itemID`, `{job="a"} | json` over a line `{"itemID":"c1"}` whose stream stores no `attr.itemID` answered `attr_itemID="c1"` beside `itemID="c1"` in the plain (not categorized) answer and on tail; Loki gives a parsed label one name. The names of a mapped field are now added to a log line's stored stream labels before its `| drop` and `| keep` stages and before its parsed labels join, so `| keep pod` keeps `pod` only and `| keep k8s_pod_name` keeps `k8s_pod_name`, as in a Loki that stores both names. Categorized answers, the other modes and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-parsed-key-one-name). Open (also on main): the series of a metric over a parser that keep the parsed labels (`count_over_time(… | json …)`, a binary operation on it, `topk`, `sum without`) still give such a key the other names. The cache identity of the both mode changes (`both-stored-v1`): its log answers are read again once after the upgrade.
+
+## [2.444.0] - 2026-12-07
+
+### Fixed
+
+- A metric over `| logfmt` now reads a quoted value holding `\'` as Loki does: Loki decodes it as an apostrophe (`ID="a\'"` is the label `ID=a'`), the proxy's row evaluator set no label for the key. In a stream with a label of the key's name, Loki names the parsed key `name_extracted`; the proxy set none, so a filter such as `| ID="vvv" | ID_extracted=""` kept lines Loki drops: `sum by (detected_level) (rate({app="g0"} | logfmt | ID="vvv" | ID_extracted="" | drop __error__ [1m]))` answered 3 lines where Loki answered 2 (#2032). Other escapes outside JSON's (`\a`, `\x41`, `\q`) still set no label, as in Loki. The decoder is also the one of `| json | logfmt` metrics and of the unwrap conversion check. Cached answers of a sum by `detected_level` over `| logfmt` are not served again (cache fence `@ordered-logfmt-evaluator-v2:`).
+- An instant `sum` of `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` over a number or size comparison after a parser, such as `sum(rate({app="w"} | json | status < 600 [5m]))`, answered one series per stream where Loki answers one `{}` series. The instant request read every line of the window into the proxy's row evaluator. It now reads VictoriaLogs' stats over the same text as the range request, with no clause or a `by` clause without `__error_details__`, with or without a later `| drop __error__`, and under `sort`, `sort_desc`, `topk`, `bottomk` and `label_replace`. A line Loki fails to convert still answers Loki's 400. Instant answers cached before the change carry another numeric fence (`@numeric-equality-v4:`) and are not served. Before the proxy has listed the tenant's stream label names, such a `sum` also compared a line's own key where Loki compares the stream label of its name (an empty key: a count of 10 for Loki's 13). A `sum` with no clause, or a `by` clause that names none of the compared keys and no `<name>_extracted` label, now writes `keep_original_fields` on the parser's unpack, so a stream label or structured metadata keeps its name as in Loki, on every request kind. Log queries, metrics without a `sum`, `without`, and a `by` on the compared key keep their earlier text and differences.
+
 ## [2.443.0] - 2026-12-07
 
 ### Fixed
@@ -14698,7 +14717,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - harden malformed dotted Drilldown pipeline stages (for example `| custom . \`pipeline.\``) to degrade into safe dotted-prefix regex filters instead of impossible field-existence matchers
 - preserve Grafana datasource dotted-key filter intent by validating `key=value` label filtering for native dotted metadata fields (for example `k8s.cluster.name=my-cluster`) and preventing malformed dot-token fallback regressions
-- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`pipeline.processing.\` = \`vector-processing\``) into valid dotted field comparisons across translated query/query_range datasource operations
+- normalize malformed spaced dotted triplets with trailing-dot artifacts (for example `custom . \`stage.name.\` = \`blue-lane\``) into valid dotted field comparisons across translated query/query_range datasource operations
 
 ### CI
 

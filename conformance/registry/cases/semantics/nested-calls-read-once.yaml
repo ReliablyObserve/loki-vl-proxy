@@ -55,7 +55,7 @@ compare:
     respelled in time linear in its length, and a nesting Loki rejects gets Loki's error text, line and column.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1651"
   impact: api-only
   effort: M
   area: 'internal/logql parser (consumeBalancedParens, typeCall, quiet_calls.go, unterminatedCallError), semantic.go, validate.go, canonical_spelling.go, argument_reader.go; internal/proxy long_query_memo.go, http_utils.go, query_plan.go, range_metric_compat.go'

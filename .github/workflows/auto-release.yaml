@@ -753,11 +753,13 @@ jobs:
           python3 scripts/ci/release_metadata.py refresh || echo "::warning::could not refresh the release metadata pull requests"
 
   # A release metadata pull request is generated against the main it was made
-  # from. Any later push to main can leave it behind, and merging a branch that
-  # is behind would 3-way merge CHANGELOG lines. This job regenerates the open
-  # pull request on every push to main, from the current main, with the same
-  # script, and closes the superseded ones. A commit amended by hand on the
-  # branch is replaced by the regenerated one when main has moved.
+  # from. Any later push to main leaves it behind, and branch protection merges
+  # only an up to date branch. This job runs on every push to main, with the same
+  # script, and closes the superseded pull requests. When the metadata files
+  # main needs differ from the branch's, or a merge of main would change them or
+  # conflict, it regenerates the branch (a commit amended by hand is replaced).
+  # Otherwise it merges main into the branch (update-branch), keeping its
+  # commits; a refused update fails this job and says why.
   refresh-metadata-pr:
     # After the release job of this run (whatever it did), so the two never
     # change the metadata branch at the same time. Runs of the workflow already
@@ -775,7 +777,7 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Regenerate the open release metadata pull request from main
+      - name: Bring the open release metadata pull request up to date with main
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |

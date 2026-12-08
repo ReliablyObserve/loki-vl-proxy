@@ -71,7 +71,7 @@ compare:
     Loki's window value at every step.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1454"
   impact: explore-visible
   effort: M
   area: 'internal/proxy unwrap_samples.go (firstBucketStats, lastBucketStats, rowBucketPick, mergeUnwrapBuckets, unwrapWindowBuckets), range_metric_compat.go (handleStatsCompatRange, collectRangeMetricHitsAux), vector_agg_fold.go (seriesAggregationChain); internal/queryplan/lower route.go (routeUnwrapOps)'

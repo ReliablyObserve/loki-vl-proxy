@@ -66,7 +66,7 @@ func captureRunConfig(t *testing.T, args []string, env map[string]string) (proxy
 // Each secret is read from its value flag, its file flag or its environment
 // variable, in that order.
 //
-// conformance: secrets-outside-process-arguments
+// conformance: secrets-outside-process-arguments, quality/secrets-outside-process-arguments
 func TestRun_SecretSources(t *testing.T) {
 	for _, s := range secretCases() {
 		file := writeSecretFile(t, s.value+"-file\r\n")
@@ -98,7 +98,7 @@ func TestRun_SecretSources(t *testing.T) {
 // A configured secret that cannot be used stops startup; the error names the
 // flag and never a value.
 //
-// conformance: secrets-outside-process-arguments
+// conformance: secrets-outside-process-arguments, quality/secrets-outside-process-arguments
 func TestRun_SecretSourceErrors(t *testing.T) {
 	for _, s := range secretCases() {
 		good := writeSecretFile(t, s.value)
@@ -174,7 +174,7 @@ func (b *syncBuffer) String() string {
 // No secret appears in the debug-level log or in any answer of the config,
 // metrics, admin and debug routes, whichever source it came from.
 //
-// conformance: secrets-outside-process-arguments, credential-passthrough-as-configured
+// conformance: secrets-outside-process-arguments, credential-passthrough-as-configured, quality/secrets-outside-process-arguments
 func TestRun_SecretsStayOutOfLogsAndEndpoints(t *testing.T) {
 	var backendMu sync.Mutex
 	var backendAuth []string

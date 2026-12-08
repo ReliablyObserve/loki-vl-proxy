@@ -338,7 +338,7 @@ func TestQueryRangeWindow_ParserChainBraceHeavyLine(t *testing.T) {
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		startNs, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
-		msg := `time="2026-01-01T00:00:00Z" level=error msg="Drop if no profiles matched {json_like=true}"`
+		msg := `time="2026-01-01T00:00:00Z" level=error msg="packet filtered by rule {json_like=true}"`
 		_, _ = fmt.Fprintf(w, "{\"_time\":%q,\"_msg\":%q,\"_stream\":\"{app=\\\"iptables\\\"}\"}\n", time.Unix(0, startNs).UTC().Format(time.RFC3339Nano), msg)
 	}))
 	defer vlBackend.Close()

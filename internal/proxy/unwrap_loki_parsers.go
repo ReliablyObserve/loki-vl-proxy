@@ -7,7 +7,7 @@ import (
 )
 
 // The logfmt reading of `| logfmt`, written from the logfmt format (key=value pairs separated by white space, a
-// value bare or double-quoted with JSON escapes) and held to Loki's own answers for the same lines
+// value bare or double-quoted with JSON escapes and \') and held to Loki's own answers for the same lines
 // (TestLogfmtPairsMatchRecordedLoki: the pipeline oracle's labels after `| logfmt`). VictoriaLogs' unpack_logfmt
 // reads some lines differently, so the conversion-error check re-reads a stored line with this decoder.
 //
@@ -146,7 +146,9 @@ func lokiLogfmtUnquote(quoted string) (string, bool) {
 				return "", false
 			}
 			switch s[i+1] {
-			case '"', '\\', '/':
+			case '"', '\\', '/', '\'':
+				// Loki also reads \' as an apostrophe; any other escape outside JSON's sets no label
+				// (TestLogfmtQuotedEscapesMatchRecordedLoki).
 				b.WriteByte(s[i+1])
 			case 'b':
 				b.WriteByte('\b')

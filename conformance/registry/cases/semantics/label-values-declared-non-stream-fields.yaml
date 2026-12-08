@@ -53,13 +53,14 @@ compare:
     field answers an empty list.
 gap:
   status: fixed
-  fixed_by: "#1745"
+  fixed_by: "#1748"
+  note: 'Reported in issue #1745.'
   impact: explore-visible
   effort: S
   area: 'internal/proxy/label_metadata.go fetchPreferredLabelValues'
   loki: '/label/{name}/values lists the values of an indexed label; a label the picker offers has values'
   proxy: 'field_values for a declared field (one call on v1.50.0 and later), stream_field_values otherwise'
-  planned_test: 'TestLabelValues_DeclaredNonStreamFieldListsItsValues, TestLabelValues_BackendWithoutStreamEndpointsReadsFieldValues, TestLabelValues_DeclaredNonStreamFieldIsBoundedByTheResponseCap'
+  planned_test: 'TestCompat_DeclaredNonStreamFieldLabelValuesLikeLoki (e2e-compat core) and TestVLCapability_DeclaredNonStreamFieldLabelValuesLikeLoki (vl-pinned and the VictoriaLogs version matrix) compare with Loki; TestLabelValues_DeclaredNonStreamFieldListsItsValues, TestLabelValues_BackendWithoutStreamEndpointsReadsFieldValues, TestLabelValues_DeclaredNonStreamFieldIsBoundedByTheResponseCap'
   clusters: []
   visual: none
-  visual_reason: 'no proxy of the e2e stack declares label fields, so no capture reaches this lookup; the answer is checked on a real VictoriaLogs tenant and with a stand-in that answers as VictoriaLogs does'
+  visual_reason: 'no proxy of the e2e stack declares label fields, so no capture reaches this lookup; an in-process proxy that declares them is compared with Loki on the live stack, and a stand-in answers as VictoriaLogs does in the unit tests'

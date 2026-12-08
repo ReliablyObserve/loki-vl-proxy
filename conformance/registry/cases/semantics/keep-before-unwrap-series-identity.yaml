@@ -79,7 +79,7 @@ compare:
     Loki's series (the kept labels less the unwrapped one) and values.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1445"
   impact: explore-visible
   effort: M
   area: 'internal/queryplan series_labels.go (SeriesLabels); internal/queryplan/lower unwrap.go (keptIdentity, KeepUnwrapIdentity), parser_labels.go (trailingKeepLabels); internal/proxy query_lowering.go (lowerKeepIdentity), query_translation.go (keepUnwrapIdentity), quantile_histogram.go (withQuantileShape), keep_series_grouping.go (trailingKeepLabels)'

@@ -41,7 +41,7 @@ func FuzzParseUsersFile(f *testing.F) {
 // FuzzParseAuthorization: any header value parses or is refused with a reason,
 // never panics, and a parsed credential round-trips.
 //
-// conformance: client-authentication
+// conformance: client-authentication, quality/caller-authentication
 func FuzzParseAuthorization(f *testing.F) {
 	f.Add("Basic " + base64.StdEncoding.EncodeToString([]byte("user:pass")))
 	f.Add("Bearer abc.def-ghi")

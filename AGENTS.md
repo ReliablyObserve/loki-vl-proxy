@@ -121,6 +121,37 @@ its row (`internal/querycorpus/plancorpus`).
   proof in its existing separate harness and add a PR-specific capture when the
   behavior changes what Grafana or Drilldown shows.
 
+### A fixed issue stays a conformance case (hard rule)
+
+A registry row alone guards nothing: no CI job runs a case's request by itself
+(the case query feeds the plan corpus; the case verifier runs daily). What holds
+a fixed issue is the test wired to its case. So a pull request that says
+`Closes #N` (or `Fixes #N`) also:
+
+- adds or updates a case under `conformance/registry/cases/` with the issue's
+  exact request (query, range, step, headers and flags, cleaned of private
+  names), and a `gap` block with `status: fixed`, `fixed_by: "#<this PR>"` and a
+  `note` that starts `Reported in issue #N.`; the issue's other spellings go
+  under `corpus.dimensions.shapes`. `fixed_by` is always the pull request number
+  (`#1234`, a list for an issue fixed in parts), never "this change", a branch
+  or "pending";
+- wires that case (`// conformance: <case id>`) to a test that runs in CI on
+  every pull request and compares with Loki: a recorded Loki differential in
+  `internal/querycorpus` or `internal/proxy` for synthetic data (never an
+  empty-versus-empty live check), or an e2e-compat group against real Loki and
+  VictoriaLogs (`vl-pinned` and the version matrix when the VictoriaLogs version
+  matters). Security, chart, CI and docs issues use the unit, `test/helm`,
+  `test/ciworkflows` or e2e-fleet test that fits, with `consumer: operator` and
+  `loki: 'n/a (...)'`. A new test must fail with the fix reverted; say so in the
+  pull request;
+- for a latency issue, adds the issue's query and range as a shape in
+  `bench/ab/shapes.json` whose `covers` names the case, so the A/B gate fails on
+  a slowdown, or holds it with a VictoriaLogs call-budget test where calls, not
+  time, are the guard.
+
+An issue closed without a fix (a question, a duplicate, superseded) needs no
+case; say why in the closing comment.
+
 ## Errors are covered like answers
 
 Every Loki error message is a registry item, every route x error kind is a cell of the generated matrix
@@ -513,6 +544,15 @@ description before it relies on CI. CI confirms the evidence; it is not the firs
 - Release, documentation, CI and test-only pull requests keep their exemption from product visuals and show their own
   local check results.
 
+## No draft pull requests (hard rule)
+
+Open every pull request as a normal pull request, never as a draft.
+
+- While anything is open (a row that differs from Loki, a missing proof, a slow row, a failing check the change causes,
+  a pending owner decision), the description starts with **Not ready to merge** and a short list of those items.
+- Update the list as the work lands. When nothing is open, remove it and say that the pull request is ready.
+- The other rules do not change: a pull request that lists open items is not merged.
+
 ## Compare with the right baselines in every PR (hard rule)
 
 Every pull request names which baselines it compares with, and shows the comparison as tables with versions and the
@@ -540,7 +580,7 @@ base SHA. The baselines depend on what the change touches.
   errorTypes, error texts, content types, data and performance. A PR body does not keep a row where Loki answers and
   the proxy answers differently, for example `500 ResourceExhausted` where Loki answers 200. "The same as the base",
   "main's route" and "a follow-up slice" are not reasons to keep it. Fix the row in the PR. If the owner decides to
-  leave it, name the row and the decision under "Not covered here" and keep the PR in draft. Check every route a
+  leave it, name the row and the decision under "Not covered here" and under "Not ready to merge". Check every route a
   query can take, not only the optimised one: the regexp twin of an exact filter, the raw-row evaluator, the small
   limit e2e variants, adversarial data where the sources disagree, and the production default limit with more data
   than the limit. A buffering cap is never an answer. Memory stays bounded by chunking and streaming, and the answer

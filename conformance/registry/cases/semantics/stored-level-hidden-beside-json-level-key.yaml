@@ -1,0 +1,46 @@
+id: semantics/stored-level-hidden-beside-json-level-key
+title: A stored level field of a row whose JSON line holds a level key is left out of the answer, and a filter on it keeps no line (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  VictoriaLogs' Loki push endpoint (without disable_message_parsing) stores the keys of a JSON line as fields, so a
+  stored level beside a JSON line holding a level key can be a key VictoriaLogs took from the line, which Loki would
+  not show without a parser. The proxy therefore leaves such a stored level out of log answers
+  (lineFieldExposure.hidesStoredLevel). A pipeline that writes the line and its fields through the jsonline API
+  stores level as structured metadata of its own, and Loki fed the same record (the line plus structured metadata
+  level) shows it: `{shape="json"}` answers `level="info"` on Loki and no level on the proxy, with and without
+  categorize-labels, and `{shape="json"} | level="warn"` answers 2 lines on Loki and none on the proxy (TestCompat_RecordShapes,
+  Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-05). The proxy cannot tell the two ingestion paths apart
+  from a row; a fix needs a decision on how it learns which one wrote a stream (a flag, a stream field, or the
+  value of _msg as VictoriaLogs' Loki push leaves it).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need the record-shape or alias-harness fixtures; TestCompat_RecordShapes and the recorded harness answers hold them"
+compare:
+  mode: exact
+  fields: [status, lines, structured metadata]
+  expect: |
+    The lines whose stored level is warn, with level in their structured metadata.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/loki_profile.go lineFieldExposure.hidesStoredLevel, internal/proxy/json_line_keys.go'
+  loki: 'structured metadata level is shown and filtered whatever the line holds'
+  proxy: 'a stored level beside a JSON line with a level key is hidden and a filter on it keeps no line'
+  planned_test: 'TestCompat_RecordShapes'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the API-level record-shape lock; Explore shows the same answer'

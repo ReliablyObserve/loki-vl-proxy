@@ -59,7 +59,7 @@ compare:
     499 with Loki's cancel text and 504 with Loki's deadline text on every route.
 gap:
   status: fixed
-  fixed_by: TBD-PR
+  fixed_by: "#1396"
   impact: explore-visible
   visual: none
   visual_reason: 'A tail whose VictoriaLogs call fails ends in a websocket close frame, which needs a failing backend and no Grafana panel renders; the gate and the tail failure-mode test assert the close frame.'
