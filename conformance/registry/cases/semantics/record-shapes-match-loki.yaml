@@ -11,12 +11,11 @@ proves:
 consumer: any
 why: |
   An OpenTelemetry log pipeline writes a log record to VictoriaLogs in one of three shapes: the message as plain
-  text with the record's attributes stored as fields (payload attributes under a prefix, code location, level),
+  text with the record's attributes stored as fields (attributes under a prefix, code location, level),
   the whole record as one flat JSON object in _msg (sorted keys: msg, level, ts, caller, logger and every
   attribute under its own name) with the same stored fields beside it, or the same JSON line written by a pod's
-  log collector with no stored field. test/recordshapes builds anonymized records of these shapes (dummy values of
-  the real values' length and shape, checked by recordshapes.Check) and TestCompat_RecordShapes writes them to
-  VictoriaLogs through the jsonline API and to Loki 3.7.10 as lines with structured metadata, then compares the
+  log collector with no stored field. test/recordshapes builds synthetic records of these shapes, and
+  TestCompat_RecordShapes writes them to VictoriaLogs through the jsonline API and to Loki 3.7.10 as lines with structured metadata, then compares the
   proxy with Loki on log lines with and without categorize-labels, | json and its label filters, line_format,
   line filters (an anchored regexp matches the message text only, never a JSON line), | unpack (a JSON line
   without _entry gets no label, as in Loki), stored field filters, metrics, /series, detected_labels and
@@ -51,7 +50,7 @@ gap:
   area: 'test/recordshapes, test/e2e-compat/record_shapes_test.go; the open rows belong to the cases recordShapeKnown names'
   loki: 'the answers of Loki 3.7.10 fed the same records as lines with structured metadata'
   proxy: 'equal except the listed rows'
-  planned_test: 'TestCompat_RecordShapes, TestFixturesAreGeneratedAndAnonymized, TestCheck, TestAnonymize, TestLokiPushAndRebase, TestRun'
+  planned_test: 'TestCompat_RecordShapes, TestFixturesAreGenerated, TestLokiPushAndRebase, TestRun'
   clusters: []
   visual: none
   visual_reason: 'an API-level regression lock; the Explore surfaces of these rows are covered by their own cases'
