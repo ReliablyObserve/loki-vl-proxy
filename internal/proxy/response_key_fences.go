@@ -140,9 +140,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
-	if jsonWord || logfmtWord {
-		b.add(rootSumIdentityResponseKeyVersion(query))
-	}
+	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
 	return b.String()
 }
 

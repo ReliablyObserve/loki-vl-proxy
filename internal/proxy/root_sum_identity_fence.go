@@ -13,6 +13,14 @@ import (
 // cache peers, through the response key.
 const rootSumIdentityResponseVersion = "@unwrap-root-sum-series-v1:"
 
+// rootSumIdentityAfterParserVersion is the fence of a query that names a parser; no other query is screened for it.
+func rootSumIdentityAfterParserVersion(query string, jsonWord, logfmtWord bool) string {
+	if !jsonWord && !logfmtWord {
+		return ""
+	}
+	return rootSumIdentityResponseKeyVersion(query)
+}
+
 // rootSumIdentityResponseKeyVersion is the fence of a query whose plan holds such a sum (lower.WritesRootSumIdentity),
 // read from the query's shared plan after a word screen, so no other query's key changes. It reads the keywords lower
 // cased as dynamicUnwrapIdentityResponseKeyVersion does, U+0130 included. It does not read the -query-plan-lowering
