@@ -3280,12 +3280,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	categorizedLabels := requestWantsCategorizedLabels(r)
 	emitStructuredMetadata := p.shouldEmitStructuredMetadata(r)
 	tupleMode := tupleModeForRequest(categorizedLabels, emitStructuredMetadata)
-	if p.handleMultiTenantFanout(w, r, "query_range") {
+	// A constant query is answered from its plan, with no VictoriaLogs request. It reads no tenant's data, so a
+	// multi-tenant request gets one answer, as from Loki (one series without __tenant_id__), not one per tenant.
+	if p.serveConstantQuery(w, r, "query_range", logqlQuery, start) {
 		return
 	}
-	// A constant query is answered from its plan, with no VictoriaLogs request. A multi-tenant request reaches it once
-	// per tenant, through the fan-out above and its limits, as on main.
-	if p.serveConstantQuery(w, r, "query_range", logqlQuery, start) {
+	if p.handleMultiTenantFanout(w, r, "query_range") {
 		return
 	}
 	cacheKey := ""
@@ -3827,7 +3827,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		p.log.Debug("query request", "logql", redactQuery(logqlQuery, p.debugLogRawQueries))
 	}
 
-	// A constant query is answered from its plan, with no VictoriaLogs request.
+	// A constant query is answered from its plan, with no VictoriaLogs request, once for a multi-tenant request too
+	// (as on query_range).
 	if p.serveConstantQuery(w, r, "query", logqlQuery, start) {
 		return
 	}

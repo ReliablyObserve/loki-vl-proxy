@@ -45,7 +45,15 @@ why: |
   integer milliseconds (semantics/scalar-sample-time-units). The samples
   count against -binary-metric-max-output-samples and the request's
   metric evaluation points, through the limit resolver; the answer's size
-  follows from them and the query's own text.
+  follows from them and the query's own text. The -max-query-plan-time
+  budget is checked before the answer, as before a VictoriaLogs call. A
+  multi-tenant request (`X-Scope-OrgID: a|b`) gets one answer, as for one
+  tenant: a Loki 3.7.10 with multi-tenant queries enabled answers one series
+  without __tenant_id__ on both endpoints (black-box probe, 2026-12-07;
+  TestConstantQueryMultiTenantOneAnswer). Main answered a binary operation of
+  constants on query_range once per tenant, with __tenant_id__. The tenant
+  checks run before the handler, so a tenant the proxy does not route is
+  refused as for any query.
   A scalar NaN on query (`1/0`) is answered as Loki's engine answers it;
   Loki's frontend answers it 500 after about 40 s, an open owner decision
   recorded in semantics/scalar-sample-time-units.
@@ -86,7 +94,7 @@ gap:
   area: 'internal/queryplan/lower constant.go (ConstantPlan), internal/proxy constant_plan.go (serveConstantQuery)'
   loki: 'a constant query is evaluated from its constants at every evaluation time: a scalar on query, one series on query_range'
   proxy: 'answered from the plan''s operators with no VictoriaLogs request; main answered a bare number or vector(n) on query_range, and label_replace around vector(n) on both endpoints, as a log query'
-  planned_test: 'TestConstantQueriesMatchLoki, TestConstantPlanEvaluation (internal/proxy); TestPlanLowersConstantQueries, TestPlanConstantQueryBounds (internal/queryplan/lower); TestPlanShadow (internal/querycorpus); TestPlanRouteParity'
+  planned_test: 'TestConstantQueriesMatchLoki, TestConstantQueryMultiTenantOneAnswer, TestConstantPlanEvaluation (internal/proxy); TestPlanLowersConstantQueries, TestPlanConstantQueryBounds (internal/queryplan/lower); TestPlanShadow (internal/querycorpus); TestPlanRouteParity'
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

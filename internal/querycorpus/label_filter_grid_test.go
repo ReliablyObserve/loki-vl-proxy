@@ -260,6 +260,16 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				problems = append(problems, fmt.Sprintf("%s: %q: lowering failed: %v", prof.name, q, lerr))
 				continue
 			}
+			if want, constant, _ := lower.ConstantPlan(plan.Root); constant {
+				// A constant query: the handlers evaluate the plan's operators and send nothing, so the row is held
+				// to those operators (and to Loki by TestConstantQueriesMatchLoki), not to the translator's text.
+				if !proxy.ServesConstantQuery(q) || !physical.Equal(want, got) {
+					problems = append(problems, fmt.Sprintf("%s: %q: a constant query the handlers do not evaluate as lowered", prof.name, q))
+					continue
+				}
+				native++
+				continue
+			}
 			if lower.WritesNumericEquality(plan) {
 				// A numeric equality after a json or logfmt parser: the plan compares the value as a number as Loki
 				// does, the translator writes the exact text of the literal (semantics/label-filter-numeric-equality).

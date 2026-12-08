@@ -139,7 +139,13 @@ func (p *Proxy) serveConstantQuery(w http.ResponseWriter, r *http.Request, endpo
 	if !ok {
 		return false
 	}
-	body, err := constantResponse(r, value, endpoint == "query")
+	// The planning budget is checked as before a VictoriaLogs call: a constant query sends none, and a request that
+	// spent its planning time (a long query's validation) answers the same 400 as any other query.
+	var body []byte
+	err := p.planBudgetBeforeBackend(r.Context())
+	if err == nil {
+		body, err = constantResponse(r, value, endpoint == "query")
+	}
 	status := http.StatusOK
 	if err != nil {
 		status = p.fail(w, r, err)
@@ -207,7 +213,14 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 	}
 	// The answer is bounded by construction: at most n samples of `[<time>,"<value>"],` (a time in seconds with
 	// milliseconds is at most 24 bytes, a value at most 24), and the labels the query's own label_replace calls write.
-	buf := make([]byte, 0, int64(64+len(metric))+n*int64(len(encoded)+30))
+	// The capacity hint is capped (constantAnswerPrealloc): a longer answer grows by append.
+	size, per := 64+len(metric), len(encoded)+30
+	if n > 0 && n <= int64((constantAnswerPrealloc-size)/per) {
+		size += int(n) * per
+	} else if n > 0 {
+		size = constantAnswerPrealloc
+	}
+	buf := make([]byte, 0, size)
 	buf = append(append(append(buf, `{"status":"success","data":{"resultType":"`...), resultType...), `","result":[`...)
 	if n > 0 {
 		buf = append(append(buf, `{"metric":`...), metric...)
@@ -229,6 +242,9 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 }
 
 // appendConstantSample appends the sample `[<time>,"<value>"]`: the time in seconds with milliseconds, as
+// constantAnswerPrealloc is the most a constant answer's buffer reserves before it is written (1 MiB).
+const constantAnswerPrealloc = 1 << 20
+
 // encoding/json writes it (lokiSampleSeconds).
 func appendConstantSample(buf []byte, ns int64, encoded string) []byte {
 	buf = strconv.AppendFloat(append(buf, '['), lokiSampleSeconds(ns), 'f', -1, 64)

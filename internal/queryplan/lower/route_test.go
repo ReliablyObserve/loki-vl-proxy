@@ -357,6 +357,7 @@ func FuzzRoute(f *testing.F) {
 	f.Add(`count_over_time({app="a"}[5m] offset -175200h) % 2`, int64(0), int64(0), int64(math.MaxInt64-3600e9), true)
 	f.Add(`sum(sum_over_time({app="a"} | unwrap n [5m])) / sum(rate({app="a"}[5m]))`, int64(time.Minute), int64(time.Hour), int64(1767225600e9), false)
 	f.Add(`sum without (pod) (count_over_time({app="a"}[1m])) / 2`, int64(time.Minute), int64(time.Hour), int64(1767225600e9), false)
+	f.Add(`0%0`, int64(time.Minute), int64(time.Hour), int64(1767225600e9), false)
 	f.Fuzz(func(t *testing.T, q string, step, span, end int64, instant bool) {
 		if len(q) > 512 {
 			return
@@ -370,6 +371,13 @@ func FuzzRoute(f *testing.F) {
 		if err != nil {
 			if !errors.Is(err, ErrNotLowered) {
 				t.Fatalf("%q: %v is not a delegation", q, err)
+			}
+			return
+		}
+		if Constant(p.Root) {
+			// A constant query has no operand route: the handlers evaluate its operators.
+			if !got.Constant || got.Binary || len(got.Operands()) != 0 {
+				t.Fatalf("%q: constant %v, binary %v, %d operands", q, got.Constant, got.Binary, len(got.Operands()))
 			}
 			return
 		}

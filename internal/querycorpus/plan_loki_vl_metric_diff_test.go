@@ -717,6 +717,22 @@ func labelsKey(m map[string]string) string {
 	return b.String()
 }
 
+// scalarInSeconds is a scalar answer stamped in milliseconds read as seconds: the stamp Loki's engine writes.
+func scalarInSeconds(r metricResult) metricResult {
+	out := metricResult{resultType: r.resultType, series: map[string]metricSeries{}}
+	for k, s := range r.series {
+		points := make(map[string]string, len(s.points))
+		for ts, v := range s.points {
+			if f, err := strconv.ParseFloat(ts, 64); err == nil {
+				ts = strconv.FormatFloat(f/1000, 'f', 3, 64)
+			}
+			points[ts] = v
+		}
+		out.series[k] = metricSeries{labels: s.labels, points: points}
+	}
+	return out
+}
+
 // decodeMetricBody reads a Loki-shaped query answer.
 func decodeMetricBody(body []byte) (metricResult, error) {
 	var resp struct {
@@ -880,6 +896,11 @@ func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
 	if got.resultType != want.resultType {
 		d.add("answers another result type", fmt.Sprintf("%s, Loki %s", got.resultType, want.resultType))
 		return d
+	}
+	if got.resultType == "scalar" {
+		// The proxy stamps a scalar in integer milliseconds, as Loki's frontend prints it; Loki's engine writes seconds
+		// (semantics/scalar-sample-time-units).
+		got = scalarInSeconds(got)
 	}
 	var missing, extra []metricSeries
 	for k, w := range want.series {

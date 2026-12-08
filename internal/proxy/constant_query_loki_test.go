@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -262,4 +263,77 @@ func constantAnswerDiff(lokiBody, proxyBody []byte) string {
 		return fmt.Sprintf("points %v, Loki %v", got.Points, want.Points)
 	}
 	return ""
+}
+
+// TestConstantQueryMultiTenantOneAnswer: a constant query from a multi-tenant request is answered once, as for one
+// tenant, on both endpoints, with no VictoriaLogs request: one series without __tenant_id__. A Loki 3.7.10 with
+// multi-tenant queries enabled answers `vector(1)`, `vector(1) + vector(2)`, `1 + 2` and
+// `label_replace(vector(1), "a", "x", "", "")` for `X-Scope-OrgID: team-a|team-b` with one series and the labels of
+// the single-tenant answer (black-box probe, 2026-12-07).
+//
+// conformance: semantics/constant-query-from-plan, loki_api_v1_query_range, loki_api_v1_query
+func TestConstantQueryMultiTenantOneAnswer(t *testing.T) {
+	var calls atomic.Int64
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+	_, _, mux := newTwoTenantProxy(t, backend.URL)
+	get := func(org, path string) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Scope-OrgID", org)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	for _, q := range []string{`vector(1)`, `vector(1) + vector(2)`, `1 + 2`, `label_replace(vector(1), "a", "x", "", "")`} {
+		for _, path := range []string{
+			"/loki/api/v1/query?" + url.Values{"query": {q}, "time": {"1704067200"}}.Encode(),
+			"/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {"1704063600"}, "end": {"1704067200"}, "step": {"60"}}.Encode(),
+		} {
+			// The answers are compared without the query stats, whose execution time differs from request to request.
+			wantCode, want := get("tenant-a", path)
+			code, got := get("tenant-a|tenant-b", path)
+			if wantCode != http.StatusOK || code != wantCode || constantResult(t, got) != constantResult(t, want) || strings.Contains(got, "__tenant_id__") {
+				t.Errorf("%s: multi-tenant %d %s\n one tenant %d %s", path, code, got, wantCode, want)
+			}
+		}
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("%d VictoriaLogs requests, want none", n)
+	}
+	// The tenant checks run before the handler: a header naming a tenant the proxy does not route is refused for a
+	// constant query as for a log metric.
+	for _, org := range []string{"tenant-a|tenant-unknown", "tenant-unknown"} {
+		for _, endpoint := range []string{"query", "query_range"} {
+			params := func(q string) string {
+				v := url.Values{"query": {q}, "time": {"1704067200"}}
+				if endpoint == "query_range" {
+					v = url.Values{"query": {q}, "start": {"1704063600"}, "end": {"1704067200"}, "step": {"60"}}
+				}
+				return "/loki/api/v1/" + endpoint + "?" + v.Encode()
+			}
+			wantCode, want := get(org, params(`count_over_time({app="x"}[1m])`))
+			code, got := get(org, params(`vector(1)`))
+			if wantCode == http.StatusOK || code != wantCode || got != want {
+				t.Errorf("%s %s: constant query %d %.200s, log metric %d %.200s", org, endpoint, code, got, wantCode, want)
+			}
+		}
+	}
+}
+
+// constantResult is the result type and result of an answer, as text.
+func constantResult(t *testing.T, body string) string {
+	t.Helper()
+	var resp struct {
+		Data struct {
+			ResultType string          `json:"resultType"`
+			Result     json.RawMessage `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		t.Fatalf("%v: %.200s", err, body)
+	}
+	return resp.Data.ResultType + " " + string(resp.Data.Result)
 }
