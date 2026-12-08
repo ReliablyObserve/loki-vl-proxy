@@ -254,11 +254,11 @@ func sweepRequestQuery(q string) string {
 	return proxy.RequestQueryText(q)
 }
 
-// sweepValidate is the handlers' validation (Proxy.validateQuery) of a client query in the Loki-compatible profile
+// sweepValidate is the handlers' validation (Proxy.validateQuery, on the query as spelled) of a client query in the Loki-compatible profile
 // (the default): Loki's error for a dotted name, then the typed parser's validation and the checks on its tree
 // (queryplan.Validate).
 func sweepValidate(q string) (logql.Expr, string) {
-	rq := sweepRequestQuery(q)
+	rq := proxy.RequestSpelling(q)
 	if msg := logql.InputSizeError(q); msg != "" {
 		return nil, msg
 	}
@@ -290,7 +290,9 @@ func sweepEval(q string) sweepProxy {
 	// The handlers validate the client's query, then clamp a quantile above 1 (VictoriaLogs rejects it) and plan and
 	// translate that text.
 	rq = proxy.RewriteQuantilePhiGT1(rq)
-	if rexpr, err := logql.Parse(rq); err == nil {
+	// The facts are the tree of the query as spelled (a root `without ()` the handlers answer as its operand is the
+	// same expression for Loki: TestEmptyWithoutKeepsEverySeriesLikeLoki); the texts are the request's.
+	if rexpr, err := logql.Parse(proxy.RewriteQuantilePhiGT1(proxy.RequestSpelling(q))); err == nil {
 		expr = rexpr
 	}
 	plan, err := queryplan.Build(expr, queryplan.Inputs{})

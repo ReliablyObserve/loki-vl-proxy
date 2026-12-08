@@ -40,6 +40,13 @@ func emptyWithoutRootOperand(query string) (string, bool) {
 		return "", false
 	}
 	operand := emptyWithoutOperand(expr)
+	switch operand.(type) {
+	case *logqlpkg.RangeAggregation, *logqlpkg.VectorAggregation:
+	default:
+		// A binary operation, a literal or a label_replace keeps the query: an operation of numbers alone answers a
+		// scalar, not the vector the level answers.
+		return "", false
+	}
 	if operand == expr || everyKeyLogRange(operand) {
 		return "", false
 	}
@@ -53,8 +60,9 @@ func emptyWithoutRootOperand(query string) (string, bool) {
 		text, e = inner, agg.Inner
 	}
 	text = logqlpkg.CanonicalSpelling(strings.TrimSpace(text))
-	parsed, err := logqlpkg.Parse(text)
-	if err != nil || parsed.String() != operand.String() {
+	// The shared parse: the handlers read the operand's text next, from the same memo.
+	parsed, ok := sharedLogQLExpr(text)
+	if !ok || parsed.String() != operand.String() {
 		return "", false
 	}
 	return text, true

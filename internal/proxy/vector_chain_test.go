@@ -231,6 +231,9 @@ func TestEmptyWithoutRootKeepsEveryKeyLogRanges(t *testing.T) {
 		{`max without () (rate({app="a"} | logfmt [5m]))`, ""},
 		{`sum without () (count_over_time({app="a"} | json [5m]))`, ""},
 		{`sum without (pod) (count_over_time({app="a"}[5m]))`, ""},
+		{`max(1 + 1) without ()`, ""},
+		{`sum without () (rate({app="a"}[5m]) / 2)`, ""},
+		{`sum without () (sum by (app) (rate({app="a"}[5m])))`, `sum by (app) (rate({app="a"}[5m]))`},
 	} {
 		got, ok := emptyWithoutRootOperand(c.query)
 		if !ok {

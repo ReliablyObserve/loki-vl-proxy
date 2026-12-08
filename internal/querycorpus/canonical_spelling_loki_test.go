@@ -88,7 +88,7 @@ func canonicalSpellingQueries(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	for _, q := range planCorpus(t) {
-		if proxy.RequestQueryText(q) != logql.LowercaseKeywords(logql.StripParserFlags(logql.StripComments(q))) {
+		if proxy.RequestSpelling(q) != logql.LowercaseKeywords(logql.StripParserFlags(logql.StripComments(q))) {
 			out = append(out, q)
 		}
 	}
@@ -110,7 +110,7 @@ func recordCanonicalSpellingAnswers(t *testing.T, queries []string) {
 	enc := json.NewEncoder(f)
 	enc.SetEscapeHTML(false)
 	for i, q := range queries {
-		if err := enc.Encode(map[string]any{"id": strconv.Itoa(i), "kind": "client", "q": q, "ours": true, "printed": proxy.RequestQueryText(q)}); err != nil {
+		if err := enc.Encode(map[string]any{"id": strconv.Itoa(i), "kind": "client", "q": q, "ours": true, "printed": proxy.RequestSpelling(q)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +142,7 @@ func recordCanonicalSpellingAnswers(t *testing.T, queries []string) {
 		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
 			t.Fatal(err)
 		}
-		a := canonicalSpellingAnswer{Q: queries[i], Respelled: proxy.RequestQueryText(queries[i]), Accept: v.Accept, Error: v.Error, Same: v.SameMeaning != nil && *v.SameMeaning}
+		a := canonicalSpellingAnswer{Q: queries[i], Respelled: proxy.RequestSpelling(queries[i]), Accept: v.Accept, Error: v.Error, Same: v.SameMeaning != nil && *v.SameMeaning}
 		if err := w.Encode(a); err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +183,7 @@ func readCanonicalSpellingAnswers(t *testing.T) []canonicalSpellingAnswer {
 	return out
 }
 
-// The request rewrite's spelling (proxy.RequestQueryText, logql.CanonicalSpelling) is the query to Loki: Loki's
+// The request rewrite's spelling (proxy.RequestSpelling, logql.CanonicalSpelling) is the query to Loki: Loki's
 // parser accepts every query the rewrite respells, plan-corpus rows and a grid of blanks and parentheses, and reads
 // the respelled text as the same expression (the Loki oracle's check command, the respelling as the printed form);
 // the proxy's validation accepts both. Every other corpus row keeps its text, so the respelling round-trips through
@@ -202,8 +202,8 @@ func TestCanonicalSpellingMatchesLoki(t *testing.T) {
 	}
 	respelled := 0
 	for i, a := range answers {
-		if a.Q != queries[i] || a.Respelled != proxy.RequestQueryText(a.Q) {
-			t.Fatalf("answer %d is for %q respelled %q, not %q respelled %q: record them again with LVP_RUN_ORACLES=1", i, a.Q, a.Respelled, queries[i], proxy.RequestQueryText(queries[i]))
+		if a.Q != queries[i] || a.Respelled != proxy.RequestSpelling(a.Q) {
+			t.Fatalf("answer %d is for %q respelled %q, not %q respelled %q: record them again with LVP_RUN_ORACLES=1", i, a.Q, a.Respelled, queries[i], proxy.RequestSpelling(queries[i]))
 		}
 		if !a.Accept {
 			t.Errorf("%q: Loki rejects it (%s)", a.Q, a.Error)

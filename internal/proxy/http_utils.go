@@ -109,6 +109,12 @@ func RequestQueryText(query string) string {
 	return servedAsEmptyWithoutOperand(requestQueryText(query, defaultExecutionLimits().QueryLengthBytes))
 }
 
+// RequestSpelling is RequestQueryText before a root `without ()` is read as its operand: the spelling the request
+// rewrite gives the query (internal/querycorpus TestCanonicalSpellingMatchesLoki holds it to Loki's reading).
+func RequestSpelling(query string) string {
+	return requestQueryText(query, defaultExecutionLimits().QueryLengthBytes)
+}
+
 // requestQueryText is the query as lowercaseQueryKeywords leaves it for the handlers, under the query length limit
 // maxQueryBytes: a query over it keeps its spelling for the limit's error. It is memoised by the query as sent
 // (requestTextCache, longQueryMemo for a long query), so a query seen before costs one lookup.
