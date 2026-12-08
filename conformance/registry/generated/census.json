@@ -1451,6 +1451,9 @@
     "semantics/unwrap-bare-range-exposes-parsed-labels | compare:observed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | gap:fixed",
     "semantics/unwrap-bare-range-exposes-parsed-labels | query",
+    "semantics/unwrap-bare-root-raw-read-once | compare:observed",
+    "semantics/unwrap-bare-root-raw-read-once | gap:fixed",
+    "semantics/unwrap-bare-root-raw-read-once | query",
     "semantics/unwrap-bare-root-series-bucket-merge | compare:observed",
     "semantics/unwrap-bare-root-series-bucket-merge | gap:fixed",
     "semantics/unwrap-bare-root-series-bucket-merge | query",
@@ -3016,6 +3019,8 @@
     "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-raw-read-once",
+    "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/route_gate_test.go | semantics/format-query-parse-like-loki",
     "internal/proxy/route_gate_test.go | semantics/push-route-read-only-answer",
     "internal/proxy/route_gate_test.go | semantics/request-form-decode-like-loki",
@@ -3860,6 +3865,8 @@
     "test/e2e-compat/compat_option_matrix_test.go | profiles/label-browse-params-ignored",
     "test/e2e-compat/compat_option_matrix_test.go | profiles/structured-metadata-keys-per-profile",
     "test/e2e-compat/count_values_test.go | semantics/count-values-unsupported",
+    "test/e2e-compat/declared_label_values_test.go | column-field-values",
+    "test/e2e-compat/declared_label_values_test.go | semantics/label-values-declared-non-stream-fields",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-default",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-range-exempt",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-whole-seconds",
@@ -4466,12 +4473,12 @@
       "any": 54,
       "api": 129,
       "drilldown": 79,
-      "explore": 314,
+      "explore": 315,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1088,
+      "go": 1090,
       "playwright": 3
     },
     "page_kinds": {
@@ -4493,7 +4500,7 @@
     "shape_covers_distinct": 143,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 586
+    "wired_items": 588
   },
   "gates": [
     "A/B shape selection",
