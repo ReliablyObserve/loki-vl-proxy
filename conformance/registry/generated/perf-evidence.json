@@ -139017,6 +139017,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/template-function-parsers-and-unwrap": [],
   "semantics/translator-writes-unpack-as-unpack-json": [
     {
       "baseline": "release",

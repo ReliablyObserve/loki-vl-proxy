@@ -57,8 +57,15 @@ gap:
   visual: none
   visual_reason: 'the answer is log lines or a metric; the answers are compared with Loki''s engine over the same lines and on a stack'
   effort: L
-  area: 'internal/proxy template_pipeline.go (templateParse, templatePatternParse, templateUnwrapMetric, serveTemplateLabelReplace), line_format_funcs.go (templateRootRefusal), absent_over_time.go'
+  area: 'internal/proxy template_pipeline.go (templateParse, templatePatternParse, templateUnwrapMetric, serveTemplateLabelReplace), line_format_funcs.go (templateRootRefusal), absent_over_time.go; internal/logql/pattern_nodes.go (the pattern''s nodes the evaluator matches)'
   loki: 'runs the template on every entry before the next stage, a parser and an unwrap included'
   proxy: 'answered Loki''s fixed 500 (main: the template''s text, or 400)'
   planned_test: 'TestTemplateParsersMatchLoki, TestTemplateUnwrapMatchesLoki, TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

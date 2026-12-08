@@ -1308,6 +1308,7 @@
     "semantics/tail-survives-backend-outage | query",
     "semantics/template-function-parsers-and-unwrap | compare:exact",
     "semantics/template-function-parsers-and-unwrap | gap:fixed",
+    "semantics/template-function-parsers-and-unwrap | perf",
     "semantics/template-function-parsers-and-unwrap | query",
     "semantics/template-function-stages-the-proxy-does-not-run | compare:observed",
     "semantics/template-function-stages-the-proxy-does-not-run | gap:open",
@@ -4461,7 +4462,7 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 141,
+    "shape_covers_distinct": 142,
     "shapes_path_only": 10,
     "unwired_items": 156,
     "wired_items": 584
@@ -5271,6 +5272,7 @@
     "level-filter/LF9 drilldown logs, level pill, logfmt service",
     "line-format-templates/LT1 logs, json then a function line_format",
     "line-format-templates/LT2 count by a label a function label_format writes",
+    "line-format-templates/LT3 logs, a function line_format then a pattern parser",
     "loki-profile-otel-metadata/O1 explore logs, underscore structured-metadata filter",
     "loki-profile-otel-metadata/O2 explore log volume (Grafana form), underscore structured-metadata filter",
     "loki-profile-otel-metadata/O3 explore logs, dotted structured-metadata filter",

@@ -4368,6 +4368,15 @@
       "semantics/line-format-template-functions",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LT3 logs, a function line_format then a pattern parser",
+     "query": "{env=\"production\"} | line_format \"{{ __line__ | lower }}\" | pattern \"<_>\\\"method\\\": \\\"<method>\\\"<_>\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-function-parsers-and-unwrap",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   }
