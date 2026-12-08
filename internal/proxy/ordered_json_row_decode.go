@@ -23,6 +23,9 @@ type orderedJSONRowDecoder struct {
 const (
 	orderedJSONRowDecoderNames  = 512
 	orderedJSONRowDecoderValues = 4096
+	// orderedJSONRowDecoderValueBytes is the longest value interned (a stream, its ID, a level): a long stored field
+	// is copied per row, so the interned values hold at most 4096 x 256 bytes per reader.
+	orderedJSONRowDecoderValueBytes = 256
 )
 
 // decode fills *row (cleared by the caller) with line, as json.Unmarshal(line, row) does.
@@ -68,7 +71,7 @@ func (d *orderedJSONRowDecoder) plain(line []byte, m map[string]string) bool {
 		if !ok || next >= len(line) {
 			return false
 		}
-		if name == "_msg" || name == "_time" {
+		if name == "_msg" || name == "_time" || len(val) > orderedJSONRowDecoderValueBytes {
 			m[name] = string(val)
 		} else if v, hit := d.values[string(val)]; hit {
 			m[name] = v

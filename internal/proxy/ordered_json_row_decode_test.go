@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -11,7 +12,8 @@ var orderedJSONRowDecodeSeeds = []string{
 	`{"_time":"2026-12-08T10:00:00.123456789Z","_stream":"{app=\"relay\",env=\"stage\"}","_msg":"level=info worker=w-3 msg=\"ok\"","level":"info"}`,
 	`{"_msg":"{\"a\":\"b\\\\c\",\"n\":1}","_time":"1"}`,
 	`{"_msg":"tab\there\nnew\r\b\f\/ slash","k":""}`,
-	`{"_msg":"é escaped","k":"v"}`,
+	`{"_msg":"\u00e9 escaped","k":"v"}`,
+	`{"_msg":"é raw","k":"v"}`,
 	`{"_msg":"bad \x escape"}`,
 	`{"_msg":"raw	tab"}`,
 	"{\"_msg\":\"invalid \xff utf8\"}",
@@ -30,6 +32,8 @@ var orderedJSONRowDecodeSeeds = []string{
 	`{}`,
 	`{ "a" : "b" }`,
 	`{"\"q\"":"v"}`,
+	`{"a":"\ud83d\ude00"}`,
+	`{"a":"\ud800"}`,
 	`{"a":"😀"}`,
 }
 
@@ -64,6 +68,18 @@ func TestOrderedJSONRowDecodeMatchesUnmarshal(t *testing.T) {
 	}
 	if len(d.names) > orderedJSONRowDecoderNames {
 		t.Fatalf("%d interned names, bound %d", len(d.names), orderedJSONRowDecoderNames)
+	}
+	// A value longer than orderedJSONRowDecoderValueBytes is not interned, so unique long stored fields pin nothing.
+	long := strings.Repeat("x", orderedJSONRowDecoderValueBytes+1)
+	values := len(d.values)
+	for i := range 10 {
+		clear(row)
+		if err := d.decode([]byte(`{"trace":"`+long+strconv.Itoa(i)+`"}`), &row); err != nil || row["trace"] != long+strconv.Itoa(i) {
+			t.Fatalf("long value %d: %v %v", i, row, err)
+		}
+	}
+	if len(d.values) != values {
+		t.Fatalf("long values interned: %d, was %d", len(d.values), values)
 	}
 }
 
