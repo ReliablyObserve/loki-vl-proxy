@@ -17,6 +17,12 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
+// multiTenantRequest is whether r names more than one tenant, so handleMultiTenantFanout answers it per tenant.
+func multiTenantRequest(r *http.Request) bool {
+	orgID := strings.TrimSpace(r.Header.Get("X-Scope-OrgID"))
+	return hasMultiTenantOrgID(orgID) && len(splitMultiTenantOrgIDs(orgID)) > 0
+}
+
 func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, endpoint string) bool {
 	orgID := strings.TrimSpace(r.Header.Get("X-Scope-OrgID"))
 	if !hasMultiTenantOrgID(orgID) {

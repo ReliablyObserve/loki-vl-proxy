@@ -334,8 +334,15 @@ func TestTemplateFunctionRefusedOnEveryRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", req, res.Code, res.Body)
 		}
 	}
-	if n := len(backend.asked()); n != 0 {
-		t.Errorf("VictoriaLogs was asked %d times: %v", n, backend.asked())
+	// The proxy's own background reads (version and field probes, `*`) are not the request's.
+	var asked []string
+	for _, q := range backend.asked() {
+		if strings.Contains(q, "web") {
+			asked = append(asked, q)
+		}
+	}
+	if len(asked) != 0 {
+		t.Errorf("VictoriaLogs was asked %d times: %v", len(asked), asked)
 	}
 	metric := `sum by (x) (count_over_time({app="web"} | label_format x="{{ __line__ | upper | trunc 3 }}" [1m]))`
 	for _, req := range []string{

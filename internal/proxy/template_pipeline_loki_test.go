@@ -262,6 +262,18 @@ func templatePipelineDiff(q templatePipelineRequest, want lokiEngineAnswer, got 
 	return ""
 }
 
+// templateSampleText is a sample's value to 15 significant digits. The recorded answers come from Loki's arm64 build,
+// where the Go compiler fuses a multiply and an add into one rounding (a variance's running sum, a quantile's
+// interpolation), and the amd64 build of either side does not: the two builds differ in the last bit of such a value,
+// never in the 15 digits a float64 holds exactly.
+func templateSampleText(v string) string {
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return v
+	}
+	return strconv.FormatFloat(f, 'g', 15, 64)
+}
+
 // templateAnswerOf is an answer's data as comparable text: the result type and the encoding flags, then for streams
 // each stream (by its labels) with its entries in order (time, line and categorized labels), for a matrix or a vector
 // each series (by its labels) with its points, in the answer's order when it is ordered (an instant sort). The
@@ -310,7 +322,7 @@ func templateAnswerOf(body []byte, metric, ordered bool) (string, error) {
 			key = strings.NewReplacer(`, detected_level="unknown"`, "", `{detected_level="unknown", `, "{", `{detected_level="unknown"}`, "{}").Replace(key)
 			b.WriteString(key)
 			for _, ts := range times {
-				fmt.Fprintf(&b, " %d=%s", ts, points[ts])
+				fmt.Fprintf(&b, " %d=%s", ts, templateSampleText(points[ts]))
 			}
 			lines = append(lines, b.String())
 		}
