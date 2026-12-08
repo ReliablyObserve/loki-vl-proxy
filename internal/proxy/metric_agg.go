@@ -184,6 +184,13 @@ func foldAcrossSeries(r *http.Request, postAgg instantMetricPostAgg) *http.Reque
 	if postAgg.name != "stddev" && postAgg.name != "stdvar" {
 		return r
 	}
+	return withFoldedGroups(r)
+}
+
+// withFoldedGroups marks r as the request of an operand whose series the proxy folds into groups afterwards: the
+// manual range evaluator stops counting its series and the stats readers count up to foldedGroupsSeriesCeiling, so
+// Loki's series limit applies to the groups.
+func withFoldedGroups(r *http.Request) *http.Request {
 	ctx := context.WithValue(r.Context(), foldedSumKey{}, true)
 	return r.WithContext(context.WithValue(ctx, foldedGroupsKey{}, true))
 }

@@ -92,7 +92,7 @@ func TestPlanDelegatesNestedVectorAggregations(t *testing.T) {
 		`sum(sum by (app) (rate({app="a"}[0s])))`:                                            "VectorAgg range",
 		`sum(sum by (app) (count_over_time({app="a"} |= "| stats " [5m])))`:                  "VectorAgg quoted clause",
 		`sum(sum without (app) (count_over_time({app="a"} |= "without (x)" [5m])))`:          "VectorAgg quoted clause",
-		`sum(sum by (app) (avg_over_time({app="a"} | unwrap n [5m]) by (x)))`:                "VectorAgg nested unwrap",
+		`sum(sum by (app) (avg_over_time({app="a"} | unwrap n [5m]) by (x)))`:                "",
 		`sum by (app) (sum by (app) (absent_over_time({app="a"} | unwrap n [5m]) by (x)))`:   "VectorAgg grouping",
 		`sum(sum by (app) (count_over_time({app="a"} | line_format "{{.a | upper}}" [5m])))`: "VectorAgg LogSelect line format function",
 		`sum(sum by (app) (count_over_time({app="a"} | detected_level="" [5m])))`:            "VectorAgg " + levelPresenceConstruct,

@@ -3415,6 +3415,24 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A vector chain folds the answer of its range aggregation, which its handler evaluates with its own checks
+	// (vector_chain.go).
+	if chain, ok := p.vectorChainOf(r.Context(), logqlQuery); ok {
+		store := func(body []byte) {
+			if cacheable && (stepsRun == nil || !stepsRun.inner) {
+				storeRangeAnswer(body)
+			}
+		}
+		code := p.serveVectorChain(w, r, chain, "matrix", store)
+		if stepsRun != nil && stepsRun.inner {
+			return // serveQueryRangeSteps records the request
+		}
+		elapsed := time.Since(start)
+		p.recordRangeRequest(r.Context(), "query_range", code, elapsed)
+		p.queryTracker.Record("query_range", logqlQuery, elapsed, code >= 400)
+		return
+	}
+
 	// Loki fails a metric whose unwrap meets a value its conversion rejects:
 	// the metric's own VictoriaLogs queries count such values, and its answer
 	// waits for the decision.
@@ -3891,6 +3909,16 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		rewriter := &metricResponseRewriter{ResponseWriter: w, shift: instantOffset, scope: instantScope, partial: p.drilldownPartialCounter(r.Context())}
 		w = rewriter
 		defer rewriter.finish()
+	}
+
+	// A vector chain folds the answer of its range aggregation, which its handler evaluates with its own checks
+	// (vector_chain.go).
+	if chain, ok := p.vectorChainOf(r.Context(), logqlQuery); ok {
+		code := p.serveVectorChain(w, r, chain, "vector", nil)
+		elapsed := time.Since(start)
+		p.metrics.RecordRequest("query", code, elapsed)
+		p.queryTracker.Record("query", logqlQuery, elapsed, code >= 400)
+		return
 	}
 
 	r, unwrapLookup := p.startUnwrapConversionCheck(w, r, logqlQuery, false)

@@ -11,14 +11,15 @@ import (
 // folding every vector aggregation above it over that answer itself, innermost first, at each step (the levels Loki
 // evaluates over the range aggregation's series). The string translator writes these chains as one LogsQL query whose
 // series are not Loki's on most request kinds; the range aggregations at the bottom answer Loki's series at the root
-// (internal/querycorpus TestVectorChainsMatchLoki holds the chains, its control shapes their operands). The chains:
-//   - a range aggregation of an unwrapped label with a `by` clause of its own under one or more sum, avg, min, max
-//     and count levels (the range `by` pools the samples of each group, and the levels fold its groups); without the
-//     route the translator reads only the outer clause;
-//   - two or more sum, avg, min, max and count levels over an unwrapped label's range function other than rate and
-//     absent_over_time (a nest of over-time values the translator folds per stream before the levels);
-//   - a stddev or stdvar by labels over an unwrapped label's range function after a parser (the route reads a
-//     parsed label's series, which the post-aggregation route's rewrite of the operand reads per stream).
+// (internal/querycorpus TestVectorChainsMatchLoki holds the chains, its control shapes their operands). The operand is
+// a range function taken per series of an unwrapped label (chainOperandFunc). The chains:
+//   - a range aggregation with a `by` clause of its own under one or more sum, avg, min, max and count levels (the
+//     range `by` pools the samples of each group, and the levels fold its groups); without the route the translator
+//     reads only the outer clause;
+//   - two or more sum, avg, min, max and count levels over a range aggregation (a nest of over-time values the
+//     translator folds per stream before the levels);
+//   - a stddev or stdvar by labels over a range aggregation after a parser (the route reads a parsed label's series,
+//     which the post-aggregation route's rewrite of the operand reads per stream).
 //
 // Levels holds the vector aggregations innermost first; Operand is the range aggregation they read.
 type VectorChain struct {
@@ -61,7 +62,7 @@ func vectorChainOf(root queryplan.Node) (VectorChain, bool) {
 		node = va.In
 	}
 	ra, ok := node.(*queryplan.RangeAgg)
-	if !ok || ra.In == nil || unwrapStage(ra.In) == nil || ra.Op == logql.RangeAbsentOverTime {
+	if !ok || ra.In == nil || unwrapStage(ra.In) == nil || !chainOperandFunc(ra.Op) {
 		return VectorChain{}, false
 	}
 	switch {
@@ -75,7 +76,7 @@ func vectorChainOf(root queryplan.Node) (VectorChain, bool) {
 		if ra.By.Without {
 			return VectorChain{}, false
 		}
-	case len(outer) < 2 || ra.Op == logql.RangeRate:
+	case len(outer) < 2:
 		return VectorChain{}, false
 	}
 	levels := make([]*queryplan.VectorAgg, len(outer))
@@ -97,4 +98,19 @@ func vectorChain(c VectorChain, prof Profile) (physical.Op, error) {
 		op = evaluatedLevel(va, op)
 	}
 	return op, nil
+}
+
+// chainOperandFunc reports a range function a chain reads: one taken per series (avg, max, min, stddev, stdvar,
+// first and last over time), whose answer at the root, by its own labels or by every label its series carry, is
+// Loki's (the control operands of TestVectorChainsMatchLoki). The others stay with the routes that answer them now:
+// a sum, a count or a rate of an unwrapped label after a parser reads the stream's series at the root on a range,
+// not the parsed ones (semantics/unwrap-per-series-identity-raw-rows), and quantile_over_time and rate_counter are
+// not recorded.
+func chainOperandFunc(op logql.RangeOp) bool {
+	switch op {
+	case logql.RangeAvgOverTime, logql.RangeMaxOverTime, logql.RangeMinOverTime, logql.RangeStddevOverTime,
+		logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime:
+		return true
+	}
+	return false
 }

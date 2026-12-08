@@ -1,0 +1,125 @@
+package proxy
+
+import (
+	"context"
+	"net/http"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+)
+
+// A vector chain (lower.VectorChainOf) is answered by the proxy: the range aggregation at the bottom of the root's
+// vector aggregations is evaluated as a request of its own, through the handler that answers it at the root (whose
+// series are Loki's), and every level above it is folded over that answer, innermost first, at each step. The string
+// translator writes these chains as one LogsQL query whose series are not Loki's on most request kinds
+// (internal/querycorpus TestVectorChainsMatchLoki).
+
+// vectorChain is a chain as the handlers serve it: its levels as the query's tree holds them, innermost first, and
+// the range aggregation they read.
+type vectorChain struct {
+	levels  []*logqlpkg.VectorAggregation
+	operand *logqlpkg.RangeAggregation
+}
+
+// vectorChainOf is the vector chain of the query the handler reads, and false for any other query: with
+// -query-plan-lowering off, with Loki's structured-metadata series (-structured-metadata-series-identity: the bucket
+// matrix builder folds a lone stddev or stdvar as it builds the operand, withDeviationBuilderFold), and for a query
+// without the words every chain holds (vectorChainScreen). The plan decides (lower.VectorChainOf); the levels and the
+// operand are read from the query's shared parse, which the plan was built from.
+func (p *Proxy) vectorChainOf(ctx context.Context, query string) (vectorChain, bool) {
+	if !p.queryPlanLowering || metadataSeriesOf(ctx) != nil || !vectorChainScreen(query, spelledOtherwise(query)) {
+		return vectorChain{}, false
+	}
+	return vectorChainOfQuery(query)
+}
+
+// vectorChainOfQuery is the vector chain of query read from its shared plan and parse, and false for any other query.
+func vectorChainOfQuery(query string) (vectorChain, bool) {
+	chain, ok := lower.VectorChainOf(resolvedPlan(query))
+	if !ok {
+		return vectorChain{}, false
+	}
+	expr, ok := sharedLogQLExpr(query)
+	if !ok {
+		return vectorChain{}, false
+	}
+	levels := make([]*logqlpkg.VectorAggregation, len(chain.Levels))
+	for i := len(levels) - 1; i >= 0; i-- {
+		agg, ok := expr.(*logqlpkg.VectorAggregation)
+		if !ok {
+			return vectorChain{}, false
+		}
+		levels[i] = agg
+		expr = agg.Inner
+	}
+	operand, ok := expr.(*logqlpkg.RangeAggregation)
+	if !ok {
+		return vectorChain{}, false
+	}
+	return vectorChain{levels: levels, operand: operand}, true
+}
+
+// vectorChainScreen reports the words every vector chain holds, in every spelling the parser reads (containsWord): an
+// unwrap and a range function taken per series (lower.VectorChainOf reads only those). It allocates nothing; the plan
+// decides.
+func vectorChainScreen(query string, other bool) bool {
+	if !containsWord(query, "unwrap", other) {
+		return false
+	}
+	for _, fn := range dynamicIdentityFuncs {
+		if containsWord(query, fn, other) {
+			return true
+		}
+	}
+	return false
+}
+
+// serveVectorChain answers a vector chain on w and returns the status it wrote. The operand is evaluated as a binary
+// operand is (evaluateBinaryLogQLOperand: through the query or query_range handler, with its own parser probes,
+// conversion and parser error checks, and Loki's errors as that handler answers them), marked as the operand of a
+// fold (withFoldedGroups), so its own answer is bounded by foldedGroupsSeriesCeiling and Loki's series limit applies to
+// the chain's answer only. A range whose operand passes the manual metric response limit is evaluated on halves of its
+// steps (foldedAggregationResponse). store keeps a successful answer (the handler's response cache).
+func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain vectorChain, resultType string, store func([]byte)) int {
+	evaluate := func(r *http.Request) *bufferedResponseWriter {
+		op := p.evaluateBinaryLogQLOperand(r, chain.operand, resultType)
+		return &bufferedResponseWriter{header: op.header, body: op.body.Bytes(), code: op.status, failure: op.failure}
+	}
+	fold := func(body []byte) []byte { return foldVectorChain(body, chain.levels, resultType) }
+	buf := p.foldedAggregationResponse(withFoldedGroups(r), evaluate, fold, resultType, 0)
+	copyHeaders(w.Header(), buf.Header())
+	if buf.code != 0 && buf.code != http.StatusOK {
+		// The operand's handler answered through the error layer: sent as written.
+		setReplayContentType(w, buf.code)
+		w.WriteHeader(buf.code)
+		_, _ = w.Write(buf.body)
+		return buf.code
+	}
+	body, err := capSeriesToLimit(r.Context(), buf.body, p.resolvedMaxStatsQuerySeries(r.Context()))
+	if err != nil {
+		return p.writeErr(w, r.Context(), err)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the fold's own JSON
+	if store != nil {
+		store(body)
+	}
+	return http.StatusOK
+}
+
+// foldVectorChain applies the levels of a chain, innermost first, to a matrix or vector answer: a sum, avg, min, max
+// or count as an aggregation over a binary operation is folded (foldBinaryAggregation), a stddev or stdvar as the
+// post-aggregation route folds it (applyMatrixStddevAgg, applyInstantStddevAgg).
+func foldVectorChain(body []byte, levels []*logqlpkg.VectorAggregation, resultType string) []byte {
+	for _, agg := range levels {
+		switch {
+		case agg.Op != logqlpkg.VectorStddev && agg.Op != logqlpkg.VectorStdvar:
+			body = foldBinaryAggregation(body, agg)
+		case resultType == "matrix":
+			body = applyMatrixStddevAgg(body, string(agg.Op), agg.Grouping)
+		default:
+			body = applyInstantStddevAgg(body, string(agg.Op), agg.Grouping)
+		}
+	}
+	return body
+}

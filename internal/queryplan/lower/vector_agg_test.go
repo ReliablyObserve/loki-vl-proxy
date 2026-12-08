@@ -108,7 +108,6 @@ func TestPlanVectorAggregationFold(t *testing.T) {
 func TestPlanDelegatesVectorAggregations(t *testing.T) {
 	for q, construct := range map[string]string{
 		`sum(rate({app="a"}[5m]) > 1)`:                                             "VectorAgg operand",
-		`sum by (app) (avg_over_time({app="a"} | unwrap n [5m]) by (x))`:           "VectorAgg grouping",
 		`sum by (a) (rate({app="a"} | drop a="| json" | keep x [5m]))`:             "VectorAgg quoted clause",
 		`count(count_over_time({app="a"} | drop a="| json" [5m]))`:                 "VectorAgg quoted clause",
 		`sum without (x) (count_over_time({app="a"} | drop a="without (x)" [5m]))`: "VectorAgg quoted clause",

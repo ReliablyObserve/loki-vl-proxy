@@ -16,12 +16,29 @@ import (
 // disjoint evaluation steps. Each step is independent, so folding each part
 // before merging gives the same series and values as folding the whole range.
 func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinOpExpr, chain []*logqlpkg.VectorAggregation, resultType string, depth int) *bufferedResponseWriter {
-	buf := &bufferedResponseWriter{}
-	p.proxyBinaryLogQL(buf, r, binary, resultType)
-	if buf.code == 0 || buf.code == http.StatusOK {
+	evaluate := func(r *http.Request) *bufferedResponseWriter {
+		buf := &bufferedResponseWriter{}
+		p.proxyBinaryLogQL(buf, r, binary, resultType)
+		return buf
+	}
+	fold := func(body []byte) []byte {
 		for _, agg := range chain {
-			buf.body = foldBinaryAggregation(buf.body, agg)
+			body = foldBinaryAggregation(body, agg)
 		}
+		return body
+	}
+	return p.foldedAggregationResponse(r, evaluate, fold, resultType, depth)
+}
+
+// foldedAggregationResponse is the answer of vector aggregations the proxy folds over an operand's answer: evaluate
+// answers the operand over r's window, and fold applies the aggregations, innermost first, to a successful answer.
+// A range whose operand answer passes the manual metric response limit is evaluated again on two disjoint halves of
+// its steps (at most six times deep), each folded before the halves are merged, and the merged answer is held to the
+// series limit; any other answer is returned as evaluate wrote it.
+func (p *Proxy) foldedAggregationResponse(r *http.Request, evaluate func(*http.Request) *bufferedResponseWriter, fold func([]byte) []byte, resultType string, depth int) *bufferedResponseWriter {
+	buf := evaluate(r)
+	if buf.code == 0 || buf.code == http.StatusOK {
+		buf.body = fold(buf.body)
 		return buf
 	}
 	if resultType != "matrix" || depth >= 6 || buf.code != http.StatusInternalServerError || !errors.Is(buf.failure, errManualMetricResponseTooLarge) {
@@ -31,11 +48,11 @@ func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinO
 	if !ok {
 		return buf
 	}
-	left := p.binaryAggregationResponse(leftReq, binary, chain, resultType, depth+1)
+	left := p.foldedAggregationResponse(leftReq, evaluate, fold, resultType, depth+1)
 	if left.code != 0 && left.code != http.StatusOK {
 		return left
 	}
-	right := p.binaryAggregationResponse(rightReq, binary, chain, resultType, depth+1)
+	right := p.foldedAggregationResponse(rightReq, evaluate, fold, resultType, depth+1)
 	if right.code != 0 && right.code != http.StatusOK {
 		return right
 	}

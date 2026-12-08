@@ -87,7 +87,6 @@ func TestPlanDelegatesParserLabels(t *testing.T) {
 		`sum by (level_extracted) (count_over_time({app="a"} | json | level_extracted="x" [5m]))`: "VectorAgg parser extracted label",
 		`sum_over_time({app="a"} | logfmt | a_extracted="x" | unwrap a_extracted [5m])`:           "RangeAgg parser extracted label",
 		`sum by (a_b) (rate({app="a"} | json | a_b != "" [5m]))`:                                  "VectorAgg parser label filter",
-		`max(sum without (pod) (max_over_time({app="a"} | logfmt amount | unwrap amount [5m])))`:  "VectorAgg nested unwrap",
 		`sum by (a_extracted) (count_over_time({app="a"} | json |= "| unpack_json" [5m]))`:        "VectorAgg parser extracted label",
 	} {
 		p := rangeAggPlan(q)
