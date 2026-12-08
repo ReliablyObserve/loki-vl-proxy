@@ -2995,6 +2995,7 @@
     "internal/proxy/response_key_fences_test.go | semantics/ip-filter-ipv4-after-hex-colon",
     "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/proxy/root_level_mask_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-raw-read-once",
     "internal/proxy/root_raw_read_once_test.go | semantics/unwrap-bare-root-series-bucket-merge",
@@ -4447,7 +4448,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1079,
+      "go": 1080,
       "playwright": 3
     },
     "page_kinds": {

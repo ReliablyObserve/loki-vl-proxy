@@ -218,6 +218,12 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
 		raw = nil
 	}
+	if ahead == nil {
+		// The detected_level presence probe runs once for the whole window, now that the probes let the stats read
+		// through, and every read and time part takes its mask (root_level_mask.go). A stats read already running
+		// ahead probed its own window. The read's end is a nanosecond past the window's (setSlidingStatsRangeParams).
+		ctx = p.withRootLevelMask(ctx, base, fetchStart, endT.Add(time.Nanosecond))
+	}
 	p.noteRootProceed(ctx, c, true)
 	read, done, served := p.rootFinishRead(w, ctx, c, buckets, ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) }))
 	if done {
@@ -311,7 +317,7 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
+	if parts := rootPartsFor(buckets, c.rows, p.rootReadPartsFor()); !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)

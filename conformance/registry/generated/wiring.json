@@ -3275,6 +3275,7 @@
       "internal/proxy/memory_body_test.go",
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
+      "internal/proxy/root_level_mask_test.go",
       "internal/proxy/root_memory_test.go",
       "internal/proxy/root_raw_read_once_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
@@ -6334,6 +6335,9 @@
     "internal/proxy/root_ahead_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
+    "internal/proxy/root_level_mask_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "internal/proxy/root_memory_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
@@ -8858,7 +8862,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1082,
+  "tests_with_markers": 1083,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

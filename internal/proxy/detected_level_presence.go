@@ -457,6 +457,9 @@ func (p *Proxy) detectedLevelMask(ctx context.Context, base string, start, end t
 // first: its VictoriaLogs calls must not depend on when a background probe
 // ends, and probing first sends the calls the background would.
 func (p *Proxy) detectedLevelMaskAhead(ctx context.Context, base string, start, end time.Time) string {
+	if mask, ok := windowLevelMaskFor(ctx, base, start, end); ok {
+		return mask // the bucket merge probed the whole window once for its time parts (root_level_mask.go)
+	}
 	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 && !deterministicProbes(ctx) {
 		key := p.windowProbeKey(ctx, levelPresenceKey(ctx, base))
 		if entry, ok := p.levelPresenceEntry(ctx, key); ok && !start.Before(entry.from) && !start.After(entry.to) && end.After(entry.to) {

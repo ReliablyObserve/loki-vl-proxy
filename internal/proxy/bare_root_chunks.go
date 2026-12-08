@@ -397,6 +397,26 @@ func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead, parts int) (
 	return ch.merge.series, "", nil
 }
 
+// rootPartRows and rootSmallParts size the time parts of a window under rootSplitsRead's bounds: a part per
+// rootPartRows rows of the window (the field probe's count), at most rootSmallParts, none below two parts. VictoriaLogs
+// reads one block of a window on one core, so the parts of a short window run side by side on as many: one hour of
+// 7,800 JSON rows of 15 series was read in 20 ms in one call, in 10.4 ms in four parts and in 11.7 ms in six; a
+// quarter of an hour of 2,400 rows in 8.4 ms, and in 6.5 ms in two parts (VictoriaLogs v1.54.0, four cores). Each part
+// reads its steps' range windows, so a short part also reads the range before it again.
+const (
+	rootPartRows   = 1_200
+	rootSmallParts = 4
+)
+
+// rootPartsFor is how many time parts the stats read of a window of rows over buckets is read in (rootPartsRead), with
+// free the parts the replica's stats read slots allow now (rootReadPartsFor); 1 or less reads it in one call.
+func rootPartsFor(buckets, rows int64, free int) int {
+	if rootSplitsRead(buckets, rows) {
+		return free
+	}
+	return int(min64(min64(int64(free), rootSmallParts), rows/rootPartRows))
+}
+
 // rootSplitsRead reports a window the merge reads in time parts (rootPartsRead): at least rootPartsBuckets buckets,
 // or rootPartsMinBuckets buckets and rootPartsRows rows (0 when the rows are not known yet).
 func rootSplitsRead(buckets, rows int64) bool {
