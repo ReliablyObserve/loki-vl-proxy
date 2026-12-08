@@ -1290,6 +1290,15 @@
    ]
   },
   {
+   "id": "explore-logs-line-format-pattern",
+   "kind": "explore",
+   "query": "{env=\"production\"} | line_format \"{{ __line__ | lower }}\" | pattern \"<_>\\\"method\\\": \\\"<method>\\\"<_>\"",
+   "covers": [
+    "semantics/template-function-parsers-and-unwrap",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-logs-line-format",
    "kind": "explore",
    "query": "{env=\"production\"} | json | line_format \"{{.message}}\"",

@@ -4448,7 +4448,7 @@
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 165,
+      "explore": 166,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4556,6 +4556,7 @@
     "explore-logs-line-filter-or",
     "explore-logs-line-format",
     "explore-logs-line-format-function",
+    "explore-logs-line-format-pattern",
     "explore-logs-multivalue-regexp",
     "explore-logs-plain",
     "explore-logs-plain-level",
