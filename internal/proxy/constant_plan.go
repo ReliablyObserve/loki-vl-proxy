@@ -213,15 +213,9 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 	}
 	// The answer is bounded by construction: at most n samples of `[<time>,"<value>"],` (a time in seconds with
 	// milliseconds is at most 24 bytes, a value at most 24), and the labels the query's own label_replace calls write.
-	// The capacity hint is capped (constantAnswerPrealloc): a longer answer grows by append.
-	size := constantAnswerPrealloc
-	if m, per := len(metric), int64(len(encoded)+30); m < constantAnswerPrealloc && per < constantAnswerPrealloc &&
-		n <= constantAnswerPrealloc/per {
-		if want := int64(64+m) + n*per; want < constantAnswerPrealloc {
-			size = int(want)
-		}
-	}
-	buf := make([]byte, 0, size)
+	// The buffer starts at a constant capacity and grows by append. The answer's size is bounded before it is written:
+	// the sample count is checked through the limit resolver above.
+	buf := make([]byte, 0, constantAnswerCapacity)
 	buf = append(append(append(buf, `{"status":"success","data":{"resultType":"`...), resultType...), `","result":[`...)
 	if n > 0 {
 		buf = append(append(buf, `{"metric":`...), metric...)
@@ -242,8 +236,8 @@ func constantResponse(r *http.Request, value constantValue, instant bool) ([]byt
 	return append(buf, "]}}"...), nil
 }
 
-// constantAnswerPrealloc is the most a constant answer's buffer reserves before it is written (1 MiB).
-const constantAnswerPrealloc = 1 << 20
+// constantAnswerCapacity is the capacity a constant answer's buffer starts with.
+const constantAnswerCapacity = 512
 
 // appendConstantSample appends the sample `[<time>,"<value>"]`: the time in seconds with milliseconds, as
 // encoding/json writes it (lokiSampleSeconds).
