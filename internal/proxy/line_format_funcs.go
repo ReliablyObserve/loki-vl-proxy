@@ -1122,13 +1122,7 @@ func labelFormatSeriesReaches(e logqlpkg.Expr, kept labelKept, identity bool) bo
 		if !ok || !identity || v.Grouping != nil {
 			return false
 		}
-		if !pipelineLabelFormatReaches(lq.Pipeline, kept) {
-			return false
-		}
-		// Only a metric the evaluator answers from the prefix's series (the metric routes' counts per series, the stages
-		// run once per series) leaves the native route: an unwrap or a stage that reads the line would read raw rows.
-		plan := templatePipelinePlanOfExpr(v, false)
-		return plan != nil && plan.labelOnly
+		return pipelineLabelFormatReaches(lq.Pipeline, kept)
 	case *logqlpkg.VectorAggregation:
 		inner, id := kept, identity
 		rank := v.Op == logqlpkg.VectorTopK || v.Op == logqlpkg.VectorBottomK || v.Op == logqlpkg.VectorSort || v.Op == logqlpkg.VectorSortDesc

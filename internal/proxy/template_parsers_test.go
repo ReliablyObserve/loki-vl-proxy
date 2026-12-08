@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -131,8 +132,8 @@ func TestLabelFormatSeriesRefusal(t *testing.T) {
 		`count_over_time({app="a"} | label_format x="lit" [1m]) / count_over_time({app="a"} [1m])`:                        true,
 		`sum by (env) (count_over_time({app="a"} | label_format x="lit" [1m]) / on(env) count_over_time({app="a"} [1m]))`: false,
 		`sum by (env) (count_over_time({app="a"} | label_format x="lit" [1m]) / count_over_time({app="a"} [1m]))`:         true,
-		`sum_over_time({app="a"} | label_format n=env | unwrap n [1m])`:                                                   false,
-		`sum_over_time({app="a"} | label_format x="lit" | unwrap d [1m])`:                                                 false,
+		`sum_over_time({app="a"} | label_format n=env | unwrap n [1m])`:                                                   true,
+		`sum_over_time({app="a"} | label_format x="lit" | unwrap d [1m])`:                                                 true,
 		`{app="a"} | label_format x="lit"`:                                                                                false,
 		`count_over_time({app="a"} [1m])`:                                                                                 false,
 	} {
@@ -161,6 +162,47 @@ func TestLabelFormatSeriesRefusal(t *testing.T) {
 	} {
 		if got := absentRoot(q); got != want {
 			t.Errorf("absentRoot(%s): %v, want %v", q, got, want)
+		}
+	}
+}
+
+// TestTemplateGroupedRead holds which label_format metrics read the prefix's series summed by the labels the stages
+// and the sum read (one series per group, the stages run once per group), and which read every series.
+//
+// conformance: semantics/label-format-label-missing-from-metric-series
+func TestTemplateGroupedRead(t *testing.T) {
+	for q, want := range map[string]string{
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .level | ToUpper }}" [5m]))`:               "level",
+		`sum by (x, env) (count_over_time({app="a"} | label_format x="{{ .level | ToUpper }}" [5m]))`:          "level,env",
+		`sum(count_over_time({app="a"} | label_format x="{{ .env }}" | x="DEV" [1m]))`:                         "env,x",
+		`sum by (y) (count_over_time({app="a"} | label_format y=env | drop z="1" [1m]))`:                       "env,z",
+		`sum by (x) (bytes_over_time({app="a"} | label_format x="lit" [1m]))`:                                  "",
+		`sum without (x) (count_over_time({app="a"} | label_format x="{{ .env }}" [1m]))`:                      "-",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ index . \"env\" }}" [1m]))`:                "-",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | __error__="" [1m]))`:            "-",
+		`avg by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" [1m]))`:                           "-",
+		`count_over_time({app="a"} | label_format x="{{ .env }}" [1m])`:                                        "-",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | keep x, env="b" [1m]))`:         "env",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | decolorize [1m]))`:              "env",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}", z=x [1m]))`:                      "env,x",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | line_format "y" [1m]))`:         "env",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | label_format y=x [1m]))`:        "env,x",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | label_format w=x [1m]))`:        "env,x",
+		`sum by (x) (count_over_time({app="a"} | label_format x="{{ .env }}" | label_format v="{{.x}}" [1m]))`: "env,x",
+	} {
+		plan := templatePipelinePlanOf(q, false)
+		got := "-"
+		if plan != nil && plan.labelOnly {
+			builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+			if len(plan.aggs) > 0 && plan.aggs[0].Op == logqlpkg.VectorSum {
+				builder.aggregated, builder.grouping = true, plan.aggs[0].Grouping
+			}
+			if names, ok := templateGroupedRead(plan, builder); ok {
+				got = strings.Join(names, ",")
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", q, got, want)
 		}
 	}
 }
