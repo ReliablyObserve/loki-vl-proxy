@@ -3021,7 +3021,7 @@
    ]
   },
   "metric-wrappers": {
-   "description": "Metric wrappers whose route and answer class the query plan's resolver decides from the tree (decision metric-route-resolver): a sum, avg, min, max or count over a label_replace call (semantics/label-replace-aggregation-over-transform; the call is evaluated as a query of its own and folded per step), a ranking or stddev of a stddev (semantics/ranking-over-stddev-stdvar; the inner stddev is evaluated as a query of its own, one value per Loki series) and sort_desc as a binary operand (semantics/operand-printed-sort-spelling-not-routed). W1 and W2 are the two instant shapes slowest against Loki in the first stack run (a count over a grouped JSON extraction under label_replace, a max over a keep under label_replace); W3 is the registry request; W4 and W5 the ranking and the stddev of a stddev; W6 the sort_desc operand. The selector of W4 to W6 leaves out the OTel-instrumented streams (their structured metadata splits Loki's per-stream series, the documented difference metric-identity/structured-metadata-splits-series, which is not what this set measures). Run with the control set.",
+   "description": "Metric wrappers whose route and answer class the query plan's resolver decides from the tree (decision metric-route-resolver): a sum, avg, min, max or count over a label_replace call (semantics/label-replace-aggregation-over-transform; the call is evaluated as a query of its own and folded per step), a ranking or stddev of a stddev (semantics/ranking-over-stddev-stdvar; the inner stddev is evaluated as a query of its own, one value per Loki series) and sort_desc as a binary operand (semantics/operand-printed-sort-spelling-not-routed). W1 and W2 are the two instant shapes slowest against Loki in the first stack run (a count over a grouped JSON extraction under label_replace, a max over a keep under label_replace); W3 is the registry request; W4 and W5 the ranking and the stddev of a stddev; W6 the sort_desc operand; W7 the stddev W4 and W5 read, alone (a control: the route main serves it with). W3 and W6 are instant queries: on query_range main answered them with a 500 that is no Loki rejection, which the runtime proof cannot compare. The selector of W4 to W6 leaves out the OTel-instrumented streams (their structured metadata splits Loki's per-stream series, the documented difference metric-identity/structured-metadata-splits-series, which is not what this set measures). Run with the control set.",
    "ranges": [
     "1h",
     "6h"
@@ -3046,12 +3046,13 @@
      "instant": true
     },
     {
-     "name": "W3 sum by the new label over label_replace over sum by rate",
+     "name": "W3 sum by the new label over label_replace over sum by rate, instant",
      "query": "sum by (svc_short) (label_replace(sum by (service_name) (rate({env=\"production\"}[5m])), \"svc_short\", \"$1\", \"service_name\", \"(.*)-.*\"))",
      "covers": [
       "semantics/label-replace-aggregation-over-transform",
-      "loki_api_v1_query_range"
-     ]
+      "loki_api_v1_query"
+     ],
+     "instant": true
     },
     {
      "name": "W4 topk of stddev by app",
@@ -3070,10 +3071,19 @@
      ]
     },
     {
-     "name": "W6 sort_desc as the left operand of a product",
+     "name": "W6 sort_desc as the left operand of a product, instant",
      "query": "sort_desc(sum by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[5m]))) * 2",
      "covers": [
       "semantics/operand-printed-sort-spelling-not-routed",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    },
+    {
+     "name": "W7 stddev by app, the inner level of W4 and W5 alone (control)",
+     "query": "stddev by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[5m]))",
+     "covers": [
+      "semantics/ranking-over-stddev-stdvar",
       "loki_api_v1_query_range"
      ]
     }

@@ -38,7 +38,12 @@ why: |
   operandAsQuery). A metric expression whose translation is no stats query is never
   answered as a log query any more (answerUntranslated reads PlanSem.Route and
   PlanSem.Answer): a constant is answered from the tree, anything else with Loki's 500
-  for a query the proxy does not serve yet. Answers cached before the fix carry no
+  for a query the proxy does not serve yet. A fold whose answer keeps the detected_level
+  a json, logfmt or unpack parser leaves (every level a `without` that does not name it
+  or a `by` that names it, no keep dropping it) is not routed (parsedLevelKept): behind
+  those parsers the proxy's detected_level is not Loki's
+  (semantics/detected-level-labels-after-parser), and the fold would answer it, so it
+  keeps main's answer, the 500, until that case is fixed. Answers cached before the fix carry no
   `@untranslated-metric-v1:` fence and are not served. TestMetricWrappersMatchLoki
   holds the wrapper x leaf matrix to the Loki engine oracle (instant and three
   query_range steps, VictoriaLogs v1.49.0 and v1.54.0); the rows that still differ are
@@ -61,12 +66,10 @@ gap:
   fixed_by: '#2088'
   impact: explore-visible
   effort: M
-  area: 'internal/queryplan/resolve_route.go (RouteFoldOverLabelReplace, RouteConstant, Answer, OwnQuery), internal/proxy/label_replace_aggregation.go (proxyLabelReplaceAggregation, answerRefusedFold, answerUntranslated, untranslatedMetricResponseKeyVersion), rank_binary_operand.go (operandAsQuery), internal/proxy/query_plan.go (resolvedPlanExpr: the plan and the parsed tree the route reads), proxy.go (handleQuery, handleQueryRange dispatch)'
+  area: 'internal/queryplan/resolve_route.go (RouteFoldOverLabelReplace, RouteConstant, Answer, OwnQuery, parsedLevelKept), internal/proxy/label_replace_aggregation.go (proxyLabelReplaceAggregation, answerRefusedFold, answerUntranslated, untranslatedMetricResponseKeyVersion), rank_binary_operand.go (operandAsQuery), internal/proxy/query_plan.go (resolvedPlanExpr: the plan and the parsed tree the route reads), proxy.go (handleQuery, handleQueryRange dispatch)'
   loki: 'a vector aggregation groups what label_replace yields, under every wrapper; max_query_series applies to the final answer'
   proxy: 'the call evaluated as a query of its own, its series folded per step by the aggregations, the series limit on the folded answer'
   planned_test: 'TestResolveRoute (internal/queryplan); TestMetricWrappersMatchLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 oracles); TestLabelReplaceAggregationFoldsTheCallsAnswer, TestLabelReplaceAggregationKeepsTheCallsFailure, TestLabelReplaceAggregationLimitsTheFoldedAnswer, TestLabelReplaceAggregationCostsTheCallsReads, TestUnservedMetricAnswerReadsTheResolver, TestMetricQueriesAreNeverAnsweredAsLogQueries, TestResponseKeyFencesFireOnTheSpellingsTheParserReads (internal/proxy); TestCompat_AggregationOverLabelReplace (test/e2e-compat, group core)'
-  visual: none
-  visual_reason: 'an alert rule and API shape; the proof is the Loki engine differential and the live comparison of TestCompat_AggregationOverLabelReplace'
   clusters:
     - "de40f093"
 perf:

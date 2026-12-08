@@ -952,6 +952,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "r.Context(), unservedMetricAnswer(plan, resultType != \"matrix\")",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/label_replace_aggregation.go proxyLabelReplaceAggregation",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r.Context(), err",
       "kind": "layer",
       "message": null,
@@ -2985,11 +2997,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 209,
+        "count": 210,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 205,
+        "layer_sites": 206,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2997,6 +3009,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 241
+    "call_sites": 242
   }
 }

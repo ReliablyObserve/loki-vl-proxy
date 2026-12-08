@@ -74,6 +74,10 @@ func (p *Proxy) proxyLabelReplaceAggregation(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return false
 	}
+	if offGridBinaryOperand(r, plan) {
+		p.writeErr(w, r.Context(), unservedMetricAnswer(plan, resultType != "matrix"))
+		return true
+	}
 	response := p.evaluateBinaryLogQLOperand(withFoldedSeries(foldIntoGroups(r)), call, resultType)
 	if response.status >= http.StatusBadRequest {
 		p.writeBinaryOperandFailure(w, response)
@@ -91,6 +95,33 @@ func (p *Proxy) proxyLabelReplaceAggregation(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the folded JSON of the call's own answer
 	return true
+}
+
+// offGridBinaryOperand reports a fold of the plan evaluated under a join of two vector operands on query_range whose
+// bounds handleQueryRange moved back by an offset that is no multiple of the step (offGridJoinKey), at a step longer
+// than the range of its range aggregation. The binary route aligns the moved bounds to multiples of the step, one point off the grid
+// Loki evaluates the operands on (semantics/binary-offset-step-over-range-grid, open, and the same for the operation
+// without the label_replace calls, which main answers): the fold answers Loki's 500 for a query the proxy does not
+// serve, as main does, instead of points that are not Loki's.
+func offGridBinaryOperand(r *http.Request, plan *queryplan.Plan) bool {
+	offGrid, _ := r.Context().Value(offGridJoinKey{}).(bool)
+	step, ok := parsePositiveStepDuration(r.FormValue("step"))
+	if !offGrid || !ok {
+		return false
+	}
+	n := plan.Root
+	for {
+		switch v := n.(type) {
+		case *queryplan.VectorAgg:
+			n = v.In
+		case *queryplan.LabelReplace:
+			n = v.In
+		case *queryplan.RangeAgg:
+			return step > v.Range
+		default:
+			return false
+		}
+	}
 }
 
 // answerUntranslated answers a query whose translation is no VictoriaLogs stats query, from the resolver's attributes

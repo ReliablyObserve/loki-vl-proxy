@@ -13,7 +13,12 @@ why: |
   The same operation at a step equal to or under the range, and each operand alone,
   match Loki. The same on main. Found by TestMetricWrappersMatchLoki
   (internal/querycorpus), whose operands are the label_replace aggregations and this
-  control without them; held there as a known difference.
+  control without them; held there as a known difference. The operation over the
+  label_replace aggregations (which main answers with a 500) is not served at such a
+  step: a fold over a label_replace call evaluated as an operand of a binary operation
+  whose bounds the offset moved off the step's multiples, at a step longer than its
+  range, answers Loki's 500 for a query the proxy does not serve (offGridBinaryOperand,
+  internal/proxy/label_replace_aggregation.go), not points off Loki's grid.
 request:
   scope: query-grammar
   entry: "internal/proxy handleQueryRange: the binary route with a uniform offset"
@@ -30,7 +35,7 @@ gap:
   area: 'internal/proxy binary_logql.go (alignBinaryRangeRequest) with the offset shift of handleQueryRange'
   loki: 'each operand evaluated at the steps of the request, shifted by its offset'
   proxy: 'one point of a sparse operand lands on the next or previous step'
-  planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus, listed in metricWrapperKnown until fixed)'
+  planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus, listed in metricWrapperKnown until fixed); TestOffGridBinaryOperandOnlyUnderAnOffGridJoin (internal/proxy: the label_replace operand not served)'
   visual: none
   visual_reason: 'an API shape at a step longer than the range; no Grafana panel sends it by default'
   clusters: []

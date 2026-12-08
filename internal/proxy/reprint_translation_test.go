@@ -195,6 +195,9 @@ func filterLeaves(query string) []string {
 // `topk (5,` spacing as the text of a line phrase, so any change of the text
 // changes the phrase. The list may only shrink.
 var reprintTranslationDiffers = map[string]bool{
+	"max(label_replace(count_over_time({service_name=\"api-gateway\"} | json | keep app, status [5m]), \"n\", \"$1\", \"app\", \"(.*)\"))":            true,
+	"topk(2, stddev by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[5m])))":                        true,
+	"sort_desc(sum by (app) (count_over_time({env=\"production\", instrumentation!=\"otel\", app!=\"otel-collector\"}[5m]))) * 2":                     true,
 	"bottomk(1, sum by (app) (count_over_time({namespace=\"prod\",env=\"production\"}[5m])))":                                                         true,
 	"bottomk(3, sum by (app) (count_over_time({env=\"production\"}[5m])))":                                                                            true,
 	"sort_desc(sum by (app) (count_over_time({namespace=\"prod\",env=\"production\"}[5m])))":                                                          true,

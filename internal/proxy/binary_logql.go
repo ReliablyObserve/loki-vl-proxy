@@ -545,6 +545,25 @@ func (p *Proxy) evaluateBinaryOperandForJoin(r *http.Request, expr *logqlpkg.Bin
 	return response
 }
 
+// evaluationShiftKey carries the offset a query_range request's bounds were moved back by (handleQueryRange strips a
+// uniform `offset` and evaluates the query over the shifted bounds).
+type evaluationShiftKey struct{}
+
+// withEvaluationShift marks ctx with the offset its request's bounds were moved back by.
+func withEvaluationShift(ctx context.Context, shift time.Duration) context.Context {
+	return context.WithValue(ctx, evaluationShiftKey{}, shift)
+}
+
+// offGridJoinKey marks the operands of a binary join whose bounds an offset moved off the step's multiples
+// (alignBinaryRangeRequest).
+type offGridJoinKey struct{}
+
+// evaluationShift is the offset the request's bounds were moved back by, 0 when they were not moved.
+func evaluationShift(ctx context.Context) time.Duration {
+	shift, _ := ctx.Value(evaluationShiftKey{}).(time.Duration)
+	return shift
+}
+
 // alignBinaryRangeRequest moves start and end down to multiples of step before
 // the operands are evaluated. Operands with different range windows take
 // different execution paths: sliding windows are evaluated at start+k*step,
@@ -560,6 +579,11 @@ func alignBinaryRangeRequest(r *http.Request) *http.Request {
 		return r
 	}
 	stepNs := int64(step)
+	if shift := int64(evaluationShift(r.Context())); shift%stepNs != 0 {
+		// Bounds an offset moved off the step's multiples: aligned here, the operands leave the client's grid
+		// (semantics/binary-offset-step-over-range-grid; offGridBinaryOperand).
+		r = r.WithContext(context.WithValue(r.Context(), offGridJoinKey{}, true))
+	}
 	alignedStart, alignedEnd := start-start%stepNs, end-end%stepNs
 	if alignedStart == start && alignedEnd == end {
 		return r

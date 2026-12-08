@@ -3382,6 +3382,8 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				// keep the unshifted body.
 				rangeOffset = offsetDur
 				cacheable, cacheKey = false, ""
+				// A binary operand reads the offset (offGridBinaryOperand).
+				r = r.WithContext(withEvaluationShift(r.Context(), offsetDur))
 			}
 		}
 	}

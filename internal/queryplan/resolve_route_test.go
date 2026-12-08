@@ -9,7 +9,7 @@ import (
 // own-query bit and route rules Resolve records for it (decision metric-route-resolver, behaviour
 // architecture-syntax-package-layering).
 //
-// conformance: semantics/label-replace-aggregation-over-transform, semantics/ranking-over-stddev-stdvar, semantics/operand-printed-sort-spelling-not-routed
+// conformance: semantics/label-replace-aggregation-over-transform, semantics/ranking-over-stddev-stdvar, semantics/operand-printed-sort-spelling-not-routed, semantics/detected-level-labels-after-parser
 func TestResolveRoute(t *testing.T) {
 	const leaf = `count_over_time({a="b"}[1m])`
 	lr := func(q string) string { return `label_replace(` + q + `, "n", "$1", "a", "(.*)")` }
@@ -31,6 +31,14 @@ func TestResolveRoute(t *testing.T) {
 		{`sum(` + lr(`vector(1)`) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "fold over a constant call"},
 		{`sum by (n) (` + lr(leaf) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "fold over a call"},
 		{`sum(count by (n) (` + lr(leaf) + `))`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "nested folds"},
+		// a fold whose answer keeps the detected_level a parser leaves (semantics/detected-level-labels-after-parser)
+		{`avg without (n) (` + lr(`count_over_time({a="b"} | unpack [1m])`) + `)`, RouteText, AnswerData, false, true, nil, "detected_level behind unpack: not routed"},
+		{`max without (n) (` + lr(`count_over_time({a="b"} | logfmt | drop n [1m])`) + `)`, RouteText, AnswerData, false, true, nil, "detected_level behind logfmt: not routed"},
+		{`sum by (detected_level) (` + lr(`rate({a="b"} | json [1m])`) + `)`, RouteText, AnswerData, false, true, nil, "grouped by detected_level behind json: not routed"},
+		{`avg without (n) (` + lr(`count_over_time({a="b"} | json | keep a [1m])`) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "a keep drops detected_level"},
+		{`avg without (detected_level) (` + lr(`count_over_time({a="b"} | unpack [1m])`) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "without detected_level"},
+		{`avg without (n) (` + lr(`sum by (a) (count_over_time({a="b"} | logfmt [1m]))`) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "an inner by drops detected_level"},
+		{`avg without (n) (` + lr(leaf) + `)`, RouteFoldOverLabelReplace, AnswerData, false, true, []RuleID{RuleFoldOverLabelReplace}, "no parser"},
 		{`stddev(` + lr(leaf) + `)`, RouteText, AnswerData, false, true, nil, "stddev over a call: its own route"},
 		{`topk(2, ` + lr(leaf) + `)`, RouteRank, AnswerData, false, false, nil, "a ranking"},
 		// point 2: a ranking of a stddev, alone and under label_replace calls

@@ -48,8 +48,6 @@ gap:
   loki: 'the ranking evaluated as the operand it is'
   proxy: 'the ranking evaluated as the operand it is, read from the tree'
   planned_test: 'TestMetricWrappersMatchLoki (internal/querycorpus: sort and sort_desc on either side of *, > and / on (app), Loki engine and VictoriaLogs v1.49.0/v1.54.0 oracles); TestResolveRoute (internal/queryplan); TestPlanDelegatesRankShapes (internal/queryplan/lower); TestCompat_AggregationOverLabelReplace (test/e2e-compat, group core)'
-  visual: none
-  visual_reason: 'an API shape; no Grafana panel sends a ranking under a binary operation by default'
   clusters: []
 perf:
   max_ratio: 2.0

@@ -77,7 +77,7 @@ func resolveRoute(p *Plan) {
 			sem.Route = RouteRank
 		}
 	case *VectorAgg:
-		if !relabelled && foldOverLabelReplace(x) {
+		if !relabelled && foldOverLabelReplace(x) && !parsedLevelKept(x) {
 			sem.Route = RouteFoldOverLabelReplace
 			sem.ruleOf(p, RuleFoldOverLabelReplace)
 		}
@@ -105,6 +105,64 @@ func foldOverLabelReplace(n Node) bool {
 		}
 		n = v.In
 	}
+}
+
+// parsedLevelKept reports a chain of vector aggregations and label_replace calls from n down to a range aggregation
+// whose pipeline has a json, logfmt or unpack parser, and whose answer keeps the detected_level label: every vector
+// aggregation on the way keeps it (a without that does not name it, a by that names it) and no keep stage after the
+// parser drops it. Behind those parsers the proxy's detected_level is not the one Loki stored
+// (semantics/detected-level-labels-after-parser), so a fold over a label_replace call that would answer it is not
+// routed: the proxy answers it as main does, not with labels that are not Loki's.
+func parsedLevelKept(n Node) bool {
+	for {
+		switch v := n.(type) {
+		case *VectorAgg:
+			if !keepsDetectedLevel(v.By) {
+				return false
+			}
+			n = v.In
+		case *LabelReplace:
+			n = v.In
+		case *RangeAgg:
+			return v.In != nil && parserKeepsDetectedLevel(v.In.Stages)
+		default:
+			return false
+		}
+	}
+}
+
+// keepsDetectedLevel reports a grouping whose answer keeps detected_level: a without that does not name it, or a by
+// that names it. No grouping folds every series into one without labels.
+func keepsDetectedLevel(g *Grouping) bool {
+	if g == nil {
+		return false
+	}
+	named := false
+	for _, l := range g.Labels {
+		named = named || l == "detected_level"
+	}
+	return g.Without != named
+}
+
+// parserKeepsDetectedLevel reports stages with a json, logfmt or unpack parser and no keep stage after it that leaves
+// detected_level out.
+func parserKeepsDetectedLevel(stages []Stage) bool {
+	parsed := false
+	for _, s := range stages {
+		switch v := s.(type) {
+		case *Parse:
+			parsed = parsed || v.Type == logql.ParserJSON || v.Type == logql.ParserLogfmt || v.Type == logql.ParserUnpack
+		case *Keep:
+			kept := len(v.Matchers) > 0
+			for _, l := range v.Labels {
+				kept = kept || l == "detected_level"
+			}
+			if parsed && !kept {
+				return false
+			}
+		}
+	}
+	return parsed
 }
 
 // folds reports sum, avg, min, max and count.

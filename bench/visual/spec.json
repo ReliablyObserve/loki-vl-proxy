@@ -1685,6 +1685,9 @@
    "covers": [
     "semantics/label-replace-aggregation-over-transform",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/label-replace-aggregation-over-transform"
    ]
   },
   {
@@ -1703,6 +1706,9 @@
    "covers": [
     "semantics/operand-printed-sort-spelling-not-routed",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/operand-printed-sort-spelling-not-routed"
    ]
   },
   {

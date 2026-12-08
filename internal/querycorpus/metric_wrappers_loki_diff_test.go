@@ -126,9 +126,13 @@ const (
 	// parsedIdentity: a ranking or a label_replace directly over a range aggregation after | json keeps the stream's
 	// series where Loki keeps the parsed labels (or, after a keep, only the kept ones).
 	parsedIdentity = "semantics/ranked-parser-metric-identity-residual"
-	// parsedDetectedLevel: the detected_level of a series after | unpack or | logfmt is not the one Loki stored.
+	// parsedDetectedLevel: the detected_level of a series after | unpack or | logfmt is not the one Loki stored; an
+	// aggregation over a label_replace call whose answer would keep it behind | json, | logfmt or | unpack is not served
+	// (queryplan parsedLevelKept: Loki's 500 for a query the proxy does not serve, as on main).
 	parsedDetectedLevel = "semantics/detected-level-labels-after-parser"
-	// binaryOffsetGrid: a binary operation of offset operands at a step over the range moves one point of the grid.
+	// binaryOffsetGrid: a binary operation of offset operands at a step over the range moves one point of the grid; a
+	// fold over a label_replace call as its operand is not served there (internal/proxy offGridBinaryOperand: Loki's 500
+	// for a query the proxy does not serve, as on main).
 	binaryOffsetGrid = "semantics/binary-offset-step-over-range-grid"
 )
 
@@ -144,7 +148,8 @@ var metricWrapperKnown = func() map[string]map[string]string {
 		{"sum by (app) (count_over_time({job=\"ok\"}[1m] offset 5m)) / on (app) count by (app) (count_over_time({job=\"ok\"}[1m] offset 5m))", binaryOffsetGrid, []string{"step>range"}},
 		{"sum by (n) (label_replace(sum by (app) (count_over_time({job=\"ok\"}[1m] offset 5m)), \"n\", \"$1\", \"app\", \"(.*)\")) / on (n) count by (n) (label_replace(sum by (app) (count_over_time({job=\"ok\"}[1m] offset 5m)), \"n\", \"$1\", \"app\", \"(.*)\"))", binaryOffsetGrid, []string{"step>range"}},
 		// parsedDetectedLevel
-		{"avg without (n) (label_replace(count_over_time({job=\"ok\", enc=\"json\"} | unpack [1m]), \"n\", \"$1\", \"app\", \"(.*)\"))", parsedDetectedLevel, []string{"step<range", "step>range"}},
+		{"avg without (n) (label_replace(count_over_time({job=\"ok\", enc=\"json\"} | unpack [1m]), \"n\", \"$1\", \"app\", \"(.*)\"))", parsedDetectedLevel, []string{"instant", "step=range", "step<range", "step>range"}},
+		{"avg without (n) (label_replace(rate({job=\"ok\", enc=\"json\"} | json [1m]), \"n\", \"$1\", \"app\", \"(.*)\"))", parsedDetectedLevel, []string{"instant", "step=range", "step<range", "step>range"}},
 		{"avg without (n) (label_replace(count_over_time({job=\"sp\", enc=\"logfmt\"} |= \"msg=ok\" | logfmt | drop n [1m]), \"n\", \"$1\", \"app\", \"(.*)\"))", parsedDetectedLevel, []string{"instant", "step=range", "step<range", "step>range"}},
 		{"count_over_time({job=\"sp\", enc=\"logfmt\"} |= \"msg=ok\" | logfmt | drop n [1m])", parsedDetectedLevel, []string{"instant", "step=range", "step<range", "step>range"}},
 		{"label_replace(count_over_time({job=\"ok\", enc=\"json\"} | unpack [1m]), \"n\", \"$1\", \"app\", \"(.*)\")", parsedDetectedLevel, []string{"step<range", "step>range"}},
