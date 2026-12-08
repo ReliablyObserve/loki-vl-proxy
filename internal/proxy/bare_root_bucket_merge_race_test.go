@@ -558,10 +558,12 @@ func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 			Labels: map[string]string{key: "x"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"` + key + `":"x"}`})
 	}
 	// Two keys Loki names alike on one line: Loki keeps the first in line order, which the canonical value does not keep.
+	// The two hold one value: with different values the raw evaluator keeps either of them (map order), so its answer
+	// with the merge off is not one answer to compare with.
 	var sameLine []vlemu.Row
 	for i := 0; i < 6; i++ {
 		sameLine = append(sameLine, vlemu.Row{TS: s.start - int64(time.Minute) + int64(i)*int64(5*time.Second), Stream: `{app="dw",pod="a"}`,
-			Labels: map[string]string{"a.b": "x", "a_b": "y"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"a.b":"x","a_b":"y"}`})
+			Labels: map[string]string{"a.b": "x", "a_b": "x"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"a.b":"x","a_b":"x"}`})
 	}
 	collideTarget := rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [5m])`, time.Minute, s.start+int64(time.Minute))
 	for _, tc := range []struct {
