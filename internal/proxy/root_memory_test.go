@@ -173,7 +173,7 @@ func TestRootChunksNameAtTheLimit(t *testing.T) {
 		t.Fatal("spec")
 	}
 	value := func(key, v string) string { return `{__lvp_p_` + key + `="` + v + `",_stream="{app=\"dw\"}"}` }
-	both := `{__lvp_p_a.b="x",__lvp_p_a_b="y",_stream="{app=\"dw\"}"}`
+	both := `{__lvp_p_zone.code="x",__lvp_p_zone_code="y",_stream="{app=\"dw\"}"}`
 	read := func(values ...string) rootChunkResult {
 		r := map[string]manualSeriesSamples{}
 		for _, v := range values {
@@ -188,8 +188,8 @@ func TestRootChunksNameAtTheLimit(t *testing.T) {
 	}{
 		{"under the limit", [][]string{{value("req", "1"), value("req", "2")}}, ""},
 		{"past it in a later chunk", [][]string{{value("req", "1"), value("req", "2")}, {value("req", "3")}}, rootChunkedLimit},
-		{"two values of one series", [][]string{{value("a.b", "x"), value("a_b", "x"), value("req", "1")}}, ""},
-		{"two values of one series, past the limit", [][]string{{value("a.b", "x"), value("a_b", "x"), value("req", "1")}, {value("req", "2")}}, rootChunkedLimit},
+		{"two values of one series", [][]string{{value("zone.code", "x"), value("zone_code", "x"), value("req", "1")}}, ""},
+		{"two values of one series, past the limit", [][]string{{value("zone.code", "x"), value("zone_code", "x"), value("req", "1")}, {value("req", "2")}}, rootChunkedLimit},
 		{"one value with two keys Loki names alike", [][]string{{value("req", "1"), value("req", "2"), both}}, rootLabelsUnproven},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,0 +1,670 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	stdjson "encoding/json"
+	"io"
+	"maps"
+	"math"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/grafana/jsonparser"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+)
+
+// Keys Loki names alike in the bucket merge of a range function at the root of a parser (bare_root_bucket_merge.go).
+//
+// Loki names a parsed key by sanitizing it (every character but an ASCII letter, digit or underscore becomes an
+// underscore) and a nested JSON key by joining its parts with underscores, so the keys k.q, k_q, k-q and {"k":{"q":..}}
+// all name the label k_q. VictoriaLogs keeps them apart (a nested key is joined with a dot), and so does the canonical
+// value of each line's labels the stats group by (__lvp_sid). Two cases follow:
+//
+//   - Keys Loki names alike on different lines: two canonical values name one Loki series. Every function but first and
+//     last merges the buckets of both (mergeAlikeRootSeries). first and last pick a row by its time, which a bucket does
+//     not keep: where the values share a bucket, the bucket's row is picked by its time, read from VictoriaLogs for the
+//     values of the series only (rootTimedRead).
+//   - Two such keys on one line: Loki keeps the first of them in line order (json: the first key, even when its value
+//     is empty; logfmt: the first non-empty value), which the canonical value does not hold. The rows of such a value
+//     are read (rootSameLineRows, bounded like the raw evaluator's read), each named from its line, and merged into the
+//     series they name as buckets of their own.
+//
+// Lines at one time are not told apart: VictoriaLogs does not keep the order lines were pushed in at one timestamp, so
+// a bucket where two values' rows lie at the same time is picked by the canonical value's order, not Loki's push order.
+
+// rootAlikeGroups is the parsed keys of a canonical value's fields that one Loki label names, two or more keys with a
+// value each, each group sorted, the groups in order; nil when there is none. Only a value with a key the label
+// translator renames can hold such a group.
+func (n *rootNamer) rootAlikeGroups(fields map[string]string) [][]string {
+	renamed := false
+	for name, value := range fields {
+		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" && n.lt.ToLoki(key) != key {
+			renamed = true
+			break
+		}
+	}
+	if !renamed {
+		return nil
+	}
+	byName := make(map[string][]string, len(fields))
+	for name, value := range fields {
+		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
+			label := n.lt.ToLoki(key)
+			byName[label] = append(byName[label], key)
+		}
+	}
+	var groups [][]string
+	for _, keys := range byName {
+		if len(keys) > 1 {
+			sort.Strings(keys)
+			groups = append(groups, keys)
+		}
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i][0] < groups[j][0] })
+	return groups
+}
+
+// rootLineFields is fields with each group of keys Loki names alike replaced by the value Loki's parser reads from the
+// line (lokiFirstKeyValue), kept under the group's first key; an empty value leaves the label out, as Loki does. ok is
+// false when a group's label is not found in the line (a key the proxy names otherwise than Loki).
+func rootLineFields(fields map[string]string, groups [][]string, line string, logfmt bool) (map[string]string, bool) {
+	out := maps.Clone(fields)
+	for _, group := range groups {
+		value, found := lokiFirstKeyValue(line, logfmt, orderedJSONLabelName(group[0], true))
+		if !found {
+			return nil, false
+		}
+		for _, key := range group {
+			delete(out, rootIdentityPrefix+key)
+		}
+		if value != "" {
+			out[rootIdentityPrefix+group[0]] = value
+		}
+	}
+	return out, true
+}
+
+// lokiFirstKeyValue is the value Loki's parser gives the label of a line: for json the value of the first key in line
+// order that names it (a nested key named from its parts joined with underscores), an empty value included; for logfmt
+// the first non-empty value of a key that names it. found is false when no key names it, or the line is past the
+// bounds of the ordered evaluator's walk (orderedJSONMetricPlan.parseJSON).
+func lokiFirstKeyValue(line string, logfmt bool, label string) (value string, found bool) {
+	if logfmt {
+		lokiLogfmtPairs(line, func(key, v string) {
+			if !found && v != "" && orderedJSONLabelName(key, true) == label {
+				value, found = lokiLabelValue(v), true
+			}
+		})
+		return value, found
+	}
+	if len(line) > 1<<20 {
+		return "", false
+	}
+	fields := 0
+	var walk func([]byte, string, int) error
+	walk = func(data []byte, prefix string, depth int) error {
+		if depth > 64 {
+			return errOrderedJSONComplexity
+		}
+		return jsonparser.ObjectEach(data, func(key, raw []byte, kind jsonparser.ValueType, _ int) error {
+			if fields++; fields > 1024 {
+				return errOrderedJSONComplexity
+			}
+			name := orderedJSONLabelName(string(key), prefix == "")
+			if name == "" && prefix == "" && kind != jsonparser.Object {
+				return nil
+			}
+			if name == "" {
+				name = prefix
+			} else if prefix != "" {
+				name = prefix + "_" + name
+			}
+			if kind == jsonparser.Object {
+				return walk(raw, name, depth+1)
+			}
+			if name != label || !orderedJSONScalarType(kind) {
+				return nil
+			}
+			value, found = orderedJSONScalar(raw, kind), true
+			return errOrderedJSONHintsComplete
+		})
+	}
+	if err := walk([]byte(line), "", 0); err != nil && err != errOrderedJSONHintsComplete {
+		return "", false
+	}
+	return value, found
+}
+
+// rootAlike is what rootSeriesLabels leaves for the reads of keys Loki names alike: the canonical values holding such
+// keys on one line, and for first and last the series whose values share a bucket, with the bucket rows of every
+// value that holds a key the label translator renames (the only values that can name one series together).
+type rootAlike struct {
+	sameLine []string
+	// timed holds the keys of the series whose bucket rows are picked by their time.
+	timed map[string]struct{}
+	// values holds, per series key, its values that can name a series with another (rootNamer.mayNameAlike), with
+	// their bucket rows; seen counts every value of each series, so a series one of whose values was not kept is
+	// left to the raw evaluator.
+	values map[string][]rootAlikeValue
+	seen   map[string]int
+}
+
+// rootAlikeValue is one canonical value of a series and the rows the stats read picked in its buckets.
+type rootAlikeValue struct {
+	value   string
+	samples []rangeMetricSample
+}
+
+// mayNameAlike reports a canonical value's fields holding a parsed key the label translator renames, or one holding
+// an underscore, the name a renamed key can take: the values that can name one series with another.
+func (n *rootNamer) mayNameAlike(fields map[string]string) bool {
+	for name, value := range fields {
+		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" && (strings.Contains(key, "_") || n.lt.ToLoki(key) != key) {
+			return true
+		}
+	}
+	return false
+}
+
+// note counts a value of the series key, and keeps it with its bucket rows when it can name the series with another
+// value (kept).
+func (a *rootAlike) note(key, value string, entry manualSeriesSamples, kept bool) {
+	if a.seen == nil {
+		a.seen = make(map[string]int, 16)
+	}
+	a.seen[key]++
+	if !kept {
+		return
+	}
+	if a.values == nil {
+		a.values = make(map[string][]rootAlikeValue, 4)
+	}
+	a.values[key] = append(a.values[key], rootAlikeValue{value: value, samples: entry.Samples})
+}
+
+// pickTimed marks a series whose bucket rows are picked by their time.
+func (a *rootAlike) pickTimed(key string) {
+	if a.timed == nil {
+		a.timed = make(map[string]struct{}, 2)
+	}
+	a.timed[key] = struct{}{}
+}
+
+func (a *rootAlike) isTimed(key string) bool {
+	_, ok := a.timed[key]
+	return ok
+}
+
+func (a *rootAlike) empty() bool { return len(a.sameLine) == 0 && len(a.timed) == 0 }
+
+// rootTimedBucket is the row a first or last bucket picked: its time and its value.
+type rootTimedBucket struct {
+	ts, at int64
+	value  float64
+}
+
+// rootRow is one row the same-line read returned: its time and its unwrapped value.
+type rootRow struct {
+	at    int64
+	value float64
+}
+
+// resolveRootAlike finishes rootSeriesLabels' series out: the rows of the canonical values holding keys Loki names
+// alike on one line are read and named from their lines, and the series of first and last whose values share a bucket
+// take each bucket's row by its time. false leaves the window to the raw evaluator (a read that failed or passed its
+// bound).
+func (p *Proxy) resolveRootAlike(ctx context.Context, c rootChunkRead, n *rootNamer, out map[string]manualSeriesSamples, a *rootAlike) bool {
+	timed := c.manualFunc == "first" || c.manualFunc == "last"
+	from := c.startT.Add(-c.window)
+	var rowsByKey map[string][]rootRow
+	if len(a.sameLine) > 0 {
+		started := time.Now()
+		var ok bool
+		rowsByKey, ok = p.rootSameLineRows(ctx, c, n, a)
+		p.rootStage("alike_rows", map[bool]string{true: "ok", false: "failed"}[ok], started)
+		if !ok {
+			return false
+		}
+		for key, rows := range rowsByKey {
+			if timed {
+				if _, held := out[key]; held {
+					a.pickTimed(key)
+					continue
+				}
+				out[key] = manualSeriesSamples{MetricKey: true, Samples: rootTimedSamples(rootRowPicks(c.manualFunc, rows, from, c.bucket))}
+				delete(rowsByKey, key)
+				continue
+			}
+			entry := rootRowPartials(c.manualFunc, rows, from, c.bucket)
+			if prev, held := out[key]; held {
+				if prev.PresentBuckets == nil {
+					entry.PresentBuckets = nil // the read kept no presence for this function
+				}
+				var ok bool
+				if entry, ok = mergeAlikeRootSeries(c.manualFunc, prev, entry); !ok {
+					return false
+				}
+			}
+			out[key] = entry
+		}
+		// Named from their lines, one value's rows can name more series than the read counted.
+		if !p.rootAlikeSeriesBound(ctx, len(out)) {
+			return false
+		}
+	}
+	if len(a.timed) == 0 {
+		return true
+	}
+	started := time.Now()
+	picks, ok := p.rootTimedRead(ctx, c, a)
+	p.rootStage("alike_times", map[bool]string{true: "ok", false: "failed"}[ok], started)
+	if !ok {
+		return false
+	}
+	for key := range a.timed {
+		candidates := picks[key]
+		if rows := rowsByKey[key]; len(rows) > 0 {
+			candidates = append(candidates, rootRowPicks(c.manualFunc, rows, from, c.bucket))
+		}
+		if len(candidates) == 0 {
+			return false // the series' values were not met again: the labels are not proved
+		}
+		out[key] = manualSeriesSamples{MetricKey: true, Samples: rootTimedSamples(rootPickBuckets(c.manualFunc, candidates))}
+	}
+	return true
+}
+
+// rootBucketOf is the left edge of the bucket of a row at at on the grid of a read from from (setSlidingStatsRangeParams:
+// each bucket is (edge, edge+bucket]).
+func rootBucketOf(at, from int64, bucket time.Duration) int64 {
+	size := int64(bucket)
+	d := at - from - 1
+	k := d / size
+	if d%size < 0 {
+		k--
+	}
+	return from + k*size
+}
+
+// rootRowPicks is the row first (the earliest) or last (the latest) picks in each bucket of rows, buckets ascending.
+// Rows at one time keep the first met.
+func rootRowPicks(manualFunc string, rows []rootRow, from time.Time, bucket time.Duration) []rootTimedBucket {
+	byBucket := make(map[int64]rootTimedBucket, len(rows))
+	for _, row := range rows {
+		ts := rootBucketOf(row.at, from.UnixNano(), bucket)
+		held, ok := byBucket[ts]
+		if !ok || manualFunc == "first" && row.at < held.at || manualFunc == "last" && row.at > held.at {
+			byBucket[ts] = rootTimedBucket{ts: ts, at: row.at, value: row.value}
+		}
+	}
+	out := make([]rootTimedBucket, 0, len(byBucket))
+	for _, b := range byBucket {
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ts < out[j].ts })
+	return out
+}
+
+// rootPickBuckets is the bucket rows of one series from the picks of each of its canonical values (candidates, in the
+// order of their values): per bucket the earliest row for first, the latest for last. Rows at one time keep the
+// candidate met first.
+func rootPickBuckets(manualFunc string, candidates [][]rootTimedBucket) []rootTimedBucket {
+	byBucket := make(map[int64]rootTimedBucket)
+	for _, picks := range candidates {
+		for _, b := range picks {
+			held, ok := byBucket[b.ts]
+			if !ok || manualFunc == "first" && b.at < held.at || manualFunc == "last" && b.at > held.at {
+				byBucket[b.ts] = b
+			}
+		}
+	}
+	out := make([]rootTimedBucket, 0, len(byBucket))
+	for _, b := range byBucket {
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ts < out[j].ts })
+	return out
+}
+
+// rootTimedSamples is the bucket samples of picked rows.
+func rootTimedSamples(picks []rootTimedBucket) []rangeMetricSample {
+	out := make([]rangeMetricSample, len(picks))
+	for i, b := range picks {
+		out[i] = rangeMetricSample{ts: b.ts, value: b.value}
+	}
+	return out
+}
+
+// rootRowPartials is the bucket partials of rows as the stats read keeps them (unwrapBucketAgg): the sum and count of
+// avg, the extreme of max and min, the mean, count and population deviation of stddev and stdvar, with the buckets that
+// hold rows.
+func rootRowPartials(manualFunc string, rows []rootRow, from time.Time, bucket time.Duration) manualSeriesSamples {
+	byBucket := make(map[int64][]float64, len(rows))
+	for _, row := range rows {
+		ts := rootBucketOf(row.at, from.UnixNano(), bucket)
+		byBucket[ts] = append(byBucket[ts], row.value)
+	}
+	edges := make([]int64, 0, len(byBucket))
+	for ts := range byBucket {
+		edges = append(edges, ts)
+	}
+	slices.Sort(edges)
+	entry := manualSeriesSamples{MetricKey: true}
+	for _, ts := range edges {
+		values := byBucket[ts]
+		count := float64(len(values))
+		var sum float64
+		for _, v := range values {
+			sum += v
+		}
+		switch manualFunc {
+		case "avg":
+			entry.Samples = append(entry.Samples, rangeMetricSample{ts, sum})
+			entry.Counts = append(entry.Counts, rangeMetricSample{ts, count})
+			entry.PresentBuckets = append(entry.PresentBuckets, ts)
+		case "stddev", "stdvar":
+			mean := sum / count
+			var m2 float64
+			for _, v := range values {
+				m2 += (v - mean) * (v - mean)
+			}
+			entry.Samples = append(entry.Samples, rangeMetricSample{ts, mean})
+			entry.Counts = append(entry.Counts, rangeMetricSample{ts, count})
+			entry.Deviations = append(entry.Deviations, rangeMetricSample{ts, math.Sqrt(m2 / count)})
+			entry.PresentBuckets = append(entry.PresentBuckets, ts)
+		case "max", "min":
+			v := values[0]
+			for _, x := range values[1:] {
+				if manualFunc == "max" && x > v || manualFunc == "min" && x < v {
+					v = x
+				}
+			}
+			entry.Samples = append(entry.Samples, rangeMetricSample{ts, v})
+		}
+	}
+	return entry
+}
+
+// bareParserLineKind reports whether the parser of a pipeline is logfmt (false: json); ok is false for a pipeline with
+// both or neither, whose lines are not read for keys Loki names alike.
+func bareParserLineKind(baseQuery string) (logfmt, ok bool) {
+	j, l := pipeWordFold(baseQuery, "json", false), pipeWordFold(baseQuery, "logfmt", false)
+	return l, j != l
+}
+
+// lineOrderAlikeKeys keeps, of the parsed keys of a raw row that one Loki label names (k.q and k_q on one line), the
+// value Loki's parser reads from the row's line (lokiFirstKeyValue) under the first of the keys, and drops the others;
+// an empty value drops them all. A row with no key the label translator renames is left as it is, and so is a group
+// whose label is not found in the line. Stream labels and VictoriaLogs' own fields are no parsed keys.
+func lineOrderAlikeKeys(lt *LabelTranslator, entry map[string]interface{}, stream map[string]string, logfmt bool) {
+	renamed := false
+	for key := range entry {
+		if !strings.HasPrefix(key, "_") && lt.ToLoki(key) != key {
+			if _, isStream := stream[key]; !isStream {
+				renamed = true
+				break
+			}
+		}
+	}
+	if !renamed {
+		return
+	}
+	var byName map[string][]string
+	for key, value := range entry {
+		if _, isStream := stream[key]; isStream || strings.HasPrefix(key, "_") || asString(value) == "" {
+			continue
+		}
+		if byName == nil {
+			byName = make(map[string][]string, len(entry))
+		}
+		label := lt.ToLoki(key)
+		byName[label] = append(byName[label], key)
+	}
+	line := asString(entry["_msg"])
+	for _, keys := range byName {
+		if len(keys) < 2 {
+			continue
+		}
+		sort.Strings(keys)
+		value, found := lokiFirstKeyValue(line, logfmt, orderedJSONLabelName(keys[0], true))
+		if !found {
+			continue
+		}
+		for _, key := range keys {
+			delete(entry, key)
+		}
+		if value != "" {
+			entry[keys[0]] = value
+		}
+	}
+}
+
+// rootSameLineRows reads the rows of the canonical values holding keys Loki names alike on one line (a.sameLine) and
+// names each from its line: the rows by the key of the series they name, with their times and unwrapped values. The
+// read is bounded as the raw evaluator's (manualMetricRowBudget rows, the buffered body bound); past either, or for a
+// failed read, ok is false and the raw evaluator answers the window as before.
+func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNamer, a *rootAlike) (map[string][]rootRow, bool) {
+	logfmt, ok := bareParserLineKind(c.spec.baseQuery)
+	if !ok {
+		return nil, false
+	}
+	rowLimit, err := p.manualMetricRowBudget()
+	if err != nil {
+		return nil, false
+	}
+	type valueOf struct {
+		fields map[string]string
+		groups [][]string
+	}
+	values := make(map[string]valueOf, len(a.sameLine))
+	for _, v := range a.sameLine {
+		fields := parseStreamLabelsUncached(v)
+		values[v] = valueOf{fields, n.rootAlikeGroups(fields)}
+	}
+	out := make(map[string][]rootRow, len(a.sameLine))
+	rows := 0
+	for _, filter := range rootValueFilters(c.base, a.sameLine) {
+		query := c.base + " " + filter + " " + logsql.PipeFields{Labels: []string{"_time", "_msg", dynamicSeriesHashLabel, translate.UnwrapValueAlias}}.String() +
+			" " + logsql.PipeLimit{N: rowLimit + 1}.String()
+		params := url.Values{}
+		params.Set("query", query)
+		params.Set("start", c.startT.Add(-c.window).UTC().Format(time.RFC3339Nano))
+		params.Set("end", c.endT.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+		resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+		if err != nil {
+			return nil, false
+		}
+		ok := func() bool {
+			defer resp.Body.Close()
+			if resp.StatusCode >= 400 {
+				return false
+			}
+			limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+			scanner := bufio.NewScanner(limited)
+			scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+			for scanner.Scan() {
+				if checkManualMetricRead(ctx, limited) != nil {
+					return false
+				}
+				line := bytes.TrimSpace(scanner.Bytes())
+				if len(line) == 0 {
+					continue
+				}
+				if rows++; rows > rowLimit {
+					return false
+				}
+				var row map[string]string
+				if stdjson.Unmarshal(line, &row) != nil {
+					return false
+				}
+				at, okT := parseFlexibleUnixNanos(row["_time"])
+				val, okV := values[row[dynamicSeriesHashLabel]]
+				value, err := strconv.ParseFloat(row[translate.UnwrapValueAlias], 64)
+				if !okT || !okV || err != nil {
+					return false
+				}
+				fields, okL := rootLineFields(val.fields, val.groups, row["_msg"], logfmt)
+				if !okL {
+					return false
+				}
+				key := rawMetricJSON(n.metricFields(fields))
+				out[key] = append(out[key], rootRow{at: at, value: value})
+			}
+			return scanner.Err() == nil && checkManualMetricRead(ctx, limited) == nil
+		}()
+		if !ok {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// rootValueFilters is the filter pipes that keep the rows of the canonical values, each pipe as many values as keep
+// the query under VictoriaLogs' default query length; nil when one value alone does not fit.
+func rootValueFilters(base string, values []string) []string {
+	room := vlDefaultMaxQueryLen - len(base) - 256
+	var out []string
+	var batch []string
+	size := 0
+	flush := func() {
+		if len(batch) > 0 {
+			out = append(out, logsql.PipeFilter{Expr: logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpIn, Value: strings.Join(batch, ",")}}.String())
+		}
+		batch, size = nil, 0
+	}
+	sorted := slices.Clone(values)
+	slices.Sort(sorted)
+	for _, v := range sorted {
+		quoted := strconv.Quote(v)
+		if len(quoted)+1 > room {
+			return nil
+		}
+		if size+len(quoted)+1 > room {
+			flush()
+		}
+		batch = append(batch, quoted)
+		size += len(quoted) + 1
+	}
+	flush()
+	return out
+}
+
+// rootTimedRead reads the time of the row first or last picked in each bucket of the values of the series picked by
+// time (a.timed): the earliest (first) or the latest (last) row time of each value's buckets, read for those values
+// only, as many at a time as keep the query under VictoriaLogs' default query length. The picks are by series key,
+// each value's in the order of the values. The reads are kept out of the stats extent cache: they are one request's.
+func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike) (map[string][][]rootTimedBucket, bool) {
+	var values []string
+	for key := range a.timed {
+		for _, v := range a.values[key] {
+			values = append(values, v.value)
+		}
+	}
+	filters := rootValueFilters(c.base, values)
+	if len(filters) == 0 && len(values) > 0 {
+		return nil, false
+	}
+	timeFunc := "min"
+	if c.manualFunc == "last" {
+		timeFunc = "max"
+	}
+	from := c.startT.Add(-c.window)
+	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
+	times := make(map[string]map[int64]int64, len(values))
+	for _, filter := range filters {
+		if !p.rootRowTimes(ctx, c.base+" "+filter, timeFunc, from, c.endT, c.bucket, times) {
+			return nil, false
+		}
+	}
+	out := make(map[string][][]rootTimedBucket, len(a.timed))
+	for key := range a.timed {
+		if len(a.values[key]) != a.seen[key] {
+			return nil, false // a value of the series was not kept: its rows cannot be picked
+		}
+		held := slices.Clone(a.values[key])
+		sort.Slice(held, func(i, j int) bool { return held[i].value < held[j].value })
+		for _, v := range held {
+			at := times[v.value]
+			picks := make([]rootTimedBucket, 0, len(v.samples))
+			for _, s := range v.samples {
+				t, ok := at[s.ts]
+				if !ok {
+					return nil, false // the bucket's row is not met again: the window changed
+				}
+				picks = append(picks, rootTimedBucket{ts: s.ts, at: t, value: s.value})
+			}
+			out[key] = append(out[key], picks)
+		}
+	}
+	return out, true
+}
+
+// rootRowTimes reads the earliest (timeFunc min) or the latest (max) row time of each canonical value's buckets of
+// query into out, by value and bucket edge. VictoriaLogs answers a time as RFC 3339 text with its nanoseconds, read
+// exactly.
+func (p *Proxy) rootRowTimes(ctx context.Context, query, timeFunc string, from, to time.Time, bucket time.Duration, out map[string]map[int64]int64) bool {
+	params := url.Values{}
+	params.Set("query", query+" | stats by ("+dynamicSeriesHashLabel+") "+timeFunc+"(_time) as c")
+	setSlidingStatsRangeParams(params, from, to, bucket)
+	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return false
+	}
+	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	body, err := io.ReadAll(limited)
+	if err != nil || limited.N <= 0 {
+		return false
+	}
+	var answer struct {
+		Status string `json:"status"`
+		Data   struct {
+			Result []struct {
+				Metric map[string]string  `json:"metric"`
+				Values stdjson.RawMessage `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if stdjson.Unmarshal(body, &answer) != nil || answer.Status != "success" {
+		return false
+	}
+	for _, series := range answer.Data.Result {
+		value := series.Metric[dynamicSeriesHashLabel]
+		byBucket := out[value]
+		if byBucket == nil {
+			byBucket = make(map[int64]int64, 8)
+			out[value] = byBucket
+		}
+		bad := false
+		eachBucketPoint(series.Values, from, bucket, func(ts int64, text []byte) {
+			at, err := time.Parse(time.RFC3339Nano, string(text))
+			if err != nil {
+				bad = true
+				return
+			}
+			byBucket[ts] = at.UnixNano()
+		})
+		if bad {
+			return false
+		}
+	}
+	return true
+}
+
+// rootAlikeSeriesBound holds the series of the answer, once named from their lines, to the request's series bound:
+// past it the raw evaluator answers (Loki's series-limit error past its bound), as on a build without the merge.
+func (p *Proxy) rootAlikeSeriesBound(ctx context.Context, series int) bool {
+	return p.requestBounds(ctx).Check(limitspec.QuerySeries, int64(series)) == nil
+}

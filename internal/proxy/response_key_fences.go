@@ -585,8 +585,10 @@ func groupedRankingName(name string) string {
 // series are not served. v4: lines that hold the same keys in another order are one series (the hash reads the
 // fields sorted by name, set_stream_fields, where pack_json followed the line's key order), so answers cached under v3
 // with such a series split in two are not served. first_over_time and last_over_time joined the identity under v4:
-// their keys did not carry the fence before, so their answers cached with the stream's series are not served.
-const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v4:"
+// their keys did not carry the fence before, so their answers cached with the stream's series are not served. v5: a
+// line holding two keys Loki names alike (k.q and k_q) is named by the first of them in line order, where the raw
+// evaluator kept either (map order), so answers cached under v4 with the other key's value are not served.
+const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v5:"
 
 // dynamicUnwrapIdentityResponseKeyVersion is the fence of a query whose plan has that identity at any depth
 // (lower.WritesDynamicUnwrapIdentity): at its root, and in an operand of a binary operation, a ranking or a

@@ -88,7 +88,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		verdict = ch.readSpans(ctx, chunkSpans(first, n-1, size))
 	}
 	if verdict == "" {
-		series, ok := p.rootSeriesLabels(ctx, ch.merge.series, c.exposure, c.spec)
+		series, ok := p.rootSeriesLabels(ctx, ch.merge.series, c)
 		if !ok {
 			verdict = rootLabelsUnproven
 		} else {

@@ -465,7 +465,7 @@ func (p *Proxy) rootVerdictSet(key string, v []byte, end time.Time, fresh time.D
 // the labels cannot be proved, which leaves the request to the raw evaluator.
 func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, read map[string]manualSeriesSamples, instant bool) bool {
 	stage := time.Now()
-	series, ok := p.rootSeriesLabels(ctx, read, c.exposure, c.spec)
+	series, ok := p.rootSeriesLabels(ctx, read, c)
 	if !ok {
 		p.rootStage("merge", "labels", stage)
 		return p.rootVerdict(rootLabelsUnproven)
@@ -547,31 +547,52 @@ var rootStoredFields = map[string]bool{"_time": true, "_msg": true, "_stream": t
 // rootSeriesLabels turns the series the bucket stats read, named by the canonical value of their labels, into the
 // series of the answer, named by their Loki labels exactly as the raw evaluator names them (stream labels, the level
 // fields, the parsed labels under addBareParserMetricFields). Two values that name one series (keys Loki names alike
-// on different lines, such as a.b on one and a_b on another) are one series in Loki: their buckets are merged
-// (mergeAlikeRootSeries). ok is false when the labels cannot be proved: one value holding two keys Loki names alike
-// (rootNamer.metric), two values whose buckets cannot be merged, or a stored field of the selected rows the canonical
-// value does not hold. read is consumed: each series leaves it as it is named, so its canonical key and value are
-// garbage before the next is named (a day of a series per line held both sets of names at once otherwise).
-func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) (map[string]manualSeriesSamples, bool) {
-	n := p.newRootNamer(ctx, exposure, spec)
+// on different lines, such as k.q on one and k_q on another) are one series in Loki: their buckets are merged
+// (mergeAlikeRootSeries), and the buckets of first and last that both hold are picked by their rows' time
+// (resolveRootAlike). A value holding two keys Loki names alike on one line is named from its lines
+// (bare_root_alike_keys.go). ok is false when the labels cannot be proved: a read of those that failed or passed its
+// bound, two values whose buckets cannot be merged, or a stored field of the selected rows the canonical value does
+// not hold. read is consumed: each series leaves it as it is named, so its canonical key and value are garbage before
+// the next is named (a day of a series per line held both sets of names at once otherwise).
+func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, c rootChunkRead) (map[string]manualSeriesSamples, bool) {
+	n := p.newRootNamer(ctx, c.exposure, c.spec)
 	defer n.close()
-	manualFunc := bareRootMergeFunc(spec.funcName)
+	manualFunc := bareRootMergeFunc(c.spec.funcName)
+	timed := manualFunc == "first" || manualFunc == "last"
 	out := make(map[string]manualSeriesSamples, len(read))
+	var alike rootAlike
 	for canonical, entry := range read {
 		delete(read, canonical)
-		metric, ok := n.metric(rootCanonicalValue(canonical, entry))
-		if !ok {
-			return nil, false
+		value := rootCanonicalValue(canonical, entry)
+		fields := parseStreamLabelsUncached(value)
+		if n.rootAlikeGroups(fields) != nil {
+			alike.sameLine = append(alike.sameLine, value)
+			continue
 		}
+		metric := n.metricFields(fields)
 		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
 		key := rawMetricJSON(metric)
 		entry.Metric, entry.MetricKey = nil, true
+		if timed {
+			alike.note(key, value, entry, n.mayNameAlike(fields))
+		}
+		if alike.isTimed(key) {
+			continue
+		}
 		if prev, dup := out[key]; dup {
+			if timed && sharesBucket(prev.Samples, entry.Samples) {
+				alike.pickTimed(key)
+				continue
+			}
+			var ok bool
 			if entry, ok = mergeAlikeRootSeries(manualFunc, prev, entry); !ok {
 				return nil, false
 			}
 		}
 		out[key] = entry
+	}
+	if !alike.empty() && !p.resolveRootAlike(ctx, c, n, out, &alike) {
+		return nil, false
 	}
 	return out, true
 }
@@ -747,25 +768,28 @@ func (n *rootNamer) close() {
 }
 
 // metric is the Loki labels of the series of the canonical value. ok is false for a value holding two parsed keys
-// Loki names alike (a.b and a_b on one line): Loki keeps the first of them in line order, which the value does not
-// keep.
+// Loki names alike (k.q and k_q on one line): Loki keeps the first of them in line order, which the value does not
+// keep (rootLineFields names such a value from its lines).
 func (n *rootNamer) metric(value string) (map[string]string, bool) {
 	fields := parseStreamLabelsUncached(value)
+	if n.rootAlikeGroups(fields) != nil {
+		return nil, false
+	}
+	return n.metricFields(fields), true
+}
+
+// metricFields is the Loki labels of the series of a canonical value's fields that hold no two keys Loki names alike.
+func (n *rootNamer) metricFields(fields map[string]string) map[string]string {
 	rawStream := fields["_stream"]
 	row := make(map[string]interface{}, len(fields))
 	row["_stream"] = rawStream
 	if v := fields["level"]; v != "" {
 		row["level"] = v
 	}
-	renamed := false
 	for name, value := range fields {
 		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
 			row[key] = value
-			renamed = renamed || n.lt.ToLoki(key) != key
 		}
-	}
-	if renamed && n.namesAlike(row) {
-		return nil, false
 	}
 	desc := n.p.logQueryStreamDescriptor(n.lt, rawStream, fields["level"], n.streamLabelCache, n.streamDescriptorCache)
 	metric := cloneStringMap(desc.translatedLabels)
@@ -775,24 +799,7 @@ func (n *rootNamer) metric(value string) (map[string]string, bool) {
 		}
 	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
-	return metric, true
-}
-
-// namesAlike reports two parsed keys of a row that one Loki label name names. Only a row with a key the label
-// translator renames is asked.
-func (n *rootNamer) namesAlike(row map[string]interface{}) bool {
-	seen := make(map[string]struct{}, len(row))
-	for key := range row {
-		if key == "_stream" || key == "level" {
-			continue
-		}
-		name := n.lt.ToLoki(key)
-		if _, dup := seen[name]; dup {
-			return true
-		}
-		seen[name] = struct{}{}
-	}
-	return false
+	return metric
 }
 
 // rootStoredFieldsHeld reports whether every field VictoriaLogs stores for the selected rows is one the canonical value

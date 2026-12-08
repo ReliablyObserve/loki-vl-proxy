@@ -12,19 +12,22 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
-// The Loki differential of the bucket merge (internal/proxy/bare_root_bucket_merge.go) over keys Loki names alike on
-// different lines: a.b on one line and a_b on the next name one Loki series (a_b), while the canonical value of
-// VictoriaLogs' stats tells the two keys apart. The merge folds the buckets of the two values into the one series;
-// before, it left such a window to the raw evaluator, which answered 500 past the buffered bound (issue 2072).
+// The Loki differential of the bucket merge (internal/proxy/bare_root_bucket_merge.go) over keys Loki names alike: on
+// different lines, zone.code on one line and zone_code on the next name one Loki series (zone_code), while the
+// canonical value of VictoriaLogs' stats tells the two keys apart; on one line, Loki keeps the first of them in line
+// order. The merge folds the buckets of the values of one series, picks the bucket rows of first and last by their
+// time, and names the rows of a value holding both keys from their lines (bare_root_alike_keys.go); before, it left
+// such a window to the raw evaluator, which answered 500 past the buffered bound (issue 2072).
 //
-//   - Data (alikeKeysFixture): json lines on job=ka and logfmt lines on job=kf, each line holding a.b or a_b (in turn)
-//     with one of two values, and duration_ms.
+//   - Data (alikeKeysFixture): json lines on job=ka and logfmt lines on job=kf, each line holding zone.code or
+//     zone_code (in turn) with one of two values, and duration_ms; every seventh line holds both keys, in either
+//     order (json: a nested {"zone":{"code":..}} for one of them; logfmt: an empty first value for some). No two lines
+//     of a stream share a time: VictoriaLogs keeps no push order at one time (an open difference, see the case).
 //   - Requests (metricRequests): an instant query, and query_range with the step equal to the range, a fifth of it and
-//     three times it. The functions whose buckets merge run their step=range and step<range requests under a
+//     three times it. Every function runs its step=range and step<range requests under a
 //     -backend-max-buffered-response-bytes (alikeKeysBuf) the window's raw rows pass and its stats read does not: the
 //     raw evaluator answers those 500, so only the merge can answer them as Loki does.
-//   - Functions: every function the merge serves. first and last pick a row by its time, which a bucket does not keep:
-//     two values sharing a bucket are left to the raw evaluator, which answers this small window.
+//   - Functions: every function the merge serves.
 //
 // The answers are recorded (alikeKeysAnswersPath; LVP_RUN_ORACLES=1 records them again, with GOMODCACHE set to a
 // fresh directory when the shared module cache holds other copies of VictoriaLogs). Every run must match Loki, and a
@@ -42,10 +45,11 @@ var alikeKeysShapes = []string{
 // stats read of its four canonical values.
 const alikeKeysBuf = 256 << 10
 
-// alikeKeysFunctions are the functions of the differential; alikeKeysMerged those whose buckets the merge folds.
+// alikeKeysFunctions are the functions of the differential; alikeKeysMerged those the merge must serve under the bound.
 var (
 	alikeKeysFunctions = []string{"avg_over_time", "max_over_time", "min_over_time", "stddev_over_time", "stdvar_over_time", "first_over_time", "last_over_time"}
-	alikeKeysMerged    = map[string]bool{"avg_over_time": true, "max_over_time": true, "min_over_time": true, "stddev_over_time": true, "stdvar_over_time": true}
+	alikeKeysMerged    = map[string]bool{"avg_over_time": true, "max_over_time": true, "min_over_time": true, "stddev_over_time": true, "stdvar_over_time": true,
+		"first_over_time": true, "last_over_time": true}
 )
 
 // alikeKeysFixture is the data of every query.
@@ -65,14 +69,27 @@ func alikeKeysFixture() metricFixture {
 			if !at.Before(metricEnd) {
 				break
 			}
-			key := "a_b"
+			key := "zone_code"
 			if i%2 == 1 {
-				key = "a.b"
+				key = "zone.code"
 			}
-			value, d := "v"+strconv.Itoa((i/2)%2), strconv.Itoa((i*7919+s*104729)%5000)
+			value, other, d := alikeKeysValues[(i/2)%2], alikeKeysValues[(i/2+1)%2], strconv.Itoa((i*7919+s*104729)%5000)
 			line := fmt.Sprintf(`{%q:%q,"duration_ms":%s}`, key, value, d)
 			if labels["job"] == "kf" {
 				line = fmt.Sprintf(`%s=%s duration_ms=%s`, key, value, d)
+			}
+			if i%7 == 3 {
+				// Both keys on one line: Loki keeps the first in line order (logfmt: the first non-empty value).
+				switch {
+				case labels["job"] == "kf" && i%4 == 3:
+					line = fmt.Sprintf(`zone.code= zone_code=%s duration_ms=%s`, value, d)
+				case labels["job"] == "kf":
+					line = fmt.Sprintf(`%s=%s %s=%s duration_ms=%s`, key, value, alikeKeysOther(key), other, d)
+				case i%4 == 3:
+					line = fmt.Sprintf(`{"zone":{"code":%q},"zone_code":%q,"duration_ms":%s}`, value, other, d)
+				default:
+					line = fmt.Sprintf(`{%q:%q,%q:%q,"duration_ms":%s}`, key, value, alikeKeysOther(key), other, d)
+				}
 			}
 			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line,
 				Metadata: map[string]string{"detected_level": metricStreamLevels[s%len(metricStreamLevels)]}})
@@ -81,6 +98,17 @@ func alikeKeysFixture() metricFixture {
 	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].TS < f.Entries[j].TS })
 	f.Selected = len(f.Entries)
 	return f
+}
+
+// alikeKeysValues are the values of the keys.
+var alikeKeysValues = [2]string{"east", "west"}
+
+// alikeKeysOther is the other spelling of the key.
+func alikeKeysOther(key string) string {
+	if key == "zone_code" {
+		return "zone.code"
+	}
+	return "zone_code"
 }
 
 // alikeKeysQueries are the differential's queries over alikeKeysFixture.
@@ -110,7 +138,8 @@ func alikeKeysQueries(t *testing.T) []metricQuery {
 }
 
 // TestBareRootAlikeKeysMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
-// answer: one series per Loki label set (a_b), whichever of a.b and a_b each line held, with Loki's points.
+// answer: one series per Loki label set (zone_code), whichever of zone.code and zone_code each line held, the first of
+// them on a line holding both, with Loki's points.
 //
 // conformance: semantics/unwrap-bare-root-alike-keys-merge
 func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
@@ -177,7 +206,7 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki, %3d of %3d mergeable runs served by the bucket merge", k, table[k].match, table[k].runs, table[k].merged, table[k].mergeable)
 	}
-	t.Logf("keys Loki names alike on different lines against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
+	t.Logf("keys Loki names alike against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
 	for _, k := range keys {
 		if table[k].merged != table[k].mergeable {
 			t.Errorf("%s: %d runs served by the bucket merge, want %d", k, table[k].merged, table[k].mergeable)
