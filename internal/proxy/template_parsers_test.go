@@ -144,13 +144,14 @@ func TestLabelFormatSeriesRefusal(t *testing.T) {
 			t.Errorf("%s: %v, want %v", q, err, want)
 		}
 	}
-	// A metric the evaluator does not run keeps the native route: 200 on both endpoints.
+	// A json parser with expressions after the label_format is run by the evaluator (TestTemplateExpressionParsersMatchLoki):
+	// over lines that are not JSON each entry carries JSONParserErr, and a metric over them is Loki's pipeline error.
 	for _, q := range []string{`count_over_time({app="web"} | label_format x="lit" | json y="a" [1m])`} {
 		for _, req := range []string{
 			"/loki/api/v1/query?" + url.Values{"query": {q}, "time": {"1767225602"}}.Encode(),
 			"/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
 		} {
-			if res := doCompatProxyRequest(p, req, nil); res.Code != http.StatusOK {
+			if res := doCompatProxyRequest(p, req, nil); res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "pipeline error: 'JSONParserErr'") {
 				t.Errorf("%s: %d %s", req, res.Code, res.Body)
 			}
 		}
