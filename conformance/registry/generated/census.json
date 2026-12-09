@@ -664,6 +664,9 @@
     "semantics/ip-line-filter-ipv4-like-loki | compare:observed",
     "semantics/ip-line-filter-ipv4-like-loki | gap:fixed",
     "semantics/ip-line-filter-ipv4-like-loki | query",
+    "semantics/issue-1937-parser-filter-shapes | compare:exact",
+    "semantics/issue-1937-parser-filter-shapes | gap:fixed",
+    "semantics/issue-1937-parser-filter-shapes | query",
     "semantics/json-count-mixed-window-binary-failures | compare:observed",
     "semantics/json-count-mixed-window-binary-failures | gap:fixed",
     "semantics/json-count-mixed-window-binary-failures | query",
@@ -3993,6 +3996,9 @@
     "test/e2e-compat/ip_line_filter_test.go | loki_api_v1_query_range",
     "test/e2e-compat/ip_line_filter_test.go | semantics/ip-filter-precision",
     "test/e2e-compat/ip_line_filter_test.go | semantics/ip-line-filter-ipv4-like-loki",
+    "test/e2e-compat/issue1937_shapes_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/issue1937_shapes_test.go | semantics/bounded-raw-row-evaluator",
+    "test/e2e-compat/issue1937_shapes_test.go | semantics/issue-1937-parser-filter-shapes",
     "test/e2e-compat/json_detected_level_series_limit_test.go | limits/series-limit-error",
     "test/e2e-compat/json_detected_level_series_limit_test.go | semantics/json-metric-detected-level-derivation",
     "test/e2e-compat/json_detected_level_test.go | semantics/json-metric-detected-level-derivation",
@@ -4470,12 +4476,12 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 312,
+      "explore": 313,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1091,
+      "go": 1092,
       "playwright": 3
     },
     "page_kinds": {
@@ -4497,7 +4503,7 @@
     "shape_covers_distinct": 140,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 586
+    "wired_items": 587
   },
   "gates": [
     "A/B shape selection",

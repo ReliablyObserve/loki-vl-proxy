@@ -950,6 +950,7 @@
       "test/e2e-compat/ip_label_filter_invalid_pattern_test.go",
       "test/e2e-compat/ip_label_filter_test.go",
       "test/e2e-compat/ip_line_filter_test.go",
+      "test/e2e-compat/issue1937_shapes_test.go",
       "test/e2e-compat/keep_service_name_test.go",
       "test/e2e-compat/keep_structured_metadata_test.go",
       "test/e2e-compat/keyword_label_names_test.go",
@@ -1791,6 +1792,7 @@
       "internal/proxy/ordered_json_value_restriction_escape_lines_test.go",
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/time_chunks_test.go",
+      "test/e2e-compat/issue1937_shapes_test.go",
       "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go"
     ],
@@ -2168,6 +2170,9 @@
       "internal/translate/ip_line_walk_test.go",
       "internal/translate/linefilter_test.go",
       "test/e2e-compat/ip_line_filter_test.go"
+    ],
+    "semantics/issue-1937-parser-filter-shapes": [
+      "test/e2e-compat/issue1937_shapes_test.go"
     ],
     "semantics/json-count-mixed-window-binary-failures": [
       "internal/proxy/binary_operand_filter_test.go",
@@ -3953,7 +3958,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 859,
+  "registry_items": 860,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -8150,6 +8155,11 @@
       "semantics/ip-filter-precision",
       "semantics/ip-line-filter-ipv4-like-loki"
     ],
+    "test/e2e-compat/issue1937_shapes_test.go": [
+      "loki_api_v1_query_range",
+      "semantics/bounded-raw-row-evaluator",
+      "semantics/issue-1937-parser-filter-shapes"
+    ],
     "test/e2e-compat/json_detected_level_series_limit_test.go": [
       "limits/series-limit-error",
       "semantics/json-metric-detected-level-derivation"
@@ -8924,7 +8934,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1094,
+  "tests_with_markers": 1095,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9087,5 +9097,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 586
+  "wired_items": 587
 }
