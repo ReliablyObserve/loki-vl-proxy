@@ -202,4 +202,31 @@ func TestOrderedJSONGridRowsSplitMatchOneRead(t *testing.T) {
 			}
 		})
 	}
+
+	// A read an exact filter restricts (ordered_json_value_restriction.go) holds only the rows the filter lets through:
+	// one read with idle slots too, answering what one read answers.
+	t.Run("restricted read", func(t *testing.T) {
+		front.set(1, idleSelectGauges)
+		restricted, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | drop __error__, __error_details__ | host_id="h3" [1m]))`)
+		if !ok {
+			t.Fatal("not an ordered plan")
+		}
+		p := newSplitRowsProxy(t, front.url, 4)
+		if p.parsedValueRestriction(p.labelsFor(context.Background()), restricted) == nil {
+			t.Fatal("the exact filter does not restrict the read")
+		}
+		b.reset()
+		want, err := answer(newSplitRowsProxy(t, front.url, 1), restricted, false)
+		if err != nil || len(want) < 50 {
+			t.Fatalf("one read: %v, %.200s", err, want)
+		}
+		b.reset()
+		got, err := answer(p, restricted, false)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%v\ngot  %.300s\nwant %.300s", err, got, want)
+		}
+		if b.rawReads != 1 {
+			t.Fatalf("%d raw reads, want one", b.rawReads)
+		}
+	})
 }

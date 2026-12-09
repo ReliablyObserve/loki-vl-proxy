@@ -65,7 +65,9 @@ why: |
   selector of fewer than 64 streams, and the adaptive query_range parallelism below
   its backoff. So the added calls (four in place of one, plus a /metrics read at
   most once a second and a capped stream listing per selector and 10 minutes) are sent only while VictoriaLogs has idle
-  read slots, and a busy fleet reads one call as before. The parts merge in time
+  read slots, and a busy fleet reads one call as before. A read an exact label
+  filter restricts (parsed-value-restriction) stays one read: it holds few rows,
+  and parts made it no faster (i, e shapes 0.85-1.28x of one read, noise-level). The parts merge in time
   order on the grid: the answer equals one read's
   (TestOrderedJSONGridRowsSplitMatchOneRead). Measured on v1.54.0, 192,000 mixed
   rows a day in one stream, cold `sum by (worker)` over `| json | logfmt`: 1 h 12
