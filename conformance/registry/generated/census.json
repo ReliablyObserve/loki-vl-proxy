@@ -3225,6 +3225,7 @@
     "internal/proxy/template_parsers_loki_test.go | semantics/template-function-parsers-and-unwrap",
     "internal/proxy/template_parsers_test.go | semantics/label-format-label-missing-from-metric-series",
     "internal/proxy/template_parsers_test.go | semantics/template-function-parsers-and-unwrap",
+    "internal/proxy/template_pipeline_categories_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/template_pipeline_loki_test.go | loki_api_v1_query",
     "internal/proxy/template_pipeline_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/template_pipeline_loki_test.go | semantics/line-format-template-functions-on-victorialogs",
@@ -4515,7 +4516,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1103,
+      "go": 1104,
       "playwright": 3
     },
     "page_kinds": {

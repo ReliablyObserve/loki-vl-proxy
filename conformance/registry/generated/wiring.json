@@ -2566,6 +2566,7 @@
     "semantics/line-format-template-functions-on-victorialogs": [
       "internal/proxy/line_format_funcs_route_test.go",
       "internal/proxy/template_budget_entry_test.go",
+      "internal/proxy/template_pipeline_categories_test.go",
       "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/template_pipeline_test.go",
       "internal/proxy/template_pipeline_volume_test.go",
@@ -6742,6 +6743,9 @@
       "semantics/label-format-label-missing-from-metric-series",
       "semantics/template-function-parsers-and-unwrap"
     ],
+    "internal/proxy/template_pipeline_categories_test.go": [
+      "semantics/line-format-template-functions-on-victorialogs"
+    ],
     "internal/proxy/template_pipeline_loki_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -9002,7 +9006,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1106,
+  "tests_with_markers": 1107,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
