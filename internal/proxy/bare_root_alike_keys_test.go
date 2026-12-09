@@ -394,6 +394,40 @@ func FuzzLokiFirstKeyValue(f *testing.F) {
 	})
 }
 
+// The spellings pattern compiles for any label Loki can name, keeps a line holding two spellings of it (a dotted key
+// next to the underscored one) and leaves a line holding one.
+func FuzzRootSpellingsPattern(f *testing.F) {
+	for _, seed := range [][2]string{{"zone", "code"}, {"a", "b"}, {"x1", "Y2"}} {
+		f.Add(seed[0], seed[1])
+	}
+	alnum := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		a, b = alnum(a), alnum(b)
+		if a == "" || b == "" {
+			return
+		}
+		re, err := regexp.Compile(rootSpellingsPattern([]string{a + "_" + b}))
+		if err != nil {
+			t.Fatalf("%s_%s: %v", a, b, err)
+		}
+		two := `{"` + a + `.` + b + `":"","` + a + `_` + b + `":"x"}`
+		one := `{"` + a + `_` + b + `":"x"}`
+		if !re.MatchString(two) || re.MatchString(one) {
+			t.Fatalf("%s_%s: two spellings matched %v, one matched %v", a, b, re.MatchString(two), re.MatchString(one))
+		}
+		if !lineMayHoldSpellings(two, a+"_"+b) {
+			t.Fatalf("%s_%s: the raw evaluator's screen refused %s", a, b, two)
+		}
+	})
+}
+
 // Two values of one series sharing buckets under first and last: the merge reads each value's bucket row time (one
 // read for the series' values) and keeps, per bucket, the earlier row for first and the later for last. A read that
 // fails, or misses a bucket the stats read held, leaves the window to the raw evaluator.
