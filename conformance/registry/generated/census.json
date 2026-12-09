@@ -3211,6 +3211,7 @@
     "internal/proxy/tail_settle_test.go | semantics/tail-delivers-rows-visible-out-of-order",
     "internal/proxy/tail_settle_test.go | semantics/tail-survives-backend-outage",
     "internal/proxy/tail_settle_test.go | tail-reads-settled-rows",
+    "internal/proxy/tail_template_loki_test.go | semantics/template-function-stages-the-proxy-does-not-run",
     "internal/proxy/tail_template_test.go | semantics/template-function-stages-the-proxy-does-not-run",
     "internal/proxy/tail_vl_row_rate_test.go | loki_api_v1_tail",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/error-layer-internal-go-text",
@@ -4515,7 +4516,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1103,
+      "go": 1104,
       "playwright": 3
     },
     "page_kinds": {

@@ -169,7 +169,7 @@ decisions:
       (semantics/template-function-parsers-and-unwrap).
     evidence: 'TestTemplatePipelinePlanShapes (the shapes the evaluator leaves to the refusal), TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer'
     code: [internal/proxy/line_format_funcs.go, internal/proxy/query_translation.go, internal/proxy/tail.go, internal/proxy/tail_template.go]
-    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTailRunsTheTemplatePipeline, TestTailTemplatePipelineModes, TestTailTemplatePipelineShapes, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
+    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTailTemplatePipelineMatchesLoki, TestTailRunsTheTemplatePipeline, TestTailTemplatePipelineModes, TestTailTemplatePipelineShapes, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
     quality: 'No answer carries a template''s text where Loki answers the formatted line or label; no answer main got right changes.'
     pending: false
 
