@@ -28,6 +28,9 @@ type ProcessInput struct {
 	Metadata map[string]string `json:"metadata,omitempty"`
 	// WithCategories asks for the categories of the labels of a kept line.
 	WithCategories bool `json:"categories,omitempty"`
+	// TimestampNs is the entry time in nanoseconds since the Unix epoch, for a template that reads it
+	// (__timestamp__); zero when empty, as before.
+	TimestampNs int64 `json:"ts,omitempty"`
 }
 
 // ProcessVerdict is Loki's answer for one input; Error is set when Loki rejects the query or cannot build its
@@ -106,7 +109,7 @@ func processOne(x ProcessInput) (v ProcessVerdict) {
 	if len(x.Metadata) > 0 {
 		metadata = labels.FromMap(x.Metadata)
 	}
-	line, res, keep := pipe.ForStream(labels.FromMap(x.Labels)).Process(0, []byte(x.Line), metadata)
+	line, res, keep := pipe.ForStream(labels.FromMap(x.Labels)).Process(x.TimestampNs, []byte(x.Line), metadata)
 	v.Keep = keep
 	if keep {
 		v.Line = string(line)

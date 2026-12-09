@@ -555,6 +555,16 @@ func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (st
 	return query, err
 }
 
+// templateTranslateRefusal is Loki's fixed 500 for a template function VictoriaLogs' format pipe would print as text
+// where the answer reads it. A request whose handler decided it for the whole query (templateRootRefusal) is not
+// decided again for one of its operands, which the aggregations around it may read differently.
+func templateTranslateRefusal(ctx context.Context, logql string) error {
+	if templatesChecked(ctx) {
+		return nil
+	}
+	return templateFunctionOnVictoriaLogs(logql)
+}
+
 // translateQueryOpts translates a query; keepLine translates a log query
 // with translator.TranslateLogQueryKeepingLine.
 func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine bool) (string, error) {
@@ -564,6 +574,9 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	case "", "*", `"*"`, "`*`":
 		p.observeInternalOperation(ctx, "translate_query", "passthrough", time.Since(start))
 		return "*", nil
+	}
+	if err := templateTranslateRefusal(ctx, normalized); err != nil {
+		return "", err
 	}
 	cacheKey := normalized
 	if keepLine {

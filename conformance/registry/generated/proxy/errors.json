@@ -1900,6 +1900,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/proxy.go handleQueryRange",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r, offsetRefusal(offsetErr)",
       "kind": "layer",
       "message": null,
@@ -2015,6 +2027,18 @@
       "status_token": null,
       "where": "internal/proxy/proxy.go handleQueryRange",
       "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/proxy.go handleQuery",
+      "writer": "fail"
     },
     {
       "dynamic": false,
@@ -2751,6 +2775,18 @@
     {
       "dynamic": false,
       "error_text": false,
+      "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/tail.go handleTail",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
       "error_type": "bad_data",
       "expression": "\"tail origin not allowed\"",
       "kind": "literal",
@@ -2771,6 +2807,30 @@
       "status_token": null,
       "where": "internal/proxy/tail.go handleTail",
       "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/template_pipeline.go serveTemplatePipeline",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r, lerr",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/template_pipeline.go serveTemplateLabelReplace",
+      "writer": "fail"
     },
     {
       "dynamic": false,
@@ -2961,11 +3021,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 207,
+        "count": 212,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 203,
+        "layer_sites": 208,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -2973,6 +3033,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 239
+    "call_sites": 244
   }
 }
