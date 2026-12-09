@@ -2729,10 +2729,10 @@ func parseFloatValueFJ(v *fj.Value) (float64, bool) {
 	switch v.Type() {
 	case fj.TypeNumber:
 		f, err := v.Float64()
-		return f, err == nil
+		return unwrapZero(f), err == nil
 	case fj.TypeString:
 		f, err := strconv.ParseFloat(string(v.GetStringBytes()), 64)
-		return f, err == nil
+		return unwrapZero(f), err == nil
 	default:
 		return 0, false
 	}

@@ -583,6 +583,32 @@ func windowPhase(before []string) (anchor, step, lower, upper int64) {
 	return anchor, step, lower, upper
 }
 
+// gateMathRE is the unwrap gate's conversion pipe (translate.UnwrapPlainConvert); the group is its addend.
+var gateMathRE = regexp.MustCompile(`^math __lvp_n(?: \+ ([0-9.]+))? as __lvp_v$`)
+
+// gateMath is the gate's math over a row's value text: the text, plus addend ("" none) in float64. A zero answers
+// with the sign that gives it ("-0" or "0"); another number keeps its text when the addend is none or zero.
+func gateMath(text, addend string) string {
+	v, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return text
+	}
+	if addend == "" {
+		if v == 0 {
+			return strconv.FormatFloat(v, 'f', -1, 64)
+		}
+		return text
+	}
+	c, err := strconv.ParseFloat(addend, 64)
+	if err != nil {
+		return text
+	}
+	if c == 0 && v != 0 {
+		return text // the same float64: only a zero's sign changes
+	}
+	return strconv.FormatFloat(v+c, 'f', -1, 64)
+}
+
 // statsRecs are the rows the request selects as the pipes before the first stats pipe (before) leave them.
 func (e *Emulator) statsRecs(r *http.Request, before []string) []emuRec {
 	// The pipes before the first stats pipe select rows: the unwrap gate and
@@ -596,6 +622,13 @@ func (e *Emulator) statsRecs(r *http.Request, before []string) []emuRec {
 	var fieldOps []func(f map[string]string)
 	packed := false
 	for _, pipe := range before {
+		if m := gateMathRE.FindStringSubmatch(pipe); m != nil {
+			// The unwrap gate's conversion (math __lvp_n [+ <c>] as __lvp_v): VictoriaLogs' math reads the text as a
+			// float64 and adds in float64, so a "-0" stays -0 without the addend and -0 + 0 is +0 (test/oracle/vl
+			// store answers, v1.49.0 and v1.54.0).
+			addend := m[1]
+			fieldOps = append(fieldOps, func(f map[string]string) { f["__lvp_v"] = gateMath(f["__lvp_v"], addend) })
+		}
 		if pipe == `format "<__dl>" as detected_level` {
 			fieldOps = append(fieldOps, func(f map[string]string) { f["detected_level"] = e.levelOfFields(f) })
 		}

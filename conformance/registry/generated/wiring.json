@@ -2600,7 +2600,8 @@
       "internal/proxy/query_tree_validation_test.go"
     ],
     "semantics/metric-answer-samples-loki-maximum": [
-      "internal/proxy/binary_encoding_stream_test.go"
+      "internal/proxy/binary_encoding_stream_test.go",
+      "internal/proxy/metric_answer_samples_loki_test.go"
     ],
     "semantics/metric-unread-line-format-template-error": [
       "internal/querycorpus/grammar_sweep_test.go"
@@ -3490,6 +3491,7 @@
     "semantics/unwrap-sample-validity": [
       "internal/proxy/unwrap_bytes_gate_property_test.go",
       "internal/proxy/unwrap_fuzz_test.go",
+      "internal/proxy/unwrap_negative_zero_loki_test.go",
       "internal/proxy/unwrap_recorded_loki_test.go",
       "internal/translator/unwrap_gate_property_test.go",
       "internal/translator/unwrap_gate_test.go",
@@ -5623,6 +5625,9 @@
       "metric-identity/structured-metadata-splits-series",
       "semantics/limits-group-d-known-difference"
     ],
+    "internal/proxy/metric_answer_samples_loki_test.go": [
+      "semantics/metric-answer-samples-loki-maximum"
+    ],
     "internal/proxy/metric_sample_limit_bench_test.go": [
       "limits/metric-sample-cap-is-a-flag-and-memory-bound"
     ],
@@ -6809,6 +6814,9 @@
     "internal/proxy/unwrap_nan_mark_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-identity-nan-partials"
+    ],
+    "internal/proxy/unwrap_negative_zero_loki_test.go": [
+      "semantics/unwrap-sample-validity"
     ],
     "internal/proxy/unwrap_over_time_reference_test.go": [
       "semantics/unwrap-over-time-range-windows",
@@ -8842,7 +8850,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1082,
+  "tests_with_markers": 1084,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
