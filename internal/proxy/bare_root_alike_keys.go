@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -99,23 +100,39 @@ func (n *rootNamer) mayHoldAlike(fields map[string]string) bool {
 }
 
 // rootLineFields is fields with each group of keys Loki names alike replaced by the value Loki's parser reads from the
-// line (lokiFirstKeyValue), kept under the group's first key; an empty value leaves the label out, as Loki does. ok is
-// false when a group's label is not found in the line (a key the proxy names otherwise than Loki).
-func rootLineFields(fields map[string]string, groups [][]string, line string, logfmt bool) (map[string]string, bool) {
-	out := maps.Clone(fields)
+// line (lokiFirstKeyValue), kept under the group's first key. A json key whose value is empty is a label with an empty
+// value in Loki's series (empty holds those labels, for the caller to set: the canonical value holds no empty value);
+// logfmt's first non-empty value is empty only when every one is, which leaves the label out. ok is false when a
+// group's label is not found in the line (a key the proxy names otherwise than Loki).
+func rootLineFields(fields map[string]string, groups [][]string, line string, logfmt bool) (out map[string]string, empty []string, ok bool) {
+	out = maps.Clone(fields)
 	for _, group := range groups {
-		value, found := lokiFirstKeyValue(line, logfmt, orderedJSONLabelName(group[0], true))
+		label := orderedJSONLabelName(group[0], true)
+		value, found := lokiFirstKeyValue(line, logfmt, label)
 		if !found {
-			return nil, false
+			return nil, nil, false
 		}
 		for _, key := range group {
 			delete(out, rootIdentityPrefix+key)
 		}
-		if value != "" {
+		switch {
+		case value != "":
 			out[rootIdentityPrefix+group[0]] = value
+		case !logfmt:
+			empty = append(empty, label)
 		}
 	}
-	return out, true
+	return out, empty, true
+}
+
+// rootLineMetric is the series key of a row named from its line: the metric of fields, with the labels Loki gives an
+// empty value.
+func (n *rootNamer) rootLineMetric(fields map[string]string, empty []string) string {
+	metric := n.metricFields(fields)
+	for _, label := range empty {
+		metric[label] = ""
+	}
+	return rawMetricJSON(metric)
 }
 
 // lokiFirstKeyValue is the value Loki's parser gives the label of a line: for json the value of the first key in line
@@ -152,6 +169,11 @@ type rootAlike struct {
 	// or more values name.
 	first  map[string]rootAlikeValue
 	values map[string][]rootAlikeValue
+	// lineRows holds the rows whose line holds two spellings of a label the canonical value keeps one of (an empty
+	// first json key, a nested object next to a dotted key: rootSpellingRows), named from their lines, by series key;
+	// exclude is the filter that keeps those rows out of the reads of their values.
+	lineRows map[string][]rootRow
+	exclude  string
 }
 
 // rootAlikeValue is one canonical value of a series and the rows the stats read picked in its buckets.
@@ -205,7 +227,9 @@ func (a *rootAlike) isTimed(key string) bool {
 	return ok
 }
 
-func (a *rootAlike) empty() bool { return len(a.sameLine) == 0 && len(a.timed) == 0 }
+func (a *rootAlike) empty() bool {
+	return len(a.sameLine) == 0 && len(a.timed) == 0 && len(a.lineRows) == 0
+}
 
 // rootTimedBucket is the row a first or last bucket picked: its time and its value.
 type rootTimedBucket struct {
@@ -226,15 +250,23 @@ type rootRow struct {
 func (p *Proxy) resolveRootAlike(ctx context.Context, c rootChunkRead, n *rootNamer, out map[string]manualSeriesSamples, a *rootAlike) bool {
 	timed := c.manualFunc == "first" || c.manualFunc == "last"
 	from := c.startT.Add(-c.window)
-	var rowsByKey map[string][]rootRow
+	rowsByKey := a.lineRows
 	if len(a.sameLine) > 0 {
 		started := time.Now()
-		var ok bool
-		rowsByKey, ok = p.rootSameLineRows(ctx, c, n, a)
+		read, ok := p.rootSameLineRows(ctx, c, n, a)
 		p.rootStage("alike_rows", map[bool]string{true: "ok", false: "failed"}[ok], started)
 		if !ok {
 			return false
 		}
+		if rowsByKey == nil {
+			rowsByKey = read
+		} else {
+			for key, rows := range read {
+				rowsByKey[key] = append(rowsByKey[key], rows...)
+			}
+		}
+	}
+	if len(rowsByKey) > 0 {
 		for key, rows := range rowsByKey {
 			if timed {
 				if _, held := out[key]; held {
@@ -412,21 +444,27 @@ func (p *Proxy) rawLineOrderAlikeKeys(originalQuery string, spec bareParserMetri
 }
 
 // lineOrderAlikeKeys keeps, of the parsed keys of a raw row that one Loki label names (k.q and k_q on one line), the
-// value Loki's parser reads from the row's line (lokiFirstKeyValue) under the first of the keys, and drops the others;
-// an empty value drops them all. A row with no key the label translator renames is left as it is, and so is a group
-// whose label is not found in the line. Stream labels and VictoriaLogs' own fields are no parsed keys.
-func lineOrderAlikeKeys(lt *LabelTranslator, entry map[string]interface{}, stream map[string]string, logfmt bool) {
-	renamed := false
-	for key := range entry {
-		if !strings.HasPrefix(key, "_") && lt.ToLoki(key) != key {
-			if _, isStream := stream[key]; !isStream {
-				renamed = true
-				break
-			}
+// value Loki's parser reads from the row's line (lokiFirstKeyValue) under the first of the keys, and drops the others.
+// A json row is also named from its line where it holds one such key and its line may hold another spelling of the
+// label VictoriaLogs dropped or stored under the same name (an empty first key, a nested object next to a dotted key:
+// lineMayHoldSpellings). A json label whose first key is empty is a label with an empty value in Loki's series: empty
+// holds those labels, for the caller to set after the row's labels; logfmt's first non-empty value is empty only when
+// every one is, which drops them all. A row with no such key is left as it is, and so is a group whose label is not
+// found in the line. Stream labels and VictoriaLogs' own fields are no parsed keys.
+func lineOrderAlikeKeys(lt *LabelTranslator, entry map[string]interface{}, stream map[string]string, logfmt bool) (empty []string) {
+	line := asString(entry["_msg"])
+	named := false
+	for key, value := range entry {
+		if _, isStream := stream[key]; isStream || strings.HasPrefix(key, "_") || asString(value) == "" {
+			continue
+		}
+		if label := lt.ToLoki(key); label != key || !logfmt && lineMayHoldSpellings(line, label) {
+			named = true
+			break
 		}
 	}
-	if !renamed {
-		return
+	if !named {
+		return nil
 	}
 	var byName map[string][]string
 	for key, value := range entry {
@@ -439,9 +477,8 @@ func lineOrderAlikeKeys(lt *LabelTranslator, entry map[string]interface{}, strea
 		label := lt.ToLoki(key)
 		byName[label] = append(byName[label], key)
 	}
-	line := asString(entry["_msg"])
-	for _, keys := range byName {
-		if len(keys) < 2 {
+	for label, keys := range byName {
+		if len(keys) < 2 && (logfmt || !lineMayHoldSpellings(line, label)) {
 			continue
 		}
 		sort.Strings(keys)
@@ -452,10 +489,28 @@ func lineOrderAlikeKeys(lt *LabelTranslator, entry map[string]interface{}, strea
 		for _, key := range keys {
 			delete(entry, key)
 		}
-		if value != "" {
+		switch {
+		case value != "":
 			entry[keys[0]] = value
+		case !logfmt:
+			empty = append(empty, label)
 		}
 	}
+	return empty
+}
+
+// lineMayHoldSpellings reports a json line that may hold two spellings of label (rootSpellingsPattern): the label has
+// an underscore, and the part after its last one closes a key at least twice in the line. Every two spellings of the
+// label end with that part (zone.code, zone_code and {"zone":{"code":..}} all end with code"), so a line it refuses
+// holds one spelling at most.
+func lineMayHoldSpellings(line, label string) bool {
+	cut := strings.LastIndexByte(label, '_')
+	if cut < 0 {
+		return false
+	}
+	tail := label[cut+1:] + `"`
+	first := strings.Index(line, tail)
+	return first >= 0 && strings.Contains(line[first+len(tail):], tail)
 }
 
 // rootSameLineRows reads the rows of the canonical values holding keys Loki names alike on one line (a.sameLine) and
@@ -483,59 +538,206 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 	out := make(map[string][]rootRow, len(a.sameLine))
 	rows := 0
 	for _, filter := range rootValueFilters(c.base, a.sameLine) {
-		query := c.base + " " + filter + " " + logsql.PipeFields{Labels: []string{"_time", "_msg", dynamicSeriesHashLabel, translate.UnwrapValueAlias}}.String() +
-			" " + logsql.PipeLimit{N: rowLimit + 1}.String()
-		params := url.Values{}
-		params.Set("query", query)
-		params.Set("start", c.startT.Add(-c.window).UTC().Format(time.RFC3339Nano))
-		params.Set("end", c.endT.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
-		resp, err := p.vlPost(ctx, "/select/logsql/query", params)
-		if err != nil {
-			return nil, false
-		}
-		ok := func() bool {
-			defer resp.Body.Close()
-			if resp.StatusCode >= 400 {
+		ok := p.rootReadRows(ctx, c, filter, rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
+			val, okV := values[row[dynamicSeriesHashLabel]]
+			if !okV {
 				return false
 			}
-			limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
-			scanner := bufio.NewScanner(limited)
-			scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-			for scanner.Scan() {
-				if checkManualMetricRead(ctx, limited) != nil {
-					return false
-				}
-				line := bytes.TrimSpace(scanner.Bytes())
-				if len(line) == 0 {
-					continue
-				}
-				if rows++; rawRowsOver(rows, rowLimit) {
-					return false
-				}
-				var row map[string]string
-				if stdjson.Unmarshal(line, &row) != nil {
-					return false
-				}
-				at, okT := parseFlexibleUnixNanos(row["_time"])
-				val, okV := values[row[dynamicSeriesHashLabel]]
-				value, err := strconv.ParseFloat(row[translate.UnwrapValueAlias], 64)
-				if !okT || !okV || err != nil {
-					return false
-				}
-				fields, okL := rootLineFields(val.fields, val.groups, row["_msg"], logfmt)
-				if !okL {
-					return false
-				}
-				key := rawMetricJSON(n.metricFields(fields))
-				out[key] = append(out[key], rootRow{at: at, value: value})
+			fields, empty, okL := rootLineFields(val.fields, val.groups, row["_msg"], logfmt)
+			if !okL {
+				return false
 			}
-			return scanner.Err() == nil && checkManualMetricRead(ctx, limited) == nil
-		}()
+			key := n.rootLineMetric(fields, empty)
+			out[key] = append(out[key], rootRow{at: at, value: value})
+			return true
+		})
 		if !ok {
 			return nil, false
 		}
 	}
 	return out, true
+}
+
+// rootReadRows reads the rows of c's window that filter keeps (their time, line, canonical value and unwrapped value)
+// and hands each to each with its time and value. The rows are counted in rows against rowLimit (the raw evaluator's
+// manualMetricRowBudget), the body bounded as the raw evaluator's read; false for a read past either bound, a failed
+// read, a row each refuses or one whose time or value does not parse.
+func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string, rowLimit int, rows *int, each func(row map[string]string, at int64, value float64) bool) bool {
+	query := c.base + " " + filter + " " + logsql.PipeFields{Labels: []string{"_time", "_msg", dynamicSeriesHashLabel, translate.UnwrapValueAlias}}.String() +
+		" " + logsql.PipeLimit{N: rowLimit + 1}.String()
+	params := url.Values{}
+	params.Set("query", query)
+	params.Set("start", c.startT.Add(-c.window).UTC().Format(time.RFC3339Nano))
+	params.Set("end", c.endT.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return false
+	}
+	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	scanner := bufio.NewScanner(limited)
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	for scanner.Scan() {
+		if checkManualMetricRead(ctx, limited) != nil {
+			return false
+		}
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if *rows++; rawRowsOver(*rows, rowLimit) {
+			return false
+		}
+		var row map[string]string
+		if stdjson.Unmarshal(line, &row) != nil {
+			return false
+		}
+		at, okT := parseFlexibleUnixNanos(row["_time"])
+		value, err := strconv.ParseFloat(row[translate.UnwrapValueAlias], 64)
+		if !okT || err != nil || !each(row, at, value) {
+			return false
+		}
+	}
+	return scanner.Err() == nil && checkManualMetricRead(ctx, limited) == nil
+}
+
+// rootSpellingGroups is the parsed keys of a canonical value's fields grouped by the Loki label they name, for the
+// labels with an underscore (the only ones two spellings of a key can name: a sanitized character or a nested key's
+// joint) other than the unwrapped field, each group sorted, the groups in order.
+func (n *rootNamer) rootSpellingGroups(fields map[string]string, unwrapField string) [][]string {
+	var byName map[string][]string
+	for name, value := range fields {
+		key, ok := strings.CutPrefix(name, rootIdentityPrefix)
+		if !ok || value == "" || key == unwrapField {
+			continue
+		}
+		if label := n.lokiName(key); strings.Contains(label, "_") {
+			if byName == nil {
+				byName = make(map[string][]string, 2)
+			}
+			byName[label] = append(byName[label], key)
+		}
+	}
+	groups := make([][]string, 0, len(byName))
+	for _, keys := range byName {
+		sort.Strings(keys)
+		groups = append(groups, keys)
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i][0] < groups[j][0] })
+	return groups
+}
+
+// rootSpellingsPattern is the regular expression of a json line holding two spellings of one of labels: two keys whose
+// characters Loki sanitizes alike (zone.code and zone_code, zone_code twice), or such a key and an object under a
+// prefix of the label (a nested {"zone":{"code":..}}), or two such objects. Every line where Loki's first key can differ
+// from the canonical value's matches it; a line it keeps that holds one spelling only is named from its line as Loki
+// names it, so a wider match costs only its row.
+func rootSpellingsPattern(labels []string) string {
+	alts := make([]string, 0, len(labels))
+	for _, label := range labels {
+		parts := strings.Split(label, "_")
+		for i, part := range parts {
+			parts[i] = regexp.QuoteMeta(part)
+		}
+		starts := []string{`"` + strings.Join(parts, `[^A-Za-z0-9]`) + `"\s*:`}
+		for i := 1; i < len(parts); i++ {
+			starts = append(starts, `"`+strings.Join(parts[:i], `[^A-Za-z0-9]`)+`"\s*:\s*\{`)
+		}
+		start := "(?:" + strings.Join(starts, "|") + ")"
+		alts = append(alts, start+".*"+start)
+	}
+	return "(?s)" + strings.Join(alts, "|")
+}
+
+// rootSpellingRows finds the json rows of read's values whose line holds two spellings of a label the value keeps
+// (rootSpellingsPattern): an empty first key, which VictoriaLogs drops, and a nested object next to a dotted key,
+// which VictoriaLogs stores under one name, leave the canonical value with a value Loki's first key does not hold.
+// Those rows are read (rootReadRows, bounded as the raw evaluator's read) and named from their lines; their values'
+// stats are read again without them, in place in read. The values read whole by rootSameLineRows are left to it. The
+// rows come back by series key with the filter that keeps them out of a read; false for a read that failed or passed a
+// bound, which leaves the window to the raw evaluator.
+func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNamer, read map[string]manualSeriesSamples) (map[string][]rootRow, string, bool) {
+	if logfmt, ok := bareParserLineKind(c.spec.baseQuery); !ok || logfmt {
+		return nil, "", true // logfmt keeps the first non-empty value, which the canonical value holds
+	}
+	type valueOf struct {
+		canonical string
+		fields    map[string]string
+		groups    [][]string
+	}
+	values := make(map[string]valueOf)
+	labels := make(map[string]bool)
+	for canonical, entry := range read {
+		value := rootCanonicalValue(canonical, entry)
+		fields := parseStreamLabelsUncached(value)
+		if n.rootAlikeGroups(fields) != nil {
+			continue
+		}
+		groups := n.rootSpellingGroups(fields, c.spec.unwrapField)
+		if len(groups) == 0 {
+			continue
+		}
+		values[value] = valueOf{canonical, fields, groups}
+		for _, g := range groups {
+			labels[n.lokiName(g[0])] = true
+		}
+	}
+	if len(labels) == 0 {
+		return nil, "", true
+	}
+	rowLimit, err := p.manualMetricRowBudget()
+	if err != nil {
+		return nil, "", false
+	}
+	started := time.Now()
+	pattern := rootSpellingsPattern(slices.Sorted(maps.Keys(labels)))
+	match := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}
+	out := make(map[string][]rootRow)
+	affected := make(map[string]bool)
+	rows := 0
+	ok := p.rootReadRows(ctx, c, logsql.PipeFilter{Expr: match}.String(), rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
+		val, held := values[row[dynamicSeriesHashLabel]]
+		if !held {
+			return true // a value read whole, or one that keeps no such label: its canonical value is Loki's
+		}
+		fields, empty, okL := rootLineFields(val.fields, val.groups, row["_msg"], false)
+		if !okL {
+			return false
+		}
+		key := n.rootLineMetric(fields, empty)
+		out[key] = append(out[key], rootRow{at: at, value: value})
+		affected[row[dynamicSeriesHashLabel]] = true
+		return true
+	})
+	p.rootStage("alike_spellings", map[bool]string{true: "ok", false: "failed"}[ok], started)
+	if !ok {
+		return nil, "", false
+	}
+	if len(affected) == 0 {
+		return nil, "", true
+	}
+	match.Negate = true
+	exclude := logsql.PipeFilter{Expr: match}.String()
+	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
+	filters := rootValueFilters(c.base+" "+exclude, slices.Sorted(maps.Keys(affected)))
+	if len(filters) == 0 {
+		return nil, "", false
+	}
+	for v := range affected {
+		delete(read, values[v].canonical)
+	}
+	for _, filter := range filters {
+		again, err := p.collectRangeMetricHits(ctx, c.base+" "+filter+" "+exclude, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel},
+			false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+		if err != nil {
+			return nil, "", false
+		}
+		maps.Copy(read, again)
+	}
+	return out, exclude, true
 }
 
 // rootValueFilters is the filter pipes that keep the rows of the canonical values, each pipe as many values as keep
@@ -579,7 +781,11 @@ func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike
 			values = append(values, v.value)
 		}
 	}
-	filters := rootValueFilters(c.base, values)
+	base := c.base
+	if a.exclude != "" {
+		base += " " + a.exclude // the rows named from their lines are not their values' rows
+	}
+	filters := rootValueFilters(base, values)
 	if len(filters) == 0 && len(values) > 0 {
 		return nil, false
 	}
@@ -591,7 +797,7 @@ func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike
 	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
 	times := make(map[string]map[int64]int64, len(values))
 	for _, filter := range filters {
-		if !p.rootRowTimes(ctx, c.base+" "+filter, timeFunc, from, c.endT, c.bucket, times) {
+		if !p.rootRowTimes(ctx, base+" "+filter, timeFunc, from, c.endT, c.bucket, times) {
 			return nil, false
 		}
 	}

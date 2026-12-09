@@ -21,7 +21,9 @@ import (
 //
 //   - Data (alikeKeysFixture): json lines on job=ka and logfmt lines on job=kf, each line holding zone.code or
 //     zone_code (in turn) with one of two values, and duration_ms; every seventh line holds both keys, in either
-//     order (json: a nested {"zone":{"code":..}} for one of them; logfmt: an empty first value for some). No two lines
+//     order (json: a nested {"zone":{"code":..}} for one of them; logfmt: an empty first value for some), and some json
+//     lines hold two spellings VictoriaLogs keeps one of (an empty first key, a nested object next to a dotted key:
+//     rootSpellingRows). No two lines
 //     of a stream share a time: VictoriaLogs keeps no push order at one time (an open difference, see the case).
 //   - Requests (metricRequests): an instant query, and query_range with the step equal to the range, a fifth of it and
 //     three times it. Every function runs its step=range and step<range requests under a
@@ -89,6 +91,17 @@ func alikeKeysFixture() metricFixture {
 					line = fmt.Sprintf(`{"zone":{"code":%q},"zone_code":%q,"duration_ms":%s}`, value, other, d)
 				default:
 					line = fmt.Sprintf(`{%q:%q,%q:%q,"duration_ms":%s}`, key, value, alikeKeysOther(key), other, d)
+				}
+			}
+			if i%7 == 5 && labels["job"] == "ka" {
+				// Two spellings of the label where VictoriaLogs keeps one: an empty first key (VictoriaLogs drops it;
+				// Loki keeps it and leaves the label out), and a nested object next to a dotted key (VictoriaLogs
+				// stores both as zone.code; Loki keeps the nested one, first in line order).
+				switch i % 4 {
+				case 1:
+					line = fmt.Sprintf(`{"zone.code":"","zone_code":%q,"duration_ms":%s}`, value, d)
+				case 3:
+					line = fmt.Sprintf(`{"zone":{"code":%q},"zone.code":%q,"duration_ms":%s}`, value, other, d)
 				}
 			}
 			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line,

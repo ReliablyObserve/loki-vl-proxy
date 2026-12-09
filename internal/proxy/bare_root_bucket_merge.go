@@ -561,6 +561,10 @@ func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeri
 	timed := manualFunc == "first" || manualFunc == "last"
 	out := make(map[string]manualSeriesSamples, len(read))
 	var alike rootAlike
+	var ok bool
+	if alike.lineRows, alike.exclude, ok = p.rootSpellingRows(ctx, c, n, read); !ok {
+		return nil, false
+	}
 	for canonical, entry := range read {
 		delete(read, canonical)
 		value := rootCanonicalValue(canonical, entry)

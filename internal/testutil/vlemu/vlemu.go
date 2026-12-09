@@ -225,13 +225,33 @@ func (e *Emulator) SelectRows(r *http.Request) []Row {
 	if aligned, ok := e.alignedStatsRange(r); ok {
 		start, end = aligned[0], aligned[1]+1
 	}
+	msg, negate, byMsg := msgRegexpFilter(r.FormValue("query"))
 	var out []Row
 	for _, row := range e.Rows {
-		if row.TS >= start && row.TS < end {
+		if row.TS >= start && row.TS < end && (!byMsg || msg.MatchString(e.Line(row)) != negate) {
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+// msgRegexpFilter is a query's `| filter _msg:~"re"` or `| filter NOT _msg:~"re"`: the proxy reads the rows whose line
+// holds two spellings of a label, and reads stats without them.
+func msgRegexpFilter(query string) (re *regexp.Regexp, negate, ok bool) {
+	_, rest, found := strings.Cut(query, "| filter _msg:~")
+	if !found {
+		if _, rest, found = strings.Cut(query, "| filter NOT _msg:~"); !found {
+			return nil, false, false
+		}
+		negate = true
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return nil, false, false
+	}
+	pattern, _ := strconv.Unquote(quoted)
+	re, err = regexp.Compile(pattern)
+	return re, negate, err == nil
 }
 
 func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {

@@ -1694,10 +1694,14 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			metric[detectedLevelLabel] = rowLevels.mapRow(entry, msg, rowLevels.streamLabels(levelKey, desc.rawLabels)).String()
 		}
 		hideUnlistedBareParserMetricLevel(metric, entry, desc, exposure)
+		var emptyLabels []string
 		if alikeLineOrder {
-			lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
+			emptyLabels = lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
 		}
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)
+		for _, label := range emptyLabels {
+			metric[label] = "" // Loki's json parser keeps a first key's empty value
+		}
 		seriesKey := canonicalLabelsKey(metric)
 		series, ok := seriesByKey[seriesKey]
 		if !ok {

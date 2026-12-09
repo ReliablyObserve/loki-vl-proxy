@@ -1507,6 +1507,9 @@
     "semantics/unwrap-first-last-range-timestamps | gap:fixed",
     "semantics/unwrap-first-last-range-timestamps | perf",
     "semantics/unwrap-first-last-range-timestamps | query",
+    "semantics/unwrap-first-last-same-nanosecond-ties | compare:observed",
+    "semantics/unwrap-first-last-same-nanosecond-ties | gap:documented",
+    "semantics/unwrap-first-last-same-nanosecond-ties | query",
     "semantics/unwrap-first-last-under-aggregation | compare:observed",
     "semantics/unwrap-first-last-under-aggregation | gap:fixed",
     "semantics/unwrap-first-last-under-aggregation | perf",
@@ -1982,6 +1985,7 @@
     "internal/proxy/bare_instant_detected_level_gap_test.go | semantics/instant-bare-range-detected-level-unknown",
     "internal/proxy/bare_raw_chunks_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_alike_keys_test.go | semantics/unwrap-bare-root-alike-keys-merge",
+    "internal/proxy/bare_root_alike_keys_test.go | semantics/unwrap-first-last-same-nanosecond-ties",
     "internal/proxy/bare_root_bucket_merge_race_test.go | semantics/unwrap-bare-root-alike-keys-merge",
     "internal/proxy/bare_root_bucket_merge_race_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_bucket_merge_test.go | semantics/unwrap-bare-root-series-bucket-merge",
@@ -4450,7 +4454,7 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 312,
+      "explore": 313,
       "grafana-datasource": 4,
       "operator": 17
     },
@@ -4477,7 +4481,7 @@
     "shape_covers_distinct": 139,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 586
+    "wired_items": 587
   },
   "gates": [
     "A/B shape selection",

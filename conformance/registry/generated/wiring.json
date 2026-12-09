@@ -3378,6 +3378,9 @@
       "internal/querycorpus/first_last_loki_diff_test.go",
       "test/e2e-compat/first_last_range_timestamps_test.go"
     ],
+    "semantics/unwrap-first-last-same-nanosecond-ties": [
+      "internal/proxy/bare_root_alike_keys_test.go"
+    ],
     "semantics/unwrap-first-last-under-aggregation": [
       "internal/proxy/first_last_range_timestamps_test.go",
       "internal/proxy/first_last_unwrap_differential_test.go",
@@ -3934,7 +3937,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 859,
+  "registry_items": 860,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4555,7 +4558,8 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_alike_keys_test.go": [
-      "semantics/unwrap-bare-root-alike-keys-merge"
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "semantics/unwrap-first-last-same-nanosecond-ties"
     ],
     "internal/proxy/bare_root_bucket_merge_race_test.go": [
       "semantics/unwrap-bare-root-alike-keys-merge",
@@ -9033,5 +9037,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 586
+  "wired_items": 587
 }

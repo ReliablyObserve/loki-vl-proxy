@@ -1,0 +1,49 @@
+id: semantics/unwrap-first-last-same-nanosecond-ties
+title: first_over_time and last_over_time over lines of one series at the same nanosecond pick by a fixed rule, not Loki's push order (documented)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki keeps the lines of a stream in the order they were pushed, so when two lines of one
+  series share a nanosecond, `first_over_time({job="kt"} | json | unwrap duration_ms [5m])`
+  takes the first line pushed and last_over_time the last one. VictoriaLogs stores no push
+  order for rows at one time, and no read gives it back. Measured on VictoriaLogs v1.49.0 and
+  v1.54.0 with pairs of lines of one stream at one nanosecond: the raw /select/logsql/query
+  order, `sort by (_time)` and `row_min`/`row_max` all reorder the tied rows, and differently
+  on the two versions. Main differs from Loki the same way for a single key. The bucket merge picks a tied bucket by a fixed rule:
+  among the values of one series, the value whose canonical text sorts first
+  (rootPickBuckets). The answer is one of the tied lines' values, so the value can differ from
+  Loki's but not the series, the time or the number of points.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'first_over_time({job="kt"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Two lines of one series at the same nanosecond, pushed in a known order, with different
+    duration_ms values.
+  verify:
+    blocked_by: fixture
+    reason: "needs lines of one series at one nanosecond pushed in a known order; the shared stack holds none"
+compare:
+  mode: observed
+  fields: [status, series count, series labels]
+  expect: |
+    Same status, series and timestamps as Loki. A bucket whose first or last line ties with
+    another line of its series at one nanosecond may hold the other tied line's value.
+gap:
+  status: documented
+  impact: edge
+  effort: L
+  area: 'internal/proxy/bare_root_alike_keys.go (rootPickBuckets), internal/proxy/bare_root_bucket_merge.go'
+  loki: 'the first (first_over_time) or the last (last_over_time) line pushed among lines at one nanosecond'
+  proxy: 'a fixed rule among the tied lines (the value whose canonical text sorts first); VictoriaLogs keeps no push order'
+  planned_test: 'TestRootPickBuckets (internal/proxy): the tie rule'
+  note: 'Owner decision 2026-12-09 (#2084): an intended difference. VictoriaLogs stores no push order at one timestamp, so no read can give Loki''s tie order. Local stack, 2026-12-09, a stream with two lines 0 ns apart every 5 s: first_over_time and last_over_time at 15m matched Loki in 0 of 5 runs on main and on #2084.'
+  clusters: []

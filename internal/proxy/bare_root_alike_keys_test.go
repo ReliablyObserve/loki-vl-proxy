@@ -9,10 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // Two canonical values that name one Loki series (keys Loki names alike on different lines) are folded into one
@@ -204,26 +207,74 @@ func TestLineOrderAlikeKeys(t *testing.T) {
 		stream map[string]string
 		logfmt bool
 		want   map[string]interface{}
+		empty  []string
 	}{
 		{"json first key", map[string]interface{}{"_msg": `{"zone_code":"q","zone.code":"p"}`, "zone.code": "p", "zone_code": "q"}, nil, false,
-			map[string]interface{}{"_msg": `{"zone_code":"q","zone.code":"p"}`, "zone.code": "q"}},
+			map[string]interface{}{"_msg": `{"zone_code":"q","zone.code":"p"}`, "zone.code": "q"}, nil},
 		{"json empty first", map[string]interface{}{"_msg": `{"zone.code":"","zone-code":"m","zone_code":"q"}`, "zone-code": "m", "zone_code": "q"}, nil, false,
-			map[string]interface{}{"_msg": `{"zone.code":"","zone-code":"m","zone_code":"q"}`}},
+			map[string]interface{}{"_msg": `{"zone.code":"","zone-code":"m","zone_code":"q"}`}, []string{"zone_code"}},
+		{"json empty first key VictoriaLogs dropped", map[string]interface{}{"_msg": `{"zone.code":"","zone_code":"q"}`, "zone_code": "q"}, nil, false,
+			map[string]interface{}{"_msg": `{"zone.code":"","zone_code":"q"}`}, []string{"zone_code"}},
+		{"json nested next to a dotted key", map[string]interface{}{"_msg": `{"zone":{"code":"n"},"zone.code":"p"}`, "zone.code": "p"}, nil, false,
+			map[string]interface{}{"_msg": `{"zone":{"code":"n"},"zone.code":"p"}`, "zone.code": "n"}, nil},
+		{"json one spelling of a label", map[string]interface{}{"_msg": `{"zone":{"code":"n"},"area_code":"a"}`, "zone.code": "n"}, nil, false,
+			map[string]interface{}{"_msg": `{"zone":{"code":"n"},"area_code":"a"}`, "zone.code": "n"}, nil},
+		{"logfmt single key", map[string]interface{}{"_msg": `zone_code=q zone_code=r`, "zone_code": "r"}, nil, true,
+			map[string]interface{}{"_msg": `zone_code=q zone_code=r`, "zone_code": "r"}, nil},
 		{"logfmt first non-empty", map[string]interface{}{"_msg": `zone.code= zone_code=q zone-code=m`, "zone_code": "q", "zone-code": "m"}, nil, true,
-			map[string]interface{}{"_msg": `zone.code= zone_code=q zone-code=m`, "zone-code": "q"}},
+			map[string]interface{}{"_msg": `zone.code= zone_code=q zone-code=m`, "zone-code": "q"}, nil},
 		{"no renamed key", map[string]interface{}{"_msg": `{"zone_code":"q"}`, "zone_code": "q"}, nil, false,
-			map[string]interface{}{"_msg": `{"zone_code":"q"}`, "zone_code": "q"}},
+			map[string]interface{}{"_msg": `{"zone_code":"q"}`, "zone_code": "q"}, nil},
 		{"stream label", map[string]interface{}{"_msg": `{"zone.code":"p"}`, "zone.code": "p", "zone_code": "s"}, map[string]string{"zone_code": "s"}, false,
-			map[string]interface{}{"_msg": `{"zone.code":"p"}`, "zone.code": "p", "zone_code": "s"}},
+			map[string]interface{}{"_msg": `{"zone.code":"p"}`, "zone.code": "p", "zone_code": "s"}, nil},
 		{"label not in line", map[string]interface{}{"_msg": `{"x":1}`, "zone.code": "p", "zone_code": "q"}, nil, false,
-			map[string]interface{}{"_msg": `{"x":1}`, "zone.code": "p", "zone_code": "q"}},
+			map[string]interface{}{"_msg": `{"x":1}`, "zone.code": "p", "zone_code": "q"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lineOrderAlikeKeys(lt, tc.entry, tc.stream, tc.logfmt)
-			if !reflect.DeepEqual(tc.entry, tc.want) {
-				t.Fatalf("got %v, want %v", tc.entry, tc.want)
+			empty := lineOrderAlikeKeys(lt, tc.entry, tc.stream, tc.logfmt)
+			if !reflect.DeepEqual(tc.entry, tc.want) || !reflect.DeepEqual(empty, tc.empty) {
+				t.Fatalf("got %v %v, want %v %v", tc.entry, empty, tc.want, tc.empty)
 			}
 		})
+	}
+}
+
+// The spellings pattern keeps every json line holding two spellings of a label (sanitized alike, nested, or the same
+// key twice) and leaves a line with one; lineMayHoldSpellings, the raw evaluator's screen, keeps every line the pattern
+// keeps.
+//
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootSpellingsPattern(t *testing.T) {
+	re := regexp.MustCompile(rootSpellingsPattern([]string{"zone_code", "a_b_c"}))
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{`{"zone.code":"","zone_code":"q"}`, true},
+		{`{"zone":{"code":"n"},"zone.code":"p"}`, true},
+		{`{"zone_code":"q","zone":{"code":"n"}}`, true},
+		{`{"zone-code":"m", "zone_code" : "q"}`, true},
+		{`{"zone_code":"q","zone_code":"r"}`, true},
+		{`{"a":{"b.c":1},"a.b":{"c":2}}`, true},
+		{`{"a":{"b":{"c":1}},"a_b_c":2}`, true},
+		{`{"zone_code":"q"}`, false},
+		{`{"zone":{"code":"n"}}`, false},
+		{`{"zone.code":"p","area_code":"a"}`, false},
+		{`{"a":{"b":{"c":1}}}`, false},
+	} {
+		if got := re.MatchString(tc.line); got != tc.want {
+			t.Errorf("%s: pattern matched %v, want %v", tc.line, got, tc.want)
+		}
+		label := "zone_code"
+		if strings.Contains(tc.line, `"a`) {
+			label = "a_b_c"
+		}
+		if tc.want && !lineMayHoldSpellings(tc.line, label) {
+			t.Errorf("%s: the raw evaluator's screen refused a line the pattern keeps", tc.line)
+		}
+	}
+	if lineMayHoldSpellings(`{"zone":"x"}`, "zone") {
+		t.Error("a label without an underscore has one spelling")
 	}
 }
 
@@ -245,7 +296,7 @@ func TestRootBucketOf(t *testing.T) {
 // first and last of a series two values name pick, per bucket, the earliest or the latest row of either; rows at one
 // time keep the value met first (the values in canonical order: VictoriaLogs keeps no push order at one time).
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-first-last-same-nanosecond-ties
 func TestRootPickBuckets(t *testing.T) {
 	a := []rootTimedBucket{{ts: 0, at: 5, value: 1}, {ts: 10, at: 12, value: 2}, {ts: 20, at: 25, value: 3}}
 	b := []rootTimedBucket{{ts: 0, at: 3, value: 4}, {ts: 10, at: 18, value: 5}, {ts: 20, at: 25, value: 6}, {ts: 30, at: 31, value: 7}}
@@ -364,14 +415,18 @@ func TestRootSeriesLabelsPicksSharedBucketsByTime(t *testing.T) {
 		{"a failed read", "first", nil, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var queries []string
+			var queries, spellings []string
 			vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
-				queries = append(queries, r.FormValue("query"))
 				if tc.fail {
 					http.Error(w, "down", http.StatusInternalServerError)
 					return
 				}
+				if r.URL.Path == "/select/logsql/query" {
+					spellings = append(spellings, r.FormValue("query"))
+					return // no line holds two spellings of zone_code
+				}
+				queries = append(queries, r.FormValue("query"))
 				var result []string
 				for value, times := range tc.times {
 					var points []string
@@ -420,8 +475,112 @@ func TestRootSeriesLabelsPicksSharedBucketsByTime(t *testing.T) {
 				}
 			}
 			stat := map[string]string{"first": "min(_time) as c", "last": "max(_time) as c"}[tc.fn]
-			if len(queries) != 1 || !strings.Contains(queries[0], "| filter __lvp_sid:in(") || !strings.Contains(queries[0], stat) {
+			if len(queries) != 1 || !strings.Contains(queries[0], "| filter __lvp_sid:in(") || !strings.Contains(queries[0], stat) ||
+				strings.Contains(queries[0], "_msg:~") {
 				t.Fatalf("queries %q", queries)
+			}
+			if len(spellings) != 1 || !strings.Contains(spellings[0], "_msg:~") {
+				t.Fatalf("spelling reads %q", spellings)
+			}
+		})
+	}
+}
+
+// A json line holding two spellings of a label VictoriaLogs keeps one of is named from its line: an empty first key
+// gives Loki's series the label with an empty value, a nested object next to a dotted key gives the nested value. The
+// values those lines fall under are read again without them; values with no such line, a logfmt query and a value
+// with no label of two spellings read nothing more. A failed or over-bound read leaves the window to the raw evaluator.
+//
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootSpellingRows(t *testing.T) {
+	const dotted = `{__lvp_p_zone.code="east",_stream="{app=\"dw\"}"}`
+	const plain = `{__lvp_p_zone_code="west",_stream="{app=\"dw\"}"}`
+	const bare = `{__lvp_p_zone="x",_stream="{app=\"dw\"}"}`
+	row := func(at int64, msg, value string, v float64) string {
+		b, _ := stdjson.Marshal(map[string]string{"_time": time.Unix(at, 0).UTC().Format(time.RFC3339Nano), "_msg": msg,
+			dynamicSeriesHashLabel: value, translate.UnwrapValueAlias: strconv.FormatFloat(v, 'f', -1, 64)})
+		return string(b) + "\n"
+	}
+	lines := row(1003, `{"zone":{"code":"north"},"zone.code":"east","n":5}`, dotted, 5) +
+		row(1004, `{"zone.code":"","zone_code":"west","n":6}`, plain, 6) +
+		row(1005, `{"zone_code":"west","zone_code":"south","n":7}`, bare, 7)
+	for _, tc := range []struct {
+		name, query, raw string
+		status           int
+		rowLimit         int
+		want             map[string][]rootRow
+		ok               bool
+		rereads          int
+	}{
+		{"named from their lines", `first_over_time({app="dw"} | json | unwrap n [20s])`, lines, 200, 0, map[string][]rootRow{
+			`{"app":"dw","service_name":"dw","zone_code":"north"}`: {{at: 1003e9, value: 5}},
+			`{"app":"dw","service_name":"dw","zone_code":""}`:      {{at: 1004e9, value: 6}},
+		}, true, 1},
+		{"no such line", `first_over_time({app="dw"} | json | unwrap n [20s])`, "", 200, 0, nil, true, 0},
+		{"logfmt", `first_over_time({app="dw"} | logfmt | unwrap n [20s])`, lines, 200, 0, nil, true, 0},
+		{"a failed read", `first_over_time({app="dw"} | json | unwrap n [20s])`, "", 500, 0, nil, false, 0},
+		{"over the row bound", `first_over_time({app="dw"} | json | unwrap n [20s])`, lines, 200, 1, nil, false, 0},
+		{"a line named otherwise", `first_over_time({app="dw"} | json | unwrap n [20s])`, row(1003, `{"other":1}`, dotted, 5), 200, 0, nil, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reads, rereads []string
+			vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				if r.URL.Path == "/select/logsql/query" {
+					reads = append(reads, r.FormValue("query"))
+					if tc.status != 200 {
+						http.Error(w, "down", tc.status)
+						return
+					}
+					_, _ = io.WriteString(w, tc.raw)
+					return
+				}
+				rereads = append(rereads, r.FormValue("query"))
+				_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+			}))
+			defer vl.Close()
+			cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
+			cfg.BackendURL, cfg.LogLevel = vl.URL, "error"
+			p, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			if tc.rowLimit > 0 {
+				p.rangeMetricRowLimit = tc.rowLimit
+			}
+			spec, ok := parseBareParserMetricCompatSpec(tc.query)
+			if !ok {
+				t.Fatal("spec")
+			}
+			from := time.Unix(1000, 0)
+			c := rootChunkRead{spec: spec, manualFunc: "first", statsAggFunc: unwrapBucketAgg("first"), base: `{app="dw"} | x`,
+				startT: from.Add(20 * time.Second), endT: from.Add(20 * time.Second), step: 10 * time.Second, window: 20 * time.Second, bucket: 10 * time.Second}
+			read := map[string]manualSeriesSamples{
+				dotted: {Samples: []rangeMetricSample{{1000e9, 1}}},
+				plain:  {Samples: []rangeMetricSample{{1000e9, 2}}},
+				bare:   {Samples: []rangeMetricSample{{1000e9, 3}}},
+			}
+			n := p.newRootNamer(context.Background(), nil, spec)
+			defer n.close()
+			got, exclude, ok := p.rootSpellingRows(context.Background(), c, n, read)
+			if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v %v, want %v %v", got, ok, tc.want, tc.ok)
+			}
+			if len(rereads) != tc.rereads {
+				t.Fatalf("stats read again %d times, want %d: %q", len(rereads), tc.rereads, rereads)
+			}
+			if tc.rereads == 0 {
+				return
+			}
+			if !strings.HasPrefix(exclude, "| filter NOT _msg:~") || !strings.Contains(rereads[0], exclude) || !strings.Contains(rereads[0], "__lvp_sid:in(") {
+				t.Fatalf("exclude %q, read again %q", exclude, rereads[0])
+			}
+			if _, held := read[dotted]; held || len(read) != 1 {
+				t.Fatalf("read keeps %v: the values read again replace their entries", read)
+			}
+			if len(reads) != 1 || strings.Contains(reads[0], "zone_code\"") && !strings.Contains(reads[0], "_msg:~") {
+				t.Fatalf("spelling read %q", reads)
 			}
 		})
 	}
