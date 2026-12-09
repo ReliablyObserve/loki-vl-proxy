@@ -365,6 +365,10 @@
     "quality/metadata-bounded-staleness | gap:owner-kept",
     "quality/metrics-duration-buckets-and-endpoint-label | compare:exact",
     "quality/metrics-duration-buckets-and-endpoint-label | gap:fixed",
+    "quality/numeric-filter-unpack-projection | compare:exact",
+    "quality/numeric-filter-unpack-projection | gap:fixed",
+    "quality/numeric-filter-unpack-projection | perf",
+    "quality/numeric-filter-unpack-projection | query",
     "quality/parity-corpus-asymmetric-visual-fixtures | compare:observed",
     "quality/parity-corpus-asymmetric-visual-fixtures | gap:open",
     "quality/parity-corpus-asymmetric-visual-fixtures | query",
@@ -1882,6 +1886,7 @@
     "internal/logsql/series_metadata_test.go | metric-identity/structured-metadata-splits-series",
     "internal/logsql/stream_filter_any_test.go | semantics/service-name-stream-filter",
     "internal/logsql/stream_group_test.go | semantics/detected-level-stream-stats-without-level",
+    "internal/logsql/unpack_projection_test.go | semantics/label-filter-numeric-error-label",
     "internal/lokierr/lokierr_test.go | architecture-syntax-package-layering",
     "internal/lokierr/lokierr_test.go | semantics/error-layer-backend-failure-status",
     "internal/lokierr/lokierr_test.go | semantics/error-layer-backend-text",
@@ -2661,6 +2666,8 @@
     "internal/proxy/numeric_label_filter_error_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_label_filter_error_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/numeric_stored_rows_oracle_test.go | semantics/label-filter-numeric-error-label",
+    "internal/proxy/numeric_unpack_projection_test.go | quality/numeric-filter-unpack-projection",
+    "internal/proxy/numeric_unpack_projection_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/numeric_volume_drop_test.go | semantics/label-filter-numeric-error-label",
     "internal/proxy/offset_integration_test.go | semantics/offset-different-per-range-vector",
     "internal/proxy/ordered_json_conditional_unpack_test.go | parsed-label-series-identity",
@@ -3017,6 +3024,8 @@
     "internal/proxy/response_key_fence_parser_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/response_key_fences_test.go | cache-response-key-versions",
     "internal/proxy/response_key_fences_test.go | semantics/ip-filter-ipv4-after-hex-colon",
+    "internal/proxy/root_admission_test.go | limits/metadata-scan-adaptive-limit",
+    "internal/proxy/root_admission_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
@@ -3513,6 +3522,9 @@
     "internal/querycorpus/numeric_equality_vlcost_test.go | semantics/label-filter-numeric-equality",
     "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/label-filter-numeric-error-label",
     "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/log-volume-numeric-filter-keeps-unconvertible-line",
+    "internal/querycorpus/numeric_unpack_projection_cost_test.go | semantics/label-filter-numeric-error-label",
+    "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go | quality/numeric-filter-unpack-projection",
+    "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go | semantics/label-filter-numeric-error-label",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/parser-reads-unicode-blank-as-white-space",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-signed-number-with-blank",
@@ -3685,6 +3697,7 @@
     "internal/queryplan/lower/series_fold_test.go | semantics/unwrap-conversion-error",
     "internal/queryplan/lower/series_fold_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/spelling_test.go | architecture-syntax-package-layering",
+    "internal/queryplan/lower/stats_read_test.go | semantics/label-filter-numeric-error-label",
     "internal/queryplan/lower/stream_grouping_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/queryplan/lower/unpack_test.go | semantics/translator-writes-unpack-as-unpack-json",
     "internal/queryplan/lower/unpack_test.go | semantics/ungrouped-sum-skips-unpack",
@@ -4464,12 +4477,12 @@
       "any": 58,
       "api": 131,
       "drilldown": 79,
-      "explore": 312,
+      "explore": 313,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1088,
+      "go": 1093,
       "playwright": 3
     },
     "page_kinds": {
@@ -4488,10 +4501,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 139,
+    "shape_covers_distinct": 140,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 590
+    "wired_items": 591
   },
   "gates": [
     "A/B shape selection",

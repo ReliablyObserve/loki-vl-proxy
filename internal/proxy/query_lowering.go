@@ -356,13 +356,18 @@ func (p *Proxy) lowerMetric(ctx context.Context, canon string, prof lower.Profil
 	if lower.WritesLevelAfterStage(plan) && !lower.FiltersLevelFirst(plan) && addsLevelProbe(plan, canon) {
 		return "", false
 	}
-	op, err := lower.PlanQuery(canon, plan, prof)
+	op, read, err := lower.PlanQueryRead(canon, plan, prof)
 	if err != nil {
 		return "", false
 	}
 	querycorpus.Record(querycorpus.LogQLTranslate, canon)
 	p.recordLoweringShadow(shadowFlipped, construct)
-	return physical.Encode(op), true
+	text = physical.Encode(op)
+	if read.OK && strings.Contains(text, numericErrorMark) {
+		// The typed read of a numeric filter's counting read, from this lowering (numeric_unpack_projection.go).
+		numericProjectionMemo.storeLowered(text, read)
+	}
+	return text, true
 }
 
 // addsLevelProbe reports a metric query with a filter on detected_level after a stage that the lowering's text would

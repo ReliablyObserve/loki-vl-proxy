@@ -55,6 +55,7 @@
      "name": "NG2 count, json status >= 500",
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
@@ -63,6 +64,7 @@
      "name": "NG3 rate by method, json status >= 400",
      "query": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
@@ -71,6 +73,7 @@
      "name": "NG4 count, json status == 200",
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status == 200 [1m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
