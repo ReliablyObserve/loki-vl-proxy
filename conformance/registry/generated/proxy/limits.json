@@ -1109,6 +1109,34 @@
       "sizing": "The default never refuses a client request (the request validation stops at 11,000 points). Set it below 11001 only to hold proxy-evaluated windows coarser than Loki's resolution bound; per tenant as metric_eval_max_points in -tenant-limits."
     },
     {
+      "flag": "template-function-max-bytes",
+      "helm_value": "extraArgs.template-function-max-bytes",
+      "type": "Int",
+      "default": "65536",
+      "unit": "bytes",
+      "bounds": "bytes one call of a line_format or label_format template function may return: repeat, indent, nindent, alignLeft, alignRight, regexReplaceAll, regexReplaceAllLiteral, b64enc, urlencode, the case functions (ToUpper, ToLower, upper, lower, title) and date. The size is checked before the value is built where it can be computed first (repeat, indent, the padding of the align functions), so a crafted count never allocates past it",
+      "error": "400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-template-function-max-bytes` with its value as `limit_value`",
+      "metric": "loki_vl_proxy_limit_hits_total{limit=\"template-function-max-bytes\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "The default, 65536 bytes, equals the most bytes the proxy writes for one formatted line, so a function value that could still fit a line is never refused. Raise both only together with the line budget; 0 lifts the bound (a template can then allocate as much as its arguments ask). Instance-wide."
+    },
+    {
+      "flag": "template-regexp-max-work",
+      "helm_value": "extraArgs.template-regexp-max-work",
+      "type": "Int",
+      "default": "1073741824",
+      "unit": "steps",
+      "bounds": "work the regular-expression template functions (count, regexReplaceAll, regexReplaceAllLiteral) may spend in one template run (one line_format over one response): each pattern's length when it is compiled, and each scan's text length plus one times the pattern's compiled program size. The work is charged before the scan starts, so a pattern and a text that would scan for minutes inside one call are refused before the call",
+      "error": "400 `limit reached while evaluating the query` (the class of Loki's query limits); Loki has no such limit and answers 200, a known difference held by registry case semantics/limits-group-d-known-difference. The request error log line names `limit_flag=-template-regexp-max-work` with its value as `limit_value`",
+      "metric": "loki_vl_proxy_limit_hits_total{limit=\"template-regexp-max-work\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "The default, 1073741824 steps (about one to five seconds of one core), admits 5000 entries of 2 KiB scanned by a pattern of 100 instructions, a dozen times over. Go's regular expressions are RE2: the work is linear in the text and the program, so the bound is the CPU one run may take. 0 lifts the bound (a crafted pattern and text can then hold a core inside one call). Instance-wide."
+    },
+    {
       "flag": "structured-metadata-series-max-read-rows",
       "helm_value": "extraArgs.structured-metadata-series-max-read-rows",
       "type": "Int",

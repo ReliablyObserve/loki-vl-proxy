@@ -30,6 +30,8 @@ type EngineRequest struct {
 	Form      string `json:"form"`
 	Unaligned bool   `json:"unaligned,omitempty"`
 	QueryTags string `json:"query_tags,omitempty"`
+	// EncodingFlags is the request's X-Loki-Response-Encoding-Flags header (categorize-labels), empty for none.
+	EncodingFlags string `json:"encoding_flags,omitempty"`
 }
 
 // EngineDataSet is a data set and the requests over it.

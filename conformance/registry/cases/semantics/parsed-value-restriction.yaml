@@ -101,6 +101,16 @@ why: |
   Loki does. A read over the cap still answers Loki's ResourceExhausted with
   the limit flag in the request log line.
 
+  The field_names listing that proves a restriction is bounded by its
+  caller (one selector, the request's window; VictoriaLogs reads block
+  headers only) and is admitted at once as a measured scan of its class, as
+  the presence class's listing is (#2117). Before, on a replica that had not
+  yet listed a class (path, range bucket, tenant), the listing waited for the
+  metadata-scan limiter's admission jitter, a random 0 to 250 ms, after the
+  rows were read: measured on the #1937 data (VictoriaLogs v1.54.0, Loki
+  3.7.10, a fresh proxy per sample, medians of 5), `i` took 71 ms at 6h and
+  232 ms at 24h against Loki's 24 and 57 ms; without the wait 35 and 66 ms.
+
   Layer: proxy raw-row evaluator fetch (VictoriaLogs filter pipe and
   field_names); every outcome is counted in
   loki_vl_proxy_internal_operation_total{operation="parsed_value_restriction"}.
@@ -139,7 +149,8 @@ compare:
     TestParsedValueRestrictionOverCapReadsInChunks,
     TestParsedValueRestrictionRemembersUnproven,
     TestParsedValueRestrictionReusesCachedListing,
-    TestParsedValueRestrictionListingCalls,
+    TestParsedValueRestrictionListingCalls (also: no listing waits for the
+    admission jitter),
     TestParsedValueRestrictionRefusalReadsFullRows, FuzzParsedValueRestriction
     (every line the evaluator keeps matches the restriction),
     TestParsedValueRestrictionEscapeLinesLargeSelector (the Explore volume

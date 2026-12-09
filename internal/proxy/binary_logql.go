@@ -23,6 +23,8 @@ type binaryEvaluationState struct {
 	maxDepth  int // -binary-metric-max-depth
 	remaining *int
 	budget    *binaryExecutionBudget
+	// reads is the last stats read of the evaluation, which a later identical read takes (binaryReadMemo).
+	reads *binaryReadMemo
 }
 
 // nextBinaryEvaluation is r as one more operand evaluation of its binary expression, one level deeper, or the

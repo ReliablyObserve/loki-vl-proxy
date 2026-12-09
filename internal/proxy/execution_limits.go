@@ -35,6 +35,8 @@ const (
 	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
 	DefaultBinaryMetricMaxOutputSamples  = 5_500_000 // -binary-metric-max-output-samples: Loki's largest answer, 500 series x 11,000 points
 	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
+	DefaultTemplateFunctionMaxBytes      = 64 << 10  // -template-function-max-bytes
+	DefaultTemplateRegexpMaxWork         = 1 << 30   // -template-regexp-max-work
 	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
 	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes
 	DefaultJSONErrorCheckMaxProbeDepth    = 64       // -json-error-check-max-probe-depth
@@ -112,6 +114,10 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxTextBytes int
 	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
 	MetadataSeriesReadRows int
+	// TemplateFunctionBytes is -template-function-max-bytes.
+	TemplateFunctionBytes int
+	// TemplateRegexpWork is -template-regexp-max-work.
+	TemplateRegexpWork int
 	// InventoryCountBudget is -inventory-count-budget and InventoryCountSlowFor -inventory-count-slow-for
 	// (metadata_inventory_count_budget.go); 0 turns each off.
 	InventoryCountBudget  time.Duration
@@ -148,6 +154,8 @@ type ExecutionLimitsConfig struct {
 	BinaryMetricMaxOperandSamples  int
 	BinaryMetricMaxOutputSamples   int
 	MetricEvalMaxPoints            int
+	TemplateFunctionMaxBytes       int
+	TemplateRegexpMaxWork          int
 	JSONErrorCheckMaxProbes        int
 	JSONErrorCheckMaxProbeDepth    int
 	JSONErrorCheckMaxHits          int
@@ -198,6 +206,8 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
+		TemplateFunctionBytes:          DefaultTemplateFunctionMaxBytes,
+		TemplateRegexpWork:             DefaultTemplateRegexpMaxWork,
 		InventoryCountBudget:           DefaultInventoryCountBudget,
 		InventoryCountSlowFor:          DefaultInventoryCountSlowFor,
 	}
@@ -232,6 +242,8 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
 	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
+	set(&limits.TemplateFunctionBytes, cfg.TemplateFunctionMaxBytes)
+	set(&limits.TemplateRegexpWork, cfg.TemplateRegexpMaxWork)
 	set(&limits.JSONErrorCheckMaxProbes, cfg.JSONErrorCheckMaxProbes)
 	set(&limits.JSONErrorCheckMaxProbeDepth, cfg.JSONErrorCheckMaxProbeDepth)
 	set(&limits.JSONErrorCheckMaxHits, cfg.JSONErrorCheckMaxHits)

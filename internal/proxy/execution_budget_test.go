@@ -59,7 +59,7 @@ func TestHardening_BackendBudgetCoversBodyAndCanceledWait(t *testing.T) {
 }
 
 func TestHardening_TemplateBudgetsAndNormalFormatting(t *testing.T) {
-	for _, tmpl := range []string{`{{printf "%1048576s" "x"}}`, `{{printf "%*s" 1048576 "x"}}`, `{{Replace ._line "x" "large expansion" 100000}}`, `{{define "r"}}{{template "r" .}}{{end}}{{template "r" .}}`} {
+	for _, tmpl := range []string{`{{printf "%1048576s" "x"}}`, `{{printf "%*s" 1048576 "x"}}`, `{{Replace __line__ "x" "large expansion" 100000}}`, `{{define "r"}}{{template "r" .}}{{end}}{{template "r" .}}`} {
 		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": [][]string{{"1", strings.Repeat("x", 65536)}}}}
 		if _, err := applyLineFormatTemplate(streams, tmpl); err == nil {
 			t.Fatalf("unbounded template accepted: %s", tmpl)

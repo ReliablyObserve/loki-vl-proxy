@@ -59,7 +59,7 @@ var presenceGuardTargets = map[string][]string{
 // table (caller, k8s_pod_name). It also logs, per guard, the lines on which only that guard stands between the
 // unpack and a different answer.
 //
-// conformance: semantics/ungrouped-mixed-parser-sum-filter
+// conformance: semantics/ungrouped-mixed-parser-sum-filter, quality/presence-guard-regexp-parse-cost
 func TestPresenceClassGuardsMatchRecordedLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires VictoriaLogs (test/oracle/vl serve) and the recorded Loki pipeline answers: LVP_RUN_ORACLES=1")
@@ -502,7 +502,7 @@ var presenceGeneratedValues = []string{"card", "x", "a"}
 // filter's class calls clean equals the filter's value in both or in neither. LVP_PRESENCE_FUZZ_SEED and
 // LVP_PRESENCE_FUZZ_LINES choose another seed and size.
 //
-// conformance: semantics/ungrouped-mixed-parser-sum-filter
+// conformance: semantics/ungrouped-mixed-parser-sum-filter, quality/presence-guard-regexp-parse-cost
 func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
