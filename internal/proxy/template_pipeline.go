@@ -1397,11 +1397,8 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 			byKey[key] = s
 			order = append(order, s)
 		}
-		if categorized {
-			s.values = append(s.values, []interface{}{e.ts, e.line, map[string]interface{}{"structuredMetadata": meta, "parsed": parsed}})
-		} else {
-			s.values = append(s.values, []interface{}{e.ts, e.line})
-		}
+		// The native routes' tuple: a category with no label is left out, as Loki leaves it out.
+		s.values = append(s.values, buildStreamValue(e.ts, e.line, meta, parsed, categorized, categorized))
 	}
 	// Loki answers the streams in the order of their labels' text, each value quoted (templateStreamOrderKey).
 	slices.SortFunc(order, func(a, b *stream) int { return strings.Compare(a.order, b.order) })
