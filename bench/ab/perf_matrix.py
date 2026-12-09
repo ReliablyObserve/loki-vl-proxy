@@ -828,15 +828,16 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
 # only (perf-smoke runs 47955868084 to 48164563084:
 # 14 rows, both profiles, the proxies' answers fresh from VictoriaLogs; never seen on a local stack in 43 rounds of the
 # same queries, nor in its per-minute line counts against VictoriaLogs'). Loki is asked once more, with a fresh spelling,
-# and both of its answers are kept against the builds' at the points where they differ. Evidence only: the row's
+# and both of its answers (and Loki's own statistics of each, chunks and lines read) are kept against the builds' at the
+# points where they differ. Evidence only: the row's
 # verdict is read from the first reference as before, and this read is not one of its extra_reads.
 LOWER_POINTS_CAP = 50
 
 
 def builds_differ_in_values(targets):
-    """True when every build differs from the reference, in its values only."""
+    """True when every build differs from the reference in its values or its points only (same series)."""
     return bool(targets) and all(t.get("parity_vs_reference") == "differs" and t.get("facets") and all(
-        f.get("kind") == "values" for f in t["facets"]) for t in targets.values())
+        f.get("kind") in ("values", "points") for f in t["facets"]) for t in targets.values())
 
 
 def matrix_points(decoded):
@@ -849,30 +850,40 @@ def matrix_points(decoded):
 
 
 def lower_points(reference, builds):
-    """The points where the reference answers less than every build: [labels, ts, reference, {build: value}]."""
+    """The points where the reference answers less than every build: [labels, ts, reference, {build: value}]. A point
+    every build answers and the reference leaves out (a count of no line) is the reference's None, read as 0."""
     ref, others = matrix_points(reference), {name: matrix_points(body) for name, body in builds.items()}
+    keys = set(ref) | set.intersection(*(set(points) for points in others.values())) if others else set(ref)
     out = []
-    for key, value in sorted(ref.items(), key=lambda kv: (float(kv[0][1]), kv[0][0])):
-        theirs = {name: points.get(key) for name, points in others.items()}
+    for key in sorted(keys, key=lambda k: (float(k[1]), k[0])):
+        value, theirs = ref.get(key), {name: points.get(key) for name, points in others.items()}
         try:
-            if all(v is not None and float(v) > float(value) for v in theirs.values()):
+            if all(v is not None and float(v) > float(value or 0) for v in theirs.values()):
                 out.append([key[0], key[1], value, theirs])
         except ValueError:
             continue
     return out
 
 
+def query_stats(decoded):
+    """Loki's own statistics of an answer (data.stats) without its cache block, as returned."""
+    data = decoded.get("data") if isinstance(decoded, dict) else None
+    stats = data.get("stats") if isinstance(data, dict) else None
+    return {k: v for k, v in stats.items() if k != "cache"} if isinstance(stats, dict) else None
+
+
 def lower_reference_reread(targets, shape, query, secs, step, end, tenant, timeout, first, builds):
     points = lower_points(first, builds)
-    record = dict(points=len(points), first_points=points[:LOWER_POINTS_CAP])
+    record = dict(points=len(points), first_points=points[:LOWER_POINTS_CAP], first_stats=query_stats(first))
     reread, decoded = correctness_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout,
                                             phase="lower-reference-reread")
     record["reread"] = {k: reread.get(k) for k in ("at", "seconds", "status", "body_sha256", "signature", "cache", "complete")}
+    record["reread_stats"] = query_stats(decoded)
     if reread.get("complete"):
         again, keys = matrix_points(decoded), [(p[0], p[1]) for p in points]
         record["reread_points"] = [[k[0], k[1], again.get(k)] for k in keys[:LOWER_POINTS_CAP]]
         record["reread_equals_builds_at_points"] = bool(keys) and all(
-            again.get(k) is not None and all(v is not None and float(v) == float(again[k]) for v in p[3].values())
+            all(v is not None and float(v) == float(again.get(k) or 0) for v in p[3].values())
             for k, p in zip(keys, points))
         record["reread_lower_points"] = len(lower_points(decoded, builds))
     return record

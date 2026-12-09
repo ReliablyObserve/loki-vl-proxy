@@ -182,7 +182,8 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
         """Run 48164563084: E 6h, Loki 35 where both builds answered 45 (fresh from VictoriaLogs). Loki is asked once
         more with a fresh spelling; the row's parity stays the first reference's."""
         shape = {"query": 'sum by (pipeline) (count_over_time({env="production"} | json | drop __error__ | pipeline!="" [1m]))'}
-        stats = ',"stats":{"cache":{"result":{"entriesFound":0,"entriesRequested":1}}}'
+        stats = (',"stats":{"summary":{"totalLinesProcessed":7},"querier":{"store":{"totalChunksRef":3}},'
+                 '"cache":{"result":{"entriesFound":0,"entriesRequested":1}}}')
 
         def answer(values):
             return ('{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pipeline":"metrics/prometheus"},'
@@ -205,8 +206,21 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
                                                              {"base": "45", "pr": "45"}]])
                 self.assertEqual(evidence["reread_equals_builds_at_points"], equal)
                 self.assertEqual(evidence["reread_lower_points"], still_low)
+                for read_stats in (evidence["first_stats"], evidence["reread_stats"]):  # Loki's own, without the cache
+                    self.assertEqual(read_stats, {"summary": {"totalLinesProcessed": 7}, "querier": {"store": {"totalChunksRef": 3}}})
                 self.assertEqual(len(urllib.parse.parse_qs(urllib.parse.urlsplit(read.call_args.args[0]).query)["query"][0]),
                                  len(shape["query"]) + 128)
+        # Loki leaves out a point both builds answer (F 6h of run 47955868084: "loki 487 points, proxy 491").
+        fewer = answer([(940, 40)])
+        responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+        responses["loki"] = {"reply": (200, fewer, 0.01, 1001, None), "row": {"status": 200}}
+        with mock.patch.object(perf_matrix, "request_full", return_value=(200, builds, 0.03, 1002, None)) as read:
+            proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000, targets, "0", 30)
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual([f["kind"] for f in proof["targets"]["pr"]["facets"]], ["points"])
+        evidence = proof["lower_reference_reread"]
+        self.assertEqual(evidence["first_points"], [['{"pipeline": "metrics/prometheus"}', "1000", None, {"base": "45", "pr": "45"}]])
+        self.assertTrue(evidence["reread_equals_builds_at_points"])
         responses = {name: {"reply": (200, low, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
         responses["loki"] = {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}}
         with mock.patch.object(perf_matrix, "request_full") as read:  # builds lower than Loki: nothing asked again

@@ -444,11 +444,13 @@ and `-probes.json`.
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
   first of them stored, and the stitch would rightly fail as not computed.
-- A Loki reference lower than every build at the same points, where the builds
-  differ from it in values only, is read once more with a fresh spelling
+- A Loki reference lower than every build at the same points (a point Loki
+  leaves out counts as 0), where the builds differ from it in values or points
+  only, is read once more with a fresh spelling
   (`perf_matrix.lower_reference_reread`): the row keeps
   `lower_reference_reread` with those points (up to 50), Loki's second answer
-  at them and whether it now equals the builds. Evidence only: the verdict is
+  at them, whether it now equals the builds, and Loki's own statistics of both
+  reads (`data.stats` without the cache block). Evidence only: the verdict is
   the first reference's, and the read is not one of the row's `extra_reads`.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
