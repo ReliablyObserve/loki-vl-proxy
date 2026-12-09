@@ -98,7 +98,7 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 		return &bufferedResponseWriter{header: op.header, body: op.body.Bytes(), code: op.status, failure: op.failure}
 	}
 	fold := func(body []byte) []byte { return foldVectorChain(body, chain.levels) }
-	buf := p.foldedAggregationResponse(withFoldedGroups(r), evaluate, fold, resultType, 0)
+	buf := p.foldedAggregationResponse(withLabellessAvg(withFoldedGroups(r)), evaluate, fold, resultType, 0)
 	copyHeaders(w.Header(), buf.Header())
 	if buf.code != 0 && buf.code != http.StatusOK {
 		// The operand's handler answered through the error layer: sent as written.
@@ -120,6 +120,21 @@ func (p *Proxy) serveVectorChain(w http.ResponseWriter, r *http.Request, chain v
 		store(body)
 	}
 	return http.StatusOK
+}
+
+// labellessAvgKey marks the operand of a vector chain: an avg_over_time in it grouped by labels of its own counts the
+// lines without the unwrapped label (lower Profile LabellessAvg), as the Loki server answers it.
+type labellessAvgKey struct{}
+
+// withLabellessAvg marks r as the operand of a vector chain (labellessAvgKey).
+func withLabellessAvg(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), labellessAvgKey{}, true))
+}
+
+// labellessAvgFrom reports a context marked by withLabellessAvg.
+func labellessAvgFrom(ctx context.Context) bool {
+	marked, _ := ctx.Value(labellessAvgKey{}).(bool)
+	return marked
 }
 
 // vectorChainOperation names a vector chain's request in loki_vl_proxy_internal_operation_total and

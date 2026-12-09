@@ -1,0 +1,50 @@
+id: semantics/avg-over-time-by-counts-labelless-lines
+title: "avg_over_time by labels of its own at the root leaves out the lines without the unwrapped label; the Loki server counts them (open)"
+pending: true
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A Loki server (3.7.10, the bench stack, both Loki profiles, query sharding on as by default)
+  answers `avg_over_time({app="payment-service"} | logfmt | unwrap amount [5m]) by (namespace, app)`
+  as the sum of the unwrapped values over the count of the group's lines, the lines without
+  `amount` too: at an instant 7,911,955.24 / 1,747 = 4,528.88, its answer to the digit, where
+  `sum by (namespace, app) (sum_over_time(...))` answers 7,911,955.24 and
+  `sum by (namespace, app) (count_over_time({app="payment-service"} | logfmt [5m]))` 1,747 (1,587
+  of them with an amount). With `| amount != ""` before the unwrap the server answers 4,985.48,
+  the mean of the values alone, which the proxy answers on both. Loki 3.7.10's engine alone (the
+  differential's oracle) leaves those lines out, as the proxy does; the server is the reference.
+  The same query without a `by` of its own (one series per line set) answers the mean of the
+  values alone on the server too.
+
+  The proxy counts those lines in the operand of a vector chain (lower Profile LabellessAvg,
+  semantics/aggregation-over-range-by-not-applied, held to the recorded server answers of
+  internal/querycorpus testdata/vector-chain-loki-server.jsonl.gz). At the root, main's route, the
+  query keeps leaving them out: origin/main answers 4,985.48 there too. Counting them at the root
+  changes the text the lowering writes for every such query (the plan shadows hold it to the string
+  translator's byte for byte), so it is left for a change of its own.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'avg_over_time({app="payment-service"} | logfmt | unwrap amount [5m]) by (namespace, app)'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [series, values]
+  expect: |
+    The server's mean: the sum of the values over the count of the group's lines.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower/unwrap.go (labellessAsZero, Profile LabellessAvg) for the root route'
+  loki: 'the sum of the unwrapped values over the count of the group lines, lines without the label counted'
+  proxy: 'the mean of the unwrapped values of the lines that have the label'
+  planned_test: 'TestVectorChainsMatchLoki (internal/querycorpus: the root operands avg_over_time({job="vcu"} ...) by (ns, app) and avg_over_time({job="vcr"} ...) by (ns, app) against the recorded server answers, listed in vectorChainKnown while this is open)'
+  visual: none
+  visual_reason: 'values only, about a tenth lower on the bench generator; the series are the same'
+  clusters: []

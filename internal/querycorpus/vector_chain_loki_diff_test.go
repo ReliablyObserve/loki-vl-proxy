@@ -98,6 +98,10 @@ var vectorChainKnown = func() map[string]map[string]string {
 		deviation, "step=range", "step<range", "step>range")
 	add(`stddev by (pod) (last_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, "step<range")
 	add(`stdvar by (app) (max_over_time({job="vcl"} | logfmt | unwrap amount [5m]))`, deviation, all...)
+	// the root avg_over_time by labels of its own leaves out the lines without the unwrapped label; the Loki server
+	// counts them in its mean (the recorded server answers). The vector chain's operand counts them.
+	add(`avg_over_time({job="vcr"} | logfmt | unwrap amount [5m]) by (ns, app)`,
+		"semantics/avg-over-time-by-counts-labelless-lines", all...)
 	return known
 }()
 
@@ -198,6 +202,15 @@ func TestVectorChainsMatchLoki(t *testing.T) {
 		recordMetricAnswers(t, vectorChainAnswersPath, queries)
 	}
 	answers := readMetricAnswersFrom(t, vectorChainAnswersPath)
+	if base := os.Getenv("LVP_RECORD_LOKI_SERVER"); base != "" {
+		recordVectorChainServer(t, base, queries)
+	}
+	server := readVectorChainServer(t)
+	for _, q := range vectorChainServerQueries {
+		if server[q] == nil {
+			t.Fatalf("no recorded Loki server answers for %s: record them with LVP_RECORD_LOKI_SERVER=<Loki URL>", q)
+		}
+	}
 	type row struct{ match, runs int }
 	table := map[string]*row{}
 	seenKnown := map[string]bool{}
@@ -207,9 +220,17 @@ func TestVectorChainsMatchLoki(t *testing.T) {
 		if rec == nil || rec.Inputs != mq.inputsHash() {
 			t.Fatalf("the recorded answers of %s are stale: record them again with LVP_RUN_ORACLES=1", mq.q)
 		}
+		srv := server[mq.q]
+		if srv != nil && srv.Inputs != mq.inputsHash() {
+			t.Fatalf("the recorded Loki server answers of %s are stale: record them again with LVP_RECORD_LOKI_SERVER=<Loki URL>", mq.q)
+		}
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
 				loki, ok := rec.Loki[mr.kind]
+				if srv != nil {
+					// The server's answer is the reference where it is recorded (vectorChainServerQueries).
+					loki, ok = srv.Loki[mr.kind]
+				}
 				if !ok {
 					t.Fatalf("no Loki answer for %s %s: record them again", mr.kind, mq.q)
 				}
@@ -238,7 +259,11 @@ func TestVectorChainsMatchLoki(t *testing.T) {
 						sort.Strings(cs)
 						verdict = "DIFF " + strings.Join(cs, " | ")
 					}
-					t.Logf("VCHAIN\t%s\t%s\t%s\t%s", prof.name, mr.kind, mq.q, verdict)
+					ref := "engine"
+					if srv != nil {
+						ref = "server " + srv.Build
+					}
+					t.Logf("VCHAIN\t%s\t%s\t%s\t%s\t%s", prof.name, mr.kind, mq.q, ref, verdict)
 				}
 				switch {
 				case len(d.classes) == 0 && known != "":

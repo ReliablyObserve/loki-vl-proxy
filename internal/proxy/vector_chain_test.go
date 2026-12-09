@@ -322,3 +322,50 @@ func TestVectorChainExactRepeatReadsNoBackend(t *testing.T) {
 		}
 	}
 }
+
+// The operand of a vector chain counts, in an avg_over_time grouped by labels of its own, the lines without the
+// unwrapped label (lower Profile LabellessAvg), as the Loki server answers the chain; the same range aggregation at
+// the root keeps its text, and the translation of one is never served for the other, in either order.
+//
+// conformance: semantics/aggregation-over-range-by-not-applied
+func TestVectorChainOperandCountsLabellessLines(t *testing.T) {
+	const (
+		chain   = `min by (namespace) (avg_over_time({app="p"} | logfmt | unwrap amount [5m]) by (namespace, app))`
+		operand = `avg_over_time({app="p"} | logfmt | unwrap amount [5m]) by (namespace, app)`
+		zero    = `format "0" as amount keep_original_fields`
+	)
+	for _, run := range []struct {
+		order []string
+		cache int
+	}{{[]string{chain, operand}, 0}, {[]string{operand, chain}, 0}, {[]string{chain, operand}, 64 << 20}, {[]string{operand, chain}, 64 << 20}} {
+		order := run.order
+		var seen []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if q := r.Form.Get("query"); strings.Contains(q, "| stats") {
+				seen = append(seen, q)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+		}))
+		// With the caches on too: a cached answer of one is never served for the other.
+		p := newOversizedReplyProxy(t, srv.URL, run.cache, run.cache)
+		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		end := time.Now().Add(-time.Hour).Truncate(time.Minute)
+		for _, q := range order {
+			seen = nil
+			target := "/loki/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(end.Add(-time.Hour).Unix(), 10)},
+				"end": {strconv.FormatInt(end.Unix(), 10)}, "step": {"60"}}.Encode()
+			rec := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "0"})
+			if rec.Code != http.StatusOK || len(seen) == 0 {
+				t.Fatalf("%s: status %d, %d stats requests: %.300s", q, rec.Code, len(seen), rec.Body)
+			}
+			for _, s := range seen {
+				if got, want := strings.Contains(s, zero), q == chain; got != want {
+					t.Errorf("%s (after %s): the stats request counts the lines without amount %v, want %v:\n%s", q, order[0], got, want, s)
+				}
+			}
+		}
+		srv.Close()
+	}
+}

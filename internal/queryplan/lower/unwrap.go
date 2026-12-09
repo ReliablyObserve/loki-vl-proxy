@@ -263,6 +263,21 @@ type unwrapQuery struct {
 	firstSet   bool
 	// shape is what the pipes written so far say of their stats (statsShape).
 	shape statsShape
+	// labelless says the lines without a value for the unwrapped label count as samples of the value 0
+	// (labellessAsZero): an avg_over_time grouped by labels of its own.
+	labelless bool
+}
+
+// labellessAsZero is the pipe that gives the lines without a value for field the value 0 (a value every
+// conversion reads), so they reach the stats as samples that add nothing to a sum and one to a count (Profile
+// LabellessAvg; the key pipes then keep the lines whose resolved label is empty). A Loki
+// server (3.7.10, the bench stack) answers avg_over_time(... | unwrap f [r]) by (labels) as the sum of the
+// unwrapped values over the count of the group's lines, those without f too: measured on the stack, its mean is
+// sum_over_time by the labels over count_over_time by them, and moves to the mean of the values alone when the
+// query keeps only the lines with f (semantics/aggregation-over-range-by-not-applied). Loki's engine on its own
+// leaves those lines out; the server is the reference.
+func labellessAsZero(field string) string {
+	return " " + logsql.PipeFormat{Template: "0", ResultField: logsql.QuoteFieldName(field), KeepOriginalFields: true}.String()
 }
 
 // statsShape is what the route rule reads of the stats pipes of a lowered query besides its text: the typed
@@ -394,6 +409,7 @@ func unwrapRange(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 	if err != nil {
 		return nil, err
 	}
+	labelless := prof.LabellessAvg && ra.Op == logql.RangeAvgOverTime && len(by) > 0
 	log, u, err := unwrapLog(ra.In, prof, "RangeAgg")
 	if err != nil {
 		return nil, err
@@ -411,7 +427,7 @@ func unwrapRange(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 	}
 	// The pipes start in room a query rarely outgrows.
 	var pipeBuf [4]string
-	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
+	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0], labelless: labelless}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
 	if prof.RootIdentity && !rate && !prof.StreamIdentity {
 		q.withRootIdentity(ra, u.Label)
@@ -478,6 +494,10 @@ func (q *unwrapQuery) op(op unwrapOp, log metricLog, field, conv string, prof Pr
 	keys, err := pre.keyPipes(q.firstBy, op.fn, field, owner, false)
 	if err != nil {
 		return nil, err
+	}
+	if q.labelless {
+		// The lines without the unwrapped label are counted: the key pipes do not drop them.
+		keys.text = strings.TrimSuffix(keys.text, existsHead+field+anyTail)
 	}
 	if logsql.KeywordFieldName(field) {
 		// The filter that drops the lines without the unwrapped label names it bare, and VictoriaLogs reads a name
@@ -639,6 +659,9 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 	// resolved the unwrapped label or a copy defines it (a stored stream value, a json expression).
 	b.WriteString(keys)
 	b.WriteString(q.ahead)
+	if q.labelless {
+		b.WriteString(labellessAsZero(field))
+	}
 	b.WriteString(match)
 	b.WriteString(convert)
 	b.WriteString(translate.UnwrapFilterPipe)

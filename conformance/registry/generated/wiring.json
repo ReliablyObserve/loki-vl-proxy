@@ -1723,7 +1723,8 @@
       "internal/proxy/unwrap_deviation_buckets_test.go",
       "internal/proxy/vector_chain_test.go",
       "internal/querycorpus/stddev_stdvar_loki_diff_test.go",
-      "internal/querycorpus/vector_chain_loki_diff_test.go"
+      "internal/querycorpus/vector_chain_loki_diff_test.go",
+      "internal/queryplan/lower/unwrap_labelless_test.go"
     ],
     "semantics/approx-topk-errors-differ": [
       "internal/logql/lexer_edges_loki_test.go"
@@ -3938,7 +3939,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 858,
+  "registry_items": 859,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7580,6 +7581,9 @@
     "internal/queryplan/lower/unwrap_keep_test.go": [
       "semantics/keep-before-unwrap-series-identity"
     ],
+    "internal/queryplan/lower/unwrap_labelless_test.go": [
+      "semantics/aggregation-over-range-by-not-applied"
+    ],
     "internal/queryplan/lower/unwrap_root_identity_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
@@ -8882,7 +8886,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1087,
+  "tests_with_markers": 1088,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8947,6 +8951,7 @@
     "quality/sorted-count-composition-cardinality-unverified",
     "quality/stats-volume-freshness",
     "quality/unwrap-multi-contract-cluster-attribution",
+    "semantics/avg-over-time-by-counts-labelless-lines",
     "semantics/bare-selector-fixture-level-metadata",
     "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",

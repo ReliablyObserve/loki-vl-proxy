@@ -45,6 +45,10 @@ type Profile struct {
 	// hashed: each series is an answer of its own, so the proxy reads its labels back from the value). The text is the
 	// one the bare root's bucket merge reads (the proxy's bare_root_bucket_merge.go).
 	RootIdentity bool
+	// LabellessAvg counts, in an avg_over_time grouped by labels of its own over an unwrapped label, the lines
+	// without a value for the label as samples of 0 (labellessAsZero): the mean a Loki server answers, the sum of the
+	// values over the count of the group's lines. The proxy sets it for the operand of a vector chain.
+	LabellessAvg bool
 	// AliasField returns the stored field whose stream label a label is under an alias (-field-mapping-label-mode
 	// alias and both), "" for any other label, and FieldAlias the alias of such a field: after a parser such a label
 	// is read as Loki reads a stream label a parsed key collides with. Nil (the default mode) writes the text the

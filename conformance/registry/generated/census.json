@@ -432,7 +432,7 @@
     "semantics/aggregation-over-binary-dropped | perf",
     "semantics/aggregation-over-binary-dropped | query",
     "semantics/aggregation-over-range-by-not-applied | compare:observed",
-    "semantics/aggregation-over-range-by-not-applied | gap:open",
+    "semantics/aggregation-over-range-by-not-applied | gap:fixed",
     "semantics/aggregation-over-range-by-not-applied | perf",
     "semantics/aggregation-over-range-by-not-applied | query",
     "semantics/approx-topk-errors-differ | compare:observed",
@@ -440,6 +440,9 @@
     "semantics/approx-topk-errors-differ | query",
     "semantics/approx-topk-opaque-plan | compare:observed",
     "semantics/approx-topk-opaque-plan | gap:open",
+    "semantics/avg-over-time-by-counts-labelless-lines | compare:observed",
+    "semantics/avg-over-time-by-counts-labelless-lines | gap:open",
+    "semantics/avg-over-time-by-counts-labelless-lines | query",
     "semantics/backend-aborted-response | compare:exact",
     "semantics/backend-timeout-argument | compare:exact",
     "semantics/bare-selector-fixture-level-metadata | compare:observed",
@@ -3690,6 +3693,7 @@
     "internal/queryplan/lower/unwrap_dynamic_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_dynamic_window_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/queryplan/lower/unwrap_keep_test.go | semantics/keep-before-unwrap-series-identity",
+    "internal/queryplan/lower/unwrap_labelless_test.go | semantics/aggregation-over-range-by-not-applied",
     "internal/queryplan/lower/unwrap_root_identity_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/queryplan/lower/unwrap_stats_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/unwrap_test.go | architecture-syntax-package-layering",
@@ -4455,12 +4459,12 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 311,
+      "explore": 312,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1084,
+      "go": 1085,
       "playwright": 3
     },
     "page_kinds": {
@@ -4481,7 +4485,7 @@
     },
     "shape_covers_distinct": 141,
     "shapes_path_only": 10,
-    "unwired_items": 159,
+    "unwired_items": 160,
     "wired_items": 585
   },
   "gates": [
