@@ -33,9 +33,11 @@ const templateVolumeQuery = `{app="web"} | line_format "{{ __line__ | upper }}" 
 // templateVolumeBackend answers VictoriaLogs log reads over n generated entries of one stream, one every 10 ms from
 // base, without holding them: entry i is "line <i>", and every 250,000th also holds "needle". It ignores the query's
 // filters (the worst case: VictoriaLogs runs none of the stages after the template), so the proxy reads every entry.
-func templateVolumeBackend(t *testing.T, base int64, n int) (*httptest.Server, *atomic.Int64) {
+// A non-nil heap is sampled before a page is answered once every 100,000 entries read: the request then waits for the
+// page and allocates nothing, so the sample is what it holds between pages.
+func templateVolumeBackend(t *testing.T, base int64, n int, heap *templateLiveHeap) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
-	var read atomic.Int64
+	var read, sampled atomic.Int64
 	const every = int64(10 * time.Millisecond)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -43,6 +45,10 @@ func templateVolumeBackend(t *testing.T, base int64, n int) (*httptest.Server, *
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
 			return
+		}
+		if heap != nil && read.Load() >= sampled.Load() {
+			heap.sample()
+			sampled.Store(read.Load() + 100_000)
 		}
 		from, to := templateBackendTime(r.Form.Get("start"), math.MinInt64), templateBackendTime(r.Form.Get("end"), math.MaxInt64)
 		lo, hi := (from-base+every-1)/every, (to-base)/every
@@ -83,35 +89,34 @@ func templateVolumeMetricForm(end int64) url.Values {
 	return url.Values{"query": {templateVolumeMetricQuery}, "time": {strconv.FormatInt(end, 10)}}
 }
 
-// templateVolumeRun answers path through the proxy and samples the heap in use while it runs: what the heap grew by
-// at most over its use before the request, and its peak.
-func templateVolumeRun(p *Proxy, path string) (res *httptest.ResponseRecorder, grown int64, peak uint64, took time.Duration) {
-	var top atomic.Uint64
-	stop, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		var ms runtime.MemStats
-		for {
-			runtime.ReadMemStats(&ms)
-			if ms.HeapInuse > top.Load() {
-				top.Store(ms.HeapInuse)
-			}
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-			}
-		}
-	}()
+// templateLiveHeap is the live heap of a volume run: before the request and its peak over the backend's samples. A
+// collection before each sample leaves only what is reachable; taken while the request waits for a page, the sample
+// holds nothing the request allocates in flight, whatever the tests before it left (a sampler running beside the
+// request counts what the request allocates during a collection, and a large heap makes a collection long).
+type templateLiveHeap struct{ before, top atomic.Uint64 }
+
+// sample collects and records the live heap.
+func (h *templateLiveHeap) sample() {
 	runtime.GC()
-	var before runtime.MemStats
-	runtime.ReadMemStats(&before)
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	if ms.HeapAlloc > h.top.Load() {
+		h.top.Store(ms.HeapAlloc)
+	}
+}
+
+// templateVolumeRun answers path through the proxy, with heap sampled by its backend: what the live heap grew by at
+// most over its size before the request, and its peak.
+func templateVolumeRun(p *Proxy, path string, heap *templateLiveHeap) (res *httptest.ResponseRecorder, grown int64, peak uint64, took time.Duration) {
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	heap.before.Store(ms.HeapAlloc)
+	heap.top.Store(ms.HeapAlloc)
 	started := time.Now()
 	res = doCompatProxyRequest(p, path, nil)
 	took = time.Since(started)
-	close(stop)
-	<-done
-	return res, int64(top.Load()) - int64(before.HeapInuse), top.Load(), took
+	return res, int64(heap.top.Load()) - int64(heap.before.Load()), heap.top.Load(), took
 }
 
 // A log query and a paged metric whose filter after a template that calls a function keeps a handful of entries read
@@ -143,9 +148,10 @@ func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			backend, read := templateVolumeBackend(t, base, n)
+			heap := &templateLiveHeap{}
+			backend, read := templateVolumeBackend(t, base, n, heap)
 			p := templateTestProxy(t, backend.URL, nil)
-			res, grown, peak, took := templateVolumeRun(p, c.path)
+			res, grown, peak, took := templateVolumeRun(p, c.path, heap)
 			if res.Code != http.StatusOK || !c.check(res) {
 				t.Fatalf("%d %.400s", res.Code, res.Body)
 			}
@@ -158,11 +164,11 @@ func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
 			if runtime.GOOS != "darwin" {
 				maxRSS <<= 10
 			}
-			t.Logf("read %d entries in %v; heap in use grew by at most %.1f MiB (peak %.1f MiB); process max RSS %.1f MiB",
+			t.Logf("read %d entries in %v; live heap grew by at most %.1f MiB (peak %.1f MiB); process max RSS %.1f MiB",
 				read.Load(), took.Round(time.Millisecond), float64(grown)/(1<<20), float64(peak)/(1<<20), float64(maxRSS)/(1<<20))
-			// One page is at most 10,000 entries (about 2 MiB decoded); the bound leaves room for the routes' buffers,
+			// Sampled between pages, nothing of a page read before is reachable; the bound leaves room for caches and pools,
 			// far under the hundreds of MiB 1,100,000 entries held at once would take.
-			if grown > 96<<20 {
+			if grown > 32<<20 {
 				t.Errorf("heap grew by %d bytes reading %d entries: not one page at a time", grown, read.Load())
 			}
 		})
@@ -217,7 +223,7 @@ func TestTemplatePipelineVolumeMatchesLoki(t *testing.T) {
 			lokiLines = append(lokiLines, v[0]+" "+v[1])
 		}
 	}
-	backend, _ := templateVolumeBackend(t, base, n)
+	backend, _ := templateVolumeBackend(t, base, n, nil)
 	p := templateTestProxy(t, backend.URL, nil)
 	res := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+templateVolumeForm(base, end).Encode(), nil)
 	var got struct {

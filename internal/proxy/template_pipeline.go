@@ -1082,6 +1082,9 @@ func (rd *templatePrefixReader) page(from, to int64, limit int) (templatePrefixP
 	if err != nil {
 		return page, err
 	}
+	// Only the entries of [from, to) are the page's: each page then narrows the window, so a read that goes on past
+	// -manual-range-metric-row-limit ends, whatever an answer holds outside the window it asked for.
+	page.entries = slices.DeleteFunc(page.entries, func(e templatePipelineEntry) bool { return e.ns < from || e.ns >= to })
 	return page, nil
 }
 
