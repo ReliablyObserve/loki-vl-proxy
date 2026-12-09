@@ -613,7 +613,12 @@ func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike
 // exactly.
 func (p *Proxy) rootRowTimes(ctx context.Context, query, timeFunc string, from, to time.Time, bucket time.Duration, out map[string]map[int64]int64) bool {
 	params := url.Values{}
-	params.Set("query", query+" | stats by ("+dynamicSeriesHashLabel+") "+timeFunc+"(_time) as c")
+	var pick logsql.StatsFunc = logsql.Min{Field: "_time"}
+	if timeFunc == "max" {
+		pick = logsql.Max{Field: "_time"}
+	}
+	stats := logsql.PipeStats{By: []logsql.GroupKey{{Field: dynamicSeriesHashLabel}}, Funcs: []logsql.StatsFuncAlias{{Func: pick, Alias: "c"}}}
+	params.Set("query", query+" "+stats.String())
 	setSlidingStatsRangeParams(params, from, to, bucket)
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
 	if err != nil {
