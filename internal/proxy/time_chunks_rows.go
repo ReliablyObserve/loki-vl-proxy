@@ -24,7 +24,8 @@ import (
 // of the span's rows (orderedJSONOverParts), side by side
 // (orderedJSONRowReaders at a time, under one heavy-query slot for all of them), and a part past a bound is split
 // again. Only
-// a single nanosecond whose rows pass a bound keeps that bound's error. Loki answers such a window: its frontend splits
+// a single nanosecond whose rows pass a bound, a span of one row, or a read whose first row alone passes a byte bound
+// (firstRowOver) keeps that bound's error, without further reads. Loki answers such a window: its frontend splits
 // the range, and the proxy's rows are streamed, so the bounds only size the reads.
 //
 // Memory is bounded by construction: the rows of a read are streamed and each one adds to its series at once, and
@@ -157,6 +158,37 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 		return part, err != nil && ctx.Err() == nil && orderedJSONReadOver(err), err
 	}
 	window := timeSpan{first: from.UnixNano(), last: to.UnixNano()}
+	// The parts' query and row bound (readOrderedJSONMetricSpan's), so the slot is the one a part would wait for.
+	params := url.Values{"query": {query}, "limit": {strconv.Itoa(reader.limit + 1)}, "start": {from.UTC().Format(time.RFC3339Nano)},
+		"end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	partCtx := context.WithValue(ctx, statsSplitGroupKey{}, true)
+	chunks := timeChunks[*orderedJSONRowReader]{
+		readers: orderedJSONRowReaders,
+		read:    read,
+		split: func(ctx context.Context, s timeSpan, over *orderedJSONRowReader) []timeSpan {
+			if over != nil && over.firstRowOver {
+				return nil // a row alone passes the bound: the span keeps its read's error
+			}
+			return splitTimeSpan(s, p.orderedJSONOverParts(ctx, query, s, over))
+		},
+		add: func(_ timeSpan, part *orderedJSONRowReader) error {
+			return p.mergeOrderedJSONGridChunk(ctx, reader, part.series)
+		},
+	}
+	if parts, release, ok := p.orderedJSONRowsSplit(ctx, reader, window, params); ok {
+		// Read in parts side by side from the start (ordered_json_rows_split.go), under one heavy-query slot.
+		defer p.statsSplitActive.Store(false)
+		if release == nil {
+			admission, err := p.admitBackendRequest(ctx, "/select/logsql/query", params)
+			if err != nil {
+				return err
+			}
+			release = admission.Release
+		}
+		defer release()
+		chunks.readers = parts
+		return chunks.run(partCtx, splitTimeSpan(window, int64(parts)))
+	}
 	whole, over, err := read(ctx, window)
 	if !over {
 		if err != nil {
@@ -164,28 +196,18 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 		}
 		return p.mergeOrderedJSONGridChunk(ctx, reader, whole.series)
 	}
-	// The parts' query and row bound (readOrderedJSONMetricSpan's), so the slot is the one a part would wait for.
-	params := url.Values{"query": {query}, "limit": {strconv.Itoa(reader.limit + 1)}, "start": {from.UTC().Format(time.RFC3339Nano)},
-		"end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	if whole.firstRowOver {
+		// One row alone passes the bound: every span holding it would too, so the window is not split.
+		return err
+	}
 	admission, admitErr := p.admitBackendRequest(ctx, "/select/logsql/query", params)
 	if admitErr != nil {
 		return admitErr
 	}
 	defer admission.Release()
-	partCtx := context.WithValue(ctx, statsSplitGroupKey{}, true)
 	parts := splitTimeSpan(window, p.orderedJSONOverParts(partCtx, query, window, whole))
 	if len(parts) < 2 {
 		return err
-	}
-	chunks := timeChunks[*orderedJSONRowReader]{
-		readers: orderedJSONRowReaders,
-		read:    read,
-		split: func(ctx context.Context, s timeSpan, over *orderedJSONRowReader) []timeSpan {
-			return splitTimeSpan(s, p.orderedJSONOverParts(ctx, query, s, over))
-		},
-		add: func(_ timeSpan, part *orderedJSONRowReader) error {
-			return p.mergeOrderedJSONGridChunk(ctx, reader, part.series)
-		},
 	}
 	return chunks.run(partCtx, parts)
 }
@@ -212,6 +234,9 @@ func (p *Proxy) orderedJSONOverParts(ctx context.Context, query string, s timeSp
 	rows, lineBytes, ok := p.orderedJSONSpanRows(ctx, query, s)
 	if !ok {
 		return parts
+	}
+	if rows <= 1 {
+		return 1 // a span of one row cannot be split into reads that fit better
 	}
 	bytes := over.maxBytes
 	if decoded := p.decodedBodyLimit(); decoded > 0 && decoded < bytes {

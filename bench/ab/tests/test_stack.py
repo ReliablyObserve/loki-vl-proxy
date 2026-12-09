@@ -101,6 +101,24 @@ class SeedFailureEvidenceTest(unittest.TestCase):
             st.seed(90000, 123456, 15000)
         self.assertEqual(events, ["generator", "final-flush", (33456, 123456, 15000)])
 
+    def test_reads_before_the_flush_run_after_the_last_push_and_never_fail_the_seed(self):
+        for failing in (False, True):
+            with self.subTest(failing=failing):
+                st, events = stack.Stack("proof"), []
+
+                def before():
+                    events.append("before-flush")
+                    if failing:
+                        raise OSError("connection refused")
+                st.before_flush = before
+                with mock.patch.object(stack.subprocess, "run", side_effect=lambda *a, **kw: events.append("generator")), \
+                        mock.patch.object(stack.urllib.request, "urlopen",
+                                          side_effect=lambda *a, **kw: events.append("final-flush") or mock.MagicMock()), \
+                        mock.patch.object(st, "wait_equal_counts", side_effect=lambda *args: events.append("counts")), \
+                        mock.patch.object(stack, "log"):
+                    st.seed(90000, 123456, 15000)
+                self.assertEqual(events, ["generator", "before-flush", "final-flush", "counts"])
+
     def test_capture_precedes_backend_teardown_and_preserves_completed_tree(self):
         st = stack.Stack("proof")
         events = []

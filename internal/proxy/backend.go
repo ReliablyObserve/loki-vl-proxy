@@ -474,6 +474,9 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err := refuseDrilldownCacheOnly(ctx); err != nil {
 		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // ended before it was sent: no VictoriaLogs call to send or record
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {
@@ -526,6 +529,9 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	}
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
+		if p.abandonedByProxy(ctx, path, duration) {
+			return nil, err
+		}
 		mappedStatus := upstreamErrorStatus(ctx, err)
 		p.observeUpstreamFailure(ctx, http.MethodGet, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		if shouldRecordBreakerFailure(ctx, err) {
@@ -658,6 +664,9 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	if err := refuseDrilldownCacheOnly(ctx); err != nil {
 		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // ended before it was sent: no VictoriaLogs call to send or record
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {
@@ -704,6 +713,9 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	duration := time.Since(start)
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
+		if p.abandonedByProxy(ctx, path, duration) {
+			return nil, err
+		}
 		mappedStatus := upstreamErrorStatus(ctx, err)
 		p.observeUpstreamFailure(ctx, http.MethodPost, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		return nil, err

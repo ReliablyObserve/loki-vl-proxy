@@ -315,7 +315,12 @@ func (p *Proxy) nativeCoalescerKey(prefix string, ctx context.Context, params ur
 func (p *Proxy) vlGetMetadataCoalesced(ctx context.Context, path string, params url.Values) (int, []byte, error) {
 	key := p.vlMetadataCoalesceKey(ctx, path, params)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
-		return p.vlGetInner(callCtx, path, params)
+		// The time a row count of this query is compared with (budgetedInventoryCount).
+		done, ok := p.startInventoryListing(ctx, params.Get("query")), false
+		defer func() { done(ok) }()
+		resp, err := p.vlGetInner(callCtx, path, params)
+		ok = err == nil && resp != nil && resp.StatusCode < 400
+		return resp, err
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
 		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")

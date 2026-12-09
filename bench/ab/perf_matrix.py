@@ -51,6 +51,7 @@ Run each proxy build on a port you have verified you own and with a unique
 -admin-listen; see bench/ab/README.md.
 """
 import argparse
+import base64
 import hashlib
 import heapq
 import json
@@ -889,6 +890,31 @@ def lower_reference_reread(targets, shape, query, secs, step, end, tenant, timeo
     return record
 
 
+# Loki answers detected_labels for a window in its newest hours from the ingesters only, and the seed's /flush
+# (chunk_retain_period 0s) leaves them empty: after it, Loki answers {} for every such window and its
+# "drilldown detected labels" 1h row has no Loki answer (perf-smoke runs 47955868084 to 48095588777). The Loki
+# requests of a shape's pre_flush_loki_ranges are sent once every line is in and before the /flush, while the
+# ingesters hold the window as a live Loki's do (pr_smoke.capture_pre_flush_loki); the matrix reads them in place
+# of sending them. Only the same URL with the same headers, only a 200 answer: anything else is sent as before.
+def read_pre_flush_loki(path):
+    """{url: recorded reply} from pr_smoke.capture_pre_flush_loki's file, or {} without one."""
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return {r["url"]: r for r in json.load(f).get("replies", [])}
+
+
+def pre_flush_reply(recorded, shape, rname, url, headers):
+    """(status, body, seconds, started, None) recorded before the flush for this request, or None."""
+    reply = recorded.get(url) if rname in shape.get("pre_flush_loki_ranges", ()) else None
+    if not reply or reply.get("headers") != headers or reply.get("status") != 200:
+        return None
+    body = base64.b64decode(reply.get("body_b64", ""))
+    if answer_proof(200, body, shape) != "answer":
+        return None
+    return 200, body, reply["seconds"], reply["at"], None
+
+
 def request(url, headers, tenant, timeout):
     status, body, seconds, started, _ = request_full(url, headers, tenant, timeout)
     return status, body, seconds, started
@@ -1108,6 +1134,10 @@ def main():
     ap.add_argument("--known-timeouts", default="", metavar="RAW.json",
                     help="raw file of an earlier pass of the same set: a shape and range whose Loki request timed out "
                          "there is not sent to Loki again (its rows repeat the timeout, marked skipped)")
+    ap.add_argument("--pre-flush-loki", default="", metavar="JSON",
+                    help="Loki replies recorded before the seed's /flush (pr_smoke.capture_pre_flush_loki): a shape's "
+                         "Loki request at a range it lists in pre_flush_loki_ranges is answered from them, when one was "
+                         "recorded for the same URL and headers and is a 200 answer; any other request is sent")
     ap.add_argument("--pause", type=float, default=0.0, metavar="SECONDS",
                     help="wait this long after every request (default 0: sampling does not need it)")
     ap.add_argument("--flush-before-run0", action="append", default=[], metavar="URL",
@@ -1179,6 +1209,7 @@ def main():
     sampler = CPUSampler(args.container)
     sampler.start()
     timed_out = read_known_timeouts(args.known_timeouts)
+    pre_flush = read_pre_flush_loki(args.pre_flush_loki)
     restart0, rows, timings, timeouts, aborted = restarts(), [], [], [], False
     exact_repeats, stitch_failed = [], set()
     pair, quiet_waited = 0, 0.0
@@ -1234,7 +1265,9 @@ def main():
                     headers = request_headers(shape)
                     metered = args.proxy_metrics and tname != REFERENCE_TARGET
                     before = reuse.scrape(base) if metered else None
-                    status, body, dt, t0, calls = request_full(url, headers, args.tenant, args.timeout)
+                    recorded = (pre_flush_reply(pre_flush, shape, rname, url, headers)
+                                if tname == REFERENCE_TARGET else None)
+                    status, body, dt, t0, calls = recorded or request_full(url, headers, args.tenant, args.timeout)
                     after = reuse.scrape(base) if before is not None else None
                     if args.pause:
                         time.sleep(args.pause)
@@ -1244,6 +1277,8 @@ def main():
                                                   query.lstrip().startswith(("topk", "bottomk"))),
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
+                    if recorded:
+                        row["loki_source"] = "pre-flush"
                     if args.range_plan and run == 0:
                         row["body_sha256"] = hashlib.sha256(body).hexdigest()
                         row["request_url"] = url
