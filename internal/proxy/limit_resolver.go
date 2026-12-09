@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -41,6 +42,9 @@ const (
 	flagJSONErrorCheckMemoMaxTextBytes = "-json-error-check-memo-max-text-bytes"
 
 	flagMetadataSeriesMaxReadRows = "-structured-metadata-series-max-read-rows"
+
+	flagInventoryCountBudget  = "-inventory-count-budget"
+	flagInventoryCountSlowFor = "-inventory-count-slow-for"
 )
 
 var boundFlags = [limitspec.Count]string{
@@ -59,6 +63,8 @@ var boundFlags = [limitspec.Count]string{
 	limitspec.JSONErrorMemoTextBytes: flagJSONErrorCheckMemoMaxTextBytes,
 	limitspec.MetadataSeriesReadRows: flagMetadataSeriesMaxReadRows,
 	limitspec.QuerySeries:            flagMaxStatsQuerySeries,
+	limitspec.InventoryCountBudget:   flagInventoryCountBudget,
+	limitspec.InventoryCountSlowFor:  flagInventoryCountSlowFor,
 }
 
 // boundWhat names what each bound counts, for the request error log line.
@@ -78,6 +84,8 @@ var boundWhat = [limitspec.Count]string{
 	limitspec.JSONErrorMemoTextBytes: "bytes of the longest query text remembered",
 	limitspec.MetadataSeriesReadRows: "rows of one VictoriaLogs read with the structured-metadata series identity",
 	limitspec.QuerySeries:            "series of one metric answer",
+	limitspec.InventoryCountBudget:   "wait for one label inventory row count",
+	limitspec.InventoryCountSlowFor:  "time a scope with a slow row count lists without counting",
 }
 
 // requestBounds are the values of the resolver's bounds for one request.
@@ -101,6 +109,8 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.JSONErrorMemoBytes] = int64(l.JSONErrorCheckMemoMaxBytes)
 	b.values[limitspec.JSONErrorMemoTextBytes] = int64(l.JSONErrorCheckMemoMaxTextBytes)
 	b.values[limitspec.MetadataSeriesReadRows] = int64(l.MetadataSeriesReadRows)
+	b.values[limitspec.InventoryCountBudget] = int64(l.InventoryCountBudget)
+	b.values[limitspec.InventoryCountSlowFor] = int64(l.InventoryCountSlowFor)
 	return b
 }
 
@@ -241,6 +251,26 @@ func boundField(l *executionLimits, id limitspec.ID) *int {
 	default:
 		return &l.MetricEvalPoints
 	}
+}
+
+// answeredLimitFlag is the flag of the limits registry bound behind a failure a client is answered with, the one name
+// the error layer and the step layer count it under (noteFailureAnswered, stepFixableReason), decided by the error's
+// type, never its text: a typed limit answer's own flag, or the bound of an untyped body or row bound error; "" for
+// any other failure.
+func answeredLimitFlag(err error, typed *lokierr.Error) string {
+	if typed != nil {
+		if flag, _, ok := typed.Limit(); ok {
+			return flag
+		}
+		return ""
+	}
+	if errors.Is(err, errBodyTooLarge) {
+		return flagBackendMaxBufferedResponseBytes
+	}
+	if _, ok := asType[*rowLimitError](err); ok {
+		return flagManualRangeMetricRowLimit
+	}
+	return ""
 }
 
 // recordBoundFallback counts a request that one of the JSON parser error check's internal bounds held back: the

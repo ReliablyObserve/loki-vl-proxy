@@ -1,0 +1,43 @@
+id: semantics/window-read-repeated-once
+title: A failed query_range window read is repeated by one retry, never at the same deadline
+pending: true
+proves:
+  - status-502
+  - backend-deadlines-and-cancellation
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  The window reads of a log query_range repeated failures on top of the
+  shared backend retry (semantics/transient-backend-failure-is-retried): a
+  502 outage cost 21 VictoriaLogs calls where the shared retry sends 3, and a
+  read that ended at a deadline (the window timeout, the client timeout, a
+  front proxy's 504) was repeated at the same deadline. A window read is now
+  repeated only for a failure no layer below repeats (a VictoriaLogs 500) and
+  that is no deadline. Fewer windows at once after a deadline, 429 or 503
+  stays: that is a smaller read for an overloaded backend, not a repeat. A
+  lost backend (502, no answer) that the shared retry already repeated is not
+  read again. Every repeated read is counted by reason
+  (loki_vl_proxy_internal_operation_total{operation="backend_retry_reason"}).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api"}'
+  headers:
+    X-Scope-OrgID: "0"
+  setup: |
+    TestBackendRetry_WindowFaultInjection (internal/proxy): four one-hour windows read
+    one and four at a time, the shared retry on, against a fake VictoriaLogs
+    that fails each read with a 502 outage, a 502 blip, a front proxy's 504,
+    a read slower than the window timeout, one 500, and a 503 for a read
+    that arrives while another runs.
+  verify:
+    blocked_by: fault
+    reason: "a backend that fails on purpose"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    The client's status and text are the same as before for every mode (500,
+    200, 504, 504, 200, 200), with no VictoriaLogs text; VictoriaLogs calls:
+    502 outage 21 -> 3, 504 21 -> 3, slow 4 -> 1, the others unchanged.

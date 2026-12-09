@@ -57,6 +57,13 @@ var limitInternalCapacities = map[string]string{
 	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
 	// a filter missing from it is built again, so no request is refused and no answer changes.
 	"seriesSpecCacheMax": "memo size of rebuilt series filters",
+	// The memo of projected unpack trees and texts (numeric_unpack_projection.go): a text past it is built again from
+	// its tree, so no request is refused and no answer changes.
+	"numericProjectionMemoMax": "memo size of projected unpack trees and texts",
+	// The listing times and cut counts of the inventory count budget (metadata_inventory_count_budget.go), in each
+	// replica's memory: a full map drops one entry, and that scope's next count waits only the -inventory-count-budget
+	// floor until its next listing. A count only confirms a bucket, so no label answer depends on it.
+	"inventoryScanTimesMax": "memo size of listing times and cut counts of the inventory count budget",
 }
 
 // limitSiteCategories are the ratchet's categories:
@@ -70,6 +77,9 @@ type limitSitesFile struct {
 	Description string                    `json:"description"`
 	Totals      map[string]int            `json:"totals"`
 	Files       map[string]map[string]int `json:"files"`
+	// UnrecordedLimitAnswers are the route cells of TestLimitHitsCountedOnEveryRoute whose limit answer is not counted
+	// in loki_vl_proxy_limit_hits_total: a list that may only shrink.
+	UnrecordedLimitAnswers []string `json:"unrecorded_limit_answers"`
 }
 
 type limitSiteCounts map[string]map[string]int
@@ -240,7 +250,7 @@ func TestLimitSites(t *testing.T) {
 		err = json.Unmarshal(raw, &want)
 	}
 	if os.Getenv("LVP_LIMIT_SITES_UPDATE") == "1" {
-		got.Description = want.Description
+		got.Description, got.UnrecordedLimitAnswers = want.Description, want.UnrecordedLimitAnswers
 		out, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
 			t.Fatal(err)
@@ -289,6 +299,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
 		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
 		limitspec.QuerySeries:            "QuerySeries",
+		limitspec.InventoryCountBudget:   "InventoryCountBudget",
+		limitspec.InventoryCountSlowFor:  "InventoryCountSlowFor",
 	}
 	name, ok := names[id]
 	if !ok {

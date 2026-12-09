@@ -1,0 +1,63 @@
+id: quality/numeric-filter-unpack-projection
+title: The range read of a number filter after a parser unpacks only the fields it reads
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Issue #2010: a metric that compares a parsed field as a number after one `| json` or `| logfmt` parser sent a bare
+  `| unpack_json` (or `| unpack_logfmt`) on its marked range read, so VictoriaLogs wrote every key of every line to
+  answer a count that reads two or three of them.
+
+  The marked `stats_query_range` read now names the fields its pipes read, `| unpack_json fields (method, status, ...)
+  keep_original_fields`, built on the lowering's typed tree (logsql.ProjectUnpack, default deny). Raw-row reads,
+  instant requests, `bytes_over_time` and `bytes_rate` bucket reads and any read the analysis does not know keep the
+  whole unpack. keep_original_fields keeps a stored field of a read name over the line's key, as Loki does; the
+  issue's skip_empty_results covers the empty key only.
+
+  Measured with VictoriaLogs run in process (test/oracle/vl serve), 200,000 JSON lines of 24 keys, p50 projected
+  against whole, 2026-12-07: `status >= 400` by method 0.92 (v1.54.0) and 0.91 (v1.49.0), `status == 200` 0.85 and
+  0.83, `size > 10KB` 1.00 and 0.94 (TestNumericUnpackProjectionVLCost, LVP_VL_COST=1).
+
+  TestNumericUnpackProjectionMatchesLoki replays Loki's recorded answers and fails when the read sent is not the
+  recorded projected one.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (method) (rate({service_name="api-gateway"} | json | status >= 400 [5m]))'
+    start: now-6h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    JSON bodies with numeric status and a method key (the log generator's api-gateway).
+  verify:
+    met_by: stack
+    evidence: "test/e2e-compat/log-generator.py writes status and method as keys of the JSON bodies of api-gateway; bench/ab/shapes.json set numeric-filter-guard shape NG3 is this request."
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values; the range read sent to VictoriaLogs names the unpacked fields.
+gap:
+  status: fixed
+  fixed_by: '#2036'
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a VictoriaLogs read cost change: the panel is the same'
+  effort: M
+  area: 'internal/logsql/unpack_projection.go ProjectUnpack, UnpackProjection; internal/proxy/numeric_unpack_projection.go; internal/queryplan/lower PlanQueryRead'
+  loki: 'none: Loki parses each line once'
+  proxy: 'the marked range read unpacked every key of every line'
+  planned_test: 'querycorpus TestNumericUnpackProjectionMatchesLoki, TestNumericUnpackProjectionVLCost (LVP_VL_COST=1); proxy TestNumericCountingReadProjectsTheUnpack, TestNumericCountingReadKeepsTheWholeUnpack; bench/ab set numeric-filter-guard shapes NG2, NG3, NG4'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

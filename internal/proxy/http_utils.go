@@ -589,19 +589,28 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 	// A failure the step layer may answer at a coarser step is logged and held by it when it answers it after all
 	// (step_adapt.go).
 	if !holdStepFixable(ctx, err, typed, status, text) {
-		p.logRequestError(ctx, status, text, err, typed)
-		recordFlightFailure(ctx, err, status, typed)
-		if typed != nil {
-			if flag, _, isLimit := typed.Limit(); isLimit {
-				p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
-			}
-		}
+		p.noteFailureAnswered(ctx, status, text, err, typed)
 	}
 	shape(w, status, text)
 	if rec, ok := w.(failureRecorder); ok {
 		rec.recordFailure(err)
 	}
 	return status
+}
+
+// noteFailureAnswered records a failure a client got, once per request: the request error line, the hold for the error
+// cache, and, when a bound of the limits registry answered the request, loki_vl_proxy_limit_hits_total under the
+// bound's flag (answeredLimitFlag). The error layer calls it as it writes the answer; the step layer calls it when it
+// answers a failure it held after all (answerHeldFailure), so every route that answers a limit failure counts it here.
+func (p *Proxy) noteFailureAnswered(ctx context.Context, status int, text string, err error, typed *lokierr.Error) {
+	p.logRequestError(ctx, status, text, err, typed)
+	recordFlightFailure(ctx, err, status, typed)
+	if status == lokierr.StatusClientClosedRequest || status == http.StatusGatewayTimeout {
+		return // the client went away or the request ran out of time: no bound answered it
+	}
+	if flag := answeredLimitFlag(err, typed); flag != "" {
+		p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
+	}
 }
 
 // failureRecorder is a writer that keeps the error behind the answer written

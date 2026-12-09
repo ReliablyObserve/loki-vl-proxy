@@ -81,6 +81,27 @@ GENERATOR = "test/e2e-compat/log-generator.py"
 # about 75 lines/s across the generator's services (the live generator's rate
 # on the e2e stack), one batch -- a new set of pod streams -- per 10 s.
 HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the CI job timeout
+# Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
+SEED_ATTEMPTS = 3
+# Flags the A/B Loki runs with on top of the stack's (configure_history; the shared e2e config is not touched):
+# gRPC messages up to 128 MiB between the querier and the frontend, the server limits and the querier's
+# query_frontend_grpc_client and query_scheduler_grpc_client (100 MiB by default; Loki refuses to start when the
+# older grpc_client_config, -querier.frontend-client.*, is set next to them). A sharded inner result travels in one
+# message: B2 1h ending 4 min past the hour (a 56 min split at step 5s) sent 93,196,813 bytes, the 64 MiB server limit
+# refused it ("received message larger than max"), the querier retried until the client timed out at 180 s
+# (perf-smoke; reproduced on a local stack in both profiles), while the same query ending 28 min past the hour
+# answered in 4-5 s. 128 MiB holds that message with room; a larger limit buys nothing measured (B2 24h runs
+# Loki out of memory at 8 and 10 GiB with 64 MiB and with 128 MiB alike). The shared config's own limit was raised
+# from 8 to 64 MiB for the same reason.
+LOKI_GRPC_MSG_BYTES = 128 << 20
+LOKI_AB_FLAGS = (
+    f"-server.grpc-max-recv-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",
+    f"-server.grpc-max-send-msg-size-bytes={LOKI_GRPC_MSG_BYTES}",
+    *(f"-querier.{client}.grpc-max-{way}-msg-size={LOKI_GRPC_MSG_BYTES}"
+      for client in ("frontend-grpc-client", "scheduler-grpc-client") for way in ("recv", "send")),
+)
+# Loki recreations of a profile move (Stack.set_profile) when the new process exits on its own.
+PROFILE_ATTEMPTS = 3
 BACKFILL_BATCH = 60
 BACKFILL_INTERVAL = 10
 SELECTOR = '{env="production"}'
@@ -163,6 +184,7 @@ class Stack:
                  no_level_label=False, profile="aligned"):
         self.project, self.loki_port, self.vl_port, self.root = project, loki_port, vl_port, root
         self.no_level_label = no_level_label  # seed rows whose level lives only in the line
+        self.before_flush = None  # called by seed() after the last push, before Loki's /flush
         self.history_overlays = {}
         self.extra_overlays = list(overlays)  # further compose files after OVERLAY (relative to root)
         self.profile = profile_check(profile)
@@ -188,7 +210,10 @@ class Stack:
         return [*PROFILE_OVERLAYS[self.profile], *self.extra_overlays, *self.history_overlays.get(self.profile, ())]
 
     def configure_history(self, out, profiles, oldest_age):
-        """Override only retention in this A/B project's resolved backend commands, across Loki restarts."""
+        """Override only retention in this A/B project's resolved backend commands, across Loki restarts.
+
+        Loki also runs with LOKI_AB_FLAGS (larger gRPC messages between its querier and its frontend). The shared
+        e2e config is not touched."""
         days = max(1, math.ceil((oldest_age + HISTORY_MARGIN_S) / 86400))
         original_profile = self.profile
         try:
@@ -212,6 +237,9 @@ class Stack:
                                 continue
                             command.remove(current)
                         command.append(f"{flag}={duration}")
+                    if service == "loki":
+                        names = {flag.split("=", 1)[0] for flag in LOKI_AB_FLAGS}
+                        command = [x for x in command if x.split("=", 1)[0] not in names] + list(LOKI_AB_FLAGS)
                     overlay[service] = {"command": command}
                 path = os.path.abspath(os.path.join(out, f"fixture-retention-{profile}.json"))
                 with open(path, "w") as f:
@@ -255,15 +283,40 @@ class Stack:
             raise RuntimeError("--loki-uncached replaces Loki's whole command; it cannot be combined with moving "
                                "the stack between Loki profiles")
         self.profile = profile
-        self.compose("up", "-d", "--no-deps", "--force-recreate", "loki")
-        wait_http(f"{self.loki}/ready", 180, "Loki")
-        settings = self.loki_settings()
-        if settings != PROFILE_SETTINGS[profile]:
-            raise RuntimeError(f"Loki profile {profile}: /config says {settings}, expected {PROFILE_SETTINGS[profile]}")
-        if window:
-            self.wait_equal_counts(window[0], window[1], timeout)
-        log(f"Loki profile {profile}: {settings}")
-        return settings
+        for attempt in range(1, PROFILE_ATTEMPTS + 1):
+            # Recreating Loki pushes nothing: a Loki that exited on its own (loki_crash) is recreated again on the
+            # same data, at most PROFILE_ATTEMPTS times, and the profile runs only on a process that has not.
+            self.compose("up", "-d", "--no-deps", "--force-recreate", "loki")
+            try:
+                wait_http(f"{self.loki}/ready", 180, "Loki")
+                settings = self.loki_settings()
+                if settings != PROFILE_SETTINGS[profile]:
+                    raise RuntimeError(f"Loki profile {profile}: /config says {settings}, "
+                                       f"expected {PROFILE_SETTINGS[profile]}")
+                if window:
+                    self.wait_equal_counts(window[0], window[1], timeout)
+            except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
+                crash, failure = self.loki_crash(), error
+                if not crash or attempt == PROFILE_ATTEMPTS:
+                    raise
+            else:
+                crash = self.loki_crash()
+                if not crash:
+                    if self.loki_restart_count():
+                        failure = RuntimeError(f"Loki restarted without a panic (killed for memory?) after it was "
+                                               f"moved to {profile}: the profile would not run on the process "
+                                               f"that was checked")
+                        self.capture_backends(f"profile-{profile}", "set_profile", failure)
+                        raise failure
+                    log(f"Loki profile {profile}: {settings}")
+                    return settings
+                failure = RuntimeError(f"Loki exited on its own after it was moved to {profile} ({crash})")
+                if attempt == PROFILE_ATTEMPTS:
+                    raise failure
+            self.capture_backends(f"profile-{profile}-attempt{attempt}", "set_profile", failure)
+            log(f"Loki profile {profile}: attempt {attempt} of {PROFILE_ATTEMPTS}: Loki exited on its own ({crash}); "
+                f"recreating it on the same data")
+        raise AssertionError("unreachable")
 
     def loki_settings(self):
         """The two settings that differ between the profiles, as Loki reports them on /config."""
@@ -273,6 +326,79 @@ class Stack:
     def restart_count(self):
         out = subprocess.check_output(["docker", "inspect", self.vl_container, "--format", "{{.RestartCount}}"], text=True)
         return int(out.strip())
+
+    def loki_restart_count(self):
+        """How often Docker restarted this Loki container (restart: unless-stopped). A recreated container
+        (set_profile, a fresh stack) starts at 0."""
+        out = subprocess.check_output(["docker", "inspect", self.loki_container, "--format", "{{.RestartCount}}"],
+                                      text=True, env=self.env, timeout=10)
+        return int(out.strip())
+
+    def loki_crash(self):
+        """A description of the Loki process panicking during this container's life, or "".
+
+        Loki 3.7.10 can exit with a nil-pointer panic in the pattern ingester's push tee (grafana/loki#23075: whether
+        a process holds the nil depends on the order its modules start in), and Docker restarts it; a request in
+        flight then fails (the seed's RemoteDisconnected on run 48157592199). Only that is retried, so a restart
+        counts only with a "panic:" line in the container's log, which outlives the restart. A process killed for
+        memory leaves none (and after the restart Docker's OOMKilled and exit code describe the new process): B2 24h
+        killed a Loki capped at 8 and at 10 GiB that way, a stack too small, reported and never retried. "" when
+        Docker cannot be asked."""
+        try:
+            out = subprocess.run(["docker", "inspect", self.loki_container, "--format",
+                                  "{{.RestartCount}} {{.State.OOMKilled}} {{.State.Status}} {{.State.ExitCode}}"],
+                                 capture_output=True, text=True, check=False, timeout=10, env=self.env).stdout.split()
+            restarts, oom, status, code = int(out[0]), out[1] == "true", out[2], out[3]
+            if oom or not (restarts or status in ("restarting", "exited", "dead")):
+                return ""
+            logs = subprocess.run(["docker", "logs", self.loki_container], capture_output=True, text=True,
+                                  check=False, timeout=60, env=self.env)
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            return ""
+        panic = next((line.strip() for line in (logs.stdout + logs.stderr).splitlines() if line.startswith("panic:")), "")
+        if not panic:
+            return ""
+        return f"restarts={restarts} status={status} exit_code={code} {panic[:200]}"
+
+    def seed_fresh(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL, attempts=None):
+        """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt; the attempt count.
+
+        A Loki that exited mid-seed may or may not have stored the push that was in flight, and VictoriaLogs keeps a
+        repeated line where Loki may not: a push sent again could leave the two backends unequal. So nothing is sent
+        again on the same stack: the whole seed restarts on empty volumes. Any other failure (a refused push, counts
+        that never agree, a Loki killed without a panic, for memory) ends the run on its first attempt. Each failed attempt keeps its own evidence
+        (capture_seed_failure). Takes seed()'s arguments (daily.py passes its own batch and interval)."""
+        attempts = attempts or SEED_ATTEMPTS
+        for attempt in range(1, attempts + 1):
+            self.seed_attempt = attempt
+            try:
+                self.seed(seconds, end, timeout, batch, interval)
+            except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
+                crash = self.loki_crash()
+                if not crash or attempt == attempts:
+                    raise
+                what = f"failed ({type(error).__name__})"
+            else:
+                # A Loki that exited after the last push (in the flush or the count wait) and came back may still
+                # count every line, but the first profile is to run on the process the seed wrote to.
+                crash = self.loki_crash()
+                if not crash:
+                    if self.loki_restart_count():
+                        error = RuntimeError("Loki restarted during the seed without a panic (killed for memory?): "
+                                             "the first profile would not run on the process the seed wrote to")
+                        self.capture_seed_failure(error)
+                        raise error
+                    return attempt
+                error = RuntimeError(f"Loki exited on its own during the seed ({crash})")
+                self.capture_seed_failure(error)
+                if attempt == attempts:
+                    raise error
+                what = "finished"
+            log(f"seed attempt {attempt} of {attempts} {what} and Loki exited on its own ({crash}); "
+                f"seeding again on a fresh stack")
+            self.down()
+            self.up()
+        raise AssertionError("unreachable")
 
     def seed(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL):
         env = dict(os.environ, LOKI_URL=self.loki, VL_URL=self.vl, LOG_BATCH=str(batch),
@@ -284,6 +410,13 @@ class Stack:
         t0 = time.time()
         try:
             subprocess.run([sys.executable, GENERATOR], cwd=self.root, env=env, check=True, stdout=sys.stderr)
+            if self.before_flush:
+                # Every line is in, the ingesters still hold the newest hours: reads that need them go now
+                # (pr_smoke.capture_pre_flush_loki). Best effort: a read that failed is refused where it is used.
+                try:
+                    self.before_flush()
+                except Exception as error:  # noqa: BLE001
+                    log(f"reads before the flush failed ({error}); the rows that need them will say so")
             try:
                 with urllib.request.urlopen(urllib.request.Request(f"{self.loki}/flush", method="POST"), timeout=60):
                     pass  # the response body is empty; only the status matters
@@ -298,14 +431,25 @@ class Stack:
         log(f"seeded {seconds}s ending {end} in {time.time() - t0:.0f}s")
 
     def capture_seed_failure(self, error):
-        """Keep bounded backend evidence in the existing shard artifact dir."""
+        """Keep bounded backend evidence of a failed seed attempt in the shard artifact dir: seed-<profile>-*, and
+        seed-<profile>-attempt<n>-* for a later attempt of seed_fresh."""
+        attempt = getattr(self, "seed_attempt", 1)
+        self.capture_backends(f"seed-{self.profile}" + (f"-attempt{attempt}" if attempt > 1 else ""), "seed", error,
+                              extra={"attempt": attempt})
+
+    def capture_backends(self, prefix, phase, error=None, extra=None):
+        """Bounded backend evidence in the shard artifact dir: <prefix>-backends.json (each container's state, its
+        restart count and whether it was OOM-killed) and <prefix>-<backend>.log (the log tail). Best effort: it
+        never raises, so it cannot replace the failure it documents."""
         if not self.artifact_dir:
             return
         out = self.artifact_dir
+        what = type(error).__name__ if error is not None else "evidence"
         try:
             os.makedirs(out, exist_ok=True)
-            evidence = {"phase": "seed", "profile": self.profile, "error_type": type(error).__name__,
-                        "error": str(error), "backends": {}}
+            evidence = {"phase": phase, "profile": self.profile, **(extra or {}),
+                        "error_type": type(error).__name__ if error is not None else None,
+                        "error": str(error) if error is not None else None, "backends": {}}
             state_format = ('{"status":{{json .State.Status}},"oom_killed":{{.State.OOMKilled}},'
                             '"exit_code":{{.State.ExitCode}},"error":{{json .State.Error}},'
                             '"started_at":{{json .State.StartedAt}},"finished_at":{{json .State.FinishedAt}},'
@@ -323,14 +467,15 @@ class Stack:
                         row["state"] = json.loads(result.stdout)
                 except Exception as inspect_error:  # diagnostics must not mask the original failure
                     row["inspect_error"] = str(inspect_error)
-                name = f"seed-{self.profile}-{backend}.log"
+                name = f"{prefix}-{backend}.log"
                 row["log_file"] = name
                 try:
                     path = os.path.join(out, name)
                     # Stream to disk rather than buffering backend logs while
-                    # diagnosing possible memory pressure. Keep only the tail.
+                    # diagnosing possible memory pressure. Keep only the tail:
+                    # enough lines for a crash's stack trace and the restart after it.
                     with open(path, "wb") as target:
-                        result = subprocess.run(["docker", "logs", "--timestamps", "--tail", "200", container],
+                        result = subprocess.run(["docker", "logs", "--timestamps", "--tail", "1000", container],
                                                 stdout=target, stderr=subprocess.STDOUT, check=False, timeout=10,
                                                 env=self.env)
                     row["log_exit"] = result.returncode
@@ -343,11 +488,11 @@ class Stack:
                         row["log_truncated"] = True
                 except Exception as log_error:  # keep collecting the other backend
                     row["log_error"] = str(log_error)
-            with open(os.path.join(out, f"seed-{self.profile}-backends.json"), "w") as target:
+            with open(os.path.join(out, f"{prefix}-backends.json"), "w") as target:
                 json.dump(evidence, target, indent=2)
-            log(f"seed failure diagnostics: seed-{self.profile}-backends.json and backend log tails")
+            log(f"{phase} diagnostics: {prefix}-backends.json and backend log tails")
         except Exception as capture_error:
-            log(f"seed diagnostics failed ({capture_error}); preserving original {type(error).__name__}")
+            log(f"{phase} diagnostics failed ({capture_error}); preserving original {what}")
 
     def counts(self, start, end, slice_s):
         """Lines per slice (T-slice, T] on each backend, for every step-aligned T in (start, end].
@@ -451,6 +596,7 @@ def build_and_seed(st, builds, seed_args):
 
     The seed, time window, density and backend limits are unchanged. A failed
     build never starts ingest. Completed trees remain available for teardown.
+    The seed is seed_fresh's: st.seed_attempts holds how many it took.
     """
     if builds:
         st.artifact_dir = os.path.dirname(os.path.abspath(builds[0][2]))
@@ -458,7 +604,7 @@ def build_and_seed(st, builds, seed_args):
     try:
         for name, ref, out in builds:
             trees[name] = build(ref, out)
-        st.seed(*seed_args)
+        st.seed_attempts = st.seed_fresh(*seed_args)
     except BaseException as e:
         e.trees = trees
         raise

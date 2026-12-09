@@ -31,7 +31,7 @@
     "BackendRetryAttempts": 2,
     "BackendRetryBudgetRatio": 0.1,
     "BackendRetryMaxWait": 5000000000,
-    "BackendStatsSplitMaxParts": 1,
+    "BackendStatsSplitMaxParts": 4,
     "BackendTLSSkip": false,
     "BackendTimeout": 120000000000,
     "BackendVersion": "",
@@ -129,7 +129,9 @@
       "JSONErrorCheckLookupRows": 8,
       "JSONErrorCheckMemoMaxEntries": 4096,
       "JSONErrorCheckMemoMaxBytes": 16777216,
-      "JSONErrorCheckMemoMaxTextBytes": 65536
+      "JSONErrorCheckMemoMaxTextBytes": 65536,
+      "InventoryCountBudget": 2000000000,
+      "InventoryCountSlowFor": 300000000000
     },
     "ExtraLabelFields": null,
     "FieldMappingLabelMode": "",

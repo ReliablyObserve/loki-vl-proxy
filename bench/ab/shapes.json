@@ -55,6 +55,7 @@
      "name": "NG2 count, json status >= 500",
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
@@ -63,6 +64,7 @@
      "name": "NG3 rate by method, json status >= 400",
      "query": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
@@ -71,6 +73,7 @@
      "name": "NG4 count, json status == 200",
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status == 200 [1m]))",
      "covers": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label",
       "loki_api_v1_query_range"
      ]
@@ -724,6 +727,9 @@
      "name": "drilldown detected labels",
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"api-gateway\"}",
+     "pre_flush_loki_ranges": [
+      "1h"
+     ],
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
       "User-Agent": "Grafana/13.2.1"

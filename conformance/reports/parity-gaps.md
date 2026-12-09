@@ -284,6 +284,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `profiles/stream-selector-regexp-anchoring` — A stream-selector regexp matcher matches the whole label value, on every route and for __tenant_id__ (fixed) | #909 | 0 | 0 |
 | `quality/json-label-probe-gates` — The parse-risk probes of a `\| json` metric run their key regexps only on lines that can hold the key they look for (fixed) | #1058 | 0 | 0 |
 | `quality/logfmt-parse-risk-candidates` — A `\| logfmt` metric refreshed over lines that carry the grouped label as a stored field is answered without the line-shape probe (fixed) | #1099 | 0 | 0 |
+| `quality/numeric-filter-unpack-projection` — The range read of a number filter after a parser unpacks only the fields it reads | #2036 | 0 | 0 |
 | `quality/probe-regexp-parse-cost` — The parse-risk probes and the JSON hazard filter hold no regexp class that costs VictoriaLogs milliseconds to parse | #1573 | 0 | 0 |
 | `quality/query-range-settled-steps` — a window-evaluated metric moved by a refresh or a re-run evaluates only the steps it does not hold, with the same answers, headers and 40... | #915 | 0 | 0 |
 | `quality/stats-tumbling-relabel-one-parse` — A range-equals-step answer within the pooled parser's bound is translated and relabelled in one parse, with the same series limit and answer | #1097 | 0 | 0 |
@@ -306,6 +307,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/ip-filter-json-stats-pushdown` — An ip() label filter after \| json in a metric query matches no line on the stats pushdown; Loki counts the lines in range (fixed) | #1156 | 0 | 0 |
 | `semantics/ip-label-filter-missing-label` — An ip() label filter on a label the line does not have keeps the line; Loki drops it (fixed) | #1105 | 0 | 0 |
 | `semantics/ip-line-filter-ipv4-like-loki` — An IPv4 ip() line filter keeps the lines Loki's keeps, never a substring of a longer number (fixed) | #1234 | 0 | 0 |
+| `semantics/issue-1937-parser-filter-shapes` — Every metric shape of issue #1937 over a selector whose raw rows pass the read limits answers Loki's 200 with Loki's series | #1964, #2089, #2102, #2067 | 0 | 0 |
 | `semantics/json-count-mixed-window-binary-failures` — Binary expressions with a wide parsed JSON count answer like Loki instead of the message-size error (fixed) | #1900 | 0 | 0 |
 | `semantics/json-error-filter-metric-split-pushdown` — A `\| json \| __error__=""` metric counts Loki's accepted lines from VictoriaLogs stats, reading only the doubtful lines raw (fixed) | #758 | 0 | 0 |
 | `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | #1923 | 0 | 0 |
