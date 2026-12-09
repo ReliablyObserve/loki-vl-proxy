@@ -188,7 +188,9 @@ extraArgs:
   # parallel parts on its bucket grid, under one heavy-query slot. It splits only
   # while this replica runs no other heavy call or split scan and VictoriaLogs'
   # /metrics shows no select for other clients and two free select slots per
-  # part; otherwise the scan is one call. Set 1 to read every scan as one call.
+  # part; otherwise the scan is one call. The raw-row read of a `| json` or
+  # `| logfmt` metric over at least 1h is read in up to as many time parts under
+  # the same checks. Set 1 to read every scan and raw-row read as one call.
   backend-stats-split-max-parts: "4"
   # Long-range metadata listings (stream_field_names, stream_field_values,
   # field_names, field_values, streams at or above backend-heavy-query-min-range:

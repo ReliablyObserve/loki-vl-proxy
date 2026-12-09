@@ -306,6 +306,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/ip-filter-json-stats-pushdown` — An ip() label filter after \| json in a metric query matches no line on the stats pushdown; Loki counts the lines in range (fixed) | #1156 | 0 | 0 |
 | `semantics/ip-label-filter-missing-label` — An ip() label filter on a label the line does not have keeps the line; Loki drops it (fixed) | #1105 | 0 | 0 |
 | `semantics/ip-line-filter-ipv4-like-loki` — An IPv4 ip() line filter keeps the lines Loki's keeps, never a substring of a longer number (fixed) | #1234 | 0 | 0 |
+| `semantics/issue-1937-parser-filter-shapes` — Every metric shape of issue #1937 over a selector whose raw rows pass the read limits answers Loki's 200 with Loki's series | #1964, #2089, #2102, #2067 | 0 | 0 |
 | `semantics/json-count-mixed-window-binary-failures` — Binary expressions with a wide parsed JSON count answer like Loki instead of the message-size error (fixed) | #1900 | 0 | 0 |
 | `semantics/json-error-filter-metric-split-pushdown` — A `\| json \| __error__=""` metric counts Loki's accepted lines from VictoriaLogs stats, reading only the doubtful lines raw (fixed) | #758 | 0 | 0 |
 | `semantics/json-error-labels-on-log-rows` — A log line a `\| json` stage rejects carries Loki's __error__ and __error_details__ in the log answer | #1923 | 0 | 0 |
