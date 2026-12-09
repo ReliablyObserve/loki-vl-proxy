@@ -40,13 +40,25 @@ class BuildAndSeedResourcesTest(unittest.TestCase):
             self.assertEqual(events, [b[2] for b in builds])
             self.assertEqual(args, (90000, 123456, 15000))
             events.append("seed")
+            return 2
 
-        st.seed.side_effect = seed
+        st = mock.create_autospec(stack.Stack, instance=True)  # holds the call to seed_fresh's real signature
+        st.seed_fresh.side_effect = lambda *args: seed(*args[:3])
         with mock.patch.object(stack, "build", side_effect=build):
             trees = stack.build_and_seed(st, builds, (90000, 123456, 15000))
         self.assertEqual(trees, {"pr": "/tree/pr", "base": "/tree/old"})
         self.assertEqual(st.artifact_dir, "/tmp/proof")
         self.assertEqual(events[-1], "seed")
+        self.assertEqual(st.seed_attempts, 2)
+
+    def test_the_daily_seed_arguments_reach_seed(self):
+        """daily.py seeds with its own batch and interval (run 48182632161: seed_fresh took three, daily gave five)."""
+        st = stack.Stack("proof")
+        with mock.patch.object(stack, "build", return_value="/tree/main"), mock.patch.object(st, "seed") as seed, \
+                mock.patch.object(st, "loki_crash", return_value=""), mock.patch.object(st, "loki_restart_count", return_value=0):
+            stack.build_and_seed(st, [("main", None, "/tmp/proof/proxy-main")], (90000, 123456, 15000, 120, 30))
+        seed.assert_called_once_with(90000, 123456, 15000, 120, 30)
+        self.assertEqual(st.seed_attempts, 1)
 
     def test_failed_build_does_not_start_ingest_and_keeps_completed_trees(self):
         st = mock.Mock()
@@ -57,6 +69,7 @@ class BuildAndSeedResourcesTest(unittest.TestCase):
         self.assertIs(raised.exception, failure)
         self.assertEqual(raised.exception.trees, {"pr": "/tree/pr"})
         st.seed.assert_not_called()
+        st.seed_fresh.assert_not_called()
 
     def test_go_build_has_explicit_resource_bounds(self):
         for ref in (None, "old"):
@@ -149,6 +162,112 @@ class SeedFailureEvidenceTest(unittest.TestCase):
                 evidence = json.load(source)
             self.assertEqual(evidence["error"], "original failure")
             self.assertTrue(all("inspect_error" in row and "log_error" in row for row in evidence["backends"].values()))
+
+    def test_loki_crash_is_a_panic_docker_restarted_never_a_silent_kill(self):
+        """Run 48157592199 shard 8: Loki 3.7.10 panicked in the pattern ingester's push tee (exit 2) and Docker
+        restarted it; the seed's push in flight got RemoteDisconnected. A local B2 24h killed a Loki capped at 8 GiB
+        three times with no panic line, and after each restart Docker said oom_killed false, exit_code 0."""
+        st = stack.Stack("proof")
+        tee = ("level=info msg=\"Loki started\"\n"
+               "panic: runtime error: invalid memory address or nil pointer dereference\n"
+               "goroutine 1234 [running]:\n")
+        silent = "level=info msg=\"executing query\"\nlevel=info msg=\"Starting Loki\"\n"
+        panic = "panic: runtime error: invalid memory address or nil pointer dereference"
+        cases = [("0 false running 0", tee, ""),
+                 ("1 false running 0", tee, f"restarts=1 status=running exit_code=0 {panic}"),
+                 ("1 false restarting 2", tee, f"restarts=1 status=restarting exit_code=2 {panic}"),
+                 ("0 false exited 2", tee, f"restarts=0 status=exited exit_code=2 {panic}"),
+                 ("3 false running 0", silent, ""),  # killed for memory: no panic line
+                 ("1 true running 137", tee, ""), ("garbage", tee, "")]
+        for inspect, logs, want in cases:
+            answers = [subprocess.CompletedProcess([], 0, inspect + "\n", ""), subprocess.CompletedProcess([], 0, "", logs)]
+            with self.subTest(inspect=inspect, logs=logs[:20]), \
+                    mock.patch.object(stack.subprocess, "run", side_effect=answers) as run:
+                self.assertEqual(st.loki_crash(), want)
+                self.assertTrue(all("proof-loki" in call.args[0] for call in run.call_args_list))
+        with mock.patch.object(stack.subprocess, "run", side_effect=OSError("docker unavailable")):
+            self.assertEqual(st.loki_crash(), "")
+
+    def seed_runs(self, outcomes, crash, restarts=0):
+        """seed_fresh with seed() answering `outcomes` in turn (an exception or None), loki_crash() `crash` and
+        loki_restart_count() `restarts`."""
+        st, events = stack.Stack("proof"), []
+        outcomes = list(outcomes)
+        st.capture_seed_failure = lambda error: events.append(("evidence", str(error)))
+
+        def seed(seconds, end, timeout, batch, interval):
+            self.assertEqual((batch, interval), (stack.BACKFILL_BATCH, stack.BACKFILL_INTERVAL))
+            events.append(("seed", st.seed_attempt))
+            outcome = outcomes.pop(0)
+            if outcome:
+                raise outcome
+        crashes = list(crash) if isinstance(crash, list) else None
+        st.loki_restart_count = lambda: restarts
+        with mock.patch.object(st, "seed", side_effect=seed), \
+                mock.patch.object(st, "loki_crash", side_effect=lambda: crashes.pop(0) if crashes is not None else crash), \
+                mock.patch.object(st, "down", side_effect=lambda: events.append("down")), \
+                mock.patch.object(st, "up", side_effect=lambda: events.append("up")), mock.patch.object(stack, "log"):
+            try:
+                return st.seed_fresh(90000, 123456, 15000), events
+            except Exception as error:  # noqa: BLE001
+                return error, events
+
+    def test_a_seed_loki_crashed_on_is_done_again_on_a_fresh_stack(self):
+        crashed = subprocess.CalledProcessError(1, ["generator"])
+        # A fresh stack's Loki has not restarted.
+        got, events = self.seed_runs([crashed, None], ["restarts=1 status=running exit_code=2", ""])
+        self.assertEqual(got, 2)
+        # Nothing is pushed again on the stack Loki crashed on: both backends start empty.
+        self.assertEqual(events, [("seed", 1), "down", "up", ("seed", 2)])
+
+    def test_a_seed_that_finished_on_a_loki_that_crashed_is_done_again(self):
+        # Loki exited after the last push (flush, count wait) and came back: the counts may agree, but the first
+        # profile would run on a restarted process its rows call the seeding one.
+        crash = "restarts=1 status=running exit_code=2"
+        got, events = self.seed_runs([None, None], [crash, ""])
+        self.assertEqual(got, 2)
+        self.assertEqual(events, [("seed", 1), ("evidence", f"Loki exited on its own during the seed ({crash})"),
+                                  "down", "up", ("seed", 2)])
+        got, events = self.seed_runs([None] * stack.SEED_ATTEMPTS, crash)
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("exited on its own", str(got))
+        self.assertEqual(events.count("down"), stack.SEED_ATTEMPTS - 1)
+
+    def test_a_seed_whose_loki_restarted_without_a_panic_stops_the_run(self):
+        got, events = self.seed_runs([None, None], "", restarts=1)
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("without a panic", str(got))
+        self.assertEqual(events[0], ("seed", 1))
+        self.assertEqual(events[1][0], "evidence")
+        self.assertNotIn("down", events)
+
+    def test_a_seed_failure_without_a_loki_crash_is_not_retried(self):
+        for failure in (subprocess.CalledProcessError(1, ["generator"]), RuntimeError("did not converge")):
+            got, events = self.seed_runs([failure, None], "")
+            self.assertIs(got, failure)
+            self.assertEqual(events, [("seed", 1)])
+
+    def test_seed_attempts_are_bounded(self):
+        failures = [subprocess.CalledProcessError(1, ["generator"]) for _ in range(stack.SEED_ATTEMPTS)]
+        got, events = self.seed_runs(failures, "restarts=1 status=running exit_code=2")
+        self.assertIs(got, failures[-1])
+        self.assertEqual([e for e in events if isinstance(e, tuple)], [("seed", n) for n in range(1, stack.SEED_ATTEMPTS + 1)])
+        self.assertEqual(events.count("down"), stack.SEED_ATTEMPTS - 1)
+
+    def test_each_seed_attempt_keeps_its_own_evidence(self):
+        st = stack.Stack("proof", profile="loki-defaults")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(stack.subprocess, "run", side_effect=OSError("docker unavailable")), \
+                mock.patch.object(stack, "log"):
+            st.artifact_dir = out
+            for attempt in (1, 2):
+                st.seed_attempt = attempt
+                st.capture_seed_failure(RuntimeError(f"attempt {attempt}"))
+            self.assertEqual(sorted(f for f in os.listdir(out) if f.endswith("-backends.json")),
+                             ["seed-loki-defaults-attempt2-backends.json", "seed-loki-defaults-backends.json"])
+            with open(os.path.join(out, "seed-loki-defaults-attempt2-backends.json")) as source:
+                evidence = json.load(source)
+            self.assertEqual((evidence["attempt"], evidence["error"], evidence["phase"]), (2, "attempt 2", "seed"))
 
     def test_unwritable_artifact_dir_does_not_replace_original_failure(self):
         st = stack.Stack("proof")
@@ -246,6 +365,30 @@ class FixtureRetentionTest(unittest.TestCase):
             self.assertIn("-validation.reject-old-samples.max-age=96h", services["loki"]["command"])
             self.assertIn("-retentionPeriod=7d", services["victorialogs"]["command"])
 
+    def test_every_profile_loki_takes_large_inner_results(self):
+        """perf-smoke: B2 1h timed out when a 93,196,813-byte sharded inner result passed the 64 MiB gRPC limit. Both
+        profiles get the flags once, whatever the resolved command already says; VictoriaLogs gets none of them; the
+        older frontend client (-querier.frontend-client.*), which Loki refuses next to the newer ones, is never set."""
+        st = stack.Stack("proof")
+        config = {"services": {"loki": {"command": ["-config.file=/etc/loki/config",
+                                                    "-server.grpc-max-recv-msg-size-bytes=1"]},
+                               "victorialogs": {"command": ["-retentionPeriod=7d"]}}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(st, "compose", return_value=json.dumps(config)):
+            st.configure_history(tmp, stack.PROFILES, 3600)
+            for profile in stack.PROFILES:
+                st.profile = profile
+                with open(st.overlays[-1]) as f:
+                    services = json.load(f)["services"]
+                loki = services["loki"]["command"]
+                self.assertEqual(loki[0], "-config.file=/etc/loki/config")
+                for flag in stack.LOKI_AB_FLAGS:
+                    self.assertEqual(loki.count(flag), 1)
+                self.assertIn(f"-server.grpc-max-recv-msg-size-bytes={128 << 20}", loki)
+                self.assertIn(f"-querier.frontend-grpc-client.grpc-max-send-msg-size={128 << 20}", loki)
+                self.assertNotIn("-server.grpc-max-recv-msg-size-bytes=1", loki)
+                self.assertFalse(any(x.startswith("-querier.frontend-client.") for x in loki))
+                self.assertFalse(any("grpc" in x for x in services["victorialogs"]["command"]))
+
 
 class LokiDefaultsOverlayTest(unittest.TestCase):
     FLAGS = ["-querier.align-querier-with-step=false", "-frontend.max-cache-freshness=10m"]
@@ -304,7 +447,8 @@ class ProfileSettingsTest(unittest.TestCase):
         seen = []
         with mock.patch.object(st, "compose", side_effect=lambda *a, **kw: seen.append((a, st.overlays))), \
                 mock.patch.object(stack, "wait_http"), mock.patch.object(stack, "log"), \
-                mock.patch.object(st, "wait_equal_counts") as counts, \
+                mock.patch.object(st, "wait_equal_counts") as counts, mock.patch.object(st, "loki_crash", return_value=""), \
+                mock.patch.object(st, "loki_restart_count", return_value=0), \
                 mock.patch.object(st, "loki_settings", return_value=stack.PROFILE_SETTINGS["loki-defaults"]):
             self.assertEqual(st.set_profile("loki-defaults", (100, 200), 5), stack.PROFILE_SETTINGS["loki-defaults"])
             self.assertEqual(seen, [(("up", "-d", "--no-deps", "--force-recreate", "loki"), [stack.LOKI_DEFAULTS_OVERLAY])])
@@ -313,10 +457,54 @@ class ProfileSettingsTest(unittest.TestCase):
             st.set_profile("loki-defaults", (100, 200), 5)  # already there: nothing recreated
             self.assertEqual(seen, [])
         st = stack.Stack("p")
-        with mock.patch.object(st, "compose"), mock.patch.object(stack, "wait_http"), \
+        with mock.patch.object(st, "compose") as compose, mock.patch.object(stack, "wait_http"), \
+                mock.patch.object(st, "loki_crash", return_value=""), mock.patch.object(st, "loki_restart_count", return_value=0), \
                 mock.patch.object(st, "loki_settings", return_value=stack.PROFILE_SETTINGS["aligned"]):
             with self.assertRaises(RuntimeError):
                 st.set_profile("loki-defaults")  # the container came up with the wrong setting
+            self.assertEqual(compose.call_count, 1)  # not a crash: not recreated again
+
+    def moves(self, crashes, ready=None, restarts=0):
+        """set_profile("loki-defaults") with loki_crash() answering `crashes` in turn, wait_http `ready` and
+        loki_restart_count() `restarts`."""
+        st, events = stack.Stack("p"), []
+        crashes = list(crashes)
+        st.loki_restart_count = lambda: restarts
+        with mock.patch.object(st, "compose", side_effect=lambda *a, **kw: events.append("recreate")), \
+                mock.patch.object(stack, "wait_http", side_effect=ready), mock.patch.object(stack, "log"), \
+                mock.patch.object(st, "wait_equal_counts", side_effect=lambda *a: events.append("counts")), \
+                mock.patch.object(st, "loki_crash", side_effect=lambda: crashes.pop(0)), \
+                mock.patch.object(st, "capture_backends", side_effect=lambda prefix, *a, **kw: events.append(prefix)), \
+                mock.patch.object(st, "loki_settings", return_value=stack.PROFILE_SETTINGS["loki-defaults"]):
+            try:
+                return st.set_profile("loki-defaults", (100, 200), 5), events
+            except Exception as error:  # noqa: BLE001
+                return error, events
+
+    def test_a_profile_loki_that_exits_on_its_own_is_recreated_on_the_same_data(self):
+        """Run 48099518652 shard 1: the recreated Loki never answered /ready ("connection refused" for 180 s)."""
+        crash = "restarts=1 status=running exit_code=2"
+        got, events = self.moves([crash, ""])
+        self.assertEqual(got, stack.PROFILE_SETTINGS["loki-defaults"])
+        self.assertEqual(events, ["recreate", "counts", "profile-loki-defaults-attempt1", "recreate", "counts"])
+        got, events = self.moves([crash, ""], ready=[RuntimeError("Loki not ready"), None])
+        self.assertEqual(got, stack.PROFILE_SETTINGS["loki-defaults"])
+        self.assertEqual(events, ["recreate", "profile-loki-defaults-attempt1", "recreate", "counts"])
+
+    def test_profile_recreations_are_bounded_and_other_failures_are_not_retried(self):
+        crash = "restarts=1 status=restarting exit_code=2"
+        got, events = self.moves([crash] * stack.PROFILE_ATTEMPTS)
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("exited on its own", str(got))
+        self.assertEqual(events.count("recreate"), stack.PROFILE_ATTEMPTS)
+        not_ready = RuntimeError("Loki not ready")
+        got, events = self.moves([""], ready=[not_ready])
+        self.assertIs(got, not_ready)
+        self.assertEqual(events, ["recreate"])
+        got, events = self.moves([""], restarts=1)  # killed without a panic during the count wait
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("without a panic", str(got))
+        self.assertEqual(events, ["recreate", "counts", "profile-loki-defaults"])
 
 
 def fake_binary(directory, body):
