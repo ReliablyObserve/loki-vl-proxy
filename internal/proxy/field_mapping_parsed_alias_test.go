@@ -169,8 +169,8 @@ func TestFieldMappingLabelMode_ParsedAliasKeyInLogAnswer(t *testing.T) {
 
 // A keep stage of a log query in the both mode sees every name of a stored
 // mapped field, as in a Loki that stores both names: a keep of one name keeps
-// that name only. (A drop of one name still drops every name of the field:
-// see semantics/field-mapping-both-parsed-key-one-name.)
+// that name only. A drop of one name drops that name only
+// (TestFieldMappingLabelMode_BothKeepDropOneName).
 //
 // conformance: field-mapping-label-names, semantics/field-mapping-label-modes, semantics/field-mapping-both-parsed-key-one-name
 func TestFieldMappingLabelMode_BothNamesBeforeStages(t *testing.T) {

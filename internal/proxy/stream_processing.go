@@ -1723,7 +1723,7 @@ func applyBareDropToStreamLabels(
 	dropSet := make(map[string]struct{}, len(dropFields))
 	for _, f := range dropFields {
 		dropSet[f] = struct{}{}
-		if lt != nil && f != detectedLevelLabel {
+		if lt != nil && f != detectedLevelLabel && !lt.bothNameSurvives(f, dropFields) {
 			dropSet[lt.ToVL(f)] = struct{}{}
 		}
 	}

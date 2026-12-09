@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
@@ -234,24 +235,14 @@ type heldFailure struct {
 // bytes), which holds fewer points at a coarser step whatever was read; the other bounds are on one read, whose cost
 // falls with the step only on a bucket grid (effectiveStep). It decides by the error's type, never its text.
 func stepFixableReason(err error, typed *lokierr.Error) (reason string, answer bool) {
-	flag := ""
 	if typed != nil {
 		switch typed.Msg() {
 		case lokierr.MsgResponseTooLarge, lokierr.MsgLimitReached:
 		default:
 			return "", false
 		}
-		f, _, ok := typed.Limit()
-		if !ok {
-			return "", false
-		}
-		flag = f
-	} else if errors.Is(err, errBodyTooLarge) {
-		flag = flagBackendMaxBufferedResponseBytes
-	} else if _, ok := asType[*rowLimitError](err); ok {
-		flag = flagManualRangeMetricRowLimit
 	}
-	switch flag {
+	switch flag := answeredLimitFlag(err, typed); flag {
 	case flagBackendMaxBufferedResponseBytes, flagManualRangeMetricRowLimit, flagOrderedJSONMetricMaxBytes:
 		return strings.TrimPrefix(flag, "-"), false
 	case flagOrderedJSONMetricMaxSamples, flagBinaryMetricMaxOperandBytes, flagMultiTenantMaxMergedBytes:
@@ -753,14 +744,14 @@ func (p *Proxy) rangeStepLayer(next, cached http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// answerHeldFailure logs, holds and counts a failure the layer answers after all, as the error layer would have.
+// answerHeldFailure logs, holds and counts a failure the layer answers after all, through the error layer's record of
+// an answered failure (its limit hit included).
 func (p *Proxy) answerHeldFailure(st stepAttempt, began time.Time) {
 	if !st.held {
 		return
 	}
 	f := st.first()
-	p.logRequestError(f.ctx, f.status, f.text, f.err, f.typed)
-	recordFlightFailure(f.ctx, f.err, f.status, f.typed)
+	p.noteFailureAnswered(f.ctx, f.status, f.text, f.err, f.typed)
 	p.metrics.RecordRequest("query_range", f.status, time.Since(began))
 }
 
@@ -788,6 +779,11 @@ func (p *Proxy) serveAtStep(w http.ResponseWriter, r *http.Request, rt *requestT
 			}
 			p.writeStepAdjusted(w, out, sr, eff, source, hw)
 			p.metrics.RecordStepAdjusted("query_range", mode.String(), reason, float64(eff)/float64(sr.in.step))
+			if source == "retry" {
+				// The request went over the bound reason names at its own step, and the coarser step served it: the
+				// bound's fallback (the floor and a learned step never read past a bound for this request).
+				p.metrics.RecordLimitHit(reason, limitspec.Fallback.String())
+			}
 			p.logStepAdjusted(r.Context(), sr, eff, mode, reason, source, len(body), time.Since(began))
 			return true
 		}

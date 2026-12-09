@@ -73,6 +73,9 @@ type limitSitesFile struct {
 	Description string                    `json:"description"`
 	Totals      map[string]int            `json:"totals"`
 	Files       map[string]map[string]int `json:"files"`
+	// UnrecordedLimitAnswers are the route cells of TestLimitHitsCountedOnEveryRoute whose limit answer is not counted
+	// in loki_vl_proxy_limit_hits_total: a list that may only shrink.
+	UnrecordedLimitAnswers []string `json:"unrecorded_limit_answers"`
 }
 
 type limitSiteCounts map[string]map[string]int
@@ -243,7 +246,7 @@ func TestLimitSites(t *testing.T) {
 		err = json.Unmarshal(raw, &want)
 	}
 	if os.Getenv("LVP_LIMIT_SITES_UPDATE") == "1" {
-		got.Description = want.Description
+		got.Description, got.UnrecordedLimitAnswers = want.Description, want.UnrecordedLimitAnswers
 		out, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
 			t.Fatal(err)

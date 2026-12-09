@@ -333,11 +333,13 @@
     "field-mapping-label-names": [
       "cmd/proxy/field_mapping_label_mode_test.go",
       "internal/proxy/field_mapping_both_answers_test.go",
+      "internal/proxy/field_mapping_both_keep_drop_test.go",
       "internal/proxy/field_mapping_both_names_test.go",
       "internal/proxy/field_mapping_collision_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/field_mapping_parsed_alias_test.go",
+      "internal/querycorpus/field_mapping_keep_drop_loki_diff_test.go",
       "internal/querycorpus/field_mapping_label_mode_loki_diff_test.go",
       "internal/translate/stream_alias_test.go",
       "test/e2e-compat/field_mapping_label_mode_test.go",
@@ -379,6 +381,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_series_test.go"
@@ -549,6 +552,7 @@
       "internal/proxy/backend_heavy_test.go"
     ],
     "limits/range-metric-step-adapt": [
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/step_adapt_test.go",
       "internal/querycorpus/range_step_adapt_loki_diff_test.go"
     ],
@@ -1133,7 +1137,9 @@
     "observability-metrics-histograms-and-labels": [
       "cmd/proxy/main_test.go",
       "internal/metrics/duration_buckets_test.go",
+      "internal/metrics/request_signals_test.go",
       "internal/metrics/scrape_assets_test.go",
+      "internal/proxy/request_outcomes_test.go",
       "test/helm/servicemonitor_test.go"
     ],
     "observability-query-flow": [
@@ -1145,7 +1151,8 @@
       "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
-      "internal/proxy/query_lowering_test.go"
+      "internal/proxy/query_lowering_test.go",
+      "internal/proxy/request_flight_telemetry_test.go"
     ],
     "observability-slow-query-log": [
       "internal/metrics/callertracker_test.go",
@@ -1182,6 +1189,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_query_validation_test.go",
@@ -1878,6 +1886,7 @@
     "semantics/error-cache-byte-equal-answers": [
       "internal/proxy/error_flights_edge_test.go",
       "internal/proxy/error_flights_test.go",
+      "internal/proxy/request_flight_telemetry_test.go",
       "test/e2e-compat/error_flights_live_test.go"
     ],
     "semantics/error-cache-classes-and-ttl": [
@@ -1998,6 +2007,7 @@
       "internal/proxy/error_layer_sites_test.go",
       "internal/proxy/error_writer_golden_test.go",
       "internal/proxy/limit_errors_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/stats_body_failure_test.go",
       "test/e2e-compat/error_layer_like_loki_test.go"
@@ -2057,6 +2067,10 @@
       "test/e2e-compat/extracted_metric_pushdown_test.go",
       "test/e2e-compat/extracted_suffix_collision_test.go",
       "test/e2e-compat/json_label_probe_gates_test.go"
+    ],
+    "semantics/field-mapping-both-keep-drop-one-name": [
+      "internal/proxy/field_mapping_both_keep_drop_test.go",
+      "internal/querycorpus/field_mapping_keep_drop_loki_diff_test.go"
     ],
     "semantics/field-mapping-both-parsed-key-one-name": [
       "internal/proxy/field_mapping_parsed_alias_test.go",
@@ -3929,7 +3943,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 856,
+  "registry_items": 859,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4414,7 +4428,8 @@
       "observability-query-flow"
     ],
     "internal/metrics/request_signals_test.go": [
-      "observability-cache-reuse-signals"
+      "observability-cache-reuse-signals",
+      "observability-metrics-histograms-and-labels"
     ],
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels",
@@ -5067,6 +5082,10 @@
       "loki_api_v1_series",
       "semantics/field-mapping-label-modes"
     ],
+    "internal/proxy/field_mapping_both_keep_drop_test.go": [
+      "field-mapping-label-names",
+      "semantics/field-mapping-both-keep-drop-one-name"
+    ],
     "internal/proxy/field_mapping_both_names_test.go": [
       "field-mapping-label-names",
       "semantics/field-mapping-label-modes"
@@ -5414,6 +5433,12 @@
       "limits-group-d-resolver",
       "loki_api_v1_query_range",
       "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/limit_hits_gate_test.go": [
+      "limits-group-d-resolver",
+      "limits/range-metric-step-adapt",
+      "operator-configurable-limits",
+      "semantics/error-layer-proxy-limit-status"
     ],
     "internal/proxy/limit_resolver_test.go": [
       "limits-group-d-resolver",
@@ -6291,6 +6316,13 @@
     "internal/proxy/request_error_id_test.go": [
       "observability-slow-query-log"
     ],
+    "internal/proxy/request_flight_telemetry_test.go": [
+      "observability-query-flow",
+      "semantics/error-cache-byte-equal-answers"
+    ],
+    "internal/proxy/request_outcomes_test.go": [
+      "observability-metrics-histograms-and-labels"
+    ],
     "internal/proxy/request_params_rules_test.go": [
       "semantics/error-request-validation-parity"
     ],
@@ -7033,6 +7065,10 @@
       "semantics/unwrap-extraction-list-series-identity",
       "semantics/unwrap-over-time-range-windows-residual-forms",
       "semantics/unwrap-per-series-identity-raw-rows"
+    ],
+    "internal/querycorpus/field_mapping_keep_drop_loki_diff_test.go": [
+      "field-mapping-label-names",
+      "semantics/field-mapping-both-keep-drop-one-name"
     ],
     "internal/querycorpus/field_mapping_label_mode_loki_diff_test.go": [
       "field-mapping-label-names",
@@ -8862,7 +8898,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1086,
+  "tests_with_markers": 1091,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -8940,6 +8976,7 @@
     "semantics/extracted-derived-labels-raw-evaluator",
     "semantics/extracted-ungrouped-metric-raw-rows",
     "semantics/extraction-list-empty-label",
+    "semantics/field-mapping-both-grouping-two-names",
     "semantics/format-query-canonical-form-like-loki",
     "semantics/ip-filter-keeps-parser-error-lines",
     "semantics/json-empty-value-label-series",
@@ -8965,6 +9002,7 @@
     "semantics/logfmt-over-json-line-reads-stored-fields",
     "semantics/matcher-keep-logfmt-filter-row-and-label-loss",
     "semantics/matcher-keep-stream-label-residual",
+    "semantics/metric-bare-drop-keeps-stream-label",
     "semantics/metric-line-format-level-extracted",
     "semantics/mixed-parser-log-level-collision",
     "semantics/nested-aggregation-query-length",
@@ -9023,5 +9061,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 585
+  "wired_items": 586
 }

@@ -153,8 +153,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 29 partial, 3 gaps |
-| Known differences from Loki (ranked) | **243**: 209 open, 19 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **137 of 209**: 117 Explore, 18 Logs Drilldown, 2 Grafana datasource; 22 API only, 50 edge cases |
+| Known differences from Loki (ranked) | **245**: 211 open, 19 documented, 9 owner-kept, 6 upstream |
+| Open differences visible in Grafana (registry impact) | **138 of 211**: 118 Explore, 18 Logs Drilldown, 2 Grafana datasource; 23 API only, 50 edge cases |
 
 **Readiness by client**
 
@@ -162,10 +162,10 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 117 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 118 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 2 |
-| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 22 |
+| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 23 |
 
 Read routes not implemented: `/loki/api/v1/cache/generation_numbers`, `/loki/api/v1/index/shards` (optional planner gap, low priority).
 
