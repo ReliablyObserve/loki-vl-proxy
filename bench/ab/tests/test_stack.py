@@ -42,13 +42,23 @@ class BuildAndSeedResourcesTest(unittest.TestCase):
             events.append("seed")
             return 2
 
-        st.seed_fresh.side_effect = seed
+        st = mock.create_autospec(stack.Stack, instance=True)  # holds the call to seed_fresh's real signature
+        st.seed_fresh.side_effect = lambda *args: seed(*args[:3])
         with mock.patch.object(stack, "build", side_effect=build):
             trees = stack.build_and_seed(st, builds, (90000, 123456, 15000))
         self.assertEqual(trees, {"pr": "/tree/pr", "base": "/tree/old"})
         self.assertEqual(st.artifact_dir, "/tmp/proof")
         self.assertEqual(events[-1], "seed")
         self.assertEqual(st.seed_attempts, 2)
+
+    def test_the_daily_seed_arguments_reach_seed(self):
+        """daily.py seeds with its own batch and interval (run 48182632161: seed_fresh took three, daily gave five)."""
+        st = stack.Stack("proof")
+        with mock.patch.object(stack, "build", return_value="/tree/main"), mock.patch.object(st, "seed") as seed, \
+                mock.patch.object(st, "loki_crash", return_value=""), mock.patch.object(st, "loki_restart_count", return_value=0):
+            stack.build_and_seed(st, [("main", None, "/tmp/proof/proxy-main")], (90000, 123456, 15000, 120, 30))
+        seed.assert_called_once_with(90000, 123456, 15000, 120, 30)
+        self.assertEqual(st.seed_attempts, 1)
 
     def test_failed_build_does_not_start_ingest_and_keeps_completed_trees(self):
         st = mock.Mock()
@@ -185,7 +195,8 @@ class SeedFailureEvidenceTest(unittest.TestCase):
         outcomes = list(outcomes)
         st.capture_seed_failure = lambda error: events.append(("evidence", str(error)))
 
-        def seed(seconds, end, timeout):
+        def seed(seconds, end, timeout, batch, interval):
+            self.assertEqual((batch, interval), (stack.BACKFILL_BATCH, stack.BACKFILL_INTERVAL))
             events.append(("seed", st.seed_attempt))
             outcome = outcomes.pop(0)
             if outcome:

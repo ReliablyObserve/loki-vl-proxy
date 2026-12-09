@@ -359,19 +359,19 @@ class Stack:
             return ""
         return f"restarts={restarts} status={status} exit_code={code} {panic[:200]}"
 
-    def seed_fresh(self, seconds, end, timeout=900, attempts=None):
+    def seed_fresh(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL, attempts=None):
         """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt; the attempt count.
 
         A Loki that exited mid-seed may or may not have stored the push that was in flight, and VictoriaLogs keeps a
         repeated line where Loki may not: a push sent again could leave the two backends unequal. So nothing is sent
         again on the same stack: the whole seed restarts on empty volumes. Any other failure (a refused push, counts
         that never agree, a Loki killed without a panic, for memory) ends the run on its first attempt. Each failed attempt keeps its own evidence
-        (capture_seed_failure)."""
+        (capture_seed_failure). Takes seed()'s arguments (daily.py passes its own batch and interval)."""
         attempts = attempts or SEED_ATTEMPTS
         for attempt in range(1, attempts + 1):
             self.seed_attempt = attempt
             try:
-                self.seed(seconds, end, timeout)
+                self.seed(seconds, end, timeout, batch, interval)
             except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
                 crash = self.loki_crash()
                 if not crash or attempt == attempts:
