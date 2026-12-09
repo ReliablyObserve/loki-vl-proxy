@@ -544,6 +544,25 @@ description before it relies on CI. CI confirms the evidence; it is not the firs
 - Release, documentation, CI and test-only pull requests keep their exemption from product visuals and show their own
   local check results.
 
+## Short development loop: local checks that touch the change, CI for the rest (hard rule)
+
+A change is pushed as soon as its own checks pass. The repeat of what CI runs anyway is not done locally, and a
+change never waits in a shared queue for it.
+
+- Before the push, run locally only what proves this change: the build, `go vet`, lint on the touched packages, the
+  tests of the touched packages (`-run` for the touched tests), the conformance and changelog gates, a check that no
+  conflict marker is left, and a read of the diff.
+- Run locally the proofs CI cannot give, and put them in the pull request body: the stack A/B of main, the branch and
+  Loki, the Grafana scenes, the timings and calls the change claims, and the fleet proof when a cache key or its bytes
+  change. These are the only long local runs.
+- Do not run locally what CI runs: the whole `internal/proxy` package, the whole query corpus and plan suites, the
+  whole `-race` run, the shard suites and the full lint matrix. Do not wait in the shared heavy queue for them. Run one
+  locally only to reproduce a failure CI reported, or for a class of change CI does not run.
+- Push early. CI is the gate for the rest; read its failures and fix only those.
+- A merge of main into a green pull request is pushed without local gates (conflict-marker check and diff read only).
+- After every push, update the pull request body: head SHA, what was proved locally, what CI confirms, and the
+  "Not ready to merge" list.
+
 ## No draft pull requests (hard rule)
 
 Open every pull request as a normal pull request, never as a draft.
