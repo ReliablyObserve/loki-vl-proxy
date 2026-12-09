@@ -194,6 +194,10 @@ func handlerTextWithin(query string, maxQueryBytes int, p *Proxy, seg *planSegme
 			lower = logql.LowercaseKeywords(uncommented)
 		}
 	}
+	// A logfmt stage the template evaluator runs keeps its flags: the evaluator reads them as Loki does.
+	if flagged := logql.LowercaseKeywords(uncommented); stripped != uncommented && flagged != lower && templateRunsParserFlags(flagged) {
+		lower = flagged
+	}
 	var validated queryValidation
 	budgeted := false
 	// A query too long for the cache is validated here only where the rewrite validates it anyway (below), so the

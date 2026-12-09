@@ -7041,6 +7041,7 @@
       "warm_p50": 0.001
     }
   ],
+  "line-format-template-functions": [],
   "loki-compatible-profile": [
     {
       "baseline": "release",
@@ -126929,6 +126930,8 @@
       "warm_p50": 0.004
     }
   ],
+  "semantics/line-format-template-functions": [],
+  "semantics/line-format-template-functions-on-victorialogs": [],
   "semantics/metadata-answers-include-last-24h-like-loki": [
     {
       "baseline": "release",
@@ -139903,6 +139906,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/template-function-parsers-and-unwrap": [],
   "semantics/translator-writes-unpack-as-unpack-json": [
     {
       "baseline": "release",

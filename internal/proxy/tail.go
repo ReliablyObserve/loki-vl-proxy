@@ -32,7 +32,9 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 
 	// The VictoriaLogs query of a query_range request: the stages
 	// VictoriaLogs cannot run like Loki run on the proxy (tailPipeline).
-	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
+	// A stage after a template that calls a function is translated as before the template pipeline, not refused as
+	// query and query_range refuse it (no new 500 on the tail; its own evaluation is a follow-up change).
+	logsqlQuery, err := p.translateLogResponseQuery(withTemplatesChecked(r.Context()), logqlQuery)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))
 		p.metrics.RecordRequest("tail", status, time.Since(start))
@@ -48,6 +50,13 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 		// status is a deliberate, documented deviation (conformance case
 		// profiles/tail-line-format-parse-error-status).
 		if _, err := applyLineFormatTemplateWithContext(r.Context(), nil, tp.lineFormat, lineFormatAfter{}); err != nil {
+			status := p.fail(w, r, err)
+			p.metrics.RecordRequest("tail", status, time.Since(start))
+			return
+		}
+		// A stage after a template that calls a function keeps main's answer (tailMainTemplateError).
+		backendQuery, _ := p.backendLogQuery(logqlQuery)
+		if err := tailMainTemplateError(r.Context(), backendQuery, tp.lineFormat); err != nil {
 			status := p.fail(w, r, err)
 			p.metrics.RecordRequest("tail", status, time.Since(start))
 			return

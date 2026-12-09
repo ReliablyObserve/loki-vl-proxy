@@ -94,10 +94,14 @@ type orderedJSONStage struct {
 }
 
 type orderedJSONMetricPlan struct {
-	selector              string
-	fetchQuery            string
-	function              string
-	window                time.Duration
+	selector   string
+	fetchQuery string
+	function   string
+	window     time.Duration
+	// unwrapFunc, when set, evaluates each window over its samples (aggregateManualWindow's function name, quantile
+	// its φ) in place of function's sum: a range function over an unwrapped label (templateUnwrapMetric).
+	unwrapFunc            string
+	quantile              float64
 	stages                []orderedJSONStage
 	grouping              *logqlpkg.Grouping
 	aggregated            bool
@@ -4268,6 +4272,8 @@ type orderedJSONRowReader struct {
 	// grid is the evaluation grid of a reader whose answer is built on it (collectOrderedJSONMetric): its rows are
 	// read in time chunks and kept as one sample per grid interval (time_chunks_rows.go). Nil keeps a sample a row.
 	grid *orderedJSONSampleGrid
+	// rowSample, when set, gives each row's series and value in place of the plan's stages (orderedJSONPlanSample).
+	rowSample orderedJSONRowSample
 	// firstRowOver reports a read that passed a byte bound on its first row: that row alone is larger than the
 	// bound, so no smaller span holding it fits either (readOrderedJSONGridRows keeps the read's error).
 	firstRowOver bool
@@ -4448,6 +4454,10 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
 	const maxReusableRowFields = 16
+	sample := reader.rowSample
+	if sample == nil {
+		sample = p.orderedJSONPlanSample(lt, plan)
+	}
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -4496,24 +4506,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if err != nil {
 			return err
 		}
-		if !plan.acceptDerivedLevel(base, &reader.levels, row, desc) {
-			continue
-		}
-		// The both mode's stream labels carry every name of a mapped field, which a parsed key named like one
-		// collides with; the series keep one name per field until the answer leaves the route.
-		desc.translatedLabels = desc.finalLabels()
-		labels, keep, err := plan.processMetricRow(ctx, p.placeholderRowLine(row, desc.rawLabels), row, base, desc, &reader.levels)
+		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
 			return err
 		}
-		if !keep {
-			continue
-		}
-		if err := p.orderedJSONSpanRowError(ctx, plan, row, labels); err != nil {
-			return err
-		}
-		labels = p.orderedJSONSpanSeriesLabels(lt, plan, reader.levels, row, labels, desc)
-		if labelsHoldReplacementChar(labels) {
+		if !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
 		key := canonicalLabelsKey(labels)
@@ -4523,13 +4520,6 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 				return err
 			}
 			entry.Metric = labels
-		}
-		value := 1.0
-		if plan.function == "bytes_rate" || plan.function == "bytes_over_time" {
-			value = float64(len(row["_msg"]))
-			if plan.unpacksLine() {
-				value = float64(len(unpackedLine(row["_msg"])))
-			}
 		}
 		if reader.grid != nil {
 			entry.Samples = appendGridSample(entry.Samples, rangeMetricSample{ts: reader.grid.canonical(ts), value: value})
@@ -4545,6 +4535,40 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return orderedJSONResponseLimitError(reader.maxBytes)
 	}
 	return ctx.Err()
+}
+
+// orderedJSONRowSample is the series a raw row counts in and the value it adds (keep false: none), from the row, its
+// stored labels (base) and its stream (desc). The plan's stages give it (orderedJSONPlanSample), or the template
+// pipeline evaluator's (templatePipelineMetric).
+type orderedJSONRowSample func(ctx context.Context, ts int64, row, base map[string]string, desc cachedLogQueryStreamDescriptor, levels *logRowLevels) (labels map[string]string, value float64, keep bool, err error)
+
+// orderedJSONPlanSample is the plan's row sample: the derived level and the filters on it, the plan's stages, the
+// pipeline error, the series labels, and a count of one or the bytes of the line.
+func (p *Proxy) orderedJSONPlanSample(lt *LabelTranslator, plan *orderedJSONMetricPlan) orderedJSONRowSample {
+	return func(ctx context.Context, _ int64, row, base map[string]string, desc cachedLogQueryStreamDescriptor, levels *logRowLevels) (map[string]string, float64, bool, error) {
+		if !plan.acceptDerivedLevel(base, levels, row, desc) {
+			return nil, 0, false, nil
+		}
+		// The both mode's stream labels carry every name of a mapped field, which a parsed key named like one
+		// collides with; the series keep one name per field until the answer leaves the route.
+		desc.translatedLabels = desc.finalLabels()
+		labels, keep, err := plan.processMetricRow(ctx, p.placeholderRowLine(row, desc.rawLabels), row, base, desc, levels)
+		if err != nil || !keep {
+			return nil, 0, false, err
+		}
+		if err := p.orderedJSONSpanRowError(ctx, plan, row, labels); err != nil {
+			return nil, 0, false, err
+		}
+		labels = p.orderedJSONSpanSeriesLabels(lt, plan, *levels, row, labels, desc)
+		value := 1.0
+		if plan.function == "bytes_rate" || plan.function == "bytes_over_time" {
+			value = float64(len(row["_msg"]))
+			if plan.unpacksLine() {
+				value = float64(len(unpackedLine(row["_msg"])))
+			}
+		}
+		return labels, value, true, nil
+	}
 }
 
 // orderedJSONSpanRowError is the error a row whose pipeline set __error__ answers (none when the row keeps the label
@@ -4622,6 +4646,20 @@ func orderedJSONSampleVisible(ts, start, end, step, window int64) bool {
 	return eval <= end && ts <= eval && uint64(eval)-uint64(ts) < uint64(window)
 }
 
+// runningVariance is the population variance of the samples' values computed as stddev_over_time and
+// stdvar_over_time compute it (a running mean and sum of squared deviations, one sample at a time), so the last digits
+// of the answer are Loki's (recorded: TestTemplateUnwrapMatchesLoki).
+func runningVariance(samples []rangeMetricSample) float64 {
+	var count, mean, aux float64
+	for _, s := range samples {
+		count++
+		delta := s.value - mean
+		mean += delta / count
+		aux += delta * (s.value - mean)
+	}
+	return aux / count
+}
+
 // orderedJSONResponseLimitError names the flag that bounds the raw rows read.
 func orderedJSONResponseLimitError(maxBytes int64) error {
 	return newBufferLimitError(flagOrderedJSONMetricMaxBytes, maxBytes+1, maxBytes, causeOrderedResponse)
@@ -4666,11 +4704,23 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 				left++
 			}
 			if right > left {
+				value := metricWindowValue(plan.function, total, plan.window)
+				if plan.unwrapFunc == "stddev" || plan.unwrapFunc == "stdvar" {
+					value = runningVariance(entry.Samples[left:right])
+					if plan.unwrapFunc == "stddev" {
+						value = math.Sqrt(value)
+					}
+				} else if plan.unwrapFunc != "" {
+					v, ok := aggregateManualWindow(plan.unwrapFunc, plan.quantile, entry.Samples[left:right], eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
+					if !ok {
+						continue
+					}
+					value = v
+				}
 				totalPoints++
 				if int64(totalPoints) > sampleLimit {
 					return nil, newBufferLimitError(flagOrderedJSONMetricMaxSamples, int64(totalPoints), sampleLimit, causeOrderedSamples)
 				}
-				value := metricWindowValue(plan.function, total, plan.window)
 				points = append(points, []interface{}{lokiSampleSeconds(eval.UnixNano()), formatMetricSampleValue(value)})
 			}
 		}

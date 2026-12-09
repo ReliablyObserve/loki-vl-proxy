@@ -32,6 +32,8 @@ type planGeneration struct {
 type planMemoEntry struct {
 	expr logqlpkg.Expr
 	plan *queryplan.Plan // resolved before it is stored; nil until built
+	// templates is what the template screens read of expr (queryTemplateFacts), computed on first use.
+	templates atomic.Pointer[templateFacts]
 }
 
 var (
@@ -101,20 +103,31 @@ func planMemoStore(query string, e *planMemoEntry) {
 // The expression is shared with every other request sending the query, so the
 // caller reads it only: a caller that modifies the AST uses parseLogQLExpr.
 func sharedLogQLExpr(query string) (logqlpkg.Expr, bool) {
+	e, ok := sharedLogQLEntry(query)
+	if !ok {
+		return nil, false
+	}
+	return e.expr, true
+}
+
+// sharedLogQLEntry is sharedLogQLExpr's memo entry, for a reader that keeps what it derives from the parse on it; a
+// query the memo does not keep gets an entry of its own.
+func sharedLogQLEntry(query string) (*planMemoEntry, bool) {
 	cacheable := len(query) <= validationCacheMaxQueryBytes || longQuery(query)
 	if cacheable {
 		if e, ok := planMemoLoad(query); ok {
-			return e.expr, true
+			return e, true
 		}
 	}
 	expr, err := parseLogQLExpr(noFlowCtx, query)
 	if err != nil {
 		return nil, false
 	}
+	e := &planMemoEntry{expr: expr}
 	if cacheable {
-		planMemoStore(query, &planMemoEntry{expr: expr})
+		planMemoStore(query, e)
 	}
-	return expr, true
+	return e, true
 }
 
 // resolvedPlan is the resolved plan of query, memoised by the query text; nil

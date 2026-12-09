@@ -264,3 +264,36 @@ func FuzzRouteEvaluated(f *testing.F) {
 		}
 	})
 }
+
+// A vector aggregation over a label_replace names how many aggregation levels stand above the call; a rank between
+// counts, a root label_replace or a label_replace under no aggregation does not name the shape.
+//
+// conformance: semantics/label-replace-aggregation-over-transform
+func TestAggregatedLabelReplace(t *testing.T) {
+	inner := `label_replace(count_over_time({app="a"} [1m]), "y", "$1", "env", "(.*)")`
+	for q, want := range map[string]int{
+		`sum by (env) (` + inner + `)`:                       1,
+		`stddev(` + inner + `)`:                              1,
+		`max(sum by (y) (` + inner + `))`:                    2,
+		`topk(1, sum by (y) (` + inner + `))`:                2,
+		`topk(1, ` + inner + `)`:                             0,
+		inner:                                                0,
+		`sum(count_over_time({app="a"} [1m]))`:               0,
+		`sum by (env) (count_over_time({app="a"} [1m]))`:     0,
+		`sum(label_replace(` + inner + `, "z", "", "", ""))`: 1,
+	} {
+		expr, msg := logql.ValidateLogQLExpr(q)
+		if msg != "" {
+			t.Fatalf("%s: %s", q, msg)
+		}
+		p, err := queryplan.Build(expr, queryplan.Inputs{})
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		queryplan.Resolve(p)
+		levels, ok := AggregatedLabelReplace(p.Root)
+		if got := map[bool]int{true: levels}[ok]; got != want {
+			t.Errorf("%s: %d %v, want %d", q, levels, ok, want)
+		}
+	}
+}

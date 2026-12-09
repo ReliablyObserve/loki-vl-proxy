@@ -107,9 +107,6 @@ func TestApplyWithoutMatrix(t *testing.T) {
 }
 
 func TestPostprocessHelpers(t *testing.T) {
-	if got := titleCase("hello world"); got != "Hello World" {
-		t.Fatalf("unexpected titleCase result: %q", got)
-	}
 	if !isIPLike("10.20.30.40") {
 		t.Fatal("expected dotted quad to be recognized")
 	}

@@ -477,6 +477,9 @@ func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 		return false
 	}
+	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
+		return false // a template that calls now: the answer depends on when it ran
+	}
 	return true
 }
 
