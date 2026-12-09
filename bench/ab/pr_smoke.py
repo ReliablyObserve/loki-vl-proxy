@@ -76,6 +76,7 @@ cold reuse across sets (step 4) only applies within one Loki process, so each sh
 sets and the merge leaves it as it is.
 """
 import argparse
+import base64
 import json
 import math
 import os
@@ -126,6 +127,44 @@ def matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, extr
     return cmd
 
 
+def pre_flush_loki_requests(plans, runs, sel, spec, args, profile, loki):
+    """(url, headers) of every Loki request the matrix, confirm and refresh passes of `profile` will send for a
+    shape's pre_flush_loki_ranges (perf_matrix.read_pre_flush_loki): one per run window of each pass."""
+    cells, out = selection.cells_of(sel), []
+    for plan, (run_profile, name, names) in zip(plans, runs):
+        if run_profile != profile:
+            continue
+        for shape in spec["sets"][name]["shapes"]:
+            if names and shape["name"] not in names or not shape.get("pre_flush_loki_ranges"):
+                continue
+            ranges = cells.get(f"{name}/{shape['name']}") or shape.get("ranges") or args.ranges
+            for rng in [r for r in ranges if r in shape["pre_flush_loki_ranges"]]:
+                secs, step = spec["ranges"][rng]
+                query = perf_matrix.shape_query(shape, step)
+                passes = [(plan["end"], args.runs, 0), (plan["confirm_end"], args.confirm_runs, 0)]
+                if args.refresh_s:
+                    passes.append((plan["refresh_end"], args.refresh_runs, args.refresh_s))
+                for end, count, refresh_s in passes:
+                    for run in range(count):
+                        run_end = perf_matrix.run_end_for(end, shape, rng, run, count, refresh_s)
+                        out.append((perf_matrix.request_url(loki, shape, query, secs, step, run_end),
+                                    perf_matrix.request_headers(shape)))
+    return out
+
+
+def capture_pre_flush_loki(requests, path, profile, tenant="0", timeout=180):
+    """Send `requests` to Loki and keep the replies in `path` (Stack.before_flush: every line is in, nothing is
+    flushed yet). A failed or empty reply is kept as it came: the matrix refuses it and asks Loki itself."""
+    replies = []
+    for url, headers in requests:
+        status, body, seconds, at, _ = perf_matrix.request_full(url, headers, tenant, timeout)
+        replies.append({"url": url, "headers": headers, "status": status, "seconds": round(seconds, 3), "at": at,
+                        "body_b64": base64.b64encode(body).decode()})
+    with open(path, "w") as f:
+        json.dump({"profile": profile, "replies": replies}, f)
+    stack.log(f"Loki before the flush: {sum(r['status'] == 200 for r in replies)} of {len(replies)} answered")
+
+
 def raw_path(out, set_name, profile="", suffix=""):
     """The raw file of a set's pass: raw-<set>[-<profile>][<suffix>].json."""
     return os.path.join(out, f"raw-{set_name}{'-' + profile if profile else ''}{suffix}.json")
@@ -143,6 +182,8 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     if profile:
         tag = f"-{profile}{tag}"
         extra = [*extra, "--profile", profile]
+        if getattr(args, "pre_flush_loki", {}).get(profile):
+            extra = [*extra, "--pre-flush-loki", args.pre_flush_loki[profile]]
     for name in unlike:
         extra = [*extra, "--not-like-for-like", name]
     raw = os.path.join(out, f"raw-{set_name}{tag}.json")
@@ -1313,6 +1354,13 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
         builds = [("pr", args.head or None, bins["pr"])]
         if not args.same_build:
             builds.append(("base", base_sha, bins["base"]))
+        # The first profile runs on the Loki the seed writes to: its requests that need the newest hours in the
+        # ingesters are sent before the seed's flush (perf_matrix.read_pre_flush_loki).
+        early = pre_flush_loki_requests(plans, runs, sel, spec, args, profiles[0], st.loki) if profiles else []
+        if early:
+            path = os.path.join(out, "pre-flush-loki.json")
+            st.before_flush = lambda: capture_pre_flush_loki(early, path, profiles[0], timeout=args.timeout)
+            args.pre_flush_loki = {profiles[0]: path}
         try:
             trees.update(stack.build_and_seed(st, builds, (seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))))
         except BaseException as e:
