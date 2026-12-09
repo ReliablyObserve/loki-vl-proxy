@@ -1563,6 +1563,10 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 	})
 }
 
+// rawRowsOver reports a raw metric read past its row budget (manualMetricRowBudget): the raw evaluator's read and the
+// bucket merge's read of the rows of keys Loki names alike (rootSameLineRows) stop there.
+func rawRowsOver(rows, budget int) bool { return rows > budget }
+
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
 	lt := p.labelsFor(ctx)
 	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.readQuery())
@@ -1649,7 +1653,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			continue
 		}
 		rows++
-		if rows > rowLimit {
+		if rawRowsOver(rows, rowLimit) {
 			return nil, manualRowLimitError(rowLimit)
 		}
 

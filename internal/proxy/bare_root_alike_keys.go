@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/grafana/jsonparser"
-
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -106,42 +104,14 @@ func lokiFirstKeyValue(line string, logfmt bool, label string) (value string, fo
 		})
 		return value, found
 	}
-	if len(line) > 1<<20 {
+	// The ordered evaluator's json walk, asked for the one label: its first key in line order (a nested key named from
+	// its parts) and its bounds on the line's size, depth and keys.
+	plan := &orderedJSONMetricPlan{required: map[string]bool{label: true}}
+	labels, extracted := make(map[string]string, 2), make(map[string]bool, 1)
+	if plan.parseJSON(line, nil, nil, true, labels, extracted) != nil || !extracted[label] {
 		return "", false
 	}
-	fields := 0
-	var walk func([]byte, string, int) error
-	walk = func(data []byte, prefix string, depth int) error {
-		if depth > 64 {
-			return errOrderedJSONComplexity
-		}
-		return jsonparser.ObjectEach(data, func(key, raw []byte, kind jsonparser.ValueType, _ int) error {
-			if fields++; fields > 1024 {
-				return errOrderedJSONComplexity
-			}
-			name := orderedJSONLabelName(string(key), prefix == "")
-			if name == "" && prefix == "" && kind != jsonparser.Object {
-				return nil
-			}
-			if name == "" {
-				name = prefix
-			} else if prefix != "" {
-				name = prefix + "_" + name
-			}
-			if kind == jsonparser.Object {
-				return walk(raw, name, depth+1)
-			}
-			if name != label || !orderedJSONScalarType(kind) {
-				return nil
-			}
-			value, found = orderedJSONScalar(raw, kind), true
-			return errOrderedJSONHintsComplete
-		})
-	}
-	if err := walk([]byte(line), "", 0); err != nil && err != errOrderedJSONHintsComplete {
-		return "", false
-	}
-	return value, found
+	return labels[label], true
 }
 
 // rootAlike is what rootSeriesLabels leaves for the reads of keys Loki names alike: the canonical values holding such
@@ -499,7 +469,7 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 				if len(line) == 0 {
 					continue
 				}
-				if rows++; rows > rowLimit {
+				if rows++; rawRowsOver(rows, rowLimit) {
 					return false
 				}
 				var row map[string]string
