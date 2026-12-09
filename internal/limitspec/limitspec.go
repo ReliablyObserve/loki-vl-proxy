@@ -49,6 +49,12 @@ const (
 	// regexReplaceAllLiteral) may spend in one template run (-template-regexp-max-work): each pattern's length when it
 	// is compiled, and each scan's text length plus one times the pattern's program size, charged before the scan.
 	TemplateRegexpWork
+	// InventoryCountBudget bounds the wait for one validation row count of the label inventory
+	// (-inventory-count-budget); past it the bucket is listed without the count. InventoryCountSlowFor is how long a
+	// scope whose count ran past the budget lists without counting (-inventory-count-slow-for). Neither answers an
+	// error; both are durations in nanoseconds.
+	InventoryCountBudget
+	InventoryCountSlowFor
 
 	// Count is the number of IDs, None included.
 	Count
@@ -71,6 +77,8 @@ const (
 	UnitBytes
 	UnitSeries
 	UnitSteps
+	// UnitDuration is a time.Duration in nanoseconds.
+	UnitDuration
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -106,6 +114,8 @@ var specs = [Count]struct {
 	QuerySeries:            {"max_stats_query_series", UnitSeries},
 	TemplateFunctionBytes:  {"template_function_max_bytes", UnitBytes},
 	TemplateRegexpWork:     {"template_regexp_max_work", UnitSteps},
+	InventoryCountBudget:   {"inventory_count_budget", UnitDuration},
+	InventoryCountSlowFor:  {"inventory_count_slow_for", UnitDuration},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

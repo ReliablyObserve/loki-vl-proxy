@@ -63,6 +63,10 @@ var limitInternalCapacities = map[string]string{
 	// The memo of projected unpack trees and texts (numeric_unpack_projection.go): a text past it is built again from
 	// its tree, so no request is refused and no answer changes.
 	"numericProjectionMemoMax": "memo size of projected unpack trees and texts",
+	// The listing times and cut counts of the inventory count budget (metadata_inventory_count_budget.go), in each
+	// replica's memory: a full map drops one entry, and that scope's next count waits only the -inventory-count-budget
+	// floor until its next listing. A count only confirms a bucket, so no label answer depends on it.
+	"inventoryScanTimesMax": "memo size of listing times and cut counts of the inventory count budget",
 }
 
 // limitSiteCategories are the ratchet's categories:
@@ -300,6 +304,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.QuerySeries:            "QuerySeries",
 		limitspec.TemplateFunctionBytes:  "TemplateFunctionBytes",
 		limitspec.TemplateRegexpWork:     "TemplateRegexpWork",
+		limitspec.InventoryCountBudget:   "InventoryCountBudget",
+		limitspec.InventoryCountSlowFor:  "InventoryCountSlowFor",
 	}
 	name, ok := names[id]
 	if !ok {
