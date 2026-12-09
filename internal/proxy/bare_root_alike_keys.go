@@ -171,9 +171,9 @@ type rootAlike struct {
 	values map[string][]rootAlikeValue
 	// lineRows holds the rows whose line holds two spellings of a label the canonical value keeps one of (an empty
 	// first json key, a nested object next to a dotted key: rootSpellingRows), named from their lines, by series key;
-	// exclude is the filter that keeps those rows out of the reads of their values.
-	lineRows map[string][]rootRow
-	exclude  string
+	// excludedBase is the base query without those rows, for the reads of their values ("" when there are none).
+	lineRows     map[string][]rootRow
+	excludedBase string
 }
 
 // rootAlikeValue is one canonical value of a series and the rows the stats read picked in its buckets.
@@ -563,7 +563,11 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 // manualMetricRowBudget), the body bounded as the raw evaluator's read; false for a read past either bound, a failed
 // read, a row each refuses or one whose time or value does not parse.
 func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string, rowLimit int, rows *int, each func(row map[string]string, at int64, value float64) bool) bool {
-	query := c.base + " " + filter + " " + logsql.PipeFields{Labels: []string{"_time", "_msg", dynamicSeriesHashLabel, translate.UnwrapValueAlias}}.String() +
+	query := c.base + " "
+	if filter != "" {
+		query += filter + " "
+	}
+	query += logsql.PipeFields{Labels: []string{"_time", "_msg", dynamicSeriesHashLabel, translate.UnwrapValueAlias}}.String() +
 		" " + logsql.PipeLimit{N: rowLimit + 1}.String()
 	params := url.Values{}
 	params.Set("query", query)
@@ -698,7 +702,9 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	out := make(map[string][]rootRow)
 	affected := make(map[string]bool)
 	rows := 0
-	ok := p.rootReadRows(ctx, c, logsql.PipeFilter{Expr: match}.String(), rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
+	spelled := c
+	spelled.base = rootFilteredBase(c.base, match)
+	ok := p.rootReadRows(ctx, spelled, "", rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
 		val, held := values[row[dynamicSeriesHashLabel]]
 		if !held {
 			return true // a value read whole, or one that keeps no such label: its canonical value is Loki's
@@ -720,9 +726,9 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 		return nil, "", true
 	}
 	match.Negate = true
-	exclude := logsql.PipeFilter{Expr: match}.String()
+	excluded := rootFilteredBase(c.base, match)
 	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
-	filters := rootValueFilters(c.base+" "+exclude, slices.Sorted(maps.Keys(affected)))
+	filters := rootValueFilters(excluded, slices.Sorted(maps.Keys(affected)))
 	if len(filters) == 0 {
 		return nil, "", false
 	}
@@ -730,14 +736,25 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 		delete(read, values[v].canonical)
 	}
 	for _, filter := range filters {
-		again, err := p.collectRangeMetricHits(ctx, c.base+" "+filter+" "+exclude, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel},
+		again, err := p.collectRangeMetricHits(ctx, excluded+" "+filter, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel},
 			false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
 		if err != nil {
 			return nil, "", false
 		}
 		maps.Copy(read, again)
 	}
-	return out, exclude, true
+	return out, excluded, true
+}
+
+// rootFilteredBase is base with f joined to its leading filter (logsql.WithLeadingFilter), so VictoriaLogs drops the
+// rows f refuses before the base's pipes run on them: the spelling read keeps few rows of a window and the exclusion
+// nearly all, and either costs a regular expression per row there instead of the pipes and the expression. A base
+// without a leading filter gets f as a filter pipe after its pipes.
+func rootFilteredBase(base string, f logsql.FieldFilter) string {
+	if out, ok := logsql.WithLeadingFilter(base, f); ok {
+		return out
+	}
+	return base + " " + logsql.PipeFilter{Expr: f}.String()
 }
 
 // rootValueFilters is the filter pipes that keep the rows of the canonical values, each pipe as many values as keep
@@ -782,8 +799,8 @@ func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike
 		}
 	}
 	base := c.base
-	if a.exclude != "" {
-		base += " " + a.exclude // the rows named from their lines are not their values' rows
+	if a.excludedBase != "" {
+		base = a.excludedBase // the rows named from their lines are not their values' rows
 	}
 	filters := rootValueFilters(base, values)
 	if len(filters) == 0 && len(values) > 0 {

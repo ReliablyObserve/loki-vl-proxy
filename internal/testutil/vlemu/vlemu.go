@@ -235,15 +235,23 @@ func (e *Emulator) SelectRows(r *http.Request) []Row {
 	return out
 }
 
-// msgRegexpFilter is a query's `| filter _msg:~"re"` or `| filter NOT _msg:~"re"`: the proxy reads the rows whose line
-// holds two spellings of a label, and reads stats without them.
+// msgRegexpFilter is a query's `_msg:~"re"` or `NOT _msg:~"re"`, joined to its leading filter (`(f) AND _msg:~"re"`)
+// or in a filter pipe: the proxy reads the rows whose line holds two spellings of a label, and reads stats without
+// them.
 func msgRegexpFilter(query string) (re *regexp.Regexp, negate, ok bool) {
-	_, rest, found := strings.Cut(query, "| filter _msg:~")
-	if !found {
-		if _, rest, found = strings.Cut(query, "| filter NOT _msg:~"); !found {
-			return nil, false, false
+	var rest string
+	found := false
+	for _, form := range []struct {
+		text   string
+		negate bool
+	}{{") AND _msg:~", false}, {") AND NOT _msg:~", true}, {"| filter _msg:~", false}, {"| filter NOT _msg:~", true}} {
+		if _, rest, found = strings.Cut(query, form.text); found {
+			negate = form.negate
+			break
 		}
-		negate = true
+	}
+	if !found {
+		return nil, false, false
 	}
 	quoted, err := strconv.QuotedPrefix(rest)
 	if err != nil {

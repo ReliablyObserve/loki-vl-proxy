@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -573,7 +574,7 @@ func TestRootSpellingRows(t *testing.T) {
 			if tc.rereads == 0 {
 				return
 			}
-			if !strings.HasPrefix(exclude, "| filter NOT _msg:~") || !strings.Contains(rereads[0], exclude) || !strings.Contains(rereads[0], "__lvp_sid:in(") {
+			if !strings.Contains(exclude, "NOT _msg:~") || !strings.HasPrefix(rereads[0], exclude) || !strings.Contains(rereads[0], "__lvp_sid:in(") {
 				t.Fatalf("exclude %q, read again %q", exclude, rereads[0])
 			}
 			if _, held := read[dotted]; held || len(read) != 1 {
@@ -583,5 +584,21 @@ func TestRootSpellingRows(t *testing.T) {
 				t.Fatalf("spelling read %q", reads)
 			}
 		})
+	}
+}
+
+// The spelling filters join the base's leading filter, ahead of its pipes; a base without one takes them as a filter
+// pipe after its pipes.
+//
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootFilteredBase(t *testing.T) {
+	match := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `"a"`}
+	for _, tc := range []struct{ base, want string }{
+		{`job:="bc" | unpack_json`, `(job:="bc") AND _msg:~"\"a\"" | unpack_json`},
+		{`* | x`, `* | x | filter _msg:~"\"a\""`},
+	} {
+		if got := rootFilteredBase(tc.base, match); got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.base, got, tc.want)
+		}
 	}
 }
