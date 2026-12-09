@@ -60,6 +60,9 @@ var limitInternalCapacities = map[string]string{
 	// The byte count of a trunc read from counts and short lines (template_trunc_bytes.go): a larger trunc is read
 	// entry by entry, with the same answer.
 	"templateTruncMaxBytes": "the largest trunc a regular expression finds the short lines of (RE2 repeats at most 1000 times)",
+	// The memo of projected unpack trees and texts (numeric_unpack_projection.go): a text past it is built again from
+	// its tree, so no request is refused and no answer changes.
+	"numericProjectionMemoMax": "memo size of projected unpack trees and texts",
 }
 
 // limitSiteCategories are the ratchet's categories:
@@ -73,6 +76,9 @@ type limitSitesFile struct {
 	Description string                    `json:"description"`
 	Totals      map[string]int            `json:"totals"`
 	Files       map[string]map[string]int `json:"files"`
+	// UnrecordedLimitAnswers are the route cells of TestLimitHitsCountedOnEveryRoute whose limit answer is not counted
+	// in loki_vl_proxy_limit_hits_total: a list that may only shrink.
+	UnrecordedLimitAnswers []string `json:"unrecorded_limit_answers"`
 }
 
 type limitSiteCounts map[string]map[string]int
@@ -243,7 +249,7 @@ func TestLimitSites(t *testing.T) {
 		err = json.Unmarshal(raw, &want)
 	}
 	if os.Getenv("LVP_LIMIT_SITES_UPDATE") == "1" {
-		got.Description = want.Description
+		got.Description, got.UnrecordedLimitAnswers = want.Description, want.UnrecordedLimitAnswers
 		out, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
 			t.Fatal(err)

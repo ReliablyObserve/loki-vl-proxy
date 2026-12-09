@@ -469,9 +469,13 @@ def stitch_join(parts, step):
 def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelling=None):
     """(record, decoded): Loki's answer of the window [end-secs, end] put together from stitch_plan's pieces.
 
-    With `spelling` (an (actual query, mode) pair from correctness_spelling) every piece is a correctness read: that
-    spelling and Cache-Control: no-cache; without it the pieces are asked like the measured request. The pieces are
-    asked one after another, so Loki works on one piece at a time; the first piece that fails ends the read."""
+    With `spelling` (an (actual query, mode) pair from correctness_spelling) every piece is a correctness read with
+    Cache-Control: no-cache and a spelling of its own: the first piece `spelling`, each later one a new
+    correctness_spelling. Loki's results cache keys an entry on the query text, the step and the split interval
+    (split_queries_by_interval, 1h) a request falls in, so quarter-hour pieces that shared one spelling found the
+    entry the piece before them stored in the same hour (B2 at 1h: pieces 2 to 4 of 5 counted as cache hits and the
+    reference was dropped). Without `spelling` the pieces are asked like the measured request. The pieces are asked
+    one after another, so Loki works on one piece at a time; the first piece that fails ends the read."""
     actual, mode = spelling or (query, "measured")
     headers = request_headers(shape)
     if spelling:
@@ -485,8 +489,9 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     if len(plan) < 3:  # the whole-request check asks two pieces at once: a smaller window than the whole needs three
         return {**record, "problem": "no stitch plan for this request"}, None
     parts = []
-    for start, stop in plan:
-        url = request_url(base, shape, actual, stop - start, step, stop)
+    for n, (start, stop) in enumerate(plan):
+        spelled = actual if not spelling or n == 0 else correctness_spelling(query, shape)[0]
+        url = request_url(base, shape, spelled, stop - start, step, stop)
         status, body, dt, at, _ = request_full(url, headers, tenant, timeout, max_body_bytes=CORRECTNESS_BODY_CAP)
         try:
             decoded = strict_json(body) if status == 200 and len(body) <= CORRECTNESS_BODY_CAP else None
@@ -495,7 +500,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
         data = decoded.get("data") if isinstance(decoded, dict) else None
         stats = data.get("stats") if isinstance(data, dict) else None
         raw = stats.get("cache") if isinstance(stats, dict) else None
-        piece = dict(start=start, end=stop, url=url, status=status, seconds=round(dt, 3), at=int(at),
+        piece = dict(start=start, end=stop, url=url, actual_query=spelled, status=status, seconds=round(dt, 3), at=int(at),
                      response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                      answer_proof=answer_proof(status, body, shape) if len(body) <= CORRECTNESS_BODY_CAP else None,
                      warnings=bool(isinstance(decoded, dict) and decoded.get("warnings")), cache_raw=raw,
@@ -811,7 +816,77 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         if candidate is not None:
             proof["targets"][name]["error_series"] = candidate
     proof["complete"] = True
+    if not timed_out and builds_differ_in_values(proof["targets"]):
+        builds = {name: strict_json(value["reply"][1]) for name, value in responses.items() if name != "loki"}
+        if lower_points(decoded, builds):
+            proof["lower_reference_reread"] = lower_reference_reread(targets, shape, query, secs, step, end, tenant,
+                                                                     timeout, decoded, builds)
     return proof
+
+
+# Evidence for a Loki reference lower than every build at the same points, where the builds differ from it in values
+# only (perf-smoke runs 47955868084 to 48164563084:
+# 14 rows, both profiles, the proxies' answers fresh from VictoriaLogs; never seen on a local stack in 43 rounds of the
+# same queries, nor in its per-minute line counts against VictoriaLogs'). Loki is asked once more, with a fresh spelling,
+# and both of its answers (and Loki's own statistics of each, chunks and lines read) are kept against the builds' at the
+# points where they differ. Evidence only: the row's
+# verdict is read from the first reference as before, and this read is not one of its extra_reads.
+LOWER_POINTS_CAP = 50
+
+
+def builds_differ_in_values(targets):
+    """True when every build differs from the reference in its values or its points only (same series)."""
+    return bool(targets) and all(t.get("parity_vs_reference") == "differs" and t.get("facets") and all(
+        f.get("kind") in ("values", "points") for f in t["facets"]) for t in targets.values())
+
+
+def matrix_points(decoded):
+    """{(labels, ts): value} of a query_range matrix answer, or {} for anything else."""
+    data = decoded.get("data") if isinstance(decoded, dict) else None
+    if not isinstance(data, dict) or data.get("resultType") != "matrix":
+        return {}
+    return {(json.dumps(s.get("metric", {}), sort_keys=True), str(t)): v
+            for s in data.get("result") or [] for t, v in s.get("values") or []}
+
+
+def lower_points(reference, builds):
+    """The points where the reference answers less than every build: [labels, ts, reference, {build: value}]. A point
+    every build answers and the reference leaves out (a count of no line) is the reference's None, read as 0."""
+    ref, others = matrix_points(reference), {name: matrix_points(body) for name, body in builds.items()}
+    keys = set(ref) | set.intersection(*(set(points) for points in others.values())) if others else set(ref)
+    out = []
+    for key in sorted(keys, key=lambda k: (float(k[1]), k[0])):
+        value, theirs = ref.get(key), {name: points.get(key) for name, points in others.items()}
+        try:
+            if all(v is not None and float(v) > float(value or 0) for v in theirs.values()):
+                out.append([key[0], key[1], value, theirs])
+        except ValueError:
+            continue
+    return out
+
+
+def query_stats(decoded):
+    """Loki's own statistics of an answer (data.stats) without its cache block, as returned."""
+    data = decoded.get("data") if isinstance(decoded, dict) else None
+    stats = data.get("stats") if isinstance(data, dict) else None
+    return {k: v for k, v in stats.items() if k != "cache"} if isinstance(stats, dict) else None
+
+
+def lower_reference_reread(targets, shape, query, secs, step, end, tenant, timeout, first, builds):
+    points = lower_points(first, builds)
+    record = dict(points=len(points), first_points=points[:LOWER_POINTS_CAP], first_stats=query_stats(first))
+    reread, decoded = correctness_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout,
+                                            phase="lower-reference-reread")
+    record["reread"] = {k: reread.get(k) for k in ("at", "seconds", "status", "body_sha256", "signature", "cache", "complete")}
+    record["reread_stats"] = query_stats(decoded)
+    if reread.get("complete"):
+        again, keys = matrix_points(decoded), [(p[0], p[1]) for p in points]
+        record["reread_points"] = [[k[0], k[1], again.get(k)] for k in keys[:LOWER_POINTS_CAP]]
+        record["reread_equals_builds_at_points"] = bool(keys) and all(
+            all(v is not None and float(v) == float(again.get(k) or 0) for v in p[3].values())
+            for k, p in zip(keys, points))
+        record["reread_lower_points"] = len(lower_points(decoded, builds))
+    return record
 
 
 def request(url, headers, tenant, timeout):

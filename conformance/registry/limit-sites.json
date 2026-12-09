@@ -1,5 +1,5 @@
 {
-  "description": "Limit decisions made outside the limit resolver (internal/proxy/limit_resolver.go), counted from the production code of internal/proxy and internal/queryplan/** by TestLimitSites: constructor_calls (limit answers built with an internal/lokierr limit constructor or a limit_errors.go constructor outside the resolver), bound_comparisons (a value compared with an integer literal of at least 64 or with a constant named like a limit: max, limit, budget, cap, threshold), fallback_branches (a local decision on a limit answer: isRowLimitError, isSeriesLimitError, isBinaryBudgetError, isHeavyQueryQueueFull, isPlanTimeError, errors.Is on errBodyTooLarge or errManualMetricResponseTooLarge). They may only fall: a category that grows fails, and one that falls fails until this file holds the new counts (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound must also have a check site. Each category goes to 0 as the query routes move their bounds behind the resolver.",
+  "description": "Limit decisions made outside the limit resolver (internal/proxy/limit_resolver.go), counted from the production code of internal/proxy and internal/queryplan/** by TestLimitSites: constructor_calls (limit answers built with an internal/lokierr limit constructor or a limit_errors.go constructor outside the resolver), bound_comparisons (a value compared with an integer literal of at least 64 or with a constant named like a limit: max, limit, budget, cap, threshold), fallback_branches (a local decision on a limit answer: isRowLimitError, isSeriesLimitError, isBinaryBudgetError, isHeavyQueryQueueFull, isPlanTimeError, errors.Is on errBodyTooLarge or errManualMetricResponseTooLarge). They may only fall: a category that grows fails, and one that falls fails until this file holds the new counts (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound must also have a check site. Each category goes to 0 as the query routes move their bounds behind the resolver. unrecorded_limit_answers lists the route cells of TestLimitHitsCountedOnEveryRoute (the error-layer gate's routes, each driven over a buffered-bytes bound) whose limit answer loki_vl_proxy_limit_hits_total does not count: it may only shrink, and a listed cell that counts its answer fails until it is removed.",
   "totals": {
     "bound_comparisons": 236,
     "constructor_calls": 52,
@@ -145,6 +145,7 @@
       "internal/proxy/detected_level_presence.go": 3,
       "internal/proxy/http_utils.go": 2,
       "internal/proxy/label_metadata.go": 1,
+      "internal/proxy/limit_resolver.go": 1,
       "internal/proxy/listed_window_chunks.go": 2,
       "internal/proxy/metadata_inventory.go": 2,
       "internal/proxy/metadata_inventory_reads.go": 1,
@@ -159,9 +160,9 @@
       "internal/proxy/range_metric_compat.go": 3,
       "internal/proxy/safety.go": 1,
       "internal/proxy/sliding_window_stats.go": 2,
-      "internal/proxy/step_adapt.go": 1,
       "internal/proxy/unwrap_conversion_error.go": 1,
       "internal/proxy/volume_segments.go": 1
     }
-  }
+  },
+  "unrecorded_limit_answers": []
 }

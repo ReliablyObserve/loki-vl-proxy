@@ -186,10 +186,10 @@ extraArgs:
   # The native scan of an ungrouped `| json | logfmt` presence sum over at least
   # 1h and a selector of fewer than 64 streams is read in up to this many
   # parallel parts on its bucket grid, under one heavy-query slot. It splits only
-  # while this replica runs no other heavy call and VictoriaLogs runs no select
-  # for other clients. Off by default (1 = one call); 4 suits a 4-core
-  # VictoriaLogs serving few long few-stream scans.
-  backend-stats-split-max-parts: "1"
+  # while this replica runs no other heavy call or split scan and VictoriaLogs'
+  # /metrics shows no select for other clients and two free select slots per
+  # part; otherwise the scan is one call. Set 1 to read every scan as one call.
+  backend-stats-split-max-parts: "4"
   # Long-range metadata listings (stream_field_names, stream_field_values,
   # field_names, field_values, streams at or above backend-heavy-query-min-range:
   # the /labels, /label/{name}/values, /series and detected_fields scans, the
