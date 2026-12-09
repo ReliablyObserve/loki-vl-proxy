@@ -46,7 +46,7 @@ compare:
     parses the presence stats query in about 1 ms instead of about 37 ms.
 gap:
   status: fixed
-  fixed_by: "#2116"
+  fixed_by: "#2125"
   impact: explore-visible
   visual: none
   visual_reason: 'a latency change: the guards select the same lines, so every answer and every panel is the base''s'
