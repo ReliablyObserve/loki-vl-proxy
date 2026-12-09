@@ -73,34 +73,28 @@ func templateVolumeBackend(t *testing.T, base int64, n int) (*httptest.Server, *
 	return srv, &read
 }
 
-// A log query whose filter after a template that calls a function keeps a handful of entries reads on past
-// -manual-range-metric-row-limit page by page, as Loki reads on (owner decision 2026-12-09): 1,100,000 entries over
-// about 3 h, more than the 1,000,000 of the default bound, answer the five lines Loki's pipeline keeps (upper, then
-// |= "NEEDLE": the entries 7, 250,007, 500,007, 750,007 and 1,000,007, newest first), with the heap bounded by one
-// page (-max-entries-limit-per-query entries), not by the entries read.
-//
-// conformance: semantics/line-format-template-functions-on-victorialogs
-func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads 1,100,000 entries")
-	}
-	const n = 1_100_000
-	base := time.Unix(1767225600, 0).UnixNano()
-	backend, read := templateVolumeBackend(t, base, n)
-	p := templateTestProxy(t, backend.URL, nil)
-	end := base + int64(n)*int64(10*time.Millisecond)
-	req := "/loki/api/v1/query_range?" + templateVolumeForm(base, end).Encode()
+// templateVolumeMetricQuery is the paged metric of the volume tests: drop before the template makes the prefix a log
+// query the routes page through, replace is no function whose filter the counts decide, and the filters after it keep
+// the same five entries.
+const templateVolumeMetricQuery = `sum(count_over_time({app="web"} | drop pod | line_format "{{ __line__ | replace \"line\" \"row\" }}" |= "row" |= "needle" [4h]))`
 
-	var peak atomic.Uint64
-	stop := make(chan struct{})
-	done := make(chan struct{})
+// templateVolumeMetricForm is the instant request of the paged metric at end (unix ns).
+func templateVolumeMetricForm(end int64) url.Values {
+	return url.Values{"query": {templateVolumeMetricQuery}, "time": {strconv.FormatInt(end, 10)}}
+}
+
+// templateVolumeRun answers path through the proxy and samples the heap in use while it runs: what the heap grew by
+// at most over its use before the request, and its peak.
+func templateVolumeRun(p *Proxy, path string) (res *httptest.ResponseRecorder, grown int64, peak uint64, took time.Duration) {
+	var top atomic.Uint64
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		var ms runtime.MemStats
 		for {
 			runtime.ReadMemStats(&ms)
-			if ms.HeapInuse > peak.Load() {
-				peak.Store(ms.HeapInuse)
+			if ms.HeapInuse > top.Load() {
+				top.Store(ms.HeapInuse)
 			}
 			select {
 			case <-stop:
@@ -113,28 +107,65 @@ func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
 	started := time.Now()
-	res := doCompatProxyRequest(p, req, nil)
-	took := time.Since(started)
+	res = doCompatProxyRequest(p, path, nil)
+	took = time.Since(started)
 	close(stop)
 	<-done
+	return res, int64(top.Load()) - int64(before.HeapInuse), top.Load(), took
+}
 
-	got := templateLogLines(t, res.Body.Bytes(), false)
-	want := []string{"LINE 1000007 NEEDLE", "LINE 750007 NEEDLE", "LINE 500007 NEEDLE", "LINE 250007 NEEDLE", "LINE 7 NEEDLE"}
-	if res.Code != http.StatusOK || strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("%d %v, want %v (%.300s)", res.Code, got, want, res.Body)
+// A log query and a paged metric whose filter after a template that calls a function keeps a handful of entries read
+// on past -manual-range-metric-row-limit page by page, as Loki reads on (owner decision 2026-12-09): 1,100,000 entries
+// over about 3 h, more than the 1,000,000 of the default bound, answer what Loki's pipeline keeps (upper, then
+// |= "NEEDLE": the entries 7, 250,007, 500,007, 750,007 and 1,000,007, newest first; a count of 5), with the heap
+// bounded by one page (-max-entries-limit-per-query entries), not by the entries read.
+//
+// conformance: semantics/line-format-template-functions-on-victorialogs
+func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
+	if testing.Short() || raceDetectorEnabled {
+		// About 40 s a read under the race detector; CI's run without it (the quality report's coverage run) holds it,
+		// and TestTemplatePipelineBounds runs the same reader past a bound of 10 under the race detector.
+		t.Skip("reads 1,100,000 entries twice")
 	}
-	if read.Load() < n || read.Load() <= int64(DefaultManualRangeMetricRowLimit) {
-		t.Fatalf("read %d entries, want every one of %d", read.Load(), n)
-	}
-	grown := int64(peak.Load()) - int64(before.HeapInuse)
-	var ru syscall.Rusage
-	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-	t.Logf("read %d entries in %v; heap in use grew by at most %.1f MiB (peak %.1f MiB); process max RSS %d (ru_maxrss)",
-		read.Load(), took.Round(time.Millisecond), float64(grown)/(1<<20), float64(peak.Load())/(1<<20), ru.Maxrss)
-	// One page is at most 10,000 entries (about 2 MiB decoded); the bound leaves room for the routes' buffers, far
-	// under the hundreds of MiB 1,100,000 entries held at once would take.
-	if grown > 96<<20 {
-		t.Errorf("heap grew by %d bytes reading %d entries: not one page at a time", grown, read.Load())
+	const n = 1_100_000
+	base := time.Unix(1767225600, 0).UnixNano()
+	end := base + int64(n)*int64(10*time.Millisecond)
+	for _, c := range []struct {
+		name, path string
+		check      func(*httptest.ResponseRecorder) bool
+	}{
+		{"log query", "/loki/api/v1/query_range?" + templateVolumeForm(base, end).Encode(), func(res *httptest.ResponseRecorder) bool {
+			want := "LINE 1000007 NEEDLE|LINE 750007 NEEDLE|LINE 500007 NEEDLE|LINE 250007 NEEDLE|LINE 7 NEEDLE"
+			return strings.Join(templateLogLines(t, res.Body.Bytes(), false), "|") == want
+		}},
+		{"paged metric", "/loki/api/v1/query?" + templateVolumeMetricForm(end).Encode(), func(res *httptest.ResponseRecorder) bool {
+			return strings.Contains(res.Body.String(), `"5"]`)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			backend, read := templateVolumeBackend(t, base, n)
+			p := templateTestProxy(t, backend.URL, nil)
+			res, grown, peak, took := templateVolumeRun(p, c.path)
+			if res.Code != http.StatusOK || !c.check(res) {
+				t.Fatalf("%d %.400s", res.Code, res.Body)
+			}
+			if read.Load() < n || read.Load() <= int64(DefaultManualRangeMetricRowLimit) {
+				t.Fatalf("read %d entries, want every one of %d", read.Load(), n)
+			}
+			var ru syscall.Rusage
+			_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+			maxRSS := int64(ru.Maxrss) // bytes on darwin, KiB on linux
+			if runtime.GOOS != "darwin" {
+				maxRSS <<= 10
+			}
+			t.Logf("read %d entries in %v; heap in use grew by at most %.1f MiB (peak %.1f MiB); process max RSS %.1f MiB",
+				read.Load(), took.Round(time.Millisecond), float64(grown)/(1<<20), float64(peak)/(1<<20), float64(maxRSS)/(1<<20))
+			// One page is at most 10,000 entries (about 2 MiB decoded); the bound leaves room for the routes' buffers,
+			// far under the hundreds of MiB 1,100,000 entries held at once would take.
+			if grown > 96<<20 {
+				t.Errorf("heap grew by %d bytes reading %d entries: not one page at a time", grown, read.Load())
+			}
+		})
 	}
 }
 
@@ -145,12 +176,13 @@ func templateVolumeForm(base, end int64) url.Values {
 }
 
 // Loki 3.7.10's engine over the same 1,100,000 lines (recorded with the engine oracle) keeps the same five entries,
-// newest first, that TestTemplatePipelineReadsPastTheRowBound answers: past the old bound, the answer is Loki's.
+// newest first, and counts the same 5 that TestTemplatePipelineReadsPastTheRowBound answers: past the old bound, the
+// log query and the paged metric answer Loki's.
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplatePipelineVolumeMatchesLoki(t *testing.T) {
-	if testing.Short() {
-		t.Skip("hashes 1,100,000 lines")
+	if testing.Short() || raceDetectorEnabled {
+		t.Skip("reads 1,100,000 entries twice (see TestTemplatePipelineReadsPastTheRowBound)")
 	}
 	const n = 1_100_000
 	base := time.Unix(1767225600, 0).UnixNano()
@@ -160,10 +192,12 @@ func TestTemplatePipelineVolumeMatchesLoki(t *testing.T) {
 		entries[i] = oraclerun.EngineEntry{TS: base + int64(i)*int64(10*time.Millisecond), Line: templateVolumeLine(int64(i))}
 	}
 	set := oraclerun.EngineDataSet{
-		Streams:  []oraclerun.EngineStream{{Labels: map[string]string{"app": "web", "service_name": "web"}, Entries: entries}},
-		Requests: []oraclerun.EngineRequest{{ID: "volume", Form: templateVolumeForm(base, end).Encode(), Unaligned: true}},
+		Streams: []oraclerun.EngineStream{{Labels: map[string]string{"app": "web", "service_name": "web"}, Entries: entries}},
+		Requests: []oraclerun.EngineRequest{{ID: "volume", Form: templateVolumeForm(base, end).Encode(), Unaligned: true},
+			{ID: "volume-metric", Form: templateVolumeMetricForm(end).Encode(), Instant: true}},
 	}
-	loki := lokiEngineAnswers(t, "template_pipeline_volume", []oraclerun.EngineDataSet{set})["volume"]
+	answers := lokiEngineAnswers(t, "template_pipeline_volume", []oraclerun.EngineDataSet{set})
+	loki := answers["volume"]
 	if loki.Status != http.StatusOK {
 		t.Fatalf("Loki answered %d: %s", loki.Status, loki.Error)
 	}
@@ -204,5 +238,27 @@ func TestTemplatePipelineVolumeMatchesLoki(t *testing.T) {
 	}
 	if len(lokiLines) != 5 || strings.Join(proxyLines, "|") != strings.Join(lokiLines, "|") {
 		t.Errorf("proxy %q\nLoki  %q", proxyLines, lokiLines)
+	}
+	// The paged metric: Loki's vector, sample for sample.
+	metric := answers["volume-metric"]
+	res = doCompatProxyRequest(p, "/loki/api/v1/query?"+templateVolumeMetricForm(end).Encode(), nil)
+	var lokiVec, proxyVec struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+				Value  [2]any            `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if metric.Status != http.StatusOK || json.Unmarshal(metric.Body, &lokiVec) != nil {
+		t.Fatalf("Loki answered the metric %d: %s", metric.Status, metric.Error)
+	}
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &proxyVec) != nil {
+		t.Fatalf("proxy answered the metric %d: %.300s", res.Code, res.Body)
+	}
+	lv, _ := json.Marshal(lokiVec.Data.Result)
+	pv, _ := json.Marshal(proxyVec.Data.Result)
+	if len(lokiVec.Data.Result) != 1 || string(lv) != string(pv) {
+		t.Errorf("metric: proxy %s\nLoki   %s", pv, lv)
 	}
 }

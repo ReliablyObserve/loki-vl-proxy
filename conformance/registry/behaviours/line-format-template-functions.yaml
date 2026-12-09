@@ -157,13 +157,14 @@ decisions:
     pending: false
 
   - id: template-output-refused-where-the-proxy-does-not-run-it
-    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route but the live tail, which keeps main''s translation (owner decision 2026-12-09: its evaluation is a follow-up change)'
+    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route but the live tail, which keeps main''s translation, not refused (owner decision 2026-12-09: no new 500; its evaluation is a follow-up change)'
     over: [answering the template''s text as a line or a label (main), deciding per translated operand (a binary side alone has no aggregation around it and was refused where main answered as Loki)]
     why: |
       See semantics/template-function-stages-the-proxy-does-not-run, kept
-      open: a live tail with a stage after the template keeps main's answer
-      (owner decision 2026-12-09: no new 500 on the tail; it is run through
-      the evaluator by a follow-up change). The parsers (json
+      open: a live tail with a stage after the template keeps main's
+      translation, not refused (owner decision 2026-12-09: no new 500 on the
+      tail; a name main did not know answered 400 there and now streams that
+      translation; it is run through the evaluator by a follow-up change). The parsers (json
       with expressions, logfmt with keys and flags included), the unwrap range
       functions and the wrappers around are run by the evaluator
       (semantics/template-function-parsers-and-unwrap).
