@@ -2736,6 +2736,8 @@
     "internal/proxy/ordered_json_result_cache_test.go | parser-error-and-label-collision",
     "internal/proxy/ordered_json_result_cache_test.go | tenant-numeric-routing",
     "internal/proxy/ordered_json_row_decode_test.go | semantics/bounded-raw-row-evaluator",
+    "internal/proxy/ordered_json_rows_split_test.go | semantics/bounded-raw-row-evaluator",
+    "internal/proxy/ordered_json_rows_split_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_stats_join_test.go | data-probing-and-freshness",
     "internal/proxy/ordered_json_stats_join_test.go | semantics/json-detected-level-error-split",
     "internal/proxy/ordered_json_stats_join_test.go | semantics/json-error-filter-metric-split-pushdown",
@@ -4473,7 +4475,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1090,
+      "go": 1091,
       "playwright": 3
     },
     "page_kinds": {

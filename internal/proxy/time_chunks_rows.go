@@ -158,30 +158,10 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 		return part, err != nil && ctx.Err() == nil && orderedJSONReadOver(err), err
 	}
 	window := timeSpan{first: from.UnixNano(), last: to.UnixNano()}
-	whole, over, err := read(ctx, window)
-	if !over {
-		if err != nil {
-			return err
-		}
-		return p.mergeOrderedJSONGridChunk(ctx, reader, whole.series)
-	}
-	if whole.firstRowOver {
-		// One row alone passes the bound: every span holding it would too, so the window is not split.
-		return err
-	}
 	// The parts' query and row bound (readOrderedJSONMetricSpan's), so the slot is the one a part would wait for.
 	params := url.Values{"query": {query}, "limit": {strconv.Itoa(reader.limit + 1)}, "start": {from.UTC().Format(time.RFC3339Nano)},
 		"end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
-	admission, admitErr := p.admitBackendRequest(ctx, "/select/logsql/query", params)
-	if admitErr != nil {
-		return admitErr
-	}
-	defer admission.Release()
 	partCtx := context.WithValue(ctx, statsSplitGroupKey{}, true)
-	parts := splitTimeSpan(window, p.orderedJSONOverParts(partCtx, query, window, whole))
-	if len(parts) < 2 {
-		return err
-	}
 	chunks := timeChunks[*orderedJSONRowReader]{
 		readers: orderedJSONRowReaders,
 		read:    read,
@@ -194,6 +174,40 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 		add: func(_ timeSpan, part *orderedJSONRowReader) error {
 			return p.mergeOrderedJSONGridChunk(ctx, reader, part.series)
 		},
+	}
+	if parts, release, ok := p.orderedJSONRowsSplit(ctx, reader, window, params); ok {
+		// Read in parts side by side from the start (ordered_json_rows_split.go), under one heavy-query slot.
+		defer p.statsSplitActive.Store(false)
+		if release == nil {
+			admission, err := p.admitBackendRequest(ctx, "/select/logsql/query", params)
+			if err != nil {
+				return err
+			}
+			release = admission.Release
+		}
+		defer release()
+		chunks.readers = parts
+		return chunks.run(partCtx, splitTimeSpan(window, int64(parts)))
+	}
+	whole, over, err := read(ctx, window)
+	if !over {
+		if err != nil {
+			return err
+		}
+		return p.mergeOrderedJSONGridChunk(ctx, reader, whole.series)
+	}
+	if whole.firstRowOver {
+		// One row alone passes the bound: every span holding it would too, so the window is not split.
+		return err
+	}
+	admission, admitErr := p.admitBackendRequest(ctx, "/select/logsql/query", params)
+	if admitErr != nil {
+		return admitErr
+	}
+	defer admission.Release()
+	parts := splitTimeSpan(window, p.orderedJSONOverParts(partCtx, query, window, whole))
+	if len(parts) < 2 {
+		return err
 	}
 	return chunks.run(partCtx, parts)
 }

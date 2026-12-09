@@ -55,6 +55,22 @@ why: |
   TestMixedParserForwardOrderSumsMatchLoki). A window that fits one read sends the
   same VictoriaLogs requests as before.
 
+  Parallel parts from the start (2026-12-09, #1937, owner order to bring the raw
+  shapes to 2x Loki; revisits the eager-parts alternative above): a grid read over
+  at least 1 h is read in up to -backend-stats-split-max-parts time parts of at
+  least 15 minutes side by side from the start, but only under the read-slot checks
+  of the split presence scan (readSlotSplitParts, beginSplitRead): one split read
+  per replica, no other heavy call on it, VictoriaLogs' /metrics showing its select
+  gauges with no select for other clients and two free select slots per part, a
+  selector of fewer than 64 streams, and the adaptive query_range parallelism below
+  its backoff. So the added calls (four in place of one, plus a /metrics read at
+  most once a second and a capped stream listing per selector and 10 minutes) are sent only while VictoriaLogs has idle
+  read slots, and a busy fleet reads one call as before. The parts merge in time
+  order on the grid: the answer equals one read's
+  (TestOrderedJSONGridRowsSplitMatchOneRead). Measured on v1.54.0, 192,000 mixed
+  rows a day in one stream, cold `sum by (worker)` over `| json | logfmt`: 1 h 12
+  against 27 ms, 6 h 31 against 102 ms, 24 h 99 against 380 ms.
+
   The generic part is time_chunks.go (timeChunks: ordered results, at most readers
   reads at once over every level of splitting, at most readers results waiting per
   level, split on over, the first error cancels the reads and run waits for them).
@@ -85,7 +101,9 @@ compare:
     answer for every function, range and step), TestOrderedJSONGridRowsMatchOneRead
     (the chunked read equals one read at random caps, rows on chunk edges and several
     rows at one nanosecond), TestOrderedJSONGridRowsMatchOneReadMixedParsers (the same
-    for mixed-parser plans), TestParsedValueRestrictionOverCapReadsInChunks,
+    for mixed-parser plans), TestOrderedJSONGridRowsSplitMatchOneRead (a read in
+    parallel parts from the start answers what one read answers; short windows, many
+    streams, other clients' selects and another split read keep one read), TestParsedValueRestrictionOverCapReadsInChunks,
     TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead,
     TestParsedValueRestrictionFailedReadCountsOutcome (one nanosecond past the cap
     keeps the cap's error). Against a real Loki (e2e-compat, semantics group):

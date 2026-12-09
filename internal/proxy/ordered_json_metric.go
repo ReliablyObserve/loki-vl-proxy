@@ -4224,6 +4224,7 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 	// TestOrderedRawMetricChunksKeepRequestBudgets).
 	if plan.projectedLabel == "" {
 		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+		reader.splitBase = base
 	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
@@ -4267,6 +4268,9 @@ type orderedJSONRowReader struct {
 	firstRowOver bool
 	// decoder reads the rows' JSON (ordered_json_row_decode.go); one per reader, as spans are read side by side.
 	decoder orderedJSONRowDecoder
+	// splitBase is the selector whose stream count decides a grid read in parallel parts (ordered_json_rows_split.go);
+	// empty for a read never split so, such as a part's.
+	splitBase string
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
