@@ -1360,6 +1360,16 @@ func (p *Proxy) templatePipelineLogs(r *http.Request, plan *templatePipelinePlan
 	if err != nil {
 		return nil, err
 	}
+	kept, err := p.templatePipelineLogEntries(r, plan, run, start, end, limit, forward)
+	if err != nil {
+		return nil, err
+	}
+	return templatePipelineStreams(kept, requestWantsCategorizedLabels(r), p.shouldEmitStructuredMetadata(r)), nil
+}
+
+// templatePipelineLogEntries reads the entries the stages of plan keep in [start, end), at most limit, in the
+// direction asked, one page of the prefix at a time (the log query of templatePipelineLogs and a live tail's history).
+func (p *Proxy) templatePipelineLogEntries(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, start, end time.Time, limit int, forward bool) ([]templatePipelineEntry, error) {
 	reader, err := p.newTemplatePrefixReader(r, plan.prefix, forward, limit)
 	if err != nil {
 		return nil, err
@@ -1378,10 +1388,7 @@ func (p *Proxy) templatePipelineLogs(r *http.Request, plan *templatePipelinePlan
 		kept = append(kept, *e)
 		return len(kept) < limit, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return templatePipelineStreams(kept, requestWantsCategorizedLabels(r), p.shouldEmitStructuredMetadata(r)), nil
+	return kept, err
 }
 
 // templatePipelineStreams writes the entries as Loki's streams answer: a stream per label set, its entries in the
@@ -1397,21 +1404,7 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 	byKey := map[string]*stream{}
 	for i := range entries {
 		e := &entries[i]
-		labels := map[string]string{}
-		var meta, parsed map[string]string
-		if categorized {
-			meta, parsed = map[string]string{}, map[string]string{}
-		}
-		for name, l := range e.labels {
-			switch {
-			case !categorized || l.category == categoryStream:
-				labels[name] = l.value
-			case l.category == categoryMetadata:
-				meta[name] = l.value
-			default:
-				parsed[name] = l.value
-			}
-		}
+		labels, meta, parsed := templateEntryLabels(e, categorized)
 		key := canonicalLabelsKey(labels)
 		s := byKey[key]
 		if s == nil {
@@ -1431,6 +1424,26 @@ func templatePipelineStreams(entries []templatePipelineEntry, categorizedFlag, c
 	rec := &bufferedResponseWriter{header: make(http.Header)}
 	writeLokiStreamQueryResponse(rec, streams, categorizedFlag && categorized)
 	return rec.body
+}
+
+// templateEntryLabels are the labels of an entry as an answer writes them: categorized, its stream labels, structured
+// metadata and parsed labels apart; otherwise every label in the stream.
+func templateEntryLabels(e *templatePipelineEntry, categorized bool) (labels, meta, parsed map[string]string) {
+	labels = map[string]string{}
+	if categorized {
+		meta, parsed = map[string]string{}, map[string]string{}
+	}
+	for name, l := range e.labels {
+		switch {
+		case !categorized || l.category == categoryStream:
+			labels[name] = l.value
+		case l.category == categoryMetadata:
+			meta[name] = l.value
+		default:
+			parsed[name] = l.value
+		}
+	}
+	return labels, meta, parsed
 }
 
 // templateCountedStages is the stages a sum of counts reads, when the others change nothing it counts: a sum (or sum by)

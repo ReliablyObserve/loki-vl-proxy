@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A live tail whose query has a stage after a template that calls a function (`{app="api"} | line_format "{{ __line__ | lower }}" |= "get"`) now streams what Loki streams. VictoriaLogs ran the translated query, whose template prints as text, so the stage kept other entries than Loki's or none, and a name the tail's template check did not know (`__line__`, `upper`, `trunc`, ...) answered 400 before the upgrade. The proxy now tails the stages before the template from VictoriaLogs and runs the rest on each entry, as Loki's tailer does: the history is the newest `limit` entries the stages keep from `start`, oldest first, read page by page past the entries they drop, and every live entry goes through the same stages, in the client's encoding, on the native, synthetic and reopened tail alike (registry case `semantics/template-function-stages-the-proxy-does-not-run`).
+
 ### Performance
 
 - An ungrouped sum over `| json | logfmt | drop __error__, __error_details__ | K!=""` (the presence class), such as `sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [$__auto]))` in Grafana Explore, no longer spends about 37 ms of every VictoriaLogs stats call parsing its dirty-row guards. Three guard regexps held a negated class closed under case folding, which VictoriaLogs prints several times on each query parse (v1.49.0 and v1.54.0). Each is now written with a class that leaves out the Kelvin sign and a branch for that sign, so the guards select the same lines and VictoriaLogs parses the query in about 1 ms. On the #1937 data (VictoriaLogs v1.54.0, Loki 3.7.10, a fresh proxy per request, Grafana's steps), real Grafana Explore went from 74 to 24 ms at 1 h (Loki 27), from 112 to 77 ms at 6 h (Loki 33) and from 195 to 150 ms at 24 h (Loki 84). Answers are unchanged (#2116).

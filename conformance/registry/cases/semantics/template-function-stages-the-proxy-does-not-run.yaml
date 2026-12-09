@@ -1,36 +1,30 @@
 id: semantics/template-function-stages-the-proxy-does-not-run
 pending: true
-title: A live tail whose query has a stage after a template that calls a function keeps main's answer, not Loki's (open)
+title: A live tail whose query has a stage after a template that calls a function streams what Loki streams (fixed)
 proves:
   - loki_api_v1_tail
 consumer: explore
 evidence: needs recording
 why: |
   The template pipeline evaluator (semantics/line-format-template-functions-on-victorialogs)
-  runs on the proxy the stages from the first template that calls a function,
-  the parsers and unwrap range functions after it included
-  (semantics/template-function-parsers-and-unwrap). A query whose template
-  output the answer reads in the shape below is not run by it:
+  runs on the proxy the stages from the first template that calls a function
+  on query and query_range. A live tail with such a stage after the template
+  kept the answer of before the evaluator: VictoriaLogs ran the translated
+  query, whose template prints as text, so a stage after it kept other
+  entries than Loki's (or none), and a name the tail's template check did not
+  know (`__line__`, `upper`, `trunc`, ...) answered 400 before the upgrade.
 
-  - the log query of a live tail with a stage after such a template: the tail
-    reads VictoriaLogs' live stream and its history of the query as
-    translated, and the history's limit counts the entries the stages keep,
-    so running the stages there needs the history to read further pages as
-    the label filter's refill does (refillLineFieldRows) and each live entry
-    to go through the evaluator's run with its label categories.
-
-  The tail still differs from Loki (Loki streams the formatted lines): it
-  keeps main's answer (owner decision 2026-12-09: no new 500 and nothing
-  worse than main; TestTailKeepsMainForAStageAfterAFunctionTemplate). For
-  names main's tail check knew it asks VictoriaLogs main's query, byte for
-  byte, whose template prints as text, so a stage after it may keep other
-  entries than Loki's; for a name it did not know (`__line__`, `upper`,
-  `trunc`, ...) it answers main's 400 and parse error text before the
-  upgrade (a tail-only guard, tailMainTemplateError). A follow-up change
-  runs the tail's history pages and live entries through the evaluator and
-  removes the guard. A json parser with expressions and a logfmt parser with keys or
-  flags after such a template are run on query and query_range
-  (semantics/template-function-parsers-and-unwrap).
+  The tail now runs the stages on the proxy, as Loki's tailer runs the
+  pipeline on every pushed entry: VictoriaLogs tails the prefix (the stages
+  before the template, translated as a tail of its own); the history is the
+  evaluator's backward read of the whole query from start, the newest limit
+  entries the stages keep, oldest first, read page by page past the entries
+  they drop (Loki reads a tail's history through its query path); each live
+  entry goes through the same stages before its frame, in the client's
+  encoding (categorize-labels: stream labels, structured metadata and parsed
+  labels apart). Memory is one page of the prefix for the history and one
+  batch for the live entries; the native tail, the synthetic (polling) tail
+  and a reopened native stream run the same stages.
 request:
   method: GET
   path: /loki/api/v1/tail
@@ -44,19 +38,18 @@ compare:
   mode: observed
   fields: [status, data]
   expect: |
-    Loki: the tail upgrades and streams the lowered lines that hold "get".
-    The proxy: main's answer. The tail upgrades and streams what
-    VictoriaLogs keeps of main's query, or, for a name main did not know,
-    answers main's 400 `parse error : stage '| line_format ...' : invalid
-    line template: ... function "<name>" not defined`.
+    Loki and the proxy: the tail upgrades, the history holds the newest
+    lowered lines that hold "get", oldest first, and the live entries follow
+    through the same stages.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "this change"
   impact: explore-visible
   visual: none
-  visual_reason: 'the answer is log lines or a metric; this is an open gap, held to a refusal'
+  visual_reason: 'a live tail streams log lines; compared with Loki''s tail frames on a stack'
   effort: M
-  area: 'internal/proxy template_pipeline.go (templateStageRuns, templatePipelinePlanOf) and templateRootRefusal (line_format_funcs.go)'
-  loki: 'runs the template on every tailed entry before the next stage'
-  proxy: 'main''s answer: VictoriaLogs runs main''s translation, where the template prints as text, or main''s 400 for a name main did not know'
-  planned_test: 'TestTailKeepsMainForAStageAfterAFunctionTemplate (internal/proxy) holds main''s VictoriaLogs query and main''s 400; the Loki comparison comes with the follow-up evaluation'
+  area: 'internal/proxy tail_template.go (tailTemplate, fetchTailTemplateHistory), tail.go (handleTail, tailEntries, tailEntryFrames, syntheticTailWindowStart), template_pipeline.go (templatePipelineLogEntries)'
+  loki: 'runs the template on every tailed entry before the next stage; the history through its query path'
+  proxy: 'answered with VictoriaLogs'' translation, where the template prints as text, or 400 for a name the tail''s check did not know'
+  planned_test: 'TestTailTemplatePipelineMatchesLoki (Loki 3.7.10''s engine over the same lines, recorded: the history in both encodings and the live entries), TestTailRunsTheTemplatePipeline, TestTailTemplatePipelineModes, TestTailTemplatePipelineShapes, FuzzTailTemplateEntry (internal/proxy); TestTailTemplatePipelineLikeLoki (test/e2e-compat: Loki''s tail frames, history and live, both encodings, every proxy tail variant)'
   clusters: []

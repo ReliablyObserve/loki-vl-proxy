@@ -3123,7 +3123,8 @@
       "internal/proxy/template_parsers_test.go"
     ],
     "semantics/template-function-stages-the-proxy-does-not-run": [
-      "internal/proxy/tail_template_stage_test.go"
+      "internal/proxy/tail_template_loki_test.go",
+      "internal/proxy/tail_template_test.go"
     ],
     "semantics/tenant-header-loki-answers": [
       "internal/proxy/tenant_auth_parity_test.go"
@@ -6782,7 +6783,10 @@
       "semantics/tail-survives-backend-outage",
       "tail-reads-settled-rows"
     ],
-    "internal/proxy/tail_template_stage_test.go": [
+    "internal/proxy/tail_template_loki_test.go": [
+      "semantics/template-function-stages-the-proxy-does-not-run"
+    ],
+    "internal/proxy/tail_template_test.go": [
       "semantics/template-function-stages-the-proxy-does-not-run"
     ],
     "internal/proxy/tail_vl_row_rate_test.go": [
@@ -9086,7 +9090,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1116,
+  "tests_with_markers": 1117,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
