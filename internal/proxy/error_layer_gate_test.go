@@ -156,6 +156,8 @@ func errLayerRoutes(now time.Time) []errLayerRoute {
 // endpoint's own, not a shape mismatch.
 type errLayerBackend struct {
 	mode string
+	// proxy is the proxy the cell built in front of this backend, for a gate that reads its metrics.
+	proxy *Proxy
 	// stream runs the proxy with -stream-response, whose log queries send the
 	// status line before the body is read (stream_response_broken_body_test.go).
 	stream bool
@@ -638,6 +640,7 @@ func runErrLayerBackendCell(t *testing.T, rt errLayerRoute, backend *errLayerBac
 		p.backendRetry.max = 4 * time.Millisecond
 	}
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	backend.proxy = p
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
 	host := strings.TrimPrefix(backendURL, "http://")

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -250,6 +251,26 @@ func boundField(l *executionLimits, id limitspec.ID) *int {
 	default:
 		return &l.MetricEvalPoints
 	}
+}
+
+// answeredLimitFlag is the flag of the limits registry bound behind a failure a client is answered with, the one name
+// the error layer and the step layer count it under (noteFailureAnswered, stepFixableReason), decided by the error's
+// type, never its text: a typed limit answer's own flag, or the bound of an untyped body or row bound error; "" for
+// any other failure.
+func answeredLimitFlag(err error, typed *lokierr.Error) string {
+	if typed != nil {
+		if flag, _, ok := typed.Limit(); ok {
+			return flag
+		}
+		return ""
+	}
+	if errors.Is(err, errBodyTooLarge) {
+		return flagBackendMaxBufferedResponseBytes
+	}
+	if _, ok := asType[*rowLimitError](err); ok {
+		return flagManualRangeMetricRowLimit
+	}
+	return ""
 }
 
 // recordBoundFallback counts a request that one of the JSON parser error check's internal bounds held back: the

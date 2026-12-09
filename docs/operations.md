@@ -325,14 +325,15 @@ Use the [Observability Guide](observability.md) as the canonical catalog for:
 | `loki_vl_proxy_requests_total` | counter | `system`, `direction`, `endpoint`, `route`, `status` | Total requests by downstream Loki route or upstream backend route |
 | `loki_vl_proxy_request_duration_seconds` | histogram | `system`, `direction`, `endpoint`, `route` | End-to-end request latency |
 | `loki_vl_proxy_backend_duration_seconds` | histogram | `system`, `direction`, `endpoint`, `route` | Upstream-only latency for VictoriaLogs and rules/alerts backends |
-| `loki_vl_proxy_cache_hits_by_endpoint` / `loki_vl_proxy_cache_misses_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | Cache efficiency by normalized route |
+| `loki_vl_proxy_cache_hits_by_endpoint` / `loki_vl_proxy_cache_misses_by_endpoint` / `loki_vl_proxy_cache_shared_by_endpoint` | counter | `system`, `direction`, `endpoint`, `route` | Cache efficiency by normalized route; `shared` is a request an identical request in flight answered (no cache reuse) |
+| `loki_vl_proxy_request_outcomes_total` | counter | `system`, `direction`, `endpoint`, `outcome` | Each client request once (downstream) and each VictoriaLogs call (upstream) by outcome, 499 split into `client_canceled` and `proxy_canceled` |
 | `loki_vl_proxy_tenant_requests_total` / `loki_vl_proxy_client_requests_total` | counter | tenant/client plus route dimensions | Hot tenants and clients per route |
 | `loki_vl_proxy_process_*` | gauges/counters | metric family specific | Runtime, CPU, memory, disk, network, and PSI health |
 
 ### Key Ratios to Monitor
 
-- **Route cache hit ratio**: `cache_hits_by_endpoint / (cache_hits_by_endpoint + cache_misses_by_endpoint)` by `endpoint,route` — target >80% on stable metadata paths
-- **Downstream error rate**: `requests_total{system="loki",direction="downstream",status=~"5.."}` over total downstream requests — target &lt;1%
+- **Route cache hit ratio**: `cache_hits_by_endpoint / (cache_hits_by_endpoint + cache_misses_by_endpoint + cache_shared_by_endpoint)` by `endpoint,route` — target >80% on stable metadata paths
+- **Downstream error rate**: `request_outcomes_total{direction="downstream",outcome="server_error"}` over all `request_outcomes_total{direction="downstream"}` (each client request once; a client that went away is `client_canceled`, not an error) — target &lt;1%
 - **Upstream latency**: `backend_duration_seconds` by `endpoint,route` — use this to separate VictoriaLogs slowness from proxy-side work
 - **End-to-end latency**: `request_duration_seconds{system="loki",direction="downstream"}` by `endpoint,route` — compare with upstream latency and request logs
 
