@@ -1640,11 +1640,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// query and are part of Loki's series identity even without a filter after
 	// the parser, so they are kept whatever the pipeline looks like.
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
-	// A line holding two keys Loki names alike is named by the one Loki's parser keeps (lineOrderAlikeKeys), on the
-	// root identity of a range function over an unwrapped label (the bucket merge's queries, fenced by
-	// dynamicUnwrapIdentityResponseVersion), where the canonical value names it so too.
-	alikeLogfmt, alikeParser := bareParserLineKind(spec.baseQuery)
-	alikeParser = alikeParser && p.rootIdentityAnswer(originalQuery)
+	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
 
 	rows, badRows := 0, 0
 	for scanner.Scan() {
@@ -1698,7 +1694,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			metric[detectedLevelLabel] = rowLevels.mapRow(entry, msg, rowLevels.streamLabels(levelKey, desc.rawLabels)).String()
 		}
 		hideUnlistedBareParserMetricLevel(metric, entry, desc, exposure)
-		if alikeParser && includeParsedInMetric {
+		if alikeLineOrder {
 			lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
 		}
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)

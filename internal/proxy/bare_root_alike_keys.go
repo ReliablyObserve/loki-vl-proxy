@@ -371,6 +371,15 @@ func bareParserLineKind(baseQuery string) (logfmt, ok bool) {
 	return l, j != l
 }
 
+// rawLineOrderAlikeKeys reports whether the raw evaluator names a row holding two keys Loki names alike by the one
+// Loki's parser keeps (lineOrderAlikeKeys), and whether the parser is logfmt: on the root identity of a range function
+// over an unwrapped label (the bucket merge's queries, fenced by dynamicUnwrapIdentityResponseVersion) whose series
+// carry the parsed labels, where the merge names such a line so too.
+func (p *Proxy) rawLineOrderAlikeKeys(originalQuery string, spec bareParserMetricCompatSpec, parsedInMetric bool) (logfmt, on bool) {
+	logfmt, ok := bareParserLineKind(spec.baseQuery)
+	return logfmt, ok && parsedInMetric && p.rootIdentityAnswer(originalQuery)
+}
+
 // lineOrderAlikeKeys keeps, of the parsed keys of a raw row that one Loki label names (k.q and k_q on one line), the
 // value Loki's parser reads from the row's line (lokiFirstKeyValue) under the first of the keys, and drops the others;
 // an empty value drops them all. A row with no key the label translator renames is left as it is, and so is a group
