@@ -55,7 +55,14 @@ func (p *Proxy) storedSpellingCopies(ctx context.Context, base string, filters [
 	if len(pipes) == 0 {
 		return "", nil
 	}
-	found, err := p.statsPushdownRiskExists(ctx, appendPipes(base, logsql.PipeFilter{Expr: stored}, logsql.PipeLimit{N: 1}), start, end)
+	// The verdict is remembered per window like the parse-risk verdicts: a refresh that moves the window's end reads
+	// only the part it has not seen.
+	key := "stored-spelling-held:v1:" + getOrgID(ctx) + ":" + stored.String() + ":" + base
+	found, err := p.rememberedRisk(ctx, key, start, end, func(from, to time.Time, _ *logfmtCandidatesState) []func(context.Context) (bool, error) {
+		return []func(context.Context) (bool, error){func(ctx context.Context) (bool, error) {
+			return p.statsPushdownRiskExists(ctx, appendPipes(base, logsql.PipeFilter{Expr: stored}, logsql.PipeLimit{N: 1}), from, to)
+		}}
+	})
 	if err != nil || !found {
 		return "", err
 	}

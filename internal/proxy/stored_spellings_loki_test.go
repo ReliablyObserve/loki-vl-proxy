@@ -217,7 +217,10 @@ func TestStoredSpellingCopiesOnlyWhereStored(t *testing.T) {
 		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
 		params := url.Values{"query": {`sum by (level, detected_level) (count_over_time({app="a"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`}, "start": {"1767225600"}, "end": {"1767229200"}, "step": {"60"}}
 		rec := httptest.NewRecorder()
-		p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		for range 2 { // the second asks nothing again: the verdict covers the window
+			rec = httptest.NewRecorder()
+			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		}
 		vl.Close()
 		if rec.Code != http.StatusOK || probes != 1 || (copies > 0) != held {
 			t.Errorf("stored=%v: status %d, %d probes, %d requests with copies: %s\n%s", held, rec.Code, probes, copies, rec.Body, strings.Join(sent, "\n"))
