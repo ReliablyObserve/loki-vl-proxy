@@ -54,6 +54,13 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 			p.metrics.RecordRequest("tail", status, time.Since(start))
 			return
 		}
+		// A stage after a template that calls a function keeps main's answer (tailMainTemplateError).
+		backendQuery, _ := p.backendLogQuery(logqlQuery)
+		if err := tailMainTemplateError(r.Context(), backendQuery, tp.lineFormat); err != nil {
+			status := p.fail(w, r, err)
+			p.metrics.RecordRequest("tail", status, time.Since(start))
+			return
+		}
 	}
 
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !p.isAllowedTailOrigin(origin) {

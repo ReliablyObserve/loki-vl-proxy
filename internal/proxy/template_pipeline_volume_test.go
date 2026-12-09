@@ -123,8 +123,8 @@ func templateVolumeRun(p *Proxy, path string) (res *httptest.ResponseRecorder, g
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplatePipelineReadsPastTheRowBound(t *testing.T) {
 	if testing.Short() || raceDetectorEnabled {
-		// About 40 s a read under the race detector; CI's run without it (the quality report's coverage run) holds it,
-		// and TestTemplatePipelineBounds runs the same reader past a bound of 10 under the race detector.
+		// About 40 s a read under the race detector: TestTemplatePipelineVolumeMatchesLoki reads the same entries
+		// through the same readers there (CI's unit run), and TestTemplatePipelineBounds runs them past a bound of 10.
 		t.Skip("reads 1,100,000 entries twice")
 	}
 	const n = 1_100_000
@@ -181,8 +181,8 @@ func templateVolumeForm(base, end int64) url.Values {
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplatePipelineVolumeMatchesLoki(t *testing.T) {
-	if testing.Short() || raceDetectorEnabled {
-		t.Skip("reads 1,100,000 entries twice (see TestTemplatePipelineReadsPastTheRowBound)")
+	if testing.Short() {
+		t.Skip("reads 1,100,000 entries twice")
 	}
 	const n = 1_100_000
 	base := time.Unix(1767225600, 0).UnixNano()
