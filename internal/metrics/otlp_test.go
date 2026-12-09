@@ -504,7 +504,11 @@ func TestOTLPPusher_SpecializedMetricFamilies(t *testing.T) {
 		t.Fatalf("expected query_range timeout datapoint in client errors: %#v", points)
 	}
 
+	_, _, shared := m.EndpointCacheCounters("query_range", "")
+	shared.Add(1)
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeClientCanceled)
 	endpointFamilies := append(pusher.endpointCacheMetrics(now), pusher.backendDurationMetrics(now)...)
+	endpointFamilies = append(endpointFamilies, pusher.requestOutcomeMetrics(now)...)
 	endpointFamilies = append(endpointFamilies, pusher.upstreamFanoutMetrics(now)...)
 	endpointFamilies = append(endpointFamilies, pusher.internalOperationMetrics(now)...)
 	endpointFamilies = append(endpointFamilies, pusher.queryRangeWindowMetrics(now)...)
@@ -512,6 +516,8 @@ func TestOTLPPusher_SpecializedMetricFamilies(t *testing.T) {
 	for _, required := range []string{
 		"loki_vl_proxy_cache_hits_by_endpoint",
 		"loki_vl_proxy_cache_misses_by_endpoint",
+		"loki_vl_proxy_cache_shared_by_endpoint",
+		"loki_vl_proxy_request_outcomes_total",
 		"loki_vl_proxy_backend_duration_seconds",
 		"loki_vl_proxy_upstream_calls_per_request",
 		"loki_vl_proxy_internal_operation_total",

@@ -20,10 +20,11 @@ import (
 //	                         after its headers, so for it the count is a lower
 //	                         bound.
 //	X-Loki-VL-Cache-Result   the response cache's result for the request: hit,
-//	                         miss, or bypass when no response cache was
+//	                         miss, shared, or bypass when no response cache was
 //	                         consulted. A miss or bypass with 0 calls was
 //	                         answered without VictoriaLogs by another layer; a
-//	                         hit is a reused answer.
+//	                         hit is a reused answer; shared is the answer of an
+//	                         identical request in flight.
 //
 // Loki sends neither header, so it is off by default.
 const (

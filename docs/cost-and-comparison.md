@@ -610,7 +610,9 @@ sum(rate(loki_vl_proxy_cache_hits_by_endpoint{system="loki",direction="downstrea
 clamp_min(
   sum(rate(loki_vl_proxy_cache_hits_by_endpoint{system="loki",direction="downstream"}[5m])) by (route)
   +
-  sum(rate(loki_vl_proxy_cache_misses_by_endpoint{system="loki",direction="downstream"}[5m])) by (route),
+  sum(rate(loki_vl_proxy_cache_misses_by_endpoint{system="loki",direction="downstream"}[5m])) by (route)
+  +
+  sum(rate(loki_vl_proxy_cache_shared_by_endpoint{system="loki",direction="downstream"}[5m])) by (route),
   1
 )
 ```
