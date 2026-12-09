@@ -116,10 +116,11 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 }
 
 // splitCuts returns the first bucket of each hour cell after the first one that gap touches (the cells of Loki's
-// default split_queries_by_interval, aligned to the hour): the buckets a part may start at, ascending. A bucket that
+// default split_queries_by_interval of 1h, aligned to the hour; not -query-range-split-interval, which sizes the log
+// query windows): the buckets a part may start at, ascending. A bucket that
 // straddles an hour boundary starts the later cell, so every bucket is read by exactly one part.
 func (p *Proxy) splitCuts(r *statsExtentRequest, gap [2]int64) []int64 {
-	return queryplan.SplitCuts(gap[0], gap[1], r.step, r.offset, p.queryRangeSplitInterval)
+	return queryplan.SplitCuts(gap[0], gap[1], r.step, r.offset, queryplan.SplitInterval)
 }
 
 // splitStatsGap cuts the buckets of gap into at most parts ranges that start on the hour cells' boundaries
