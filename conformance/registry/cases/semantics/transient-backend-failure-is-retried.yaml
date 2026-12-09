@@ -25,7 +25,10 @@ why: |
   Nothing is repeated once an answer body is being read. After the last try
   the client gets the error it gets without retries; VictoriaLogs' text stays
   in the proxy log. The live tail has its own reconnect and the peer cache
-  calls are not retried.
+  calls are not retried. This is the one retry: the query_range window reads
+  repeat a read only for a failure it does not repeat and that is no deadline
+  (semantics/window-read-repeated-once). Every repeated read is counted by
+  reason (internal_operation{operation="backend_retry_reason"}).
 request:
   method: GET
   path: /loki/api/v1/query_range

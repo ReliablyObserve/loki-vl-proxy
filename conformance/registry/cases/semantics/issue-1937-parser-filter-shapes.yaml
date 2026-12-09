@@ -1,0 +1,63 @@
+id: semantics/issue-1937-parser-filter-shapes
+title: Every metric shape of issue #1937 over a selector whose raw rows pass the read limits answers Loki's 200 with Loki's series
+proves:
+  - parser-error-and-label-collision
+consumer: explore
+pending: true
+why: |
+  Issue #1937: metric queries over a parser with a label filter after it, and over
+  `| json | logfmt`, read every raw row of the selector; once the rows passed the
+  256 MiB decoded-body limit they answered `500 rpc error: code = ResourceExhausted`
+  where Loki answers 200. The issue and its comments name these shapes (selector
+  `{X}` with logfmt lines, `{Y}` with JSON and logfmt lines):
+
+  - a `sum(count_over_time({X} | logfmt | ID="v" [1m]))`
+  - b `sum(count_over_time({X} | logfmt | ID!="" [1m]))`
+  - c `sum(count_over_time({X} | logfmt | drop __error__, __error_details__ | ID="v" [1m]))`
+  - e `sum by (level, detected_level) (count_over_time({X} | logfmt | ID="v" | drop __error__, __error_details__ [1m]))` (Grafana Explore's Logs volume)
+  - i `sum by (detected_level) (count_over_time({X} | logfmt | ID="v" [1m]))`
+  - j `sum by (level) (count_over_time({X} | logfmt | ID="v" [1m]))`
+  - l `sum by (detected_level) (count_over_time({X} |= "v" [1m]))`
+  - o, p `sum by (host_id) (count_over_time({Y} | logfmt (or | json) | drop __error__, __error_details__ | host_id!="" [1m]))`
+  - q `sum(count_over_time({Y} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`, and the same with `sum by ()`
+  - n `sum by (host_id) (count_over_time({Y} | json | logfmt | drop __error__, __error_details__ | host_id!="" [1m]))` (Logs Drilldown's Fields tab)
+  - m `sum by (k8s_pod_name) (count_over_time({Y} | json | logfmt | drop __error__, __error_details__ [1m]))`
+
+  Each answers Loki's 200 with Loki's series and values. The raw-row evaluator reads a
+  window past its read limits in time chunks (semantics/bounded-raw-row-evaluator),
+  mixed-parser plans included; the presence class answers q from VictoriaLogs' stats.
+  Timing against Loki is held by the A/B perf shapes and reported in the fixing pull
+  requests.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (detected_level) (count_over_time({cluster="c"} | logfmt | ID="0xabc" [1m]))'
+    start: now-30m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values for every shape above, never
+    `500 ResourceExhausted`. Against a real Loki 3.7.10 (e2e-compat, semantics
+    group): TestCompat_Issue1937ShapesLikeLoki on loki-vl-proxy-raw-limit (256 KiB
+    read limits: the issue's 256 MiB limit scaled down), every shape over a 45 minute
+    range.
+gap:
+  status: fixed
+  fixed_by: "#1964, #2089, #2102, #2067"
+  note: 'Reported in issue #1937 (the issue and its comments). The exact-filter shapes (a, c, e, i, j) read only the rows the filter can let through (#1964); a root window past the read bounds reads its raw rows once in time chunks (#2089); the presence class (q) reads its scan in parallel parts (#2102); the mixed-parser shapes (o, p, n, m) read their raw rows in time chunks and, with idle read slots, in parallel parts (#2067).'
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the 500 shows only on a selector past the 256 MiB decoded-body limit, which the visual stack does not hold; TestCompat_Issue1937ShapesLikeLoki reproduces it on the raw-limit variant (256 KiB)'
+  effort: M
+  area: 'internal/proxy/ordered_json_metric.go collectOrderedJSONMetric, internal/proxy/time_chunks_rows.go readOrderedJSONGridRows'
+  loki: '200 with the series of the window'
+  proxy: '200 with the same series, the raw rows read in time chunks'
+  planned_test: 'TestCompat_Issue1937ShapesLikeLoki (test/e2e-compat)'
+  clusters: []

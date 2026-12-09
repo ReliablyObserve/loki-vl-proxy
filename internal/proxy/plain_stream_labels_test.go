@@ -307,7 +307,7 @@ func TestPlainStreamLabel_ShutdownStopsRefresher(t *testing.T) {
 	p.tenantStreamLabelNames(ctx) // starts the (blocked) refresh
 	// Wait for the refresh's request to reach the backend, not for its
 	// goroutine to show up in a stack dump: the refresh ends by itself after
-	// streamLabelNamesRefreshTimeout, which a loaded runner (go test ./...)
+	// the background timeout, which a loaded runner (go test ./...)
 	// can let pass before the first dump.
 	for seen := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		b.mu.Lock()
