@@ -253,16 +253,10 @@ func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, g
 	}
 	var release func()
 	if parts >= 2 {
-		// One split scan per replica at a time: two scans that start together both find the replica idle, and the
-		// second reads as one call (statsSplitFetch clears the mark when its parts are read).
-		if !p.statsSplitActive.CompareAndSwap(false, true) {
+		// One split read per replica at a time (statsSplitFetch clears the mark when its parts are read).
+		var ok bool
+		if release, ok = p.beginSplitRead(ctx, statsQueryRangePath, req.params); !ok {
 			parts, outcome = 1, "busy"
-		} else {
-			var ok bool
-			if release, ok = p.statsSplitFreeSlot(ctx, req); !ok {
-				p.statsSplitActive.Store(false)
-				parts, outcome = 1, "busy"
-			}
 		}
 	}
 	p.observeInternalOperation(ctx, presenceSplitOperation, outcome, 0)
