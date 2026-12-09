@@ -816,7 +816,66 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         if candidate is not None:
             proof["targets"][name]["error_series"] = candidate
     proof["complete"] = True
+    if not timed_out and builds_differ_in_values(proof["targets"]):
+        builds = {name: strict_json(value["reply"][1]) for name, value in responses.items() if name != "loki"}
+        if lower_points(decoded, builds):
+            proof["lower_reference_reread"] = lower_reference_reread(targets, shape, query, secs, step, end, tenant,
+                                                                     timeout, decoded, builds)
     return proof
+
+
+# Evidence for a Loki reference lower than every build at the same points, where the builds differ from it in values
+# only (perf-smoke runs 47955868084 to 48164563084:
+# 14 rows, both profiles, the proxies' answers fresh from VictoriaLogs; never seen on a local stack in 43 rounds of the
+# same queries, nor in its per-minute line counts against VictoriaLogs'). Loki is asked once more, with a fresh spelling,
+# and both of its answers are kept against the builds' at the points where they differ. Evidence only: the row's
+# verdict is read from the first reference as before, and this read is not one of its extra_reads.
+LOWER_POINTS_CAP = 50
+
+
+def builds_differ_in_values(targets):
+    """True when every build differs from the reference, in its values only."""
+    return bool(targets) and all(t.get("parity_vs_reference") == "differs" and t.get("facets") and all(
+        f.get("kind") == "values" for f in t["facets"]) for t in targets.values())
+
+
+def matrix_points(decoded):
+    """{(labels, ts): value} of a query_range matrix answer, or {} for anything else."""
+    data = decoded.get("data") if isinstance(decoded, dict) else None
+    if not isinstance(data, dict) or data.get("resultType") != "matrix":
+        return {}
+    return {(json.dumps(s.get("metric", {}), sort_keys=True), str(t)): v
+            for s in data.get("result") or [] for t, v in s.get("values") or []}
+
+
+def lower_points(reference, builds):
+    """The points where the reference answers less than every build: [labels, ts, reference, {build: value}]."""
+    ref, others = matrix_points(reference), {name: matrix_points(body) for name, body in builds.items()}
+    out = []
+    for key, value in sorted(ref.items(), key=lambda kv: (float(kv[0][1]), kv[0][0])):
+        theirs = {name: points.get(key) for name, points in others.items()}
+        try:
+            if all(v is not None and float(v) > float(value) for v in theirs.values()):
+                out.append([key[0], key[1], value, theirs])
+        except ValueError:
+            continue
+    return out
+
+
+def lower_reference_reread(targets, shape, query, secs, step, end, tenant, timeout, first, builds):
+    points = lower_points(first, builds)
+    record = dict(points=len(points), first_points=points[:LOWER_POINTS_CAP])
+    reread, decoded = correctness_reference(targets["loki"], shape, query, secs, step, end, tenant, timeout,
+                                            phase="lower-reference-reread")
+    record["reread"] = {k: reread.get(k) for k in ("at", "seconds", "status", "body_sha256", "signature", "cache", "complete")}
+    if reread.get("complete"):
+        again, keys = matrix_points(decoded), [(p[0], p[1]) for p in points]
+        record["reread_points"] = [[k[0], k[1], again.get(k)] for k in keys[:LOWER_POINTS_CAP]]
+        record["reread_equals_builds_at_points"] = bool(keys) and all(
+            again.get(k) is not None and all(v is not None and float(v) == float(again[k]) for v in p[3].values())
+            for k, p in zip(keys, points))
+        record["reread_lower_points"] = len(lower_points(decoded, builds))
+    return record
 
 
 def request(url, headers, tenant, timeout):

@@ -178,6 +178,42 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
                 self.assertTrue(mismatch["complete"])
                 self.assertEqual(mismatch["targets"]["pr"]["parity_vs_reference"], "differs")
 
+    def test_a_loki_answer_lower_than_every_build_is_read_again_as_evidence_only(self):
+        """Run 48164563084: E 6h, Loki 35 where both builds answered 45 (fresh from VictoriaLogs). Loki is asked once
+        more with a fresh spelling; the row's parity stays the first reference's."""
+        shape = {"query": 'sum by (pipeline) (count_over_time({env="production"} | json | drop __error__ | pipeline!="" [1m]))'}
+        stats = ',"stats":{"cache":{"result":{"entriesFound":0,"entriesRequested":1}}}'
+
+        def answer(values):
+            return ('{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pipeline":"metrics/prometheus"},'
+                    '"values":[' + ",".join(f'[{t},"{v}"]' for t, v in values) + ']}]' + stats + '}}').encode()
+        builds, low = answer([(940, 40), (1000, 45)]), answer([(940, 40), (1000, 35)])
+        targets = {name: "http://" + name for name in ("base", "pr", "loki")}
+        for reread, equal, still_low in ((builds, True, 0), (low, False, 1)):
+            with self.subTest(equal=equal):
+                responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+                responses["loki"] = {"reply": (200, low, 0.01, 1001, None), "row": {"status": 200}}
+                with mock.patch.object(perf_matrix, "request_full", return_value=(200, reread, 0.03, 1002, None)) as read:
+                    proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000,
+                                                                 targets, "0", 30)
+                self.assertEqual(read.call_count, 1)
+                self.assertEqual(proof["extra_reads"], 0)  # not a reference read
+                self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")  # the verdict is unchanged
+                evidence = proof["lower_reference_reread"]
+                self.assertEqual(evidence["points"], 1)
+                self.assertEqual(evidence["first_points"], [['{"pipeline": "metrics/prometheus"}', "1000", "35",
+                                                             {"base": "45", "pr": "45"}]])
+                self.assertEqual(evidence["reread_equals_builds_at_points"], equal)
+                self.assertEqual(evidence["reread_lower_points"], still_low)
+                self.assertEqual(len(urllib.parse.parse_qs(urllib.parse.urlsplit(read.call_args.args[0]).query)["query"][0]),
+                                 len(shape["query"]) + 128)
+        responses = {name: {"reply": (200, low, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+        responses["loki"] = {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}}
+        with mock.patch.object(perf_matrix, "request_full") as read:  # builds lower than Loki: nothing asked again
+            proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000, targets, "0", 30)
+        read.assert_not_called()
+        self.assertNotIn("lower_reference_reread", proof)
+
     def test_missing_or_capped_proxy_body_cannot_produce_a_reference_proof(self):
         with mock.patch.object(perf_matrix, "request_full") as read:
             proof = perf_matrix.first_window_correctness({"pr": {"reply": None}}, {"query": "q"}, "1h", "q",

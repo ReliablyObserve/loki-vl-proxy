@@ -436,13 +436,20 @@ and `-probes.json`.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
   (in the project's generated overlay; the shared e2e config is unchanged):
   gRPC messages between its querier and frontend may reach 128 MiB (a sharded
-  inner result of B2 at 1h is 93 MB; at 64 MiB the request timed out at 180 s
-  instead of answering in seconds). Only `pr_smoke.py` writes that overlay;
+  inner result of B2 at 1h is 93 MB, and a full hour split of B2 at 6h, step
+  10 s, is 68 MB; at 64 MiB those requests timed out at 180 s instead of
+  answering in seconds). Only `pr_smoke.py` writes that overlay;
   the weekly `daily.py` run does not.
 - A stitched Loki reference (Loki could not answer the whole request) reads
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
   first of them stored, and the stitch would rightly fail as not computed.
+- A Loki reference lower than every build at the same points, where the builds
+  differ from it in values only, is read once more with a fresh spelling
+  (`perf_matrix.lower_reference_reread`): the row keeps
+  `lower_reference_reread` with those points (up to 50), Loki's second answer
+  at them and whether it now equals the builds. Evidence only: the verdict is
+  the first reference's, and the read is not one of the row's `extra_reads`.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
 
