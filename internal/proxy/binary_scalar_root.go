@@ -101,6 +101,7 @@ func (sw *scalarValueWriter) WriteHeader(status int) {
 	}
 	sw.started, sw.status = true, status
 	sw.Header().Del("Content-Length") // a rewritten value may change the length
+	setReplayContentType(sw.ResponseWriter, status)
 	sw.ResponseWriter.WriteHeader(status)
 }
 
@@ -108,8 +109,11 @@ func (sw *scalarValueWriter) Write(data []byte) (int, error) {
 	if !sw.started {
 		sw.WriteHeader(http.StatusOK)
 	}
+	out := sw.ResponseWriter
+	// The answer's type, as WriteHeader sent it (the same values again: JSON, or an error's plain text).
+	setReplayContentType(out, sw.status)
 	if sw.status < 200 || sw.status >= 300 {
-		return sw.ResponseWriter.Write(data)
+		return out.Write(data) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the range metric's own answer
 	}
 	sw.out = sw.out[:0]
 	for _, c := range data {
@@ -118,7 +122,7 @@ func (sw *scalarValueWriter) Write(data []byte) (int, error) {
 	if len(sw.out) == 0 {
 		return len(data), nil
 	}
-	if _, err := sw.ResponseWriter.Write(sw.out); err != nil {
+	if _, err := out.Write(sw.out); err != nil { // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the range metric's own JSON
 		return 0, err
 	}
 	return len(data), nil
@@ -205,7 +209,9 @@ func (sw *scalarValueWriter) top() *scalarJSONFrame {
 // finish writes what an unfinished string held (an answer cut inside a string: it goes out as it came).
 func (sw *scalarValueWriter) finish() {
 	if sw.inStr && len(sw.str) > 0 {
-		_, _ = sw.ResponseWriter.Write(append([]byte{'"'}, sw.str...))
+		out := sw.ResponseWriter
+		setReplayContentType(out, sw.status)
+		_, _ = out.Write(append([]byte{'"'}, sw.str...)) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the rest of the range metric's own JSON
 		sw.inStr, sw.str = false, nil
 	}
 }
