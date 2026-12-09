@@ -247,8 +247,10 @@ func stageReads(stages []queryplan.Stage, name string) bool {
 
 // WritesKeepBlank reports a plan with a keep or drop stage the string translator writes otherwise: one whose field the
 // plan blanks (a metric query's keep, or one a later stage reads), where the translator reads the stored field
-// (WritesDropBlank), or a keep with a matcher value holding a quote or an operator character, which the translator
-// reads as part of the keep list.
+// (WritesDropBlank), a keep with a matcher value holding a quote or an operator character, which the translator
+// reads as part of the keep list, or a log query's keep behind a parser naming a label a stage behind the parser
+// reads: for a stream label the projection keeps its stored value's copy (keepStagePipes), which the translator's
+// projection drops before a later filter on the copy reads it.
 func WritesKeepBlank(p *queryplan.Plan) bool {
 	return p != nil && (writesKeepBlank(p.Root) || writesDropBlank(p.Root))
 }
@@ -272,10 +274,17 @@ func writesKeepBlank(n queryplan.Node) bool {
 }
 
 func selectWritesKeepBlank(sel *queryplan.LogSelect, metric bool) bool {
+	parsed := -1
 	for i, st := range sel.Stages {
+		if _, ok := st.(*queryplan.Parse); ok && parsed < 0 {
+			parsed = i
+		}
 		k, ok := st.(*queryplan.Keep)
 		if !ok {
 			continue
+		}
+		if !metric && parsed >= 0 && slices.ContainsFunc(k.Labels, func(n string) bool { return stageReads(sel.Stages[parsed+1:], n) }) {
+			return true
 		}
 		for j := range k.Matchers {
 			if strings.ContainsAny(k.Matchers[j].Value, "\"`=~!") {
