@@ -54,7 +54,7 @@ compare:
     TestCompat_UnderscoreFilterOnStoredDottedFieldLikeLoki (test/e2e-compat, group core).
 gap:
   status: fixed
-  fixed_by: '#0'
+  fixed_by: '#2122'
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower/stored_spellings.go, internal/proxy/stored_spellings.go'
