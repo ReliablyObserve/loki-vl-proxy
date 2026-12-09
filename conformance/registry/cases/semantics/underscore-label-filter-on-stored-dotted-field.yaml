@@ -68,7 +68,7 @@ gap:
     spellings with different values (a positive filter matches either, a negative one needs
     both to pass); a filter after a regexp, pattern or unpack parser, or after a stage that
     writes labels; mixed spellings of a name with more than six underscores; the failing series
-    of a pipeline error lacks detected_level="unknown" (quality/pipeline-error-sample-diagnostics-unverified).
+    of a pipeline error lacks detected_level="unknown" and the stored field label (svc_tier in the example) (quality/pipeline-error-sample-diagnostics-unverified).
   clusters: []
 perf:
   max_ratio: 2.0
