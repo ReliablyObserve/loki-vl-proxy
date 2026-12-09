@@ -45,7 +45,7 @@ perf:
   effort_exception: null
 gap:
   status: fixed
-  fixed_by: "#2117"
+  fixed_by: "#2124"
   impact: explore-visible
   effort: S
   area: "internal/proxy restrictionWindowFieldNames (ordered_json_value_restriction.go), admitBackendRequest bounded listing"
