@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
@@ -86,6 +87,17 @@ type requestTelemetry struct {
 	// answerUnbounded: the request's answer would stream but has no lifetime (answer_stream.go); refused past the
 	// bound with the log line naming -http-write-timeout.
 	answerUnbounded bool
+	// joinedFlight: the request waited for an identical request in flight and now reads the answer that request
+	// stored (serveFlight): a response cache hit it reads is the shared answer (setCacheResult). handlerDone: the
+	// request's handler returned; clientGone: its client had gone away by then, so a cancellation of its work seen
+	// later is still the client's (proxyCanceled). All sit in the padding after the flag above.
+	joinedFlight, handlerDone, clientGone bool
+	// sharedWait is the time the request waited for identical work in flight (a request flight or a coalesced
+	// VictoriaLogs call): neither VictoriaLogs time of its own nor the proxy's (proxy.overhead_ms leaves it out).
+	sharedWait time.Duration
+	// cancelRoot is the context whose end means every client of the request went away: the client's request, or
+	// for a flight's leader the context the flight's requests share (cancelOrigin).
+	cancelRoot context.Context
 	// heavyAdmissionDeadline bounds the total time one request spends waiting
 	// for admission slots, however many heavy calls it makes.
 	heavyAdmissionDeadline time.Time
@@ -127,6 +139,7 @@ type requestTelemetrySnapshot struct {
 	flow                   flowCounters
 	cacheReads             flowReads
 	reuse                  flowReuse
+	sharedWait             time.Duration
 }
 
 type requestRouteMeta struct {
@@ -176,14 +189,74 @@ func getRequestTelemetry(ctx context.Context) *requestTelemetry {
 	return rt
 }
 
+// The request line's cache.result values. cacheResultShared is a request answered by an identical request in
+// flight (it joined it, or read the answer that request stored while it waited): no VictoriaLogs call and no cache
+// reuse of an earlier answer, so it is neither a hit nor a miss.
+const (
+	cacheResultHit    = "hit"
+	cacheResultShared = "shared"
+)
+
 func setCacheResult(ctx context.Context, result string) {
 	rt := getRequestTelemetry(ctx)
 	if rt == nil {
 		return
 	}
 	rt.mu.Lock()
+	if rt.joinedFlight {
+		// The first lookup of a request that waited for an identical request: a hit reads the answer that request
+		// stored. A miss means it runs on its own, and later lookups are its own.
+		if result == cacheResultHit {
+			result = cacheResultShared
+		}
+		rt.joinedFlight = false
+	} else if result == cacheResultHit && rt.cacheResult == cacheResultShared {
+		result = cacheResultShared // a nested lookup of a request that got the shared answer
+	}
 	rt.cacheResult = result
 	rt.mu.Unlock()
+}
+
+// proxyCanceled reports whether a cancellation of work of the request of ctx was the proxy's own: the request's
+// clients still waited (the context whose end means they went away, cancelRoot, has not ended), the request was
+// answered to a client still there (work cancelled after its handler returned), or the work belongs to no client
+// request. A call cancelled because the client left can be seen after the handler returned: the handler answers the
+// client's 499 as soon as it left, while the call ends on its own goroutine.
+func proxyCanceled(ctx context.Context) bool {
+	rt := getRequestTelemetry(ctx)
+	if rt == nil {
+		return true
+	}
+	rt.mu.Lock()
+	root, done, gone := rt.cancelRoot, rt.handlerDone, rt.clientGone
+	rt.mu.Unlock()
+	switch {
+	case root == nil:
+		return true
+	case done:
+		return !gone
+	}
+	return !errors.Is(root.Err(), context.Canceled)
+}
+
+// noteSharedWait adds d to the time the request of ctx waited for identical work in flight.
+func noteSharedWait(ctx context.Context, d time.Duration) {
+	rt := getRequestTelemetry(ctx)
+	if rt == nil || d <= 0 {
+		return
+	}
+	rt.mu.Lock()
+	rt.sharedWait += d
+	rt.mu.Unlock()
+}
+
+// setJoinedFlight marks (or unmarks) the request of ctx as reading the answer of an identical request it waited for.
+func setJoinedFlight(ctx context.Context, joined bool) {
+	if rt := getRequestTelemetry(ctx); rt != nil {
+		rt.mu.Lock()
+		rt.joinedFlight = joined
+		rt.mu.Unlock()
+	}
 }
 
 // cacheResultOf is the request's cache result so far ("bypass" outside a request).
@@ -336,6 +409,7 @@ func snapshotTelemetry(ctx context.Context) requestTelemetrySnapshot {
 		flow:                   rt.flow,
 		cacheReads:             rt.cacheReads,
 		reuse:                  rt.reuse,
+		sharedWait:             rt.sharedWait,
 	}
 }
 

@@ -1,0 +1,31 @@
+id: semantics/metric-bare-drop-keeps-stream-label
+title: A bare range aggregation over an unconditional drop of a stream label keeps the label in its series (open)
+pending: true
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki puts every sample in the series of the labels its line carries after the last stage, so
+  `count_over_time({service_name="x"} | drop zone [5m])` answers series without zone, and the streams that differ in
+  zone alone fall into one series. The proxy lowers the drop to a VictoriaLogs delete of the field, but the series
+  are read per stream, whose labels still hold it: each series keeps the dropped label. No field mapping is needed
+  (drop zone, drop service_name). Found by the control shapes of TestFieldMappingKeepDropOneNameMatchesLoki
+  (Loki 3.7.10 against VictoriaLogs v1.49.0 and v1.54.0).
+request:
+  scope: drop stages
+  entry: "a count_over_time over a drop of a stream label"
+  setup: "count_over_time over | drop <stream label> with no grouping"
+compare:
+  mode: observed
+  fields: [series labels, values]
+  expect: "Loki's answer."
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower (series identity after a drop), the per-stream metric reads'
+  loki: 'the dropped label leaves the series, which merge'
+  proxy: 'one series per stream with the dropped label'
+  planned_test: 'TestFieldMappingKeepDropOneNameMatchesLoki (internal/querycorpus, kdKnownBareDrop rows)'
+  clusters: []

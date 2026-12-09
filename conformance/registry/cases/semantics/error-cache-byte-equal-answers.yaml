@@ -18,4 +18,6 @@ compare:
   mode: exact
   expect: |
     Same status, body, Content-Type and X-Content-Type-Options; the
-    X-Loki-VL-Cache-Result debug header says hit for held and shared answers.
+    X-Loki-VL-Cache-Result debug header says hit for a held answer (read from
+    the error cache) and shared for an answer shared in flight, and the
+    request line's cache.result says the same.

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	fj "github.com/valyala/fastjson"
 
@@ -69,6 +70,47 @@ func (p *Proxy) storedBothNames(labels map[string]string) map[string]string {
 		return nil
 	}
 	return named
+}
+
+// bothNamesOf returns every listed name of the mapped field that name reads,
+// in the both mode, for a field with two names or more; nil otherwise.
+func (lt *LabelTranslator) bothNamesOf(name string) []string {
+	if !lt.answersBothNames() {
+		return nil
+	}
+	field, ok := lt.lokiToVL[name]
+	if !ok {
+		return nil
+	}
+	if names := lt.listing[field]; len(names) > 1 && slices.Contains(names, name) {
+		return names
+	}
+	return nil
+}
+
+// bothNameSurvives reports, in the both mode, that a bare drop of name leaves
+// another listed name of the field it reads: dropped does not list all of
+// them. The drop then removes the name alone, as in a Loki that stores both
+// names, and the stored field stays for the other names. false in the other
+// modes, where a drop of a name removes the field it reads.
+func (lt *LabelTranslator) bothNameSurvives(name string, dropped []string) bool {
+	names := lt.bothNamesOf(name)
+	return names != nil && slices.ContainsFunc(names, func(n string) bool { return !slices.Contains(dropped, n) })
+}
+
+// keepNamedBothNames removes from the structured metadata of an entry, in the
+// both mode, each listed name of a mapped field that a keep stage does not
+// name: the stage's projection keeps the stored field for any of its names,
+// and a Loki that stores both names keeps only the names the stage lists.
+func (lt *LabelTranslator) keepNamedBothNames(sm map[string]string, named func(string) bool) {
+	if !lt.answersBothNames() || len(sm) == 0 {
+		return
+	}
+	for name := range sm {
+		if lt.bothNamesOf(name) != nil && !named(name) {
+			delete(sm, name)
+		}
+	}
 }
 
 // bothCollisionLabels returns a stream descriptor's translated labels with

@@ -985,15 +985,7 @@ func windowPhaseFilter(start time.Time, step, window time.Duration) string {
 
 // appendWindowPhaseFilter appends windowPhaseFilter's text to b.
 func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Duration) []byte {
-	const quantum, readError int64 = 256, 128
-	anchor := ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
-	rest := anchor % quantum
-	anchor -= rest
-	lower := rest + readError
-	upper := int64(window) + rest + readError
-	if upper >= int64(step) {
-		upper = int64(step) - 1
-	}
+	anchor, lower, upper := windowPhaseBounds(start, step, window)
 	b = append(b, " | math ((_time - "...)
 	b = strconv.AppendInt(b, anchor, 10)
 	b = append(b, ") % "...)
@@ -1002,6 +994,20 @@ func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Durati
 	b = strconv.AppendInt(b, lower, 10)
 	b = append(b, " __lvp_window_phase:<="...)
 	return strconv.AppendInt(b, upper, 10)
+}
+
+// windowPhaseBounds are the anchor of the phase and its bounds (appendWindowPhaseFilter).
+func windowPhaseBounds(start time.Time, step, window time.Duration) (anchor, lower, upper int64) {
+	const quantum, readError int64 = 256, 128
+	anchor = ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
+	rest := anchor % quantum
+	anchor -= rest
+	lower = rest + readError
+	upper = int64(window) + rest + readError
+	if upper >= int64(step) {
+		upper = int64(step) - 1
+	}
+	return anchor, lower, upper
 }
 
 // withWindowPhaseFilter puts windowPhaseFilter at the head of query's pipeline,
@@ -1039,6 +1045,7 @@ func withWindowPhaseFilter(ctx context.Context, query string, start time.Time, s
 	result := b.String()
 	if check := unwrapCheckFrom(ctx); check != nil {
 		check.numericDerivedQuery(query, result)
+		check.deriveStatsTree(query, result, start, step, window)
 	}
 	return result
 }
@@ -1856,7 +1863,9 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	}
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
-	statsQuery := baseQuery + by + statsAggFunc + rowBucketPick(statsAggFunc, by)
+	pick := rowBucketPick(statsAggFunc, by)
+	statsQuery := baseQuery + by + statsAggFunc + pick
+	admitCountingRead(ctx, statsAggFunc, pick, baseQuery, statsQuery, groupBy, byExplicit)
 	// A parser's series identity folds the series that lie in one bucket (series_fold_read.go).
 	ctx, statsQuery, fold := seriesFoldFrom(ctx).foldedQuery(ctx, statsQuery, baseQuery, groupBy, statsAggFunc, start, hitStep)
 

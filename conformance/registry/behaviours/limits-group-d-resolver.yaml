@@ -79,3 +79,20 @@ decisions:
     quality: 'Answers within every bound unchanged; over a bound, Loki''s typed text instead of an untyped 500 or the proxy''s own text; error-layer free-text sites 36 to 35 and error-text sites 8 to 7'
     performance: 'BenchmarkLimitBinaryRouteWide (capture, join and encode of 2 x 900,000 samples through the handler): base 4.395 s vs head 4.026 s (p=0.818), B/op and allocs/op identical; BenchmarkLimitResolverCheck 78 ns, 0 allocs; the matched-only read runs only after a join failed on the operand bound'
     pending: true
+  - id: limit-hits-counted-in-one-error-layer
+    chosen: 'Every answered failure goes through one error-layer record (noteFailureAnswered: the request error line, the hold for the error cache, the limit hit); the step layer answers a held failure through it, and counts the bound''s fallback when a coarser step served the request; the bound''s name comes from one classifier in the resolver (answeredLimitFlag) that the step layer also reads'
+    over: ['a RecordLimitHit call in the step layer''s held-failure answer (a second copy of the error layer''s record)', 'counting in each route']
+    why: |
+      The step layer holds a failure it may answer at a coarser step and,
+      when no step fits, answered it with its own log and hold calls but no
+      count, so loki_vl_proxy_limit_hits_total missed every limit answer of
+      an armed query_range request. A gate drives every route of the
+      error-layer gate over the buffered-bytes bound and holds each limit
+      answer to exactly one count; a ratchet list of routes that do not
+      count may only shrink (empty).
+    evidence: 'TestLimitHitsCountedOnEveryRoute with the earlier held-failure answer restored: query_range_stats, query_range_stats_drilldown and query_range_unwrap_rate_counter answered 500 message-size with 0 counts; with the change 1 each. TestStepLayer_LimitHitsCountedOnce: answered 0 -> 1 when no step fits, fallback 0 -> 1 when a coarser step serves'
+    code: [internal/proxy/http_utils.go, internal/proxy/step_adapt.go, internal/proxy/limit_resolver.go]
+    tests: [TestLimitHitsCountedOnEveryRoute, TestStepLayer_LimitHitsCountedOnce, TestStepLayer_HeldFailureIsCountedOnce, TestLimitResolver_GroupDBoundsAnswerLokiLimitText, TestLimitSites]
+    quality: 'Answers and statuses unchanged; one count per client request answered with a limit (binary operands included)'
+    performance: 'error path only: no change on a request that does not fail'
+    pending: true
