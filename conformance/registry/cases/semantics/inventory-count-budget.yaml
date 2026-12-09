@@ -12,8 +12,15 @@ why: |
   is the slow part: seconds to tens of seconds, against under two seconds
   for the listing, and /labels from Explore waited for it until the
   client's timeout (504).
-  A count now waits at most -inventory-count-budget (2s, through the limit
-  resolver). Past it the proxy stops the count (counted as
+  A count is now cut only once it runs longer than the listing it replaces
+  (owner decision 2026-12-09): it waits -inventory-count-budget (2s, the
+  floor, through the limit resolver) plus the time the scope's last
+  VictoriaLogs listing took, the tenant's when the scope has none yet. With
+  none known, a count past the budget waits for a listing of the scope or
+  tenant already running; with none running it is cut at the budget and the
+  scope's next listing decides: faster than the cut count marks the scope
+  slow, slower lets the next count wait for its time. A backend where every
+  call is slow keeps its counts. Past that the proxy stops the count (counted as
   backend_call_abandoned and as limit_hits_total{outcome="fallback"}, not as
   an upstream failure), lists the bucket without a count, and starts no
   count for that tenant and query for -inventory-count-slow-for (5m). What
@@ -39,6 +46,14 @@ request:
     TestInventoryCountBudget_BackfillAppearsWithinTheSlowBound: a stream
     backfilled into a cached hour while the scope is slow appears once the
     cache clock passes -inventory-count-slow-for.
+    TestInventoryCountBudget_ListingKnownFirst and
+    TestInventoryCountBudget_CountFirst (virtual time): a count as slow as a
+    known or running listing finishes; one slower than the listing by more
+    than the budget is cut and marks the scope slow (a 100 ms listing and a
+    30 s count, the large tenant); a count with no listing known or running
+    is cut at the budget, no other count of the scope starts, and the next
+    listing marks the scope slow when faster than the cut count and lets the
+    next count finish when slower.
   verify:
     blocked_by: fault
     reason: "a backend whose counts are slow on purpose"
@@ -49,4 +64,5 @@ compare:
     The same label names as before; the first /labels in the budget plus the
     listing (about 2 s, 3 s before); the moved window sends no count; no
     upstream 499 or 504; the backfilled stream is listed past
-    -inventory-count-slow-for.
+    -inventory-count-slow-for. A count no slower than the listing it
+    replaces is never cut.

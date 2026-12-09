@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -155,5 +157,128 @@ func TestInventoryCountBudget_BackfillAppearsWithinTheSlowBound(t *testing.T) {
 	defer restore()
 	if got := getMetadataList(t, mux, path); !contains(got, "backfill_label") || !contains(got, "held_label") {
 		t.Fatalf("past -inventory-count-slow-for the backfilled stream is still missing: %v", got)
+	}
+}
+
+// countVsListing runs, in a synctest bubble, one budgeted count of the query
+// "*" that takes count, on a new proxy with the default count budget (2s),
+// after setup has run its listings; check gets what the count returned, how
+// long it ran, whether the scope's counts are then marked slow, and the proxy.
+func countVsListing(t *testing.T, setup func(p *Proxy, ctx context.Context), count time.Duration, check func(t *testing.T, err error, ran time.Duration, slow bool, p *Proxy)) {
+	t.Helper()
+	p := newTestProxy(t, "http://unused")
+	synctest.Test(t, func(t *testing.T) {
+		ran, slow, err := runCountVsListing(p, setup, count)
+		time.Sleep(time.Minute) // a listing still running ends
+		check(t, err, ran, slow, p)
+	})
+}
+
+func runCountVsListing(p *Proxy, setup func(p *Proxy, ctx context.Context), count time.Duration) (ran time.Duration, slow bool, err error) {
+	ctx := context.Background()
+	if setup != nil {
+		setup(p, ctx)
+	}
+	began := time.Now()
+	err = p.budgetedInventoryCount(ctx, "*", func(cctx context.Context) error {
+		select {
+		case <-time.After(count):
+			return nil
+		case <-cctx.Done():
+			return context.Cause(cctx)
+		}
+	})
+	return time.Since(began), p.inventoryCountSlow(ctx, "*"), err
+}
+
+// listingFor runs one listing of the query "*" that takes d (in the
+// background when async).
+func listingFor(p *Proxy, ctx context.Context, d time.Duration, async bool) {
+	run := func() {
+		done := p.startInventoryListing(ctx, "*")
+		time.Sleep(d)
+		done(true)
+	}
+	if async {
+		go run()
+		synctest.Wait()
+		return
+	}
+	run()
+}
+
+// A count is cut only once it runs longer than the listing it replaces
+// (owner decision 2026-12-09): with the scope's listing known, a count as
+// slow as the listing finishes and the scope stays counted; a count slower
+// than the listing by more than the budget is cut and the scope is marked
+// slow (a large tenant: listing in milliseconds, counts in seconds).
+//
+// conformance: semantics/inventory-count-budget
+func TestInventoryCountBudget_ListingKnownFirst(t *testing.T) {
+	countVsListing(t, func(p *Proxy, ctx context.Context) { listingFor(p, ctx, 4*time.Second, false) }, 3*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, _ *Proxy) {
+		if err != nil || ran != 3*time.Second || slow {
+			t.Fatalf("a count faster than the listing (4s) past the budget: err %v after %s, slow %v; want it to finish", err, ran, slow)
+		}
+	})
+	countVsListing(t, func(p *Proxy, ctx context.Context) { listingFor(p, ctx, 4*time.Second, false) }, 7*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, _ *Proxy) {
+		if !errors.Is(err, errInventoryCountSlow) || ran != DefaultInventoryCountBudget+4*time.Second || !slow {
+			t.Fatalf("a count slower than the listing (4s) by more than the budget: err %v after %s, slow %v; want cut at budget+listing and marked", err, ran, slow)
+		}
+	})
+	countVsListing(t, func(p *Proxy, ctx context.Context) { listingFor(p, ctx, 100*time.Millisecond, false) }, 30*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, _ *Proxy) {
+		if !errors.Is(err, errInventoryCountSlow) || ran != DefaultInventoryCountBudget+100*time.Millisecond || !slow {
+			t.Fatalf("large tenant (listing 100ms, count 30s): err %v after %s, slow %v; want cut just past the budget and marked", err, ran, slow)
+		}
+	})
+}
+
+// The other order: the count starts before any listing time of the scope or
+// tenant is known. Past the budget it waits for a listing already running
+// and compares with that listing's time; with none running it is cut at the
+// budget, the scope starts no other count until its next listing ends, and
+// that listing decides: faster than the cut count marks the scope slow,
+// slower clears it and the next count waits for its time.
+//
+// conformance: semantics/inventory-count-budget
+func TestInventoryCountBudget_CountFirst(t *testing.T) {
+	countVsListing(t, func(p *Proxy, ctx context.Context) { listingFor(p, ctx, 4*time.Second, true) }, 3*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, _ *Proxy) {
+		if err != nil || ran != 3*time.Second || slow {
+			t.Fatalf("a count past the budget while a 4s listing runs: err %v after %s, slow %v; want it to finish", err, ran, slow)
+		}
+	})
+	countVsListing(t, func(p *Proxy, ctx context.Context) { listingFor(p, ctx, 4*time.Second, true) }, 30*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, _ *Proxy) {
+		if !errors.Is(err, errInventoryCountSlow) || ran != DefaultInventoryCountBudget+4*time.Second || !slow {
+			t.Fatalf("a 30s count while a 4s listing runs: err %v after %s, slow %v; want cut at budget+listing and marked", err, ran, slow)
+		}
+	})
+	for _, tc := range []struct {
+		name     string
+		listing  time.Duration
+		wantSlow bool
+	}{{"listing faster than the cut count", 100 * time.Millisecond, true}, {"listing slower than the cut count", 4 * time.Second, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			countVsListing(t, nil, 30*time.Second, func(t *testing.T, err error, ran time.Duration, slow bool, p *Proxy) {
+				if !errors.Is(err, errInventoryCountSlow) || ran != DefaultInventoryCountBudget || slow {
+					t.Fatalf("a count with no listing known or running: err %v after %s, slow %v; want cut at the budget, not marked yet", err, ran, slow)
+				}
+				ctx := context.Background()
+				started := false
+				if err := p.budgetedInventoryCount(ctx, "*", func(context.Context) error { started = true; return nil }); !errors.Is(err, errInventoryCountSlow) || started {
+					t.Fatalf("a count before the next listing ended: err %v, started %v; want none started", err, started)
+				}
+				listingFor(p, ctx, tc.listing, false)
+				if got := p.inventoryCountSlow(ctx, "*"); got != tc.wantSlow {
+					t.Fatalf("after a %s listing the scope slow = %v, want %v", tc.listing, got, tc.wantSlow)
+				}
+				if tc.wantSlow {
+					return
+				}
+				began := time.Now()
+				err = p.budgetedInventoryCount(ctx, "*", func(context.Context) error { time.Sleep(3 * time.Second); return nil })
+				if err != nil || time.Since(began) != 3*time.Second {
+					t.Fatalf("the next count (3s, listing 4s): err %v after %s; want it to finish", err, time.Since(began))
+				}
+			})
+		})
 	}
 }

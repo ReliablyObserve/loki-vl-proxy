@@ -806,8 +806,9 @@ Proxy flags: shipped defaults.
 A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/labels`,
 `/loki/api/v1/label/{name}/values`, `/loki/api/v1/series` or `/loki/api/v1/index/stats`. On a large tenant the row count
 the proxy takes to confirm a cached bucket of its label inventory reads every row of its window, which can take far longer
-than listing the bucket. `/labels` used to wait for that count. It now waits at most `-inventory-count-budget` (2s), then
-lists the bucket without it, and starts no count for that tenant and query for `-inventory-count-slow-for` (5m).
+than listing the bucket. `/labels` used to wait for that count. It now cuts a count once it runs longer than the listing
+it replaces by more than `-inventory-count-budget` (2s), then lists the bucket without it, and starts no count for that
+tenant and query for `-inventory-count-slow-for` (5m).
 
 - Ask: the first listing of a 3h window (cold), the same listing again (repeat), and the window moved by a minute
   (refresh), on main, the change and Loki; then a 24h `/labels` while each row count is 3 s slower than the listing

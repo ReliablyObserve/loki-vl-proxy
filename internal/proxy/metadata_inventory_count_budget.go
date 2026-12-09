@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -20,12 +21,23 @@ import (
 // until the client's timeout. Both bounds below go through the limit resolver
 // (limitspec.InventoryCountBudget, limitspec.InventoryCountSlowFor).
 //
-//   - A count waits at most -inventory-count-budget (2s). Past it the proxy
-//     stops the count (backend_call_abandoned) and lists the bucket without
-//     one: its entry is marked uncounted (inventoryRowsUncounted), the request
-//     is counted in loki_vl_proxy_limit_hits_total{outcome="fallback"}.
+//   - A count is cut only once it runs longer than the listing it replaces
+//     (owner decision 2026-12-09): it waits -inventory-count-budget (2s, the
+//     floor) plus the time the scope's last bucket listing took
+//     (inventoryScanTimes; the tenant's when the scope has none yet; with
+//     none known, a listing of the scope already running is waited for and
+//     compared with, and with none running the budget alone applies). Past
+//     that the proxy stops the count (backend_call_abandoned) and lists the
+//     bucket without one: its entry is marked uncounted
+//     (inventoryRowsUncounted), the request is counted in
+//     loki_vl_proxy_limit_hits_total{outcome="fallback"}.
 //   - The scope (tenant, auth scope, query) then starts no count for
-//     -inventory-count-slow-for (5m).
+//     -inventory-count-slow-for (5m). With no listing time known when the
+//     count was cut, the scope is marked once its next bucket listing is
+//     known to be faster than the count ran (a large tenant: counts of
+//     seconds against a listing well under the budget); until that listing
+//     ends the scope starts no count. A listing as slow as the count marks
+//     nothing, and the next count waits for its time.
 //
 // What may be stale, for how long, and why it is bounded: Loki lists the
 // streams written within max_metadata_cache_freshness on the next request.
@@ -92,19 +104,224 @@ func (p *Proxy) budgetedInventoryCount(ctx context.Context, query string, count 
 	if budget <= 0 {
 		return count(ctx)
 	}
-	cctx, cancel := context.WithTimeoutCause(context.WithValue(ctx, quietUpstreamFailuresKey{}, true), budget, errInventoryCountSlow)
-	defer cancel()
+	scope, tenant := p.inventoryScanScope(ctx, query)
+	if p.inventoryScanTimes.pending(scope, slowFor) {
+		// A count of the scope was cut and no listing has told yet whether
+		// counts are slower than listings: none starts until one does.
+		p.observeInternalOperation(ctx, "metadata_inventory_count", "skipped_slow", 0)
+		return errInventoryCountSlow
+	}
+	cctx, cancel := context.WithCancelCause(context.WithValue(ctx, quietUpstreamFailuresKey{}, true))
+	defer cancel(nil)
 	began := time.Now()
+	stop, decided := make(chan struct{}), make(chan bool, 1)
+	go func() { decided <- p.inventoryCountDeadline(scope, tenant, began, budget, stop, cancel) }()
 	err := count(cctx)
+	close(stop)
+	known := <-decided
 	if err == nil || ctx.Err() != nil || !errors.Is(context.Cause(cctx), errInventoryCountSlow) {
 		return err
 	}
+	ran := time.Since(began)
+	if known {
+		// The count ran longer than the listing it replaces.
+		p.markInventoryCountSlow(ctx, query, slowFor)
+	} else {
+		// No listing time to compare with: the scope's next listing decides
+		// (recordInventoryListing).
+		p.inventoryScanTimes.cut(scope, ran)
+	}
+	p.recordBoundFallback(limitspec.InventoryCountBudget)
+	p.observeInternalOperation(ctx, "metadata_inventory_count", "over_budget", ran)
+	return errInventoryCountSlow
+}
+
+// inventoryCountDeadline cuts a count begun at began (cancel with
+// errInventoryCountSlow) once it runs longer than the listing it replaces:
+// the budget plus the scope's (else the tenant's) last listing time. With
+// none known, a count past the budget waits for a listing of the scope or
+// tenant already running and then compares with its time; with none running
+// it is cut at the budget. It returns when stop closes or the count is cut,
+// reporting whether a listing time was known.
+func (p *Proxy) inventoryCountDeadline(scope, tenant string, began time.Time, budget time.Duration, stop <-chan struct{}, cancel context.CancelCauseFunc) bool {
+	listing, known := p.inventoryScanTimes.get(scope, tenant)
+	for {
+		timer := time.NewTimer(time.Until(began.Add(budget + listing)))
+		select {
+		case <-stop:
+			timer.Stop()
+			return known
+		case <-timer.C:
+		}
+		if !known {
+			if listing, known = p.inventoryScanTimes.get(scope, tenant); known {
+				continue
+			}
+			if wake := p.inventoryScanTimes.runningWake(scope, tenant); wake != nil {
+				select {
+				case <-stop:
+					return known
+				case <-wake:
+				}
+				listing, known = p.inventoryScanTimes.get(scope, tenant)
+				continue
+			}
+		}
+		cancel(errInventoryCountSlow)
+		return known
+	}
+}
+
+// markInventoryCountSlow starts the scope's -inventory-count-slow-for.
+func (p *Proxy) markInventoryCountSlow(ctx context.Context, query string, slowFor time.Duration) {
 	if p.cache != nil && slowFor > 0 {
 		p.cache.SetLocalOnlyWithTTL(p.inventoryCountSlowKey(ctx, query), []byte("1"), slowFor)
 	}
-	p.recordBoundFallback(limitspec.InventoryCountBudget)
-	p.observeInternalOperation(ctx, "metadata_inventory_count", "over_budget", time.Since(began))
-	return errInventoryCountSlow
+}
+
+// inventoryScanScope is the scope (tenant, auth scope, query) and tenant
+// (tenant, auth scope) whose listing times a count is compared with.
+func (p *Proxy) inventoryScanScope(ctx context.Context, query string) (scope, tenant string) {
+	return p.metadataFieldNamesCacheKey(ctx, "", url.Values{"query": {strings.TrimSpace(query)}}),
+		p.metadataFieldNamesCacheKey(ctx, "", nil)
+}
+
+// startInventoryListing notes a VictoriaLogs listing call of the query
+// (vlGetMetadataCoalesced, the call that is sent, never one that waits for
+// it); the func it returns ends it, keeping how long it took when it
+// succeeded. A count of the scope cut with no listing time to compare with
+// marks the scope's counts slow when it ran longer than this listing.
+func (p *Proxy) startInventoryListing(ctx context.Context, query string) func(ok bool) {
+	scope, tenant := p.inventoryScanScope(ctx, query)
+	p.inventoryScanTimes.start(scope, tenant)
+	began := time.Now()
+	return func(ok bool) {
+		took := time.Since(began)
+		if cutAfter, cut := p.inventoryScanTimes.end(scope, tenant, took, ok); cut && cutAfter > took {
+			_, slowFor := p.inventoryCountBounds(ctx)
+			p.markInventoryCountSlow(ctx, query, slowFor)
+		}
+	}
+}
+
+// inventoryScanTimes is, per scope and per tenant, how long the last
+// VictoriaLogs listing took and how many are running, and, per scope, how
+// long a count cut with no listing time known ran. It lives in this
+// replica's memory only (no cache key, nothing shared with peers) and holds
+// at most inventoryScanTimesMax scopes and tenants each; a time is read for
+// inventoryScanTimeFor.
+type inventoryScanTimes struct {
+	mu      sync.Mutex
+	scopes  map[string]inventoryScanTime
+	tenants map[string]inventoryScanTime
+	cuts    map[string]inventoryScanTime // took: how long the cut count ran
+	running map[string]int               // listings running, by scope and by tenant
+	wake    chan struct{}                // closed when a listing ends
+}
+
+type inventoryScanTime struct {
+	took time.Duration
+	at   time.Time
+}
+
+const (
+	inventoryScanTimesMax = 4096
+	inventoryScanTimeFor  = time.Hour
+)
+
+// get is the scope's last listing time, else the tenant's.
+func (t *inventoryScanTimes) get(scope, tenant string) (time.Duration, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	if v, ok := t.scopes[scope]; ok && now.Sub(v.at) < inventoryScanTimeFor {
+		return v.took, true
+	}
+	if v, ok := t.tenants[tenant]; ok && now.Sub(v.at) < inventoryScanTimeFor {
+		return v.took, true
+	}
+	return 0, false
+}
+
+// pending reports a count of the scope cut with no listing time known and no
+// listing of the scope ended since, for at most slowFor (a slow marker's life).
+func (t *inventoryScanTimes) pending(scope string, slowFor time.Duration) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	c, ok := t.cuts[scope]
+	return ok && time.Since(c.at) < slowFor
+}
+
+// runningWake is a channel closed when the next listing ends, or nil when no
+// listing of the scope or tenant runs.
+func (t *inventoryScanTimes) runningWake(scope, tenant string) <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.running[scope] == 0 && t.running[tenant] == 0 {
+		return nil
+	}
+	if t.wake == nil {
+		t.wake = make(chan struct{})
+	}
+	return t.wake
+}
+
+// cut notes a count of the scope cut after ran with no listing time known.
+func (t *inventoryScanTimes) cut(scope string, ran time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cuts = boundedPut(t.cuts, scope, inventoryScanTime{took: max(ran, t.cuts[scope].took), at: time.Now()})
+}
+
+func (t *inventoryScanTimes) start(scope, tenant string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.running == nil {
+		t.running = map[string]int{}
+	}
+	t.running[scope]++
+	t.running[tenant]++
+}
+
+// end ends a listing (keeping its time when ok) and returns the scope's
+// pending cut, if any.
+func (t *inventoryScanTimes) end(scope, tenant string, took time.Duration, ok bool) (time.Duration, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, k := range []string{scope, tenant} {
+		if t.running[k]--; t.running[k] <= 0 {
+			delete(t.running, k)
+		}
+	}
+	if t.wake != nil {
+		close(t.wake)
+		t.wake = nil
+	}
+	if !ok {
+		return 0, false
+	}
+	v := inventoryScanTime{took: took, at: time.Now()}
+	t.scopes = boundedPut(t.scopes, scope, v)
+	t.tenants = boundedPut(t.tenants, tenant, v)
+	c, cut := t.cuts[scope]
+	delete(t.cuts, scope)
+	return c.took, cut
+}
+
+// boundedPut sets m[key], first dropping any one entry when m is full: the
+// map is a bound, not an LRU.
+func boundedPut[V any](m map[string]V, key string, v V) map[string]V {
+	if m == nil {
+		m = map[string]V{}
+	}
+	if _, ok := m[key]; !ok && len(m) >= inventoryScanTimesMax {
+		for k := range m {
+			delete(m, k)
+			break
+		}
+	}
+	m[key] = v
+	return m
 }
 
 // inventoryCountSlowListingKey marks a listing of a scope whose counts are

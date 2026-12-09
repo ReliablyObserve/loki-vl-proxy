@@ -183,8 +183,16 @@ decisions:
     chosen: |
       Every validation count of the label inventory (a bucket's count before
       its scan, its revalidation count, a run's batched or by-hour count)
-      waits at most -inventory-count-budget (2s; limit resolver bound
-      limitspec.InventoryCountBudget). Past it the count is stopped
+      is cut only once it runs longer than the listing it replaces (owner
+      decision 2026-12-09): it waits -inventory-count-budget (2s, the floor;
+      limit resolver bound limitspec.InventoryCountBudget) plus the time the
+      scope's last VictoriaLogs listing took (the tenant's when the scope has
+      none yet; with none known, a listing of the scope or tenant already
+      running is waited for and compared with, and with none running the
+      budget alone applies and the scope's next listing decides whether its
+      counts are slow). The times are kept in the replica's memory only
+      (inventoryScanTimes; no cache key, nothing sent to peers). Past that
+      the count is stopped
       (backend_call_abandoned, limit_hits_total outcome fallback), the bucket
       is listed without a count (its entry is marked uncounted), and the scope
       (tenant, auth scope, query) starts no count for
