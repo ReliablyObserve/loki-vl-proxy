@@ -43,15 +43,24 @@ why: |
   split by structured metadata, metric-identity/structured-metadata-splits-series),
   and so do sum_over_time, count_over_time, rate and the other range functions.
 
-  Still open: on the bench stack (VictoriaLogs v1.54.0 and Loki 3.7.10, the
-  generator's payment-service, 1h, 6h and 24h, both Loki profiles), `min by
-  (namespace) (avg_over_time({app="payment-service"} | logfmt | unwrap amount
-  [5m]) by (namespace, app))` answers Loki's one series but values about 11%
-  above Loki's (sums 3.61e6 against 3.24e6 at 1h). The differential's fixture
-  writes every series of a (ns, app) group at one cadence, so a window's mean
-  over the group's lines and the mean of its series' means agree there; the
-  generator's series are uneven, the likely cause (not yet proven). max, first_over_time and the nests
-  (VC1, VC2, VC3 of the bench set vector-chain) equal Loki on the stack.
+  Still open, an owner question: on the bench stack (VictoriaLogs v1.54.0 and
+  Loki 3.7.10, the generator's payment-service, 1h, 6h and 24h, both Loki
+  profiles), `min by (namespace) (avg_over_time({app="payment-service"} | logfmt
+  | unwrap amount [5m]) by (namespace, app))` answers Loki's one series (main:
+  780 to 17,318) but values 1.114 times the stack Loki's at every range (sums
+  3.61e6 against 3.24e6 at 1h). The proxy's mean per point (about 5017) is the
+  mean of the generator's amounts (uniform 0.99 to 9999.99); the stack Loki's
+  (about 4502) is 0.90 of it, and a tenth of the generator's payment-service
+  lines (the retry lines) have no amount. Loki 3.7.10's engine drops those
+  lines from the window (no series, no zero): the differential holds the proxy
+  equal to it with series at a cadence and a value level of their own (job
+  vcu) and with a line in four lacking the unwrapped label (job vcr), on every
+  request kind over VictoriaLogs v1.54.0 and v1.49.0, where origin/main
+  differs on the vector-chain forms. The stack's Loki thus counts the lines
+  without the label in the mean (inferred from the numbers, not yet probed
+  on the stack); which Loki is the reference here is open.
+  max, first_over_time and the nests (VC1, VC2, VC3 of the bench set
+  vector-chain) equal Loki on the stack.
 corpus:
   size: 4
   dimensions:

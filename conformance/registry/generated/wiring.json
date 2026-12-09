@@ -3562,6 +3562,7 @@
       "test/e2e-compat/aggregation_over_binary_test.go"
     ],
     "semantics/without-empty-grouping-range-collapses": [
+      "internal/proxy/compat_oversized_reply_test.go",
       "internal/proxy/vector_chain_test.go",
       "internal/proxy/without_open_shapes_test.go",
       "internal/querycorpus/vector_chain_loki_diff_test.go"
@@ -4711,7 +4712,8 @@
       "quality/edge-cache-oversized-reply",
       "semantics/label-filter-before-parser-reads-ingest-json-key",
       "semantics/quantile-over-time-out-of-range",
-      "semantics/unpack-non-string-values"
+      "semantics/unpack-non-string-values",
+      "semantics/without-empty-grouping-range-collapses"
     ],
     "internal/proxy/count_values_test.go": [
       "semantics/count-values-unsupported"

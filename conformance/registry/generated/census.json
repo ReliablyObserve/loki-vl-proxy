@@ -2060,6 +2060,7 @@
     "internal/proxy/compat_oversized_reply_test.go | semantics/label-filter-before-parser-reads-ingest-json-key",
     "internal/proxy/compat_oversized_reply_test.go | semantics/quantile-over-time-out-of-range",
     "internal/proxy/compat_oversized_reply_test.go | semantics/unpack-non-string-values",
+    "internal/proxy/compat_oversized_reply_test.go | semantics/without-empty-grouping-range-collapses",
     "internal/proxy/count_values_test.go | semantics/count-values-unsupported",
     "internal/proxy/credential_digest_test.go | cache-key-credential-digest",
     "internal/proxy/credential_passthrough_test.go | credential-passthrough-as-configured",

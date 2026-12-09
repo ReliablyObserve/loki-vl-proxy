@@ -24,7 +24,9 @@ import (
 //     in ns=b, each with a stream level, which is also its detected_level), json lines on the same layout under
 //     job=vcj, and plain lines with an amount in their structured metadata under job=vcm (an unwrap with no parser
 //     reads it; its series are only read under an aggregation by stream labels, since Loki's series also carry
-//     structured metadata, metric-identity/structured-metadata-splits-series).
+//     structured metadata, metric-identity/structured-metadata-splits-series), and the logfmt layout again under
+//     job=vcu with each stream at a cadence and a value level of its own, and under job=vcr with a line in four that
+//     has no amount.
 //   - Requests (metricRequests): an instant query, and query_range with the step equal to the range, a fifth of it
 //     and three times it.
 //
@@ -48,6 +50,16 @@ var vectorChainShapes = []string{
 	`max(stdvar_over_time({job="vcj"} | json | unwrap duration_ms [5m]) by (pod))`,
 	`sum by (app) (stddev_over_time({job="vcj"} | json | unwrap duration_ms [5m]) by (app, pod))`,
 	`min by (ns) (avg_over_time({job="vcl"} | logfmt | unwrap amount [5m]) by (ns, app))`,
+	// the same over series of uneven cadence (job vcu): a group's window mean is the mean of its lines, not of its
+	// series' or buckets' means; the root operand alone is main's route
+	`min by (ns) (avg_over_time({job="vcu"} | logfmt | unwrap amount [5m]) by (ns, app))`,
+	`avg_over_time({job="vcu"} | logfmt | unwrap amount [5m]) by (ns, app)`,
+	// lines without the unwrapped label among them (job vcr, as the bench generator's retry lines)
+	`min by (ns) (avg_over_time({job="vcr"} | logfmt | unwrap amount [5m]) by (ns, app))`,
+	`avg_over_time({job="vcr"} | logfmt | unwrap amount [5m]) by (ns, app)`,
+	`avg_over_time({job="vcr"} | logfmt | unwrap amount [5m])`,
+	`min_over_time({job="vcr"} | logfmt | unwrap amount [5m])`,
+	`count_over_time({job="vcr"} | logfmt | unwrap amount [5m])`,
 	// a without clause with no label (VectorAgg without empty)
 	`sum without () (count_over_time({job="vcj"} | unpack [5m]))`,
 	`sum without () (max_over_time({job="vcl"} | logfmt amount | unwrap amount [5m]))`,
@@ -113,7 +125,7 @@ func vectorChainFixture() metricFixture {
 		{"app": "web", "pod": "d", "ns": "b", "level": "error"},
 	}
 	var f metricFixture
-	for _, job := range []string{"vcl", "vcj", "vcm"} {
+	for _, job := range []string{"vcl", "vcj", "vcm", "vcu", "vcr"} {
 		for _, l := range layout {
 			s := map[string]string{"job": job, "service_name": l["app"]}
 			for k, v := range l {
@@ -127,14 +139,24 @@ func vectorChainFixture() metricFixture {
 	const every = 37 * time.Second
 	for s := range f.Streams {
 		job := f.Streams[s]["job"]
+		cadence := every
+		if job == "vcu" {
+			// Each series of job vcu at a cadence of its own, from several lines per step to one in several steps.
+			cadence = []time.Duration{3 * time.Second, 29 * time.Second, 11 * time.Second, 47 * time.Second}[s%4]
+		}
 		for i := 0; ; i++ {
 			// Each stream on a phase of its own, half a millisecond past a millisecond (every bound and step is whole
 			// milliseconds, so no line sits on a window edge).
-			at := first.Add(time.Duration(i)*every + time.Duration(s)*5*time.Second + time.Duration(i*7919%900)*time.Millisecond + 500*time.Microsecond)
+			at := first.Add(time.Duration(i)*cadence + time.Duration(s)*5*time.Second + time.Duration(i*7919%900)*time.Millisecond + 500*time.Microsecond)
 			if !at.Before(metricEnd) {
 				break
 			}
-			amount := strconv.Itoa((i*31 + s*7) % 97)
+			value := (i*31 + s*7) % 97
+			if job == "vcu" {
+				// and at a level of its own, so a mean of the series' means is not the mean of their lines
+				value += []int{0, 400, 150, 900}[s%4]
+			}
+			amount := strconv.Itoa(value)
 			md := map[string]string{"detected_level": f.Streams[s]["level"]}
 			var line string
 			switch job {
@@ -142,8 +164,13 @@ func vectorChainFixture() metricFixture {
 				status := []string{"200", "404", "500", "503"}[(i+s)%4]
 				word := []string{"ok", "error"}[(i/2+s)%2]
 				line = `{"duration_ms":` + strconv.Itoa((i*13+s*5)%211) + `,"status":` + status + `,"route":"r` + strconv.Itoa(i%3) + `","msg":"` + word + ` request"}`
-			case "vcl":
+			case "vcl", "vcu":
 				line = "amount=" + amount + " route=r" + strconv.Itoa(i%3) + " msg=done"
+			case "vcr":
+				line = "amount=" + amount + " route=r" + strconv.Itoa(i%3) + " msg=done"
+				if i%4 == 1 {
+					line = "attempt=" + strconv.Itoa(i%5) + " route=r" + strconv.Itoa(i%3) + " msg=retry"
+				}
 			default:
 				line = "plain line " + strconv.Itoa(i)
 				md["amount"] = amount

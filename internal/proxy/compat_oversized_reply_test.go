@@ -74,6 +74,9 @@ func oversizedReplyRequests(now time.Time) []struct{ name, target string } {
 		{"semantics/quantile-over-time-out-of-range", instant(quantile, time.Time{})},
 		{"semantics/quantile-over-time-out-of-range/pinned", instant(quantile, now.Add(-30*time.Second))},
 		{"semantics/unpack-non-string-values", rangeQuery(`count_over_time({service_name="api-gateway"} | unpack | status >= 400 [5m])`, "60")},
+		// the empty without () root is served from its operand's per-series windows: a multi-megabyte answer on
+		// the stack, kept like any other oversized reply
+		{"semantics/without-empty-grouping-range-collapses", rangeQuery(`sum without () (max_over_time({app="api-gateway"} | json | unwrap duration_ms [5m]))`, "60")},
 		{"parsed-identity/regexp-partial-match-series-count", "/loki/api/v1/query_range?" + url.Values{"query": {`count_over_time({app="api-gateway"} | regexp "(?P<mth>GET|POST|PUT)" [5m])`}, "start": {ns(end.Add(-15 * time.Minute))}, "end": {ns(end)}, "step": {"15s"}}.Encode()},
 	}
 }
@@ -118,7 +121,7 @@ func vlCallsOf(t *testing.T, rec *httptest.ResponseRecorder) (int, string) {
 	return calls, rec.Header().Get(vlCacheResultHeader)
 }
 
-// conformance: limits/drilldown-breakdown-keeps-busiest, parsed-identity/bare-parser-metric-duplicates-extracted, semantics/label-filter-before-parser-reads-ingest-json-key, semantics/quantile-over-time-out-of-range, semantics/unpack-non-string-values, parsed-identity/regexp-partial-match-series-count, quality/edge-cache-oversized-reply
+// conformance: limits/drilldown-breakdown-keeps-busiest, parsed-identity/bare-parser-metric-duplicates-extracted, semantics/label-filter-before-parser-reads-ingest-json-key, semantics/quantile-over-time-out-of-range, semantics/unpack-non-string-values, parsed-identity/regexp-partial-match-series-count, quality/edge-cache-oversized-reply, semantics/without-empty-grouping-range-collapses
 func TestOversizedReplyRepeatAsksVictoriaLogsNothing(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	rows := oversizedReplyRows(now)

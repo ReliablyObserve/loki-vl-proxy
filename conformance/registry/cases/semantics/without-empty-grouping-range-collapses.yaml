@@ -59,7 +59,7 @@ gap:
   area: 'internal/translator extractWithoutLabels / withoutMarkerRE (a clause with no label records no fold); tryTranslateMetricQueryWithout'
   loki: 'without () drops no label, so each input series is its own group and keeps its labels (measured, in this case)'
   proxy: 'the operand answered at the root: every series with its labels, on query_range and at an instant'
-  planned_test: 'TestEmptyWithoutKeepsEverySeriesLikeLoki and TestEmptyWithoutRootKeepsEveryKeyLogRanges (internal/proxy); TestVectorChainsMatchLoki (internal/querycorpus, Loki engine vs VictoriaLogs v1.54.0 and v1.49.0)'
+  planned_test: 'TestEmptyWithoutKeepsEverySeriesLikeLoki, TestEmptyWithoutRootKeepsEveryKeyLogRanges and TestOversizedReplyRepeatAsksVictoriaLogsNothing (internal/proxy; the multi-megabyte answer is an oversized reply kept for an exact repeat); TestVectorChainsMatchLoki (internal/querycorpus, Loki engine vs VictoriaLogs v1.54.0 and v1.49.0)'
   note: 'Related: semantics/unwrap-sum-without-collapses (fixed; a clause with labels), semantics/unwrap-over-time-range-windows (the values). The empty clause is Loki-correct from the source (Noop grouping); not run against a Loki here.'
   clusters:
     - 69f24906
