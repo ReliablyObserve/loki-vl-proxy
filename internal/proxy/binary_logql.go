@@ -384,6 +384,11 @@ func (p *Proxy) proxyBinaryLogQL(w http.ResponseWriter, r *http.Request, expr *l
 		// Only a join of two vector operands needs a shared axis.
 		r = alignBinaryRangeRequest(r)
 	}
+	if s, ok := scalarRootOf(expr, resultType); ok {
+		// A number applied to a range aggregation: the range aggregation's answer, its values through the number.
+		p.serveScalarRoot(w, r, s)
+		return
+	}
 	// Share the total work budget across siblings as well as nested children.
 	r = r.WithContext(binaryEvaluationContext(r.Context()))
 	if (leftScalar || rightScalar) && (expr.Op == "and" || expr.Op == "or" || expr.Op == "unless") {

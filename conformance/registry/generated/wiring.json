@@ -2625,6 +2625,7 @@
     ],
     "semantics/metric-answer-samples-loki-maximum": [
       "internal/proxy/binary_encoding_stream_test.go",
+      "internal/proxy/binary_scalar_root_test.go",
       "internal/proxy/metric_answer_samples_loki_test.go"
     ],
     "semantics/metric-unread-line-format-template-error": [
@@ -4644,6 +4645,9 @@
       "architecture-syntax-package-layering",
       "operator-and",
       "operator-gt"
+    ],
+    "internal/proxy/binary_scalar_root_test.go": [
+      "semantics/metric-answer-samples-loki-maximum"
     ],
     "internal/proxy/blank_after_keyword_test.go": [
       "semantics/parser-reads-unicode-blank-as-white-space",
@@ -8916,7 +8920,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1094,
+  "tests_with_markers": 1095,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

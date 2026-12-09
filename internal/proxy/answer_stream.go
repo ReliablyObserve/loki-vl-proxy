@@ -44,7 +44,8 @@ import (
 //   - an error after the headers aborts the response (http.ErrAbortHandler): the client reads a broken body, never
 //     a complete one, with or without gzip.
 
-// answerStreamLink is a writer that passes every byte of an answer to the writer it returns, unchanged, in order.
+// answerStreamLink is a writer that passes every byte of an answer to the writer it returns, unchanged, in order
+// (scalarValueWriter alone rewrites each sample value's text as it passes, never the answer's shape or order).
 type answerStreamLink interface {
 	answerStreamParent() http.ResponseWriter
 }

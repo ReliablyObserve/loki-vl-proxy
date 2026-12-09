@@ -21,9 +21,10 @@ import (
 
 // Issue #2072's request, a range function of an unwrapped label at a 1 s step over hours, answered by the proxy and
 // by Loki's engine (test/oracle/loki engine; LVP_RUN_ORACLES=1 records it again) over the same lines: 100 streams
-// with a line every 30 s for 3 hours (10,801 points a series, under Loki's 11,000), 1,080,100 samples. Two requests:
-// #2072's own (min_over_time, which the bucket merge answered without counting its samples), and the same range as
-// quantile_over_time(0.5, …), which the raw evaluator refused above 1,000,000 samples before (400). Loki's answers are
+// with a line every 30 s for 3 hours (10,801 points a series, under Loki's 11,000), 1,080,100 samples. Three requests:
+// #2072's own (min_over_time, which the bucket merge answered without counting its samples), the same range as
+// quantile_over_time(0.5, …), which the raw evaluator refused above 1,000,000 samples before (400), and the same range
+// as max_over_time(…) * 2, whose operand the scalar match held whole past its bounds before (400). Loki's answers are
 // about 33 MB, so what is kept of each is its digest (series, samples, and the SHA-256 of its points in a canonical
 // order) in testdata/loki_engine/metric_answer_samples_2072*.json.
 
@@ -33,9 +34,13 @@ const (
 	// The median of the one or two lines a minute holds: half the sum of two quarters, exact in a float64.
 	samples2072QuantileRecorded = "metric_answer_samples_2072_quantile.json"
 	samples2072QuantileQuery    = `quantile_over_time(0.5, {app="samples"} | logfmt | unwrap v [1m])`
-	samples2072Pods             = 100
-	samples2072Start            = int64(1_800_000_000)
-	samples2072Span             = 3 * 3600
+	// A number applied to the range: the operand was held whole on the way to the scalar match, past its bounds above
+	// about a million samples (400); the range's answer now streams through the number (binary_scalar_root.go).
+	samples2072DoubleRecorded = "metric_answer_samples_2072_double.json"
+	samples2072DoubleQuery    = `max_over_time({app="samples"} | logfmt | unwrap v [1m]) * 2`
+	samples2072Pods           = 100
+	samples2072Start          = int64(1_800_000_000)
+	samples2072Span           = 3 * 3600
 )
 
 // samples2072Digest is what is recorded of an answer.
@@ -143,7 +148,7 @@ func samples2072Loki(t *testing.T, set oraclerun.EngineDataSet, recorded string)
 	return d
 }
 
-// TestMetricAnswerSamplesMatchRecordedLoki: the proxy answers #2072's request, and the same range as a quantile, at
+// TestMetricAnswerSamplesMatchRecordedLoki: the proxy answers #2072's request, the same range as a quantile and doubled, at
 // its default bounds as Loki does: 200 with Loki's 100 series and 1,080,100 samples, every point equal (the digests).
 //
 // conformance: semantics/metric-answer-samples-loki-maximum
@@ -154,6 +159,7 @@ func TestMetricAnswerSamplesMatchRecordedLoki(t *testing.T) {
 	for _, c := range []struct{ name, query, recorded string }{
 		{"2072", samples2072Query, samples2072Recorded},
 		{"2072-quantile", samples2072QuantileQuery, samples2072QuantileRecorded},
+		{"2072-double", samples2072DoubleQuery, samples2072DoubleRecorded},
 	} {
 		t.Run(c.name, func(t *testing.T) { matchSamples2072(t, c.name, c.query, c.recorded) })
 	}
