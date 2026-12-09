@@ -572,6 +572,59 @@ def selection(*sets):
     return {"run": True, "sets": {name: [s["name"] for s in spec["sets"][name]["shapes"]] for name in sets}}
 
 
+class PreFlushLokiPlanTest(unittest.TestCase):
+    def test_only_the_declared_cell_of_the_seeding_profile_is_read_before_the_flush(self):
+        spec = pr_smoke.selection.load_shapes()
+        declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
+                    for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
+        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h"])])
+        sel = selection("control", "metadata-inventory")
+        sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
+        a = args(ranges=["1h", "6h", "24h"])
+        runs = [("loki-defaults", "control", sel["sets"]["control"]),
+                ("loki-defaults", "metadata-inventory", sel["sets"]["metadata-inventory"]),
+                ("aligned", "metadata-inventory", sel["sets"]["metadata-inventory"])]
+        plans, _ = pr_smoke.window_plan(a, sel, END, runs)
+        got = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "loki-defaults", "http://loki")
+        shape = next(s for s in spec["sets"]["metadata-inventory"]["shapes"] if s["name"] == "drilldown detected labels")
+        plan = plans[1]
+        ends = [perf_matrix.run_end_for(plan["end"], shape, "1h", r, a.runs) for r in range(a.runs)] + [
+            perf_matrix.run_end_for(plan["confirm_end"], shape, "1h", r, a.confirm_runs) for r in range(a.confirm_runs)]
+        self.assertEqual(got, [(perf_matrix.request_url("http://loki", shape, shape["query"], 3600, 0, e),
+                                perf_matrix.request_headers(shape)) for e in ends])  # 1h only, matrix and confirm runs
+        # Each profile's requests are its own block's: the aligned pass's windows are not the seeding profile's.
+        aligned = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "aligned", "http://loki")
+        self.assertEqual(len(aligned), len(got))
+        self.assertFalse({u for u, _ in aligned} & {u for u, _ in got})
+        self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs[:1], sel, spec, a, "loki-defaults", "http://loki"), [])
+
+    def test_captured_replies_are_kept_as_they_came(self):
+        replies = iter([(200, b'{"detectedLabels":[]}', 0.01, 5.0, None), (0, b"connection refused", 0.0, 6.0, None)])
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(pr_smoke.perf_matrix, "request_full", side_effect=lambda *a, **kw: next(replies)), \
+                mock.patch.object(pr_smoke.stack, "log"):
+            path = os.path.join(directory, "pre-flush-loki.json")
+            pr_smoke.capture_pre_flush_loki([("http://loki/a", {"h": "1"}), ("http://loki/b", {})], path, "loki-defaults")
+            got = read_json(path)
+        self.assertEqual(got["profile"], "loki-defaults")
+        self.assertEqual([(r["url"], r["status"], r["headers"]) for r in got["replies"]],
+                         [("http://loki/a", 200, {"h": "1"}), ("http://loki/b", 0, {})])
+
+    def test_only_the_seeding_profile_passes_get_the_recorded_replies(self):
+        a = args()
+        a.pre_flush_loki = {"loki-defaults": "/out/pre-flush-loki.json"}
+        for profile, want in (("loki-defaults", True), ("aligned", False)):
+            with self.subTest(profile=profile), mock.patch.object(pr_smoke.subprocess, "run") as run, \
+                    mock.patch.object(pr_smoke, "open", mock.mock_open(read_data="{}"), create=True):
+                st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
+                pr_smoke.run_matrix("metadata-inventory", [], [("base", "b"), ("pr", "p"), ("loki", "l")], a, END, st,
+                                    "/out", 4, profile=profile)
+                cmd = run.call_args_list[0].args[0]
+                self.assertEqual("--pre-flush-loki" in cmd, want)
+                if want:
+                    self.assertEqual(cmd[cmd.index("--pre-flush-loki") + 1], "/out/pre-flush-loki.json")
+
+
 class WindowPlanTest(unittest.TestCase):
     def test_real_four_way_shards_have_stable_range_ties_and_historic_history(self):
         import subprocess

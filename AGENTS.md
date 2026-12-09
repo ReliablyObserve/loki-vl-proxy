@@ -563,6 +563,25 @@ change never waits in a shared queue for it.
 - After every push, update the pull request body: head SHA, what was proved locally, what CI confirms, and the
   "Not ready to merge" list.
 
+## Every answer equals Loki: data, status, error, visuals (hard rule)
+
+A pull request is ready only when everything a client sees equals Loki's answer, at full quality, always. This holds
+for rows the base branch already gets wrong; "main differs too" is not a reason to leave a difference.
+
+- Data: the same series, labels, timestamps and values to the last digit, the same ordering and the same line text.
+- Status and errors: the same HTTP status, `errorType` and message text, on every path, including limits and runtime
+  errors. No 500 where Loki answers 200 or 400, and no 400 where Loki answers 200.
+- Visuals: Explore and Logs Drilldown show the same panels, counts and states as Loki.
+- Every error status, `errorType` and message text, and every limit answer, comes from the unified resolver: the
+  limit resolver (`internal/proxy/limit_resolver.go`) for bounds, and the one typed-error layer for the rest. No
+  hand-written status, `fmt.Errorf` text or local fallback branch outside it; a new error class is a resolver and
+  registry entry first.
+- Prove it per row in the pull request body: a table of the base branch, the branch and Loki with a "PR = Loki" column
+  that is honest. Any "no" row keeps the pull request under "Not ready to merge" until it is fixed, or the owner has
+  decided in writing that it stays.
+- A difference found on the way is fixed in the same pull request when its cause is in the touched route. Otherwise it
+  is listed in the body with its exact query and the Loki, base and branch answers, and reported to the owner.
+
 ## No draft pull requests (hard rule)
 
 Open every pull request as a normal pull request, never as a draft.

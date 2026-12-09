@@ -184,6 +184,7 @@ class Stack:
                  no_level_label=False, profile="aligned"):
         self.project, self.loki_port, self.vl_port, self.root = project, loki_port, vl_port, root
         self.no_level_label = no_level_label  # seed rows whose level lives only in the line
+        self.before_flush = None  # called by seed() after the last push, before Loki's /flush
         self.history_overlays = {}
         self.extra_overlays = list(overlays)  # further compose files after OVERLAY (relative to root)
         self.profile = profile_check(profile)
@@ -409,6 +410,13 @@ class Stack:
         t0 = time.time()
         try:
             subprocess.run([sys.executable, GENERATOR], cwd=self.root, env=env, check=True, stdout=sys.stderr)
+            if self.before_flush:
+                # Every line is in, the ingesters still hold the newest hours: reads that need them go now
+                # (pr_smoke.capture_pre_flush_loki). Best effort: a read that failed is refused where it is used.
+                try:
+                    self.before_flush()
+                except Exception as error:  # noqa: BLE001
+                    log(f"reads before the flush failed ({error}); the rows that need them will say so")
             try:
                 with urllib.request.urlopen(urllib.request.Request(f"{self.loki}/flush", method="POST"), timeout=60):
                     pass  # the response body is empty; only the status matters
