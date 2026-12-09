@@ -20,7 +20,7 @@ import (
 // Each answers Loki's 200 with Loki's series and values, never `500 ResourceExhausted`. The proxy's and Loki's times
 // are logged per shape; the shapes' timing is held by the A/B perf shapes.
 //
-// conformance: semantics/issue-1937-parser-filter-shapes, semantics/bounded-raw-row-evaluator, loki_api_v1_query_range
+// conformance: semantics/issue-1937-parser-filter-shapes, semantics/bounded-raw-row-evaluator, loki_api_v1_query_range, quality/presence-guard-regexp-parse-cost
 func TestCompat_Issue1937ShapesLikeLoki(t *testing.T) {
 	waitForReady(t, rawLimitProxyURL+"/ready", 30*time.Second)
 	now := time.Now().UTC().Truncate(time.Second)

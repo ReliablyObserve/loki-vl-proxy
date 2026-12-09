@@ -1605,6 +1605,12 @@
       "internal/proxy/ordered_json_unparsed_first_step_test.go",
       "internal/querycorpus/pipeline_error_series_random_test.go"
     ],
+    "quality/presence-guard-regexp-parse-cost": [
+      "internal/proxy/ordered_json_presence_class_test.go",
+      "internal/proxy/vl_regexp_class_oracle_test.go",
+      "internal/proxy/vl_regexp_class_test.go",
+      "test/e2e-compat/issue1937_shapes_test.go"
+    ],
     "quality/probe-regexp-parse-cost": [
       "internal/proxy/logfmt_risk_patterns_test.go",
       "internal/proxy/vl_regexp_class_oracle_test.go",
@@ -3977,7 +3983,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 865,
+  "registry_items": 866,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5872,6 +5878,7 @@
       "semantics/parsed-value-restriction"
     ],
     "internal/proxy/ordered_json_presence_class_test.go": [
+      "quality/presence-guard-regexp-parse-cost",
       "semantics/ungrouped-mixed-parser-sum-filter"
     ],
     "internal/proxy/ordered_json_raw_chunks_test.go": [
@@ -7013,9 +7020,11 @@
       "vl-stats-range-pipe-before-stats"
     ],
     "internal/proxy/vl_regexp_class_oracle_test.go": [
+      "quality/presence-guard-regexp-parse-cost",
       "quality/probe-regexp-parse-cost"
     ],
     "internal/proxy/vl_regexp_class_test.go": [
+      "quality/presence-guard-regexp-parse-cost",
       "quality/probe-regexp-parse-cost"
     ],
     "internal/proxy/vl_reuse_test.go": [
@@ -8195,6 +8204,7 @@
     ],
     "test/e2e-compat/issue1937_shapes_test.go": [
       "loki_api_v1_query_range",
+      "quality/presence-guard-regexp-parse-cost",
       "semantics/bounded-raw-row-evaluator",
       "semantics/issue-1937-parser-filter-shapes"
     ],
@@ -9135,5 +9145,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 592
+  "wired_items": 593
 }
