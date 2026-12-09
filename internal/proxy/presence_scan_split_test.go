@@ -334,18 +334,18 @@ func TestStatsSplitSlot(t *testing.T) {
 		}
 		return req
 	}
-	release, ok := p.statsSplitFreeSlot(context.Background(), request(2*time.Hour))
+	release, ok := p.statsSplitFreeSlot(context.Background(), statsQueryRangePath, request(2*time.Hour).params)
 	if !ok || release == nil {
 		t.Fatalf("free slot: ok %v", ok)
 	}
 	if inUse, _ := p.heavyQueryLimiter.stats(); inUse != 1 {
 		t.Fatalf("%d slots in use", inUse)
 	}
-	if busy, ok := p.statsSplitFreeSlot(context.Background(), request(2*time.Hour)); ok || busy != nil {
+	if busy, ok := p.statsSplitFreeSlot(context.Background(), statsQueryRangePath, request(2*time.Hour).params); ok || busy != nil {
 		t.Fatalf("busy slot: ok %v", ok)
 	}
 	release()
-	if heavy, ok := p.statsSplitFreeSlot(context.Background(), request(7*time.Hour)); !ok || heavy != nil {
+	if heavy, ok := p.statsSplitFreeSlot(context.Background(), statsQueryRangePath, request(7*time.Hour).params); !ok || heavy != nil {
 		t.Fatalf("heavy scan: ok %v", ok)
 	}
 	if inUse, _ := p.heavyQueryLimiter.stats(); inUse != 0 {
