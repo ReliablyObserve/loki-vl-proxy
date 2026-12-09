@@ -327,6 +327,7 @@
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/service_name_route.go",
+        "internal/proxy/stored_spellings.go",
         "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unwrap_conversion_error.go"
       ]

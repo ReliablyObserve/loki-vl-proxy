@@ -62,12 +62,13 @@ gap:
   proxy: 'the filter named a field VictoriaLogs does not hold and answered an empty 200'
   planned_test: 'TestStoredSpellingFilterMatchesLoki (internal/proxy), TestCompat_UnderscoreFilterOnStoredDottedFieldLikeLoki (test/e2e-compat, group core)'
   visual: none
-  visual_reason: 'the visual stack''s generator stores no dotted field outside the OpenTelemetry names and field-mapping pairs'
+  visual_reason: 'the visual stack''s generator stores no dotted field outside the OpenTelemetry names and field-mapping pairs; the pull request shows a one-off Grafana run with entries that store one'
   note: |
     Reported in issue #2070. Not covered: grouping (by) such a name; a line that stores two
     spellings with different values (a positive filter matches either, a negative one needs
     both to pass); a filter after a regexp, pattern or unpack parser, or after a stage that
-    writes labels; mixed spellings of a name with more than six underscores.
+    writes labels; mixed spellings of a name with more than six underscores; the failing series
+    of a pipeline error lacks detected_level="unknown" (quality/pipeline-error-sample-diagnostics-unverified).
   clusters: []
 perf:
   max_ratio: 2.0
