@@ -225,41 +225,55 @@ func (e *Emulator) SelectRows(r *http.Request) []Row {
 	if aligned, ok := e.alignedStatsRange(r); ok {
 		start, end = aligned[0], aligned[1]+1
 	}
-	msg, negate, byMsg := msgRegexpFilter(r.FormValue("query"))
+	msg, byMsg := msgRegexpFilter(r.FormValue("query"))
 	var out []Row
 	for _, row := range e.Rows {
-		if row.TS >= start && row.TS < end && (!byMsg || msg.MatchString(e.Line(row)) != negate) {
+		if row.TS >= start && row.TS < end && (!byMsg || msg(e.Line(row))) {
 			out = append(out, row)
 		}
 	}
 	return out
 }
 
-// msgRegexpFilter is a query's `_msg:~"re"` or `NOT _msg:~"re"`, joined to its leading filter (`(f) AND _msg:~"re"`)
-// or in a filter pipe: the proxy reads the rows whose line holds two spellings of a label, and reads stats without
-// them.
-func msgRegexpFilter(query string) (re *regexp.Regexp, negate, ok bool) {
-	var rest string
-	found := false
-	for _, form := range []struct {
-		text   string
-		negate bool
-	}{{") AND _msg:~", false}, {") AND NOT _msg:~", true}, {"| filter _msg:~", false}, {"| filter NOT _msg:~", true}} {
-		if _, rest, found = strings.Cut(query, form.text); found {
-			negate = form.negate
+// msgRegexpFilter is a query's spelling filter: `(_msg:~"\"\"" OR ...) AND _msg:~"re"`, or `NOT (...)` of it, joined to
+// the leading filter or in a filter pipe. The proxy reads the rows whose line holds two spellings of a label, and
+// reads stats without them. The last `_msg:~` is the spellings pattern; the ones before it are alternatives a line
+// must match one of first.
+func msgRegexpFilter(query string) (match func(line string) bool, ok bool) {
+	at := strings.Index(query, `_msg:~"\"\""`) // the first hidden alternative opens the filter
+	if at < 0 {
+		return nil, false
+	}
+	negate := strings.HasSuffix(strings.TrimRight(query[:at], "( "), "NOT")
+	var res []*regexp.Regexp
+	for rest := query[at:]; ; {
+		i := strings.Index(rest, "_msg:~")
+		if i < 0 {
 			break
 		}
+		rest = rest[i+len("_msg:~"):]
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			return nil, false
+		}
+		pattern, _ := strconv.Unquote(quoted)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, false
+		}
+		res = append(res, re)
+		rest = rest[len(quoted):]
 	}
-	if !found {
-		return nil, false, false
+	if len(res) < 2 {
+		return nil, false
 	}
-	quoted, err := strconv.QuotedPrefix(rest)
-	if err != nil {
-		return nil, false, false
-	}
-	pattern, _ := strconv.Unquote(quoted)
-	re, err = regexp.Compile(pattern)
-	return re, negate, err == nil
+	return func(line string) bool {
+		hidden := false
+		for _, re := range res[:len(res)-1] {
+			hidden = hidden || re.MatchString(line)
+		}
+		return (hidden && res[len(res)-1].MatchString(line)) != negate
+	}, true
 }
 
 func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {

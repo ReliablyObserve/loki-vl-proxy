@@ -608,7 +608,7 @@ func TestRootSpellingRows(t *testing.T) {
 			if tc.rereads == 0 {
 				return
 			}
-			if !strings.Contains(exclude, "NOT _msg:~") || !strings.HasPrefix(rereads[0], exclude) || !strings.Contains(rereads[0], "__lvp_sid:in(") {
+			if !strings.Contains(exclude, `AND NOT ((_msg:~"\"\""`) || !strings.HasPrefix(rereads[0], exclude) || !strings.Contains(rereads[0], "__lvp_sid:in(") {
 				t.Fatalf("exclude %q, read again %q", exclude, rereads[0])
 			}
 			if _, held := read[dotted]; held || len(read) != 1 {
@@ -618,6 +618,53 @@ func TestRootSpellingRows(t *testing.T) {
 				t.Fatalf("spelling read %q", reads)
 			}
 		})
+	}
+}
+
+// The hidden-spelling screen keeps the lines whose canonical value can hide a spelling (an empty or null value, a
+// nested object) and leaves two flat non-empty spellings, which the canonical value holds both of.
+//
+// conformance: semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
+func TestRootSpellingsFilterKeepsHiddenSpellings(t *testing.T) {
+	var alts []*regexp.Regexp
+	var walk func(logsql.FilterExpr)
+	walk = func(f logsql.FilterExpr) {
+		switch f := f.(type) {
+		case logsql.Group:
+			walk(f.Expr)
+		case logsql.OrExpr:
+			walk(f.Left)
+			walk(f.Right)
+		case logsql.FieldFilter:
+			alts = append(alts, regexp.MustCompile(f.Value))
+		}
+	}
+	walk(rootSpellingsHidden)
+	and, ok := rootSpellingsFilter([]string{"zone_code"}).(logsql.AndExpr)
+	if !ok || len(alts) != 3 {
+		t.Fatalf("filter %v, %d alternatives", rootSpellingsFilter([]string{"zone_code"}), len(alts))
+	}
+	pattern := regexp.MustCompile(and.Right.(logsql.FieldFilter).Value)
+	keeps := func(line string) bool {
+		for _, re := range alts {
+			if re.MatchString(line) {
+				return pattern.MatchString(line)
+			}
+		}
+		return false
+	}
+	for line, want := range map[string]bool{
+		`{"zone.code":"","zone_code":"q"}`:         true,
+		`{"zone":{"code":"n"},"zone.code":"m"}`:    true,
+		`{"zone.code": null, "zone_code":"q"}`:     true,
+		`{"zone":{ "code":"" }}`:                   false, // one spelling
+		`{"zone.code":"p","zone_code":"q"}`:        false, // both in the canonical value
+		`{"k01_b":"v1","zone_code":"q","x_y":"z"}`: false,
+		`{"zone_code":"q","msg":"say \"\" twice"}`: false,
+	} {
+		if got := keeps(line); got != want {
+			t.Errorf("%s: kept %v, want %v", line, got, want)
+		}
 	}
 }
 

@@ -656,8 +656,27 @@ func rootSpellingsPattern(labels []string) string {
 	return "(?s)" + strings.Join(alts, "|")
 }
 
+// rootSpellingsHidden is the lines where the canonical value can hide a spelling: an empty or null value, which
+// VictoriaLogs drops, and a nested object, which it stores under the dotted name of a key beside it. Two spellings a
+// line holds otherwise are both in the canonical value (rootAlikeGroups), which the merge names without a read. Each
+// is a substring VictoriaLogs tests before the spellings pattern: over 24 underscore labels the pattern costs it about
+// 90 µs a row, these about 1.5 µs.
+var rootSpellingsHidden = logsql.Group{Expr: logsql.OrExpr{
+	Left: logsql.OrExpr{
+		Left:  logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `""`},
+		Right: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `:\s*\{`},
+	},
+	Right: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `:\s*null\b`},
+}}
+
+// rootSpellingsFilter keeps the json lines that hold two spellings of one of labels where the canonical value can hide
+// one: rootSpellingsHidden, then rootSpellingsPattern.
+func rootSpellingsFilter(labels []string) logsql.FilterExpr {
+	return logsql.AndExpr{Left: rootSpellingsHidden, Right: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: rootSpellingsPattern(labels)}}
+}
+
 // rootSpellingRows finds the json rows of read's values whose line holds two spellings of a label the value keeps
-// (rootSpellingsPattern): an empty first key, which VictoriaLogs drops, and a nested object next to a dotted key,
+// and may hide one (rootSpellingsFilter): an empty first key, which VictoriaLogs drops, and a nested object next to a dotted key,
 // which VictoriaLogs stores under one name, leave the canonical value with a value Loki's first key does not hold.
 // Those rows are read (rootReadRows, bounded as the raw evaluator's read) and named from their lines; their values'
 // stats are read again without them, in place in read. The values read whole by rootSameLineRows are left to it. The
@@ -697,8 +716,7 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 		return nil, "", false
 	}
 	started := time.Now()
-	pattern := rootSpellingsPattern(slices.Sorted(maps.Keys(labels)))
-	match := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}
+	match := rootSpellingsFilter(slices.Sorted(maps.Keys(labels)))
 	out := make(map[string][]rootRow)
 	affected := make(map[string]bool)
 	rows := 0
@@ -725,8 +743,7 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	if len(affected) == 0 {
 		return nil, "", true
 	}
-	match.Negate = true
-	excluded := rootFilteredBase(c.base, match)
+	excluded := rootFilteredBase(c.base, logsql.NotExpr{Expr: logsql.Group{Expr: match}})
 	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
 	filters := rootValueFilters(excluded, slices.Sorted(maps.Keys(affected)))
 	if len(filters) == 0 {
@@ -750,7 +767,7 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 // rows f refuses before the base's pipes run on them: the spelling read keeps few rows of a window and the exclusion
 // nearly all, and either costs a regular expression per row there instead of the pipes and the expression. A base
 // without a leading filter gets f as a filter pipe after its pipes.
-func rootFilteredBase(base string, f logsql.FieldFilter) string {
+func rootFilteredBase(base string, f logsql.FilterExpr) string {
 	if out, ok := logsql.WithLeadingFilter(base, f); ok {
 		return out
 	}
