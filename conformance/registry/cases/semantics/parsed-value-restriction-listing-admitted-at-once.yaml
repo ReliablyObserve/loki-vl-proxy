@@ -1,0 +1,58 @@
+id: semantics/parsed-value-restriction-listing-admitted-at-once
+title: "The field_names listing that proves a parsed value restriction does not wait for the admission jitter (fixed)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - parser-logfmt
+consumer: explore
+why: |
+  Grafana Explore's logs volume of a query with an exact label filter after `| logfmt` or `| json`
+  (`sum by (level, detected_level) (count_over_time({...} | logfmt | ID="0xfeed01" | drop __error__, __error_details__ [1m]))`)
+  is answered by a raw read restricted to the rows the filter can let through (semantics/parsed-value-restriction),
+  then one field_names listing of the selector over the request's window that proves the restriction. Over at least
+  -backend-heavy-query-min-range (6h) that listing is a long-range metadata scan, and the metadata-scan limiter made a
+  listing of a class nobody had measured yet (path, range bucket, tenant) wait a random 0 to 250 ms before it decided
+  (the admission jitter that spreads replicas meeting the same unmeasured listing). Every replica pays it once per
+  class after a start; a proxy started per sample paid it on every sample. Measured on the #1937 data (VictoriaLogs
+  v1.54.0, Loki 3.7.10, a fresh proxy per sample, medians of 5): `i` took 71 ms at 6h (spread 23 to 253 ms) and
+  232 ms at 24h against Loki's 24 and 57 ms; the VictoriaLogs selects of the request took 30 to 80 ms.
+
+  Fixed: the listing is bounded by its request (one selector, the request's window; VictoriaLogs reads block headers
+  only) and is admitted at once as a measured scan of its class, as the presence class's listing is
+  (withBoundedListing). `i` and `e` now take 35 and 38 ms at 6h and 66 and 61 ms at 24h, equal to Loki on every sample.
+  The limiter's admission of every other listing is unchanged.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({app="payment-service",env="production"} | logfmt | provider="stripe" | drop __error__, __error_details__ [1m]))'
+    start: now-6h
+    end: now
+    step: "90"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: "Loki's answer; the restriction's field_names listing is admitted without the admission jitter."
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
+gap:
+  status: fixed
+  fixed_by: "#2117"
+  impact: explore-visible
+  effort: S
+  area: "internal/proxy restrictionWindowFieldNames (ordered_json_value_restriction.go), admitBackendRequest bounded listing"
+  loki: "the logs volume answers in Loki's time"
+  proxy: "the listing that proves the restriction is admitted at once; no wait for an unmeasured class"
+  planned_test: 'TestParsedValueRestrictionListingCalls (internal/proxy: no listing waits for the admission jitter; fails with the fix reverted), TestBoundedListingMeasuredAtOnce (internal/proxy), TestCompat_Issue1937ShapesLikeLoki (test/e2e-compat: shapes i and e equal to Loki)'
+  visual: none
+  visual_reason: 'the Explore volume panel renders the same series before and after; only its time changes, and only on the first listing of a class per replica'
+  note: 'Reported in issue #2117 (exact-filter shapes i and e spend about 150 ms per request outside VictoriaLogs). Profiled 2026-12-09 on main b2075a4b3: a Go execution trace puts the wait in metadataScanLimiter.acquire (the admission jitter) under restrictionWindowFieldNames.'
+  clusters: []

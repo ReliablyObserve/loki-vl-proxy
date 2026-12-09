@@ -185,6 +185,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `field-mapping-label-names` | 3 | 0.52s (FA2 breakdown of a renamed key, json rate, 6h) | 0.21s | 0.01s | 0.01s | — |
 | `semantics/ordered-logfmt-escaped-quote` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
 | `semantics/parsed-value-restriction` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
+| `semantics/parsed-value-restriction-listing-admitted-at-once` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
 | `parser-json` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
 | `parser-logfmt` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
 | `semantics/parsed-key-sum-skips-logfmt` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |

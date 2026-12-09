@@ -1066,6 +1066,10 @@
     "semantics/parsed-value-restriction | compare:exact",
     "semantics/parsed-value-restriction | perf",
     "semantics/parsed-value-restriction | query",
+    "semantics/parsed-value-restriction-listing-admitted-at-once | compare:exact",
+    "semantics/parsed-value-restriction-listing-admitted-at-once | gap:fixed",
+    "semantics/parsed-value-restriction-listing-admitted-at-once | perf",
+    "semantics/parsed-value-restriction-listing-admitted-at-once | query",
     "semantics/parser-probe-drop-keeps-range | compare:observed",
     "semantics/parser-probe-drop-keeps-range | gap:fixed",
     "semantics/parser-probe-drop-keeps-range | perf",
@@ -4491,7 +4495,7 @@
       "any": 58,
       "api": 131,
       "drilldown": 79,
-      "explore": 314,
+      "explore": 315,
       "grafana-datasource": 4,
       "operator": 17
     },
@@ -4515,9 +4519,9 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 140,
+    "shape_covers_distinct": 141,
     "shapes_path_only": 10,
-    "unwired_items": 159,
+    "unwired_items": 160,
     "wired_items": 592
   },
   "gates": [
