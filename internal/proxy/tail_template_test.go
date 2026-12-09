@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -242,4 +243,51 @@ func TestTailTemplatePipelineShapes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A tail entry read back after the evaluator writes it keeps its time, line and labels in each category: the frames
+// of a tail carry what the stages left, and an entry that is not a tuple fails its batch instead of panicking.
+func FuzzTailTemplateEntry(f *testing.F) {
+	f.Add("1700000000000000000", "get x", "web", "info", "GET", true)
+	f.Add("1", "", "", "", "", false)
+	f.Fuzz(func(t *testing.T, ts, line, app, level, verb string, categorized bool) {
+		e := templatePipelineEntry{ts: ts, line: line, labels: map[string]templateLabel{
+			"app": {value: app}, "level": {value: level, category: categoryMetadata}, "verb": {value: verb, category: categoryParsed}}}
+		tt := &tailTemplate{categorized: categorized}
+		te := tt.encode(&e)
+		back, err := tailTemplateEntry(te)
+		if _, perr := strconv.ParseInt(ts, 10, 64); perr != nil {
+			if err == nil {
+				t.Fatalf("time %q read back", ts)
+			}
+			return
+		}
+		// A frame is JSON: a byte that is not UTF-8 reads back as U+FFFD, as in every answer.
+		jsonText := func(v string) string {
+			raw, _ := json.Marshal(v)
+			var out string
+			_ = json.Unmarshal(raw, &out)
+			return out
+		}
+		if err != nil || back.ts != ts || back.line != jsonText(line) {
+			t.Fatalf("%v: %q %q, want %q %q", err, back.ts, back.line, ts, line)
+		}
+		for name, l := range e.labels {
+			got := back.labels[name]
+			// The stream labels are written as JSON with the frame; the entry's tuple is read back through JSON here.
+			want := l
+			if categorized && l.category != categoryStream {
+				want.value = jsonText(l.value)
+			}
+			if !categorized {
+				want.category = categoryStream
+			}
+			if got != want {
+				t.Fatalf("%s: %+v, want %+v", name, got, want)
+			}
+		}
+		if _, err := tailTemplateEntry(tailEntry{value: map[string]string{"x": line}}); err == nil {
+			t.Fatal("an entry that is not a tuple was read")
+		}
+	})
 }

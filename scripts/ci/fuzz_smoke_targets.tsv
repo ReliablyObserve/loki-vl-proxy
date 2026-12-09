@@ -275,3 +275,4 @@ smoke	internal/proxy	FuzzTemplateLogfmtStrict	12s	-	logfmt --strict after a temp
 smoke	internal/proxy	FuzzTemplatePrefilterNecessary	12s	-	prefilter of a line filter after a case or part template: every line the filter keeps passes it
 smoke	internal/proxy	FuzzTemplateTruncFilters	12s	-	trunc filters: the exact filter of a trunc and a |= keeps the same lines, a line shorter than n bytes has fewer than n characters
 smoke	internal/logsql	FuzzProjectUnpack	12s	-	the projected unpack of a query parses again, keeps its pipes and lists every field it reads
+smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template pipeline evaluated reads back with its time, line and labels in each category
