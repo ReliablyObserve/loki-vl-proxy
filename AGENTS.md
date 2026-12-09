@@ -572,6 +572,10 @@ for rows the base branch already gets wrong; "main differs too" is not a reason 
 - Status and errors: the same HTTP status, `errorType` and message text, on every path, including limits and runtime
   errors. No 500 where Loki answers 200 or 400, and no 400 where Loki answers 200.
 - Visuals: Explore and Logs Drilldown show the same panels, counts and states as Loki.
+- Every error status, `errorType` and message text, and every limit answer, comes from the unified resolver: the
+  limit resolver (`internal/proxy/limit_resolver.go`) for bounds, and the one typed-error layer for the rest. No
+  hand-written status, `fmt.Errorf` text or local fallback branch outside it; a new error class is a resolver and
+  registry entry first.
 - Prove it per row in the pull request body: a table of the base branch, the branch and Loki with a "PR = Loki" column
   that is honest. Any "no" row keeps the pull request under "Not ready to merge" until it is fixed, or the owner has
   decided in writing that it stays.
