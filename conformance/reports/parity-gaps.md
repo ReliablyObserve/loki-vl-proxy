@@ -494,6 +494,8 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/translator-reads-parenthesized-metric-as-text` — A metric query wrapped whole in parentheses is answered as Loki reads it (fixed: the request rewrite removes the parentheses, which the s... | #1644 | 0 | 0 |
 | `semantics/unpack-instant-sum-rate-per-stream` — An instant sum of a rate over an unpack answers one series, as Loki does | #1758 | 0 | 0 |
 | `semantics/unpack-parser-error-not-raised` — A metric over an unpack of a line that is not a JSON object fails with Loki's JSONParserErr | #1770 | 0 | 0 |
+| `semantics/unwrap-bare-root-json-empty-first-spelling` — a json line whose first spelling of a label is empty (zone.code empty, zone_code set) is the label's empty-value series of a range functi... | #2084 | 0 | 0 |
+| `semantics/unwrap-bare-root-json-nested-next-to-dotted` — a json line holding a nested object and a dotted key of one label is named by the first of them in line order in a range function at the ... | #2084 | 0 | 0 |
 | `semantics/unwrap-conversion-check-reads-unpack-unlike-loki` — The unwrap conversion check reads an unpack as Loki does | #1758 | 0 | 0 |
 | `semantics/unwrap-identity-key-order` — A parser's series identity splits one series whose lines hold the same keys in another order (fixed) | #1652 | 0 | 0 |
 | `semantics/unwrap-identity-nan-partials` — A parser's series whose value is NaN answers 0 or leaves the sum over the series (fixed) | #1667 | 0 | 0 |

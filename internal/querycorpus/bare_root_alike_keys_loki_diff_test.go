@@ -154,7 +154,7 @@ func alikeKeysQueries(t *testing.T) []metricQuery {
 // answer: one series per Loki label set (zone_code), whichever of zone.code and zone_code each line held, the first of
 // them on a line holding both, with Loki's points.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
 func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

@@ -3297,6 +3297,14 @@
       "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go",
       "test/e2e-fleet/alike_keys_root_test.go"
     ],
+    "semantics/unwrap-bare-root-json-empty-first-spelling": [
+      "internal/proxy/bare_root_alike_keys_test.go",
+      "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go"
+    ],
+    "semantics/unwrap-bare-root-json-nested-next-to-dotted": [
+      "internal/proxy/bare_root_alike_keys_test.go",
+      "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go"
+    ],
     "semantics/unwrap-bare-root-raw-read-once": [
       "internal/proxy/root_raw_read_once_test.go"
     ],
@@ -3956,7 +3964,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 861,
+  "registry_items": 863,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4582,6 +4590,8 @@
     ],
     "internal/proxy/bare_root_alike_keys_test.go": [
       "semantics/unwrap-bare-root-alike-keys-merge",
+      "semantics/unwrap-bare-root-json-empty-first-spelling",
+      "semantics/unwrap-bare-root-json-nested-next-to-dotted",
       "semantics/unwrap-first-last-same-nanosecond-ties"
     ],
     "internal/proxy/bare_root_bucket_merge_race_test.go": [
@@ -7024,7 +7034,9 @@
       "semantics/zero-range-metric"
     ],
     "internal/querycorpus/bare_root_alike_keys_loki_diff_test.go": [
-      "semantics/unwrap-bare-root-alike-keys-merge"
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "semantics/unwrap-bare-root-json-empty-first-spelling",
+      "semantics/unwrap-bare-root-json-nested-next-to-dotted"
     ],
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
@@ -9089,5 +9101,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 588
+  "wired_items": 590
 }

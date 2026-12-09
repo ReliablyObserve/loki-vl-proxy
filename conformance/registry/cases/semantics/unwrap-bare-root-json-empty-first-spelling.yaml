@@ -1,0 +1,51 @@
+id: semantics/unwrap-bare-root-json-empty-first-spelling
+title: a json line whose first spelling of a label is empty (zone.code empty, zone_code set) is the label's empty-value series of a range function at the root, as in Loki
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Loki's json parser keeps the first key of a label in line order, even when its value is
+  empty: `{"zone.code":"","zone_code":"east","duration_ms":N}` is a line of the series with
+  `zone_code=""` in `max_over_time({job="ke"} | json | unwrap duration_ms [5m])`.
+  VictoriaLogs drops the empty key, so the canonical value of the line holds only
+  `zone_code=east`, and the bucket merge put the line in the `east` series. The merge now reads
+  the rows whose line holds two spellings of a label the series keeps (one read with a `_msg`
+  regular expression, json only, bounded as the raw evaluator's read), names each from its
+  line, and reads those values' buckets again without them; the raw evaluator names such a
+  row from its line (lineOrderAlikeKeys). A single empty key with no second spelling is
+  semantics/json-empty-value-label-series.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max_over_time({job="ke"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Lines `{"zone.code":"","zone_code":"east","duration_ms":N}` among lines holding one of the two keys.
+  verify:
+    blocked_by: fixture
+    reason: "needs json lines holding two spellings of one label; the shared stack holds none"
+compare:
+  mode: observed
+  fields: [status, series count, series labels, values]
+  expect: |
+    Loki's series and values: each line in the series of the first spelling in line order.
+gap:
+  status: fixed
+  fixed_by: '#2084'
+  visual: none
+  visual_reason: 'a series label value on lines a recorded API differential holds; the panel shows the same series names'
+  impact: edge
+  effort: M
+  area: 'internal/proxy/bare_root_alike_keys.go (rootSpellingRows, lineOrderAlikeKeys), internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels), internal/proxy/query_translation.go'
+  loki: 'the line''s series has zone_code="" (the first key in line order, empty)'
+  proxy: 'the line was in the series of the other spelling''s value (VictoriaLogs drops empty values)'
+  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestRootSpellingsPattern, TestRootSpellingRows, TestLineOrderAlikeKeys (internal/proxy)'
+  note: 'Held in CI by TestBareRootAlikeKeysMatchesLoki, whose json fixture holds these lines (every run equals Loki). The read is a handler branch of the bucket merge, not a plan step yet.'
+  clusters: []

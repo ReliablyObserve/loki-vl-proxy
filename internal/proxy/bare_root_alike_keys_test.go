@@ -198,7 +198,7 @@ func TestLokiFirstKeyValue(t *testing.T) {
 // A raw row holding two keys Loki names alike keeps the one Loki's parser reads from its line, under one key; a row
 // with no renamed key, and a stream label, are left as they are.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
 func TestLineOrderAlikeKeys(t *testing.T) {
 	lt := NewLabelTranslator(LabelStyleUnderscores, nil)
 	for _, tc := range []struct {
@@ -243,7 +243,7 @@ func TestLineOrderAlikeKeys(t *testing.T) {
 // key twice) and leaves a line with one; lineMayHoldSpellings, the raw evaluator's screen, keeps every line the pattern
 // keeps.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
 func TestRootSpellingsPattern(t *testing.T) {
 	re := regexp.MustCompile(rootSpellingsPattern([]string{"zone_code", "a_b_c"}))
 	for _, tc := range []struct {
@@ -491,7 +491,7 @@ func TestRootSeriesLabelsPicksSharedBucketsByTime(t *testing.T) {
 // values those lines fall under are read again without them; values with no such line, a logfmt query and a value
 // with no label of two spellings read nothing more. A failed or over-bound read leaves the window to the raw evaluator.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
 func TestRootSpellingRows(t *testing.T) {
 	const dotted = `{__lvp_p_zone.code="east",_stream="{app=\"dw\"}"}`
 	const plain = `{__lvp_p_zone_code="west",_stream="{app=\"dw\"}"}`
