@@ -43,20 +43,13 @@ import (
 // value each, each group sorted, the groups in order; nil when there is none. Only a value with a key the label
 // translator renames can hold such a group.
 func (n *rootNamer) rootAlikeGroups(fields map[string]string) [][]string {
-	renamed := false
-	for name, value := range fields {
-		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" && n.lt.ToLoki(key) != key {
-			renamed = true
-			break
-		}
-	}
-	if !renamed {
+	if !n.mayHoldAlike(fields) {
 		return nil
 	}
 	byName := make(map[string][]string, len(fields))
 	for name, value := range fields {
 		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" {
-			label := n.lt.ToLoki(key)
+			label := n.lokiName(key)
 			byName[label] = append(byName[label], key)
 		}
 	}
@@ -69,6 +62,40 @@ func (n *rootNamer) rootAlikeGroups(fields map[string]string) [][]string {
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i][0] < groups[j][0] })
 	return groups
+}
+
+// lokiName is the Loki label of a parsed key, read once per key of a request's naming.
+func (n *rootNamer) lokiName(key string) string {
+	if label, ok := n.lokiNames[key]; ok {
+		return label
+	}
+	label := n.lt.ToLoki(key)
+	n.lokiNames[key] = label
+	return label
+}
+
+// mayHoldAlike reports a canonical value's fields that may hold two keys one Loki label names: a key the label
+// translator renames into the name of another key, or into the label another renamed key takes. It reads each key's
+// label once and allocates nothing but the labels of renamed keys, so a value with no such pair costs what naming it
+// costs.
+func (n *rootNamer) mayHoldAlike(fields map[string]string) bool {
+	var held [4]string
+	labels := held[:0]
+	for name, value := range fields {
+		key, ok := strings.CutPrefix(name, rootIdentityPrefix)
+		if !ok || value == "" {
+			continue
+		}
+		label := n.lokiName(key)
+		if label == key {
+			continue
+		}
+		if fields[rootIdentityPrefix+label] != "" || slices.Contains(labels, label) {
+			return true
+		}
+		labels = append(labels, label)
+	}
+	return false
 }
 
 // rootLineFields is fields with each group of keys Loki names alike replaced by the value Loki's parser reads from the
@@ -121,11 +148,10 @@ type rootAlike struct {
 	sameLine []string
 	// timed holds the keys of the series whose bucket rows are picked by their time.
 	timed map[string]struct{}
-	// values holds, per series key, its values that can name a series with another (rootNamer.mayNameAlike), with
-	// their bucket rows; seen counts every value of each series, so a series one of whose values was not kept is
-	// left to the raw evaluator.
+	// first holds the first value of each series with its bucket rows; values holds every value of a series that two
+	// or more values name.
+	first  map[string]rootAlikeValue
 	values map[string][]rootAlikeValue
-	seen   map[string]int
 }
 
 // rootAlikeValue is one canonical value of a series and the rows the stats read picked in its buckets.
@@ -134,31 +160,36 @@ type rootAlikeValue struct {
 	samples []rangeMetricSample
 }
 
-// mayNameAlike reports a canonical value's fields holding a parsed key the label translator renames, or one holding
-// an underscore, the name a renamed key can take: the values that can name one series with another.
-func (n *rootNamer) mayNameAlike(fields map[string]string) bool {
-	for name, value := range fields {
-		if key, ok := strings.CutPrefix(name, rootIdentityPrefix); ok && value != "" && (strings.Contains(key, "_") || n.lt.ToLoki(key) != key) {
-			return true
-		}
+// note keeps a value of the series key with its bucket rows: the first value of each series in first, the others
+// with it in values once a second one comes.
+func (a *rootAlike) note(key, value string, entry manualSeriesSamples, series int) {
+	v := rootAlikeValue{value: value, samples: entry.Samples}
+	if a.first == nil {
+		a.first = make(map[string]rootAlikeValue, series)
 	}
-	return false
-}
-
-// note counts a value of the series key, and keeps it with its bucket rows when it can name the series with another
-// value (kept).
-func (a *rootAlike) note(key, value string, entry manualSeriesSamples, kept bool) {
-	if a.seen == nil {
-		a.seen = make(map[string]int, 16)
-	}
-	a.seen[key]++
-	if !kept {
+	held, ok := a.first[key]
+	if !ok {
+		a.first[key] = v
 		return
 	}
 	if a.values == nil {
-		a.values = make(map[string][]rootAlikeValue, 4)
+		a.values = make(map[string][]rootAlikeValue, 2)
 	}
-	a.values[key] = append(a.values[key], rootAlikeValue{value: value, samples: entry.Samples})
+	if len(a.values[key]) == 0 {
+		a.values[key] = append(a.values[key], held)
+	}
+	a.values[key] = append(a.values[key], v)
+}
+
+// of is every value of the series key with its bucket rows.
+func (a *rootAlike) of(key string) []rootAlikeValue {
+	if held := a.values[key]; len(held) > 0 {
+		return held
+	}
+	if v, ok := a.first[key]; ok {
+		return []rootAlikeValue{v}
+	}
+	return nil
 }
 
 // pickTimed marks a series whose bucket rows are picked by their time.
@@ -544,7 +575,7 @@ func rootValueFilters(base string, values []string) []string {
 func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike) (map[string][][]rootTimedBucket, bool) {
 	var values []string
 	for key := range a.timed {
-		for _, v := range a.values[key] {
+		for _, v := range a.of(key) {
 			values = append(values, v.value)
 		}
 	}
@@ -566,10 +597,7 @@ func (p *Proxy) rootTimedRead(ctx context.Context, c rootChunkRead, a *rootAlike
 	}
 	out := make(map[string][][]rootTimedBucket, len(a.timed))
 	for key := range a.timed {
-		if len(a.values[key]) != a.seen[key] {
-			return nil, false // a value of the series was not kept: its rows cannot be picked
-		}
-		held := slices.Clone(a.values[key])
+		held := slices.Clone(a.of(key))
 		sort.Slice(held, func(i, j int) bool { return held[i].value < held[j].value })
 		for _, v := range held {
 			at := times[v.value]

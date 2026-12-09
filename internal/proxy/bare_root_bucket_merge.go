@@ -574,7 +574,7 @@ func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeri
 		key := rawMetricJSON(metric)
 		entry.Metric, entry.MetricKey = nil, true
 		if timed {
-			alike.note(key, value, entry, n.mayNameAlike(fields))
+			alike.note(key, value, entry, len(read))
 		}
 		if alike.isTimed(key) {
 			continue
@@ -751,13 +751,15 @@ type rootNamer struct {
 	streamDescriptorCache map[string]cachedLogQueryStreamDescriptor
 	exposureCache         map[string][]metadataFieldExposure
 	smBuf, pfBuf          map[string]string
+	// lokiNames holds the Loki label of each parsed key met (rootNamer.lokiName).
+	lokiNames map[string]string
 }
 
 func (p *Proxy) newRootNamer(ctx context.Context, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) *rootNamer {
 	return &rootNamer{p: p, lt: p.labelsFor(ctx), spec: spec, exposure: exposure, captureLabels: logqlpkg.ParserCaptureLabels(spec.baseQuery),
 		streamLabelCache: make(map[string]map[string]string, 16), streamDescriptorCache: make(map[string]cachedLogQueryStreamDescriptor, 16),
-		exposureCache: make(map[string][]metadataFieldExposure, 16),
-		smBuf:         metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
+		exposureCache: make(map[string][]metadataFieldExposure, 16), lokiNames: make(map[string]string, 16),
+		smBuf: metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
 }
 
 func (n *rootNamer) close() {
