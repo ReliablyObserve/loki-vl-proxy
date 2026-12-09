@@ -312,7 +312,7 @@
       "the plan does not route it: RangeAgg route spelling": 2,
       "the plan does not route it: RangeAgg route unwrap absent": 9,
       "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 172,
+      "the plan does not route it: RangeAgg route unwrap pipeline": 173,
       "the plan does not route it: RangeAgg route unwrap quantile": 70,
       "the plan does not route it: RangeAgg route unwrap rate": 2,
       "the plan does not route it: RangeAgg route unwrap rate_counter": 8,
@@ -335,8 +335,7 @@
       "the plan does not route it: VectorAgg LogSelect json extraction": 33,
       "the plan does not route it: VectorAgg LogSelect label filter json extraction label": 1,
       "the plan does not route it: VectorAgg LogSelect unpack parser": 1,
-      "the plan does not route it: VectorAgg grouping": 3,
-      "the plan does not route it: VectorAgg nested unwrap": 4,
+      "the plan does not route it: VectorAgg nested unwrap": 3,
       "the plan does not route it: VectorAgg operand": 22,
       "the plan does not route it: VectorAgg parser extracted label": 5,
       "the plan does not route it: VectorAgg parser label filter": 8,
@@ -347,13 +346,14 @@
       "the plan does not route it: VectorAgg route pipeline": 315,
       "the plan does not route it: VectorAgg route rewrite": 2,
       "the plan does not route it: VectorAgg route unwrap filter": 1,
-      "the plan does not route it: VectorAgg route unwrap pipeline": 121,
+      "the plan does not route it: VectorAgg route unwrap grouping": 1,
+      "the plan does not route it: VectorAgg route unwrap pipeline": 128,
       "the plan does not route it: VectorAgg route unwrap quantile": 8,
       "the plan does not route it: VectorAgg route unwrap rate": 22,
       "the plan does not route it: VectorAgg route unwrap rate_counter": 3,
-      "the plan does not route it: VectorAgg route unwrap stdvar": 5,
-      "the plan does not route it: VectorAgg stddev parsed label operand": 2,
-      "the plan does not route it: VectorAgg without empty": 2
+      "the plan does not route it: VectorAgg route unwrap stdvar": 6,
+      "the plan does not route it: VectorAgg stddev parsed label operand": 5,
+      "the plan does not route it: VectorAgg without empty": 3
     },
     "profiles": {
       "v1.49 loki profile": {
