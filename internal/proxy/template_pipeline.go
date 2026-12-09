@@ -31,9 +31,11 @@ import (
 // answers: TestTemplatePipelineMatchesLoki). A log query pages the prefix until its limit fills or the window ends; a
 // range aggregation reads the prefix over its windows, page by page, and folds each entry into the sample grid of the
 // raw-row evaluator (orderedJSONSampleGrid, buildOrderedJSONMetric). Memory is bounded by construction: one page of
-// the prefix at a time, the limit's entries of a log query, at most two samples a series and step of a metric. The
-// entries read are bounded by -manual-range-metric-row-limit, the series by the series limit, the template functions
-// by their limits, all through the limit resolver and the one error layer. A shape the evaluator does not run keeps
+// the prefix at a time, the limit's entries of a log query, at most two samples a series and step of a metric. As in
+// Loki, the number of entries read is not bounded (owner decision 2026-12-09: a page read goes on past
+// -manual-range-metric-row-limit, one page in memory; a raw-row read splits in time chunks under it); the series are
+// bounded by the series limit, the template functions by their limits, all through the limit resolver and the one
+// error layer. A shape the evaluator does not run keeps
 // the refusal (Loki's fixed 500).
 
 // templatePipelinePlan is a query the evaluator answers: a log query, or a range aggregation of one under vector
@@ -949,7 +951,8 @@ type templatePrefixPage struct {
 	entries []templatePipelineEntry
 }
 
-// templatePrefixReader reads the prefix of a plan through the proxy's routes, page by page, under the row budget.
+// templatePrefixReader reads the prefix of a plan through the proxy's routes, page by page, one page in memory, until
+// the window ends or the visit stops (no bound on the entries read, as in Loki).
 type templatePrefixReader struct {
 	p       *Proxy
 	parent  *http.Request
@@ -961,18 +964,12 @@ type templatePrefixReader struct {
 	// refills is whether the routes may answer a page with fewer entries than its limit while the window holds more
 	// (a label filter on line fields, refilled up to -label-filter-refill-max-pages).
 	refills bool
-	// rows is the entries read so far, budget the most the request may read (-manual-range-metric-row-limit).
-	rows, budget int
 	// seen are the entries read at the last page's boundary time (seenAt), which the next page reads again.
 	seen   map[string]struct{}
 	seenAt int64
 }
 
 func (p *Proxy) newTemplatePrefixReader(r *http.Request, prefix string, forward bool, limit int) (*templatePrefixReader, error) {
-	budget, err := p.manualMetricRowBudget()
-	if err != nil {
-		return nil, err
-	}
 	maxPage := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery
 	if maxPage <= 0 {
 		maxPage = DefaultMaxEntriesLimitPerQuery
@@ -982,7 +979,7 @@ func (p *Proxy) newTemplatePrefixReader(r *http.Request, prefix string, forward 
 		limit = maxPage
 	}
 	return &templatePrefixReader{p: p, parent: r, prefix: prefix, forward: forward, limit: limit, maxPage: max(maxPage, limit),
-		budget: budget, refills: exposure != nil && exposure.filtersLineFields()}, nil
+		refills: exposure != nil && exposure.filtersLineFields()}, nil
 }
 
 // templatePrefixFailure is a non-200 answer of the routes to a page: the answer the client gets, as it is.
@@ -1084,10 +1081,6 @@ func (rd *templatePrefixReader) page(from, to int64, limit int) (templatePrefixP
 	page, err := decodeTemplatePrefixPage(buf.body, rd.forward)
 	if err != nil {
 		return page, err
-	}
-	rd.rows += len(page.entries)
-	if rd.rows > rd.budget {
-		return page, manualRowLimitError(rd.budget)
 	}
 	return page, nil
 }

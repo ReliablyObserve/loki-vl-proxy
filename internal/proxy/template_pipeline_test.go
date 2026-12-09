@@ -245,7 +245,7 @@ func TestTemplatePipelinePagesThePrefix(t *testing.T) {
 	}
 }
 
-// The entries read are bounded by -manual-range-metric-row-limit, through the one error layer; a failure of the routes
+// The entries read go on past -manual-range-metric-row-limit page by page (one page in memory); a failure of the routes
 // to a page is the answer as the routes gave it; a template output over the proxy's bound fails the request.
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplatePipelineBounds(t *testing.T) {
@@ -256,19 +256,23 @@ func TestTemplatePipelineBounds(t *testing.T) {
 	}
 	backend := newTemplateRowsBackend(t, rows)
 	p := templateTestProxy(t, backend.URL, func(c *Config) { c.RangeMetricRowLimit = 10 })
+	// A log query reads page by page past the bound, as Loki reads on (owner decision 2026-12-09): the filter keeps none.
 	res := doCompatProxyRequest(p, templateLogRequest(`{app="web"} | line_format "{{ __line__ | upper }}" |= "X"`, 20, false), nil)
-	if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "limit reached while evaluating the query") {
-		t.Errorf("row budget: %d %s", res.Code, res.Body)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"result":[]`) {
+		t.Errorf("past the row bound: %d %s", res.Code, res.Body)
+	}
+	if res := doCompatProxyRequest(p, templateLogRequest(`{app="web"} | line_format "{{ __line__ | upper }}"`, 20, false), nil); res.Code != http.StatusOK || len(templateLogLines(t, res.Body.Bytes(), false)) != 20 {
+		t.Errorf("past the row bound, limit 20: %d %s", res.Code, res.Body)
 	}
 	// A metric read as raw rows splits a read past the bound in time chunks (the raw-row evaluator's reader): the
-	// samples it keeps are bounded by the grid, not by the rows read. One read through the routes stops at the bound.
+	// samples it keeps are bounded by the grid, not by the rows read. A read through the routes pages on past it.
 	metric := "/loki/api/v1/query?" + url.Values{"query": {`count_over_time({app="web"} | label_format x="{{ __line__ | upper }}" [1m])`}, "time": {"1767225630"}}.Encode()
 	if res := doCompatProxyRequest(p, metric, nil); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"30"`) {
 		t.Errorf("metric in chunks: %d %s", res.Code, res.Body)
 	}
 	paged := "/loki/api/v1/query?" + url.Values{"query": {`count_over_time({app="web"} | drop pod | label_format x="{{ __line__ | upper }}" [1m])`}, "time": {"1767225630"}}.Encode()
-	if res := doCompatProxyRequest(p, paged, nil); res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "limit reached while evaluating the query") {
-		t.Errorf("metric row budget through the routes: %d %s", res.Code, res.Body)
+	if res := doCompatProxyRequest(p, paged, nil); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"30"`) {
+		t.Errorf("metric through the routes past the row bound: %d %s", res.Code, res.Body)
 	}
 
 	broken := newTemplateRowsBackend(t, rows)

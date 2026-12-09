@@ -371,9 +371,13 @@ func TestTemplateFunctionRefusedOnEveryRoute(t *testing.T) {
 			t.Errorf("VictoriaLogs was asked to run a template function: %s", q)
 		}
 	}
-	// The log query of a live tail goes through the same translation.
+	// The translation refuses a stage after the template for any route that did not decide the query whole; the live
+	// tail marks its request decided and keeps main's translation (TestTailKeepsMainForAStageAfterAFunctionTemplate).
 	if _, err := p.translateLogResponseQuery(t.Context(), `{app="web"} | line_format "{{ __line__ | upper }}" |= "X"`); err == nil {
-		t.Error("a tail query with a template VictoriaLogs would print was translated")
+		t.Error("a query with a template VictoriaLogs would print was translated")
+	}
+	if _, err := p.translateLogResponseQuery(withTemplatesChecked(t.Context()), `{app="web"} | line_format "{{ __line__ | upper }}" |= "X"`); err != nil {
+		t.Errorf("the tail's translation was refused: %v", err)
 	}
 	if _, err := p.translateLogResponseQuery(t.Context(), `{app="web"} | line_format "{{ __line__ | upper }}"`); err != nil {
 		t.Errorf("a trailing line_format the proxy renders was refused: %v", err)

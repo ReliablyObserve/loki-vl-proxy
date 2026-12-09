@@ -151,23 +151,25 @@ decisions:
       is refused for its join.
     evidence: 'TestTemplatePipelineMatchesLoki: 72 log requests (18 shapes, each limit, direction and encoding) and 50 metric requests (25 shapes, range and instant, binary operations included) equal to Loki 3.7.10''s engine over the same lines, on VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle; the stack table of the change (every served row equal to Loki)'
     code: [internal/proxy/template_pipeline.go, internal/proxy/line_format_funcs.go, internal/proxy/proxy.go, internal/proxy/ordered_json_metric.go, internal/proxy/time_chunks_rows.go, test/oracle/loki/engine/main.go]
-    tests: [TestTemplatePipelineMatchesLoki, TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineLabelFilters, TestTemplatePipelineRequestFailures, TestTemplatePipelineDecodesThePrefix, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute]
+    tests: [TestTemplatePipelineMatchesLoki, TestTemplatePipelinePlanShapes, TestTemplatePipelinePagesThePrefix, TestTemplatePipelineBounds, TestTemplatePipelineReadsPastTheRowBound, TestTemplatePipelineVolumeMatchesLoki, TestTemplatePipelineLabelFilters, TestTemplatePipelineRequestFailures, TestTemplatePipelineDecodesThePrefix, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats, TestTemplateFunctionRefusedOnEveryRoute]
     benchmark: BenchmarkTemplatePipeline
-    quality: 'Every answer of the class equals Loki''s; the entries read are bounded by -manual-range-metric-row-limit through the limit resolver, and a refused shape answers Loki''s fixed 500, never the template''s text.'
+    quality: 'Every answer of the class equals Loki''s; as in Loki the entries read are not bounded (owner decision 2026-12-09, option A: a page read goes on past -manual-range-metric-row-limit with one page in memory, so a query Loki answers never gets that 400 here); the series and the template functions stay bounded through the limit resolver, and a refused shape answers Loki''s fixed 500, never the template''s text.'
     pending: false
 
   - id: template-output-refused-where-the-proxy-does-not-run-it
-    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route'
+    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route but the live tail, which keeps main''s translation (owner decision 2026-12-09: its evaluation is a follow-up change)'
     over: [answering the template''s text as a line or a label (main), deciding per translated operand (a binary side alone has no aggregation around it and was refused where main answered as Loki)]
     why: |
       See semantics/template-function-stages-the-proxy-does-not-run, kept
-      open: a live tail with a stage after the template. The parsers (json
+      open: a live tail with a stage after the template keeps main's answer
+      (owner decision 2026-12-09: no new 500 on the tail; it is run through
+      the evaluator by a follow-up change). The parsers (json
       with expressions, logfmt with keys and flags included), the unwrap range
       functions and the wrappers around are run by the evaluator
       (semantics/template-function-parsers-and-unwrap).
     evidence: 'TestTemplatePipelinePlanShapes (the shapes the evaluator leaves to the refusal), TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer'
     code: [internal/proxy/line_format_funcs.go, internal/proxy/query_translation.go]
-    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
+    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTailKeepsMainForAStageAfterAFunctionTemplate, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
     quality: 'No answer carries a template''s text where Loki answers the formatted line or label; no answer main got right changes.'
     pending: false
 

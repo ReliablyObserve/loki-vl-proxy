@@ -55,8 +55,11 @@ why: |
   series; an operand the evaluator does not run keeps the decision of the
   labels the aggregations around keep.
 
-  The entries read are bounded by -manual-range-metric-row-limit, the series
-  by the series limit, the samples by -ordered-json-metric-max-samples, the
+  As in Loki, the entries read are not bounded: a page read goes on past
+  -manual-range-metric-row-limit with one page in memory (owner decision
+  2026-12-09, TestTemplatePipelineReadsPastTheRowBound: 1,100,000 entries,
+  Loki's five lines, TestTemplatePipelineVolumeMatchesLoki). The series are
+  bounded by the series limit, the samples by -ordered-json-metric-max-samples, the
   template functions by -template-function-max-bytes and
   -template-regexp-max-work, all through the limit resolver and the one error
   layer. A shape the evaluator does not run keeps Loki's fixed 500, open in
