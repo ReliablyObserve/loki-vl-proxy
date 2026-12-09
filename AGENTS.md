@@ -762,6 +762,23 @@ Every change that routes or plans queries through the AST flow gives those queri
   pull request states the measured options and waits for a decision.
 - The pull request body lists every remaining difference on the touched classes; the target is none.
 
+## Planner first: every case goes through the plan until the switch (hard rule)
+
+Until the whole proxy serves from the plan, every fix and every optimisation is made in the plan/AST flow, and every
+case a pull request touches is checked through it.
+
+- A fix is a plan, lowering or route change (`internal/queryplan`), never a new branch in a handler or in the string
+  translator. If a part cannot be done in the plan (for example the cost of decoding rows in the evaluator), the body
+  names that part and why; it does not become a one-off elsewhere.
+- Every query shape a pull request touches or fixes is a corpus or registry case, and its route is checked by the plan
+  tests (`TestPlanShadow`, route and predicate parity, the generated grids). The body states for each case whether the
+  plan serves it (native), the plan reads it as a held divergence, or it is still delegated; a delegated case is an open
+  item under "Not ready to merge" with the step that moves it, not a finished change.
+- A newly found difference is moved to the plan route in the same pull request when the plan can serve the class;
+  otherwise it is listed with the exact query, the three answers and the plan step that removes it.
+- Planner changes carry per-stage latency, cost and cache metrics, and the planner's choice (route, parts, guards) is
+  visible in the request's debug fields so a reviewer can see which route answered.
+
 ## Serving a construct from the query plan
 
 A construct moves from the string translator to the typed plan (`internal/queryplan/lower`, written by
