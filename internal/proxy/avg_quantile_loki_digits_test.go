@@ -22,7 +22,8 @@ import (
 // loki engine, recorded in testdata/loki_engine/avg_quantile_digits.jsonl.gz; LVP_RUN_ORACLES=1 records again) point
 // by point, as text: lines a few seconds apart (each 1 s bucket of the bucket merge holds one sample) and instant
 // queries. Bursts of lines within one second and instant avg (buckets of several samples, whose sum alone the merge reads) are held
-// within 1e-12 of Loki: the open part of semantics/avg-over-time-loki-mean.
+// within 1e-12 of Loki on these values (cancelling values, or values near the float range, differ more): the open
+// part of semantics/avg-over-time-loki-mean.
 
 const (
 	digitsStart  = int64(1_700_000_000)
