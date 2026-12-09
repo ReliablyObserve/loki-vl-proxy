@@ -1739,12 +1739,11 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	if !ok {
 		return nil, false, false, nil
 	}
-	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	windowStart := start.Add(-plan.window)
+	ctx, base, copies, err := p.orderedStatsBase(ctx, plan, windowStart, end)
 	if err != nil {
 		return nil, false, false, err
 	}
-	copies := storedSpellingCopies(p.labelsFor(ctx), plan.pushdownFilters)
-	windowStart := start.Add(-plan.window)
 	statsCtx, cancelStats := context.WithCancel(ctx)
 	defer cancelStats()
 	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, nil, copies)
@@ -2678,7 +2677,7 @@ func (p *Proxy) statsPushdownStoredFieldRisk(ctx context.Context, parser, base s
 	query := base + " | filter " + strings.Join(present, " or ")
 	if parser != "" {
 		unpack := " | unpack_" + parser + " fields (" + strings.Join(fields, ", ") + ")"
-		if slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
+		if ctx.Value(storedSpellingCopied{}) != nil && slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
 			// A name a stored spelling may have been copied to (storedSpellingCopies): a line the parser rejects
 			// leaves the copy in place, so what the body holds is read under a prefix of its own.
 			unpack += ` result_prefix "` + spellingProbePrefix + `"`

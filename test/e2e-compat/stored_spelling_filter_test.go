@@ -66,7 +66,7 @@ func TestCompat_UnderscoreFilterOnStoredDottedFieldLikeLoki(t *testing.T) {
 	} {
 		for _, endpoint := range []string{"query", "query_range"} {
 			t.Run(endpoint+"/"+strconv.Itoa(i), func(t *testing.T) {
-				unpackAgainstLoki(t, query, endpoint, now)
+				unpackAgainstLoki(t, query, endpoint, start.Add(10*time.Minute)) // inside the pushed lines
 			})
 		}
 	}

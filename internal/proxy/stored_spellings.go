@@ -1,6 +1,9 @@
 package proxy
 
 import (
+	"context"
+	"time"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
@@ -22,12 +25,19 @@ func storedSpellingNames(lt *LabelTranslator, label string) []string {
 	return keys[1:]
 }
 
+// storedSpellingCopied marks a request whose stats pushdown copies stored spellings (storedSpellingCopies).
+type storedSpellingCopied struct{}
+
 // storedSpellingCopies are the pipes the stats pushdown runs ahead of its own on the labels its filters compare: a
 // row that stores the label under another spelling and not under its own name gets it under its own name, where the
 // pipes and the checks that follow read it as the stored value Loki's label of that name is
-// (semantics/underscore-label-filter-on-stored-dotted-field).
-func storedSpellingCopies(lt *LabelTranslator, filters []translator.DropCondition) string {
+// (semantics/underscore-label-filter-on-stored-dotted-field). A pipe ahead of the pushdown's filters keeps
+// VictoriaLogs from skipping blocks by them, so the pipes are written only where one limit 1 read finds a row of the
+// window that stores another spelling.
+func (p *Proxy) storedSpellingCopies(ctx context.Context, base string, filters []translator.DropCondition, start, end time.Time) (string, error) {
+	lt := p.labelsFor(ctx)
 	var pipes []logsql.Pipe
+	var stored logsql.AnyOf
 	var done []string
 	for _, filter := range filters {
 		if filter.Field == detectedLevelLabel || containsString(done, filter.Field) {
@@ -37,9 +47,31 @@ func storedSpellingCopies(lt *LabelTranslator, filters []translator.DropConditio
 		own := logsql.QuoteFieldName(filter.Field)
 		for _, name := range storedSpellingNames(lt, filter.Field) {
 			missing := logsql.NotExpr{Expr: logsql.FieldFilter{Field: own, Op: logsql.FieldOpAny}}
-			stored := logsql.FieldFilter{Field: logsql.QuoteFieldName(name), Op: logsql.FieldOpAny}
-			pipes = append(pipes, logsql.PipeFormat{If: logsql.AllOf{missing, stored}, Template: "<" + name + ">", ResultField: own})
+			held := logsql.FieldFilter{Field: logsql.QuoteFieldName(name), Op: logsql.FieldOpAny}
+			stored = append(stored, held)
+			pipes = append(pipes, logsql.PipeFormat{If: logsql.AllOf{missing, held}, Template: "<" + name + ">", ResultField: own})
 		}
 	}
-	return appendPipes("", pipes...)
+	if len(pipes) == 0 {
+		return "", nil
+	}
+	found, err := p.statsPushdownRiskExists(ctx, appendPipes(base, logsql.PipeFilter{Expr: stored}, logsql.PipeLimit{N: 1}), start, end)
+	if err != nil || !found {
+		return "", err
+	}
+	return appendPipes("", pipes...), nil
+}
+
+// orderedStatsBase is the stats pushdown's base query and its stored spelling copies; the returned context is marked
+// when it copies, for the parse-risk probes to read the line apart from a copied value.
+func (p *Proxy) orderedStatsBase(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time) (context.Context, string, string, error) {
+	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	if err != nil {
+		return ctx, "", "", err
+	}
+	copies, err := p.storedSpellingCopies(ctx, base, plan.pushdownFilters, start, end)
+	if copies != "" {
+		ctx = context.WithValue(ctx, storedSpellingCopied{}, true)
+	}
+	return ctx, base, copies, err
 }

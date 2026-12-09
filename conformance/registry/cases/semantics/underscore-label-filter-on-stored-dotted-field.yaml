@@ -26,7 +26,7 @@ why: |
   reads itself, the all-dot and the all-hyphen names only. A filter that rejects the empty
   value holds when any spelling satisfies it; one that accepts it (!=, !~, ="") only when all
   do. A log query's existence check after json or logfmt reads every spelling too. The stats pushdown after json or logfmt copies a stored spelling to the name before its
-  own filters. No field listing is read and no replica state is used, so every replica sends
+  own filters, only where one limit 1 read finds a stored spelling in the window. No field listing is read and no replica state is used, so every replica sends
   the same VictoriaLogs query until it learns an alias, and answers the same after it.
 request:
   method: GET

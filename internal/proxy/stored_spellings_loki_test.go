@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,5 +180,47 @@ func TestStoredSpellingFilterMatchesLoki(t *testing.T) {
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			check(t, p)
 		})
+	}
+}
+
+// The stats pushdown copies a stored spelling to the filtered name only where VictoriaLogs holds one in the window: a
+// pipe ahead of its filters keeps VictoriaLogs from skipping blocks by them, so a window without one keeps its
+// requests, after one limit 1 read.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingCopiesOnlyWhereStored(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		var mu sync.Mutex
+		var probes, copies int
+		var sent []string
+		vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			q := r.Form.Get("query")
+			mu.Lock()
+			defer mu.Unlock()
+			sent = append(sent, r.URL.Path+" "+q)
+			if strings.Contains(q, "| format if") {
+				copies++
+			}
+			if strings.HasSuffix(q, `| filter "svc.tier":* OR "svc-tier":* | limit 1`) {
+				probes++
+				if held {
+					_, _ = w.Write([]byte(`{"_msg":"x"}` + "\n"))
+				}
+				return
+			}
+			if strings.Contains(r.URL.Path, "stats_query") {
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+			}
+		}))
+		p := newTestProxy(t, vl.URL)
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+		params := url.Values{"query": {`sum by (level, detected_level) (count_over_time({app="a"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`}, "start": {"1767225600"}, "end": {"1767229200"}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		vl.Close()
+		if rec.Code != http.StatusOK || probes != 1 || (copies > 0) != held {
+			t.Errorf("stored=%v: status %d, %d probes, %d requests with copies: %s\n%s", held, rec.Code, probes, copies, rec.Body, strings.Join(sent, "\n"))
+		}
 	}
 }
