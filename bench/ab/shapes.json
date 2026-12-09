@@ -206,6 +206,7 @@
      "covers": [
       "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
+      "semantics/parsed-value-restriction-listing-admitted-at-once",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
      ]
@@ -216,6 +217,7 @@
      "covers": [
       "semantics/ordered-logfmt-escaped-quote",
       "semantics/parsed-value-restriction",
+      "semantics/parsed-value-restriction-listing-admitted-at-once",
       "loki_api_v1_query_range"
      ]
     },

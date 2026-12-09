@@ -348,6 +348,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/parenthesized-log-range` — A parenthesized log expression under a range function evaluates like the plain form | #669 | 0 | 0 |
 | `semantics/parsed-empty-key-before-stream-label-listing` — A sum over a number comparison after a parser compares the stream label where the key is empty, before the names are listed | #2034 | 0 | 0 |
 | `semantics/parsed-key-sum-skips-logfmt` — A sum over `\| json` and `\| logfmt` grouped by a parsed key is counted from the json query where no line holds a logfmt key of it, like ... | #1877 | 0 | 0 |
+| `semantics/parsed-value-restriction-listing-admitted-at-once` — The field_names listing that proves a parsed value restriction does not wait for the admission jitter (fixed) | #2124 | 0 | 0 |
 | `semantics/pattern-line-filter` — An empty pattern line filter (`\|> ""`, `!> ""`) matches only the empty line, like Loki (fixed) | #743 | 0 | 0 |
 | `semantics/plain-name-after-parser-reads-stream-label` — A filter or grouping on a name a parser also reads reads the parsed value; Loki reads the stream label (fixed) | #676 | 0 | 0 |
 | `semantics/proxy-accepts-operators-not-in-loki` — group(), label_join() and other names Loki does not have are answered; uppercase keywords are not (fixed) | #748 | 0 | 0 |
