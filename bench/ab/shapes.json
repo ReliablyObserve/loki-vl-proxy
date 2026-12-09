@@ -4149,6 +4149,7 @@
      "query": "sum(count_over_time({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | method!=\"\" [5m]))",
      "covers": [
       "semantics/ungrouped-mixed-parser-sum-filter",
+      "quality/presence-guard-regexp-parse-cost",
       "parser-json",
       "parser-logfmt",
       "loki_api_v1_query_range"

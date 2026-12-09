@@ -381,6 +381,10 @@
     "quality/pipeline-error-series-chosen-at-random | compare:observed",
     "quality/pipeline-error-series-chosen-at-random | gap:upstream",
     "quality/pipeline-error-series-chosen-at-random | query",
+    "quality/presence-guard-regexp-parse-cost | compare:exact",
+    "quality/presence-guard-regexp-parse-cost | gap:fixed",
+    "quality/presence-guard-regexp-parse-cost | perf",
+    "quality/presence-guard-regexp-parse-cost | query",
     "quality/probe-regexp-parse-cost | compare:exact",
     "quality/probe-regexp-parse-cost | gap:fixed",
     "quality/probe-regexp-parse-cost | perf",
@@ -2763,6 +2767,7 @@
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/bounded-raw-row-evaluator",
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/logfmt-quoted-apostrophe-escape",
     "internal/proxy/ordered_json_parsed_value_restriction_test.go | semantics/parsed-value-restriction",
+    "internal/proxy/ordered_json_presence_class_test.go | quality/presence-guard-regexp-parse-cost",
     "internal/proxy/ordered_json_presence_class_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/ordered_json_raw_chunks_test.go | loki_api_v1_query_range",
     "internal/proxy/ordered_json_raw_chunks_test.go | semantics/two-parsers-keep-one",
@@ -3441,7 +3446,9 @@
     "internal/proxy/vl_refusal_test.go | vl-math-quoted-constant-clone-crash",
     "internal/proxy/vl_refusal_test.go | vl-query-too-long",
     "internal/proxy/vl_refusal_test.go | vl-stats-range-pipe-before-stats",
+    "internal/proxy/vl_regexp_class_oracle_test.go | quality/presence-guard-regexp-parse-cost",
     "internal/proxy/vl_regexp_class_oracle_test.go | quality/probe-regexp-parse-cost",
+    "internal/proxy/vl_regexp_class_test.go | quality/presence-guard-regexp-parse-cost",
     "internal/proxy/vl_regexp_class_test.go | quality/probe-regexp-parse-cost",
     "internal/proxy/vl_reuse_test.go | observability-cache-reuse-signals",
     "internal/proxy/vl_reuse_test.go | observability-vl-savings",
@@ -4066,6 +4073,7 @@
     "test/e2e-compat/ip_line_filter_test.go | semantics/ip-filter-precision",
     "test/e2e-compat/ip_line_filter_test.go | semantics/ip-line-filter-ipv4-like-loki",
     "test/e2e-compat/issue1937_shapes_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/issue1937_shapes_test.go | quality/presence-guard-regexp-parse-cost",
     "test/e2e-compat/issue1937_shapes_test.go | semantics/bounded-raw-row-evaluator",
     "test/e2e-compat/issue1937_shapes_test.go | semantics/issue-1937-parser-filter-shapes",
     "test/e2e-compat/json_detected_level_series_limit_test.go | limits/series-limit-error",
@@ -4545,7 +4553,7 @@
       "any": 58,
       "api": 131,
       "drilldown": 79,
-      "explore": 320,
+      "explore": 321,
       "grafana-datasource": 4,
       "operator": 17
     },
@@ -4569,10 +4577,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 145,
+    "shape_covers_distinct": 146,
     "shapes_path_only": 10,
     "unwired_items": 161,
-    "wired_items": 597
+    "wired_items": 598
   },
   "gates": [
     "A/B shape selection",
