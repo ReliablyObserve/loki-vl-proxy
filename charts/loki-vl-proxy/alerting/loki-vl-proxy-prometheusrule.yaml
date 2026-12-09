@@ -22,8 +22,8 @@ rules:
 
   - alert: LokiVLProxyHighErrorRate
     expr: |
-      100 * sum(rate(loki_vl_proxy_requests_total{job="{{ include "loki-vl-proxy.fullname" . }}",status=~"5.."}[5m]))
-      / sum(rate(loki_vl_proxy_requests_total{job="{{ include "loki-vl-proxy.fullname" . }}"}[5m])) > 5
+      100 * sum(rate(loki_vl_proxy_request_outcomes_total{job="{{ include "loki-vl-proxy.fullname" . }}",direction="downstream",outcome="server_error"}[5m]))
+      / sum(rate(loki_vl_proxy_request_outcomes_total{job="{{ include "loki-vl-proxy.fullname" . }}",direction="downstream"}[5m])) > 5
     for: 5m
     labels:
       severity: warning
@@ -36,7 +36,7 @@ rules:
       managed_by: '{{ .Values.prometheusRule.standardLabels.managedBy | default "helm" }}'
     annotations:
       summary: 'High 5xx error rate ({{`{{ $value | printf "%.1f" }}`}}%)'
-      description: "Proxy 5xx response ratio is above 5% for 5 minutes."
+      description: "Share of client requests answered with a 5xx is above 5% for 5 minutes (the proxy's own VictoriaLogs calls are not counted)."
       impact: "Grafana users may see intermittent query failures."
       action: "Inspect proxy logs and backend status for failing endpoints."
       runbook_url: '{{ .Values.prometheusRule.runbookBaseUrl | default "https://github.com/ReliablyObserve/Loki-VL-proxy/blob/main/docs/runbooks" }}/loki-vl-proxy-high-error-rate.md'
@@ -87,7 +87,7 @@ rules:
 
   - alert: LokiVLProxyBackendUnreachable
     expr: |
-      sum(rate(loki_vl_proxy_requests_total{job="{{ include "loki-vl-proxy.fullname" . }}",status="500"}[5m])) > 0.5
+      sum(rate(loki_vl_proxy_requests_total{job="{{ include "loki-vl-proxy.fullname" . }}",direction="downstream",status="500"}[5m])) > 0.5
     for: 2m
     labels:
       severity: critical

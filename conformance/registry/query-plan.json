@@ -543,12 +543,12 @@
     }
   },
   "predicate_parity": {
-    "rows": 3017,
-    "validated": 2890,
+    "rows": 3023,
+    "validated": 2896,
     "attributes": {
       "offset": {
         "predicate": "extractLogQLOffset(handler query text)",
-        "compared": 2890,
+        "compared": 2896,
         "explained": []
       }
     }

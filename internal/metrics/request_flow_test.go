@@ -27,15 +27,17 @@ func TestRequestFlowMetricsExposition(t *testing.T) {
 	})
 	m.RecordRequestFlow("labels", "/loki/api/v1/labels", RequestFlow{VLCalls: 60, VL: 3 * time.Second, Proxy: -time.Second})
 	m.RecordCacheLookup("l1_memory", "hit", 20*time.Microsecond)
-	m.RecordCacheLookup("l9_unheard_of", "weird", time.Millisecond) // folds into unknown / miss
+	m.RecordCacheLookup("l9_unheard_of", "weird", time.Millisecond) // folds into none / miss
+	// A request that waited for identical work in flight observes the wait; the requests above did not.
+	m.RecordRequestFlow("query", "/loki/api/v1/query", RequestFlow{SharedWait: 30 * time.Millisecond, Proxy: time.Millisecond})
 	body := exposition(m)
 
 	for _, want := range []string{
 		"# TYPE loki_vl_proxy_request_phase_seconds histogram",
 		"# TYPE loki_vl_proxy_request_fanout histogram",
+		`loki_vl_proxy_request_phase_seconds_count{route="/loki/api/v1/labels",phase="proxy"} 2`,
 		"# TYPE loki_vl_proxy_cache_lookup_seconds histogram",
 		`loki_vl_proxy_request_phase_seconds_count{route="/loki/api/v1/labels",phase="parse"} 1`,
-		`loki_vl_proxy_request_phase_seconds_count{route="/loki/api/v1/labels",phase="proxy"} 2`,
 		`loki_vl_proxy_request_phase_seconds_count{route="/loki/api/v1/labels",phase="vl"} 1`,
 		`loki_vl_proxy_request_phase_seconds_bucket{route="/loki/api/v1/labels",phase="parse",le="0.005"} 1`,
 		`loki_vl_proxy_request_phase_seconds_bucket{route="/loki/api/v1/labels",phase="vl",le="2.5"} 0`,
@@ -48,7 +50,9 @@ func TestRequestFlowMetricsExposition(t *testing.T) {
 		`loki_vl_proxy_request_fanout_count{route="/loki/api/v1/labels",kind="cache_hit"} 2`,
 		`loki_vl_proxy_cache_lookup_seconds_count{tier="l1_memory",result="hit"} 1`,
 		`loki_vl_proxy_cache_lookup_seconds_bucket{tier="l1_memory",result="hit",le="5e-05"} 1`,
-		`loki_vl_proxy_cache_lookup_seconds_count{tier="unknown",result="miss"} 1`,
+		`loki_vl_proxy_cache_lookup_seconds_count{tier="none",result="miss"} 1`,
+		`loki_vl_proxy_request_phase_seconds_count{route="/loki/api/v1/query",phase="shared_wait"} 1`,
+		`loki_vl_proxy_request_phase_seconds_sum{route="/loki/api/v1/query",phase="shared_wait"} 0.03`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("exposition lacks %s", want)
