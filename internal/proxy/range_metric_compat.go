@@ -3781,6 +3781,25 @@ func manualWindowValues(samples []rangeMetricSample, windowStart, windowEnd int6
 	return values
 }
 
+// lokiMean is avg_over_time as Loki computes it: a running mean over the window's samples in time order (mean +=
+// v/n - mean/n), where an infinite mean stays until a value of the other sign's infinity or NaN. Its digits differ
+// from sum/count in the last places (registry semantics/avg-over-time-loki-mean); it has no multiply, so
+// no platform fuses it differently.
+type lokiMean struct{ mean, count float64 }
+
+func (m *lokiMean) add(v float64) {
+	m.count++
+	if math.IsInf(m.mean, 0) {
+		if math.IsInf(v, 0) && (m.mean > 0) == (v > 0) {
+			return
+		}
+		if !math.IsInf(v, 0) && !math.IsNaN(v) {
+			return
+		}
+	}
+	m.mean += v/m.count - m.mean/m.count
+}
+
 // lokiMinMax folds v into a running minimum and maximum as Loki's minOverTime
 // and maxOverTime do: a NaN is replaced by the next sample, and never replaces
 // one.
@@ -3831,6 +3850,7 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		firstVal float64
 		lastVal  float64
 		hasFirst bool
+		mean     lokiMean
 	)
 	// A LogQL range vector is (start, end] for EVERY function: Loki skips
 	// `sample.Timestamp <= start`, for unwrapped ranges too (registry
@@ -3843,6 +3863,9 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		v := sample.value
 		count++
 		sum += v
+		if functionName == "avg" {
+			mean.add(v)
+		}
 		if !hasFirst {
 			firstVal = v
 			minVal = v
@@ -3874,7 +3897,7 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		}
 		return sum / windowSeconds, true
 	case "avg":
-		return sum / float64(count), true
+		return mean.mean, true
 	case "min":
 		return minVal, true
 	case "max":

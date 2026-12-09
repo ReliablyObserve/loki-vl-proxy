@@ -62,7 +62,7 @@ func scalarRootProxy(t *testing.T, rows []vlemu.Row, streamed bool) *Proxy {
 // aggregation and an outer binary, and a series limit error. The route answers first, so each operand's first
 // answer is read cold through the value writer.
 //
-// conformance: semantics/metric-answer-samples-loki-maximum
+// conformance: semantics/metric-answer-samples-loki-maximum, semantics/scalar-on-range-metric-streams
 func TestScalarRootMatchesTheHeldPath(t *testing.T) {
 	const start = int64(1_800_000_000)
 	rows := scalarRootRows(start)
@@ -219,7 +219,7 @@ func scalarRootDiff(want, got []byte) string {
 // TestScalarRootStreams: the answer streams through the value writer (here from its first series) and reads as the
 // buffered answer does.
 //
-// conformance: semantics/metric-answer-samples-loki-maximum
+// conformance: semantics/metric-answer-samples-loki-maximum, semantics/scalar-on-range-metric-streams
 func TestScalarRootStreams(t *testing.T) {
 	const start = int64(1_800_000_000)
 	p := scalarRootProxy(t, scalarRootRows(start), true)

@@ -151,7 +151,7 @@ func samples2072Loki(t *testing.T, set oraclerun.EngineDataSet, recorded string)
 // TestMetricAnswerSamplesMatchRecordedLoki: the proxy answers #2072's request, the same range as a quantile and doubled, at
 // its default bounds as Loki does: 200 with Loki's 100 series and 1,080,100 samples, every point equal (the digests).
 //
-// conformance: semantics/metric-answer-samples-loki-maximum
+// conformance: semantics/metric-answer-samples-loki-maximum, semantics/scalar-on-range-metric-streams
 func TestMetricAnswerSamplesMatchRecordedLoki(t *testing.T) {
 	if testing.Short() {
 		t.Skip("about a million samples")

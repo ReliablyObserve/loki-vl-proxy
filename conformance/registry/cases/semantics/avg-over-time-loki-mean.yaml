@@ -1,0 +1,49 @@
+id: semantics/avg-over-time-loki-mean
+title: avg_over_time answers Loki's running mean to the last digit on the raw rows and on buckets of one sample (open for buckets of several)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  Loki's avg_over_time is a running mean over a window's samples in time order (mean += v/n - mean/n; an infinite
+  mean stays until a value of the other infinity or NaN). The proxy divided the window's sum by its count, on the
+  raw evaluators and on the bucket merge (a stats read of each bucket's sum and count), which differs from Loki in
+  the last places of about a third of the points of decimal values (seen on #2099's stack, the avg rows at 15m, 1h
+  and 3h). Now every evaluator takes the running mean (lokiMean). A bucket of one sample holds the sample itself, so
+  the bucket merge answers exactly (the stack's rows: one line per series every 20 s at a 1 s step). Open: a bucket
+  of several samples (several lines of one series in one step, and an instant avg over the merge, whose one bucket
+  is the window) holds only their sum, so its windows keep the sum over the count, within 1e-12 of Loki (relative). Leaving
+  such a request to the raw evaluator was built and measured: it answers Loki's digits, but turns chunked answers
+  (read in time chunks because one read passes its bound) from 200 into the row limit's 400 and moves 37 route
+  parity runs, so it waits for the owner's decision (raw evaluation in time chunks, or the difference kept).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'avg_over_time({app="samples"} | logfmt | unwrap v [1m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs lines of decimal values a few seconds apart and bursts within one second; held by the engine recording"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'the values differ in the last digits only; a panel draws them alike'
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/range_metric_compat.go (lokiMean, aggregateManualWindow), internal/proxy/unwrap_samples.go (mergeUnwrapBuckets, avgSeveralSamples), internal/proxy/query_translation.go (bareParserMetricWindowValue)'
+  loki: 'the running mean of the window in time order'
+  proxy: 'the running mean on the raw rows and on buckets of one sample; the window sum over its count where a bucket holds several samples'
+  planned_test: 'TestAvgAndQuantileMatchLokiDigits, TestLokiMean (internal/proxy)'
+  note: 'Held by TestAvgAndQuantileMatchLokiDigits (every point as text against Loki 3.7.10 engine answers in testdata/loki_engine/avg_quantile_digits.jsonl.gz: lines 7 s apart on the bucket merge, bursts of three lines in a second and instant avg held within 1e-12 until the open part is decided, ungrouped and by pod, range and instant). The mean has no multiplication, so its digits are the same on every platform. Not covered: a window no longer than the step whose parser query VictoriaLogs answers natively with avg() (its sum over its count).'
+  clusters: []

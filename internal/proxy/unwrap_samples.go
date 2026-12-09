@@ -99,6 +99,19 @@ func unwrapBucketAgg(manualFunc string) string {
 	return ""
 }
 
+// oneSampleBuckets reports whether every bucket holds one sample (counts beside buckets, bucket for bucket).
+func oneSampleBuckets(buckets, counts []rangeMetricSample) bool {
+	if len(counts) != len(buckets) {
+		return false
+	}
+	for i, c := range counts {
+		if c.value != 1 || c.ts != buckets[i].ts {
+			return false
+		}
+	}
+	return true
+}
+
 // mergeUnwrapBuckets is the value of one window of manualFunc from the partial aggregates of the buckets it holds
 // (ascending; counts and devs where the function keeps them). The rate's division by the window is the caller's.
 func mergeUnwrapBuckets(manualFunc string, buckets, counts, devs []rangeMetricSample) float64 {
@@ -124,6 +137,16 @@ func mergeUnwrapBuckets(manualFunc string, buckets, counts, devs []rangeMetricSa
 		}
 		return v
 	case "avg":
+		if oneSampleBuckets(buckets, counts) {
+			// Each bucket's sum is its one sample: Loki's running mean over them in time order, exactly.
+			var mean lokiMean
+			for _, b := range buckets {
+				mean.add(b.value)
+			}
+			return mean.mean
+		}
+		// A bucket of several samples holds only their sum: the mean of the window from the sums, which can differ
+		// from Loki's running mean in the last digits (a held difference, semantics/avg-over-time-loki-mean).
 		var sum, n float64
 		for _, b := range buckets {
 			sum += b.value

@@ -443,6 +443,9 @@
     "semantics/approx-topk-errors-differ | query",
     "semantics/approx-topk-opaque-plan | compare:observed",
     "semantics/approx-topk-opaque-plan | gap:open",
+    "semantics/avg-over-time-loki-mean | compare:observed",
+    "semantics/avg-over-time-loki-mean | gap:open",
+    "semantics/avg-over-time-loki-mean | query",
     "semantics/backend-aborted-response | compare:exact",
     "semantics/backend-timeout-argument | compare:exact",
     "semantics/bare-selector-fixture-level-metadata | compare:observed",
@@ -1119,6 +1122,9 @@
     "semantics/proxy-rejects-valid-logql | query",
     "semantics/push-route-read-only-answer | compare:exact",
     "semantics/push-route-read-only-answer | gap:documented",
+    "semantics/quantile-over-time-loki-interpolation | compare:observed",
+    "semantics/quantile-over-time-loki-interpolation | gap:fixed",
+    "semantics/quantile-over-time-loki-interpolation | query",
     "semantics/quantile-over-time-out-of-range | compare:observed",
     "semantics/quantile-over-time-out-of-range | gap:open",
     "semantics/quantile-over-time-out-of-range | query",
@@ -1215,6 +1221,9 @@
     "semantics/ruler-rules-unknown-type-like-loki | gap:open",
     "semantics/ruler-store-failure-status | compare:observed",
     "semantics/ruler-store-failure-status | gap:owner-kept",
+    "semantics/scalar-on-range-metric-streams | compare:observed",
+    "semantics/scalar-on-range-metric-streams | gap:fixed",
+    "semantics/scalar-on-range-metric-streams | query",
     "semantics/scalar-sample-time-units | compare:observed",
     "semantics/scalar-sample-time-units | gap:fixed",
     "semantics/scalar-sample-time-units | query",
@@ -1949,6 +1958,8 @@
     "internal/proxy/answer_cache_ttl_test.go | cache-answer-ttl-shorten-only",
     "internal/proxy/answer_stream_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/answer_stream_unix_test.go | metric-identity/structured-metadata-splits-series",
+    "internal/proxy/avg_quantile_loki_digits_test.go | semantics/avg-over-time-loki-mean",
+    "internal/proxy/avg_quantile_loki_digits_test.go | semantics/quantile-over-time-loki-interpolation",
     "internal/proxy/backend_capabilities_test.go | instrumentation-reveals-no-secrets",
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
     "internal/proxy/backend_decoded_limit_test.go | operator-configurable-limits",
@@ -2023,6 +2034,7 @@
     "internal/proxy/binary_physical_test.go | operator-and",
     "internal/proxy/binary_physical_test.go | operator-gt",
     "internal/proxy/binary_scalar_root_test.go | semantics/metric-answer-samples-loki-maximum",
+    "internal/proxy/binary_scalar_root_test.go | semantics/scalar-on-range-metric-streams",
     "internal/proxy/blank_after_keyword_test.go | semantics/parser-reads-unicode-blank-as-white-space",
     "internal/proxy/blank_after_keyword_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/blank_grouping_test.go | semantics/translator-reads-blank-grouping-as-none",
@@ -2635,6 +2647,7 @@
     "internal/proxy/metadata_series_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/metadata_series_test.go | semantics/limits-group-d-known-difference",
     "internal/proxy/metric_answer_samples_loki_test.go | semantics/metric-answer-samples-loki-maximum",
+    "internal/proxy/metric_answer_samples_loki_test.go | semantics/scalar-on-range-metric-streams",
     "internal/proxy/metric_sample_limit_bench_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
     "internal/proxy/metric_sample_limit_test.go | limits/every-cap-is-a-flag",
     "internal/proxy/metric_sample_limit_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
@@ -4469,12 +4482,12 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 313,
+      "explore": 316,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1092,
+      "go": 1093,
       "playwright": 3
     },
     "page_kinds": {
@@ -4496,7 +4509,7 @@
     "shape_covers_distinct": 140,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 587
+    "wired_items": 590
   },
   "gates": [
     "A/B shape selection",
