@@ -40,7 +40,7 @@ const (
 
 // samples2072Digest is what is recorded of an answer.
 type samples2072Digest struct {
-	Key     string `json:"key"`
+	Key     string `json:"inputs"`
 	Status  int    `json:"status"`
 	Series  int    `json:"series"`
 	Samples int    `json:"samples"`
