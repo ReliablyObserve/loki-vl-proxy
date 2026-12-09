@@ -18,7 +18,8 @@ import (
 // is cached under the dynamic identity fence (@unwrap-dynamic-identity-v5:) and reaches the other replicas through the
 // peer tier. On a fleet of three:
 //   - replica a answers first_over_time and last_over_time of a settled window from VictoriaLogs, equal to Loki's;
-//   - b and c serve a's answers whole (the reply cache, read through the peer tier) with no stats read of their own;
+//   - b and c serve a's answers whole (the reply cache, read through the peer tier): no stage of the bucket merge runs
+//     on them and they make no stats read;
 //     the per-replica side reads a request may start (its stream label names refresh, a probe of its own) answer no
 //     part of them and are only logged;
 //   - b, after losing its memory and its disk, reads them from its peers again (two copies a key).
@@ -50,6 +51,11 @@ func alikeKeysRootAnswerReachesPeers(t *testing.T, rf int) {
 		return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total",
 			map[string]string{"operation": "bare_root_merge", "outcome": "served"})
 	}
+	// merged counts the bucket merge's stages on a replica (every outcome): a replica that serves a's answer from the
+	// reply cache runs none of them; one that rebuilt the answer, even from stats entries its peers hold, runs them.
+	merged := func(idx int) float64 {
+		return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total", map[string]string{"operation": "bare_root_*"})
+	}
 
 	requireFleetUp(t)
 	settleFleet(t, fleetReplicas())
@@ -80,14 +86,14 @@ func alikeKeysRootAnswerReachesPeers(t *testing.T, rf int) {
 
 	// 2. b and c answer from a's entries: pushed to the key's replicas or read from one.
 	for _, idx := range []int{1, 2} {
-		before := readCounters(t, proxyAddrs[idx])
+		before, mergedBefore := readCounters(t, proxyAddrs[idx]), merged(idx)
 		for _, query := range queries {
 			requireSameMatrix(t, fmt.Sprintf("replica %d %s", idx, query), fleetGet(t, proxyAddrs[idx], path(query)), onA[query])
 		}
 		d := readCounters(t, proxyAddrs[idx]).minus(before)
-		if d.replyHits < float64(len(queries)) || d.vlStats != 0 {
-			t.Fatalf("replica %d did not serve a's answers whole: reply hits %v of %d, stats reads %v: routes %v; %v",
-				idx, d.replyHits, len(queries), d.vlStats, d.vlRoutes, d)
+		if stages := merged(idx) - mergedBefore; stages != 0 || d.replyHits < float64(len(queries)) || d.vlStats != 0 {
+			t.Fatalf("replica %d did not serve a's answers whole: merge stages %v, reply hits %v of %d, stats reads %v: routes %v; %v",
+				idx, stages, d.replyHits, len(queries), d.vlStats, d.vlRoutes, d)
 		}
 		t.Logf("replica %d served a's answers whole: reply hits %v, memory %v, disk %v, peer %v; side reads that answer no part of them: %v",
 			idx, d.replyHits, d.tierL1Hits, d.tierL2Hits, d.tierL3Hits, d.vlRoutes)
@@ -100,14 +106,14 @@ func alikeKeysRootAnswerReachesPeers(t *testing.T, rf int) {
 	}
 	recreateWithoutDisk(t, 1)
 	settleFleet(t, fleetReplicas())
-	before := readCounters(t, proxyAddrs[1])
+	before, mergedBefore := readCounters(t, proxyAddrs[1]), merged(1)
 	for _, query := range queries {
 		requireSameMatrix(t, "replica b without a disk "+query, fleetGet(t, proxyAddrs[1], path(query)), onA[query])
 	}
 	d := readCounters(t, proxyAddrs[1]).minus(before)
-	if d.replyHits < float64(len(queries)) || d.vlStats != 0 || d.tierL3Hits == 0 {
-		t.Fatalf("replica b without a disk: reply hits %v of %d, stats reads %v, peer hits %v (want every answer whole, no stats read, a peer hit): routes %v; %v",
-			d.replyHits, len(queries), d.vlStats, d.tierL3Hits, d.vlRoutes, d)
+	if stages := merged(1) - mergedBefore; stages != 0 || d.replyHits < float64(len(queries)) || d.vlStats != 0 || d.tierL3Hits == 0 {
+		t.Fatalf("replica b without a disk: merge stages %v, reply hits %v of %d, stats reads %v, peer hits %v (want no merge stage, every answer whole, no stats read, a peer hit): routes %v; %v",
+			stages, d.replyHits, len(queries), d.vlStats, d.tierL3Hits, d.vlRoutes, d)
 	}
 	t.Logf("replica b without a disk served a's answers from its peers: reply hits %v, peer %v", d.replyHits, d.tierL3Hits)
 }
