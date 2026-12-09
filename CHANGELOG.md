@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A metric with an exact label filter after `| logfmt` or `| json`, such as Grafana Explore's logs volume `sum by (level, detected_level) (count_over_time({app="api"} | logfmt | ID="0xfeed01" | drop __error__, __error_details__ [1m]))`, no longer waits up to 250 ms on a replica that has not yet listed the field names of its range bucket. The field_names listing that proves the read's value restriction is admitted at once as a bounded listing, as the presence class's listing is; before, it waited for the metadata-scan limiter's admission jitter after the rows were read. On the #1937 data (VictoriaLogs v1.54.0, Loki 3.7.10, a fresh proxy per sample, medians of 5), the Explore volume shape went from 71 to 35 ms at 6 h and from 232 to 66 ms at 24 h (Loki 24 and 57 ms). Answers are unchanged (#2117).
+
 ## [2.451.0] - 2026-12-09
 
 ### Fixed

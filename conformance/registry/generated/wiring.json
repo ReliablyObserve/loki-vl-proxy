@@ -4018,7 +4018,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 871,
+  "registry_items": 872,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -9191,6 +9191,7 @@
     "semantics/parse-error-labels-on-log-lines",
     "semantics/parsed-key-named-like-structured-metadata",
     "semantics/parsed-unwrap-vector-fold-values-residual",
+    "semantics/parsed-value-restriction-listing-admitted-at-once",
     "semantics/pattern-capture-before-bracket-text",
     "semantics/pattern-capture-label-residual",
     "semantics/rank-label-replace-plain-stream-label",
