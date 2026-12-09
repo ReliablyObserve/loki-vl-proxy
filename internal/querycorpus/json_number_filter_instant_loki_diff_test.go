@@ -120,9 +120,12 @@ var jsonNumberInstantKnown = func() map[string]unpackSumOpen {
 		}
 	}
 	both, first, logs := []string{"cold", "warm"}, []string{"cold"}, []string{"logs"}
+	// A sum grouped by the compared key reads rows on its instant request. Its range reads are sent with the projected
+	// unpack, which keeps the stored fields (numeric_unpack_projection.go), and match.
+	instant := []string{"instant"}
+	add(cold, instant, first, `sum by (status) (count_over_time({app="w"} | json | status >= 500 [5m]))`)
 	// Before the listing, outside the sums whose unpack keeps the stored fields.
 	add(cold, kinds, first,
-		`sum by (status) (count_over_time({app="w"} | json | status >= 500 [5m]))`,
 		`sum by (method) (sum_over_time({app="f",status="502"} | json | status >= 500 | unwrap n [5m]))`)
 	add(cold, logs, first, `{app="b"} | json | status >= 500`, `{app="l"} | logfmt | status >= 500`)
 	// The series Loki names with the empty parsed key.
@@ -139,7 +142,7 @@ var jsonNumberInstantKnown = func() map[string]unpackSumOpen {
 		`{app="f"} | json | n > 1 | status != ""`,
 		`{app="g"} | json | status > 300`)
 	// An empty or missing key over structured metadata, which a stream label listing does not hold.
-	add(metadata, kinds, both,
+	add(metadata, instant, both,
 		`sum by (status) (rate({app="d"} | json | status >= 500 [5m]))`,
 		`sum by (status) (count_over_time({app="r"} | json | status >= 100 [5m]))`)
 	add(metadata, logs, both,

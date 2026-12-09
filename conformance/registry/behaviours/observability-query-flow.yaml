@@ -175,3 +175,48 @@ decisions:
       tracked: ['BenchmarkCacheReadWrapper', 'BenchmarkRequestPath', 'BenchmarkRequestFlowMetrics']
       bound: 'cache read: no added allocation or measurable time; request: no added allocation, at most ~30 ns for the three observations; scrape: only routes that read a cache add series, 3 histograms each'
     pending: true
+  - id: joined-requests-are-shared-not-hits
+    chosen: 'A request an identical request in flight answered has cache.result shared (request lines, X-Loki-VL-Cache-Result), counts in loki_vl_proxy_cache_shared_by_endpoint and the digest''s cache.shared_pct, and its wait for the other request is flow.shared.wait_ms (the shared_wait phase), out of proxy.overhead_ms, flow.proxy.ms and the proxy phase'
+    over: ['keeping hit for a joined request (a workload of identical concurrent requests reads as cache reuse that did not happen)', 'a new label value on the existing hit counter (a dashboard that sums the hit series would still count joins)', 'renaming cache.result (breaks every reader of hit and miss)']
+    why: |
+      A joined request made no VictoriaLogs call and reused no stored answer:
+      it waited for another request's calls. Counted as a hit, a fleet of
+      identical concurrent requests (alert rules evaluated by several
+      replicas of a rule evaluator at one instant) shows a high hit ratio
+      while the cache serves almost nothing, and its proxy overhead equals
+      its whole duration. A held failure read from the error cache stays a
+      hit. A request that waited and then read the leader's stored answer is
+      shared too; one whose read missed runs on its own and keeps its own
+      result. The same wait accounting covers a VictoriaLogs call shared
+      through the call coalescer (its share hook gets the wait).
+    evidence: |
+      Repro stack 2026-12-05 (VictoriaLogs v1.54.0, base a4807dcf vs this
+      change, two identical query_range requests at once): base answered the
+      joined request with cache.result hit, proxy.overhead_ms 24 of a 24 ms
+      request and loki_vl_proxy_cache_hits_by_endpoint +1; the change answers
+      it with cache.result shared, flow.shared.wait_ms 15, proxy.overhead_ms 0,
+      loki_vl_proxy_cache_shared_by_endpoint +1 and no hit. The answers are
+      the same bytes (data part) on both builds.
+    code: [internal/proxy/error_flights.go, internal/proxy/telemetry.go, internal/proxy/query_flow.go, internal/proxy/query_translation.go, internal/proxy/vl_reuse.go, internal/middleware/coalescer.go, internal/observability/request_sampler.go, internal/metrics/metrics.go, internal/metrics/request_flow.go]
+    tests: [TestRequestLine_JoinedRequestsAreSharedNotHits, TestCoalescedCallWaitIsSharedWait, TestJoinedFlightMarksOnlyTheFirstLookup, TestErrorFlightsEdge_BackendCallsHeader, TestRequestSampler_DigestSplitsHitsFromSharedAnswers, TestEndpointCacheCountersAndCanceledReason, TestRequestFlowMetricsExposition, TestRequestSignalRecordersDoNotAllocate]
+    quality: |
+      Answers, statuses and VictoriaLogs calls are unchanged: only the
+      request's own telemetry and the debug header change.
+    performance:
+      tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger']
+      bound: 'no size class change of the request telemetry; no allocation on a request that did not wait; a joined request writes one more integer field'
+    pending: true
+  - id: full-miss-tier-named-none
+    chosen: 'A lookup no tier answered is counted under the tier none (flow.cache.by_tier.none, tier="none" in loki_vl_proxy_cache_lookup_seconds and the slow-query trace); the request lines also write flow.cache.by_tier.unknown with the same counts for one release, a deprecated alias (owner 2026-12-05: additive evolution of log keys)'
+    over: ['keeping unknown (nothing about the lookup is unknown: it missed every tier it read)', 'a rename with no alias (breaks a reader of the old log key)', 'an unknown series beside none in the metric (each lookup would count twice in a sum over tiers)', 'counting the miss under each tier it read (the reads per tier are already loki_vl_proxy_cache_reads_per_request)']
+    why: |
+      The name said the tier was not known, which read as lost data. A hit
+      always names its tier. The rename touches no dashboard or alert of the
+      repository; docs, tests and the slow-query trace follow.
+    evidence: 'Repro stack 2026-12-05: the same request lines carry by_tier unknown on base and none on the change, with the same counts'
+    code: [internal/proxy/query_flow.go, internal/metrics/request_flow.go]
+    tests: [TestRequestFlowAccumulatesFromParallelCalls, TestCacheReadsKeepTheirResultsAndRecordTierResultAndBytes, TestRequestFlowMetricsExposition, TestByTierWritesNoneWithTheDeprecatedUnknownAlias]
+    performance:
+      tracked: ['no request path change']
+      bound: 'a label value renamed; a request line with a full-miss lookup writes one more group (the alias) for one release'
+    pending: true

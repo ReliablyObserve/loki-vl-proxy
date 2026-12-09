@@ -14,7 +14,8 @@ import (
 // group by.
 var (
 	readFamilies = []string{"loki_vl_proxy_cache_reads_per_request", "loki_vl_proxy_cache_hit_ratio_since_start",
-		"loki_vl_proxy_cache_hits_by_endpoint", "loki_vl_proxy_cache_misses_by_endpoint", "loki_vl_proxy_cache_freshness_bypass_total"}
+		"loki_vl_proxy_cache_hits_by_endpoint", "loki_vl_proxy_cache_misses_by_endpoint", "loki_vl_proxy_cache_shared_by_endpoint",
+		"loki_vl_proxy_cache_freshness_bypass_total"}
 	readLabels = []string{"route", "endpoint"}
 )
 

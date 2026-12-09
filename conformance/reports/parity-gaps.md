@@ -284,6 +284,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `profiles/stream-selector-regexp-anchoring` — A stream-selector regexp matcher matches the whole label value, on every route and for __tenant_id__ (fixed) | #909 | 0 | 0 |
 | `quality/json-label-probe-gates` — The parse-risk probes of a `\| json` metric run their key regexps only on lines that can hold the key they look for (fixed) | #1058 | 0 | 0 |
 | `quality/logfmt-parse-risk-candidates` — A `\| logfmt` metric refreshed over lines that carry the grouped label as a stored field is answered without the line-shape probe (fixed) | #1099 | 0 | 0 |
+| `quality/numeric-filter-unpack-projection` — The range read of a number filter after a parser unpacks only the fields it reads | #2036 | 0 | 0 |
 | `quality/probe-regexp-parse-cost` — The parse-risk probes and the JSON hazard filter hold no regexp class that costs VictoriaLogs milliseconds to parse | #1573 | 0 | 0 |
 | `quality/query-range-settled-steps` — a window-evaluated metric moved by a refresh or a re-run evaluates only the steps it does not hold, with the same answers, headers and 40... | #915 | 0 | 0 |
 | `quality/stats-tumbling-relabel-one-parse` — A range-equals-step answer within the pooled parser's bound is translated and relabelled in one parse, with the same series limit and answer | #1097 | 0 | 0 |

@@ -229,8 +229,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(loki_vl_proxy_requests_total[5m]))",
-          "legendFormat": "req/s",
+          "expr": "sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\"}[5m]))",
+          "legendFormat": "client req/s",
           "refId": "A"
         }
       ]
@@ -297,7 +297,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(loki_vl_proxy_requests_total{status=~\"5..\"}[5m])) / sum(rate(loki_vl_proxy_requests_total[5m]))",
+          "expr": "sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\",outcome=\"server_error\"}[5m])) / sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\"}[5m]))",
           "legendFormat": "errors",
           "refId": "A"
         }
@@ -570,7 +570,7 @@
       "type": "timeseries",
       "id": 10,
       "title": "Request Rate by Status",
-      "description": "Request rate per second split by HTTP status class. Watch for 5xx growth.",
+      "description": "Request rate per second of the Loki API routes by HTTP status (direction downstream; a request the proxy makes to itself, such as a binary operand, counts too). Watch for 5xx growth.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -605,7 +605,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by(status) (rate(loki_vl_proxy_requests_total[5m]))",
+          "expr": "sum by(status) (rate(loki_vl_proxy_requests_total{direction=\"downstream\"}[5m]))",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -615,7 +615,7 @@
       "type": "timeseries",
       "id": 11,
       "title": "Error Rate %",
-      "description": "% of requests resulting in 4xx or 5xx responses.",
+      "description": "Share of client requests (each counted once, the proxy's own VictoriaLogs calls apart) answered with a 5xx, with a 4xx, and cancelled by the client (499, not an error).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -650,7 +650,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "100 * sum(rate(loki_vl_proxy_requests_total{status=~\"5..\"}[5m])) / sum(rate(loki_vl_proxy_requests_total[5m]))",
+          "expr": "100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\",outcome=\"server_error\"}[5m])) / sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\"}[5m]))",
           "legendFormat": "5xx %",
           "refId": "A"
         },
@@ -659,9 +659,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "100 * sum(rate(loki_vl_proxy_requests_total{status=~\"4..\"}[5m])) / sum(rate(loki_vl_proxy_requests_total[5m]))",
-          "legendFormat": "4xx %",
-          "refId": "A"
+          "expr": "100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\",outcome=\"client_error\"}[5m])) / sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\"}[5m]))",
+          "legendFormat": "4xx % (499 apart)",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\",outcome=\"client_canceled\"}[5m])) / sum(rate(loki_vl_proxy_request_outcomes_total{direction=\"downstream\"}[5m]))",
+          "legendFormat": "499 client canceled %",
+          "refId": "C"
         }
       ]
     },
@@ -5432,7 +5441,7 @@
       "type": "timeseries",
       "id": 110,
       "title": "Answer Cache Hit Ratio by Endpoint",
-      "description": "Share of client requests the Loki answer cache answered, by endpoint (the request line's cache.result).",
+      "description": "Share of client requests the Loki answer cache answered (cache.result hit), and the share an identical request in flight answered (cache.result shared: no cache reuse), by endpoint, of the requests that looked the cache up.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -5466,9 +5475,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (endpoint) (rate(loki_vl_proxy_cache_hits_by_endpoint[5m])) / (sum by (endpoint) (rate(loki_vl_proxy_cache_hits_by_endpoint[5m])) + sum by (endpoint) (rate(loki_vl_proxy_cache_misses_by_endpoint[5m])))",
-          "legendFormat": "{{endpoint}}",
+          "expr": "sum by (endpoint) (rate(loki_vl_proxy_cache_hits_by_endpoint[5m])) / (sum by (endpoint) (rate(loki_vl_proxy_cache_hits_by_endpoint[5m])) + sum by (endpoint) (rate(loki_vl_proxy_cache_misses_by_endpoint[5m])) + sum by (endpoint) (rate(loki_vl_proxy_cache_shared_by_endpoint[5m])))",
+          "legendFormat": "{{endpoint}} hit",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (endpoint) (rate(loki_vl_proxy_cache_shared_by_endpoint[5m])) / (sum by (endpoint) (rate(loki_vl_proxy_cache_hits_by_endpoint[5m])) + sum by (endpoint) (rate(loki_vl_proxy_cache_misses_by_endpoint[5m])) + sum by (endpoint) (rate(loki_vl_proxy_cache_shared_by_endpoint[5m])))",
+          "legendFormat": "{{endpoint}} shared in flight",
+          "refId": "B"
         }
       ]
     },

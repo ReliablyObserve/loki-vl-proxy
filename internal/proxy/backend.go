@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -108,6 +109,7 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 	recordUpstreamCall(ctx, system, requestType, statusCode, duration, err != nil)
 
 	p.metrics.RecordUpstreamRequest(system, requestType, observedRoute, statusCode, duration)
+	p.metrics.RecordUpstreamOutcome(system, requestType, metrics.RequestOutcome(statusCode, statusCode == 499 && proxyCanceled(ctx)))
 	if system == "vl" {
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
@@ -594,7 +596,11 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 	// cannot vouch for in the same stats pass (json_parser_error_check.go).
 	var stripJSONMarks func([]byte) ([]byte, []jsonErrorHit, error)
 	if fetch, _ := ctx.Value(statsExtentFetchKey{}).(bool); !fetch {
-		params, stripUnwrapCounter, _ = unwrapCheckFrom(ctx).countingStatsQuery(path, params)
+		var projection string
+		params, stripUnwrapCounter, projection, _ = unwrapCheckFrom(ctx).countingStatsQuery(path, params)
+		if projection != "" {
+			p.observeInternalOperation(ctx, statsUnpackProjectionOperation, projection, 0)
+		}
 		params, stripJSONMarks, _ = jsonErrorCheckFrom(ctx).jsonCountingStatsQuery(ctx, path, params)
 		// Loki's structured-metadata series (metadata_series.go), ahead of the extent cache, which keys the rebuilt query.
 		var err error

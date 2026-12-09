@@ -15,7 +15,9 @@ import (
 //     ("429 ×312 in last 10s") instead of one line per request.
 //   - OK traffic (2xx/3xx) emits no per-request lines at all by default.
 //     Instead, a periodic digest is emitted every DigestInterval with
-//     aggregate stats (total requests, P50/P99 latency, cache hit rate, etc.).
+//     aggregate stats (total requests, P50/P99 latency, the share of requests
+//     the answer cache served and the share an identical request in flight
+//     served, etc.).
 //   - When total request rate is below QuietThreshold (e.g., 10 req/s),
 //     all requests are logged individually for debugging convenience.
 //   - The sampler is safe for concurrent use.
@@ -37,6 +39,7 @@ type RequestSampler struct {
 	latencySumUs atomic.Int64
 	latencyMaxUs atomic.Int64
 	cacheHits    atomic.Int64
+	cacheShared  atomic.Int64
 	cacheMisses  atomic.Int64
 
 	// Error bucketing: status code → count in current window.
@@ -77,9 +80,11 @@ type RequestInfo struct {
 	LatencyMs  int64
 	Query      string
 	CacheHit   bool
-	Endpoint   string
-	Route      string
-	Tenant     string
+	// CacheShared: an identical request in flight answered the request (not a cache hit).
+	CacheShared bool
+	Endpoint    string
+	Route       string
+	Tenant      string
 }
 
 // ShouldLog returns whether this individual request should be logged.
@@ -94,9 +99,12 @@ func (s *RequestSampler) ShouldLog(info RequestInfo) bool {
 			break
 		}
 	}
-	if info.CacheHit {
+	switch {
+	case info.CacheHit:
 		s.cacheHits.Add(1)
-	} else {
+	case info.CacheShared:
+		s.cacheShared.Add(1)
+	default:
 		s.cacheMisses.Add(1)
 	}
 
@@ -165,6 +173,7 @@ func (s *RequestSampler) DigestAttrs() []slog.Attr {
 	sumUs := s.latencySumUs.Swap(0)
 	maxUs := s.latencyMaxUs.Swap(0)
 	hits := s.cacheHits.Swap(0)
+	shared := s.cacheShared.Swap(0)
 	misses := s.cacheMisses.Swap(0)
 
 	if total == 0 {
@@ -176,9 +185,11 @@ func (s *RequestSampler) DigestAttrs() []slog.Attr {
 		elapsedSec = 0.001
 	}
 	avgMs := float64(sumUs) / float64(total) / 1000.0
-	cacheRate := float64(0)
-	if hits+misses > 0 {
-		cacheRate = float64(hits) / float64(hits+misses) * 100
+	// Both shares are of every request in the window: a request is a hit, shared, or neither.
+	cacheRate, sharedRate := float64(0), float64(0)
+	if seen := hits + shared + misses; seen > 0 {
+		cacheRate = float64(hits) / float64(seen) * 100
+		sharedRate = float64(shared) / float64(seen) * 100
 	}
 
 	attrs := []slog.Attr{
@@ -189,6 +200,7 @@ func (s *RequestSampler) DigestAttrs() []slog.Attr {
 		slog.Float64("latency.avg_ms", avgMs),
 		slog.Int64("latency.max_ms", maxUs/1000),
 		slog.Float64("cache.hit_pct", cacheRate),
+		slog.Float64("cache.shared_pct", sharedRate),
 		slog.Float64("digest.interval_sec", elapsedSec),
 	}
 

@@ -21,15 +21,15 @@ groups:
 
       - alert: LokiVLProxyHighErrorRate
         expr: |
-          100 * sum(rate(loki_vl_proxy_requests_total{status=~"5.."}[5m])) by (job)
-          / sum(rate(loki_vl_proxy_requests_total[5m])) by (job) > 5
+          100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream",outcome="server_error"}[5m])) by (job)
+          / sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream"}[5m])) by (job) > 5
         for: 5m
         labels:
           severity: warning
           component: loki-vl-proxy
         annotations:
           summary: "High 5xx error rate ({{ $value | printf \"%.1f\" }}%)"
-          description: "Loki-VL-proxy 5xx error rate is above 5% for 5 minutes."
+          description: "Share of client requests answered with a 5xx is above 5% for 5 minutes (the proxy's own VictoriaLogs calls are not counted)."
 
       - alert: LokiVLProxyBackendVersionUnknown
         expr: loki_vl_proxy_backend_version_known{job="loki-vl-proxy"} == 0
@@ -43,15 +43,15 @@ groups:
 
       - alert: LokiVLProxyCriticalErrorRate
         expr: |
-          100 * sum(rate(loki_vl_proxy_requests_total{status=~"5.."}[5m])) by (job)
-          / sum(rate(loki_vl_proxy_requests_total[5m])) by (job) > 25
+          100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream",outcome="server_error"}[5m])) by (job)
+          / sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream"}[5m])) by (job) > 25
         for: 2m
         labels:
           severity: critical
           component: loki-vl-proxy
         annotations:
           summary: "Critical 5xx error rate ({{ $value | printf \"%.1f\" }}%)"
-          description: "Loki-VL-proxy 5xx error rate is above 25% — backend may be down."
+          description: "Share of client requests answered with a 5xx is above 25% — backend may be down."
 
       # ── Latency ──
 
@@ -112,21 +112,21 @@ groups:
 
       - alert: LokiVLProxyHighClientErrors
         expr: |
-          100 * sum(rate(loki_vl_proxy_requests_total{status=~"4.."}[5m])) by (job)
-          / sum(rate(loki_vl_proxy_requests_total[5m])) by (job) > 20
+          100 * sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream",outcome="client_error"}[5m])) by (job)
+          / sum(rate(loki_vl_proxy_request_outcomes_total{direction="downstream"}[5m])) by (job) > 20
         for: 10m
         labels:
           severity: info
           component: loki-vl-proxy
         annotations:
           summary: "High 4xx client error rate ({{ $value | printf \"%.1f\" }}%)"
-          description: "Many client errors — check for misconfigured Grafana datasources or invalid queries."
+          description: "Many client errors (4xx; a client that went away, 499, is not one) — check for misconfigured Grafana datasources or invalid queries."
 
       # ── Backend Health ──
 
       - alert: LokiVLProxyBackendUnreachable
         expr: |
-          sum(rate(loki_vl_proxy_requests_total{status="500"}[5m])) by (job) > 0.5
+          sum(rate(loki_vl_proxy_requests_total{direction="downstream",status="500"}[5m])) by (job) > 0.5
         for: 2m
         labels:
           severity: critical

@@ -276,7 +276,7 @@ sum by (endpoint) (rate(loki_vl_proxy_cache_settled_answers_total{result="hit"}[
 
 - A low share of settled requests means the setting can help little: most requests end near now (Logs Drilldown, live dashboards).
 - A low settled hit ratio means the settled requests are rarely repeated within the TTL, or the budgets evict them (`loki_vl_proxy_cache_evictions_total{reason="capacity"}`).
-- One request: the `request` log line has `cache.result` (`hit` or `miss`), but not the request's window. Take the window from the client (the Grafana query inspector, or the URL). A hit whose end is older than the class's boundary is a settled hit. In a test, `-debug-vl-calls-header` adds `X-Loki-VL-Cache-Result` and `X-Loki-VL-Backend-Calls` (0 on a hit).
+- One request: the `request` log line has `cache.result` (`hit`, `miss`, or `shared` for a request an identical request in flight answered, which is no cache reuse), but not the request's window. Take the window from the client (the Grafana query inspector, or the URL). A hit whose end is older than the class's boundary is a settled hit. In a test, `-debug-vl-calls-header` adds `X-Loki-VL-Cache-Result` and `X-Loki-VL-Backend-Calls` (0 on a hit).
 - The effect: with `-cache-sizing-signals`, compare the byte hit ratio of the class before and after the change (query 5 of the sizing procedure above). `ghost_hits{scenario="2x_ttl"}` falls when a longer TTL was what the misses needed.
 
 **Size the TTL.**

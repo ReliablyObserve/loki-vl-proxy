@@ -320,7 +320,8 @@ func TestErrorFlightsEdge_HeldFailuresStayLocal(t *testing.T) {
 }
 
 // The leader reports its own backend calls and every follower 0, with the
-// hit cache result.
+// shared cache result (it joined the flight) or the hit of the held failure
+// (it came after the flight ended).
 //
 // conformance: semantics/error-cache-byte-equal-answers
 func TestErrorFlightsEdge_BackendCallsHeader(t *testing.T) {
@@ -333,7 +334,7 @@ func TestErrorFlightsEdge_BackendCallsHeader(t *testing.T) {
 	for _, a := range answers {
 		switch a.Header().Get(vlBackendCallsHeader) {
 		case "0":
-			if a.Header().Get(vlCacheResultHeader) != "hit" {
+			if got := a.Header().Get(vlCacheResultHeader); got != cacheResultShared && got != cacheResultHit {
 				t.Fatalf("a follower's cache result %q", a.Header().Get(vlCacheResultHeader))
 			}
 		case "1":

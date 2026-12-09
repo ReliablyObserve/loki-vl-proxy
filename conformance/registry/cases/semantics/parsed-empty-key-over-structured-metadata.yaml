@@ -13,7 +13,8 @@ why: |
   A sum whose unpack keeps the stored fields reads the stored value and matches Loki
   (semantics/parsed-empty-key-before-stream-label-listing). The rest differs before and after the listing, recorded by
   TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0):
-    - `sum by (status)` over the compared name, which keeps the earlier text;
+    - the instant request of `sum by (status)` over the compared name, which reads rows (its range reads are sent
+      with the projected unpack, which keeps the stored fields, quality/numeric-filter-unpack-projection);
     - log queries (`{app="d"} | json | status >= 500`, the logfmt form, and a line repeated with other metadata),
       which drop lines Loki keeps.
 request:
