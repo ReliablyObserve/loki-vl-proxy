@@ -344,7 +344,7 @@
       "the plan does not route it: VectorAgg route evaluated level": 174,
       "the plan does not route it: VectorAgg route level filter": 12,
       "the plan does not route it: VectorAgg route operand": 8,
-      "the plan does not route it: VectorAgg route pipeline": 314,
+      "the plan does not route it: VectorAgg route pipeline": 315,
       "the plan does not route it: VectorAgg route rewrite": 2,
       "the plan does not route it: VectorAgg route unwrap filter": 1,
       "the plan does not route it: VectorAgg route unwrap pipeline": 121,
@@ -988,9 +988,9 @@
     }
   },
   "shadow": {
-    "rows": 27078,
+    "rows": 27087,
     "profiles": 12,
-    "native": 24983,
+    "native": 24992,
     "native_proxy_evaluated": 4662,
     "native_loki_held": 1937,
     "mismatches": 0,
