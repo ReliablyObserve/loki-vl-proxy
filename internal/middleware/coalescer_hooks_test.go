@@ -20,7 +20,7 @@ func TestCoalescerSharesTheCallsWorkWithEachWaiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCoalescer()
 		var shares atomic.Int64
-		c.OnShare = func(waiter context.Context, work *CallWork) {
+		c.OnShare = func(waiter context.Context, work *CallWork, _ time.Duration) {
 			if waiter.Value(hookKey{}) != "waiter" || work.Calls.Load() != 1 || work.Bytes.Load() != 5 {
 				t.Errorf("waiter %v, work calls %d bytes %d", waiter.Value(hookKey{}), work.Calls.Load(), work.Bytes.Load())
 			}
@@ -90,7 +90,7 @@ func TestCoalescerInheritedRetryIsNotASaving(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCoalescer()
 		var shares atomic.Int64
-		c.OnShare = func(context.Context, *CallWork) { shares.Add(1) }
+		c.OnShare = func(context.Context, *CallWork, time.Duration) { shares.Add(1) }
 		started := make(chan struct{}, 2)
 		var calls atomic.Int64
 		fn := func(ctx context.Context) (*http.Response, error) {

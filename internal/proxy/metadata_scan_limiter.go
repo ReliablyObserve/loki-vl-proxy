@@ -173,6 +173,7 @@ type backendSignals struct {
 	concOK           bool
 	failed           bool    // /metrics did not answer 200
 	others           float64 // selectCurrent minus this replica's own calls at the reading
+	ownBefore        int     // this replica's own calls when the read was sent (signals)
 	at               time.Time
 }
 
@@ -322,9 +323,13 @@ func (l *metadataScanLimiter) signals(ctx context.Context, maxAge time.Duration)
 		}
 		ch := make(chan struct{})
 		l.sampling = ch
+		mine := l.ownCallsLocked()
 		l.mu.Unlock()
 		s := l.sampler(ctx)
 		l.mu.Lock()
+		// VictoriaLogs counts its selects at some moment of the read: a call of this replica that ended meanwhile
+		// may still be in that count, so it stays this replica's own for this reading.
+		s.ownBefore = mine
 		l.applySignalsLocked(s)
 		l.sampling = nil
 		close(ch)
@@ -336,6 +341,15 @@ func (l *metadataScanLimiter) signals(ctx context.Context, maxAge time.Duration)
 		}
 		return s
 	}
+}
+
+// ownCallsLocked is how many selects this replica runs in VictoriaLogs right now: its select calls in flight (a
+// split scan's parts and its listings included), at least its admitted scans.
+func (l *metadataScanLimiter) ownCallsLocked() int {
+	if l.localCalls != nil {
+		return max(l.localCalls(), l.inFlight)
+	}
+	return l.inFlight
 }
 
 // metadataScanCounterCutEvery bounds how often a rise of VictoriaLogs' own
@@ -376,10 +390,7 @@ func (l *metadataScanLimiter) applySignalsLocked(s backendSignals) {
 		// This replica's calls still queued inside VictoriaLogs are not in
 		// selectCurrent yet, so others can come out low under saturation;
 		// the capacity check closes admission then anyway.
-		mine := l.inFlight
-		if l.localCalls != nil {
-			mine = max(l.localCalls(), l.inFlight)
-		}
+		mine := max(l.ownCallsLocked(), s.ownBefore)
 		s.others = max(s.selectCurrent-float64(mine), 0)
 		for t := range l.tokens {
 			t.maxOthers = max(t.maxOthers, s.others)
@@ -894,13 +905,44 @@ func (l *metadataScanLimiter) tryAdmitLocked(class scanClass, s backendSignals, 
 	if w != nil && !w.since.IsZero() {
 		waitingSince = w.since
 	}
+	return l.addTokenLocked(class, s, background, waitingSince, rows, reserve, true)
+}
+
+// admitBounded admits at once a listing whose size its caller bounds (the presence class's field names of its
+// selector: block headers, the answer capped by mixedClassFieldNamesMaxBody), without the admission jitter or a wait
+// for a slot. It is still a scan of its class: in flight it counts as this replica's own work, and its release
+// learns the class's duration and memory, so the class's next listing (a Drilldown field listing of the same range)
+// is admitted as a measured class, without the jitter and the wait for an idle VictoriaLogs of one nobody measured.
+func (l *metadataScanLimiter) admitBounded(ctx context.Context, path string, params url.Values) *scanToken {
+	if l == nil {
+		return nil
+	}
+	class := classifyScan(path, params, getOrgID(ctx))
+	s := l.signals(ctx, l.decisionAge)
+	l.mu.Lock()
+	l.admitEscaped = false
+	t := l.addTokenLocked(class, s, false, s.at, scanWork(ctx), 0, false)
+	startPoll := !l.polling && l.sampler != nil
+	if startPoll {
+		l.polling = true
+	}
+	l.mu.Unlock()
+	if startPoll {
+		go l.pollWhileInFlight()
+	}
+	return t
+}
+
+// addTokenLocked records an admitted scan of class as in flight. unknownLimited counts a scan of a class without a
+// measured cost against the one such scan a replica runs at a time (memoryGateLocked).
+func (l *metadataScanLimiter) addTokenLocked(class scanClass, s backendSignals, background bool, waitingSince time.Time, rows int64, reserve float64, unknownLimited bool) *scanToken {
 	others := l.othersLocked(s, waitingSince)
 	l.inFlight++
 	l.admitted++
 	unknown := false
 	if _, known, _ := l.costLocked(class, s); !known {
 		l.unknownRuns++
-		unknown = l.headroom > 0 && s.memOK
+		unknown = unknownLimited && l.headroom > 0 && s.memOK
 		if unknown {
 			l.unknownInFlight++
 		}

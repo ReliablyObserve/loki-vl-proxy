@@ -368,7 +368,10 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 		}
 		mergeOrderedJSONRowSeries(clean, rows, false)
 	}
-	names, listed := p.mixedClassWindowFieldNames(ctx, base, fetchStart, end, bucket)
+	// The selector's field listing reads block headers only, its answer capped: it is admitted at once, and as a scan of
+	// its class (withBoundedListing), so the class is measured for the Drilldown listings that follow. Waiting for a
+	// slot as a class nobody measured, started as a split scan's parts ended, it waited about a second.
+	names, listed := p.mixedClassWindowFieldNames(withBoundedListing(ctx), base, fetchStart, end, bucket)
 	if !listed || !presenceFieldNamesClean(class.key, names) {
 		p.observeInternalOperation(ctx, "presence_class", "field_names", 0)
 		return nil, false, nil

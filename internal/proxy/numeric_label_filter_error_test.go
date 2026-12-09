@@ -344,7 +344,7 @@ func TestNumericFilterStatsCounterAndRawSharing(t *testing.T) {
 	query := `app:="a" | unpack_json | format if (n:="abc") "LabelFilterErr" as __error__ | stats count()`
 	probe := unwrapErrorProbe{numeric: true, label: errorLabel, conv: numericFilterConversion}
 	check := &unwrapCheck{probes: []unwrapErrorProbe{probe}}
-	params, strip, ok := check.countingStatsQuery("/select/logsql/stats_query", url.Values{"query": {query}, "start": {"1700000000"}, "end": {"1700000060"}})
+	params, strip, _, ok := check.countingStatsQuery("/select/logsql/stats_query", url.Values{"query": {query}, "start": {"1700000000"}, "end": {"1700000060"}})
 	if !ok || !strings.Contains(params.Get("query"), "by ("+unwrapBadField+")") {
 		t.Fatal("numeric errors must be counted inside the existing stats read")
 	}
