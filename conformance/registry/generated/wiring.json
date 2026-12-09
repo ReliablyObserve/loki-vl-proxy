@@ -2568,6 +2568,7 @@
       "internal/proxy/template_budget_entry_test.go",
       "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/template_pipeline_test.go",
+      "internal/proxy/template_pipeline_volume_test.go",
       "internal/proxy/template_prefilter_loki_test.go",
       "internal/proxy/template_prefilter_test.go"
     ],
@@ -3088,6 +3089,9 @@
       "internal/proxy/template_expression_parsers_loki_test.go",
       "internal/proxy/template_parsers_loki_test.go",
       "internal/proxy/template_parsers_test.go"
+    ],
+    "semantics/template-function-stages-the-proxy-does-not-run": [
+      "internal/proxy/tail_template_stage_test.go"
     ],
     "semantics/tenant-header-loki-answers": [
       "internal/proxy/tenant_auth_parity_test.go"
@@ -6712,6 +6716,9 @@
       "semantics/tail-survives-backend-outage",
       "tail-reads-settled-rows"
     ],
+    "internal/proxy/tail_template_stage_test.go": [
+      "semantics/template-function-stages-the-proxy-does-not-run"
+    ],
     "internal/proxy/tail_vl_row_rate_test.go": [
       "loki_api_v1_tail",
       "semantics/error-layer-internal-go-text",
@@ -6741,6 +6748,9 @@
       "semantics/line-format-template-functions-on-victorialogs"
     ],
     "internal/proxy/template_pipeline_test.go": [
+      "semantics/line-format-template-functions-on-victorialogs"
+    ],
+    "internal/proxy/template_pipeline_volume_test.go": [
       "semantics/line-format-template-functions-on-victorialogs"
     ],
     "internal/proxy/template_prefilter_loki_test.go": [
@@ -8992,7 +9002,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1104,
+  "tests_with_markers": 1106,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9129,7 +9139,6 @@
     "semantics/stream-label-shadowed-after-json-parser",
     "semantics/stream-level-shadowed-by-ingest-json-key",
     "semantics/tail-history-limit-above-max-entries",
-    "semantics/template-function-stages-the-proxy-does-not-run",
     "semantics/translator-folds-binary-by-operand-without",
     "semantics/translator-reads-vector-operand-as-text",
     "semantics/typed-negative-filter-stage-composition-extra-entries",
@@ -9157,5 +9166,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 590
+  "wired_items": 591
 }

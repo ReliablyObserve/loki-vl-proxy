@@ -3211,6 +3211,7 @@
     "internal/proxy/tail_settle_test.go | semantics/tail-delivers-rows-visible-out-of-order",
     "internal/proxy/tail_settle_test.go | semantics/tail-survives-backend-outage",
     "internal/proxy/tail_settle_test.go | tail-reads-settled-rows",
+    "internal/proxy/tail_template_stage_test.go | semantics/template-function-stages-the-proxy-does-not-run",
     "internal/proxy/tail_vl_row_rate_test.go | loki_api_v1_tail",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/error-layer-internal-go-text",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/tail-ends-on-vl-row-rate-limit",
@@ -3228,6 +3229,7 @@
     "internal/proxy/template_pipeline_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/template_pipeline_loki_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/template_pipeline_test.go | semantics/line-format-template-functions-on-victorialogs",
+    "internal/proxy/template_pipeline_volume_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/template_prefilter_loki_test.go | loki_api_v1_query",
     "internal/proxy/template_prefilter_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/template_prefilter_loki_test.go | semantics/line-format-template-functions-on-victorialogs",
@@ -4513,7 +4515,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1101,
+      "go": 1103,
       "playwright": 3
     },
     "page_kinds": {
@@ -4534,8 +4536,8 @@
     },
     "shape_covers_distinct": 144,
     "shapes_path_only": 10,
-    "unwired_items": 161,
-    "wired_items": 590
+    "unwired_items": 160,
+    "wired_items": 591
   },
   "gates": [
     "A/B shape selection",
