@@ -853,12 +853,28 @@ def wait_for_backends(max_wait: int = 120):
     print("[WARN] Timed out waiting for backends — starting anyway", flush=True)
 
 
+# The exit status of a backfill whose push Loki answered with its push deadline (a 5xx whose body names
+# DeadlineExceeded): Loki may or may not have stored that push, so the stack is not seeded again in place, but the
+# harness may seed a fresh one (bench/ab/stack.py seed_fresh). Any other failure exits 1.
+EXIT_LOKI_PUSH_DEADLINE = 75
+
+
+class LokiPushDeadline(Exception):
+    """Loki answered a backfill push with its push deadline."""
+
+
 def post_strict(url: str, payload: dict):
     """POST a push payload and raise on any failure: a backfill must land on both backends."""
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=60):
-        pass
+    try:
+        with urllib.request.urlopen(req, timeout=60):
+            pass
+    except urllib.error.HTTPError as e:
+        body = e.read(4096).decode("utf-8", "replace")
+        if url.startswith(LOKI_URL) and e.code >= 500 and "DeadlineExceeded" in body:
+            raise LokiPushDeadline(f"HTTP {e.code} from {url}: {body.strip()}") from e
+        raise
 
 
 def backfill(seconds: int, interval: int):
@@ -915,7 +931,11 @@ def main():
     print(f"[INFO] Log generator starting: interval={INTERVAL}s batch={BATCH_SIZE}", flush=True)
     wait_for_backends()
     if BACKFILL_SECONDS > 0:
-        backfill(BACKFILL_SECONDS, BACKFILL_INTERVAL)
+        try:
+            backfill(BACKFILL_SECONDS, BACKFILL_INTERVAL)
+        except LokiPushDeadline as e:
+            print(f"[ERROR] Loki timed out a backfill push: {e}", file=sys.stderr, flush=True)
+            sys.exit(EXIT_LOKI_PUSH_DEADLINE)
         if BACKFILL_ONLY:
             return
 
