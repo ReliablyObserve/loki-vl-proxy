@@ -93,7 +93,7 @@ func checkOrderedJSONRowDecode(t *testing.T, d *orderedJSONRowDecoder, line []by
 	if (wantErr == nil) != (gotErr == nil) || wantErr != nil && wantErr.Error() != gotErr.Error() {
 		t.Fatalf("%q: error %v, want %v", line, gotErr, wantErr)
 	}
-	if wantErr == nil && !maps.Equal(got, want) && !(len(got) == 0 && len(want) == 0) {
+	if wantErr == nil && !maps.Equal(got, want) && (len(got) != 0 || len(want) != 0) {
 		t.Fatalf("%q: %v, want %v", line, got, want)
 	}
 }
