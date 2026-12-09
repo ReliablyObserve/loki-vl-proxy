@@ -3005,6 +3005,8 @@
     "internal/proxy/response_key_fence_parser_test.go | semantics/translator-reads-only-space-between-tokens",
     "internal/proxy/response_key_fences_test.go | cache-response-key-versions",
     "internal/proxy/response_key_fences_test.go | semantics/ip-filter-ipv4-after-hex-colon",
+    "internal/proxy/root_admission_test.go | limits/metadata-scan-adaptive-limit",
+    "internal/proxy/root_admission_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/root_admission_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_ahead_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/root_memory_test.go | semantics/unwrap-bare-root-series-bucket-merge",
