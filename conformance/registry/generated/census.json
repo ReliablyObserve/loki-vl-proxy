@@ -1346,7 +1346,7 @@
     "semantics/template-function-parsers-and-unwrap | perf",
     "semantics/template-function-parsers-and-unwrap | query",
     "semantics/template-function-stages-the-proxy-does-not-run | compare:observed",
-    "semantics/template-function-stages-the-proxy-does-not-run | gap:open",
+    "semantics/template-function-stages-the-proxy-does-not-run | gap:fixed",
     "semantics/template-function-stages-the-proxy-does-not-run | query",
     "semantics/tenant-header-loki-answers | applies_to",
     "semantics/tenant-header-loki-answers | compare:observed",
@@ -3236,7 +3236,8 @@
     "internal/proxy/tail_settle_test.go | semantics/tail-delivers-rows-visible-out-of-order",
     "internal/proxy/tail_settle_test.go | semantics/tail-survives-backend-outage",
     "internal/proxy/tail_settle_test.go | tail-reads-settled-rows",
-    "internal/proxy/tail_template_stage_test.go | semantics/template-function-stages-the-proxy-does-not-run",
+    "internal/proxy/tail_template_loki_test.go | semantics/template-function-stages-the-proxy-does-not-run",
+    "internal/proxy/tail_template_test.go | semantics/template-function-stages-the-proxy-does-not-run",
     "internal/proxy/tail_vl_row_rate_test.go | loki_api_v1_tail",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/error-layer-internal-go-text",
     "internal/proxy/tail_vl_row_rate_test.go | semantics/tail-ends-on-vl-row-rate-limit",
@@ -4549,7 +4550,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1113,
+      "go": 1114,
       "playwright": 3
     },
     "page_kinds": {

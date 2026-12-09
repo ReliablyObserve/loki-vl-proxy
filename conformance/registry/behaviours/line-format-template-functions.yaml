@@ -157,21 +157,19 @@ decisions:
     pending: false
 
   - id: template-output-refused-where-the-proxy-does-not-run-it
-    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route but the live tail, which keeps main''s answer, not refused (owner decision 2026-12-09: no new 500, nothing worse than main; a tail-only guard answers main''s 400 for a name main did not know; its evaluation is a follow-up change)'
+    chosen: 'A template that calls a function, whose output the answer reads, in a shape the evaluator does not run, answers Loki''s fixed 500, decided once from the parsed whole query at the start of the query and query_range handlers (templateRootRefusal) and in translateQueryOpts for every other route; the live tail runs the evaluator on the stages from the template (tailTemplate) and translates only the prefix before it'
     over: [answering the template''s text as a line or a label (main), deciding per translated operand (a binary side alone has no aggregation around it and was refused where main answered as Loki)]
     why: |
-      See semantics/template-function-stages-the-proxy-does-not-run, kept
-      open: a live tail with a stage after the template keeps main's
-      answer, not Loki's (owner decision 2026-12-09: no new 500, nothing
-      worse than main; main's 400 for a name main did not know through a
-      tail-only guard, tailMainTemplateError; it is run through the evaluator
-      by a follow-up change that removes the guard). The parsers (json
+      The live tail with a stage after the template runs the evaluator
+      (semantics/template-function-stages-the-proxy-does-not-run, fixed: its
+      prefix tailed from VictoriaLogs, the history through the evaluator's
+      log read, each live entry through the same stages). The parsers (json
       with expressions, logfmt with keys and flags included), the unwrap range
       functions and the wrappers around are run by the evaluator
       (semantics/template-function-parsers-and-unwrap).
     evidence: 'TestTemplatePipelinePlanShapes (the shapes the evaluator leaves to the refusal), TestTemplateFunctionRefusedOnEveryRoute, TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer'
-    code: [internal/proxy/line_format_funcs.go, internal/proxy/query_translation.go, internal/proxy/tail.go, internal/proxy/tail_template_guard.go]
-    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTailKeepsMainForAStageAfterAFunctionTemplate, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
+    code: [internal/proxy/line_format_funcs.go, internal/proxy/query_translation.go, internal/proxy/tail.go, internal/proxy/tail_template.go]
+    tests: [TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer, TestTemplateFunctionRefusedOnEveryRoute, TestTailTemplatePipelineMatchesLoki, TestTailRunsTheTemplatePipeline, TestTailTemplatePipelineModes, TestTailTemplatePipelineShapes, TestTemplateFunctionRefusalIsDecidedAtTheRoot, TestLogQueryTemplateRefusedMatchesTheRoot, TestTemplatePipelinePlanShapes]
     quality: 'No answer carries a template''s text where Loki answers the formatted line or label; no answer main got right changes.'
     pending: false
 
