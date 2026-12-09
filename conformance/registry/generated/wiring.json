@@ -516,7 +516,8 @@
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
-      "internal/proxy/metadata_scan_sim_scenarios_test.go"
+      "internal/proxy/metadata_scan_sim_scenarios_test.go",
+      "internal/proxy/root_admission_test.go"
     ],
     "limits/metadata-scan-queue-429": [
       "internal/proxy/metadata_inventory_test.go",
@@ -3241,6 +3242,7 @@
       "internal/proxy/mixed_parser_ungrouped_loki_test.go",
       "internal/proxy/ordered_json_presence_class_test.go",
       "internal/proxy/presence_scan_split_test.go",
+      "internal/proxy/root_admission_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go"
     ],
     "semantics/ungrouped-sum-skips-parsers": [
@@ -6364,6 +6366,8 @@
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
     "internal/proxy/root_admission_test.go": [
+      "limits/metadata-scan-adaptive-limit",
+      "semantics/ungrouped-mixed-parser-sum-filter",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/root_ahead_test.go": [

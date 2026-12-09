@@ -33,8 +33,12 @@ func presenceSplitConfigHeavyFrom(backend string, parts int, heavyFrom time.Dura
 		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, QueryRangeMaxParallel: 8,
 		BackendStatsSplitMaxParts: parts, BackendHeavyQueryMinRange: heavyFrom,
 		BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: 200 * time.Millisecond,
+		BackendMaxConcurrentMetadataScans: DefaultBackendMaxConcurrentMetadataScans,
 	}
 }
+
+// idleSelectGauges is a VictoriaLogs /metrics exposition with every select slot free.
+const idleSelectGauges = "vl_concurrent_select_current 0\nvl_concurrent_select_capacity 16\n"
 
 // TestPresenceScanSplitMatchesLoki reads the presence class over a 2 h window whose rows sit on every bucket edge and
 // a nanosecond either side of it, with the scan split in parts and as one call, against VictoriaLogs v1.49.0 and
@@ -85,6 +89,11 @@ func TestPresenceScanSplitMatchesLoki(t *testing.T) {
 			target, _ := url.Parse(backend.URL)
 			var stats atomic.Int32
 			counted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/metrics" {
+					// The oracle serves /select only; the split reads VictoriaLogs' select gauges.
+					fmt.Fprint(w, idleSelectGauges)
+					return
+				}
 				if r.URL.Path == statsQueryRangePath {
 					stats.Add(1)
 				}
@@ -168,8 +177,10 @@ func TestPresenceSplitStreamCache(t *testing.T) {
 
 // TestPresenceScanSplitDecisions drives the split against a fake backend: a scan of the class over few streams is
 // read in parts that take no heavy-query slot of their own (the proxy has one, which the group holds) and partition
-// its buckets; many streams, a short window, another heavy call in flight, a failing stream listing and a scan of
-// another query keep one call.
+// its buckets, in no more parts than half VictoriaLogs' free select slots; many streams, a short window, another heavy
+// call or split scan in flight, a failing stream listing, a scan of another query, other clients' selects and a
+// VictoriaLogs /metrics that fails, lacks the select gauges or is not read (the metadata-scan limiter off) keep one
+// call.
 //
 // conformance: semantics/ungrouped-mixed-parser-sum-filter
 func TestPresenceScanSplitDecisions(t *testing.T) {
@@ -182,6 +193,9 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 		heavyBusy bool
 		stressed  bool
 		other     bool
+		metrics   string // VictoriaLogs' /metrics body; "" serves idleSelectGauges
+		noLimiter bool   // -backend-max-concurrent-metadata-scans=0
+		inFlight  bool   // another split scan of the replica is in flight
 		wantCalls int
 	}{
 		{name: "few streams", streams: 2, window: 6 * time.Hour, wantCalls: 4},
@@ -192,6 +206,12 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 		{name: "heavy call in flight", streams: 2, window: 6 * time.Hour, heavyBusy: true, wantCalls: 1},
 		{name: "not the class", streams: 2, window: 6 * time.Hour, other: true, wantCalls: 1},
 		{name: "backend slow", streams: 2, window: 6 * time.Hour, stressed: true, wantCalls: 1},
+		{name: "no select gauges", streams: 2, window: 6 * time.Hour, metrics: "process_resident_memory_bytes 1\n", wantCalls: 1},
+		{name: "metrics fail", streams: 2, window: 6 * time.Hour, metrics: "fail", wantCalls: 1},
+		{name: "limiter off", streams: 2, window: 6 * time.Hour, noLimiter: true, wantCalls: 1},
+		{name: "other clients select", streams: 2, window: 6 * time.Hour, metrics: "vl_concurrent_select_current 3\nvl_concurrent_select_capacity 16\n", wantCalls: 1},
+		{name: "few free select slots", streams: 2, window: 6 * time.Hour, metrics: "vl_concurrent_select_current 0\nvl_concurrent_select_capacity 4\n", wantCalls: 2},
+		{name: "split in flight", streams: 2, window: 6 * time.Hour, inFlight: true, wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var (
@@ -227,16 +247,32 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 					ranges = append(ranges, [2]string{r.FormValue("start"), r.FormValue("end")})
 					mu.Unlock()
 					fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+				case "/metrics":
+					switch tc.metrics {
+					case "":
+						fmt.Fprint(w, idleSelectGauges)
+					case "fail":
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					default:
+						fmt.Fprint(w, tc.metrics)
+					}
 				default:
 					w.WriteHeader(http.StatusOK)
 				}
 			}))
 			t.Cleanup(srv.Close)
-			p, err := New(presenceSplitConfig(srv.URL, 4))
+			cfg := presenceSplitConfig(srv.URL, 4)
+			if tc.noLimiter {
+				cfg.BackendMaxConcurrentMetadataScans = 0
+			}
+			p, err := New(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			if tc.inFlight {
+				p.statsSplitActive.Store(true)
+			}
 			if tc.heavyBusy {
 				release, err := p.heavyQueryLimiter.acquire(context.Background(), "")
 				if err != nil {
@@ -271,6 +307,9 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 			}
 			if tc.wantCalls > 1 && peak.Load() < 2 {
 				t.Errorf("parts ran one at a time (peak %d)", peak.Load())
+			}
+			if p.statsSplitActive.Load() != tc.inFlight {
+				t.Errorf("split mark %v after the scan, want %v", p.statsSplitActive.Load(), tc.inFlight)
 			}
 		})
 	}
