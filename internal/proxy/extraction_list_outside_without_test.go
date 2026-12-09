@@ -195,8 +195,36 @@ var extractionListShapes = []string{
 // trailing spelling through a mangled inner expression, which ranked all the series
 // as one group and sampled them at other steps (a sliding id=0 at end-60s where its
 // line is in the window of end only).
+// An avg over time's values are held within 1e-12 of origin/main's, the rest of
+// its answer exactly: where a step's bucket holds one sample of a series the
+// proxy now answers Loki's running mean, origin/main the sum over the count; on
+// this fixture both differ from Loki in the last digits where a bucket holds
+// several samples (held, semantics/avg-over-time-loki-mean).
 //
 // conformance: semantics/unwrap-extraction-list-series-identity, semantics/topk-bottomk-without-strips-label, metric-series-identity
+// extractionListWithinRelative reports got equal to want but for values within tol relative: the same LogsQL sent,
+// series, labels and timestamps.
+func extractionListWithinRelative(got, want extractionListGolden, tol float64) bool {
+	if strings.Join(got.Sent, "\n") != strings.Join(want.Sent, "\n") {
+		return false
+	}
+	g, w := strings.Fields(got.Answer), strings.Fields(want.Answer)
+	if len(g) != len(w) {
+		return false
+	}
+	for i := range g {
+		if g[i] == w[i] {
+			continue
+		}
+		gk, gv, gok := strings.Cut(g[i], "=")
+		wk, wv, wok := strings.Cut(w[i], "=")
+		if !gok || !wok || gk != wk || strings.HasPrefix(g[i], "{") || !withinRelative(gv, wv, tol) {
+			return false
+		}
+	}
+	return true
+}
+
 func TestExtractionListOutsideWithoutKeepsItsGrouping(t *testing.T) {
 	for _, query := range extractionListShapes {
 		for _, mode := range extractionListModes {
@@ -207,7 +235,7 @@ func TestExtractionListOutsideWithoutKeepsItsGrouping(t *testing.T) {
 				if !ok {
 					t.Fatalf("no golden for %s|%s; got %s", mode.name, query, got.literal())
 				}
-				if got.literal() != want.literal() {
+				if got.literal() != want.literal() && !(strings.Contains(query, "avg_over_time") && extractionListWithinRelative(got, want, 1e-12)) {
 					t.Fatalf("differs from origin/main\n got %s\nwant %s", got.literal(), want.literal())
 				}
 			})

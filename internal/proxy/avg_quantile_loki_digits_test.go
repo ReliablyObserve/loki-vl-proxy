@@ -158,21 +158,32 @@ func digitsQuantileParts(values []float64, phi float64) (lower, upper, weight fl
 	}
 	sorted := append([]float64(nil), values...)
 	sort.Float64s(sorted)
-	rank := phi * float64(len(sorted)-1)
+	rank := float64(phi * float64(len(sorted)-1)) // the conversions keep the compiler from fusing these operations
 	lo := int(math.Max(0, math.Floor(rank)))
 	hi := int(math.Min(float64(len(sorted)-1), float64(lo+1)))
-	return sorted[lo], sorted[hi], rank - math.Floor(rank), true
+	return sorted[lo], sorted[hi], float64(rank - math.Floor(rank)), true
 }
 
-// digitsQuantileFused reports a window whose interpolation a fused multiply-add changes: its digits depend on how the
-// engine that answered was compiled (arm64 fuses, amd64 does not), so it is not compared.
+// digitsQuantileFused reports a window whose quantile a fused multiply-add changes: its digits depend on how the
+// engine that answered was compiled (arm64 fuses, amd64 does not), so it is not compared. The compiler may fuse the
+// interpolation (either product with the sum) and the weight (the rank's product with the subtraction of its floor,
+// across statements, as the Go spec allows).
 func digitsQuantileFused(values []float64, phi float64) bool {
 	lower, upper, w, ok := digitsQuantileParts(values, phi)
 	if !ok {
 		return false
 	}
-	plain := float64(lower*(1-w)) + float64(upper*w)
-	return math.FMA(upper, w, float64(lower*(1-w))) != plain || math.FMA(lower, 1-w, float64(upper*w)) != plain
+	interpolate := func(w float64) float64 { return float64(lower*(1-w)) + float64(upper*w) }
+	plain := interpolate(w)
+	rank := float64(phi * float64(len(values)-1))
+	fusedWeight := math.FMA(phi, float64(len(values)-1), -math.Floor(rank))
+	for _, weight := range []float64{w, fusedWeight} {
+		if interpolate(weight) != plain || math.FMA(upper, weight, float64(lower*(1-weight))) != plain ||
+			math.FMA(lower, 1-weight, float64(upper*weight)) != plain {
+			return true
+		}
+	}
+	return false
 }
 
 // TestAvgAndQuantileMatchLokiDigits: every point of avg_over_time and quantile_over_time(0.9) equals Loki's text, on
@@ -260,6 +271,7 @@ func TestAvgAndQuantileMatchLokiDigits(t *testing.T) {
 					}
 				}
 			}
+			t.Logf("%s: %d points compared", c.id, compared)
 			if compared == 0 {
 				t.Fatal("no point compared")
 			}

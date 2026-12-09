@@ -664,13 +664,14 @@ func TestBufferedBoundNeverAnswersTheSamples500(t *testing.T) {
 		held, streams bool
 	}
 	queries := map[string]query{
-		"bare unwrap":         {`avg_over_time(` + sel + ` | unwrap amount [40s])`, false, true},
-		"bare quantile":       {`quantile_over_time(0.9, ` + sel + ` | unwrap amount [1m])`, false, true},
-		"by route":            {`max_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, false, true},
-		"aggregation":         {`sum by (route) (avg_over_time(` + sel + ` | unwrap amount [40s]))`, false, false},
-		"quantile by":         {`quantile_over_time(0.5, ` + sel + ` | unwrap amount [1m]) by (req)`, false, true},
-		"first, 1m":           {`first_over_time(` + sel + ` | unwrap amount [1m])`, false, true},
-		"binary scalar":       {`avg_over_time(` + sel + ` | unwrap amount [40s]) by (req) * 2`, true, true},
+		"bare unwrap":   {`avg_over_time(` + sel + ` | unwrap amount [40s])`, false, true},
+		"bare quantile": {`quantile_over_time(0.9, ` + sel + ` | unwrap amount [1m])`, false, true},
+		"by route":      {`max_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, false, true},
+		"aggregation":   {`sum by (route) (avg_over_time(` + sel + ` | unwrap amount [40s]))`, false, false},
+		"quantile by":   {`quantile_over_time(0.5, ` + sel + ` | unwrap amount [1m]) by (req)`, false, true},
+		"first, 1m":     {`first_over_time(` + sel + ` | unwrap amount [1m])`, false, true},
+		// A number on a range metric holds no operand (binary_scalar_root.go): the range metric's answer streams.
+		"binary scalar":       {`avg_over_time(` + sel + ` | unwrap amount [40s]) by (req) * 2`, false, true},
 		"binary join":         {`max_over_time(` + sel + ` | unwrap amount [40s]) by (req) / min_over_time(` + sel + ` | unwrap amount [40s]) by (req)`, true, true},
 		"binary union":        {`max_over_time(` + sel + ` | unwrap amount [40s]) by (req) or min_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, true, false},
 		"aggregated binary":   {`sum by (route) (max_over_time(` + sel + ` | unwrap amount [40s]) by (route, req) * 2)`, true, false},
