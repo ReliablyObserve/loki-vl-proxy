@@ -12,3 +12,4 @@ b416200f324830b422af1d8c38143d03d2fe6796:bench/numeric-equality/results/2026-11-
 # Verified SHA-256 of scripts/ci/tests/test_commit_via_api.py, not a credential.
 # Current records separate path from digest; only this exact historical occurrence is ignored.
 7f3e9d2d6069f54ba097298e750573d9c9078f2f:bench/ab/results/oneoff/2026-11-23-mixed-native-raw-control/ci-original-window/unit-source-hashes.json:generic-api-key:80
+b771f5396bc231f5f10334e71e1a500a37dcebd4:internal/proxy/testdata/loki_engine/metric_answer_samples_2072_quantile.json:generic-api-key:2
