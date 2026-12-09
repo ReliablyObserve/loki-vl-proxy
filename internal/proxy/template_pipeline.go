@@ -856,8 +856,12 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string)) strin
 		}
 		vstart := pos
 		for pos < len(line) && line[pos] > ' ' {
-			if line[pos] == '=' || line[pos] == '"' {
-				return fail(pos, "unexpected '"+line[pos:pos+1]+"'")
+			// The same texts as above, named rather than sliced from the line.
+			if line[pos] == '"' {
+				return fail(pos, `unexpected '"'`)
+			}
+			if line[pos] == '=' {
+				return fail(pos, "unexpected '='")
 			}
 			pos++
 		}
@@ -991,6 +995,20 @@ type templatePrefixFailure struct {
 
 func (f *templatePrefixFailure) Error() string {
 	return fmt.Sprintf("template pipeline prefix answered %d", f.code)
+}
+
+// writeTemplatePrefixFailure answers the routes' answer to a prefix as it is: their headers, status and body, with the
+// content types of setReplayContentType set here as constants (text/plain and nosniff for an error, JSON otherwise).
+func writeTemplatePrefixFailure(w http.ResponseWriter, failure *templatePrefixFailure) {
+	copyBackendHeaders(w.Header(), failure.header)
+	if failure.code >= http.StatusBadRequest {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(failure.code)
+	_, _ = w.Write(failure.body)
 }
 
 // read calls visit with every entry of the prefix in [from, to) (unix ns), in the reader's direction, until visit
@@ -1206,10 +1224,7 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 	var failure *templatePrefixFailure
 	switch {
 	case errors.As(err, &failure):
-		copyBackendHeaders(w.Header(), failure.header)
-		setReplayContentType(w, failure.code)
-		w.WriteHeader(failure.code)
-		_, _ = w.Write(failure.body)
+		writeTemplatePrefixFailure(w, failure)
 		return failure.code, true
 	case err != nil:
 		return p.fail(w, r, err), true

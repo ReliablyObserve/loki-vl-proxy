@@ -234,3 +234,19 @@ func FuzzTemplateLogfmtStrict(f *testing.F) {
 		}
 	})
 }
+
+// A bare value holding '=' or '"' is Loki's strict logfmt syntax error, the character named in single quotes at its
+// position (TestTemplateExpressionParsersMatchLoki records Loki's engine on the same class).
+//
+// conformance: semantics/template-function-parsers-and-unwrap
+func TestTemplateLogfmtStrictBareValueErrors(t *testing.T) {
+	for line, want := range map[string]string{
+		`a=b=c`:    "logfmt syntax error at pos 4 : unexpected '='",
+		`a=b"c`:    `logfmt syntax error at pos 4 : unexpected '"'`,
+		`x=1 a=b=`: "logfmt syntax error at pos 8 : unexpected '='",
+	} {
+		if got := templateLogfmtStrictPairs(line, func(string, string) {}); got != want {
+			t.Errorf("%s: %q, want %q", line, got, want)
+		}
+	}
+}
