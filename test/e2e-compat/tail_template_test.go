@@ -15,7 +15,7 @@ import (
 // tails of such queries on Loki and on every proxy tail variant, and compares the history (the newest limit entries
 // the stages keep, oldest first: timestamps, lines, stream labels and, with categorize-labels, metadata) and the
 // live entries pushed after the tails open (the stages run on each).
-func TestFeature_Tail_TemplatePipelineLikeLoki(t *testing.T) {
+func TestTailTemplatePipelineLikeLoki(t *testing.T) {
 	now := time.Now()
 	app := fmt.Sprintf("tail-template-%d", now.UnixNano())
 	stream := map[string]string{"app": app, "env": "test"}

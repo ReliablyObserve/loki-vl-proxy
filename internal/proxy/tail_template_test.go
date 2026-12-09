@@ -206,6 +206,17 @@ func TestTailTemplatePipelineModes(t *testing.T) {
 			}
 		}
 	}
+	// A template that adds no label: Loki's frame leaves the empty parsed category out (TestTailTemplatePipelineLikeLoki).
+	params = url.Values{"query": {`{app="web"} | line_format "{{ __line__ | upper }}" |= "GET"`}}
+	lines, frames = tailTemplateLines(t, p, params, true, 2)
+	if got := strings.Join(lines, ","); got != "GET OLD,GET NEW" {
+		t.Fatalf("lines %s (frames %s)", got, frames)
+	}
+	for _, frame := range frames {
+		if bytes.Contains(frame, []byte(`"parsed":{}`)) || !bytes.Contains(frame, []byte(`{"structuredMetadata":{"detected_level":"unknown"}}`)) {
+			t.Errorf("frame %s: want each entry's structured metadata alone, no empty parsed category", frame)
+		}
+	}
 }
 
 // Each shape the tail answered as main did before (its VictoriaLogs translation, or a 400 for a name main's tail

@@ -4517,7 +4517,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1104,
+      "go": 1105,
       "playwright": 3
     },
     "page_kinds": {

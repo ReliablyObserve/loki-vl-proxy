@@ -74,13 +74,11 @@ func tailTemplateEntry(te tailEntry) (templatePipelineEntry, error) {
 	return decodeTemplatePrefixEntry(te.stream, value)
 }
 
-// encode is the tail entry of an evaluated entry, in the client's encoding (templateEntryLabels).
+// encode is the tail entry of an evaluated entry, in the client's encoding (templateEntryLabels), with the native
+// routes' tuple: a category with no label is left out, as in Loki's frames.
 func (tt *tailTemplate) encode(e *templatePipelineEntry) tailEntry {
 	labels, meta, parsed := templateEntryLabels(e, tt.categorized)
-	if tt.categorized {
-		return tailEntry{ts: e.ns, stream: labels, value: []interface{}{e.ts, e.line, map[string]interface{}{"structuredMetadata": meta, "parsed": parsed}}}
-	}
-	return tailEntry{ts: e.ns, stream: labels, value: []interface{}{e.ts, e.line}}
+	return tailEntry{ts: e.ns, stream: labels, value: buildStreamValue(e.ts, e.line, meta, parsed, tt.categorized, tt.categorized)}
 }
 
 // history reads the tail's history through the evaluator: the newest limit entries the whole query keeps in
