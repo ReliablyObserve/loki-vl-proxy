@@ -1096,7 +1096,7 @@ func (p *Proxy) writeHitsRangeMetricMatrixFolded(ctx context.Context, w http.Res
 	if fold != nil {
 		stream = p.answerStreamForFold(ctx, w)
 	}
-	result, err := buildHitsRangeMetricMatrixStreamed(ctx, manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream)
+	result, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream, ctx)
 	if stream != nil && stream.started {
 		if err == nil {
 			err = stream.finish()
@@ -3223,13 +3223,13 @@ func buildHitsRangeMetricMatrix(manualFunc string, series map[string]manualSerie
 // it folds each series into the vector aggregations around the range metric as
 // it is built, so the per-series matrix is never encoded (matrix_fold_sink.go).
 func buildHitsRangeMetricMatrixFolded(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold) ([]byte, error) {
-	return buildHitsRangeMetricMatrixStreamed(nil, manualFunc, series, start, end, step, window, maxBytes, fold, nil)
+	return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes, fold, nil, nil)
 }
 
 // buildHitsRangeMetricMatrixStreamed is buildHitsRangeMetricMatrixFolded; with stream, an answer whose encoding
 // passes maxBytes is written to it from that point on and nothing is returned (stream.started). held is the request
 // of an answer held whole past maxBytes (heldWholeError), or nil.
-func buildHitsRangeMetricMatrixStreamed(held context.Context, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream) ([]byte, error) {
+func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream, held context.Context) ([]byte, error) {
 	if end.Before(start) || step <= 0 {
 		return marshalManualMetricResponse("matrix", []map[string]interface{}{}), nil
 	}

@@ -325,42 +325,9 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 			e.raw(",")
 		}
 		s := series[key]
-		e.raw(`{"metric":`)
-		e.metric(s.labels)
-		if resultType == "matrix" {
-			e.raw(`,"values":[`)
-			for j, point := range s.points {
-				if w.err != nil {
-					return nil, w.err
-				}
-				if j > 0 {
-					e.raw(",")
-				}
-				e.point(point)
-			}
-			for j, point := range s.texts {
-				if w.err != nil {
-					return nil, w.err
-				}
-				if j > 0 || len(s.points) > 0 {
-					e.raw(",")
-				}
-				e.textPoint(point)
-			}
-			e.raw("]")
-		} else {
-			switch {
-			case len(s.points) > 0:
-				e.raw(`,"value":`)
-				e.point(s.points[0])
-			case len(s.texts) > 0:
-				e.raw(`,"value":`)
-				e.textPoint(s.texts[0])
-			default:
-				return nil, fmt.Errorf("missing binary output sample")
-			}
+		if err := writeBinarySeries(&e, w, s, resultType); err != nil {
+			return nil, err
 		}
-		e.raw("}")
 		if w.err != nil || stream == nil {
 			continue
 		}
@@ -384,6 +351,48 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 		return nil, binaryEncodedTooLarge(limit)
 	}
 	return w.body.Bytes(), nil
+}
+
+// writeBinarySeries writes one series of an answer of resultType: its metric, then every sample of a matrix or the
+// first sample of a vector. A write error stops it at the next sample.
+func writeBinarySeries(e *binaryJSONEncoder, w *binaryOperandResponse, s *binaryMatchedSeries, resultType string) error {
+	e.raw(`{"metric":`)
+	e.metric(s.labels)
+	if resultType != "matrix" {
+		switch {
+		case len(s.points) > 0:
+			e.raw(`,"value":`)
+			e.point(s.points[0])
+		case len(s.texts) > 0:
+			e.raw(`,"value":`)
+			e.textPoint(s.texts[0])
+		default:
+			return fmt.Errorf("missing binary output sample")
+		}
+		e.raw("}")
+		return nil
+	}
+	e.raw(`,"values":[`)
+	for j, point := range s.points {
+		if w.err != nil {
+			return w.err
+		}
+		if j > 0 {
+			e.raw(",")
+		}
+		e.point(point)
+	}
+	for j, point := range s.texts {
+		if w.err != nil {
+			return w.err
+		}
+		if j > 0 || len(s.points) > 0 {
+			e.raw(",")
+		}
+		e.textPoint(point)
+	}
+	e.raw("]}")
+	return nil
 }
 
 // binaryEncodedTooLarge is the answer to an encoded binary answer past limit bytes (-backend-max-buffered-response-bytes).

@@ -2623,6 +2623,10 @@
     "semantics/metadata-routes-validate-before-selector-rule": [
       "internal/proxy/query_tree_validation_test.go"
     ],
+    "semantics/metric-answer-samples-loki-maximum": [
+      "internal/proxy/binary_encoding_stream_test.go",
+      "internal/proxy/metric_answer_samples_loki_test.go"
+    ],
     "semantics/metric-unread-line-format-template-error": [
       "internal/querycorpus/grammar_sweep_test.go"
     ],
@@ -3512,6 +3516,7 @@
     "semantics/unwrap-sample-validity": [
       "internal/proxy/unwrap_bytes_gate_property_test.go",
       "internal/proxy/unwrap_fuzz_test.go",
+      "internal/proxy/unwrap_negative_zero_loki_test.go",
       "internal/proxy/unwrap_recorded_loki_test.go",
       "internal/translator/unwrap_gate_property_test.go",
       "internal/translator/unwrap_gate_test.go",
@@ -3945,7 +3950,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 859,
+  "registry_items": 860,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4600,6 +4605,9 @@
     "internal/proxy/binary_empty_without_test.go": [
       "cache-response-key-versions",
       "semantics/binary-operand-without-empty-collapses"
+    ],
+    "internal/proxy/binary_encoding_stream_test.go": [
+      "semantics/metric-answer-samples-loki-maximum"
     ],
     "internal/proxy/binary_ignoring_matching_test.go": [
       "loki_api_v1_query",
@@ -5655,6 +5663,9 @@
       "limits-group-d-resolver",
       "metric-identity/structured-metadata-splits-series",
       "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/metric_answer_samples_loki_test.go": [
+      "semantics/metric-answer-samples-loki-maximum"
     ],
     "internal/proxy/metric_sample_limit_bench_test.go": [
       "limits/metric-sample-cap-is-a-flag-and-memory-bound"
@@ -6855,6 +6866,9 @@
     "internal/proxy/unwrap_nan_mark_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-identity-nan-partials"
+    ],
+    "internal/proxy/unwrap_negative_zero_loki_test.go": [
+      "semantics/unwrap-sample-validity"
     ],
     "internal/proxy/unwrap_over_time_reference_test.go": [
       "semantics/unwrap-over-time-range-windows",
@@ -8902,7 +8916,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1091,
+  "tests_with_markers": 1094,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9065,5 +9079,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 586
+  "wired_items": 587
 }

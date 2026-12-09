@@ -410,7 +410,7 @@ func TestHitsMatrixSamplesCountTheWrittenPoints(t *testing.T) {
 			}
 			series["k"+strconv.Itoa(s)] = entry
 		}
-		body, err := buildHitsRangeMetricMatrixStreamed(nil, fn, series, start, end, step, window, math.MaxInt, nil, nil)
+		body, err := buildHitsRangeMetricMatrixStreamed(fn, series, start, end, step, window, math.MaxInt, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -622,6 +622,9 @@ func TestBinaryEncoderBoundsMatchLegacyEverywhere(t *testing.T) {
 	}
 	if _, err := binaryJSONStringSize(cancelled, strings.Repeat("x", 5000)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled long label answered %v", err)
+	}
+	if err := checkBinaryOutputLabels(binaryEvaluationContext(cancelled), map[string]string{strings.Repeat("k", 5000): "v"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled check of a long label answered %v", err)
 	}
 	if size, err := binaryJSONStringSize(cancelled, "short"); err != nil || size != 7 {
 		t.Fatalf("a short label answered %d %v (checked once a series by its caller)", size, err)

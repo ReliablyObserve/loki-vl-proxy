@@ -973,6 +973,9 @@
     "semantics/metadata-routes-validate-before-selector-rule | compare:observed",
     "semantics/metadata-routes-validate-before-selector-rule | gap:fixed",
     "semantics/metadata-routes-validate-before-selector-rule | query",
+    "semantics/metric-answer-samples-loki-maximum | compare:observed",
+    "semantics/metric-answer-samples-loki-maximum | gap:fixed",
+    "semantics/metric-answer-samples-loki-maximum | query",
     "semantics/metric-bare-drop-keeps-stream-label | compare:observed",
     "semantics/metric-bare-drop-keeps-stream-label | gap:open",
     "semantics/metric-line-format-level-extracted | compare:observed",
@@ -2000,6 +2003,7 @@
     "internal/proxy/binary_division_zero_test.go | semantics/binary-division-by-zero-nan",
     "internal/proxy/binary_empty_without_test.go | cache-response-key-versions",
     "internal/proxy/binary_empty_without_test.go | semantics/binary-operand-without-empty-collapses",
+    "internal/proxy/binary_encoding_stream_test.go | semantics/metric-answer-samples-loki-maximum",
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query",
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_ignoring_matching_test.go | semantics/binary-ignoring-matching",
@@ -2629,6 +2633,7 @@
     "internal/proxy/metadata_series_test.go | limits-group-d-resolver",
     "internal/proxy/metadata_series_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/metadata_series_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/metric_answer_samples_loki_test.go | semantics/metric-answer-samples-loki-maximum",
     "internal/proxy/metric_sample_limit_bench_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
     "internal/proxy/metric_sample_limit_test.go | limits/every-cap-is-a-flag",
     "internal/proxy/metric_sample_limit_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
@@ -3305,6 +3310,7 @@
     "internal/proxy/unwrap_gate_spec_test.go | architecture-syntax-package-layering",
     "internal/proxy/unwrap_nan_mark_test.go | semantics/unwrap-gate-parsefloat-divergences",
     "internal/proxy/unwrap_nan_mark_test.go | semantics/unwrap-identity-nan-partials",
+    "internal/proxy/unwrap_negative_zero_loki_test.go | semantics/unwrap-sample-validity",
     "internal/proxy/unwrap_over_time_reference_test.go | semantics/unwrap-over-time-range-windows",
     "internal/proxy/unwrap_over_time_reference_test.go | window-bounds-and-step-alignment",
     "internal/proxy/unwrap_over_time_window_test.go | metric-series-identity",
@@ -4462,12 +4468,12 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 312,
+      "explore": 313,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1088,
+      "go": 1091,
       "playwright": 3
     },
     "page_kinds": {
@@ -4489,7 +4495,7 @@
     "shape_covers_distinct": 140,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 586
+    "wired_items": 587
   },
   "gates": [
     "A/B shape selection",
