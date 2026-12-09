@@ -4228,18 +4228,26 @@ func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONM
 	if err != nil {
 		return nil, err
 	}
-	// The answer is built on this grid (orderedJSONRawAnswer): the rows are read in time chunks (time_chunks_rows.go).
-	// A mixed-parser plan keeps one read: its series order and error answers are not proven over chunks.
-	if !plan.mixedParsers {
+	// The answer is built on this grid (orderedJSONRawAnswer): the rows are read in time chunks (time_chunks_rows.go),
+	// a mixed-parser plan's too (TestOrderedJSONGridRowsMatchOneReadMixedParsers). A certified mixed-parser projection
+	// (projectedLabel) keeps its span reads with the request's budgets (readOrderedJSONMetricChunk,
+	// TestOrderedRawMetricChunksKeepRequestBudgets).
+	if plan.projectedLabel == "" {
 		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+		reader.splitBase = base
 	}
 	if restriction := p.parsedValueRestriction(p.labelsFor(ctx), plan); restriction != nil {
 		// Only the rows an exact label filter after the parser can let through (ordered_json_value_restriction.go);
 		// a fallback reads the full rows into the same reader, the restricted read's series cleared: each read has its
-		// own bounds (readOrderedJSONGridRows).
-		if series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step); done || err != nil {
+		// own bounds (readOrderedJSONGridRows). The restricted read holds only the rows the filter lets through, so it
+		// is one read, never parallel parts (measured: parts made it no faster); the fallback's full read may split.
+		splitBase := reader.splitBase
+		reader.splitBase = ""
+		series, done, err := p.readRestrictedOrderedJSONRows(ctx, plan, restriction, reader, base, query, start.Add(-plan.window), start, end, step)
+		if done || err != nil {
 			return series, err
 		}
+		reader.splitBase = splitBase
 	}
 	if err := p.readOrderedJSONMetricRows(ctx, plan, reader, query+p.orderedJSONRowProjection(p.labelsFor(ctx), plan), start.Add(-plan.window), end, start, end, step); err != nil {
 		return nil, err
@@ -4270,6 +4278,14 @@ type orderedJSONRowReader struct {
 	// grid is the evaluation grid of a reader whose answer is built on it (collectOrderedJSONMetric): its rows are
 	// read in time chunks and kept as one sample per grid interval (time_chunks_rows.go). Nil keeps a sample a row.
 	grid *orderedJSONSampleGrid
+	// firstRowOver reports a read that passed a byte bound on its first row: that row alone is larger than the
+	// bound, so no smaller span holding it fits either (readOrderedJSONGridRows keeps the read's error).
+	firstRowOver bool
+	// decoder reads the rows' JSON (ordered_json_row_decode.go); one per reader, as spans are read side by side.
+	decoder orderedJSONRowDecoder
+	// splitBase is the selector whose stream count decides a grid read in parallel parts (ordered_json_rows_split.go);
+	// empty for a read never split so, such as a part's.
+	splitBase string
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4289,6 +4305,19 @@ func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
 		limit:        limit,
 		maxBytes:     p.orderedJSONMetricMaxBytes(),
 	}, nil
+}
+
+// noteRowOverBytes marks a read that passed the bytes of the rows (-ordered-json-metric-max-bytes) on its first row:
+// a first row of a fresh read whose line and newline pass the bound cannot fit any read.
+func (reader *orderedJSONRowReader) noteRowOverBytes(line []byte) {
+	reader.firstRowOver = reader.rows == 0 && reader.read == 0 && int64(len(line))+1 > reader.maxBytes
+}
+
+// noteRowOverDecoded marks a read whose first row was cut by the decoded-body limit, which hands on the limit's bytes
+// before failing (decodedLimit): a first row that long alone passes that limit.
+func (reader *orderedJSONRowReader) noteRowOverDecoded(line []byte, readErr error) {
+	var capped *backendBodyTooLargeError
+	reader.firstRowOver = reader.rows == 1 && errors.As(readErr, &capped) && int64(len(line)) >= capped.limit
 }
 
 // readOrderedJSONMetricRows reads the rows query selects in [from, to] (both
@@ -4435,6 +4464,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			return err
 		}
 		if limited.N <= 0 {
+			reader.noteRowOverBytes(scanner.Bytes())
 			return orderedJSONResponseLimitError(reader.maxBytes)
 		}
 		reader.rows++
@@ -4447,11 +4477,12 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		// Unmarshal preserves keys that are absent from the next row.
 		clear(row)
-		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
+		if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
 			// Scanner emits its final partial token before reporting a read
 			// error. Preserve a size cap or aborted body instead of mistaking
 			// the cut NDJSON row for invalid source JSON.
 			if readErr := scanner.Err(); readErr != nil {
+				reader.noteRowOverDecoded(scanner.Bytes(), readErr)
 				return readErr
 			}
 			return fmt.Errorf("invalid backend metric row: %w", err)

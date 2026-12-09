@@ -381,6 +381,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_series_test.go"
@@ -515,7 +516,8 @@
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
       "internal/proxy/metadata_scan_limiter_test.go",
-      "internal/proxy/metadata_scan_sim_scenarios_test.go"
+      "internal/proxy/metadata_scan_sim_scenarios_test.go",
+      "internal/proxy/root_admission_test.go"
     ],
     "limits/metadata-scan-queue-429": [
       "internal/proxy/metadata_inventory_test.go",
@@ -551,6 +553,7 @@
       "internal/proxy/backend_heavy_test.go"
     ],
     "limits/range-metric-step-adapt": [
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/step_adapt_test.go",
       "internal/querycorpus/range_step_adapt_loki_diff_test.go"
     ],
@@ -791,6 +794,7 @@
       "test/e2e-compat/line_filter_error_runs_test.go",
       "test/e2e-compat/line_filter_invalid_utf8_test.go",
       "test/e2e-compat/marker_text_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
@@ -947,6 +951,7 @@
       "test/e2e-compat/ip_label_filter_invalid_pattern_test.go",
       "test/e2e-compat/ip_label_filter_test.go",
       "test/e2e-compat/ip_line_filter_test.go",
+      "test/e2e-compat/issue1937_shapes_test.go",
       "test/e2e-compat/keep_service_name_test.go",
       "test/e2e-compat/keep_structured_metadata_test.go",
       "test/e2e-compat/keyword_label_names_test.go",
@@ -969,6 +974,7 @@
       "test/e2e-compat/marker_text_test.go",
       "test/e2e-compat/metric_range_extent_cache_test.go",
       "test/e2e-compat/metric_range_extent_large_answer_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go",
       "test/e2e-compat/nested_vector_aggregation_test.go",
       "test/e2e-compat/non_sum_vector_aggregation_range_test.go",
@@ -1137,7 +1143,9 @@
     "observability-metrics-histograms-and-labels": [
       "cmd/proxy/main_test.go",
       "internal/metrics/duration_buckets_test.go",
+      "internal/metrics/request_signals_test.go",
       "internal/metrics/scrape_assets_test.go",
+      "internal/proxy/request_outcomes_test.go",
       "test/helm/servicemonitor_test.go"
     ],
     "observability-query-flow": [
@@ -1149,7 +1157,8 @@
       "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
-      "internal/proxy/query_lowering_test.go"
+      "internal/proxy/query_lowering_test.go",
+      "internal/proxy/request_flight_telemetry_test.go"
     ],
     "observability-slow-query-log": [
       "internal/metrics/callertracker_test.go",
@@ -1186,6 +1195,7 @@
       "internal/proxy/json_parser_error_check_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_cap_inventory_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/limit_sites_test.go",
       "internal/proxy/metadata_query_validation_test.go",
@@ -1568,6 +1578,7 @@
       "internal/proxy/label_backfill_cached_bucket_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_inventory_memory_test.go",
+      "internal/proxy/metadata_inventory_count_budget_test.go",
       "internal/proxy/metadata_inventory_run_hours_test.go",
       "test/e2e-compat/labels_backfill_cached_bucket_test.go"
     ],
@@ -1586,6 +1597,10 @@
       "internal/metrics/duration_buckets_test.go",
       "internal/metrics/scrape_assets_test.go",
       "test/helm/servicemonitor_test.go"
+    ],
+    "quality/numeric-filter-unpack-projection": [
+      "internal/proxy/numeric_unpack_projection_test.go",
+      "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go"
     ],
     "quality/pipeline-error-series-chosen-at-random": [
       "internal/proxy/ordered_json_unparsed_first_step_oracle_test.go",
@@ -1775,9 +1790,13 @@
     ],
     "semantics/bounded-raw-row-evaluator": [
       "internal/proxy/ordered_json_parsed_value_restriction_test.go",
+      "internal/proxy/ordered_json_row_decode_test.go",
+      "internal/proxy/ordered_json_rows_split_test.go",
       "internal/proxy/ordered_json_value_restriction_escape_lines_test.go",
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/time_chunks_test.go",
+      "test/e2e-compat/issue1937_shapes_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/nested_value_guard_test.go"
     ],
     "semantics/client-cancellation-propagates": [
@@ -1871,6 +1890,9 @@
     "semantics/drop-matcher-later-stage-reads-dropped-value": [
       "internal/queryplan/lower/drop_blank_test.go"
     ],
+    "semantics/ended-read-not-sent": [
+      "internal/proxy/backend_dead_context_test.go"
+    ],
     "semantics/error-cache-bounded-memory": [
       "internal/cache/error_flights_test.go",
       "internal/proxy/error_flights_edge_test.go"
@@ -1878,6 +1900,7 @@
     "semantics/error-cache-byte-equal-answers": [
       "internal/proxy/error_flights_edge_test.go",
       "internal/proxy/error_flights_test.go",
+      "internal/proxy/request_flight_telemetry_test.go",
       "test/e2e-compat/error_flights_live_test.go"
     ],
     "semantics/error-cache-classes-and-ttl": [
@@ -1998,6 +2021,7 @@
       "internal/proxy/error_layer_sites_test.go",
       "internal/proxy/error_writer_golden_test.go",
       "internal/proxy/limit_errors_test.go",
+      "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
       "internal/proxy/stats_body_failure_test.go",
       "test/e2e-compat/error_layer_like_loki_test.go"
@@ -2100,6 +2124,9 @@
       "internal/proxy/instant_result_type_test.go",
       "test/e2e-compat/instant_result_type_test.go"
     ],
+    "semantics/inventory-count-budget": [
+      "internal/proxy/metadata_inventory_count_budget_test.go"
+    ],
     "semantics/ip-filter-ipv4-after-dot-run": [
       "internal/translate/ip_line_filter_loki_test.go",
       "internal/translator/ip_label_filter_loki_test.go"
@@ -2152,6 +2179,9 @@
       "internal/translate/ip_line_walk_test.go",
       "internal/translate/linefilter_test.go",
       "test/e2e-compat/ip_line_filter_test.go"
+    ],
+    "semantics/issue-1937-parser-filter-shapes": [
+      "test/e2e-compat/issue1937_shapes_test.go"
     ],
     "semantics/json-count-mixed-window-binary-failures": [
       "internal/proxy/binary_operand_filter_test.go",
@@ -2367,18 +2397,23 @@
       "test/e2e-compat/numeric_equality_like_loki_test.go"
     ],
     "semantics/label-filter-numeric-error-label": [
+      "internal/logsql/unpack_projection_test.go",
       "internal/proxy/numeric_first_slice_oracle_test.go",
       "internal/proxy/numeric_first_slice_test.go",
       "internal/proxy/numeric_label_filter_error_test.go",
       "internal/proxy/numeric_stored_rows_oracle_test.go",
+      "internal/proxy/numeric_unpack_projection_test.go",
       "internal/proxy/numeric_volume_drop_test.go",
       "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go",
+      "internal/querycorpus/numeric_unpack_projection_cost_test.go",
+      "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go",
       "internal/queryplan/lower/label_filter_numeric_details_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_oracle_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_prefix_test.go",
       "internal/queryplan/lower/label_filter_numeric_eq_test.go",
       "internal/queryplan/lower/label_filter_numeric_guard_oracle_test.go",
       "internal/queryplan/lower/label_filter_numeric_guard_test.go",
+      "internal/queryplan/lower/stats_read_test.go",
       "test/e2e-compat/numeric_equality_like_loki_test.go"
     ],
     "semantics/label-filter-regex-parse-error": [
@@ -2784,6 +2819,7 @@
     ],
     "semantics/plain-name-after-parser-reads-stream-label": [
       "internal/proxy/plain_stream_labels_test.go",
+      "internal/proxy/stream_label_refresh_test.go",
       "test/e2e-compat/plain_name_after_parser_test.go"
     ],
     "semantics/proxy-accepts-invalid-logql": [
@@ -2938,6 +2974,10 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
     ],
+    "semantics/shared-call-ends-at-its-deadline": [
+      "internal/middleware/shared_context_test.go",
+      "internal/proxy/stream_label_refresh_test.go"
+    ],
     "semantics/sliding-window-recurrence-exact": [
       "internal/proxy/sliding_window_stats_test.go",
       "test/e2e-compat/heavy_query_protection_test.go"
@@ -3007,6 +3047,9 @@
       "test/e2e-compat/stream_grouped_late_lines_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go",
       "test/e2e-compat/vl_stream_grouped_checks_test.go"
+    ],
+    "semantics/stream-label-names-refresh-background": [
+      "internal/proxy/stream_label_refresh_test.go"
     ],
     "semantics/stream-label-shadowed-by-ingest-json-key": [
       "internal/proxy/stream_tag_restore_test.go",
@@ -3085,6 +3128,7 @@
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go"
     ],
     "semantics/transient-backend-failure-is-retried": [
+      "internal/proxy/backend_retry_fault_test.go",
       "internal/proxy/backend_retry_test.go",
       "internal/proxy/error_layer_gate_test.go"
     ],
@@ -3204,17 +3248,20 @@
       "internal/proxy/ordered_json_mixed_stats_test.go",
       "internal/proxy/ordered_json_raw_chunks_test.go",
       "internal/proxy/ordered_json_recorded_test.go",
+      "internal/proxy/ordered_json_rows_split_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/ordered_json_vector_cache_test.go",
       "internal/proxy/parser_probe_drop_loki_test.go",
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/reprint_translation_test.go",
+      "internal/proxy/time_chunks_test.go",
       "internal/querycorpus/parsed_key_parsers_loki_diff_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go",
       "internal/querycorpus/stream_grouped_parsers_loki_diff_test.go",
       "test/e2e-compat/drilldown_field_breakdown_test.go",
       "test/e2e-compat/instant_parser_probe_window_test.go",
+      "test/e2e-compat/mixed_parser_raw_limit_test.go",
       "test/e2e-compat/parser_sum_metrics_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go"
     ],
@@ -3230,6 +3277,7 @@
       "internal/proxy/mixed_parser_ungrouped_loki_test.go",
       "internal/proxy/ordered_json_presence_class_test.go",
       "internal/proxy/presence_scan_split_test.go",
+      "internal/proxy/root_admission_test.go",
       "internal/querycorpus/parser_sum_loki_diff_test.go"
     ],
     "semantics/ungrouped-sum-skips-parsers": [
@@ -3550,6 +3598,9 @@
     ],
     "semantics/window-edge-float64-nanoseconds": [
       "internal/proxy/sub_second_step_test.go"
+    ],
+    "semantics/window-read-repeated-once": [
+      "internal/proxy/backend_retry_fault_test.go"
     ],
     "semantics/window-wider-than-step-raw-rows": [
       "internal/proxy/sub_second_step_test.go"
@@ -3932,7 +3983,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 859,
+  "registry_items": 866,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4366,6 +4417,9 @@
     "internal/logsql/stream_group_test.go": [
       "semantics/detected-level-stream-stats-without-level"
     ],
+    "internal/logsql/unpack_projection_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
     "internal/lokierr/lokierr_test.go": [
       "architecture-syntax-package-layering",
       "semantics/error-layer-backend-failure-status",
@@ -4414,7 +4468,8 @@
       "observability-query-flow"
     ],
     "internal/metrics/request_signals_test.go": [
-      "observability-cache-reuse-signals"
+      "observability-cache-reuse-signals",
+      "observability-metrics-histograms-and-labels"
     ],
     "internal/metrics/scrape_assets_test.go": [
       "observability-metrics-histograms-and-labels",
@@ -4436,6 +4491,9 @@
     "internal/middleware/coalescer_hooks_test.go": [
       "observability-vl-savings",
       "semantics/error-coalescing-no-inherited-cancel"
+    ],
+    "internal/middleware/shared_context_test.go": [
+      "semantics/shared-call-ends-at-its-deadline"
     ],
     "internal/proxy/absent_label_replace_test.go": [
       "semantics/absent-over-time-semantics"
@@ -4494,6 +4552,9 @@
       "instrumentation-reveals-no-secrets",
       "vl-capability-layer"
     ],
+    "internal/proxy/backend_dead_context_test.go": [
+      "semantics/ended-read-not-sent"
+    ],
     "internal/proxy/backend_decoded_limit_test.go": [
       "operator-configurable-limits"
     ],
@@ -4528,6 +4589,10 @@
       "limits/label-values-response-cap",
       "operator-configurable-limits",
       "semantics/backend-aborted-response"
+    ],
+    "internal/proxy/backend_retry_fault_test.go": [
+      "semantics/transient-backend-failure-is-retried",
+      "semantics/window-read-repeated-once"
     ],
     "internal/proxy/backend_retry_test.go": [
       "semantics/transient-backend-failure-is-retried"
@@ -5419,6 +5484,12 @@
       "loki_api_v1_query_range",
       "semantics/limits-group-d-known-difference"
     ],
+    "internal/proxy/limit_hits_gate_test.go": [
+      "limits-group-d-resolver",
+      "limits/range-metric-step-adapt",
+      "operator-configurable-limits",
+      "semantics/error-layer-proxy-limit-status"
+    ],
     "internal/proxy/limit_resolver_test.go": [
       "limits-group-d-resolver",
       "limits/published-equals-enforced",
@@ -5561,6 +5632,10 @@
       "semantics/label-browser-cold-first-listing",
       "semantics/label-inventory-exact-and-incremental"
     ],
+    "internal/proxy/metadata_inventory_count_budget_test.go": [
+      "quality/labels-backfill-into-cached-bucket",
+      "semantics/inventory-count-budget"
+    ],
     "internal/proxy/metadata_inventory_fine_fanout_test.go": [
       "loki_api_v1_labels",
       "semantics/error-coalescing-request-flights",
@@ -5688,6 +5763,10 @@
       "semantics/unwrap-conversion-error"
     ],
     "internal/proxy/numeric_stored_rows_oracle_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
+    "internal/proxy/numeric_unpack_projection_test.go": [
+      "quality/numeric-filter-unpack-projection",
       "semantics/label-filter-numeric-error-label"
     ],
     "internal/proxy/numeric_volume_drop_test.go": [
@@ -5824,6 +5903,13 @@
       "loki_api_v1_query_range",
       "parser-error-and-label-collision",
       "tenant-numeric-routing"
+    ],
+    "internal/proxy/ordered_json_row_decode_test.go": [
+      "semantics/bounded-raw-row-evaluator"
+    ],
+    "internal/proxy/ordered_json_rows_split_test.go": [
+      "semantics/bounded-raw-row-evaluator",
+      "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_stats_join_test.go": [
       "data-probing-and-freshness",
@@ -6291,6 +6377,13 @@
     "internal/proxy/request_error_id_test.go": [
       "observability-slow-query-log"
     ],
+    "internal/proxy/request_flight_telemetry_test.go": [
+      "observability-query-flow",
+      "semantics/error-cache-byte-equal-answers"
+    ],
+    "internal/proxy/request_outcomes_test.go": [
+      "observability-metrics-histograms-and-labels"
+    ],
     "internal/proxy/request_params_rules_test.go": [
       "semantics/error-request-validation-parity"
     ],
@@ -6332,6 +6425,8 @@
       "semantics/ip-filter-ipv4-after-hex-colon"
     ],
     "internal/proxy/root_admission_test.go": [
+      "limits/metadata-scan-adaptive-limit",
+      "semantics/ungrouped-mixed-parser-sum-filter",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/root_ahead_test.go": [
@@ -6539,6 +6634,11 @@
     "internal/proxy/stream_grouped_parsers_test.go": [
       "semantics/stream-grouped-sum-skips-parsers"
     ],
+    "internal/proxy/stream_label_refresh_test.go": [
+      "semantics/plain-name-after-parser-reads-stream-label",
+      "semantics/shared-call-ends-at-its-deadline",
+      "semantics/stream-label-names-refresh-background"
+    ],
     "internal/proxy/stream_metadata_test.go": [
       "loki_api_v1_query_range",
       "profiles/keep-removes-derived-service-name",
@@ -6672,7 +6772,8 @@
     ],
     "internal/proxy/time_chunks_test.go": [
       "semantics/bounded-raw-row-evaluator",
-      "semantics/nested-value-guard"
+      "semantics/nested-value-guard",
+      "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/top_value_series_limit_test.go": [
       "limits/series-limit-error",
@@ -7155,6 +7256,13 @@
       "semantics/label-filter-numeric-error-label",
       "semantics/log-volume-numeric-filter-keeps-unconvertible-line"
     ],
+    "internal/querycorpus/numeric_unpack_projection_cost_test.go": [
+      "semantics/label-filter-numeric-error-label"
+    ],
+    "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go": [
+      "quality/numeric-filter-unpack-projection",
+      "semantics/label-filter-numeric-error-label"
+    ],
     "internal/querycorpus/odd_spellings_loki_test.go": [
       "semantics/parser-reads-unicode-blank-as-white-space",
       "semantics/translator-writes-exotic-field-names-bare",
@@ -7526,6 +7634,9 @@
     ],
     "internal/queryplan/lower/spelling_test.go": [
       "architecture-syntax-package-layering"
+    ],
+    "internal/queryplan/lower/stats_read_test.go": [
+      "semantics/label-filter-numeric-error-label"
     ],
     "internal/queryplan/lower/stream_grouping_test.go": [
       "semantics/stream-grouped-sum-skips-parsers"
@@ -8091,6 +8202,11 @@
       "semantics/ip-filter-precision",
       "semantics/ip-line-filter-ipv4-like-loki"
     ],
+    "test/e2e-compat/issue1937_shapes_test.go": [
+      "loki_api_v1_query_range",
+      "semantics/bounded-raw-row-evaluator",
+      "semantics/issue-1937-parser-filter-shapes"
+    ],
     "test/e2e-compat/json_detected_level_series_limit_test.go": [
       "limits/series-limit-error",
       "semantics/json-metric-detected-level-derivation"
@@ -8288,6 +8404,12 @@
       "loki_api_v1_query_range",
       "quality/query-range-extent-cache",
       "quality/query-range-extent-cache-large-answer"
+    ],
+    "test/e2e-compat/mixed_parser_raw_limit_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/bounded-raw-row-evaluator",
+      "semantics/two-parsers-keep-one"
     ],
     "test/e2e-compat/nested_value_guard_test.go": [
       "loki_api_v1_query",
@@ -8864,7 +8986,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1085,
+  "tests_with_markers": 1102,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9027,5 +9149,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 586
+  "wired_items": 593
 }

@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -176,6 +177,121 @@ func TestPresenceClassGuardsMatchRecordedLoki(t *testing.T) {
 			for _, name := range names {
 				t.Logf("guard %-14s alone separates %d line(s) from a different answer: %q", name, len(needed[name]), needed[name])
 			}
+		})
+	}
+}
+
+// presenceAnyCaseLines are lines on the edges of a word in any case: every case of NaN and Inf, the words inside
+// longer words, next to digits, underscores, dots and non-ASCII letters, and letters whose lower case is not ASCII.
+var presenceAnyCaseLines = []string{
+	`{"x":nan}`, `{"x":NAN}`, `{"x":nAn}`, `{"x":-Inf}`, `{"x":iNF}`, `{"x":"InF"}`, `x=NaN caller=a`, `x=infinity`,
+	`x=nanosecond`, `x=banana`, `x=NaN1`, `x=1nan`, `x=nan_x`, `x=_inf`, `x=nan.5`, `x=.inf`, `x=nan-x`, `x=énan`,
+	`x=nané`, `x=κInf`, `x=İnf`, `x=ınf`, `x=ＮaN`, `x=NAＮ`, `x=ǈnan`, "x=\tnan", "x=nan\u0000", `x="NaN"`, `nan`, `INF`,
+	`{"nan":1}`, `{"x":"a nAN b"}`, `x=K nan`, `x=n a n`, `x=infnan`, `x=ﬁnf`,
+}
+
+// TestPresenceAnyCaseHazardMatchesPhrases holds the JSON hazard's i(nan) and i(inf) to the sixteen case phrases they
+// replace: over VictoriaLogs v1.49 and v1.54 (test/oracle/vl serve), every line of the forward-order table, the
+// generated lines and presenceAnyCaseLines that a phrase matches, i() matches too, so no row the phrases mark dirty
+// is counted clean. i() also matches `İnf` (VictoriaLogs lowers İ to i): a line it adds must hold a letter outside
+// ASCII, and such a row is read raw, as any dirty row, so the answer does not change.
+//
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
+func TestPresenceAnyCaseHazardMatchesPhrases(t *testing.T) {
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
+	}
+	seen := map[string]bool{}
+	var lines []string
+	add := func(line string) {
+		if !seen[line] {
+			seen[line] = true
+			lines = append(lines, line)
+		}
+	}
+	for _, c := range mixedForwardOrderCases() {
+		add(c.Line)
+	}
+	for _, key := range []string{"caller", "k8s_pod_name"} {
+		for _, line := range presenceGeneratedLines(1998, 3000, key) {
+			add(line)
+		}
+	}
+	for _, line := range presenceAnyCaseLines {
+		add(line)
+	}
+	phrases := logsql.AnyOf{}
+	for _, w := range []string{"nan", "inf"} {
+		for mask := 0; mask < 1<<len(w); mask++ {
+			b := []byte(w)
+			for i := range b {
+				if mask&(1<<i) != 0 {
+					b[i] -= 'a' - 'A'
+				}
+			}
+			phrases = append(phrases, presenceMsg(logsql.FieldOpPhrase, string(b)))
+		}
+	}
+	anyCase := logsql.AnyOf{presenceAnyCase("nan"), presenceAnyCase("inf")}
+	at := time.Unix(1700000400, 0).UTC()
+	var store oraclerun.ServeDataSet
+	for i, line := range lines {
+		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", fmt.Sprintf("p%d", i)}}, Fields: [][2]string{{"_msg", line}}})
+	}
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+		t.Run(version.name, func(t *testing.T) {
+			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(backend.Stop)
+			pipes := []logsql.Pipe{
+				logsql.PipeFormat{Template: "1", ResultField: "__vlpc_p", If: phrases},
+				logsql.PipeFormat{Template: "1", ResultField: "__vlpc_i", If: anyCase},
+				logsql.PipeFields{Labels: []string{"_stream", "__vlpc_p", "__vlpc_i"}},
+			}
+			form := url.Values{"query": {appendMixedClassPipes("*", pipes)}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}}
+			resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%d %s", resp.StatusCode, body)
+			}
+			rows := strings.Split(strings.TrimSpace(string(body)), "\n")
+			if len(rows) != len(lines) {
+				t.Fatalf("%d rows for %d lines", len(rows), len(lines))
+			}
+			matched := 0
+			var added []string
+			for _, text := range rows {
+				var row map[string]string
+				if err := json.Unmarshal([]byte(text), &row); err != nil {
+					t.Fatal(err)
+				}
+				var index int
+				if _, err := fmt.Sscanf(row["_stream"], `{app="p%d"}`, &index); err != nil {
+					t.Fatalf("stream %q: %v", row["_stream"], err)
+				}
+				if row["__vlpc_p"] == "1" {
+					matched++
+				}
+				switch line := lines[index]; {
+				case row["__vlpc_p"] == "1" && row["__vlpc_i"] != "1":
+					t.Errorf("%q: a phrase matches, i() does not", line)
+				case row["__vlpc_p"] != "1" && row["__vlpc_i"] == "1":
+					if !strings.ContainsFunc(line, func(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }) {
+						t.Errorf("%q: i() matches an ASCII line no phrase matches", line)
+					}
+					added = append(added, line)
+				}
+			}
+			if matched == 0 {
+				t.Fatal("no line holds NaN or Inf: the check compares nothing")
+			}
+			t.Logf("%d lines, %d with NaN or Inf in some case; i() adds %q", len(lines), matched, added)
 		})
 	}
 }

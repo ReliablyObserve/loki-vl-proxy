@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -55,20 +56,28 @@ func TestRequestFlowAccumulatesFromParallelCalls(t *testing.T) {
 	if f.cacheLookups() != 2*n || f.cacheHits() != n || f.cacheMisses() != n || f.cacheStale() != 0 || f.cacheBytes != int64(5*n) {
 		t.Fatalf("cache flow %+v", f)
 	}
-	if f.cache[flowTierL1].hits != n || f.cache[flowTierUnknown].misses != n {
+	if f.cache[flowTierL1].hits != n || f.cache[flowTierNone].misses != n {
 		t.Fatalf("by tier %+v", f.cache)
 	}
-	// The request's own time is what VictoriaLogs and the cache do not account for, never negative.
-	if got := f.proxyDur(time.Millisecond); got != 0 {
+	// The request's own time is what VictoriaLogs, the cache and the wait for identical work in flight do not
+	// account for, never negative.
+	if got := f.proxyDur(time.Millisecond, 0); got != 0 {
 		t.Fatalf("proxyDur with more call time than request time = %v", got)
 	}
-	if got := f.proxyDur(time.Hour); got <= 0 || got >= time.Hour {
+	got := f.proxyDur(time.Hour, 0)
+	if got <= 0 || got >= time.Hour {
 		t.Fatalf("proxyDur = %v", got)
+	}
+	if waited := f.proxyDur(time.Hour, time.Minute); waited != got-time.Minute {
+		t.Fatalf("proxyDur after a minute's wait = %v, want %v", waited, got-time.Minute)
+	}
+	if waited := f.proxyDur(time.Hour, 2*time.Hour); waited != 0 {
+		t.Fatalf("proxyDur with a wait longer than the request = %v", waited)
 	}
 }
 
 // Each cache read returns what the cache returns and records its tier, result and bytes: the full-stack read
-// names the tier that answered (unknown on a miss), a memory read is l1_memory, a stale read counts as stale.
+// names the tier that answered (none on a miss), a memory read is l1_memory, a stale read counts as stale.
 //
 // conformance: observability-query-flow
 func TestCacheReadsKeepTheirResultsAndRecordTierResultAndBytes(t *testing.T) {
@@ -130,13 +139,13 @@ func TestCacheReadsKeepTheirResultsAndRecordTierResultAndBytes(t *testing.T) {
 		t.Fatalf("stale reads %q %v / %q %q %v", v, ok, rv, rtier, rok)
 	}
 	f = flowOf(ctx)
-	if f.cacheMisses() != 2 || f.cache[flowTierUnknown].misses != 1 || f.cache[flowTierL1].misses != 1 || f.cacheStale() != 2 || f.cacheBytes != 15+12 {
+	if f.cacheMisses() != 2 || f.cache[flowTierNone].misses != 1 || f.cache[flowTierL1].misses != 1 || f.cacheStale() != 2 || f.cacheBytes != 15+12 {
 		t.Fatalf("misses, stale and bytes: %+v", f)
 	}
 	body := metricsBody(p)
 	for _, want := range []string{
 		`loki_vl_proxy_cache_lookup_seconds_count{tier="l1_memory",result="hit"} 5`,
-		`loki_vl_proxy_cache_lookup_seconds_count{tier="unknown",result="miss"} 1`,
+		`loki_vl_proxy_cache_lookup_seconds_count{tier="none",result="miss"} 1`,
 		`loki_vl_proxy_cache_lookup_seconds_count{tier="l1_memory",result="stale"} 2`,
 	} {
 		if !strings.Contains(body, want) {
@@ -278,7 +287,7 @@ func TestSlowRequestCarriesTheFlowAndCacheSteps(t *testing.T) {
 		case step["kind"] == "cache" && step["result"] == "hit":
 			hit = step["tier"] == "l1_memory" && step["bytes"] == float64(5) && step["duration_ms"] != nil
 		case step["kind"] == "cache" && step["result"] == "miss":
-			miss = step["tier"] == "unknown" && step["bytes"] == float64(0)
+			miss = step["tier"] == "none" && step["bytes"] == float64(0)
 		case step["kind"] == "upstream":
 			upstream = true
 		}
@@ -334,5 +343,36 @@ func TestRequestFlowIsMeasuredWhateverTheRequestLogSampling(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics lack %s", want)
 		}
+	}
+}
+
+// A lookup no tier answered is written under none, and for one release also under its earlier name unknown with the
+// same counts (a deprecated alias for readers of the old key); a line with no such lookup writes neither.
+//
+// conformance: observability-query-flow
+func TestByTierWritesNoneWithTheDeprecatedUnknownAlias(t *testing.T) {
+	line := func(t *testing.T, tiers flowByTier) map[string]any {
+		t.Helper()
+		var buf bytes.Buffer
+		slog.New(slog.NewJSONHandler(&buf, nil)).Info("request", "flow.cache.by_tier", tiers)
+		var m map[string]any
+		if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		byTier, _ := m["flow.cache.by_tier"].(map[string]any)
+		return byTier
+	}
+	var tiers flowByTier
+	tiers[flowTierL1].misses = 2
+	tiers[flowTierNone].misses = 3
+	byTier := line(t, tiers)
+	none, _ := byTier["none"].(map[string]any)
+	alias, _ := byTier["unknown"].(map[string]any)
+	if none == nil || none["misses"] != float64(3) || alias == nil || alias["misses"] != none["misses"] || alias["hits"] != none["hits"] || alias["stale"] != none["stale"] {
+		t.Fatalf("by_tier %v: want none and its alias unknown with the same counts", byTier)
+	}
+	tiers[flowTierNone] = flowTierCounts{}
+	if byTier = line(t, tiers); byTier["none"] != nil || byTier["unknown"] != nil || byTier["l1_memory"] == nil {
+		t.Fatalf("by_tier %v: no lookup missed every tier, so neither none nor unknown", byTier)
 	}
 }

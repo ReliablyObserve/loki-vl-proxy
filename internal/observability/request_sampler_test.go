@@ -235,3 +235,28 @@ func attrsToMap(attrs []slog.Attr) map[string]any {
 	}
 	return m
 }
+
+// The digest tells real cache hits apart from requests an identical request in flight answered: each share is of
+// every request in the window, and a shared answer is neither a hit nor a miss.
+func TestRequestSampler_DigestSplitsHitsFromSharedAnswers(t *testing.T) {
+	s := NewRequestSampler()
+	s.DigestInterval = time.Millisecond
+	s.ShouldLog(RequestInfo{StatusCode: 200, CacheHit: true})
+	for i := 0; i < 3; i++ {
+		s.ShouldLog(RequestInfo{StatusCode: 200, CacheShared: true})
+	}
+	for i := 0; i < 4; i++ {
+		s.ShouldLog(RequestInfo{StatusCode: 200})
+	}
+	time.Sleep(3 * time.Millisecond)
+	asMap := attrsToMap(s.DigestAttrs())
+	if v, _ := asMap["cache.hit_pct"].(float64); v != 12.5 {
+		t.Fatalf("cache.hit_pct: want 12.5 (1 of 8), got %v", asMap["cache.hit_pct"])
+	}
+	if v, _ := asMap["cache.shared_pct"].(float64); v != 37.5 {
+		t.Fatalf("cache.shared_pct: want 37.5 (3 of 8), got %v", asMap["cache.shared_pct"])
+	}
+	if s.cacheHits.Load() != 0 || s.cacheShared.Load() != 0 || s.cacheMisses.Load() != 0 {
+		t.Fatal("the digest must reset its cache counters")
+	}
+}

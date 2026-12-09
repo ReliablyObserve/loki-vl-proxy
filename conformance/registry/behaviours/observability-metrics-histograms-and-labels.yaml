@@ -73,3 +73,31 @@ decisions:
     performance:
       tracked: ['no request path change']
       bound: 'scrape configuration only'
+  - id: request-outcomes-client-once-and-cancel-origin
+    chosen: 'loki_vl_proxy_request_outcomes_total{system,direction,endpoint,outcome}: each client request once where its answer is complete (downstream) and each call to VictoriaLogs or the ruler (upstream), with a fixed outcome set; a 499 is client_canceled when the clients went away before the answer, proxy_canceled when the proxy stopped work they still waited for'
+    over: ['a direction filter on loki_vl_proxy_requests_total only (its downstream series also count the requests the proxy makes to itself: binary operands, the step layer''s attempts)', 'an outcome label on loki_vl_proxy_requests_total (recorded at about 100 handler sites without the request context that tells whose cancellation a 499 was; new label sets on every existing series)', 'the tenant or client request counters (identity labels, capped, not on OTLP the same way)', 'counting 499 as a client error (a client that left, and the proxy stopping its own work, are no errors)']
+    why: |
+      An error ratio of loki_vl_proxy_requests_total divided the statuses of
+      client requests and VictoriaLogs calls together and counted the proxy's
+      own re-entries, and a 499 counted as a client error whoever cancelled.
+      The new counter is written in the request logger, once per client
+      request, and where an upstream call is observed. The client request's
+      context, or for a flight's leader the flight's shared context, tells a
+      client cancellation from the proxy's own; a cancellation seen after the
+      handler answered the client is the client's only when the client had
+      gone by then. The shipped alerts and dashboard read it.
+    evidence: |
+      Repro stack 2026-12-05 (VictoriaLogs v1.54.0, base a4807dcf vs this
+      change): a client that left after 20 ms counted requests_total 499 on
+      both directions on base; the change counts client_canceled downstream
+      and upstream. A limit failure counts server_error once downstream; a
+      binary expression counts one client request (TestLimitHitsCountedOnEveryRoute).
+    code: [internal/metrics/metrics.go, internal/metrics/otlp.go, internal/proxy/query_translation.go, internal/proxy/backend.go, internal/proxy/telemetry.go, internal/proxy/error_flights.go, alerting/loki-vl-proxy-alerting-rules.yaml, alerting/loki-vl-proxy-prometheusrule.yaml, dashboard/loki-vl-proxy.json]
+    tests: [TestRequestOutcomeClasses, TestProxyCanceledTellsWhoseCancellation, TestRequestOutcomesTellClientFromProxyCancellation, TestRequestOutcomesExposition, TestOTLPPusher_SpecializedMetricFamilies, TestShippedQueriesMatchTheExposition, TestLimitHitsCountedOnEveryRoute]
+    quality: |
+      Answers, statuses and calls are unchanged; loki_vl_proxy_requests_total
+      keeps its series. LokiVLProxyHighClientErrors no longer counts a 499.
+    performance:
+      tracked: ['BenchmarkRequestPath', 'BenchmarkRequestLogger']
+      bound: 'one counter add per client request and per VictoriaLogs call, no allocation after the first of a series'
+    pending: true

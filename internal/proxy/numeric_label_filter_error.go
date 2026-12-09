@@ -203,19 +203,7 @@ func (c *unwrapCheck) numericQuery(input, query string) string {
 			return query
 		}
 	}
-	var deleted []string
-	for _, name := range []string{errorLabel, errorDetailsLabel, "__preserve_error__"} {
-		needed := false
-		for _, probe := range probes {
-			if probe.hints == nil || probe.hints[name] {
-				needed = true
-				break
-			}
-		}
-		if !needed {
-			deleted = append(deleted, name)
-		}
-	}
+	deleted := numericDeleted(probes)
 	pipes, ok := unwrapSplitPipes(" | " + query)
 	if !ok {
 		c.failNumericProof(io.ErrUnexpectedEOF)
@@ -247,6 +235,24 @@ func (c *unwrapCheck) numericQuery(input, query string) string {
 		c.mu.Unlock()
 	}
 	return query
+}
+
+// numericDeleted are the source error keys no probe's aggregation reads: numericQuery deletes them after the unpack.
+func numericDeleted(probes []unwrapErrorProbe) []string {
+	var deleted []string
+	for _, name := range []string{errorLabel, errorDetailsLabel, "__preserve_error__"} {
+		needed := false
+		for _, probe := range probes {
+			if probe.hints == nil || probe.hints[name] {
+				needed = true
+				break
+			}
+		}
+		if !needed {
+			deleted = append(deleted, name)
+		}
+	}
+	return deleted
 }
 
 // numericProbesFor reads the base binding created by the translation that is
