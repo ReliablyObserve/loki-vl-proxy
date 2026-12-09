@@ -20,6 +20,12 @@ why: |
   [app level service_name] while Loki listed the fixture's env and unique
   label.
 
+  A scope whose validation count ran past -inventory-count-budget
+  (semantics/inventory-count-budget) counts nothing for
+  -inventory-count-slow-for (5m); meanwhile its cached buckets inside
+  max_metadata_cache_freshness are listed again once their last read is that
+  old, so a backfilled stream appears within -inventory-count-slow-for.
+
   Layer: caching / freshness. A fix needs a cheap change signal for a cached
   bucket that already holds data (the hour/day row count is read only on
   revalidation), without rescanning every bucket on every request.

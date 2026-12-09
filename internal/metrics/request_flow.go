@@ -10,14 +10,14 @@ import (
 )
 
 // Where a client request spent its time and how much work it caused: per route, the time in each phase (parse,
-// translate, cache, vl, proxy) and the number of parses, translations, cache lookups, cache hits and
+// translate, cache, vl, proxy, shared_wait) and the number of parses, translations, cache lookups, cache hits and
 // VictoriaLogs calls; per cache tier and result, the time of one lookup. Every label comes from a fixed set (or
 // the route set of the other client metrics), so the series count stays bounded.
 
 var (
-	flowPhases        = [...]string{"parse", "translate", "cache", "vl", "proxy"}
+	flowPhases        = [...]string{"parse", "translate", "cache", "vl", "proxy", "shared_wait"}
 	flowFanoutKind    = [...]string{"parse", "translate", "cache_lookup", "cache_hit", "vl_call"}
-	cacheLookupTier   = [...]string{"l1_memory", "l2_disk", "l3_peer", "unknown"}
+	cacheLookupTier   = [...]string{"l1_memory", "l2_disk", "l3_peer", "none"}
 	cacheLookupResult = [...]string{"hit", "miss", "stale"}
 
 	// flowFanoutBuckets are small-integer buckets: most requests cause a handful of each, a wide Drilldown
@@ -37,12 +37,13 @@ const (
 
 // RequestFlow is what one client request caused, as RecordRequestFlow takes it. Each duration is the sum of the
 // calls' own times: calls that ran in parallel add up to more than the request lasted, and Proxy (the request's
-// time minus VL and Cache, never below zero) is then an estimate.
+// time minus VL, Cache and SharedWait, never below zero) is then an estimate. SharedWait is the time the request
+// waited for identical work in flight (an identical request, or a VictoriaLogs call another request made).
 type RequestFlow struct {
 	ParseCount, TranslateCount, CacheLookups, CacheHits, VLCalls int
 	// CacheReads is the tier reads of those lookups: memory, disk, peer.
-	CacheReads                         [cacheTiers]int
-	Parse, Translate, Cache, VL, Proxy time.Duration
+	CacheReads                                     [cacheTiers]int
+	Parse, Translate, Cache, VL, Proxy, SharedWait time.Duration
 }
 
 type flowRouteHistograms struct {
@@ -105,8 +106,9 @@ func (f *flowMetrics) route(route string) *flowRouteHistograms {
 	return h
 }
 
-// RecordRequestFlow records one client request: a phase's time when the phase ran (the proxy's own time always),
-// and each fan-out count, zero included: a cache-served refresh has no VictoriaLogs calls.
+// RecordRequestFlow records one client request: a phase's time when the phase ran (the proxy's own time always,
+// shared_wait only for a request that waited), and each fan-out count, zero included: a cache-served refresh has no
+// VictoriaLogs calls.
 func (m *Metrics) RecordRequestFlow(endpoint, route string, flow RequestFlow) {
 	if m == nil || m.flow == nil {
 		return
@@ -115,7 +117,8 @@ func (m *Metrics) RecordRequestFlow(endpoint, route string, flow RequestFlow) {
 	for i, phase := range [...]struct {
 		n int
 		d time.Duration
-	}{{flow.ParseCount, flow.Parse}, {flow.TranslateCount, flow.Translate}, {flow.CacheLookups, flow.Cache}, {flow.VLCalls, flow.VL}, {1, flow.Proxy}} {
+	}{{flow.ParseCount, flow.Parse}, {flow.TranslateCount, flow.Translate}, {flow.CacheLookups, flow.Cache}, {flow.VLCalls, flow.VL}, {1, flow.Proxy},
+		{boolGauge(flow.SharedWait > 0), flow.SharedWait}} {
 		if phase.n > 0 {
 			h.phase[i].observe(max(phase.d, 0).Seconds())
 		}
@@ -128,9 +131,9 @@ func (m *Metrics) RecordRequestFlow(endpoint, route string, flow RequestFlow) {
 	}
 }
 
-// RecordCacheLookup records the time of one cache lookup by the tier that answered it (unknown when the lookup
-// does not tell) and its result: hit, miss, or stale (an expired entry served after a backend failure).
-// Anything outside those sets folds into "unknown" and "miss".
+// RecordCacheLookup records the time of one cache lookup by the tier that answered it (none when no tier answered:
+// a miss of every tier the lookup read) and its result: hit, miss, or stale (an expired entry served after a backend
+// failure). Anything outside those sets folds into "none" and "miss".
 func (m *Metrics) RecordCacheLookup(tier, result string, d time.Duration) {
 	if m == nil || m.flow == nil {
 		return
@@ -194,7 +197,7 @@ func (m *Metrics) writeRequestFlowMetrics(sb *strings.Builder) {
 	m.flow.mu.RUnlock()
 	sort.Strings(routes)
 
-	sb.WriteString("# HELP loki_vl_proxy_request_phase_seconds Time one client request spent in each phase (parse, translate, cache, vl, proxy); a phase that did not run is not observed. proxy is the request's time minus vl and cache, so it includes parse and translate; parallel calls add up, so it is an estimate.\n")
+	sb.WriteString("# HELP loki_vl_proxy_request_phase_seconds Time one client request spent in each phase (parse, translate, cache, vl, proxy, shared_wait); a phase that did not run is not observed. shared_wait is the time the request waited for identical work in flight; proxy is the request's time minus vl, cache and shared_wait, so it includes parse and translate; parallel calls add up, so it is an estimate.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_request_phase_seconds histogram\n")
 	for _, route := range routes {
 		for i, phase := range flowPhases {

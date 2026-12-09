@@ -1122,6 +1122,7 @@ type Proxy struct {
 	drilldownSeriesLimitInstantSplit      time.Duration // -drilldown-series-limit-instant-split-interval: Loki's split_instant_metric_queries_by_interval; 0 = always warn
 	statsSplitMaxParts                    int           // -backend-stats-split-max-parts
 	statsSplitStreams                     *presenceSplitStreamCache
+	statsSplitActive                      atomic.Bool   // a split scan of this replica is in flight
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
@@ -1135,6 +1136,7 @@ type Proxy struct {
 	inventoryListingOK                    atomic.Int64       // cache-clock ns of the last listing read VictoriaLogs answered; 0 after a failure
 	inventoryGroup                        singleflight.Group // one fill per inventory bucket
 	inventoryCountGroup                   singleflight.Group // one row count per tenant, query and range at a time
+	inventoryScanTimes                    inventoryScanTimes // last bucket listing time per scope and tenant (budgetedInventoryCount)
 	selectCallsInFlight                   atomic.Int64       // VictoriaLogs select calls this replica has in flight
 	execLimits                            executionLimits
 	validationGroup                       singleflight.Group

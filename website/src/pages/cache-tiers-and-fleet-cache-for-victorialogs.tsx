@@ -160,7 +160,7 @@ export default function CacheTiersAndFleetCacheForVictoriaLogs(): ReactNode {
           <div className={styles.card}>
             <h2 className={styles.cardTitle}>Metrics that prove cache value</h2>
             <ul className={styles.list}>
-              <li>`loki_vl_proxy_cache_hits_by_endpoint` and `_misses_by_endpoint` by route.</li>
+              <li>`loki_vl_proxy_cache_hits_by_endpoint`, `_misses_by_endpoint` and `_shared_by_endpoint` (an identical request in flight answered it) by route.</li>
               <li>`loki_vl_proxy_window_cache_hit_total` and `_miss_total` for long-range queries.</li>
               <li>`loki_vl_proxy_window_fetch_seconds` and `_merge_seconds` for range-work cost.</li>
               <li>`loki_vl_proxy_peer_cache_hits_total`, `_misses_total`, and `_errors_total` for fleet behavior.</li>
