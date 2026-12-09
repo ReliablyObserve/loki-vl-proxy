@@ -52,6 +52,12 @@ const (
 	// passes grpc_server_max_send_msg_size, about 4.8 bytes per series (1 MiB: 218,000 series, 16 MB of JSON), so with
 	// the 64 MiB of the e2e stack about 14 million series, 1 GiB of JSON. The default is that size.
 	DefaultSeriesMaxResponseBytes = 1 << 30 // -series-max-response-bytes
+	// DefaultInventoryCountBudget (-inventory-count-budget) is longer than a bucket listing takes on a large tenant
+	// (0.1 to 1.8 s), so only a count that costs more than the listing it validates is cut.
+	DefaultInventoryCountBudget = 2 * time.Second
+	// DefaultInventoryCountSlowFor (-inventory-count-slow-for) bounds how long a bucket listed without its count may
+	// stay unconfirmed inside -max-metadata-cache-freshness (metadata_inventory_count_budget.go).
+	DefaultInventoryCountSlowFor = 5 * time.Minute
 	// DefaultMaxQueryLengthBytes is Loki's syntax.maxInputSize: Loki parses any
 	// shorter query, so the proxy must not reject one either.
 	DefaultMaxQueryLengthBytes = 128 << 10 // -max-query-length-bytes
@@ -106,6 +112,10 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxTextBytes int
 	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
 	MetadataSeriesReadRows int
+	// InventoryCountBudget is -inventory-count-budget and InventoryCountSlowFor -inventory-count-slow-for
+	// (metadata_inventory_count_budget.go); 0 turns each off.
+	InventoryCountBudget  time.Duration
+	InventoryCountSlowFor time.Duration
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -146,6 +156,9 @@ type ExecutionLimitsConfig struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	// InventoryCountBudget and InventoryCountSlowFor: 0 selects the default, a negative value turns it off.
+	InventoryCountBudget  time.Duration
+	InventoryCountSlowFor time.Duration
 }
 
 func defaultExecutionLimits() executionLimits {
@@ -185,6 +198,8 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
+		InventoryCountBudget:           DefaultInventoryCountBudget,
+		InventoryCountSlowFor:          DefaultInventoryCountSlowFor,
 	}
 }
 
@@ -237,6 +252,16 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	case cfg.MaxQueryPlanTime < 0:
 		limits.QueryPlanTime = 0
 	}
+	setDuration := func(dst *time.Duration, configured time.Duration) {
+		switch {
+		case configured > 0:
+			*dst = configured
+		case configured < 0:
+			*dst = 0
+		}
+	}
+	setDuration(&limits.InventoryCountBudget, cfg.InventoryCountBudget)
+	setDuration(&limits.InventoryCountSlowFor, cfg.InventoryCountSlowFor)
 	return limits
 }
 

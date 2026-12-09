@@ -80,6 +80,13 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 	if req.edge(gap[1]+1)-req.edge(gap[0]) < int64(presenceSplitMinRange) || parts < 2 {
 		return 1, "short"
 	}
+	return p.readSlotSplitParts(ctx, base, params, parts)
+}
+
+// readSlotSplitParts lowers parts to what VictoriaLogs' read slots allow, with the reason as the decision's outcome:
+// a split stats scan and a split raw-row read (ordered_json_rows_split.go) share these checks. base is the selector
+// whose streams over params' window are counted.
+func (p *Proxy) readSlotSplitParts(ctx context.Context, base string, params url.Values, parts int64) (int, string) {
 	if p.queryRangeBackendStressed() {
 		return 1, "adaptive"
 	}
@@ -169,12 +176,27 @@ func (p *Proxy) statsSplitFetch(ctx context.Context, req *statsExtentRequest, ga
 	return nil
 }
 
-// statsSplitFreeSlot takes, for a scan shorter than -backend-heavy-query-min-range (which as one call takes no
-// heavy-query slot), a slot only if one is free at once: ok is false when none is, and the scan stays one call (its
-// parts one after another would read slower than the one call). A heavy scan, or a proxy without the heavy-query
+// beginSplitRead marks the one split read of this replica (statsSplitActive) and takes its heavy-query slot when the
+// read as one call would take none (statsSplitFreeSlot): ok is false when another split read is in flight or no slot
+// is free at once, and the read stays one call. The caller clears statsSplitActive when its parts are read.
+func (p *Proxy) beginSplitRead(ctx context.Context, path string, params url.Values) (func(), bool) {
+	// Two reads that start together both find the replica idle: the second reads as one call.
+	if !p.statsSplitActive.CompareAndSwap(false, true) {
+		return nil, false
+	}
+	release, ok := p.statsSplitFreeSlot(ctx, path, params)
+	if !ok {
+		p.statsSplitActive.Store(false)
+	}
+	return release, ok
+}
+
+// statsSplitFreeSlot takes, for a read shorter than -backend-heavy-query-min-range (which as one call takes no
+// heavy-query slot), a slot only if one is free at once: ok is false when none is, and the read stays one call (its
+// parts one after another would read slower than the one call). A heavy read, or a proxy without the heavy-query
 // limiter, needs none here: ok with a nil release.
-func (p *Proxy) statsSplitFreeSlot(ctx context.Context, req *statsExtentRequest) (func(), bool) {
-	if p.heavyQueryLimiter == nil || isHeavyBackendRequest(statsQueryRangePath, req.params, p.backendHeavyQueryMinRange) {
+func (p *Proxy) statsSplitFreeSlot(ctx context.Context, path string, params url.Values) (func(), bool) {
+	if p.heavyQueryLimiter == nil || isHeavyBackendRequest(path, params, p.backendHeavyQueryMinRange) {
 		return nil, true
 	}
 	release, err := p.heavyQueryLimiter.acquireUntil(ctx, getOrgID(ctx), time.Now())

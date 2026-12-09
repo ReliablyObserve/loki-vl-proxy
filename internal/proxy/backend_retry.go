@@ -31,6 +31,10 @@ import (
 // repeated either, since the attempt already used the time a slow VictoriaLogs
 // had.
 //
+// This is the one retry of VictoriaLogs reads. A caller above it (the window
+// reads of query_range) repeats a failed read only when readRepeatable allows
+// it: never a failure this retry already repeated, and never a deadline.
+//
 // The retries are bounded three ways so they cannot amplify an overload:
 // a small attempt count and a total wait per call, a budget that earns a
 // fraction of a retry for every call and spends one per retry (a sustained
@@ -62,7 +66,84 @@ const (
 	backendRetryExhausted    = "exhausted"     // tries, wait or the request's deadline ran out; the last answer is returned
 	backendRetryBudgetDenied = "budget_denied" // the retry budget was empty
 	backendRetryBreakerOpen  = "breaker_open"  // the circuit breaker was not closed
+
+	// backendRetryReasonOp counts every repeated read by why it was repeated
+	// (outcome = retryReason): loki_vl_proxy_internal_operation_total{operation="backend_retry_reason"}.
+	backendRetryReasonOp = "backend_retry_reason"
 )
+
+// retryReason names why a failed read is repeated: status_<code> for an
+// answer, deadline for a read that ran out of time (query_range windows read
+// again with fewer in parallel), transport for a call that got no answer.
+func retryReason(resp *http.Response, err error) string {
+	if err == nil && resp != nil {
+		return "status_" + strconv.Itoa(resp.StatusCode)
+	}
+	return retryReasonOf(err)
+}
+
+// retryReasonOf is retryReason for a failure a caller holds as an error.
+func retryReasonOf(err error) string {
+	var sc httpStatusCoder
+	if errors.As(err, &sc) {
+		return "status_" + strconv.Itoa(sc.StatusCode())
+	}
+	if sameDeadlineFailure(err) {
+		return "deadline"
+	}
+	return "transport"
+}
+
+// sameDeadlineFailure reports a read that ended at a deadline: its own context
+// or timeout ran out, or a front proxy answered 504 when its timeout passed. A
+// repeat would wait for the same deadline again.
+func sameDeadlineFailure(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if ne, ok := asType[net.Error](err); ok && ne.Timeout() {
+		return true
+	}
+	var sc httpStatusCoder
+	return errors.As(err, &sc) && sc.StatusCode() == http.StatusGatewayTimeout
+}
+
+// retriedByBackendRead reports whether doBackendRead already repeated the read
+// that failed with err (retries on, and a failure it repeats).
+func (p *Proxy) retriedByBackendRead(err error) bool {
+	if p.backendRetry == nil {
+		return false
+	}
+	var sc httpStatusCoder
+	if errors.As(err, &sc) {
+		_, transient := transientBackendFailure(&http.Response{StatusCode: sc.StatusCode(), Header: http.Header{}}, nil)
+		return transient
+	}
+	_, transient := transientBackendFailure(nil, err)
+	return transient
+}
+
+// backendLost reports a failure that says the backend could not be reached
+// (a 502 from a front proxy that lost it, or a call that got no answer), as
+// opposed to an overloaded one (429, 503) or a deadline: fewer reads at once
+// cannot fix it.
+func backendLost(err error) bool {
+	var sc httpStatusCoder
+	if errors.As(err, &sc) {
+		return sc.StatusCode() == http.StatusBadGateway
+	}
+	_, transient := transientBackendFailure(nil, err)
+	return transient
+}
+
+// readRepeatable reports whether a caller above doBackendRead may send a read
+// that failed with err once more: a failure retryable says a repeat may fix,
+// that is no deadline (a repeat waits for the same one) and that doBackendRead
+// did not repeat already (it spent the retries and the waits the read may
+// have), while ctx still runs.
+func (p *Proxy) readRepeatable(ctx context.Context, err error, retryable func(error) bool) bool {
+	return err != nil && ctx.Err() == nil && retryable(err) && !sameDeadlineFailure(err) && !p.retriedByBackendRead(err)
+}
 
 // retryBudget lets retries be a fraction of the calls: a call earns ratio of a
 // retry (capped at the burst) and a retry spends one. Counts are in thousandths
@@ -266,6 +347,7 @@ func (p *Proxy) doBackendRead(req *http.Request, client *http.Client) (*http.Res
 			return resp, err
 		}
 		p.logBackendRetry(sent, resp, err, attempt+1, wait)
+		p.observeInternalOperation(ctx, backendRetryReasonOp, retryReason(resp, err), wait)
 		discardBackendAnswer(resp)
 		p.observeInternalOperation(ctx, backendRetryOp, backendRetryRetried, wait)
 		timer := time.NewTimer(wait)

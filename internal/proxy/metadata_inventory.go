@@ -522,6 +522,18 @@ func inventoryBucketKey(base string, seg inventorySegment) string {
 	return base + ":" + metadataInventoryLevels[seg.level].String() + ":" + strconv.FormatInt(seg.start, 10)
 }
 
+// listingCountable reports whether the buckets of a listing of query are
+// confirmed by row counts. A scope whose counts ran past their budget lists
+// without counting, and lists its live buckets again on the slow schedule
+// (metadata_inventory_count_budget.go), which the returned context carries.
+func (p *Proxy) listingCountable(ctx context.Context, query string) (context.Context, bool) {
+	_, countable := inventoryQueryShape(query)
+	if countable && p.inventoryCountSlow(ctx, query) {
+		return withInventoryCountSlow(ctx), false
+	}
+	return ctx, countable
+}
+
 // fetchVLListing returns a VictoriaLogs metadata listing with hits, in
 // VictoriaLogs' order, from the bucket inventory when the listing allows it.
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
@@ -533,7 +545,7 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	if !ok {
 		return p.fetchVLListingOnce(ctx, path, params)
 	}
-	_, countable := inventoryQueryShape(params.Get("query"))
+	ctx, countable := p.listingCountable(ctx, params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
 	ctx, oversize := p.inventoryListingMarker(ctx, base)
 	if oversize {
@@ -1376,7 +1388,7 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 	}
 	key := inventoryBucketKey(base, seg)
 	entry, ok := p.loadInventoryEntry(ctx, key)
-	if ok && !forced && p.inventoryEntryFresh(path, seg, entry) {
+	if ok && !forced && p.inventoryEntryFresh(path, seg, entry) && !p.countSlowStale(ctx, seg, entry) {
 		return entry.items(), "cached", nil
 	}
 	flightKey := key
@@ -1386,40 +1398,6 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 	// A capped fill fails where an uncapped one succeeds, so the two never
 	// share a flight.
 	flightKey += responseCapKeySuffix(ctx)
-	type result struct {
-		items   []vlValueHits
-		outcome string
-	}
-	fill := func() (interface{}, error) {
-		// Another listing's fill of this bucket may have ended between the
-		// lookup above and this flight: use the entry it stored instead of
-		// reading the bucket again.
-		if again, found := p.peekLocalInventoryEntry(ctx, key); found && !forced && (!ok || again.Checked > entry.Checked) && p.inventoryEntryFresh(path, seg, again) {
-			return result{again.items(), "cached"}, nil
-		}
-		if ok {
-			if !forced {
-				if confirmed := p.revalidateInventoryEntry(ctx, key, entry, seg, params, countable); confirmed {
-					return result{entry.items(), "revalidated"}, nil
-				}
-			}
-		} else if merged, composed := p.composeInventoryEntry(ctx, path, base, seg); composed {
-			if err := p.storeInventoryEntry(ctx, key, merged); err != nil {
-				return nil, err
-			}
-			return result{merged.items(), "cached"}, nil
-		}
-		// An empty 5m or 1m bucket that a run count found rows in is
-		// counted too (the run's count is cached), so it leaves the run.
-		fresh, err := p.scanInventoryBucket(ctx, path, params, seg, countable && (seg.level <= 1 || ok && len(entry.Values) == 0), longListing && seg.level == 0)
-		if err != nil {
-			return nil, err
-		}
-		if err := p.storeInventoryEntry(ctx, key, fresh); err != nil {
-			return nil, err
-		}
-		return result{fresh.items(), "scanned"}, nil
-	}
 	// A fill is shared by every request that needs the bucket at that moment
 	// and runs under its leader's context. When the leader goes away (Grafana
 	// cancels the previous refresh) or is refused, a follower whose own
@@ -1429,16 +1407,60 @@ func (p *Proxy) fetchInventorySegment(ctx context.Context, path string, params u
 		led := false // singleflight reports shared to the leader too
 		v, err, _ := p.inventoryGroup.Do(flightKey, func() (interface{}, error) {
 			led = true
-			return fill()
+			return p.fillInventorySegment(ctx, path, params, base, key, seg, entry, ok, countable, longListing, forced)
 		})
 		if err == nil {
-			r := v.(result)
+			r := v.(inventoryFill)
 			return r.items, r.outcome, nil
 		}
 		if attempt >= 2 || ctx.Err() != nil || !inheritedFailure(err, !led) || (led && errors.Is(err, context.DeadlineExceeded)) {
 			return nil, "", err
 		}
 	}
+}
+
+// inventoryFill is the answer of one shared fill of an inventory bucket.
+type inventoryFill struct {
+	items   []vlValueHits
+	outcome string
+}
+
+// fillInventorySegment fills a bucket that is not cached fresh: entry, with ok
+// set, is the stale entry fetchInventorySegment looked up.
+func (p *Proxy) fillInventorySegment(ctx context.Context, path string, params url.Values, base, key string, seg inventorySegment, entry inventoryEntry, ok, countable, longListing, forced bool) (inventoryFill, error) {
+	// Another listing's fill of this bucket may have ended between the
+	// lookup above and this flight: use the entry it stored instead of
+	// reading the bucket again.
+	if again, found := p.peekLocalInventoryEntry(ctx, key); found && !forced && (!ok || again.Checked > entry.Checked) && p.inventoryEntryFresh(path, seg, again) && !p.countSlowStale(ctx, seg, again) {
+		return inventoryFill{again.items(), "cached"}, nil
+	}
+	if ok {
+		if !forced {
+			if confirmed := p.revalidateInventoryEntry(ctx, key, entry, seg, params, countable); confirmed {
+				return inventoryFill{entry.items(), "revalidated"}, nil
+			}
+		}
+	} else if merged, composed := p.composeInventoryEntry(ctx, path, base, seg); composed {
+		if err := p.storeInventoryEntry(ctx, key, merged); err != nil {
+			return inventoryFill{}, err
+		}
+		return inventoryFill{merged.items(), "cached"}, nil
+	}
+	// An empty 5m or 1m bucket that a run count found rows in is
+	// counted too (the run's count is cached), so it leaves the run.
+	counted := seg.level <= 1 || ok && len(entry.Values) == 0
+	fresh, err := p.scanInventoryBucket(ctx, path, params, seg, countable && counted, longListing && seg.level == 0)
+	if err != nil {
+		return inventoryFill{}, err
+	}
+	if counted && fresh.Rows < 0 && isInventoryCountSlow(ctx) {
+		// Its count was skipped: listed again on the slow schedule.
+		fresh.Rows = inventoryRowsUncounted
+	}
+	if err := p.storeInventoryEntry(ctx, key, fresh); err != nil {
+		return inventoryFill{}, err
+	}
+	return inventoryFill{fresh.items(), "scanned"}, nil
 }
 
 // inheritedFailure reports errors that belong to another request than the
@@ -1619,6 +1641,13 @@ func (p *Proxy) inventoryEntryFresh(path string, seg inventorySegment, e invento
 			if negative := p.metadataNegativeTTL(); negative < after {
 				after = negative
 			}
+		}
+	}
+	if e.Rows == inventoryRowsUncounted {
+		// Listed while its count was skipped: inside the live window it is
+		// listed again after -inventory-count-slow-for.
+		if _, slowFor := p.inventoryCountBounds(context.Background()); p.uncountedDue(seg, e, slowFor) {
+			return false
 		}
 	}
 	return now-e.Checked < int64(after)
@@ -1808,6 +1837,7 @@ func (p *Proxy) composeInventoryEntry(ctx context.Context, path, base string, se
 	size := int64(metadataInventoryLevels[child])
 	parts := make([][]vlValueHits, 0, (seg.end-seg.start)/size)
 	rows := int64(0)
+	uncounted := false
 	checked := cache.Now().UnixNano()
 	for i, n := int64(0), halfOpenStepCount(seg.start, seg.end, size); i < n; i++ {
 		start := seg.start + i*size
@@ -1831,12 +1861,19 @@ func (p *Proxy) composeInventoryEntry(ctx context.Context, path, base string, se
 		if e.Checked < checked {
 			checked = e.Checked
 		}
-		if rows >= 0 && e.Rows >= 0 {
+		switch {
+		case e.Rows == inventoryRowsUncounted:
+			uncounted = true
+			rows = -1
+		case rows >= 0 && e.Rows >= 0:
 			rows += e.Rows
-		} else {
+		default:
 			rows = -1
 		}
 		parts = append(parts, e.items())
+	}
+	if uncounted {
+		rows = inventoryRowsUncounted
 	}
 	merged := newInventoryEntry(mergeVLValueHits(parts...), rows, time.Unix(0, checked))
 	return merged, true
@@ -1851,8 +1888,11 @@ func (p *Proxy) scanInventoryBucket(ctx context.Context, path string, params url
 	if count {
 		// Any count taken before the scan will do: a count lower than the
 		// rows the scan saw only forces an earlier rescan.
-		if n, _, err := p.countInventoryRows(ctx, params.Get("query"), seg, 0); err == nil {
+		switch n, _, err := p.countInventoryRows(ctx, params.Get("query"), seg, 0); {
+		case err == nil:
 			rows = n
+		case errors.Is(err, errInventoryCountSlow):
+			rows = inventoryRowsUncounted // past the count budget (metadata_inventory_count_budget.go)
 		}
 	}
 	checked := cache.Now()
@@ -1985,17 +2025,23 @@ func (p *Proxy) countInventoryRowsOnce(ctx context.Context, query string, seg in
 	}
 	began := time.Now()
 	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
-	resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
+	var body []byte
+	var status int
+	err := p.budgetedInventoryCount(ctx, query, func(ctx context.Context) error {
+		resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		status = resp.StatusCode
+		body, err = readBodyLimited(resp.Body, 64<<10)
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
-	body, err := readBodyLimited(resp.Body, 64<<10)
-	if err != nil {
-		return 0, err
-	}
-	if resp.StatusCode >= 400 {
-		return 0, fmt.Errorf("inventory row count: status %d", resp.StatusCode)
+	if status >= 400 {
+		return 0, fmt.Errorf("inventory row count: status %d", status)
 	}
 	// VictoriaLogs answers a count over any range, empty or not, with one
 	// row; anything else leaves the bucket unconfirmed.

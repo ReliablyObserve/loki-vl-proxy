@@ -188,7 +188,9 @@ extraArgs:
   # parallel parts on its bucket grid, under one heavy-query slot. It splits only
   # while this replica runs no other heavy call or split scan and VictoriaLogs'
   # /metrics shows no select for other clients and two free select slots per
-  # part; otherwise the scan is one call. Set 1 to read every scan as one call.
+  # part; otherwise the scan is one call. The raw-row read of a `| json` or
+  # `| logfmt` metric over at least 1h is read in up to as many time parts under
+  # the same checks. Set 1 to read every scan and raw-row read as one call.
   backend-stats-split-max-parts: "4"
   # Long-range metadata listings (stream_field_names, stream_field_values,
   # field_names, field_values, streams at or above backend-heavy-query-min-range:
@@ -515,6 +517,8 @@ extraArgs:
   # max-stats-cache-freshness: "10m"          # Loki max_stats_cache_freshness: an instant /index/volume is summed from cached UTC-aligned segments; segments ending within this window of now are read from VictoriaLogs on every request; 0 caches all but the newest minute
   # metadata-max-staleness: "10s"             # longest a near-now /labels or /label/{name}/values answer may lag VictoriaLogs while its edge refresh runs in the background (from the start of the read behind it); past it the request waits for VictoriaLogs; 0 keeps every answer exact (Loki never lags)
   # metadata-edge-refresh-budget: "100ms"      # how long such a request waits for its edge refresh before it gets the last answer within metadata-max-staleness; idle VictoriaLogs answers in 5-40 ms
+  # inventory-count-budget: "2s"              # longest wait for one row count that validates a cached label inventory bucket beyond the time a listing of the same scope takes (a count is cut only once it runs longer than the listing it replaces); past it the bucket is listed without the count (same answer); 0 waits for every count
+  # inventory-count-slow-for: "5m"             # a scope whose count ran past the budget lists without counting this long; its cached buckets inside max-metadata-cache-freshness are listed again once their last read is this old, so a backfilled stream appears within it; 0 marks no scope slow
   # drilldown-max-staleness: "5m"             # longest a Logs Drilldown answer may lag VictoriaLogs when its moved window is answered from the last answer of the same view (labels, label values, detected labels/fields, instant volume, index stats) while the read completes in the background; per tenant as drilldown_max_staleness; 0 keeps every Drilldown answer exact
   # drilldown-answer-budget: "1s"              # how long such a Drilldown request waits for its VictoriaLogs read before it gets that last answer
   # drilldown-max-background-refreshes: 16     # most detached VictoriaLogs reads such requests leave running per replica (half per tenant); 0 = no bound
