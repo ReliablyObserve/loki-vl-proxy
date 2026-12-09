@@ -274,6 +274,8 @@
     "profiles/stage-field-exposure | compare:exact",
     "profiles/stage-field-exposure | perf",
     "profiles/stage-field-exposure | query",
+    "profiles/stored-fields-structured-metadata | compare:exact",
+    "profiles/stored-fields-structured-metadata | query",
     "profiles/stream-selector-regexp-anchoring | compare:observed",
     "profiles/stream-selector-regexp-anchoring | gap:fixed",
     "profiles/stream-selector-regexp-anchoring | perf",
@@ -3086,6 +3088,7 @@
     "internal/proxy/stage_field_exposure_test.go | profiles/label-filter-on-line-field",
     "internal/proxy/stage_field_exposure_test.go | profiles/parsed-fields-without-parser",
     "internal/proxy/stage_field_exposure_test.go | profiles/stage-field-exposure",
+    "internal/proxy/stage_field_exposure_test.go | profiles/stored-fields-structured-metadata",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-backend-failure-status",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-backend-text",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-proxy-limit-status",
@@ -4462,7 +4465,7 @@
       "any": 54,
       "api": 131,
       "drilldown": 79,
-      "explore": 312,
+      "explore": 313,
       "grafana-datasource": 4,
       "operator": 17
     },
@@ -4489,7 +4492,7 @@
     "shape_covers_distinct": 140,
     "shapes_path_only": 10,
     "unwired_items": 159,
-    "wired_items": 586
+    "wired_items": 587
   },
   "gates": [
     "A/B shape selection",

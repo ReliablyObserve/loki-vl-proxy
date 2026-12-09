@@ -378,6 +378,78 @@ func TestLogQuery_LabelFilterOnLineFieldLikeLoki(t *testing.T) {
 	}
 }
 
+// TestLogQuery_LabelFilterOnStoredFieldWithDeclaration: with
+// -structured-metadata-series-identity the operator declares that every stored
+// field beside the stream fields is the row's structured metadata, which Loki
+// reads before any parser (rows reach VictoriaLogs with the line stored as
+// sent, nothing parsed the line into fields at ingest). A label filter before a
+// parser then reads the stored field VictoriaLogs matched: no row is dropped
+// for a key of the JSON line, and such a field is structured metadata until a
+// parser exposes the key, after which it is the parsed label as before.
+//
+// conformance: profiles/stored-fields-structured-metadata, profiles/label-filter-on-line-field, loki_api_v1_query_range
+func TestLogQuery_LabelFilterOnStoredFieldWithDeclaration(t *testing.T) {
+	backend := &stageFieldsBackend{}
+	srv := httptest.NewServer(backend)
+	defer srv.Close()
+	for _, path := range []string{"buffered", "streamed", "windowed"} {
+		p := lineFieldsProxy(t, srv.URL, path)
+		p.structuredMetadataSeries = true
+		// VictoriaLogs evaluated every filter on the stored field (the test
+		// backend returns the row as matched); the proxy drops none of them.
+		for _, query := range []string{
+			`{app="gen"} | user="u1"`,
+			`{app="gen"} | user=~"u.*"`,
+			`{app="gen"} | status > 100`,
+			`{app="gen"} | svc_name="api"`,
+			`{app="gen"} | user="u1" | json`,
+			`{app="gen"} | json user | status="200"`,
+			`{app="gen"} | json | user="u1"`,
+			`{app="gen"} | user!="u1"`,
+			`{app="gen"} | k8s_pod_name="pod-1"`,
+			`{app="lf"} | user="u1"`,
+			`{app="lf"} | logfmt user | status="200"`,
+		} {
+			for _, categorize := range []bool{true, false} {
+				if got := len(stageRows(t, p, query, categorize)); got != 1 {
+					t.Errorf("%s %s (categorize-labels %v): %d rows, want 1", path, query, categorize, got)
+				}
+			}
+		}
+		// A request longer than the split interval (15m here) takes the
+		// windowed path's own shape (newLogQueryShape), which carries the
+		// declaration too; the test backend answers the row in every window.
+		if path == "windowed" {
+			q := url.Values{}
+			q.Set("query", `{app="gen"} | user="u1"`)
+			q.Set("start", "1790870000000000000")
+			q.Set("end", "1790872320000000000")
+			q.Set("limit", "10")
+			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
+			w := httptest.NewRecorder()
+			p.handleQueryRange(w, req)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"login ok`) {
+				t.Errorf("windowed, three windows: status %d, body %s", w.Code, w.Body.String()[:min(200, len(w.Body.String()))])
+			}
+		}
+		// Before a parser the stored fields are structured metadata, a parser
+		// still exposes the line's keys as parsed labels.
+		for query, want := range map[string]stageRow{
+			`{app="gen"} | user="u1"`:        {sm: []string{"k8s_pod_name", "msg", "status", "svc_name", "trace_id", "user"}, parsed: []string{}},
+			`{app="gen"} | json | user="u1"`: {sm: []string{"k8s_pod_name", "trace_id"}, parsed: []string{"msg", "status", "svc_name", "user"}},
+			`{app="gen"} | json user`:        {sm: []string{"k8s_pod_name", "msg", "status", "svc_name", "trace_id"}, parsed: []string{"user"}},
+		} {
+			rows := stageRows(t, p, query, true)
+			if len(rows) != 1 {
+				t.Fatalf("%s %s: %d rows, want 1", path, query, len(rows))
+			}
+			if !reflect.DeepEqual(rows[0].sm, want.sm) || !reflect.DeepEqual(rows[0].parsed, want.parsed) {
+				t.Errorf("%s %s: structured metadata %v parsed %v, want %v and %v", path, query, rows[0].sm, rows[0].parsed, want.sm, want.parsed)
+			}
+		}
+	}
+}
+
 // TestBackendLogQuery_LineFormatLeftToProxy: in the Loki-compatible profile
 // VictoriaLogs is not asked to rewrite the line for a line_format nothing
 // later reads; the proxy renders it from the labels Loki has. A line_format

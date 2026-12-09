@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `-structured-metadata-series-identity`, a log query in the Loki-compatible profile reads a label filter before any parser from the stored field, as Loki reads structured metadata: `{app="api"} | action="refund"` on lines whose JSON body also carries an `action` key answered no lines (every row VictoriaLogs matched was dropped as content of the line no stage had exposed, and the refill pages were dropped too), while Loki answered the lines whose metadata matched. The declaration states that nothing parsed the line into fields at ingest, so such a field is the row's structured metadata; the row is kept on the single-request, streamed and windowed paths (a request longer than `-query-range-split-interval` builds its own exposure), and the field is reported as structured metadata until a parser exposes the key, after which it is the parsed label as before. Without the flag nothing changes (registry `profiles/stored-fields-structured-metadata`, `TestLogQuery_LabelFilterOnStoredFieldWithDeclaration`).
+
 ## [2.449.0] - 2026-12-09
 
 ### Performance
