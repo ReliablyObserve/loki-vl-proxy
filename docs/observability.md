@@ -1115,6 +1115,21 @@ the same tenant scope and text (the `-numeric-filter-probe-*` flags). A duration
 A rising `read_unmarked` share shows queries answered without Loki's conversion errors; `lookup_unconfirmed` should
 stay near zero.
 
+The marked range read of such a metric (`stats_query_range`) unpacks only the fields its pipes read:
+`| unpack_json fields (method, status, ...) keep_original_fields` in place of `| unpack_json`, which writes every key of
+every line. The proxy builds this read from the query plan's typed tree, never from the outgoing text, and only where
+the route that sends the read builds its stats from typed parts: a step equal to the range, and the bucket read of a
+count over a step shorter or longer than the range. Every other read keeps the whole unpack: an instant query, a
+binary operation of two filtered operands, a `bytes_over_time` or `bytes_rate` bucket read (it reads `_msg`), a read of
+`_time`, `_stream` or a wildcard, a field name that is not letters, digits and underscores (a label with an underscore
+is also read from its hyphen spelling, so it keeps the whole unpack), or a pipe the analysis has no rule for. The lookup of the rows a projected read marks reads the same projected unpack, so a line with a `_time` key is found at its own time; the first-slice probe and the raw-row routes read the whole unpack.
+`loki_vl_proxy_internal_operation_total` with `operation="stats_unpack_projection"` counts the marked range reads:
+
+| `outcome` | Counted when |
+|---|---|
+| `projected` | the read was sent with the projected unpack |
+| `whole` | the read was sent with the whole unpack |
+
 ### Patterns Snapshot Metrics
 
 These metrics track the proxy-side pattern cache and snapshot lifecycle.

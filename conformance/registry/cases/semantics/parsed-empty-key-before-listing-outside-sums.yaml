@@ -13,7 +13,8 @@ why: |
 
   Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0):
     - log queries over a number comparison, which drop the lines Loki keeps;
-    - a metric without a sum, `sum without`, and a sum grouped by the compared key (`sum by (status)`);
+    - a metric without a sum, `sum without`, and the instant request of a sum grouped by the compared key
+      (`sum by (status)`; its range reads keep the stored fields, quality/numeric-filter-unpack-projection);
     - a sum over an unwrap (`sum by (method) (sum_over_time(... | unwrap n [5m]))`);
     - not an empty key but the same listing: log queries over a key with a number under a stream label of its name
       (`{app="b"} | json | status >= 500`), which Loki compares by the stream label.
