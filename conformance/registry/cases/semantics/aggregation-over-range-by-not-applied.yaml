@@ -1,5 +1,5 @@
 id: semantics/aggregation-over-range-by-not-applied
-title: A vector aggregation over a range aggregation with its own by is applied (fixed)
+title: A vector aggregation over a range aggregation with its own by is applied (open for avg_over_time)
 pending: true
 proves:
   - metric-series-identity
@@ -42,6 +42,16 @@ why: |
   A range aggregation with no parser keeps the translator (its series also
   split by structured metadata, metric-identity/structured-metadata-splits-series),
   and so do sum_over_time, count_over_time, rate and the other range functions.
+
+  Still open: on the bench stack (VictoriaLogs v1.54.0 and Loki 3.7.10, the
+  generator's payment-service, 1h, 6h and 24h, both Loki profiles), `min by
+  (namespace) (avg_over_time({app="payment-service"} | logfmt | unwrap amount
+  [5m]) by (namespace, app))` answers Loki's one series but values about 11%
+  above Loki's (sums 3.61e6 against 3.24e6 at 1h). The differential's fixture
+  writes every series of a (ns, app) group at one cadence, so a window's mean
+  over the group's lines and the mean of its series' means agree there; the
+  generator's series are uneven, the likely cause (not yet proven). max, first_over_time and the nests
+  (VC1, VC2, VC3 of the bench set vector-chain) equal Loki on the stack.
 corpus:
   size: 4
   dimensions:
@@ -63,8 +73,7 @@ compare:
   expect: |
     One series per app with the sum of the pods' deviations, as Loki.
 gap:
-  status: fixed
-  fixed_by: "#2100"
+  status: open
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower/vector_chain.go (VectorChainOf) + internal/proxy/vector_chain.go (serveVectorChain, foldVectorChain)'

@@ -137398,7 +137398,6 @@
       "warm_p50": 0.03
     }
   ],
-  "semantics/stddev-stdvar-parsed-label-series-identity": [],
   "semantics/stream-grouped-sum-skips-parsers": [
     {
       "baseline": "release",

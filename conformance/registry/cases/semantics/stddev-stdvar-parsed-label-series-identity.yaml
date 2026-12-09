@@ -38,20 +38,27 @@ why: |
   parsed label for a plain `sum by (route)` too.
   Measured over a parsed label's unwrapped value (Loki 3.7.10's engine against
   VictoriaLogs v1.54.0 and v1.49.0, TestVectorChainsMatchLoki,
-  internal/querycorpus). The operand of a `by` a parsed label is the stats form
-  grouped by the series hash (the grouping labels and __lvp_sid, one stats
-  request, no raw read); over max_over_time it is the min by form, whose first
-  stats pipe keeps each series' maximum where the max by form folded the rows
-  with no series hash; on a range longer than the step the hash is written ahead
-  of the unwrap gate, so each series' buckets merge into Loki's windows before the
-  deviation folds the series. `stddev by (pod) (last_over_time(... | logfmt |
-  unwrap amount [5m]))` and `stdvar by (app) (max_over_time(... | logfmt | unwrap
-  amount [5m]))` match on 8 of 8 runs (6 and 0 before), with one stats request
-  per run as before. `stddev by (level) (stddev_over_time(... | json |= "error" |
-  status >= 500 | unwrap duration_ms | __error__="" [5m]))` matches on 4 of 8 (2
-  before): with a step as long as the range or longer the series lose the parsed
-  level (one unlabeled series where Loki answers one per level), and its instant
-  kind reads raw rows on this route; it stays open.
+  internal/querycorpus): `stddev by (pod) (last_over_time(... | logfmt | unwrap
+  amount [5m]))` matches on 6 of 8 runs (not with a step shorter than the
+  range), `stddev by (level) (stddev_over_time(... | json |= "error" | status
+  >= 500 | unwrap duration_ms | __error__="" [5m]))` on 2 of 8 (the instant
+  ones) and `stdvar by (app) (max_over_time(... | logfmt | unwrap amount [5m]))`
+  on none. Evaluating the range aggregation at the root and folding the
+  deviation over its answer matches all 24 runs, but on a cold proxy it sends
+  three VictoriaLogs requests where this route sends one (a field listing and
+  a level probe before the stats read) on three of the four kinds, and reads
+  every row of the window (one raw read) where this route reads stats on the
+  others and on every kind of the `stddev by (level)` shape, so it is not the
+  route. A stats form grouped by the series hash (this route's form with a min
+  by over max_over_time, and the series hash written ahead of the unwrap gate on
+  a range longer than the step) matched in-process on 8 of 8 runs for the
+  last_over_time and max_over_time shapes and 4 of 8 for the level shape, with
+  one stats request and no raw read; on the bench stack (payment-service and
+  api-gateway, 1h/6h/24h, VictoriaLogs v1.54.0) it answered 500 where this
+  route answers 200 at 6h and 24h (the per-series operand answer passes
+  -backend-max-buffered-response-bytes, 64 MiB), and at 1h it took 0.66 to
+  0.72 s warm against 0.07 to 0.18 s on this route and 0.03 s on Loki. It is not
+  the route either; the difference stays open.
 corpus:
   size: 3
   dimensions:
@@ -106,10 +113,3 @@ gap:
     - "e4df1418"
     - 'cda4430c'
     - '31acd443'
-perf:
-  max_ratio: 2.0
-  target_ratio: 1.0
-  modes: [cold, warm, refresh]
-  locked: false
-  locked_since: null
-  effort_exception: null

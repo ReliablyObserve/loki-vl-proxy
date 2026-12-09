@@ -432,7 +432,7 @@
     "semantics/aggregation-over-binary-dropped | perf",
     "semantics/aggregation-over-binary-dropped | query",
     "semantics/aggregation-over-range-by-not-applied | compare:observed",
-    "semantics/aggregation-over-range-by-not-applied | gap:fixed",
+    "semantics/aggregation-over-range-by-not-applied | gap:open",
     "semantics/aggregation-over-range-by-not-applied | perf",
     "semantics/aggregation-over-range-by-not-applied | query",
     "semantics/approx-topk-errors-differ | compare:observed",
@@ -1263,7 +1263,6 @@
     "semantics/stddev-stdvar-over-time-step-bucket | query",
     "semantics/stddev-stdvar-parsed-label-series-identity | compare:observed",
     "semantics/stddev-stdvar-parsed-label-series-identity | gap:open",
-    "semantics/stddev-stdvar-parsed-label-series-identity | perf",
     "semantics/stddev-stdvar-parsed-label-series-identity | query",
     "semantics/stdvar-grouped-binary-marker | compare:observed",
     "semantics/stdvar-grouped-binary-marker | gap:fixed",
@@ -2884,7 +2883,6 @@
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-name-before-parenthesis-accepted",
     "internal/proxy/plan_spellings_loki_test.go | semantics/unwrap-unknown-conversion-function-accepted",
     "internal/proxy/post_aggregation_physical_test.go | architecture-syntax-package-layering",
-    "internal/proxy/post_aggregation_physical_test.go | semantics/stddev-stdvar-parsed-label-series-identity",
     "internal/proxy/presence_scan_split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/proxy_helpers_test.go | semantics/absent-over-time-semantics",
     "internal/proxy/proxy_test.go | semantics/error-layer-silent-success",
@@ -3623,7 +3621,6 @@
     "internal/queryplan/lower/detected_level_ast_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/detected_level_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/detected_level_test.go | semantics/level-filter-after-stage",
-    "internal/queryplan/lower/deviation_series_hash_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/drop_blank_test.go | semantics/drop-matcher-later-stage-reads-dropped-value",
     "internal/queryplan/lower/exotic_field_names_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/queryplan/lower/exotic_field_names_test.go | semantics/translator-writes-reserved-field-names",
@@ -4462,12 +4459,12 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1085,
+      "go": 1084,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 167,
+      "explore": 166,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4481,10 +4478,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 142,
+    "shape_covers_distinct": 141,
     "shapes_path_only": 10,
-    "unwired_items": 158,
-    "wired_items": 586
+    "unwired_items": 159,
+    "wired_items": 585
   },
   "gates": [
     "A/B shape selection",
@@ -4605,7 +4602,6 @@
     "explore-renamed-key-beside-stream-label",
     "explore-sliding-sum-without-stream-fold",
     "explore-stddev-by-app",
-    "explore-stddev-parsed-label",
     "explore-stddev-parsed-method",
     "explore-stddev-trailing-by",
     "explore-stdvar-without-pod",
@@ -5150,9 +5146,6 @@
     "control/stream-label count by app",
     "control/topk rate by app",
     "control/ungrouped rate",
-    "deviation-series-hash/SD1 stddev by pod over last_over_time, logfmt",
-    "deviation-series-hash/SD2 stdvar by app over max_over_time, logfmt",
-    "deviation-series-hash/SD3 stddev by pod over avg_over_time, json",
     "drilldown-breakdown-exact/DB1 label breakdown pod",
     "drilldown-breakdown-exact/DB2 label breakdown namespace",
     "drilldown-breakdown-exact/DB3 json field breakdown user_id",

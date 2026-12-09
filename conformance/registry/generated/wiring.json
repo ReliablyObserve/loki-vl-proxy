@@ -86,7 +86,6 @@
       "internal/queryplan/lower/binop_vector_test.go",
       "internal/queryplan/lower/detected_level_ast_test.go",
       "internal/queryplan/lower/detected_level_test.go",
-      "internal/queryplan/lower/deviation_series_hash_test.go",
       "internal/queryplan/lower/extract_test.go",
       "internal/queryplan/lower/format_loki_test.go",
       "internal/queryplan/lower/format_test.go",
@@ -2985,9 +2984,6 @@
       "internal/proxy/stdvar_grouped_binary_test.go",
       "internal/querycorpus/stddev_stdvar_loki_diff_test.go",
       "test/e2e-compat/stdvar_over_time_binary_marker_test.go"
-    ],
-    "semantics/stddev-stdvar-parsed-label-series-identity": [
-      "internal/proxy/post_aggregation_physical_test.go"
     ],
     "semantics/stdvar-grouped-binary-marker": [
       "internal/proxy/stdvar_grouped_binary_test.go",
@@ -6116,8 +6112,7 @@
       "semantics/unwrap-unknown-conversion-function-accepted"
     ],
     "internal/proxy/post_aggregation_physical_test.go": [
-      "architecture-syntax-package-layering",
-      "semantics/stddev-stdvar-parsed-label-series-identity"
+      "architecture-syntax-package-layering"
     ],
     "internal/proxy/presence_scan_split_test.go": [
       "semantics/ungrouped-mixed-parser-sum-filter"
@@ -7418,9 +7413,6 @@
     "internal/queryplan/lower/detected_level_test.go": [
       "architecture-syntax-package-layering",
       "semantics/level-filter-after-stage"
-    ],
-    "internal/queryplan/lower/deviation_series_hash_test.go": [
-      "architecture-syntax-package-layering"
     ],
     "internal/queryplan/lower/drop_blank_test.go": [
       "semantics/drop-matcher-later-stage-reads-dropped-value"
@@ -8888,7 +8880,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1088,
+  "tests_with_markers": 1087,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9018,6 +9010,7 @@
     "semantics/set-union-parserless-unwrap-average-values",
     "semantics/sort-offset-ratio-evaluation-failure",
     "semantics/sort-over-keep-read-as-log-query",
+    "semantics/stddev-stdvar-parsed-label-series-identity",
     "semantics/stored-level-hidden-beside-json-level-key",
     "semantics/stream-label-selector-shadowed-by-ingest-json-key",
     "semantics/stream-label-shadowed-after-json-parser",
@@ -9050,5 +9043,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 586
+  "wired_items": 585
 }
