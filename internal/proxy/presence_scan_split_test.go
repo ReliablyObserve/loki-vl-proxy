@@ -130,18 +130,40 @@ func TestPresenceScanSplitMatchesLoki(t *testing.T) {
 	}
 }
 
+// conformance: semantics/ungrouped-mixed-parser-sum-filter
 func TestSplitStatsGapCoversEveryBucketOnce(t *testing.T) {
+	const hourSec = 3600
 	for _, tc := range []struct {
-		gap   [2]int64
-		parts int
-	}{{[2]int64{0, 119}, 4}, {[2]int64{5, 364}, 3}, {[2]int64{-7, 40}, 2}, {[2]int64{100, 131}, 2}, {[2]int64{0, 1439}, 16}} {
-		got := splitStatsGap(tc.gap, tc.parts)
-		if len(got) != tc.parts || got[0][0] != tc.gap[0] || got[len(got)-1][1] != tc.gap[1] {
-			t.Fatalf("%v in %d: %v", tc.gap, tc.parts, got)
+		step, offset int64 // seconds
+		gap          [2]int64
+		parts        int
+		wantParts    int
+	}{
+		// 60 s buckets from 00:25 over 3 h 35 min: cells 00:25-01:00, 01:00-02:00, 02:00-03:00, 03:00-04:00.
+		{60, 0, [2]int64{25, 239}, 4, 4},
+		{60, 0, [2]int64{25, 239}, 2, 2},
+		{60, 0, [2]int64{25, 239}, 8, 4},
+		// 24 h on the grid, four parts.
+		{60, 0, [2]int64{0, 1439}, 4, 4},
+		// 7 min step: a bucket that straddles the boundary starts the later cell.
+		{420, 0, [2]int64{3, 100}, 3, 3},
+		{300, 60, [2]int64{5, 130}, 4, 4},
+		// A window inside one cell stays one range.
+		{60, 0, [2]int64{70, 100}, 4, 1},
+	} {
+		req := &statsExtentRequest{step: tc.step * 1e9, offset: tc.offset * 1e9, first: tc.gap[0], last: tc.gap[1]}
+		got := (&Proxy{}).splitStatsGap(req, tc.gap, tc.parts)
+		if len(got) != tc.wantParts || got[0][0] != tc.gap[0] || got[len(got)-1][1] != tc.gap[1] {
+			t.Fatalf("%+v: %v", tc, got)
 		}
 		for i := 1; i < len(got); i++ {
 			if got[i][0] != got[i-1][1]+1 || got[i][0] > got[i][1] {
-				t.Fatalf("%v in %d: %v", tc.gap, tc.parts, got)
+				t.Fatalf("%+v: %v", tc, got)
+			}
+			// Every part after the first starts on the first bucket at or after an hour boundary.
+			start := req.edge(got[i][0])
+			if prev := req.edge(got[i][0] - 1); start/(hourSec*1e9) == prev/(hourSec*1e9) {
+				t.Fatalf("%+v: part %v does not start a new hour (%d, %d)", tc, got[i], prev, start)
 			}
 		}
 	}
@@ -201,7 +223,8 @@ func TestPresenceScanSplitDecisions(t *testing.T) {
 		{name: "few streams", streams: 2, window: 6 * time.Hour, wantCalls: 4},
 		{name: "many streams", streams: presenceSplitFewStreams, window: 6 * time.Hour, wantCalls: 1},
 		{name: "short window", streams: 2, window: 50 * time.Minute, wantCalls: 1},
-		{name: "1h window", streams: 2, window: time.Hour, wantCalls: 3},
+		{name: "1h window on the hour", streams: 2, window: time.Hour, wantCalls: 1},
+		{name: "90 min window", streams: 2, window: 90 * time.Minute, wantCalls: 2},
 		{name: "listing fails", streams: 2, window: 6 * time.Hour, listing: http.StatusServiceUnavailable, wantCalls: 1},
 		{name: "heavy call in flight", streams: 2, window: 6 * time.Hour, heavyBusy: true, wantCalls: 1},
 		{name: "not the class", streams: 2, window: 6 * time.Hour, other: true, wantCalls: 1},

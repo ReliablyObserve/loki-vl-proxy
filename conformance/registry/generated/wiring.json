@@ -3243,7 +3243,8 @@
       "internal/proxy/ordered_json_presence_class_test.go",
       "internal/proxy/presence_scan_split_test.go",
       "internal/proxy/root_admission_test.go",
-      "internal/querycorpus/parser_sum_loki_diff_test.go"
+      "internal/querycorpus/parser_sum_loki_diff_test.go",
+      "internal/queryplan/split_test.go"
     ],
     "semantics/ungrouped-sum-skips-parsers": [
       "internal/proxy/parser_probe_window_test.go",
@@ -7631,6 +7632,9 @@
     "internal/queryplan/series_labels_test.go": [
       "semantics/keep-before-unwrap-series-identity"
     ],
+    "internal/queryplan/split_test.go": [
+      "semantics/ungrouped-mixed-parser-sum-filter"
+    ],
     "internal/queryplan/validate_budget_test.go": [
       "query-complexity-limits"
     ],
@@ -8902,7 +8906,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1091,
+  "tests_with_markers": 1092,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

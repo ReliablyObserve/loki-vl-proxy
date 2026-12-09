@@ -3710,6 +3710,7 @@
     "internal/queryplan/lower/vl_clone_roundtrip_test.go | semantics/translator-writes-reserved-field-names",
     "internal/queryplan/physical/eval_test.go | architecture-syntax-package-layering",
     "internal/queryplan/series_labels_test.go | semantics/keep-before-unwrap-series-identity",
+    "internal/queryplan/split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/queryplan/validate_budget_test.go | query-complexity-limits",
     "internal/queryplan/validate_test.go | semantics/label-replace-over-log-selector-accepted",
     "internal/queryplan/validate_test.go | semantics/quantile-over-time-parameter-required",
@@ -4467,7 +4468,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1088,
+      "go": 1089,
       "playwright": 3
     },
     "page_kinds": {

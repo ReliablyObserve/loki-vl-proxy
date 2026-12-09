@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
 
 // The presence class's native count (ordered_json_presence_class.go) is one stats_query_range call. VictoriaLogs
@@ -16,7 +18,8 @@ import (
 // 249 ms in four; 200 streams 246 and 207 ms; 400 streams 192 and 202 ms (over 24 h 617 and 682 ms, slower).
 //
 // A scan of the class over at least presenceSplitMinRange and a selector of fewer than presenceSplitFewStreams streams
-// is therefore read in up to -backend-stats-split-max-parts parts on its bucket grid.
+// is therefore read in up to -backend-stats-split-max-parts parts on its bucket grid, each part starting on an hour
+// boundary like the pieces of Loki's default split_queries_by_interval of 1h (a scan is never cut finer than that).
 // The parts are the missing ranges of the stats extent cache's answer (statsExtentAnswer): each bucket is read by
 // exactly one part, the answer is assembled from them the way the cache assembles any partial answer, and the parts'
 // buckets are stored like any other read. The parts run side by side under one -backend-max-concurrent-heavy-queries
@@ -41,8 +44,6 @@ const (
 	// presenceSplitMinRange is the shortest scan read in parts: on a 4-core VictoriaLogs three parts read the class's
 	// 1 h scan of two streams in 71 ms against 104 ms in one call.
 	presenceSplitMinRange = time.Hour
-	// presenceSplitMinPartBuckets keeps a part from being shorter than this many buckets.
-	presenceSplitMinPartBuckets = 16
 	// presenceSplitStreamTTL is how long a selector's stream count decides; presenceSplitStreamEntries bounds the
 	// selectors remembered.
 	presenceSplitStreamTTL     = 10 * time.Minute
@@ -76,7 +77,7 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 		return 1, ""
 	}
 	params := req.gapParams(gap)
-	parts := statsExtentMin(int64(p.statsSplitMaxParts), (gap[1]-gap[0]+1)/presenceSplitMinPartBuckets)
+	parts := statsExtentMin(int64(p.statsSplitMaxParts), int64(len(p.splitCuts(req, gap))+1))
 	if req.edge(gap[1]+1)-req.edge(gap[0]) < int64(presenceSplitMinRange) || parts < 2 {
 		return 1, "short"
 	}
@@ -114,17 +115,42 @@ func (p *Proxy) statsSplitParts(ctx context.Context, req *statsExtentRequest, ga
 	return int(parts), "split"
 }
 
-// splitStatsGap cuts the buckets of gap into parts ranges of nearly equal length.
-func splitStatsGap(gap [2]int64, parts int) [][2]int64 {
+// splitCuts returns the first bucket of each hour cell after the first one that gap touches (the cells of Loki's
+// default split_queries_by_interval, aligned to the hour): the buckets a part may start at, ascending. A bucket that
+// straddles an hour boundary starts the later cell, so every bucket is read by exactly one part.
+func (p *Proxy) splitCuts(r *statsExtentRequest, gap [2]int64) []int64 {
+	return queryplan.SplitCuts(gap[0], gap[1], r.step, r.offset, p.queryRangeSplitInterval)
+}
+
+// splitStatsGap cuts the buckets of gap into at most parts ranges that start on the hour cells' boundaries
+// (splitCuts), each boundary the one nearest to an equal share of the buckets. A gap with fewer cells than parts is
+// cut into as many ranges as it has cells.
+func (p *Proxy) splitStatsGap(req *statsExtentRequest, gap [2]int64, parts int) [][2]int64 {
+	cuts := p.splitCuts(req, gap)
 	n := gap[1] - gap[0] + 1
 	out := make([][2]int64, 0, parts)
 	from := gap[0]
-	for i := range int64(parts) {
-		to := gap[0] + n*(i+1)/int64(parts) - 1
-		out = append(out, [2]int64{from, to})
-		from = to + 1
+	next := 0
+	for i := int64(1); i < int64(parts) && next < len(cuts); i++ {
+		target := gap[0] + n*i/int64(parts)
+		// Skip the cuts that leave an earlier one nearer to the target, and keep the range non-empty.
+		for next+1 < len(cuts) && absInt64(cuts[next+1]-target) < absInt64(cuts[next]-target) {
+			next++
+		}
+		if cuts[next] > from {
+			out = append(out, [2]int64{from, cuts[next] - 1})
+			from = cuts[next]
+		}
+		next++
 	}
-	return out
+	return append(out, [2]int64{from, gap[1]})
+}
+
+func absInt64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // queryRangeBackendStressed reports whether the adaptive query_range parallelism measures VictoriaLogs above its

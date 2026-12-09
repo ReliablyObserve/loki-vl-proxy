@@ -269,7 +269,7 @@ func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, g
 	if parts < 2 {
 		return gaps, false, nil
 	}
-	return splitStatsGap(gaps[0], parts), true, release
+	return p.splitStatsGap(req, gaps[0], parts), true, release
 }
 
 // statsExtentFetchGaps reads the missing ranges: the parts of a split scan side by side under its one heavy slot, the

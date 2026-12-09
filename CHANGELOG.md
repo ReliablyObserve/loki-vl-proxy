@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- The split read of the presence class's native scan (an ungrouped `| json | logfmt` sum, such as `sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`) cuts a window at the hour boundaries Loki splits a range query at (`-query-range-split-interval`, default 1h, aligned to the hour) instead of into parts of at least 16 buckets: a part holds whole hour cells, at most `-backend-stats-split-max-parts` of them, and a window inside one hour cell is one call. Answers are unchanged (#1937).
+
 ## [2.449.0] - 2026-12-09
 
 ### Performance
