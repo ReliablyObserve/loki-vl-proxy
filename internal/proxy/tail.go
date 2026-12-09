@@ -103,10 +103,7 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 	var failure *templatePrefixFailure
 	if errors.As(err, &failure) {
 		// The routes' answer to the history's prefix, as it is (serveTemplatePipeline).
-		copyBackendHeaders(w.Header(), failure.header)
-		setReplayContentType(w, failure.code)
-		w.WriteHeader(failure.code)
-		_, _ = w.Write(failure.body)
+		writeTemplatePrefixFailure(w, failure)
 		p.metrics.RecordRequest("tail", failure.code, time.Since(start))
 		return
 	}
