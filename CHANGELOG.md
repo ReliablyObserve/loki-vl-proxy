@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
 
+## [2.446.0] - 2026-12-08
+
+### Fixed
+
+- With `-field-mapping-label-mode both`, a `| keep` or `| drop` stage that names one name of a mapped field now acts on that name only, as in a Loki that stores both names. With `pod` and `k8s_pod_name` for the stored field `k8s.pod.name`, `{app="a"} | drop pod` removed both names from a line whose stream stores the field (Loki keeps `k8s_pod_name`), and `{app="a"} | keep pod` kept both names in the structured metadata of a line that stores the field outside its stream (Loki keeps `pod`). Log answers and tail change; the other modes, a field with one name and series do not change. Held to Loki 3.7.10 over VictoriaLogs v1.49.0 and v1.54.0 (semantics/field-mapping-both-keep-drop-one-name). The cache identity of the both mode changes (`both-keep-drop-v1`): its log answers are read again once after the upgrade.
+
 ## [2.445.1] - 2026-12-08
 
 ### Performance

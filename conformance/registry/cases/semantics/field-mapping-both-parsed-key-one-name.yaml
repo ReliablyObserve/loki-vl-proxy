@@ -30,8 +30,9 @@ why: |
   a parsed key the other names, because the names of series are added after evaluation (decision
   both-names-added-after-evaluation), where a parsed label is no longer told apart from a stored one. A vector
   aggregation without grouping labels answers one series without labels and is not concerned. This is not
-  semantics/ungrouped-logfmt-count-drops-parsed-labels, a different defect that happens with no field mapping. A | drop of one name of a stream-stored mapped field drops every name of it (and the parsed
-  name_extracted of a key named like one), where a Loki that stores both names drops the one name (same as before).
+  semantics/ungrouped-logfmt-count-drops-parsed-labels, a different defect that happens with no field mapping. A | drop of one name of a mapped field drops that name only
+  (semantics/field-mapping-both-keep-drop-one-name); a drop still removes the parsed name_extracted of a key named
+  like the name (semantics/parsed-key-named-like-structured-metadata).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -57,7 +58,7 @@ gap:
   effort: M
   area: 'internal/proxy/field_mapping_both_answers.go (storedBothNames, the answer layer), internal/proxy/stream_processing.go'
   loki: 'a parsed label has one name; a stored field of a Loki that stores both names has both, and a keep stage keeps the names it lists'
-  proxy: 'log answers and tail: as Loki except a drop of one name; series of an ungrouped metric over a parser: a parsed key named like an alias gains the other names'
+  proxy: 'log answers and tail: as Loki; series of an ungrouped metric over a parser: a parsed key named like an alias gains the other names'
   planned_test: 'TestFieldMappingLabelMode_ParsedAliasKeyInLogAnswer, TestFieldMappingLabelMode_BothNamesBeforeStages'
   clusters: []
   visual: none
