@@ -341,6 +341,8 @@ type proxyRuntimeConfig struct {
 	maxQueryASTNodes                    int
 	maxQueryNestingDepth                int
 	maxQueryPlanTime                    time.Duration
+	inventoryCountBudget                time.Duration
+	inventoryCountSlowFor               time.Duration
 	labelValuesMaxResponseBytes         int
 	seriesMaxResponseBytes              int
 	backendHeavyQueryQueueWait          time.Duration
@@ -784,6 +786,8 @@ func run(
 	maxQueryASTNodes := fs.Int("max-query-ast-nodes", 0, "Maximum number of nodes a parsed LogQL query may have: every expression node, pipeline stage and stream selector matcher. A longer query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: too many nodes`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes: a query never has more nodes than bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse complex queries")
 	maxQueryNestingDepth := fs.Int("max-query-nesting-depth", 0, "Maximum nesting depth of a parsed LogQL query: the longest chain of nested expressions (parentheses add none). A deeper query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: nesting too deep`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse deeply nested queries")
 	maxQueryPlanTime := fs.Duration("max-query-plan-time", proxy.DefaultMaxQueryPlanTime, "Budget for the proxy's own work on a request before it asks VictoriaLogs: the validation misses of its query and its translation, not admission waits, cache reads or VictoriaLogs calls. It is checked while the query is validated (the parser and its semantic pass, every 256 tokens or nodes after the first 1,024: a syntax error is still answered with Loki's error, the checks over the tree stop; the walk of the tree checks, every 256 nodes), after the validation, at every node of the lowering, right after the string translator returns and before the first VictoriaLogs call. A request over it is refused with HTTP 400 `query planning took longer than the limit`; the request log line names this flag. 0 turns the budget off")
+	inventoryCountBudget := fs.Duration("inventory-count-budget", proxy.DefaultInventoryCountBudget, "How long a label listing waits for one row count that validates a cached metadata inventory bucket (the count taken before a bucket is listed, its revalidation count and the batched hour counts) beyond the time a listing of the same scope takes: a count is cut only once it runs longer than the listing it replaces (the scope's last listing time, else the tenant's, else a listing already running; with none, this budget alone). Past it the count is stopped (internal_operation backend_call_abandoned, limit_hits_total{limit=\"inventory-count-budget\",outcome=\"fallback\"}), the bucket is listed without a count, and the scope (tenant, auth scope, query) starts no count for -inventory-count-slow-for. The answer is the same; a count is only a cheaper way to confirm a cached bucket. 0 waits for every count")
+	inventoryCountSlowFor := fs.Duration("inventory-count-slow-for", proxy.DefaultInventoryCountSlowFor, "How long a scope whose row count ran past -inventory-count-budget lists without counting. While no count confirms them, cached buckets inside -max-metadata-cache-freshness are listed again once their last read is this old, so a stream backfilled into such a bucket appears within this time instead of on the next request. 0 marks no scope slow (every count is still cut at the budget)")
 	backendMaxConcurrentMetadataScans := fs.Int("backend-max-concurrent-metadata-scans", proxy.DefaultBackendMaxConcurrentMetadataScans, "Ceiling of the adaptive limit on concurrent long-range VictoriaLogs metadata scans per replica: stream_field_names, stream_field_values, field_names, field_values and streams calls spanning at least -backend-heavy-query-min-range or without a time range, and the day bucket scans of the label inventory for such listings. Selects VictoriaLogs runs for others (read from its /metrics) count against the limit; it starts at 2, grows while scans that used it stay within -backend-metadata-scan-latency-tolerance of their no-load duration, shrinks on slow scans or backend failures, and no scan starts while VictoriaLogs lacks -backend-metadata-scan-memory-headroom. Each scan waits at most -backend-heavy-query-queue-wait, then the request fails with 429; background inventory refreshes skip instead of waiting. 0 disables the limiter")
 	backendMinConcurrentMetadataScans := fs.Int("backend-min-concurrent-metadata-scans", proxy.DefaultBackendMinConcurrentMetadataScans, "Floor of the adaptive limit on concurrent long-range VictoriaLogs metadata scans per replica: latency and failure feedback never shrink the limit below it, and below it a replica may start a scan while others' long work uses up to a quarter of VictoriaLogs' select slots. VictoriaLogs' full select slots, memory headroom and a silent /metrics still hold scans back. Must be <= -backend-max-concurrent-metadata-scans; 0 uses the default")
 	backendMetadataScanMemoryHeadroom := fs.Float64("backend-metadata-scan-memory-headroom", proxy.DefaultBackendMetadataScanMemoryHeadroom, "Fraction of the memory available to VictoriaLogs (vm_available_memory_bytes on its /metrics) that long-range metadata scans must leave free: a scan is admitted only while the memory VictoriaLogs has in use, plus the estimated cost of in-flight scans, of the selects it runs for others and of this one, stays below 1 minus this fraction. Costs are learned per endpoint, range and tenant from the memory growth while scans ran; a listing never measured runs alone. 0 disables the memory gate (latency and failure feedback remain)")
@@ -1431,6 +1435,8 @@ func run(
 			maxQueryASTNodes:                    *maxQueryASTNodes,
 			maxQueryNestingDepth:                *maxQueryNestingDepth,
 			maxQueryPlanTime:                    *maxQueryPlanTime,
+			inventoryCountBudget:                *inventoryCountBudget,
+			inventoryCountSlowFor:               *inventoryCountSlowFor,
 			labelValuesMaxResponseBytes:         *labelValuesMaxResponseBytes,
 			seriesMaxResponseBytes:              *seriesMaxResponseBytes,
 			backendHeavyQueryQueueWait:          *backendHeavyQueryQueueWait,
@@ -2961,6 +2967,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			MaxQueryASTNodes:                  cfg.maxQueryASTNodes,
 			MaxQueryNestingDepth:              cfg.maxQueryNestingDepth,
 			MaxQueryPlanTime:                  explicitDuration(cfg.maxQueryPlanTime),
+			InventoryCountBudget:              explicitDuration(cfg.inventoryCountBudget),
+			InventoryCountSlowFor:             explicitDuration(cfg.inventoryCountSlowFor),
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
 			BinaryMetricMaxEvaluations:        cfg.binaryMetricMaxEvaluations,
 			BinaryMetricMaxDepth:              cfg.binaryMetricMaxDepth,
@@ -3103,6 +3111,9 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.maxQueryPlanTime < 0 {
 		return fmt.Errorf("invalid -max-query-plan-time=%s (must be >= 0; 0 turns the planning budget off)", cfg.maxQueryPlanTime)
+	}
+	if cfg.inventoryCountBudget < 0 || cfg.inventoryCountSlowFor < 0 {
+		return fmt.Errorf("invalid -inventory-count-budget=%s / -inventory-count-slow-for=%s (must be >= 0; 0 turns each off)", cfg.inventoryCountBudget, cfg.inventoryCountSlowFor)
 	}
 	if cfg.errorCacheTransientTTL < 0 || cfg.errorCacheDataTTL < 0 || cfg.errorCacheVLRefusalTTL < 0 {
 		return fmt.Errorf("invalid -error-cache-transient-ttl=%s / -error-cache-data-ttl=%s / -error-cache-vl-refusal-ttl=%s (must be >= 0; 0 holds no failure of that class)", cfg.errorCacheTransientTTL, cfg.errorCacheDataTTL, cfg.errorCacheVLRefusalTTL)
