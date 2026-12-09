@@ -225,13 +225,33 @@ func (e *Emulator) SelectRows(r *http.Request) []Row {
 	if aligned, ok := e.alignedStatsRange(r); ok {
 		start, end = aligned[0], aligned[1]+1
 	}
+	msg, negate, byMsg := msgRegexpFilter(r.FormValue("query"))
 	var out []Row
 	for _, row := range e.Rows {
-		if row.TS >= start && row.TS < end {
+		if row.TS >= start && row.TS < end && (!byMsg || msg.MatchString(e.Line(row)) != negate) {
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+// msgRegexpFilter is a query's `| filter _msg:~"re"` or `| filter NOT _msg:~"re"`: the proxy reads the rows whose line
+// holds two spellings of a label, and reads stats without them.
+func msgRegexpFilter(query string) (re *regexp.Regexp, negate, ok bool) {
+	_, rest, found := strings.Cut(query, "| filter _msg:~")
+	if !found {
+		if _, rest, found = strings.Cut(query, "| filter NOT _msg:~"); !found {
+			return nil, false, false
+		}
+		negate = true
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return nil, false, false
+	}
+	pattern, _ := strconv.Unquote(quoted)
+	re, err = regexp.Compile(pattern)
+	return re, negate, err == nil
 }
 
 func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
@@ -289,8 +309,37 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 				fields["detected_level"] = e.LevelOf(fields["level"], fields["_msg"])
 			}
 		}
+		if in, ok := seriesKeysIn(r.FormValue("query")); ok {
+			// The bucket merge's read of the rows of some canonical values (bare_root_alike_keys.go): the rows of the
+			// listed values, with their value and their converted unwrapped value.
+			key := e.seriesKey(fields)
+			if !in[key] {
+				continue
+			}
+			fields[seriesHashField] = key
+			fields["__lvp_v"] = strconv.FormatFloat(row.Value, 'g', -1, 64)
+		}
 		line, _ := json.Marshal(fields)
 		_, _ = w.Write(append(line, '\n'))
+	}
+}
+
+// seriesKeysIn is the canonical values a raw read keeps (`| filter __lvp_sid:in("v1","v2")`); ok is false for a read
+// without the filter.
+func seriesKeysIn(query string) (map[string]bool, bool) {
+	_, list, ok := strings.Cut(query, "| filter "+seriesHashField+":in(")
+	if !ok {
+		return nil, false
+	}
+	in := map[string]bool{}
+	for {
+		quoted, err := strconv.QuotedPrefix(list)
+		if err != nil {
+			return in, true
+		}
+		v, _ := strconv.Unquote(quoted)
+		in[v] = true
+		list = strings.TrimPrefix(list[len(quoted):], ",")
 	}
 }
 

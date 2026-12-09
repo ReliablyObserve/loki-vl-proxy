@@ -1,0 +1,50 @@
+id: semantics/unwrap-bare-root-json-nested-next-to-dotted
+title: a json line holding a nested object and a dotted key of one label is named by the first of them in line order in a range function at the root, as in Loki
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Loki names a nested `{"zone":{"code":..}}` and a dotted `"zone.code"` key both `zone_code`
+  and keeps the first in line order: `{"zone":{"code":"east"},"zone.code":"west","duration_ms":N}`
+  is a line of the `zone_code="east"` series of
+  `min_over_time({job="kn"} | json | unwrap duration_ms [5m])`. VictoriaLogs flattens the
+  nested key to `zone.code` too and keeps one of the two values under that name, so the
+  canonical value can name the line by the other. The merge reads the rows whose line holds
+  two spellings of a label the series keeps (one read with a `_msg` regular expression, json
+  only, bounded as the raw evaluator's read), names each from its line, and reads those
+  values' buckets again without them; the raw evaluator names such a row from its line.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min_over_time({job="kn"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Lines `{"zone":{"code":"east"},"zone.code":"west","duration_ms":N}` among lines holding one of the two keys.
+  verify:
+    blocked_by: fixture
+    reason: "needs json lines holding two spellings of one label; the shared stack holds none"
+compare:
+  mode: observed
+  fields: [status, series count, series labels, values]
+  expect: |
+    Loki's series and values: each line in the series of the first spelling in line order.
+gap:
+  status: fixed
+  fixed_by: '#2084'
+  visual: none
+  visual_reason: 'a series label value on lines a recorded API differential holds; the panel shows the same series names'
+  impact: edge
+  effort: M
+  area: 'internal/proxy/bare_root_alike_keys.go (rootSpellingRows, lineOrderAlikeKeys), internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels), internal/proxy/query_translation.go'
+  loki: 'the line''s series is the first spelling''s value (the nested object here)'
+  proxy: 'the value VictoriaLogs kept under zone.code'
+  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestRootSpellingsPattern, TestRootSpellingRows, TestLineOrderAlikeKeys (internal/proxy)'
+  note: 'Held in CI by TestBareRootAlikeKeysMatchesLoki, whose json fixture holds these lines (every run equals Loki). The read is a handler branch of the bucket merge, not a plan step yet.'
+  clusters: []

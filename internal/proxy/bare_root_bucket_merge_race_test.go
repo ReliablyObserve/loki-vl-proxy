@@ -520,9 +520,10 @@ func rootRunWith(t *testing.T, rows []vlemu.Row, lowering bool, seriesLimit int,
 // Every request the merge gives back answers what the raw evaluator answers with the merge off, and counts why: a
 // grid over Loki's 11,000 points, a label filter after the parser, a stats read that fails, a window over the series
 // limit (at the first step, query_range and instant alike, and with two keys Loki names alike: the raw evaluator counts
-// Loki's series); an instant query is served from one bucket.
+// Loki's series); an instant query is served from one bucket. Two keys Loki names alike on different lines are served,
+// their buckets folded into one series; both on one line are named from the line.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-alike-keys-merge
 func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 	rnd := rand.New(rand.NewSource(23))
 	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
@@ -552,9 +553,18 @@ func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 	// Two keys Loki names alike, on lines of one stream.
 	var colliding []vlemu.Row
 	for i := 0; i < 6; i++ {
-		key := []string{"a.b", "a_b"}[i%2]
+		key := []string{"zone.code", "zone_code"}[i%2]
 		colliding = append(colliding, vlemu.Row{TS: s.start - int64(time.Minute) + int64(i)*int64(5*time.Second), Stream: `{app="dw",pod="a"}`,
 			Labels: map[string]string{key: "x"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"` + key + `":"x"}`})
+	}
+	// Two keys Loki names alike on one line: Loki keeps the first in line order, which the canonical value does not keep;
+	// the merge names the line from its text (rootSameLineRows). The two hold one value: with the merge off (no
+	// lowering) the raw evaluator keeps either key (map order); TestBareRootAlikeKeysMatchesLoki holds the line order
+	// against Loki.
+	var sameLine []vlemu.Row
+	for i := 0; i < 6; i++ {
+		sameLine = append(sameLine, vlemu.Row{TS: s.start - int64(time.Minute) + int64(i)*int64(5*time.Second), Stream: `{app="dw",pod="a"}`,
+			Labels: map[string]string{"zone.code": "x", "zone_code": "x"}, Value: float64(i), Msg: `{"amount":` + strconv.Itoa(i) + `,"zone.code":"x","zone_code":"x"}`})
 	}
 	collideTarget := rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [5m])`, time.Minute, s.start+int64(time.Minute))
 	for _, tc := range []struct {
@@ -573,12 +583,14 @@ func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 		{"an instant query", s.rows, 0, plain, instant, "flipped " + rootServed},
 		{"over the series limit", many, 20, plain, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootSeriesLimit},
 		{"over the series limit, instant", many, 20, plain, "/loki/api/v1/query?" + url.Values{"query": {s.query()}, "time": {strconv.FormatInt(s.start/1e9, 10)}}.Encode(), "not_lowered " + rootSeriesLimit},
-		// Keys Loki names alike (a.b and a_b are both a_b): two canonical values, one Loki series. At a limit of one the
+		// Keys Loki names alike (zone.code and zone_code are both zone_code): two canonical values, one Loki series. At a limit of one the
 		// count is over it, and the raw evaluator answers the one series, as Loki does, not the series-limit error.
 		{"two keys Loki names alike, at a limit of one", colliding, 1, plain, collideTarget, "not_lowered " + rootSeriesLimit},
-		// Under the limit, the stats read returns the two canonical values: their labels are one Loki series, so the
-		// merge gives the request back and the raw evaluator answers the one series.
-		{"two keys Loki names alike, under the limit", colliding, 0, plain, collideTarget, "not_lowered " + rootLabelsUnproven},
+		// Under the limit, the stats read returns the two canonical values: their labels are one Loki series, whose
+		// buckets the merge folds into one (mergeAlikeRootSeries), the raw evaluator's answer.
+		{"two keys Loki names alike, under the limit", colliding, 0, plain, collideTarget, "flipped " + rootServed},
+		// Both keys on one line: the merge reads the value's rows and names each from its line, as the raw evaluator does.
+		{"two keys Loki names alike on one line", sameLine, 0, plain, collideTarget, "flipped " + rootServed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode, want, _ := rootRun(t, tc.rows, false, tc.limit, plain, tc.target)
@@ -831,10 +843,10 @@ func TestRootReadPartsFor(t *testing.T) {
 const rootRawRowsBoundForTest = 200 << 10
 
 // The chunks leave a window to the raw evaluator, whose answer the request then gets, when a chunk read fails, when
-// one step's window passes the body bound, when two keys Loki names alike name one series, and for an instant query or
-// a Logs Drilldown request.
+// one step's window passes the body bound, and for an instant query or a Logs Drilldown request. Two keys Loki names
+// alike on different lines are one series the merge answers.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-alike-keys-merge
 func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 	rnd := rand.New(rand.NewSource(37))
 	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
@@ -848,7 +860,7 @@ func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 		perLine = append(perLine, dynWindowRow(from+int64(i)*span/1200+1, "a", "json", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i%7)))
 	}
 	for i := 0; i < 1200; i++ {
-		key := []string{"a.b", "a_b"}[i%2]
+		key := []string{"zone.code", "zone_code"}[i%2]
 		colliding = append(colliding, vlemu.Row{TS: from + int64(i)*span/1200 + 1, Stream: `{app="dw",pod="a"}`,
 			Labels: map[string]string{key: "x"}, Value: float64(i % 5), Msg: `{"amount":` + strconv.Itoa(i%5) + `,"` + key + `":"x"}`})
 	}
@@ -890,7 +902,9 @@ func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 		{"a chunk read that fails", perLine, failChunks, rangeQ, 24 << 10, "not_lowered " + rootReadFailed},
 		{"a later chunk read that fails", perLine, failLater, rangeQ, 24 << 10, "not_lowered " + rootReadFailed},
 		{"one step past the body bound", perLine, listing(1200), rangeQ, 64, "not_lowered " + rootReadFailed},
-		{"two keys Loki names alike", colliding, listing(1200), rangeQ, 24 << 10, "not_lowered " + rootLabelsUnproven},
+		// Two keys Loki names alike on different lines: one Loki series, its buckets folded from both values, which one
+		// stats read holds.
+		{"two keys Loki names alike", colliding, listing(1200), rangeQ, 24 << 10, "flipped " + rootServed},
 		{"an instant query", perLine, listing(1200), instantQ, 24 << 10, "speculative_started " + rootRawRead},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

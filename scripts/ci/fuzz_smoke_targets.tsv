@@ -20,6 +20,7 @@ smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
 smoke	internal/proxy	FuzzLearnedAliasScopes	12s	-	learned field aliases are kept per tenant: each reads as a reference only its own listings reached
 smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
+smoke	internal/proxy	FuzzLokiFirstKeyValue	12s	-	the value Loki keeps of keys it names alike on one line: no panic, no empty logfmt value found
 smoke	internal/proxy	FuzzParseLokiDuration	12s	-	parse Loki duration
 smoke	internal/proxy	FuzzParseTimestamp	12s	-	parse timestamp
 smoke	internal/proxy	FuzzPlaceholderExclusion	12s	-	the placeholder exclusion of -json-line-fields-as-line-keys terminates and writes a filter VictoriaLogs parses
