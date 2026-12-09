@@ -150,6 +150,9 @@ func TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats(t *testing.T) {
 			`{app="web"} | line_format "{{ __line__ | trunc 5 }}"`:                       "hello",
 			`{app="web"} | line_format "{{ __line__ | upper }}" | regexp "(?P<x>.)"`:     "HELLO WORLD",
 			`{app="web"} | label_format a="{{ .app | upper }}" | regexp "(?P<x>.)"`:      "hello world",
+			`{app="web"} | line_format "{{ __line__ | upper }}" | json x="a"`:            "HELLO WORLD",
+			`{app="web"} | label_format a="{{ .app | upper }}" | json y="a"`:             "hello world",
+			`{app="web"} | line_format "{{ __line__ | upper }}" | logfmt --strict`:       "HELLO WORLD",
 		} {
 			res := lineFormatQueryRange(p, query)
 			lines := lineFormatLines(t, res)
@@ -158,14 +161,6 @@ func TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats(t *testing.T) {
 			}
 			if res.Code != http.StatusOK || len(lines) != 1 || lines[0] != want {
 				t.Errorf("loki profile %v, %s: %d %v, want %q (%s)", loki, query, res.Code, lines, want, res.Body)
-			}
-		}
-		for _, query := range []string{
-			`{app="web"} | line_format "{{ __line__ | upper }}" | json x="a"`,
-			`{app="web"} | label_format a="{{ .app | upper }}" | json y="a"`,
-		} {
-			if res := lineFormatQueryRange(p, query); res.Code != http.StatusInternalServerError || !strings.Contains(res.Body.String(), "Internal Server Error") {
-				t.Errorf("loki profile %v, %s: status %d: %s", loki, query, res.Code, res.Body)
 			}
 		}
 	}
@@ -317,32 +312,27 @@ func TestTemplateFunctionRefusedWhereItsOutputReachesTheAnswer(t *testing.T) {
 	}
 }
 
-// The refusal sits in the one translation every route reads (translateQueryOpts): an instant and a range metric query
-// the template pipeline evaluator does not run (an unwrap), and the log query of a live tail answer Loki's fixed 500
-// before VictoriaLogs is asked. A metric query it runs, and a binary operation over one, is answered on both
-// endpoints, VictoriaLogs asked for the lines before the template only.
+// The refusal sits in the one translation every route reads (translateQueryOpts): the log query of a live tail with a
+// stage after a template that calls a function answers Loki's fixed 500. A metric query the template pipeline
+// evaluator runs, a json parser with expressions after the template included, and a binary operation over one, is
+// answered on both endpoints, VictoriaLogs asked for the lines before the template only.
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplateFunctionRefusedOnEveryRoute(t *testing.T) {
 	backend := newLineFormatBackend(t)
 	p := lineFormatProxy(t, backend, true)
-	sorted := `sum by (x) (count_over_time({app="web"} | label_format x="{{ len .app }}" | json y="a" [1m]))`
+	parsed := `sum by (x) (count_over_time({app="web"} | label_format x="{{ len .app }}" | json y="a" | drop __error__ [1m]))`
 	for _, req := range []string{
-		"/loki/api/v1/query?" + url.Values{"query": {sorted}, "time": {"1767225602"}}.Encode(),
-		"/loki/api/v1/query_range?" + url.Values{"query": {sorted}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
+		"/loki/api/v1/query?" + url.Values{"query": {parsed}, "time": {"1767225602"}}.Encode(),
+		"/loki/api/v1/query_range?" + url.Values{"query": {parsed}, "start": {"1767225600"}, "end": {"1767225602"}, "step": {"1"}}.Encode(),
 	} {
-		if res := doCompatProxyRequest(p, req, nil); res.Code != http.StatusInternalServerError || !strings.Contains(res.Body.String(), "Internal Server Error") {
+		if res := doCompatProxyRequest(p, req, nil); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"x":"3"`) {
 			t.Errorf("%s: %d %s", req, res.Code, res.Body)
 		}
 	}
-	// The proxy's own background reads (version and field probes, `*`) are not the request's.
-	var asked []string
 	for _, q := range backend.asked() {
-		if strings.Contains(q, "web") {
-			asked = append(asked, q)
+		if strings.Contains(q, "web") && strings.Contains(q, "json") {
+			t.Errorf("VictoriaLogs was asked for the stages after the template: %s", q)
 		}
-	}
-	if len(asked) != 0 {
-		t.Errorf("VictoriaLogs was asked %d times: %v", len(asked), asked)
 	}
 	metric := `sum by (x) (count_over_time({app="web"} | label_format x="{{ __line__ | upper | trunc 3 }}" [1m]))`
 	for _, req := range []string{

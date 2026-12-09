@@ -760,6 +760,7 @@
       "internal/proxy/series_limit_loki_cut_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/sum_without_differential_test.go",
+      "internal/proxy/template_expression_parsers_loki_test.go",
       "internal/proxy/template_parsers_loki_test.go",
       "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/template_prefilter_loki_test.go",
@@ -910,6 +911,7 @@
       "internal/proxy/stream_metadata_test.go",
       "internal/proxy/stream_tag_restore_test.go",
       "internal/proxy/stream_window_chunks_test.go",
+      "internal/proxy/template_expression_parsers_loki_test.go",
       "internal/proxy/template_parsers_loki_test.go",
       "internal/proxy/template_pipeline_loki_test.go",
       "internal/proxy/template_prefilter_loki_test.go",
@@ -3083,6 +3085,7 @@
     "semantics/template-function-parsers-and-unwrap": [
       "internal/logql/pattern_nodes_test.go",
       "internal/proxy/metric_series_labels_loki_test.go",
+      "internal/proxy/template_expression_parsers_loki_test.go",
       "internal/proxy/template_parsers_loki_test.go",
       "internal/proxy/template_parsers_test.go"
     ],
@@ -6718,6 +6721,11 @@
     "internal/proxy/template_budget_entry_test.go": [
       "semantics/line-format-template-functions-on-victorialogs"
     ],
+    "internal/proxy/template_expression_parsers_loki_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/template-function-parsers-and-unwrap"
+    ],
     "internal/proxy/template_parsers_loki_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -8984,7 +8992,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1103,
+  "tests_with_markers": 1104,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

@@ -342,19 +342,22 @@ func templateStageRuns(stage logqlpkg.Stage) bool {
 	return false
 }
 
-// templateParserRuns is whether the evaluator runs a parser stage: json or logfmt with no parameters and no flags, a
-// regexp, a pattern or an unpack.
+// templateParserRuns is whether the evaluator runs a parser stage: json with no parameters or with expressions it
+// reads (lokiJSONExpressionPath), logfmt with or without keys and flags, a regexp, a pattern or an unpack.
 func templateParserRuns(s *logqlpkg.ParserStage) bool {
 	switch s.Type {
 	case logqlpkg.ParserRegexp, logqlpkg.ParserPattern:
 		return s.Param != ""
 	case logqlpkg.ParserUnpack:
 		return s.Param == "" && len(s.Fields) == 0
+	case logqlpkg.ParserJSON:
+		// Param holds the expressions' text when the stage lists some.
+		return (s.Param == "" || len(s.Fields) > 0) && !s.Strict && !s.KeepEmpty &&
+			!slices.ContainsFunc(s.Fields, func(f logqlpkg.ExtractionField) bool { return len(lokiJSONExpressionPath(f.Expression)) == 0 })
+	case logqlpkg.ParserLogfmt:
+		return s.Param == "" || len(s.Fields) > 0 || s.Strict || s.KeepEmpty
 	}
-	if s.Param != "" || len(s.Fields) > 0 || s.Strict || s.KeepEmpty {
-		return false
-	}
-	return s.Type == logqlpkg.ParserJSON || s.Type == logqlpkg.ParserLogfmt
+	return false
 }
 
 // templateLabelFilter is a compiled label filter: a leaf, a string or ip() comparison (match) or a comparison with a
@@ -665,6 +668,10 @@ func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePi
 			e.line = unpackedLine(line)
 		}
 	default:
+		if len(stage.Fields) > 0 || stage.Strict || stage.KeepEmpty {
+			templateExpressionParse(stage, e.line, labels, parsed)
+			break
+		}
 		unwrapParseLine(stage, e.line, labels, parsed, false, false, nil)
 	}
 	for name, value := range labels {
@@ -715,6 +722,146 @@ func templatePatternParse(param, line string, labels map[string]string, parsed m
 		pos += at + len(next)
 		i++
 	}
+}
+
+// templateExpressionParse runs a json parser with expressions (`| json a="b.c", d`) or a logfmt parser with keys or
+// flags (`| logfmt --strict --keep-empty a, b="c"`) over line. json: each expression's value (jsonLineValue: a string
+// unescaped, null empty, any other value as its JSON text, empty for a missing path); a line that is not JSON, or
+// whose JSON an expression's path cannot be read through, is Loki's JSONParserErr (jsonExpressionLineError). logfmt:
+// the pairs of the line (lokiLogfmtPairs), only the keys it lists under their names when it lists keys, an empty value
+// kept under --keep-empty; under --strict a malformed pair is Loki's LogfmtParserErr (templateLogfmtStrictError).
+func templateExpressionParse(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool) {
+	if stage.Type == logqlpkg.ParserJSON {
+		paths := make([][]string, len(stage.Fields))
+		for i, f := range stage.Fields {
+			paths[i] = lokiJSONExpressionPath(f.Expression)
+		}
+		if err := jsonExpressionLineError(line, paths); err != nil {
+			labels[errorLabel] = "JSONParserErr"
+			if details := err.Error(); details != "" {
+				labels[errorDetailsLabel] = details
+			}
+			return
+		}
+		// A name listed twice holds its last expression's value (recorded from Loki's engine).
+		set := map[string]string{}
+		for i, f := range stage.Fields {
+			templateParsedSet(labels, parsed, set, f.Name, jsonLineValue([]byte(line), paths[i]))
+		}
+		return
+	}
+	names := map[string]string{}
+	for _, f := range stage.Fields {
+		names[f.Expression] = f.Name
+	}
+	// Listed keys: each is a label, the empty one when the line does not hold it, the value of its last pair when it
+	// holds several; unlisted: the first pair of each key, an empty value only under --keep-empty (recorded from Loki's
+	// engine).
+	set := map[string]string{}
+	for _, f := range stage.Fields {
+		templateParsedSet(labels, parsed, set, f.Name, "")
+	}
+	own := map[string]bool{}
+	pair := func(key, value string) {
+		if len(stage.Fields) > 0 {
+			if listed, ok := names[key]; ok {
+				templateParsedSet(labels, parsed, set, listed, lokiLabelValue(value))
+			}
+			return
+		}
+		name := orderedJSONLabelName(key, true)
+		if value == "" && !stage.KeepEmpty || own[name] {
+			return
+		}
+		own[name] = true
+		templateParsedAdd(labels, parsed, name, lokiLabelValue(value))
+	}
+	if !stage.Strict {
+		lokiLogfmtPairs(line, pair)
+	} else if details := templateLogfmtStrictPairs(line, pair); details != "" {
+		labels[errorLabel], labels[errorDetailsLabel] = "LogfmtParserErr", details
+	}
+}
+
+// templateParsedSet is templateParsedAdd for a stage that may write a name again: set holds where the stage wrote each
+// name, and a second write replaces the first.
+func templateParsedSet(labels map[string]string, parsed map[string]bool, set map[string]string, name, value string) {
+	if at, ok := set[name]; ok {
+		labels[at] = value
+		return
+	}
+	at := name
+	if _, stored := labels[name]; stored && !parsed[name] {
+		at += extractedSuffix
+	}
+	if parsed[at] {
+		return // an earlier stage's parsed label is left
+	}
+	labels[at], parsed[at], set[name] = value, true, at
+}
+
+// templateLogfmtStrictPairs is the reading of Loki's `| logfmt --strict` (recorded from Loki's engine,
+// TestTemplateExpressionParsersMatchLoki): the pairs of lokiLogfmtPairs, in line order, up to the first malformed one,
+// whose error it returns as Loki's __error_details__ ("logfmt syntax error at pos N : reason", N counted from 1), or
+// empty when every pair of the line is well formed. A key holding a double quote, an empty key before '=', a bare
+// value holding '=' or '"', a quoted value that never closes or does not decode are malformed.
+func templateLogfmtStrictPairs(line string, yield func(key, value string)) string {
+	fail := func(pos int, reason string) string {
+		return "logfmt syntax error at pos " + strconv.Itoa(pos+1) + " : " + reason
+	}
+	pos := 0
+	for pos < len(line) {
+		if line[pos] <= ' ' {
+			pos++
+			continue
+		}
+		start := pos
+		for pos < len(line) && line[pos] > ' ' && line[pos] != '=' && line[pos] != '"' {
+			pos++
+		}
+		key := line[start:pos]
+		switch {
+		case pos < len(line) && line[pos] == '"':
+			return fail(pos, `unexpected '"'`)
+		case key == "":
+			return fail(pos, "unexpected '='")
+		case !logfmtKeyValid(key):
+			return fail(start, "invalid key")
+		}
+		if pos == len(line) || line[pos] != '=' {
+			yield(key, "")
+			continue
+		}
+		pos++
+		if pos < len(line) && line[pos] == '"' {
+			end := pos + 1
+			for end < len(line) && line[end] != '"' {
+				if line[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(line) {
+				return fail(len(line), "unterminated quoted value")
+			}
+			value, ok := lokiLogfmtUnquote(line[pos : end+1])
+			if !ok {
+				return fail(end+1, "invalid quoted value")
+			}
+			yield(key, value)
+			pos = end + 1
+			continue
+		}
+		vstart := pos
+		for pos < len(line) && line[pos] > ' ' {
+			if line[pos] == '=' || line[pos] == '"' {
+				return fail(pos, "unexpected '"+line[pos:pos+1]+"'")
+			}
+			pos++
+		}
+		yield(key, line[vstart:pos])
+	}
+	return ""
 }
 
 // templateParsedAdd adds a label a parser extracts: a stream label or structured metadata of that name gets the
@@ -958,6 +1105,25 @@ type templatePrefixAnswer struct {
 type templateCategorized struct {
 	StructuredMetadata map[string]string `json:"structuredMetadata"`
 	Parsed             map[string]string `json:"parsed"`
+}
+
+// templateRunsParserFlags reports a query the evaluator answers (templatePipelinePlanOf, log or metric) with a logfmt
+// stage after its split that carries --strict or --keep-empty: the handlers' text keeps that query's flags
+// (handlerTextWithin), so the evaluator runs the stage as Loki does.
+func templateRunsParserFlags(query string) bool {
+	if !strings.Contains(query, "_format") {
+		return false
+	}
+	plan := templatePipelinePlanOf(query, false)
+	if plan == nil {
+		if plan = templatePipelinePlanOf(query, true); plan == nil {
+			return false
+		}
+	}
+	return slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool {
+		ps, ok := s.(*logqlpkg.ParserStage)
+		return ok && ps.Type == logqlpkg.ParserLogfmt && (ps.Strict || ps.KeepEmpty)
+	})
 }
 
 // decodeTemplatePrefixPage reads an answer's entries in the page's order: by time, newest first unless forward,

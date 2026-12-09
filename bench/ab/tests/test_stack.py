@@ -1,5 +1,6 @@
 """Unit tests for stack.py: the seed's count query."""
 import json
+import importlib.util
 import os
 import re
 import stat
@@ -240,6 +241,22 @@ class SeedFailureEvidenceTest(unittest.TestCase):
         self.assertEqual(events[0], ("seed", 1))
         self.assertEqual(events[1][0], "evidence")
         self.assertNotIn("down", events)
+
+    def test_a_seed_loki_timed_a_push_out_on_is_done_again_on_a_fresh_stack(self):
+        # Run 48260528393 shard 11: Loki answered a push 500 DeadlineExceeded while it flushed, without a restart.
+        timed_out = subprocess.CalledProcessError(stack.LOKI_PUSH_DEADLINE_EXIT, ["generator"])
+        got, events = self.seed_runs([timed_out, None], "")
+        self.assertEqual(got, 2)
+        self.assertEqual(events, [("seed", 1), "down", "up", ("seed", 2)])
+        # The generator exits with the status the stack reads.
+        spec = importlib.util.spec_from_file_location("log_generator_exit", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", stack.GENERATOR))
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        self.assertEqual(gen.EXIT_LOKI_PUSH_DEADLINE, stack.LOKI_PUSH_DEADLINE_EXIT)
+        got, events = self.seed_runs([timed_out] * stack.SEED_ATTEMPTS, "")
+        self.assertIs(got.returncode, stack.LOKI_PUSH_DEADLINE_EXIT)
+        self.assertEqual(events.count("down"), stack.SEED_ATTEMPTS - 1)
 
     def test_a_seed_failure_without_a_loki_crash_is_not_retried(self):
         for failure in (subprocess.CalledProcessError(1, ["generator"]), RuntimeError("did not converge")):

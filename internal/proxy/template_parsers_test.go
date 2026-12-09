@@ -1,10 +1,12 @@
 package proxy
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -205,4 +207,29 @@ func TestTemplateGroupedRead(t *testing.T) {
 			t.Errorf("%s: %q, want %q", q, got, want)
 		}
 	}
+}
+
+// FuzzTemplateLogfmtStrict holds the --strict reading of logfmt on any line: it never panics, an error names a position
+// on the line (1 to its length + 1), and a line it reads without an error gives the pairs the lenient reading gives.
+//
+// conformance: semantics/template-function-parsers-and-unwrap
+func FuzzTemplateLogfmtStrict(f *testing.F) {
+	for _, s := range []string{`a=1 b= c="q z" d e=1`, `a=1 b="open`, `a=1 =x`, `k"y=1`, `b=x"y`, `b=x=y`, `b="\q"`, `b="x"c=2`, "é=1 \xff=2", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		var strict, lenient [][2]string
+		details := templateLogfmtStrictPairs(line, func(k, v string) { strict = append(strict, [2]string{k, v}) })
+		if details != "" {
+			var pos int
+			if _, err := fmt.Sscanf(details, "logfmt syntax error at pos %d :", &pos); err != nil || pos < 1 || pos > len(line)+1 {
+				t.Fatalf("%q: %q", line, details)
+			}
+			return
+		}
+		lokiLogfmtPairs(line, func(k, v string) { lenient = append(lenient, [2]string{k, v}) })
+		if !slices.Equal(strict, lenient) {
+			t.Fatalf("%q: strict %q, lenient %q", line, strict, lenient)
+		}
+	})
 }

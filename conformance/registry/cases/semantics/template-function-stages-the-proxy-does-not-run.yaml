@@ -1,9 +1,8 @@
 id: semantics/template-function-stages-the-proxy-does-not-run
 pending: true
-title: A template that calls a function and whose output the answer reads, in a shape the template pipeline evaluator does not run, answers Loki's fixed 500 (open)
+title: A live tail whose query has a stage after a template that calls a function answers Loki's fixed 500 (open)
 proves:
-  - loki_api_v1_query_range
-  - loki_api_v1_query
+  - loki_api_v1_tail
 consumer: explore
 evidence: needs recording
 why: |
@@ -15,8 +14,6 @@ why: |
   `500 Internal Server Error` (notServed, construct
   template-function-on-victorialogs), where Loki answers 200:
 
-  - a json parser with expressions, a logfmt parser with flags or keys after
-    the template;
   - the log query of a live tail with a stage after such a template: the tail
     reads VictoriaLogs' live stream and its history of the query as
     translated, and the history's limit counts the entries the stages keep,
@@ -24,23 +21,26 @@ why: |
     the label filter's refill does (refillLineFieldRows) and each live entry
     to go through the evaluator's run with its label categories.
 
-  main answers these with the template's text as the line or the label (a
-  wrong 200) or 400. The refusal keeps the template's text out of the answer.
+  main answers it with the template's text as the line or the label (a wrong
+  stream) or a parse error. The refusal keeps the template's text out of the
+  answer. A json parser with expressions and a logfmt parser with keys or
+  flags after such a template are run on query and query_range
+  (semantics/template-function-parsers-and-unwrap).
 request:
   method: GET
-  path: /loki/api/v1/query_range
+  path: /loki/api/v1/tail
   params:
-    query: '{app="api"} | line_format "{{ __line__ | lower }}" | json verb="method"'
+    query: '{app="api"} | line_format "{{ __line__ | lower }}" |= "get"'
     start: now-1h
-    end: now
+    limit: '100'
   headers:
     X-Scope-OrgID: "0"
 compare:
   mode: observed
   fields: [status, data]
   expect: |
-    Loki: HTTP 200, the lowered lines with the json member method as the
-    parsed label verb. The proxy: HTTP 500 `Internal Server Error`.
+    Loki: the tail upgrades and streams the lowered lines that hold "get".
+    The proxy: HTTP 500 `Internal Server Error` before VictoriaLogs is asked.
 gap:
   status: open
   impact: explore-visible
@@ -48,7 +48,7 @@ gap:
   visual_reason: 'the answer is log lines or a metric; this is an open gap, held to a refusal'
   effort: M
   area: 'internal/proxy template_pipeline.go (templateStageRuns, templatePipelinePlanOf) and templateRootRefusal (line_format_funcs.go)'
-  loki: 'runs the template on every entry before the next stage, a json parser with expressions, a logfmt parser with flags and a tail included'
-  proxy: 'answers Loki''s fixed 500 where VictoriaLogs would print the template''s text into what the answer reads (main: that text, or 400)'
-  planned_test: 'TestTemplatePipelinePlanShapes, TestLineFormatFunctionsAreRunWhereVictoriaLogsFormats and TestTemplateFunctionRefusedOnEveryRoute (internal/proxy) hold the refusal of these shapes; the Loki comparison comes with their evaluation'
+  loki: 'runs the template on every tailed entry before the next stage'
+  proxy: 'answers Loki''s fixed 500 where VictoriaLogs would print the template''s text into what the tail streams (main: that text, or a parse error)'
+  planned_test: 'TestTemplateFunctionRefusedOnEveryRoute (internal/proxy) holds the refusal of the tail translation; the Loki comparison comes with its evaluation'
   clusters: []

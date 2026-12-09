@@ -164,8 +164,8 @@ func templateLogRequest(query string, limit int, forward bool) string {
 // conformance: semantics/line-format-template-functions-on-victorialogs
 func TestTemplatePipelinePlanShapes(t *testing.T) {
 	for q, want := range map[string]string{
-		`{app="a"} | line_format "{{ upper .a }}" | json foo="bar"`:                                               "",
-		`{app="a"} | line_format "{{ upper .a }}" | logfmt --strict`:                                              "",
+		`{app="a"} | line_format "{{ upper .a }}" | json foo="bar"`:                                               `{app="a"}`,
+		`{app="a"} | line_format "{{ upper .a }}" | logfmt --strict`:                                              `{app="a"}`,
 		`{app="a"} | line_format "{{ upper .a }}" | regexp "(?P<x>.)"`:                                            `{app="a"}`,
 		`{app="a"} | line_format "{{ upper .a }}" |= "A"`:                                                         `{app="a"}`,
 		`{app="a"} |= "x" | label_format y=app | label_format x="{{ upper .app }}" | x > 1 | drop y | decolorize`: `{app="a"} |= "x" | label_format y=app`,

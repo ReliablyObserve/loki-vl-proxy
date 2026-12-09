@@ -1,6 +1,6 @@
 id: semantics/template-function-parsers-and-unwrap
 pending: true
-title: A regexp, pattern or unpack parser, an unwrap range function or another wrapper after a template that calls a function answers as Loki (fixed)
+title: A regexp, pattern, unpack, json-with-expressions or logfmt-with-keys-or-flags parser, an unwrap range function or another wrapper after a template that calls a function answers as Loki (fixed)
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -15,7 +15,10 @@ why: |
     `{app="lf"} | line_format "{{ __line__ | lower }}" | regexp "(?P<verb>[a-z]+)"`);
   - an unwrap range function whose pipeline holds such a template (stack row
     U2: `sum by (env) (sum_over_time({app="lf"} | label_format n="{{ len .env }}" | unwrap n [10m]))`);
-  - absent_over_time, stddev, stdvar and label_replace around such a metric.
+  - absent_over_time, stddev, stdvar and label_replace around such a metric;
+  - a json parser with expressions and a logfmt parser with keys or the
+    --strict and --keep-empty flags after the template
+    (`{app="api"} | line_format "{{ __line__ | lower }}" | json verb="method"`).
 
   Fixed: the evaluator runs a regexp parser (the named groups of the first
   match, a stored name written as name_extracted), a pattern parser (a
@@ -34,7 +37,17 @@ why: |
   apply to its series. absent_over_time reads the presence of its pipeline
   through the evaluator, and a label_replace at the root is applied over the
   evaluator's answer. quantile and count_values are not LogQL vector
-  aggregations: Loki and the proxy answer the same parse error.
+  aggregations: Loki and the proxy answer the same parse error. A json parser
+  with expressions writes each expression's value (a string unescaped, null
+  empty, an object, array or number as its JSON text, a missing path empty; a
+  name listed twice holds its last value; a line that is not JSON is
+  JSONParserErr); a logfmt parser with keys writes every listed key (empty
+  when the line lacks it, the last pair's value when the line repeats it),
+  --keep-empty keeps the empty values, and --strict stops at the first
+  malformed pair with Loki's LogfmtParserErr and its position ("logfmt syntax
+  error at pos N : reason"), the pairs before it kept. The handlers' text keeps
+  the logfmt flags of a query the evaluator runs (handlerTextWithin,
+  templateRunsParserFlags).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -60,7 +73,7 @@ gap:
   area: 'internal/proxy template_pipeline.go (templateParse, templatePatternParse, templateUnwrapMetric, serveTemplateLabelReplace), line_format_funcs.go (templateRootRefusal), absent_over_time.go; internal/logql/pattern_nodes.go (the pattern''s nodes the evaluator matches)'
   loki: 'runs the template on every entry before the next stage, a parser and an unwrap included'
   proxy: 'answered Loki''s fixed 500 (main: the template''s text, or 400)'
-  planned_test: 'TestTemplateParsersMatchLoki, TestTemplateUnwrapMatchesLoki, TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
+  planned_test: 'TestTemplateParsersMatchLoki, TestTemplateExpressionParsersMatchLoki, FuzzTemplateLogfmtStrict, TestTemplateUnwrapMatchesLoki, TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle), TestTemplatePipelinePlanShapes, TestTemplateFunctionRefusedOnEveryRoute (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0
