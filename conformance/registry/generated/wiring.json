@@ -54,9 +54,11 @@
       "internal/querycorpus/logql_surface_loki_test.go",
       "internal/querycorpus/metric_stages_grid_test.go",
       "internal/querycorpus/oracle_test.go",
+      "internal/querycorpus/oracle_tests_ci_test.go",
       "internal/querycorpus/parser_grid_test.go",
       "internal/querycorpus/parser_labels_grid_test.go",
       "internal/querycorpus/parser_metric_grid_test.go",
+      "internal/querycorpus/plan_coverage_ratchet_test.go",
       "internal/querycorpus/plan_loki_vl_diff_harness_test.go",
       "internal/querycorpus/plan_loki_vl_diff_test.go",
       "internal/querycorpus/plan_loki_vl_metric_diff_harness_test.go",
@@ -4077,7 +4079,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 885,
+  "registry_items": 887,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7493,6 +7495,9 @@
     "internal/querycorpus/oracle_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/querycorpus/oracle_tests_ci_test.go": [
+      "architecture-syntax-package-layering"
+    ],
     "internal/querycorpus/outbound_guard_test.go": [
       "semantics/reserved-field-name-case-outbound"
     ],
@@ -7546,6 +7551,9 @@
     "internal/querycorpus/plan_corpus_test.go": [
       "semantics/label-replace-new-label",
       "semantics/without-over-inner-aggregation-collapses"
+    ],
+    "internal/querycorpus/plan_coverage_ratchet_test.go": [
+      "architecture-syntax-package-layering"
     ],
     "internal/querycorpus/plan_loki_vl_diff_harness_test.go": [
       "architecture-syntax-package-layering"
@@ -9208,7 +9216,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1135,
+  "tests_with_markers": 1137,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9269,6 +9277,7 @@
     "quality/parity-corpus-asymmetric-visual-fixtures",
     "quality/parserless-unwrap-source-provenance-unverified",
     "quality/pipeline-error-sample-diagnostics-unverified",
+    "quality/plan-coverage-ratchet",
     "quality/ranked-operand-identity-unverified",
     "quality/series-identity-projection-unverified",
     "quality/sorted-count-composition-cardinality-unverified",
@@ -9278,6 +9287,7 @@
     "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",
     "semantics/decolorize-derived-level-content",
+    "semantics/delegated-metric-rows-differ-from-loki",
     "semantics/detected-level-labels-after-parser",
     "semantics/drop-keep-plain-name-after-parser",
     "semantics/drop-matcher-metric-series",

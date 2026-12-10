@@ -105,9 +105,7 @@ func (p *Proxy) serveStreamGroupedParsers(w http.ResponseWriter, r *http.Request
 		return !keepsErrors && (outcome == "unlisted" || outcome == "unlabelled" || outcome == "incomplete") && p.serveParsedKeyParsers(w, r, expr, cut, isRange)
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
-	setReplayContentType(w, http.StatusOK)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(buffered.body)
+	writeReplayBody(w, http.StatusOK, buffered.body)
 	return true
 }
 

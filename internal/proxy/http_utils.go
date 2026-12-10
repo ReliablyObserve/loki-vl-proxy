@@ -799,6 +799,21 @@ func setReplayContentType(w http.ResponseWriter, code int) {
 	w.Header().Set("Content-Type", "application/json")
 }
 
+// writeReplayBody writes a replayed buffered answer: setReplayContentType's content types, set as constants right
+// where the body is written (so one function holds the type and the write), the status when it has one, then the body.
+func writeReplayBody(w http.ResponseWriter, code int, body []byte) {
+	if code >= http.StatusBadRequest {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	if code != 0 {
+		w.WriteHeader(code)
+	}
+	_, _ = w.Write(body)
+}
+
 // writeLokiHTTPError answers like Go's http.Error, which Loki's compactor
 // (delete API) and ruler (rule group API) use: text/plain, nosniff and the
 // message followed by a newline.

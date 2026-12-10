@@ -1,0 +1,35 @@
+id: quality/plan-coverage-ratchet
+title: 'The Loki differential compares every metric row, and its coverage counts only move toward full plan coverage'
+pending: true
+proves:
+  - architecture-syntax-package-layering
+consumer: operator
+why: |
+  The metric differential used to compare only the rows the plan's route rule routes natively; the other rows (the
+  parsers, the unwrap functions, the proxy-evaluated levels, the nested and binary shapes) were left out and counted
+  as excluded, and a re-record could grow that count. Now every metric row whose fixture selects a line is
+  compared with Loki through the handler, the plan's own routing is counted apart (plan_routed, plan_delegated by
+  reason), and a row whose handler answer differs from Loki's is listed in the delegated known-differences set: an
+  open item, never a pass. The counts only move one way: rows compared and routed only rise; rows excluded,
+  delegated, not on the plan, and rows that differ only fall. A new delegated row is allowed only for an open or
+  documented case, named in the pull request body. Every test that skips without LVP_RUN_ORACLES=1 is run by a
+  workflow or listed local-only with its reason, and the list only shrinks.
+request:
+  scope: test
+  entry: 'go test ./internal/querycorpus -run "^(TestPlanMatchesLokiOnMetricQueries|TestMetricCoverageDirections|TestOracleTestsRunInCIOrAreListed|TestOracleTestScanSeesASkip)$"'
+compare:
+  mode: exact
+  expect: |
+    Every compared row's answer equals Loki's or is listed; a count that moves the wrong way fails the test or the
+    re-record.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: M
+  area: 'internal/querycorpus plan_loki_vl_metric_diff_test.go, plan_coverage_ratchet_test.go, oracle_tests_ci_test.go; conformance/registry/oracle-tests.json'
+  loki: 'n/a (test coverage)'
+  proxy: 'delegated metric rows were not compared with Loki; coverage counts could grow'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageDirections, TestMetricCoverageAgainstBase, TestOracleTestsRunInCIOrAreListed (internal/querycorpus)'
+  note: 'Planner/AST: test-only. The rows the handler answers differently from Loki are the delegated known-differences set; each class names its open case.'
+  clusters: []
