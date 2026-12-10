@@ -1,0 +1,47 @@
+id: semantics/scalar-on-range-metric-streams
+title: A number applied to a range metric by an arithmetic operator answers as Loki does past the operand bounds (streamed through the number)
+proves:
+  - loki_api_v1_query_range
+  - operator-configurable-limits
+consumer: explore
+pending: true
+why: |
+  `max_over_time(… | unwrap v [1m]) * 2` held the range aggregation's whole answer as a binary operand on the way to
+  the scalar match, so past -binary-metric-max-operand-samples (1,000,000) it answered 400 where Loki answers 200
+  (issue #2072's request doubled: 1,080,100 samples). An arithmetic operator (+ - * / % ^) with a number on either
+  side of a range aggregation, in a range answer, now serves the range aggregation's own route and writes each
+  point's value through the number as the answer is written (binary_scalar_root.go), streamed past the buffered
+  bound, its limits checked before the first byte; comparisons, bool and instant answers keep the held path. The
+  route sits outside internal/queryplan: the plan has no step for a scalar applied to a streamed root yet (a
+  ScalarApply step after the range aggregation's root would carry it).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max_over_time({app="samples"} | logfmt | unwrap v [1m]) * 2'
+    start: 'now-3h'
+    end: 'now'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs a window of a hundred parsed series at a 1 s step over hours; held by the engine recording"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Loki's 200 with every series and value; `* -1` answers -0 where Loki does.
+gap:
+  status: fixed
+  fixed_by: 'this pull request'
+  visual: none
+  visual_reason: 'Grafana shows the 400 as an error panel before and the series after; the series are the ones Loki answers'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/binary_scalar_root.go, internal/proxy/binary_logql.go (proxyBinaryLogQL)'
+  loki: '200 with every series'
+  proxy: '400 limit reached while evaluating the query past 1,000,000 operand samples'
+  planned_test: 'TestMetricAnswerSamplesMatchRecordedLoki/2072-double, TestScalarRootMatchesTheHeldPath, TestScalarRootStreams, TestScalarValueWriter (internal/proxy)'
+  note: 'Held by TestMetricAnswerSamplesMatchRecordedLoki/2072-double (the digest of Loki 3.7.10 engine''s answer, 100 series, 1,080,100 samples) and TestScalarRootMatchesTheHeldPath (the route against the held path for every range function, operator, number and side, nested, offset, series limit).'
+  clusters: []

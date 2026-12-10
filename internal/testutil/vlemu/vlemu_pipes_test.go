@@ -90,9 +90,9 @@ func TestEmulatorRowFunctionsAlone(t *testing.T) {
 		t.Errorf("status %d: %s", rec.Code, rec.Body)
 	}
 	if msg := fatal(func() {
-		serve(e.Handler(), "/select/logsql/stats_query_range", rangeForm("* | stats row_min(_other, __lvp_v) as first, count() as n", "1m"))
-	}); !strings.Contains(msg, "row_min(_other, __lvp_v)") {
-		t.Errorf("row_min of another field: %q", msg)
+		serve(e.Handler(), "/select/logsql/stats_query_range", rangeForm("* | stats row_min(__lvp_v) as first, count() as n", "1m"))
+	}); !strings.Contains(msg, "row_min(__lvp_v)") {
+		t.Errorf("row_min without a field to keep: %q", msg)
 	}
 }
 

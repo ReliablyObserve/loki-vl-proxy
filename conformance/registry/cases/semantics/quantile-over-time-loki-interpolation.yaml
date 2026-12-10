@@ -1,0 +1,44 @@
+id: semantics/quantile-over-time-loki-interpolation
+title: quantile_over_time interpolates as Loki does (lower*(1-w) + upper*w) on the raw evaluator of a parser
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  The raw evaluator of a range function over a parser (bareParserMetricWindowValue) interpolated a quantile as
+  lower + (upper-lower)*w; Loki's is lower*(1-w) + upper*w (the proxy's quantileFloat64, which the other evaluators
+  use). The two differ in the last places, and over an infinity the first answers NaN where Loki answers the
+  infinity (seen on #2099's stack and with the engine: 3,112 of 36,040 points of quantile_over_time(0.9) over 15m at
+  a 1 s step). The raw evaluator now calls quantileFloat64.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'quantile_over_time(0.9, {app="samples"} | logfmt | unwrap v [1m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs windows whose interpolation the two formulas answer differently; held by the engine recording"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: fixed
+  fixed_by: 'this pull request'
+  visual: none
+  visual_reason: 'the values differ in the last digits, and NaN against an infinity on windows holding one'
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/query_translation.go (bareParserMetricWindowValue)'
+  loki: 'lower*(1-w) + upper*w'
+  proxy: 'lower + (upper-lower)*w'
+  planned_test: 'TestAvgAndQuantileMatchLokiDigits, TestBareWindowQuantileIsQuantileFloat64 (internal/proxy)'
+  note: 'The interpolation has two products, which the Go compiler (as Loki''s) fuses into one multiply-add on arm64 and not on amd64: a recorded digit can depend on the platform that compiled the engine. TestAvgAndQuantileMatchLokiDigits compares the windows whose digits no fusion changes (whole-number values) and TestBareWindowQuantileIsQuantileFloat64 holds the evaluator to the same expression as quantileFloat64 on any window.'
+  clusters: []
