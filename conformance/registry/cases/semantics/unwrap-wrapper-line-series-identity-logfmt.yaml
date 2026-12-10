@@ -1,0 +1,57 @@
+id: semantics/unwrap-wrapper-line-series-identity-logfmt
+title: topk, sort_desc and label_replace over a logfmt unwrap range function name the series by the line (_msg) instead of the parsed labels (open)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  The logfmt form of semantics/unwrap-wrapper-internal-line-series-identity (which lists JSON observations only). On
+  one stream with 250 routes in a logfmt line (`route=/rNNN v=<value>`), a line per route every 20 s, Loki names
+  each series of `max_over_time({app="samples"} | logfmt | unwrap v [1m])` by its stream and route; under a wrapper
+  the proxy names them by the line (`_msg`), a series per line:
+    - `topk(5, max_over_time(...))` over 15 minutes at a 1 s step: Loki 200 with 109 series; the proxy 400, the
+      series limit (1000);
+    - the same as an instant query: five series on both sides, named by the route on Loki and by `_msg` on the proxy;
+    - `sort_desc(max_over_time(...))` instant: Loki 250 series, the proxy 750 (a series per line of the minute);
+    - `label_replace(min_over_time(...), "r2", "$1", "route", "/(.*)")` over 15 minutes: Loki 200 with 250 series;
+      the proxy 400, the series limit.
+  Seen first on a stack session (Loki 3.7.10, VictoriaLogs v1.54.0); held by
+  TestMetricAnswerKnownDifferencesMatchRecorded (Loki 3.7.10 engine digests, the proxy in front of the VictoriaLogs
+  emulator), which fails when one of these answers changes and names this case when it equals Loki's.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sort_desc(max_over_time({app="samples"} | logfmt | unwrap v [1m]))'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs 250 parsed routes in one stream; held by the engine recording"
+corpus:
+  size: 3
+  dimensions:
+    shapes:
+      - query: 'topk(5, max_over_time({app="samples"} | logfmt | unwrap v [1m]))'
+      - query: 'sort_desc(max_over_time({app="samples"} | logfmt | unwrap v [1m]))'
+      - query: 'label_replace(min_over_time({app="samples"} | logfmt | unwrap v [1m]), "r2", "$1", "route", "/(.*)")'
+compare:
+  mode: observed
+  fields: [status, series, labels, values]
+  expect: |
+    Loki's series, one per stream and parsed labels (less the unwrapped one), with no `_msg` label.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'Explore shows an error panel or a legend of log lines where Loki shows a series per route'
+  impact: explore-visible
+  effort: M
+  area: 'range metric wrapper and unwrap evaluators (series identity of a parser under topk, sort_desc and label_replace); the plan does not route them'
+  loki: 'a series per stream and parsed labels: 109 (topk 15m), 250 (sort_desc instant, label_replace 15m)'
+  proxy: 'a series per line (_msg): 400 series limit (topk 15m, label_replace 15m), 750 series (sort_desc instant)'
+  planned_test: 'TestMetricAnswerKnownDifferencesMatchRecorded/topk-15m, topk-instant, sort-desc-instant, label-replace-15m (internal/proxy)'
+  note: 'Related: semantics/unwrap-wrapper-internal-line-series-identity (the JSON form), semantics/unwrap-per-series-identity-raw-rows.'
+  clusters: []

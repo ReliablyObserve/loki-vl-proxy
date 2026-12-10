@@ -31,7 +31,7 @@ compare:
     Every point equal to Loki's text.
 gap:
   status: fixed
-  fixed_by: 'this pull request'
+  fixed_by: '#2099'
   visual: none
   visual_reason: 'the values differ in the last digits, and NaN against an infinity on windows holding one'
   impact: api-only
@@ -40,5 +40,5 @@ gap:
   loki: 'lower*(1-w) + upper*w'
   proxy: 'lower + (upper-lower)*w'
   planned_test: 'TestAvgAndQuantileMatchLokiDigits, TestBareWindowQuantileIsQuantileFloat64 (internal/proxy)'
-  note: 'The interpolation has two products, which the Go compiler (as Loki''s) fuses into one multiply-add on arm64 and not on amd64: a recorded digit can depend on the platform that compiled the engine. TestAvgAndQuantileMatchLokiDigits compares the windows whose digits no fusion changes (whole-number values) and TestBareWindowQuantileIsQuantileFloat64 holds the evaluator to the same expression as quantileFloat64 on any window.'
+  note: 'The interpolation has two products, which the Go compiler (as Loki''s) fuses into one multiply-add on arm64 and not on amd64: a recorded digit can depend on the platform that compiled the engine. TestAvgAndQuantileMatchLokiDigits compares the windows whose digits no fusion changes (whole-number values) and TestBareWindowQuantileIsQuantileFloat64 holds the evaluator to the same expression as quantileFloat64 on any window. Planner: delegated (`RangeAgg route unwrap quantile`, counted in loki_metric_differential.excluded); the interpolation is fixed in the raw evaluators and the bucket merge. Held by TestAvgAndQuantileMatchLokiDigits (Loki 3.7.10 engine answers, replayed in CI); it moves into the differential when the plan routes quantile_over_time of an unwrapped label (the quantile value-count route, semantics/unwrap-quantile-response-limit).'
   clusters: []
