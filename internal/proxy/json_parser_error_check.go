@@ -1043,11 +1043,11 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 			return jsonFoundError{}, false, nil
 		}
 		if read.first == read.last {
-			return jsonFoundError{}, false, errJSONLookupUnbuilt // a page of rows of one instant: no later page starts after it
+			return jsonFoundError{}, false, errJSONLookupUnbuilt // a full page of one instant: no next page reads past it
 		}
-		if from = time.Unix(0, read.last+1); !to.After(from) {
-			return jsonFoundError{}, false, nil
-		}
+		// The next page starts at the page's last instant again: rows of that instant past the limit are not read
+		// yet, and one of them can be the failing row the tail keeps. The rows of it read again were dropped.
+		from = time.Unix(0, read.last)
 	}
 }
 

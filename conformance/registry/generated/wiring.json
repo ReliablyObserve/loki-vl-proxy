@@ -2826,6 +2826,7 @@
       "internal/proxy/ordered_json_value_restriction_oracle_test.go"
     ],
     "semantics/parser-error-label-filter-after-format": [
+      "internal/proxy/json_parser_error_check_handler_test.go",
       "internal/proxy/json_parser_error_check_test.go",
       "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
     ],
@@ -5388,6 +5389,7 @@
       "loki_api_v1_query_range",
       "semantics/json-parser-error-fail-fast",
       "semantics/json-parser-error-under-wrappers",
+      "semantics/parser-error-label-filter-after-format",
       "semantics/pipeline-error-text-parity",
       "status-400"
     ],

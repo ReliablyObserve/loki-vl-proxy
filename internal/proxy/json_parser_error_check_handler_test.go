@@ -2,9 +2,11 @@ package proxy
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -427,6 +429,90 @@ func TestJSONParserErrorEndsRawRowReadAtFirstFailingLine(t *testing.T) {
 				if code != http.StatusBadRequest {
 					t.Errorf("repeat %d answered %d, want 400", i, code)
 				}
+			}
+		})
+	}
+}
+
+// A filter after a label_format reads the lookup on while a full page holds no failing row it keeps, and a page that
+// ends inside one instant does not skip the rest of that instant: eight dropped rows fill the first page, the last of
+// them at the instant the kept failing row shares, so the next page starts at that instant again and finds it (Loki
+// answers 400). Without the kept row every page is dropped and the metric answers.
+//
+// conformance: semantics/parser-error-label-filter-after-format
+func TestJSONErrorLookupPagesAtTiedInstant(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	bad := at.Add(3*time.Minute + 7*time.Second)
+	tied := bad.Add(10 * time.Second)
+	type stored struct {
+		ts  time.Time
+		app string
+	}
+	var rows []stored
+	for i := 0; i < 7; i++ {
+		rows = append(rows, stored{bad.Add(time.Duration(i) * time.Second), "drop"})
+	}
+	rows = append(rows, stored{tied, "drop"}, stored{tied, "drop"})
+	limitRe := regexp.MustCompile(`\| limit (\d+)`)
+	for _, tc := range []struct {
+		name string
+		kept bool
+		want int
+	}{{"kept failing row at the tied instant", true, http.StatusBadRequest}, {"every failing row dropped", false, http.StatusOK}} {
+		t.Run(tc.name, func(t *testing.T) {
+			stored := append([]stored(nil), rows...)
+			if tc.kept {
+				stored = append(stored, stored[len(stored)-1])
+				stored[len(stored)-1].app = "keep"
+			}
+			fake := &jsonMarkFakeVL{at: bad, line: "plain text line"}
+			inner := newJSONMarkFakeVL(t, fake)
+			pages := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				query := r.Form.Get("query")
+				if r.URL.Path != "/select/logsql/query" || !strings.Contains(query, "| filter NOT "+jsonValidField+":*") {
+					req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(r.Form.Encode()))
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
+					defer resp.Body.Close()
+					w.WriteHeader(resp.StatusCode)
+					_, _ = io.Copy(w, resp.Body)
+					return
+				}
+				pages++
+				start, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+				limit := 1 << 30
+				if m := limitRe.FindStringSubmatch(query); m != nil {
+					limit, _ = strconv.Atoi(m[1])
+				}
+				for _, s := range stored {
+					if s.ts.Before(start) || limit == 0 {
+						continue
+					}
+					limit--
+					b, _ := json.Marshal(map[string]string{"_time": s.ts.UTC().Format(time.RFC3339Nano), "_stream": `{app="` + s.app + `"}`, "app": s.app, "_msg": "plain text line"})
+					_, _ = w.Write(append(b, '\n'))
+				}
+			}))
+			t.Cleanup(srv.Close)
+			p := newTestProxy(t, srv.URL)
+			v := url.Values{"query": {`sum by (x) (count_over_time({app=~".+"} | json | label_format x="{{.app}}" | x="keep" [1m]))`},
+				"start": {strconv.FormatInt(at.UnixNano(), 10)}, "end": {strconv.FormatInt(at.Add(10*time.Minute).UnixNano(), 10)}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+			if rec.Code != tc.want {
+				t.Fatalf("status %d (%d lookup pages), want %d: %s", rec.Code, pages, tc.want, rec.Body.String())
+			}
+			if tc.kept && !strings.Contains(rec.Body.String(), `x="keep"`) {
+				t.Errorf("the error names %s, want the kept row's series", rec.Body.String())
+			}
+			if pages < 2 {
+				t.Errorf("%d lookup pages, want the full first page read on", pages)
 			}
 		})
 	}
