@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "label": "GHCR pulls",
-  "message": "31.9K",
+  "message": "32K",
   "color": "blue",
   "namedLogo": "docker"
 }
