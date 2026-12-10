@@ -1026,7 +1026,7 @@ func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r 
 	p.noteCachedReuse(r.Context(), cmp.Or(sharedKey, cacheKey), metrics.ReuseResponse, tier)
 	p.writeCompatValue(endpoint, w, r, cacheKey, cached, remainingTTL)
 	elapsed := time.Since(start)
-	p.metrics.RecordRequestWithRoute(endpoint, route, http.StatusOK, elapsed)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), http.StatusOK, elapsed)
 	p.metrics.RecordCacheHit()
 	if endpoint == "query" || endpoint == "query_range" {
 		p.queryTracker.Record(endpoint, r.FormValue("query"), elapsed, false)

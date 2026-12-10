@@ -1335,6 +1335,7 @@
     "peer-cache-fleet-single-flight": [
       "internal/cache/peer_flight_test.go",
       "internal/metrics/fleet_flight_test.go",
+      "internal/proxy/fleet_flight_guard_test.go",
       "internal/proxy/fleet_flight_test.go",
       "internal/proxy/fleet_flight_wire_test.go",
       "test/e2e-fleet/fleet_single_flight_test.go"
@@ -5312,6 +5313,9 @@
       "quality/query-range-settled-steps",
       "semantics/unwrap-first-last-range-longer-than-step"
     ],
+    "internal/proxy/fleet_flight_guard_test.go": [
+      "peer-cache-fleet-single-flight"
+    ],
     "internal/proxy/fleet_flight_test.go": [
       "client-authentication",
       "peer-cache-fleet-single-flight",
@@ -9200,7 +9204,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1133,
+  "tests_with_markers": 1134,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

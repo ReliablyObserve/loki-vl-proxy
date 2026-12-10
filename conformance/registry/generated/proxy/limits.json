@@ -1504,7 +1504,7 @@
       "flag": "fleet-flight",
       "helm_value": "extraArgs.fleet-flight",
       "type": "Bool",
-      "default": "true",
+      "default": "false",
       "unit": "switch",
       "bounds": "the fleet single flight for cold query and query_range keys: a replica whose GET request leads its own request flight for a key no cache tier holds (memory, disk, peers) asks the key's owner in the peer ring (GET /_cache/flight, behind -peer-auth-token) to run or join the VictoriaLogs call, then stores the owner's answer in its own tiers and serves it as a cache hit is served. The owner runs the request through its own route (tenant, validation, response cache, request flight), so identical requests that reach several replicas at the same moment (the HA copies of one alert rule evaluation) read VictoriaLogs once for the fleet. Requests read with forwarded credentials (-forward-headers, -forward-cookies) stay on their replica, as their peer cache entries do; a replica never forwards a peer's request again. Needs the peer cache (-peer-self and a peer discovery)",
       "error": "none: the replica makes its own call when the owner is down, slow to accept, busy, stops answering, computes another key, or has no answer to share; a failure is relayed only with the class the owner's error layer recorded (backend, data, VictoriaLogs refusal, request), and the replica holds it for that class as its own",
@@ -1512,7 +1512,7 @@
       "alert": "none",
       "loki_parity": "none: Loki's query frontend shares a results cache between queriers but runs every cache miss on the querier it schedules it to; the proxy shares the miss itself",
       "per_tenant": false,
-      "sizing": "On (the default) wherever the peer cache is on: a cold key costs one VictoriaLogs call for the fleet instead of one per replica that received it, and the replicas that did not run the call pay one peer round trip (in process on loopback: p50 0.17 ms, p99 0.29 ms for an answer the owner holds). Turn it off to have every replica read its own cold keys, as before the flag."
+      "sizing": "Off by default until the fleet proof at -peer-replication-factor=1 and 2 and the A/B against the replicas reading alone are in. Turn it on (on every replica, with -peer-auth-token) to have a cold key cost one VictoriaLogs call for the fleet instead of one per replica that received it; the replicas that did not run the call pay one peer round trip (in process on loopback: p50 0.17 ms, p99 0.29 ms for an answer the owner holds). Leave it off to have every replica read its own cold keys."
     },
     {
       "flag": "fleet-flight-owner-timeout",
@@ -1527,6 +1527,34 @@
       "loki_parity": "",
       "per_tenant": false,
       "sizing": "200ms (the default, the same as -peer-read-hedge-max-delay) is about 700 times the owner round trip measured in process on loopback (p99 0.29 ms), and costs a request at most that much when an owner is frozen; an owner that is down refuses the connection at once. Raise it when peers are far apart or their CPU is often saturated; lower it when a frozen owner's extra wait matters more than an occasional second call."
+    },
+    {
+      "flag": "fleet-flight-source-check",
+      "helm_value": "extraArgs.fleet-flight-source-check",
+      "type": "Bool",
+      "default": "true",
+      "unit": "switch",
+      "bounds": "the owner's check that the source address of a fleet flight request is a discovered or static peer (HasPeerHost on the connection's remote host), besides the peer token. The route runs queries for the caller (any tenant, any query the caller writes), so it is guarded more than the other /_cache/* routes: it needs -peer-auth-token (the route is refused when only -peer-insecure-ip-allowlist is set) and, with this check, a source in the peer set",
+      "error": "none to a client: the owner answers a peer 403 (source outside the peer set) or 401 (no or wrong token) with no body, and the asking replica answers with its own call",
+      "metric": "loki_vl_proxy_fleet_flight_fallbacks_total{reason=\"owner_down\"} on the asking replica; a warning log line per refusal reason every 10 s on the owner",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "On (the default). It does not protect against a compromised replica (a peer holds the token and an address in the set). A replica discovered after the last discovery round may be refused until the next one and its peers' owners fall back to their own call. Behind NAT, a service mesh or a load balancer the source is the intermediary: turn the check off there, and the token is then the only guard."
+    },
+    {
+      "flag": "fleet-flight-peer-rate",
+      "helm_value": "extraArgs.fleet-flight-peer-rate",
+      "type": "Int",
+      "default": "200",
+      "unit": "requests/s",
+      "bounds": "the fleet flight requests per second one peer source address may send to an owner (burst twice that); the owner runs each as a query with no client authentication, rate limit or client metrics, so a holder of the peer token is bounded here",
+      "error": "none: a request beyond it is turned away at once (no content) and answered by the peer with its own call; a warning log line every 10 s while it happens",
+      "metric": "loki_vl_proxy_fleet_flight_fallbacks_total{reason=\"owner_busy\"} on the asking replica",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "200 (the default) is far above the cold keys one replica forwards in a second (each needs one request); raise it with the number of rules evaluated together from one replica, lower it to hold a peer closer."
     },
     {
       "flag": "fleet-flight-max-joiners",

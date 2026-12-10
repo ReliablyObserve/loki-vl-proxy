@@ -140,9 +140,11 @@
     "FieldMappings": null,
     "FieldValueTranslation": "",
     "FleetFlight": {
-      "Disabled": false,
+      "Disabled": true,
       "OwnerTimeout": 200000000,
-      "MaxJoiners": 256
+      "MaxJoiners": 256,
+      "SourceCheckOff": false,
+      "PeerRate": 200
     },
     "ForwardCookies": null,
     "ForwardHeaders": null,

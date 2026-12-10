@@ -157,7 +157,7 @@ sequenceDiagram
 
 Identical `query` and `query_range` requests that reach several replicas at the same moment (each Grafana instance
 of an HA pair or trio evaluates every alert rule at the same instant) miss every tier on every replica, because no
-replica has stored the answer yet. With `-fleet-flight` (on by default) the replica that leads its own request flight
+replica has stored the answer yet. With `-fleet-flight` (off by default; set it on every replica) the replica that leads its own request flight
 for such a key asks the key's owner on the ring instead of calling VictoriaLogs:
 
 ```mermaid
@@ -190,6 +190,13 @@ sequenceDiagram
   to share. A failure is relayed only when the owner's error layer recorded it in a class a local follower is handed
   (backend, data, VictoriaLogs refusal, request); the owner's own cancellation, timeout or queue is never relayed.
 - Requests read with forwarded credentials never leave their replica, and a peer's request is never forwarded again.
+- Security: `/_cache/flight` runs queries for the caller, so it is guarded more tightly than the other `/_cache/*`
+  routes. It needs `-peer-auth-token` (it is refused when only `-peer-insecure-ip-allowlist=true` is set), the
+  request's source address must be a peer's: a listed address, or an address a listed host name resolved to at the last discovery round (`-fleet-flight-source-check`, on by default), and one
+  source is held to `-fleet-flight-peer-rate` requests per second. Limits: this does not protect against a compromised
+  replica (it holds the token and an address in the set); a replica discovered after the last discovery round may be
+  refused until the next one, and its peers then read VictoriaLogs themselves; behind NAT, a service mesh or a load
+  balancer the source address is the intermediary, so turn the source check off there and rely on the token.
 - Metrics: `loki_vl_proxy_fleet_flight_requests_total{role}`, `loki_vl_proxy_fleet_flight_fallbacks_total{reason}`,
   `loki_vl_proxy_fleet_flight_owner_wait_seconds`, and `served="shared_fleet"` on the asking replica.
 

@@ -77,6 +77,8 @@ type PeerCache struct {
 	peerAZs      sync.Map // string → string: peer addr → availability zone
 	peers        []string
 	peerHosts    map[string]struct{}
+	peerAddrs    map[string]struct{} // addresses the peers' host names resolve to (peerSource)
+	resolving    atomic.Bool
 	client       *http.Client
 	log          *slog.Logger
 	done         chan struct{}
@@ -1783,6 +1785,22 @@ func (pc *PeerCache) HasPeerHost(host string) bool {
 	return ok
 }
 
+// HasPeerSource reports whether host (without port) is a peer's address: a listed address, or an address a listed
+// name resolved to at the last discovery round. A peer added since may be refused until the next round. Used by the
+// fleet flight route (the legacy allowlist reads HasPeerHost).
+func (pc *PeerCache) HasPeerSource(host string) bool {
+	if pc == nil {
+		return false
+	}
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	if _, ok := pc.peerHosts[host]; ok {
+		return true
+	}
+	_, ok := pc.peerAddrs[host]
+	return ok
+}
+
 // WriteThroughEnabled reports whether owner write-through is active.
 func (pc *PeerCache) WriteThroughEnabled() bool {
 	return pc != nil && pc.writeThrough
@@ -1953,6 +1971,42 @@ func (pc *PeerCache) setPeers(peers []string) {
 		pc.ring.add(p)
 	}
 	pc.log.Info("peer cache updated", "peers", len(peers), "self", pc.selfAddr)
+	go pc.resolvePeerAddrs(peers)
+}
+
+// resolvePeerAddrs looks up the addresses of the peers listed by name (a static, SRV or HTTP list names hosts; DNS
+// discovery lists addresses), off the discovery round: a name that does not resolve costs a lookup timeout, and the
+// source check of the fleet flight route reads the result through HasPeerSource. One lookup round runs at a time.
+func (pc *PeerCache) resolvePeerAddrs(peers []string) {
+	if !pc.resolving.CompareAndSwap(false, true) {
+		return
+	}
+	defer pc.resolving.Store(false)
+	addrs := map[string]struct{}{}
+	for _, p := range peers {
+		host, _, err := net.SplitHostPort(p)
+		if err != nil {
+			host = p
+		}
+		if net.ParseIP(host) != nil {
+			continue
+		}
+		select {
+		case <-pc.done:
+			return
+		default:
+		}
+		ips, err := lookupHost(host)
+		if err != nil {
+			continue
+		}
+		for _, ip := range ips {
+			addrs[ip] = struct{}{}
+		}
+	}
+	pc.mu.Lock()
+	pc.peerAddrs = addrs
+	pc.mu.Unlock()
 }
 
 func classifyPeerFetchError(err error) string {

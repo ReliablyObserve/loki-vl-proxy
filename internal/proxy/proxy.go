@@ -2793,7 +2793,7 @@ func (p *Proxy) RegisterProxyRoutes(mux RouteMux) {
 				"query_range": p.fleetOwnerHandler("query_range", "/loki/api/v1/query_range", p.handleQueryRange),
 			}
 		}
-		mux.Handle(fleetFlightPath, securityHeaders(p.peerCacheMiddleware(http.HandlerFunc(p.handleFleetFlight))))
+		mux.Handle(fleetFlightPath, securityHeaders(p.fleetFlightMiddleware(http.HandlerFunc(p.handleFleetFlight))))
 	}
 }
 

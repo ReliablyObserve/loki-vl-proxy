@@ -88,12 +88,17 @@ var fleetFlightDropHeaders = canonicalSet(map[string]bool{
 
 // FleetFlightConfig configures the fleet single flight.
 type FleetFlightConfig struct {
-	// Disabled makes every replica answer its cold keys with its own call (-fleet-flight=false).
+	// Disabled makes every replica answer its cold keys with its own call (the default: -fleet-flight is off).
 	Disabled bool
 	// OwnerTimeout bounds the wait for the owner to accept; 0 uses DefaultFleetFlightOwnerTimeout.
 	OwnerTimeout time.Duration
 	// MaxJoiners bounds the peers' requests one owner serves at once; 0 uses DefaultFleetFlightMaxJoiners.
 	MaxJoiners int
+	// SourceCheckOff turns off the owner's check that a request's source address is in the discovered peer set
+	// (-fleet-flight-source-check=false), for a deployment whose mesh or load balancer rewrites the source.
+	SourceCheckOff bool
+	// PeerRate is the requests per second one source may send to the owner; 0 uses DefaultFleetFlightPeerRate.
+	PeerRate int
 }
 
 // fleetFlight is the proxy's fleet single flight state.
@@ -102,6 +107,7 @@ type fleetFlight struct {
 	ownerTimeout time.Duration
 	heartbeat    time.Duration
 	joiners      chan struct{}
+	guard        *fleetFlightGuard
 	client       *http.Client
 	// handlers are the owner's route chains by endpoint (fleetOwnerHandler), set when the routes are registered.
 	handlers map[string]http.Handler
@@ -124,7 +130,7 @@ func newFleetFlight(cfg FleetFlightConfig) fleetFlight {
 		IdleConnTimeout:       90 * time.Second,
 		DisableCompression:    true,
 	}
-	return fleetFlight{on: !cfg.Disabled, ownerTimeout: timeout, heartbeat: fleetFlightHeartbeat, joiners: make(chan struct{}, joiners), client: &http.Client{Transport: transport}}
+	return fleetFlight{on: !cfg.Disabled, ownerTimeout: timeout, heartbeat: fleetFlightHeartbeat, joiners: make(chan struct{}, joiners), guard: newFleetFlightGuard(cfg), client: &http.Client{Transport: transport}}
 }
 
 // fleetDecidedKey marks a peer's request on the owner: it never asks another replica. A request that runs its own miss
