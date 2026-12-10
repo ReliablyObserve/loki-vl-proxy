@@ -775,6 +775,21 @@ commit and workflow attempt identify each source. Missing, expired or stale
 artifacts contribute no measurements; the publisher rechecks revisions before
 updating the comment.
 
+A pull request from a fork runs Perf A/B and Visual smoke with a read-only
+token, so those runs cannot post their sticky comment.
+`fork-pr-report-comments.yaml` posts it for forks only (the same-repository
+steps keep posting for pull requests from this repository and skip forks, so
+there is never a second comment). It runs from the default branch with
+`pull-requests: write`, checks out and runs nothing of the pull request, and
+reads one fixed artifact member as bounded untrusted data: the perf markdown is
+neutralised (no mentions, cross references, images or links outside this
+repository, only `details`, `summary` and `sub` as HTML) and the visual comment
+is rendered by the default branch's `visual_comment.py`. The pull request is
+found from the run's head commit in the run's head repository and must be
+unique and still current. The logic and its tests are
+`scripts/ci/fork_report_comment.py` and
+`scripts/ci/tests/test_fork_report_comment.py`.
+
 Synthetic handler microbenchmarks reuse two existing sources. The quality
 snapshots pair QueryRange and Labels cache-hit/bypass samples on one runner;
 the summary counts comparable cases and regressed/improved/stable metric axes
