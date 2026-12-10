@@ -31,7 +31,7 @@ func TestRequestErrorLineCarriesTheRequestIDFromEveryHandler(t *testing.T) {
 		{"query_range: binary of unparseable", rangeQ + url.QueryEscape(`sum(rate({app="a"}[1m])) / `), nil, 400},
 		{"query: log query on the instant route", "/loki/api/v1/query?query=" + url.QueryEscape(`{app="a"}`) + "&time=1796371200", nil, 400},
 		{"volume: bad request", "/loki/api/v1/index/volume?query=", nil, 400},
-		{"query_range: line_format fails at run time", rangeQ + url.QueryEscape(`{app="a"} | line_format "{{ regexReplaceAll \"(\" .app \"x\" }}"`), nil, 400},
+		{"query_range: line_format fails at run time", rangeQ + url.QueryEscape(`{app="a"} | line_format "{{ repeat 1000000 .app }}"`), nil, 400},
 		{"tail: origin not allowed", "/loki/api/v1/tail?query=" + url.QueryEscape(`{app="a"}`), map[string]string{"Origin": "https://not-allowed.example.com"}, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

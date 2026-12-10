@@ -65,7 +65,7 @@ func TestParseFieldValueTranslation(t *testing.T) {
 	}
 }
 
-// conformance: field-value-translation
+// conformance: field-value-translation, quality/field-value-translation-aliases
 func TestParseFieldValueTranslation_RejectsAmbiguousTables(t *testing.T) {
 	long := strings.Repeat("x", maxFieldValueLength+1)
 	for name, text := range map[string]string{
@@ -91,7 +91,7 @@ func TestParseFieldValueTranslation_RejectsAmbiguousTables(t *testing.T) {
 	}
 }
 
-// conformance: field-value-translation
+// conformance: field-value-translation, quality/field-value-translation-aliases
 func TestFieldValueTranslation_Translate(t *testing.T) {
 	tr := mustParseTranslation(t, envTranslation)
 	for _, tc := range []struct {
@@ -313,7 +313,7 @@ func TestNew_RejectsAnInvalidFieldValueTranslation(t *testing.T) {
 
 // A query sent with the long spelling reaches VictoriaLogs with the canonical value, through the real routes: log
 // query, metric query and series. A query with the canonical value reaches it byte for byte as it does without a table.
-// conformance: field-value-translation
+// conformance: field-value-translation, quality/field-value-translation-aliases
 func TestFieldValueTranslation_VictoriaLogsReceivesTheCanonicalValue(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
@@ -420,7 +420,7 @@ func TestFieldValueTranslation_TruncatedAndOddText(t *testing.T) {
 // values, volume, index, detected fields, patterns and proxy-evaluated metric routes, with the alias in a selector,
 // in a label filter behind a parser, in a drop matcher and in a metric expression. A route that makes no VictoriaLogs
 // call is not counted as proof.
-// conformance: field-value-translation
+// conformance: field-value-translation, quality/field-value-translation-aliases
 func TestFieldValueTranslation_EveryRouteReachesVictoriaLogsTranslated(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string

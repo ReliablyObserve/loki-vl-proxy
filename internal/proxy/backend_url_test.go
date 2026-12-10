@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// conformance: backend-url-path-prefix
+// conformance: backend-url-path-prefix, versions/backend-url-path-prefix
 func TestBackendRequestURLKeepsTheConfiguredPath(t *testing.T) {
 	for _, tc := range []struct{ base, path, want string }{
 		{"http://vl:9428", "/select/logsql/query", "http://vl:9428/select/logsql/query"},
@@ -82,7 +82,7 @@ func prefixedBackend(t *testing.T, prefix string) (*httptest.Server, func() (see
 // A backend URL with a path (-backend=https://host/logs) keeps that path on every request the proxy sends:
 // queries, label lookups, the readiness probe and the ruler, with or without a trailing slash.
 //
-// conformance: backend-url-path-prefix
+// conformance: backend-url-path-prefix, versions/backend-url-path-prefix
 func TestBackendUnderAPathPrefixReceivesEveryRequest(t *testing.T) {
 	for _, suffix := range []string{"/logs", "/logs/"} {
 		t.Run(suffix, func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestBackendUnderAPathPrefixReceivesEveryRequest(t *testing.T) {
 
 // The cold backend keeps the path of its URL too, for its manifest and both query routes.
 //
-// conformance: backend-url-path-prefix
+// conformance: backend-url-path-prefix, versions/backend-url-path-prefix
 func TestColdBackendUnderAPathPrefix(t *testing.T) {
 	srv, requests := prefixedBackend(t, "/cold")
 	cr, err := NewColdRouter(ColdBackendConfig{Enabled: true, URL: srv.URL + "/cold/", ManifestRefresh: time.Hour},

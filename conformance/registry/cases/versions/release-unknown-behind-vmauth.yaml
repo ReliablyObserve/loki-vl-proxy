@@ -28,7 +28,8 @@ compare:
     The proxy knows the release it was pointed at (backend_version_semver).
 gap:
   status: fixed
-  fixed_by: "#1769"
+  fixed_by: "#1774"
+  note: 'Reported in issue #1769.'
   impact: edge
   effort: M
   area: 'internal/proxy/backend_version_source.go'

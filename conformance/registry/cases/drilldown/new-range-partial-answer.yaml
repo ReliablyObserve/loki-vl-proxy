@@ -66,6 +66,8 @@ compare:
     gets the exact answer.
 gap:
   status: owner-kept
+  fixed_by: "#1955"
+  note: 'Reported in issue #1821 (item 3); the partial answer is the owner''s decision (69a), held as an owner-kept difference.'
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/drilldown_answer_budget.go containedDrilldownLastAnswer, serveDrilldownLastAnswer; -drilldown-max-staleness, -drilldown-answer-budget'

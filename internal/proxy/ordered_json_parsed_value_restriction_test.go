@@ -401,6 +401,79 @@ func restrictionGridQueries(parser, v string) []string {
 	}
 }
 
+// The evaluator keeps a line of the grid where Loki's pipeline keeps it, with Loki's ID, ID_extracted and parser
+// error, for each distinct pipeline of the grid's queries (both parsers, every target value; the lines with invalid
+// UTF-8 as VictoriaLogs stores them). The restriction tests above hold the restricted read to this full read, so a
+// grid answer equals Loki's line by line. Before #2032 a line `ID="vvv\'"` in a stream labelled ID set no
+// ID_extracted under `| logfmt`, so `| ID_extracted=""` kept it where Loki drops it.
+// conformance: semantics/parsed-value-restriction, semantics/logfmt-quoted-apostrophe-escape
+func TestParsedValueRestrictionGridKeepsLikeLoki(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	type evaluated struct {
+		plan *orderedJSONMetricPlan
+		row  pushdownRow
+	}
+	var cases []oraclerun.ProcessCase
+	var evals []evaluated
+	for _, parser := range []string{"logfmt", "json"} {
+		for _, v := range restrictionTargets {
+			rows := restrictionGridRows(s0, parser, v)
+			pipes := map[string]bool{}
+			for _, query := range restrictionGridQueries(parser, v) {
+				lo, hi := strings.Index(query, `{app="a"}`), strings.LastIndex(query, " [1m]")
+				pipe := query[lo:hi]
+				if pipes[pipe] {
+					continue
+				}
+				pipes[pipe] = true
+				plan, ok := compileOrderedJSONMetric(query)
+				if !ok {
+					t.Fatalf("no ordered plan: %s", query)
+				}
+				for _, row := range rows {
+					row.msg = strings.ToValidUTF8(row.msg, "�")
+					cases = append(cases, oraclerun.ProcessCase{ID: fmt.Sprint(len(cases)), Query: pipe, Labels: row.stream, Metadata: row.loki, Line: row.msg})
+					evals = append(evals, evaluated{plan: plan, row: row})
+				}
+			}
+		}
+	}
+	answers := lokiProcessAnswers(t, "restriction_grid_keep", cases)
+	compared := 0
+	for i, c := range cases {
+		e, loki := evals[i], answers[i]
+		base := cloneStringMap(e.row.stream)
+		for k, val := range e.row.loki {
+			base[k] = val
+		}
+		labels, keep, err := e.plan.processWithStreamLabels(c.Line, base, e.row.stream)
+		if err != nil {
+			t.Fatalf("%s %q: %v", c.Query, c.Line, err)
+		}
+		if keep != loki.Keep {
+			t.Errorf("%s %q (stream %v, metadata %v): evaluator keeps %v, Loki %v (Loki labels %v)", c.Query, c.Line, c.Labels, c.Metadata, keep, loki.Keep, loki.Labels)
+			continue
+		}
+		if !keep {
+			continue
+		}
+		compared++
+		for _, name := range []string{"ID", "ID_extracted"} {
+			// The evaluator reads only the labels the query names.
+			if strings.Contains(c.Query, "| "+name+"=") && labels[name] != loki.Labels[name] {
+				t.Errorf("%s %q (stream %v, metadata %v): %s %q, Loki %q", c.Query, c.Line, c.Labels, c.Metadata, name, labels[name], loki.Labels[name])
+			}
+		}
+		if (labels[errorLabel] == "") != (loki.Labels[errorLabel] == "") {
+			t.Errorf("%s %q: __error__ %q, Loki %q", c.Query, c.Line, labels[errorLabel], loki.Labels[errorLabel])
+		}
+	}
+	if compared == 0 {
+		t.Fatal("no line kept")
+	}
+	t.Logf("%d lines, %d kept by both", len(cases), compared)
+}
+
 // The restricted read answers every query of the grid exactly as the full read, over lines that spell the value in
 // every escape, number and duplicate form, with invalid UTF-8, U+FFFD, parser errors and the key as a stream label
 // or structured metadata; and every row the plan lets through matches the restriction (the superset the proof
@@ -1137,6 +1210,18 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 			}
 			p.storeBackendVersion("v1.50.0", "v1.50.0")
 			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+			// The adaptive metadata-scan limiter (-backend-metadata-scan-*), reading an idle VictoriaLogs.
+			p.metadataScanLimiter = newMetadataScanLimiter(2, 1, time.Second, 0.4, 1.5, func(context.Context) backendSignals {
+				return backendSignals{inUse: gib, available: 8 * gib, memOK: true, selectCapacity: 8, concOK: true, at: time.Now()}
+			})
+			var jitterMu sync.Mutex
+			jitters := 0
+			p.metadataScanLimiter.jitter = func() time.Duration {
+				jitterMu.Lock()
+				defer jitterMu.Unlock()
+				jitters++
+				return 0
+			}
 			listings := func(value string, start, end time.Time) int {
 				t.Helper()
 				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + value + `" [1m]))`)
@@ -1161,6 +1246,13 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 				if got := listings(step.value, step.start, step.end); got != step.want {
 					t.Fatalf("%s: field_names calls %d, want %d", step.name, got, step.want)
 				}
+			}
+			// The listing is bounded by its caller (one selector, the request's window): admitted at once, never
+			// after the admission jitter of a listing class nobody has measured (up to 250 ms on a fresh replica).
+			jitterMu.Lock()
+			defer jitterMu.Unlock()
+			if jitters != 0 {
+				t.Fatalf("the restriction's listings waited for the admission jitter %d times", jitters)
 			}
 		})
 	}

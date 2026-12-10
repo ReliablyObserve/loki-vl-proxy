@@ -264,7 +264,7 @@ why: |
   error labels; the lowering writes that select in the guarded form
   (lower.errorDetailsSummedAway), and the response fence reads the same
   decision. An instant request of such a sum is answered from VictoriaLogs'
-  stats over that text, as the range request is (lower.SummedNumericErrorDrop
+  stats over that text, as the range request is (lower.SummedNumericFilter
   in handleStatsCompatInstant): the row evaluator it took before counted
   the lines but derived detected_level as unknown, and for an ungrouped
   sum(rate(... | json | status>=500 | drop __error__ [1m])) answered one
@@ -280,6 +280,11 @@ why: |
   bytes_over_time, closed against the Loki engine on every request kind,
   VictoriaLogs v1.49.0 and v1.54.0; the series themselves and a count of
   them still held).
+
+  Present empty value with no stored field of the name, recorded by TestJSONNumberFilterInstantMatchesLoki (Loki
+  engine, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-07): `sum(count_over_time({app="n"} | json | status >= 500 [5m]))`
+  answers 200 where Loki answers 400, on every request kind, and the log query drops the line Loki keeps with
+  __error__.
 
   This does not close overflow, present-empty, sanitized/extracted-key,
   adjacent-filter or general malformed-parser gaps. The 81-query storage
@@ -301,6 +306,42 @@ why: |
   conformance/registry/generated/parity-discovery.json. Full response bodies were not
   retained. The case remains OPEN; these assignments grant no waiver, owner-kept
   projection, current runtime pass or fixed status.
+
+  Decision (#2010, 2026-12-04): the marked range read (stats_query_range) of a
+  metric over one json or logfmt parser unpacks only the fields its pipes read:
+  `| unpack_json fields (...) keep_original_fields`. Chosen over re-reading the
+  outgoing stats text (it raised the query-text-site ratchet): the lowering
+  gives the typed stats read (lower.StatsRead), kept only when it prints the
+  translated text; the window phase derives it; the routes that build the
+  stats from typed parts admit their exact text; the transport swaps only an
+  admitted text, and only for a request with one numeric probe
+  (internal/proxy/numeric_unpack_projection.go; read analysis
+  logsql.ProjectUnpack and logsql.UnpackProjection in
+  internal/logsql/unpack_projection.go, default deny, names of letters,
+  digits and underscores only; the typed read from the translation's own
+  lowering, lower.PlanQueryRead and lower.StatsRead in
+  internal/queryplan/lower/stats_read.go). The raw-row routes and the first-slice probe read the
+  whole base; the lookup of the rows a projected read flags reads the
+  projected base, because the whole unpack reads a `_time` key in the line as
+  the row's time and missed the flagged row (500 where Loki answers 400).
+  Range answers change, each to Loki's: a key over a stream label or
+  structured metadata of its name, empty or with another value, a `_time` key, and a `_time` key on a line Loki fails to
+  convert (400 where main answered 200) (TestNumericUnpackProjectionMatchesLoki,
+  Loki engine 3.7.10 and VictoriaLogs v1.49.0 and v1.54.0, recorded). The
+  instant requests read rows and keep the earlier answer (#2009). Window-phase
+  texts hold the request's start and are memoized apart from repeating texts.
+  Counted in loki_vl_proxy_internal_operation_total{operation="stats_unpack_projection"}.
+  Performance: BenchmarkNumericCountingRead, BenchmarkNumericCountingReadMemoMiss,
+  BenchmarkNumericCountingReadWindowPhase, TestNumericUnpackProjectionVLCost.
+
+  Decision (2026-12-07): the projected unpack writes `keep_original_fields`,
+  not `skip_empty_results`: a name the row holds keeps its value over the
+  line's key, empty or not, which is Loki's rule. skip_empty_results covered
+  the empty key only, so a key with another value than the stream label of its
+  name stayed different before the stream label listing. Still different on
+  the projected read: a present but empty key with no stored field of the
+  name, which VictoriaLogs' unpack does not tell from a missing key (Loki
+  fails the comparison with 400, and groups it under {name=""}).
 
 request:
   method: GET

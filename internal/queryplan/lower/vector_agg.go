@@ -126,6 +126,7 @@ func buildVectorAggClauses(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, src 
 	}
 	// The series' __error_details__ is summed away: a drop of __error__ alone reads as a drop of both error labels.
 	prof.errorDetailsSummedAway = errorDetailsSummedAway(va)
+	prof.keepStoredFields = sumKeepsStoredFields(va)
 	if ra.By != nil {
 		return builtVector{}, &NotLoweredError{Construct: "VectorAgg grouping"}
 	}

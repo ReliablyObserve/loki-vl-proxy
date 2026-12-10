@@ -41,6 +41,10 @@ clamp_min(
     rate(loki_vl_proxy_cache_misses_by_endpoint{
       system="loki",
       direction="downstream"
+    }[5m]) +
+    rate(loki_vl_proxy_cache_shared_by_endpoint{
+      system="loki",
+      direction="downstream"
     }[5m])
   ),
   1
@@ -49,7 +53,11 @@ clamp_min(
 const metricRows = [
   {
     metric: '`loki_vl_proxy_requests_total`',
-    use: 'Request rate and error rate by `system`, `direction`, `endpoint`, `route`, and `status`.',
+    use: 'Request rate by `system`, `direction`, `endpoint`, `route`, and `status` (downstream also counts the requests the proxy makes to itself).',
+  },
+  {
+    metric: '`loki_vl_proxy_request_outcomes_total`',
+    use: 'Client error ratio: each client request once, by outcome; a client that went away (`client_canceled`) and a call the proxy stopped itself (`proxy_canceled`) are not errors.',
   },
   {
     metric: '`loki_vl_proxy_request_duration_seconds`',
@@ -60,8 +68,8 @@ const metricRows = [
     use: 'VictoriaLogs or rules-backend latency on the upstream side, split by route.',
   },
   {
-    metric: '`loki_vl_proxy_cache_hits_by_endpoint` / `loki_vl_proxy_cache_misses_by_endpoint`',
-    use: 'Route-aware cache efficiency for label browsing, metadata, patterns, and query paths.',
+    metric: '`loki_vl_proxy_cache_hits_by_endpoint` / `_misses_by_endpoint` / `_shared_by_endpoint`',
+    use: 'Route-aware cache efficiency for label browsing, metadata, patterns, and query paths; shared answers came from an identical request in flight, not from the cache.',
   },
   {
     metric: '`loki_vl_proxy_window_*`',

@@ -1,0 +1,30 @@
+id: semantics/field-mapping-both-grouping-two-names
+title: In -field-mapping-label-mode both a grouping that lists two names of one mapped field answers one of them (open)
+pending: true
+proves:
+  - field-mapping-label-names
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: api
+why: |
+  In a Loki that stores both names, `sum by (pod, k8s_pod_name) (count_over_time({...} [5m]))` answers series with
+  both labels. The proxy groups by the stored field once and answers one name, and the both-names layer adds no
+  name to a field a grouping names. Found by the control shapes of TestFieldMappingKeepDropOneNameMatchesLoki
+  (Loki 3.7.10 against VictoriaLogs v1.49.0 and v1.54.0); the alias mode is fmKnownAliasBase there.
+request:
+  scope: field mapping label mode both
+  entry: "a sum by two names of one mapped field"
+  setup: "-field-mapping-label-mode both with two names for k8s.pod.name"
+compare:
+  mode: observed
+  fields: [series labels]
+  expect: "Every grouped name of the field, with the field's value."
+gap:
+  status: open
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/field_mapping_both_answers.go bothNamesSkip'
+  loki: 'a series carries every name the grouping lists'
+  proxy: 'one name of the field'
+  planned_test: 'TestFieldMappingKeepDropOneNameMatchesLoki (internal/querycorpus, kdKnownBothTwoNames rows)'
+  clusters: []

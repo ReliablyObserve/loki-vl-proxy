@@ -12,7 +12,7 @@ import (
 )
 
 // Grafana's log volume over a numeric filter, `sum by (level, detected_level) (count_over_time({…} |= "\"status\"" |
-// json | method>=1 | drop __error__ [$__auto]))`, is served from the guarded text (lower.SummedNumericErrorDrop): its
+// json | method>=1 | drop __error__ [$__auto]))`, is served from the guarded text (lower.SummedNumericFilter): its
 // response key carries the numeric fence, so an answer cached before (the unguarded text, which dropped the lines Loki
 // keeps) is not served again; range and instant requests send that text to VictoriaLogs' stats, with no first-slice
 // probe and no raw read, and answer 200. An ungrouped instant sum of a rate over the same drop takes stats too: the
@@ -22,8 +22,8 @@ import (
 // conformance: semantics/label-filter-numeric-error-label
 func TestNumericVolumeOverDropOfErrorAlone(t *testing.T) {
 	const volume = `sum by (level, detected_level) (count_over_time({env="production",app="api-gateway"} |= "\"status\"" | json | method>=1 | drop __error__ [$__auto]))`
-	if got := numericEqualityResponseKeyVersion(volume); got != numericEqualityResponseVersion {
-		t.Fatalf("volume fence %q, want %q", got, numericEqualityResponseVersion)
+	if got, want := numericEqualityResponseKeyVersion(volume), numericSumStatsResponseVersion+numericUnpackProjectionResponseVersion; got != want {
+		t.Fatalf("volume fence %q, want %q", got, want)
 	}
 	if got := numericEqualityResponseKeyVersion(`count by (level) (count_over_time({app="a"} | json | method>=1 | drop __error__ [1m]))`); got != "" {
 		t.Fatalf("count of the series fenced %q, want none", got)

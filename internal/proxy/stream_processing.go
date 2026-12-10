@@ -353,6 +353,9 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 			translatedLabels = lt.TranslateLabelsMap(labels)
 		}
 		ensureSyntheticServiceName(translatedLabels)
+		if named := p.storedBothNames(translatedLabels); named != nil {
+			translatedLabels = named
+		}
 		// Apply drop conditions to stream labels: Loki | drop field=value removes the
 		// field from the label set when the value matches, even for stream labels.
 		if len(dropConditions) > 0 {
@@ -676,6 +679,20 @@ type cachedLogQueryStreamDescriptor struct {
 	// translated labels, and in -field-mapping-label-mode both every name the
 	// answer gives a mapped field the stream stores (bothCollisionLabels).
 	collisionLabels map[string]string
+	// bothNamed are the translated labels with every listed name of each
+	// mapped field they carry, in -field-mapping-label-mode both
+	// (storedBothNames): the stream labels a log line starts from before its
+	// drop and keep stages. nil in the other modes; key is then theirs.
+	bothNamed map[string]string
+}
+
+// emitLabels are the stream labels a log line of the stream starts from
+// before its drop and keep stages: bothNamed when set.
+func (d cachedLogQueryStreamDescriptor) emitLabels() map[string]string {
+	if d.bothNamed != nil {
+		return d.bothNamed
+	}
+	return d.translatedLabels
 }
 
 // stagedStreamLabels are a descriptor's translated labels after the drop and
@@ -1009,7 +1026,7 @@ func stagedLabelsOf(
 	keeps keepRules,
 	lt *LabelTranslator,
 ) (map[string]string, bool) {
-	streamLabels := desc.translatedLabels
+	streamLabels := desc.emitLabels()
 	changed := false
 	// Loki's | drop field=value removes the field from the label set when the
 	// value matches, including stream labels.
@@ -1301,12 +1318,13 @@ func (p *Proxy) logRowStreamDescriptor(lt *LabelTranslator, rawStream []byte, s 
 	}
 	desc := cachedLogQueryStreamDescriptor{
 		staged:           staged,
-		key:              canonicalLabelsKey(translatedLabels),
 		streamLabels:     s.labels,
 		rawLabels:        rawLabels,
 		translatedLabels: translatedLabels,
 		collisionLabels:  p.bothCollisionLabels(rawLabels, translatedLabels),
+		bothNamed:        p.storedBothNames(translatedLabels),
 	}
+	desc.key = canonicalLabelsKey(desc.emitLabels())
 	descriptorCache[string(key)] = desc
 	return desc
 }
@@ -1705,7 +1723,7 @@ func applyBareDropToStreamLabels(
 	dropSet := make(map[string]struct{}, len(dropFields))
 	for _, f := range dropFields {
 		dropSet[f] = struct{}{}
-		if lt != nil && f != detectedLevelLabel {
+		if lt != nil && f != detectedLevelLabel && !lt.bothNameSurvives(f, dropFields) {
 			dropSet[lt.ToVL(f)] = struct{}{}
 		}
 	}

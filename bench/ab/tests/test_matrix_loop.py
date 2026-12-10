@@ -5,6 +5,7 @@ weekly run of 2026-10-27, where Loki timed out at 180 s on W8 at 6h and at 24h o
 request is answered from the recorded rows of its target, in order, with the recorded window checked.
 """
 import argparse
+import base64
 import contextlib
 import io
 import json
@@ -178,6 +179,56 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
                 self.assertTrue(mismatch["complete"])
                 self.assertEqual(mismatch["targets"]["pr"]["parity_vs_reference"], "differs")
 
+    def test_a_loki_answer_lower_than_every_build_is_read_again_as_evidence_only(self):
+        """Run 48164563084: E 6h, Loki 35 where both builds answered 45 (fresh from VictoriaLogs). Loki is asked once
+        more with a fresh spelling; the row's parity stays the first reference's."""
+        shape = {"query": 'sum by (pipeline) (count_over_time({env="production"} | json | drop __error__ | pipeline!="" [1m]))'}
+        stats = (',"stats":{"summary":{"totalLinesProcessed":7},"querier":{"store":{"totalChunksRef":3}},'
+                 '"cache":{"result":{"entriesFound":0,"entriesRequested":1}}}')
+
+        def answer(values):
+            return ('{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pipeline":"metrics/prometheus"},'
+                    '"values":[' + ",".join(f'[{t},"{v}"]' for t, v in values) + ']}]' + stats + '}}').encode()
+        builds, low = answer([(940, 40), (1000, 45)]), answer([(940, 40), (1000, 35)])
+        targets = {name: "http://" + name for name in ("base", "pr", "loki")}
+        for reread, equal, still_low in ((builds, True, 0), (low, False, 1)):
+            with self.subTest(equal=equal):
+                responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+                responses["loki"] = {"reply": (200, low, 0.01, 1001, None), "row": {"status": 200}}
+                with mock.patch.object(perf_matrix, "request_full", return_value=(200, reread, 0.03, 1002, None)) as read:
+                    proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000,
+                                                                 targets, "0", 30)
+                self.assertEqual(read.call_count, 1)
+                self.assertEqual(proof["extra_reads"], 0)  # not a reference read
+                self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")  # the verdict is unchanged
+                evidence = proof["lower_reference_reread"]
+                self.assertEqual(evidence["points"], 1)
+                self.assertEqual(evidence["first_points"], [['{"pipeline": "metrics/prometheus"}', "1000", "35",
+                                                             {"base": "45", "pr": "45"}]])
+                self.assertEqual(evidence["reread_equals_builds_at_points"], equal)
+                self.assertEqual(evidence["reread_lower_points"], still_low)
+                for read_stats in (evidence["first_stats"], evidence["reread_stats"]):  # Loki's own, without the cache
+                    self.assertEqual(read_stats, {"summary": {"totalLinesProcessed": 7}, "querier": {"store": {"totalChunksRef": 3}}})
+                self.assertEqual(len(urllib.parse.parse_qs(urllib.parse.urlsplit(read.call_args.args[0]).query)["query"][0]),
+                                 len(shape["query"]) + 128)
+        # Loki leaves out a point both builds answer (F 6h of run 47955868084: "loki 487 points, proxy 491").
+        fewer = answer([(940, 40)])
+        responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+        responses["loki"] = {"reply": (200, fewer, 0.01, 1001, None), "row": {"status": 200}}
+        with mock.patch.object(perf_matrix, "request_full", return_value=(200, builds, 0.03, 1002, None)) as read:
+            proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000, targets, "0", 30)
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual([f["kind"] for f in proof["targets"]["pr"]["facets"]], ["points"])
+        evidence = proof["lower_reference_reread"]
+        self.assertEqual(evidence["first_points"], [['{"pipeline": "metrics/prometheus"}', "1000", None, {"base": "45", "pr": "45"}]])
+        self.assertTrue(evidence["reread_equals_builds_at_points"])
+        responses = {name: {"reply": (200, low, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+        responses["loki"] = {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}}
+        with mock.patch.object(perf_matrix, "request_full") as read:  # builds lower than Loki: nothing asked again
+            proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000, targets, "0", 30)
+        read.assert_not_called()
+        self.assertNotIn("lower_reference_reread", proof)
+
     def test_missing_or_capped_proxy_body_cannot_produce_a_reference_proof(self):
         with mock.patch.object(perf_matrix, "request_full") as read:
             proof = perf_matrix.first_window_correctness({"pr": {"reply": None}}, {"query": "q"}, "1h", "q",
@@ -243,6 +294,101 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
 def recorded():
     with open(FIXTURE) as f:
         return json.load(f)
+
+
+class PreFlushLokiTest(unittest.TestCase):
+    """perf-smoke runs 47955868084 to 48095588777: after the seed's /flush, Loki answers detected_labels for the
+    newest hours with {}, so "drilldown detected labels" 1h had no Loki answer and no Loki sample."""
+    SHAPE = {"name": "drilldown detected labels", "path": "/loki/api/v1/detected_labels",
+             "query": '{service_name="api-gateway"}', "headers": {"X-Query-Tags": "Source=grafana-lokiexplore-app"},
+             "pre_flush_loki_ranges": ["1h"]}
+    LABELS = json.dumps({"detectedLabels": [{"label": "level", "cardinality": 3},
+                                            {"label": "service_name", "cardinality": 1}]}).encode()
+
+    def run_matrix(self, recorded, ranges="1h"):
+        """perf_matrix.main() over a Loki that answers {} (flushed) and builds that answer LABELS; the requests
+        each target got, and the raw file."""
+        spec = {"ranges": {"1h": [3600, 0], "6h": [21600, 0]},
+                "sets": {"metadata-inventory": {"description": "unit", "shapes": [self.SHAPE]}}}
+        sent = []
+
+        def request(url, headers, tenant, timeout, **kwargs):
+            target = urllib.parse.urlsplit(url).netloc
+            sent.append(target)
+            return 200, (b"{}" if target == "loki" else self.LABELS), 0.01, 1000 + len(sent), None
+
+        with tempfile.TemporaryDirectory() as directory:
+            output, plan = os.path.join(directory, "raw.json"), os.path.join(directory, "selection.json")
+            with open(plan, "w") as handle:
+                json.dump({"runtime_proof": {"cells": {"metadata-inventory/drilldown detected labels": ranges.split(",")}}}, handle)
+            argv = ["perf_matrix.py", "--set", "metadata-inventory", "--ranges", ranges, "--runs", "2", "--end",
+                    "1800000000", "--range-plan", plan, "--out", output]
+            for target in ("base", "pr", "loki"):
+                argv += ["--target", target + "=http://" + target]
+            if recorded is not None:
+                path = os.path.join(directory, "pre-flush-loki.json")
+                with open(path, "w") as handle:
+                    json.dump({"profile": "loki-defaults", "replies": recorded}, handle)
+                argv += ["--pre-flush-loki", path]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
+                    mock.patch.object(perf_matrix, "request_full", request), mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
+                    mock.patch.object(perf_matrix, "EMPTY_REFERENCE_WAIT_S", 0), \
+                    mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
+                    mock.patch.object(perf_matrix.urllib.request, "urlopen") as health, contextlib.redirect_stdout(io.StringIO()):
+                health.return_value.__enter__.return_value.status = 200
+                perf_matrix.main()
+            with open(output) as handle:
+                return sent, json.load(handle)
+
+    def recorded(self, rng="1h", secs=3600, **change):
+        query = perf_matrix.shape_query(self.SHAPE, 0)
+        out = []
+        for run in range(2):
+            end = perf_matrix.run_end_for(1800000000, self.SHAPE, rng, run, 2)
+            reply = {"url": perf_matrix.request_url("http://loki", self.SHAPE, query, secs, 0, end),
+                     "headers": perf_matrix.request_headers(self.SHAPE), "status": 200, "seconds": 0.02,
+                     "at": 999 + run, "body_b64": base64.b64encode(self.LABELS).decode()}
+            reply.update(change)
+            out.append(reply)
+        return out
+
+    def loki_samples(self, raw):
+        by_target = {}
+        for row in raw["rows"]:
+            by_target.setdefault(row["target"], []).append(row)
+        return report.request_samples(by_target, 2, "loki", "pr")["loki"]
+
+    def test_the_declared_cell_reads_loki_before_the_flush_and_still_compares_the_builds(self):
+        sent, raw = self.run_matrix(self.recorded())
+        self.assertNotIn("loki", sent)  # every Loki request of the cell was answered before the flush
+        loki = [r for r in raw["rows"] if r["target"] == "loki"]
+        self.assertEqual([r["loki_source"] for r in loki], ["pre-flush", "pre-flush"])
+        self.assertEqual([r["seconds"] for r in loki], [0.02, 0.02])
+        samples = self.loki_samples(raw)
+        self.assertEqual((samples["complete"], samples["measured"]), (True, 2))
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertTrue(proof["complete"], proof)
+        self.assertEqual(proof["reference"]["reference_kind"], "metadata-api-response")
+        self.assertEqual({t: v["parity_vs_reference"] for t, v in proof["targets"].items()}, {"base": "same", "pr": "same"})
+
+    def test_without_recorded_replies_the_flushed_loki_leaves_the_row_without_samples(self):
+        sent, raw = self.run_matrix(None)
+        self.assertIn("loki", sent)
+        self.assertNotIn("loki_source", next(r for r in raw["rows"] if r["target"] == "loki"))
+        self.assertEqual(self.loki_samples(raw)["measured"], 0)
+
+    def test_a_recorded_reply_is_used_only_for_its_own_request_and_only_as_an_answer(self):
+        for name, recorded in (("another url", self.recorded(url="http://loki/other")),
+                               ("other headers", self.recorded(headers={})),
+                               ("not a 200", self.recorded(status=500)),
+                               ("empty answer", self.recorded(body_b64=base64.b64encode(b"{}").decode()))):
+            with self.subTest(name):
+                sent, raw = self.run_matrix(recorded)
+                self.assertGreaterEqual(sent.count("loki"), 2)  # asked live, as before (and again: an empty answer)
+                self.assertNotIn("loki_source", next(r for r in raw["rows"] if r["target"] == "loki"))
+        # A range the shape does not list is always sent, even with a reply recorded for its URL.
+        sent, raw = self.run_matrix(self.recorded("6h", 21600), ranges="6h")
+        self.assertGreaterEqual(sent.count("loki"), 2)
 
 
 class FakeSampler:
@@ -759,10 +905,14 @@ class StitchedReferenceTest(unittest.TestCase):
     def value(app, t):
         return str((t // 20) % 7 + (1 if app == "a" else 3))
 
-    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0):
+    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False):
         """request_full for base, pr and a Loki that times out above whole_limit seconds; `cached` lists the plain
         spelling's pieces (by end) that Loki's results cache answers whole; boundary_shift moves the whole-request
-        check's points (a Loki that would disagree at a cut)."""
+        check's points (a Loki that would disagree at a cut). split_cache models Loki's results cache as it keys an
+        entry: query text, step and the split interval (1h) a request starts in; a request whose key an earlier
+        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with."""
+        stored = set()
+
         def request(url, headers, tenant, timeout, **kwargs):
             target = urllib.parse.urlsplit(url).netloc
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
@@ -781,6 +931,10 @@ class StitchedReferenceTest(unittest.TestCase):
                 if points:
                     result.append({"metric": {"app": app}, "values": points})
             found = int(target == "loki" and not spelled and end in cached)
+            if target == "loki" and split_cache:
+                key = (params["query"][0], step, start // 3600)
+                found = max(found, int(key in stored))
+                stored.add(key)
             body = json.dumps({"status": "success", "data": {"resultType": "matrix", "result": result, "stats": {
                 "cache": {"result": {"entriesRequested": 1, "entriesFound": found}}}}}).encode()
             return 200, body, 0.1, 1000 + len(calls), None

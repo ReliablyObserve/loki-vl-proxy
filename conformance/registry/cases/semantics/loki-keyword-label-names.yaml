@@ -42,7 +42,7 @@ compare:
     expecting IDENTIFIER`, byte for byte, in the bad_data envelope.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1303"
   impact: edge
   effort: S
   area: 'internal/logql parser (label name positions), scanner (ip, label_replace)'

@@ -588,14 +588,16 @@ func (p *Proxy) extractionListNeedsRawLevelRows(baseQuery string, groupBy []stri
 //   - Parser stages with an explicit drop of the error labels right after them. VL correctly evaluates
 //     [time-range, time] for instant queries; the drop-error opt-in means parse-failed lines are intentionally
 //     excluded, so count-all semantics are acceptable.
-//   - A sum of a count over a numeric filter's guarded text ending in a drop of the error labels: VictoriaLogs'
-//     stats answer it as they answer the range query (lower.SummedNumericErrorDrop); the row evaluator reads the
-//     rows again and derives their level otherwise (semantics/label-filter-numeric-error-label).
+//   - A sum of a count over a numeric filter's guarded text, with or without a drop of the error labels: VictoriaLogs'
+//     stats answer it as they answer the range query (lower.SummedNumericFilter). The row evaluator reads the rows
+//     again: it derives their level otherwise (semantics/label-filter-numeric-error-label), keeps a series per stream
+//     under an ungrouped sum of a rate, and compares a parsed empty key where Loki compares the stream label of its
+//     name (semantics/json-number-filter-instant-sum).
 func instantDropAnsweredByStats(baseQuery, originalLogql string) bool {
 	if queryUsesParserStages(baseQuery) && queryDropsOnlyErrorAfterParser(originalLogql) {
 		return true
 	}
-	return lower.SummedNumericErrorDrop(resolvedPlan(originalLogql))
+	return lower.SummedNumericFilter(resolvedPlan(originalLogql))
 }
 
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
@@ -987,15 +989,7 @@ func windowPhaseFilter(start time.Time, step, window time.Duration) string {
 
 // appendWindowPhaseFilter appends windowPhaseFilter's text to b.
 func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Duration) []byte {
-	const quantum, readError int64 = 256, 128
-	anchor := ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
-	rest := anchor % quantum
-	anchor -= rest
-	lower := rest + readError
-	upper := int64(window) + rest + readError
-	if upper >= int64(step) {
-		upper = int64(step) - 1
-	}
+	anchor, lower, upper := windowPhaseBounds(start, step, window)
 	b = append(b, " | math ((_time - "...)
 	b = strconv.AppendInt(b, anchor, 10)
 	b = append(b, ") % "...)
@@ -1004,6 +998,20 @@ func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Durati
 	b = strconv.AppendInt(b, lower, 10)
 	b = append(b, " __lvp_window_phase:<="...)
 	return strconv.AppendInt(b, upper, 10)
+}
+
+// windowPhaseBounds are the anchor of the phase and its bounds (appendWindowPhaseFilter).
+func windowPhaseBounds(start time.Time, step, window time.Duration) (anchor, lower, upper int64) {
+	const quantum, readError int64 = 256, 128
+	anchor = ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
+	rest := anchor % quantum
+	anchor -= rest
+	lower = rest + readError
+	upper = int64(window) + rest + readError
+	if upper >= int64(step) {
+		upper = int64(step) - 1
+	}
+	return anchor, lower, upper
 }
 
 // withWindowPhaseFilter puts windowPhaseFilter at the head of query's pipeline,
@@ -1041,6 +1049,7 @@ func withWindowPhaseFilter(ctx context.Context, query string, start time.Time, s
 	result := b.String()
 	if check := unwrapCheckFrom(ctx); check != nil {
 		check.numericDerivedQuery(query, result)
+		check.deriveStatsTree(query, result, start, step, window)
 	}
 	return result
 }
@@ -1855,7 +1864,9 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	}
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
-	statsQuery := baseQuery + by + statsAggFunc + rowBucketPick(statsAggFunc, by)
+	pick := rowBucketPick(statsAggFunc, by)
+	statsQuery := baseQuery + by + statsAggFunc + pick
+	admitCountingRead(ctx, statsAggFunc, pick, baseQuery, statsQuery, groupBy, byExplicit)
 	// A parser's series identity folds the series that lie in one bucket (series_fold_read.go).
 	ctx, statsQuery, fold := seriesFoldFrom(ctx).foldedQuery(ctx, statsQuery, baseQuery, groupBy, statsAggFunc, start, hitStep)
 

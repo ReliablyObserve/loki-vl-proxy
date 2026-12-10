@@ -156,6 +156,12 @@ func (rules keepRules) entry(sm, pf map[string]string, lt *LabelTranslator) {
 			// retains for the proxy are no labels the stage keeps.
 			keepEntryFields(rule.bare(), sm, pf)
 		}
+		// The projection keeps a stored field for any of its names; in the
+		// both mode the structured metadata keeps only the names the stage
+		// lists.
+		if lt.answersBothNames() {
+			lt.keepNamedBothNames(sm, rule.names)
+		}
 		if !rule.matched() {
 			// The projection removed every other field of a bare keep.
 			continue

@@ -1,0 +1,56 @@
+id: semantics/record-shapes-match-loki
+title: The log record shapes an OpenTelemetry log pipeline writes answer through the proxy as through Loki fed the same records (regression lock; open differences listed)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - loki_api_v1_series
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+  - field-mapping-label-names
+consumer: any
+why: |
+  An OpenTelemetry log pipeline writes a log record to VictoriaLogs in one of three shapes: the message as plain
+  text with the record's attributes stored as fields (attributes under a prefix, code location, level),
+  the whole record as one flat JSON object in _msg (sorted keys: msg, level, ts, caller, logger and every
+  attribute under its own name) with the same stored fields beside it, or the same JSON line written by a pod's
+  log collector with no stored field. test/recordshapes builds synthetic records of these shapes, and
+  TestCompat_RecordShapes writes them to VictoriaLogs through the jsonline API and to Loki 3.7.10 as lines with structured metadata, then compares the
+  proxy with Loki on log lines with and without categorize-labels, | json and its label filters, line_format,
+  line filters (an anchored regexp matches the message text only, never a JSON line), | unpack (a JSON line
+  without _entry gets no label, as in Loki), stored field filters, metrics, /series, detected_labels and
+  detected_fields, and a -field-mapping-label-mode both proxy on the pod's JSON line.
+
+  Every row equals Loki except the listed differences, each with its case (recordShapeKnown); a listed row that
+  answers as Loki fails the test so the list only shrinks. Found by this test on 2026-12-05 (VictoriaLogs v1.49.0
+  and v1.54.0): semantics/stored-level-hidden-beside-json-level-key and
+  semantics/parsed-key-named-like-structured-metadata.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need the record-shape or alias-harness fixtures; TestCompat_RecordShapes and the recorded harness answers hold them"
+compare:
+  mode: exact
+  fields: [status, stream labels, structured metadata, parsed labels, lines, series]
+  expect: |
+    Loki's answer on every row of TestCompat_RecordShapes, except the rows recordShapeKnown lists with their cases.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'test/recordshapes, test/e2e-compat/record_shapes_test.go; the open rows belong to the cases recordShapeKnown names'
+  loki: 'the answers of Loki 3.7.10 fed the same records as lines with structured metadata'
+  proxy: 'equal except the listed rows'
+  planned_test: 'TestCompat_RecordShapes, TestFixturesAreGenerated, TestLokiPushAndRebase, TestRun'
+  clusters: []
+  visual: none
+  visual_reason: 'an API-level regression lock; the Explore surfaces of these rows are covered by their own cases'

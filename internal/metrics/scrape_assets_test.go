@@ -25,10 +25,12 @@ func linuxExposition(t *testing.T) string {
 	t.Cleanup(func() { systemGOOS = old })
 	m := NewMetricsWithOptions(256, 256, true)
 	recordEveryHistogram(m, 0)
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeServerError)
+	m.RecordUpstreamOutcome("vl", "select_logsql_query", RequestOutcomeProxyCanceled)
 	return metricsText(m)
 }
 
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestNoMetricLabelTakesOverATargetLabel(t *testing.T) {
 	for name, labels := range exposedLabels(linuxExposition(t)) {
 		for label := range labels {
@@ -132,7 +134,7 @@ func shippedExpressions(t *testing.T) map[string][]string {
 
 // Every label the shipped dashboard and alerts select or group a proxy metric by must be one the proxy exposes on
 // it, and a fixed value of a fixed set (the pressure windows) must be one it writes.
-// conformance: observability-metrics-histograms-and-labels
+// conformance: observability-metrics-histograms-and-labels, quality/metrics-duration-buckets-and-endpoint-label
 func TestShippedQueriesMatchTheExposition(t *testing.T) {
 	exposed := exposedLabels(linuxExposition(t))
 	selectors, endpointGroups := 0, 0

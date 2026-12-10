@@ -33,7 +33,8 @@ compare:
     /loki/api/v1/label/a/b/values, /label/, /detected_field/, /detected_field/a.
 gap:
   status: fixed
-  fixed_by: 'router checks (internal/proxy/route_gate.go)'
+  fixed_by: "#1417"
+  note: 'Router checks (internal/proxy/route_gate.go).'
   impact: api-only
   effort: S
   area: 'internal/proxy/route_gate.go redirectUncleanPath, pathSlashes; route patterns in proxy.go'

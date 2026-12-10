@@ -27,7 +27,7 @@ compare:
     Only the kept labels.
 gap:
   status: fixed
-  fixed_by: 90dc4542842eb4c03fea851b52bbda94dce08910
+  fixed_by: "#923"
   impact: explore-visible
   effort: S
   area: 'internal/proxy service_name derivation after keep/drop'
