@@ -16,6 +16,15 @@ generators either. Loki is used only as a test comparison.
   reference model. Write the proxy's code from the behaviour (the HTTP API,
   recorded answers, observed responses) and compare it with Loki through an
   oracle.
+- A person or an agent may read Loki's source to check how a function is
+  realised and that our approach does not drift too far from it. Reading is
+  allowed, copying is not. Implement it differently, and write down only the
+  behaviour that was learned (a description of what the code does, no code and
+  no pasted identifiers) for whoever implements it. Nothing read there reaches
+  the repository: not in code, comments, tests, test names, registry rows,
+  pull request text or commit messages. The similarity scan below stays the
+  check that nothing was copied, and a file that fails it is rewritten, never
+  allowlisted.
 - Evidence for a Loki behaviour is never a source file or line (no
   `pkg/...go:123` in code comments, tests, registry rows or docs). Cite a
   recorded Loki answer (`test/oracle/loki` facts, `internal/lokierr/testdata`,
@@ -35,8 +44,9 @@ generators either. Loki is used only as a test comparison.
     reviewed exceptions for API names only (such as the template function
     names a query may call), never code. Its limits are never raised to make a
     pull request pass.
-- No generator, script or workflow reads Loki's source. The registry's Loki
-  surface comes from Loki's public documentation (the HTTP API reference and
+- No generator, script or workflow reads Loki's source (the reading allowed
+  above is a person's or an agent's, for checking an idea, never automated).
+  The registry's Loki surface comes from Loki's public documentation (the HTTP API reference and
   the LogQL pages: `conformance/scripts/sync_loki.py`, `sync_ast.py`), Loki's
   recorded answers and live probes, and is held to Loki by checks that ask Loki
   itself: `TestLogQLSurfaceMatchesLokiParser` (every documented construct
