@@ -30,7 +30,9 @@ const storedFieldsMetadataStream = `{app="pay"}`
 // entry stored with metadata action (Loki) or the field action (VictoriaLogs) beside the line, and a metadata region
 // on every entry. The kinds cycle: metadata refund with line key sale, metadata sale with line key refund, both
 // refund, no metadata with line key sale, and no metadata with no key. A filter on action before a parser reads
-// the metadata on Loki, so the kinds with and without it decide what each filter keeps.
+// the metadata on Loki, so the kinds with and without it decide what each filter keeps. Loki's ingest adds
+// detected_level to every entry's structured metadata (unknown: no line carries a level) and the engine oracle has
+// no ingest, so the Loki entries carry it explicitly; the proxy derives it from the VictoriaLogs row.
 func storedFieldsMetadataData(s0 time.Time) ([]oraclerun.EngineStream, oraclerun.ServeDataSet, []pushdownRow) {
 	var streams []oraclerun.EngineStream
 	var store oraclerun.ServeDataSet
@@ -54,19 +56,19 @@ func storedFieldsMetadataData(s0 time.Time) ([]oraclerun.EngineStream, oraclerun
 			default:
 				line, stored = `{"n":`+n+`,"msg":"no key"}`, ""
 			}
-			metadata := map[string]string{"region": region}
+			storedFields := map[string]string{"region": region}
 			fields := [][2]string{{"_msg", line}, {"region", region}}
 			if stored != "" {
-				metadata["action"] = stored
+				storedFields["action"] = stored
 				fields = append(fields, [2]string{"action", stored})
 			}
-			stream.Entries = append(stream.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line, Metadata: metadata})
-			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "pay"}, {"pod", pod}}, Fields: fields})
-			vl := map[string]string{}
-			for k, v := range metadata {
-				vl[k] = v
+			lokiMetadata := map[string]string{detectedLevelLabel: "unknown"}
+			for k, v := range storedFields {
+				lokiMetadata[k] = v
 			}
-			rows = append(rows, pushdownRow{ts: ts, stream: map[string]string{"app": "pay", "pod": pod}, vl: vl, loki: metadata, msg: line})
+			stream.Entries = append(stream.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line, Metadata: lokiMetadata})
+			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "pay"}, {"pod", pod}}, Fields: fields})
+			rows = append(rows, pushdownRow{ts: ts, stream: map[string]string{"app": "pay", "pod": pod}, vl: storedFields, loki: lokiMetadata, msg: line})
 		}
 		streams = append(streams, stream)
 	}
@@ -92,15 +94,9 @@ var storedFieldsMetadataMetricQueries = func() []string {
 }()
 
 // storedFieldsMetadataEntry is one kept entry as both sides answer it with categorize-labels: the line and its
-// structured metadata (detected_level left out: Loki's ingest adds it, the engine oracle has no ingest).
+// structured metadata.
 func storedFieldsMetadataEntry(line string, metadata map[string]string) string {
-	m := map[string]string{}
-	for k, v := range metadata {
-		if k != detectedLevelLabel {
-			m[k] = v
-		}
-	}
-	return line + " " + canonicalLabelText(m)
+	return line + " " + canonicalLabelText(metadata)
 }
 
 // storedFieldsMetadataAnswerEntries reads a categorize-labels streams answer as sorted storedFieldsMetadataEntry

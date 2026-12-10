@@ -15,13 +15,12 @@ why: |
   and treats a stored field named like a key of the JSON line as content of the
   line no stage exposed (profiles/label-filter-on-line-field): the row is dropped,
   the refill pages (-label-filter-refill-max-pages) are dropped too, and the
-  answer is empty. Measured 2026-12-09 on a production-like tenant whose JSON
-  bodies repeat the OTel attributes as keys (`{"action":"...","payload":{"error":
-  {"message":"..."}}}` beside metadata `action` and `payload_error_message`):
-  `| action="<value>"`, `| payload_error_message=~".*<word>.*"` and `| action!=""`
-  answered 0 lines on the proxy and 3 on Loki over the same minute, with `| json`
-  before the filter both answered the same 3 lines; VictoriaLogs itself matched
-  431 and 161 rows for the two field filters.
+  answer is empty. Found 2026-12-09 on a tier ingesting OTLP whose JSON bodies
+  repeat the log attributes as keys: `| <attribute>="<value>"`,
+  `| <attribute>=~"<re>"` and `| <attribute>!=""` before a parser answered no
+  lines on the proxy where Loki answered the lines whose metadata matched, while
+  with `| json` before the filter both answered the same lines, and VictoriaLogs
+  itself matched the rows for the field filters.
 
   Fixed behind -structured-metadata-series-identity, the operator's declaration
   that every stored non-stream field is the row's structured metadata
@@ -30,8 +29,8 @@ why: |
   filter before a parser drops no row (lineRow.hiddenBefore) and such a field is
   structured metadata until a parser exposes the line's key
   (lineFieldExposure.fieldCategory), after which it is the parsed label as
-  before. Verified against the production-like tenant: the three filters answer
-  Loki's 3 lines with Loki's label set. Without the flag nothing changes.
+  before. Verified on the same tier: the three filters answer Loki's lines with
+  Loki's label set. Without the flag nothing changes.
   Not covered: Loki names the parsed copy of a key that collides with metadata
   `<key>_extracted` (profiles/parsed-key-colliding-with-structured-metadata).
 
