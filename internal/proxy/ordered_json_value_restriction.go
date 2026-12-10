@@ -467,18 +467,22 @@ func (p *Proxy) restrictionUnprovenKey(ctx context.Context, base string, r *valu
 // request over the same selector and window (another value, another aggregation, a Drilldown listing of the same
 // text) reuses it. A window that reaches the unsealed edge is listed by its own call after the read, neither cached
 // nor coalesced: rows written after another listing was taken may have been read. A listing without the time field
-// (no row, or an answer that is not a listing) proves nothing.
+// (no row, or an answer that is not a listing) proves nothing. Either listing is bounded by its caller (one selector,
+// the request's window; field_names reads block headers only) and is admitted at once as a measured scan of its class
+// (withBoundedListing), as the presence class's listing is: a class nobody has measured, on a replica that just
+// started, otherwise held the request for the admission jitter, up to 250 ms after its rows were read.
 func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, from, to time.Time) ([]string, bool) {
 	params := url.Values{}
 	params.Set("query", base)
 	params.Set("start", strconv.FormatInt(from.UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(to.UnixNano()+1, 10))
 	var names []string
+	listCtx := withBoundedListing(ctx)
 	if to.Before(cache.Now().Add(-metadataInventorySealLag)) {
 		key := p.metadataFieldNamesCacheKey(ctx, "afn:", params)
 		cached, ok := p.cachedFieldNames(ctx, key)
 		if !ok {
-			items, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_names", params)
+			items, err := p.fetchVLListingOnce(listCtx, "/select/logsql/field_names", params)
 			if err != nil {
 				return nil, false
 			}
@@ -488,7 +492,7 @@ func (p *Proxy) restrictionWindowFieldNames(ctx context.Context, base string, fr
 		}
 		names = cached
 	} else {
-		listed, ok := p.orderedJSONWindowFieldNames(ctx, params)
+		listed, ok := p.orderedJSONWindowFieldNames(listCtx, params)
 		if !ok {
 			return nil, false
 		}

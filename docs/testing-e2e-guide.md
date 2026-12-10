@@ -193,6 +193,7 @@ whose members are absent fills the proxy's peer error metrics.
 | `drilldown` | `TestDrilldown_*`, Drilldown cluster/level filter features, Loki/Drilldown/VL track scores |
 | `otel-edge` | OTel labels, structured metadata per profile (Loki, OTel hybrid, native, disabled), label dedup/translation, `TestEdge_*`, `TestComplex_*` |
 | `tail-multitenancy` | Multitenancy, tail modes, security headers, metrics, gzip, derived fields, concurrent/edge queries |
+| `tail-template` | The live tail's template pipeline against Loki's tail frames (history, live, both encodings) |
 | `semantics` | Query semantics matrix, operations inventory, `TestLogQL_Exhaustive_*`, `TestPipeline_*`, range metric compatibility, Grafana clickout, missing ops |
 
 Some `test/e2e-compat` tests match no group pattern (for example `TestOperationsMatrix_*` and `TestPerf_*`); see [Testing](testing.md#e2e-compatibility-matrix) for the list.

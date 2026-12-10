@@ -555,6 +555,16 @@ func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (st
 	return query, err
 }
 
+// templateTranslateRefusal is Loki's fixed 500 for a template function VictoriaLogs' format pipe would print as text
+// where the answer reads it. A request whose handler decided it for the whole query (templateRootRefusal) is not
+// decided again for one of its operands, which the aggregations around it may read differently.
+func templateTranslateRefusal(ctx context.Context, logql string) error {
+	if templatesChecked(ctx) {
+		return nil
+	}
+	return templateFunctionOnVictoriaLogs(logql)
+}
+
 // translateQueryOpts translates a query; keepLine translates a log query
 // with translator.TranslateLogQueryKeepingLine.
 func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine bool) (string, error) {
@@ -564,6 +574,9 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	case "", "*", `"*"`, "`*`":
 		p.observeInternalOperation(ctx, "translate_query", "passthrough", time.Since(start))
 		return "*", nil
+	}
+	if err := templateTranslateRefusal(ctx, normalized); err != nil {
+		return "", err
 	}
 	cacheKey := normalized
 	if keepLine {
@@ -1971,8 +1984,10 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 		group += ", " + quoteLogsQLIdent(label)
 	}
 	params := url.Values{}
-	params.Set("query", logsqlQuery+pre+" | stats by ("+group+") "+statsAggFunc)
+	by := " | stats by (" + group + ") "
+	params.Set("query", logsqlQuery+pre+by+statsAggFunc+rowBucketPick(statsAggFunc, by))
 	setSlidingStatsRangeParams(params, fetchStart, time.Unix(0, evalEnd), bucket)
+	ctx = withExtremePickRead(ctx, statsAggFunc)
 	params = p.levelLessFirstRead(ctx, "/select/logsql/stats_query_range", params)
 
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
@@ -2117,11 +2132,11 @@ func bareParserMetricWindowValue(funcName string, window []bareParserMetricSampl
 		}
 		return increase / spec.rangeWindow.Seconds()
 	case "avg_over_time":
-		total := 0.0
+		var mean lokiMean
 		for _, sample := range window {
-			total += sample.value
+			mean.add(sample.value)
 		}
-		return total / float64(len(window))
+		return mean.mean
 	case "max_over_time":
 		maxValue := window[0].value
 		for _, sample := range window[1:] {
@@ -2163,18 +2178,8 @@ func bareParserMetricWindowValue(funcName string, window []bareParserMetricSampl
 		for _, sample := range window {
 			values = append(values, sample.value)
 		}
-		sort.Float64s(values)
-		if len(values) == 1 {
-			return values[0]
-		}
-		pos := spec.quantile * float64(len(values)-1)
-		lower := int(math.Floor(pos))
-		upper := int(math.Ceil(pos))
-		if lower == upper {
-			return values[lower]
-		}
-		weight := pos - float64(lower)
-		return values[lower] + ((values[upper] - values[lower]) * weight)
+		// Loki's interpolation (quantileFloat64), not lower + (upper-lower)*weight: the two differ in the last digits.
+		return quantileFloat64(values, spec.quantile)
 	default:
 		return 0
 	}
@@ -2473,9 +2478,9 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "sum_over_time":
 		statsAggFunc, aggFunc = "sum("+translator.UnwrapValueAlias+") as c", "sum"
 	case "max_over_time":
-		statsAggFunc, aggFunc = "max("+translator.UnwrapValueAlias+") as c", "max"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("max", unwrapConvKeepsText(spec.unwrapConv)), "max"
 	case "min_over_time":
-		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("min", unwrapConvKeepsText(spec.unwrapConv)), "min"
 	}
 	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
 	// bare one over a parser is read by tryBareRootBucketMerge.
@@ -2507,13 +2512,11 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	endT := time.Unix(0, endNanos)
 	stepD := time.Duration(stepNanos)
 	// fetchBareParserStatsBuckets applied the series limit.
-	result, err := buildManualRangeMetricMatrixContext(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()))
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
+	if _, err := p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildManualRangeMetricMatrixStream(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()), stream)
+	}); err != nil {
 		return true
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter
 	elapsed := time.Since(start)
 	p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), http.StatusOK), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, false)

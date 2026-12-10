@@ -14,8 +14,8 @@ why: |
   now registry limits with flags, Helm values and (for the sample and point bounds) per-tenant overrides:
   -binary-metric-max-evaluations, -binary-metric-max-depth, -binary-metric-max-operand-samples,
   -binary-metric-max-output-samples, -metric-eval-max-points. Each is checked through the limit resolver
-  (internal/proxy/limit_resolver.go) and the defaults are the values the proxy held, so an answer below a bound is
-  unchanged.
+  (internal/proxy/limit_resolver.go) and the defaults are the values the proxy held (the answer samples bound since
+  raised to Loki's largest answer, below), so an answer below a bound is unchanged.
 
   Loki has none of these bounds: its engine answers every query that reaches them 200 (recorded:
   TestGroupDBoundsLokiAnswers). The proxy serves a request over the operand sample bound through the lower-memory read
@@ -25,8 +25,15 @@ why: |
   flag and value in the request error log line only: a documented difference that holds only while an operator-set
   bound is below what the query needs. With the defaults the evaluation-point bound is never reached by a client
   request (the request validation answers Loki's 11,000-point text first), and the others need a query of about 500
-  distinct operands (two evaluations per binary operator), 65 nested binary operators, or about 90 series at 11,000
-  points; TestGroupDDefaultBoundsAnswer pins the first two at the defaults, and Loki's 200 for them is recorded.
+  distinct operands (two evaluations per binary operator), 65 nested binary operators, or more than 500 series at
+  11,000 points; TestGroupDDefaultBoundsAnswer pins the first two at the defaults, and Loki's 200 for them is recorded.
+
+  The answer samples bound defaults to 5,500,000 since #2072 (item 1): Loki's largest answer, 500 series (Loki's
+  default max_query_series) at 11,000 points (semantics/metric-answer-samples-loki-maximum). It was 1,000,000, which
+  answered this 400 for an hour of a few hundred parsed series at Grafana's 1 s step, where Loki answers 200. A
+  request over the new default is one Loki at its defaults refuses with its own series-limit 400 (`maximum number of
+  series (500) reached for a single query`); the proxy answers its limit text instead, a difference of the text only.
+  A Loki whose max_query_series is raised answers 200 there; the proxy's bound is raised per tenant with it.
 request:
   scope: internal
   entry: limitExceeded and requestBounds.Check (internal/proxy/limit_resolver.go); nextBinaryEvaluation, binarySamplesByTime, checkBinaryOutputSample, binaryJSONEncoder.point, binaryConstantResponse, encodeWindowMatrix, buildBoundedBareParserMetric

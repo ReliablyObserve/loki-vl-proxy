@@ -14,7 +14,7 @@ import (
 // VictoriaLogs itself (test/oracle/vl store, v1.49.0 and v1.54.0) selects the same lines with each probe regexp
 // written with vlNotInRun as with the [^set]* spelling it replaces, and parses both.
 //
-// conformance: quality/probe-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
 func TestVLNotInVictoriaLogsSelectsTheSameLines(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs VictoriaLogs' own storage and query code: LVP_RUN_ORACLES=1")

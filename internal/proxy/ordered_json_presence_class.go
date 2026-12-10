@@ -161,6 +161,16 @@ type presenceGuard struct {
 	oneWay bool
 }
 
+// The regexps of the dirty-row guards, written with vlNotInRunFast and vlNotInLast: the [^set] spellings they match as
+// (="(?:[^"\\]|\\.)*"[^ ], ="[^"]*$ and \\"[^"]*$, TestVLNotInMatchesTheNegatedClass) cost VictoriaLogs 8 to 15 ms
+// each to parse (v1.49.0 and v1.54.0), about 36 ms of every presence stats call, which a one-hour query pays on each
+// of its parts.
+var (
+	presenceQuotedThenText   = `="` + vlNotInRunFast(`"\\`, `\\.`) + `"` + vlNotInLast(` `)
+	presenceOpenQuote        = `="` + vlNotInRunFast(`"`, "") + `$`
+	presenceOpenEscapedQuote = `\\"` + vlNotInRunFast(`"`, "") + `$`
+)
+
 // presenceDirtyGuards are the parts of the dirty-row filter (see the class comment): the line guards, which make a row
 // dirty alone, and the word guards, which do when the line also holds the key's word. The cheap message tests come
 // first: VictoriaLogs stops an OR at the first test that holds and an AND at the first that fails, so most rows pay
@@ -198,7 +208,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		{name: "empty value", filter: logsql.AllOf{logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}, logsql.AnyOf{
 			presenceJSONLine(),
 			presenceMsg(logsql.FieldOpRegexp, `[\x00-\x1f]`),
-			presenceMsg(logsql.FieldOpRegexp, `="(?:[^"\\]|\\.)*"[^ ]`),
+			presenceMsg(logsql.FieldOpRegexp, presenceQuotedThenText),
 		}}},
 		{name: "value text", filter: logsql.AnyOf{
 			logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`},
@@ -213,7 +223,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		// of which no quote follows: `="` or `\"` with no quote after it (an escaped backslash before a closing quote
 		// reads as an escaped quote here, which only marks more rows).
 		{name: "open quote", filter: logsql.AllOf{logsql.NotExpr{Expr: presenceJSONLine()}, logsql.AnyOf{
-			presenceMsg(logsql.FieldOpRegexp, `="[^"]*$`), presenceMsg(logsql.FieldOpRegexp, `\\"[^"]*$`),
+			presenceMsg(logsql.FieldOpRegexp, presenceOpenQuote), presenceMsg(logsql.FieldOpRegexp, presenceOpenEscapedQuote),
 		}}, oneWay: true},
 	}
 	return line, word
