@@ -51,6 +51,13 @@ var parserErrorFailFastQueries = []string{
 	`stdvar(rate({env="production"} | json | line_format "{{.method}}" [1m]))`,
 	`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [1m])) / 2`,
 	`rate({env="production"} | json | label_format x="{{.app}}" [1m])`,
+	// The series a label_format writes, under the wrappers Loki keeps the error through.
+	`topk(2, sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" [1m])))`,
+	`sort(sum by (x) (rate({env="production"} | json | label_format x=app [1m])))`,
+	`label_replace(rate({env="production"} | json | label_format x="{{.app}}" [1m]), "y", "$1", "x", "(.*)")`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" [1m])) / 2`,
+	`max by (x) (sum by (x, app) (count_over_time({env="production"} | json | label_format x="{{.app}}" [1m])))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" [1m] offset 5m))`,
 	// A label_format that reads no label adds no hint: Loki parses nothing under a sum without grouping.
 	`sum(count_over_time({env="production"} | json | label_format x="const" [1m]))`,
 	`sum by (app) (count_over_time({env="production"} | json | label_format x="const" [1m]))`,
