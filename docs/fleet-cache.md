@@ -200,6 +200,49 @@ sequenceDiagram
 - Metrics: `loki_vl_proxy_fleet_flight_requests_total{role}`, `loki_vl_proxy_fleet_flight_fallbacks_total{reason}`,
   `loki_vl_proxy_fleet_flight_owner_wait_seconds`, and `served="shared_fleet"` on the asking replica.
 
+#### Securing `/_cache/flight`
+
+- **Same listener as client traffic.** `/_cache/flight` is served on the proxy's one HTTP port, next to the Loki API.
+  Caller authentication does not apply to it (the route is exempt, like the other `/_cache/*` routes); the peer token and
+  the source check guard it. Restrict the port at the network layer as well.
+- **Older model for the other routes.** In this release the other `/_cache/*` routes keep their model: the peer token,
+  or, with `-peer-insecure-ip-allowlist=true`, a source address in the peer list. Only `/_cache/flight` requires the
+  token and the source check together.
+- **Discover peers through a dedicated headless Service that selects only the proxy pods.** Every address the discovery
+  name returns joins the set the source check trusts, so the name must not resolve to anything else. Do not point
+  `-peer-discovery` at a name shared with other workloads.
+- **Restrict the port to the proxy pods.** A Kubernetes NetworkPolicy that allows the proxy port only from the proxy
+  pods (and from the clients that need the API; add their selector as a second `from` entry):
+
+  ```yaml
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: loki-vl-proxy-peers
+  spec:
+    podSelector:
+      matchLabels:
+        app: loki-vl-proxy
+    policyTypes: [Ingress]
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app: loki-vl-proxy
+          # - podSelector:        # the clients of the Loki API
+          #     matchLabels:
+          #       app: grafana
+        ports:
+          - protocol: TCP
+            port: 3100
+  ```
+
+- **Removed addresses lag by one discovery round.** A replica that left the set keeps its address trusted until the next
+  discovery round; a new replica may be refused for the same time and its peers read VictoriaLogs themselves.
+- **Behind NAT, a load balancer or a service mesh that rewrites the source address**, the source an owner sees is the
+  intermediary's. Set `-fleet-flight-source-check=false`; the token is then the only guard, so keep it secret and
+  the port restricted as above.
+
 ## TTL Preservation
 
 Shadow copies use the **owner's remaining TTL**, not a fresh default:
