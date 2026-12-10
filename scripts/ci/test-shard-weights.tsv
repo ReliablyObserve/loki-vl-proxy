@@ -216,3 +216,4 @@ TestParsedKeyParsersMatchLoki	6.6	internal/querycorpus
 TestParserErrorFailFastMatchesLoki	5.2	internal/querycorpus
 TestLabelReplaceAroundRankingMatchesLoki	5.1	internal/querycorpus
 FuzzPhysicalCodec	5.1	internal/querycorpus
+TestTemplatePipelineVolumeMatchesLoki	99.0

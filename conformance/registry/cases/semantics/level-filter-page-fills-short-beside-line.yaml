@@ -1,0 +1,43 @@
+id: semantics/level-filter-page-fills-short-beside-line
+title: A level filter over streams that mix rows with and without a level answers fewer lines than its limit, where Loki fills it (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found by the Loki oracle of semantics/stored-level-hidden-beside-json-level-key (2026-12-10, Loki 3.7.10,
+  VictoriaLogs v1.49.0 and v1.54.0): `{app=~"rec|proj|copy"} | level="warn"` with limit 5 and direction forward answers
+  2 of the 5 lines Loki answers, where `proj` and `copy` rows only copied the level from their line. The refill that
+  reads further pages (refillLineFieldRows) judges such a row by a stream level label when the response is not
+  categorized, so it keeps the row; the final classification hides that level and drops it, and the page is not
+  refilled. The page and the final drop decide it in the handler, outside the plan.
+  The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need a level or an attribute stored beside a JSON line; the recorded Loki oracle holds them"
+compare:
+  mode: exact
+  fields: [status, lines]
+  expect: |
+    The first `limit` lines whose level is warn.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/line_field_refill.go filterLineFieldPage, internal/proxy/stream_processing.go'
+  loki: 'the page holds limit matching lines'
+  proxy: 'the page holds the lines left after the final drop of the rows whose level is hidden'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'

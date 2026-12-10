@@ -16,6 +16,15 @@ generators either. Loki is used only as a test comparison.
   reference model. Write the proxy's code from the behaviour (the HTTP API,
   recorded answers, observed responses) and compare it with Loki through an
   oracle.
+- A person or an agent may read Loki's source to check how a function is
+  realised and that our approach does not drift too far from it. Reading is
+  allowed, copying is not. Implement it differently, and write down only the
+  behaviour that was learned (a description of what the code does, no code and
+  no pasted identifiers) for whoever implements it. Nothing read there reaches
+  the repository: not in code, comments, tests, test names, registry rows,
+  pull request text or commit messages. The similarity scan below stays the
+  check that nothing was copied, and a file that fails it is rewritten, never
+  allowlisted.
 - Evidence for a Loki behaviour is never a source file or line (no
   `pkg/...go:123` in code comments, tests, registry rows or docs). Cite a
   recorded Loki answer (`test/oracle/loki` facts, `internal/lokierr/testdata`,
@@ -35,8 +44,9 @@ generators either. Loki is used only as a test comparison.
     reviewed exceptions for API names only (such as the template function
     names a query may call), never code. Its limits are never raised to make a
     pull request pass.
-- No generator, script or workflow reads Loki's source. The registry's Loki
-  surface comes from Loki's public documentation (the HTTP API reference and
+- No generator, script or workflow reads Loki's source (the reading allowed
+  above is a person's or an agent's, for checking an idea, never automated).
+  The registry's Loki surface comes from Loki's public documentation (the HTTP API reference and
   the LogQL pages: `conformance/scripts/sync_loki.py`, `sync_ast.py`), Loki's
   recorded answers and live probes, and is held to Loki by checks that ask Loki
   itself: `TestLogQLSurfaceMatchesLokiParser` (every documented construct
@@ -544,6 +554,53 @@ description before it relies on CI. CI confirms the evidence; it is not the firs
 - Release, documentation, CI and test-only pull requests keep their exemption from product visuals and show their own
   local check results.
 
+## Short development loop: local checks that touch the change, CI for the rest (hard rule)
+
+A change is pushed as soon as its own checks pass. The repeat of what CI runs anyway is not done locally, and a
+change never waits in a shared queue for it.
+
+- Before the push, run locally only what proves this change: the build, `go vet`, lint on the touched packages, the
+  tests of the touched packages (`-run` for the touched tests), the conformance and changelog gates, a check that no
+  conflict marker is left, and a read of the diff.
+- Run locally the proofs CI cannot give, and put them in the pull request body: the stack A/B of main, the branch and
+  Loki, the Grafana scenes, the timings and calls the change claims, and the fleet proof when a cache key or its bytes
+  change. These are the only long local runs.
+- Do not run locally what CI runs: the whole `internal/proxy` package, the whole query corpus and plan suites, the
+  whole `-race` run, the shard suites and the full lint matrix. Do not wait in the shared heavy queue for them. Run one
+  locally only to reproduce a failure CI reported, or for a class of change CI does not run.
+- Push early. CI is the gate for the rest; read its failures and fix only those.
+- A merge of main into a green pull request is pushed without local gates (conflict-marker check and diff read only).
+- After every push, update the pull request body: head SHA, what was proved locally, what CI confirms, and the
+  "Not ready to merge" list.
+
+## Every answer equals Loki: data, status, error, visuals (hard rule)
+
+A pull request is ready only when everything a client sees equals Loki's answer, at full quality, always. This holds
+for rows the base branch already gets wrong; "main differs too" is not a reason to leave a difference.
+
+- Data: the same series, labels, timestamps and values to the last digit, the same ordering and the same line text.
+- Status and errors: the same HTTP status, `errorType` and message text, on every path, including limits and runtime
+  errors. No 500 where Loki answers 200 or 400, and no 400 where Loki answers 200.
+- Visuals: Explore and Logs Drilldown show the same panels, counts and states as Loki.
+- Every error status, `errorType` and message text, and every limit answer, comes from the unified resolver: the
+  limit resolver (`internal/proxy/limit_resolver.go`) for bounds, and the one typed-error layer for the rest. No
+  hand-written status, `fmt.Errorf` text or local fallback branch outside it; a new error class is a resolver and
+  registry entry first.
+- Prove it per row in the pull request body: a table of the base branch, the branch and Loki with a "PR = Loki" column
+  that is honest. Any "no" row keeps the pull request under "Not ready to merge" until it is fixed, or the owner has
+  decided in writing that it stays.
+- A difference found on the way is fixed in the same pull request when its cause is in the touched route. Otherwise it
+  is listed in the body with its exact query and the Loki, base and branch answers, and reported to the owner.
+
+## No draft pull requests (hard rule)
+
+Open every pull request as a normal pull request, never as a draft.
+
+- While anything is open (a row that differs from Loki, a missing proof, a slow row, a failing check the change causes,
+  a pending owner decision), the description starts with **Not ready to merge** and a short list of those items.
+- Update the list as the work lands. When nothing is open, remove it and say that the pull request is ready.
+- The other rules do not change: a pull request that lists open items is not merged.
+
 ## Compare with the right baselines in every PR (hard rule)
 
 Every pull request names which baselines it compares with, and shows the comparison as tables with versions and the
@@ -571,7 +628,7 @@ base SHA. The baselines depend on what the change touches.
   errorTypes, error texts, content types, data and performance. A PR body does not keep a row where Loki answers and
   the proxy answers differently, for example `500 ResourceExhausted` where Loki answers 200. "The same as the base",
   "main's route" and "a follow-up slice" are not reasons to keep it. Fix the row in the PR. If the owner decides to
-  leave it, name the row and the decision under "Not covered here" and keep the PR in draft. Check every route a
+  leave it, name the row and the decision under "Not covered here" and under "Not ready to merge". Check every route a
   query can take, not only the optimised one: the regexp twin of an exact filter, the raw-row evaluator, the small
   limit e2e variants, adversarial data where the sources disagree, and the production default limit with more data
   than the limit. A buffering cap is never an answer. Memory stays bounded by chunking and streaming, and the answer
@@ -714,6 +771,23 @@ Every change that routes or plans queries through the AST flow gives those queri
 - Where the exact answer costs more than the performance bounds allow, or conflicts with another rule in this file, the
   pull request states the measured options and waits for a decision.
 - The pull request body lists every remaining difference on the touched classes; the target is none.
+
+## Planner first: every case goes through the plan until the switch (hard rule)
+
+Until the whole proxy serves from the plan, every fix and every optimisation is made in the plan/AST flow, and every
+case a pull request touches is checked through it.
+
+- A fix is a plan, lowering or route change (`internal/queryplan`), never a new branch in a handler or in the string
+  translator. If a part cannot be done in the plan (for example the cost of decoding rows in the evaluator), the body
+  names that part and why; it does not become a one-off elsewhere.
+- Every query shape a pull request touches or fixes is a corpus or registry case, and its route is checked by the plan
+  tests (`TestPlanShadow`, route and predicate parity, the generated grids). The body states for each case whether the
+  plan serves it (native), the plan reads it as a held divergence, or it is still delegated; a delegated case is an open
+  item under "Not ready to merge" with the step that moves it, not a finished change.
+- A newly found difference is moved to the plan route in the same pull request when the plan can serve the class;
+  otherwise it is listed with the exact query, the three answers and the plan step that removes it.
+- Planner changes carry per-stage latency, cost and cache metrics, and the planner's choice (route, parts, guards) is
+  visible in the request's debug fields so a reviewer can see which route answered.
 
 ## Serving a construct from the query plan
 

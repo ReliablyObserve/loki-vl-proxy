@@ -29,6 +29,7 @@ smoke	internal/proxy	FuzzStreamGroupedCut	12s	-	the cut query of a sum grouped b
 smoke	internal/proxy	FuzzParsedValueRestriction	12s	-	a line an exact filter after json or logfmt lets through matches the raw-read restriction, which stays one LogsQL filter pipe
 smoke	internal/proxy	FuzzNestedValueGuard	12s	-	a JSON line no guard clause flags is counted by the guarded stats exactly when Loki's first source of the label is the value
 smoke	internal/proxy	FuzzEnsureStreamDetectedLevel	12s	-	a series built from one stream takes the stream's level field, else the row's level field, normalised; the level label and a present detected_level never change
+smoke	internal/proxy	FuzzLineFormatTemplateRender	12s	-	line_format template functions: no function panics, no line passes the bound, a failure is an error
 smoke	internal/proxy	FuzzDetectedLevelMatchesReference	12s	-	the byte-level detected_level derivation equals the reference held to recorded Loki answers on any line, stream label and stored field
 smoke	internal/proxy	FuzzScalarStatsBinaryOf	12s	-	a stats query joined to a number is read back to the same operator and number
 smoke	internal/proxy	FuzzMergeDeviationBuckets	12s	-	stddev and stdvar windows merged from bucket mean, count and deviation equal the window's variance
@@ -269,3 +270,12 @@ smoke	internal/proxy	FuzzValidateAnswerCacheSettledTTL	12s	-	the settled answer 
 smoke	internal/proxy	FuzzUnparsedLineErrorNamesFirstStepSeries	12s	-	a `| json` metric's pipeline error names a series of the first step that reads a line the parser rejects, whichever row the `limit 1` lookup returns
 smoke	internal/proxy	FuzzOrderedJSONSampleGrid	12s	-	a raw row counted at its grid point is counted by exactly the evaluations that count the row
 smoke	internal/proxy	FuzzParseTraceparent	12s	-	traceparent header parsing: accepts only 32 and 16 lower-case hex digits that are not all zero
+smoke	internal/proxy	FuzzMetricPointMatchesLegacy	12s	-	a metric sample is written as the bytes of the []any encoder before for any timestamp and value
+smoke	internal/proxy	FuzzBinaryEncoderMatchesLegacy	12s	-	the compact metric encoder writes the bytes and errors of the []any encoder before for random series and labels
+smoke	internal/proxy	FuzzTemplatePatternParse	12s	-	pattern parser after a template ends on any expression and line
+smoke	internal/proxy	FuzzTemplateLogfmtStrict	12s	-	logfmt --strict after a template: an error names a position on the line, a line read without one gives the lenient pairs
+smoke	internal/proxy	FuzzTemplatePrefilterNecessary	12s	-	prefilter of a line filter after a case or part template: every line the filter keeps passes it
+smoke	internal/proxy	FuzzTemplateTruncFilters	12s	-	trunc filters: the exact filter of a trunc and a |= keeps the same lines, a line shorter than n bytes has fewer than n characters
+smoke	internal/proxy	FuzzOrderedJSONRowDecodeMatchesUnmarshal	12s	-	raw-row JSON decoder of the ordered JSON metric evaluator gives json.Unmarshal's map and error
+smoke	internal/logsql	FuzzProjectUnpack	12s	-	the projected unpack of a query parses again, keeps its pipes and lists every field it reads
+smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template pipeline evaluated reads back with its time, line and labels in each category

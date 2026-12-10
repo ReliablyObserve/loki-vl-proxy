@@ -38,7 +38,7 @@ func TestLimitResolver_CheckAtUnderAndOverEveryBound(t *testing.T) {
 		limitspec.BinaryEvaluations:    1024,
 		limitspec.BinaryDepth:          64,
 		limitspec.BinaryOperandSamples: 1_000_000,
-		limitspec.BinaryOutputSamples:  1_000_000,
+		limitspec.BinaryOutputSamples:  5_500_000,
 		limitspec.MetricEvalPoints:     1_000_000,
 		limitspec.LokiPointsPerSeries:  11_000,
 	} {

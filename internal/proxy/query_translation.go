@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	stdjson "encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,7 +36,7 @@ import (
 
 //nolint:gocyclo // middleware wraps every request with telemetry, client/tenant attribution, panic guards and structured logging; complexity is inherent to instrumentation.
 func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) http.Handler {
-	answerCacheHits, answerCacheMisses := p.metrics.EndpointCacheCounters(endpoint, route)
+	answerCacheHits, answerCacheMisses, answerCacheShared := p.metrics.EndpointCacheCounters(endpoint, route)
 	timeShapeEndpoint, timeShaped := metrics.TimeShapeEndpointIndex(endpoint)
 	// Boxed once for the request line, so a request does not box them again.
 	routeAttr, endpointAttr := any(route), any(endpoint)
@@ -55,6 +56,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 
 		rt := newRequestTelemetry()
 		rt.start, rt.traceOn = start, p.slowTraceOn()
+		rt.cancelRoot = r.Context() // its end before the handler returns: the client went away (proxyCanceled)
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
 		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
@@ -76,17 +78,27 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			}
 		}
 		next.ServeHTTP(sc, reqWithTelemetry)
+		// Whether the client had gone away by the answer: work of the request cancelled from now on is the client's
+		// if it had, the proxy's if not (proxyCanceled).
+		gone := errors.Is(r.Context().Err(), context.Canceled)
+		rt.mu.Lock()
+		rt.handlerDone, rt.clientGone = true, gone
+		rt.mu.Unlock()
 
 		elapsed := time.Since(start)
+		// The client request's outcome, counted once: a 499 is the client's when it went away, else the proxy's.
+		p.metrics.RecordDownstreamOutcome(endpoint, metrics.RequestOutcome(sc.code, !gone))
 		telemetry := snapshotTelemetry(reqWithTelemetry.Context())
 		// The Loki answer cache's outcome of the request as a whole (the
 		// request line's cache.result): a nested lookup of the same request
 		// (the step layer's) leaves one result.
 		switch telemetry.cacheResult {
-		case "hit":
+		case cacheResultHit:
 			answerCacheHits.Add(1)
 		case "miss":
 			answerCacheMisses.Add(1)
+		case cacheResultShared:
+			answerCacheShared.Add(1)
 		}
 		slow := p.noteSlowRequest(reqWithTelemetry.Context(), endpoint, route, query, sc.code, elapsed, telemetry)
 		if slow != nil && !p.logCompact {
@@ -94,12 +106,10 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			p.logSlowRequest(reqWithTelemetry.Context(), slow)
 			slow = nil
 		}
-		proxyOverhead := elapsed - telemetry.upstreamDuration
-		if proxyOverhead < 0 {
-			proxyOverhead = 0
-		}
+		// The proxy's own time: neither its VictoriaLogs calls nor the time it waited for identical work in flight.
+		proxyOverhead := max(elapsed-telemetry.upstreamDuration-telemetry.sharedWait, 0)
 		p.metrics.RecordUpstreamCallsPerRequestWithRoute(endpoint, route, telemetry.upstreamCalls)
-		flow := telemetry.flow.metricsFlow(elapsed)
+		flow := telemetry.flow.metricsFlow(elapsed, telemetry.sharedWait)
 		flow.CacheReads = telemetry.cacheReads.counts()
 		p.metrics.RecordRequestFlow(endpoint, route, flow)
 		served := servedClass(sc.code, telemetry.flow.vlCalls, telemetry.flow.cacheHits(), telemetry.reuse)
@@ -183,7 +193,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				"upstream.status_code", telemetry.upstreamLastCode,
 				"upstream.error", telemetry.upstreamErrorSeen,
 			)
-			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed)...)
+			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed, telemetry.sharedWait)...)
 			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
 			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
 			if telemetry.flow.vlRows > 0 {
@@ -257,9 +267,10 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			// Still feed the sampler for digest stats even when level is disabled.
 			if p.requestSampler != nil {
 				p.requestSampler.ShouldLog(observability.RequestInfo{
-					StatusCode: sc.code,
-					LatencyMs:  elapsed.Milliseconds(),
-					CacheHit:   telemetry.cacheResult == "hit",
+					StatusCode:  sc.code,
+					LatencyMs:   elapsed.Milliseconds(),
+					CacheHit:    telemetry.cacheResult == cacheResultHit,
+					CacheShared: telemetry.cacheResult == cacheResultShared,
 				})
 			}
 			if slowLine {
@@ -281,13 +292,14 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		shouldLog := true
 		if p.requestSampler != nil {
 			shouldLog = p.requestSampler.ShouldLog(observability.RequestInfo{
-				StatusCode: sc.code,
-				LatencyMs:  elapsed.Milliseconds(),
-				Query:      r.FormValue("query"),
-				CacheHit:   telemetry.cacheResult == "hit",
-				Endpoint:   endpoint,
-				Route:      route,
-				Tenant:     tenant,
+				StatusCode:  sc.code,
+				LatencyMs:   elapsed.Milliseconds(),
+				Query:       r.FormValue("query"),
+				CacheHit:    telemetry.cacheResult == cacheResultHit,
+				CacheShared: telemetry.cacheResult == cacheResultShared,
+				Endpoint:    endpoint,
+				Route:       route,
+				Tenant:      tenant,
 			})
 		} else if p.logSampleN > 1 && sc.code < 400 {
 			// Legacy fallback: static sampling when sampler not initialized.
@@ -525,8 +537,10 @@ func (p *Proxy) translateLogResponseQuery(ctx context.Context, logql string) (st
 	query, keepLine := p.backendLogQuery(logql)
 	translated, err := p.translateQueryOpts(ctx, query, keepLine)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
+		lowered := translated
 		translated = check.numericQuery(logql, translated)
 		p.observeNumericRead(ctx, check, translated)
+		p.noteNumericStatsTree(ctx, check, logql, lowered, translated)
 	}
 	return translated, err
 }
@@ -534,10 +548,22 @@ func (p *Proxy) translateLogResponseQuery(ctx context.Context, logql string) (st
 func (p *Proxy) translateQueryWithContext(ctx context.Context, logql string) (string, error) {
 	query, err := p.translateQueryOpts(ctx, logql, false)
 	if check := unwrapCheckFrom(ctx); err == nil && check != nil {
+		lowered := query
 		query = check.numericQuery(logql, query)
 		p.observeNumericRead(ctx, check, query)
+		p.noteNumericStatsTree(ctx, check, logql, lowered, query)
 	}
 	return query, err
+}
+
+// templateTranslateRefusal is Loki's fixed 500 for a template function VictoriaLogs' format pipe would print as text
+// where the answer reads it. A request whose handler decided it for the whole query (templateRootRefusal) is not
+// decided again for one of its operands, which the aggregations around it may read differently.
+func templateTranslateRefusal(ctx context.Context, logql string) error {
+	if templatesChecked(ctx) {
+		return nil
+	}
+	return templateFunctionOnVictoriaLogs(logql)
 }
 
 // translateQueryOpts translates a query; keepLine translates a log query
@@ -549,6 +575,9 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	case "", "*", `"*"`, "`*`":
 		p.observeInternalOperation(ctx, "translate_query", "passthrough", time.Since(start))
 		return "*", nil
+	}
+	if err := templateTranslateRefusal(ctx, normalized); err != nil {
+		return "", err
 	}
 	cacheKey := normalized
 	if keepLine {
@@ -1956,8 +1985,10 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 		group += ", " + quoteLogsQLIdent(label)
 	}
 	params := url.Values{}
-	params.Set("query", logsqlQuery+pre+" | stats by ("+group+") "+statsAggFunc)
+	by := " | stats by (" + group + ") "
+	params.Set("query", logsqlQuery+pre+by+statsAggFunc+rowBucketPick(statsAggFunc, by))
 	setSlidingStatsRangeParams(params, fetchStart, time.Unix(0, evalEnd), bucket)
+	ctx = withExtremePickRead(ctx, statsAggFunc)
 	params = p.levelLessFirstRead(ctx, "/select/logsql/stats_query_range", params)
 
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
@@ -2102,11 +2133,11 @@ func bareParserMetricWindowValue(funcName string, window []bareParserMetricSampl
 		}
 		return increase / spec.rangeWindow.Seconds()
 	case "avg_over_time":
-		total := 0.0
+		var mean lokiMean
 		for _, sample := range window {
-			total += sample.value
+			mean.add(sample.value)
 		}
-		return total / float64(len(window))
+		return mean.mean
 	case "max_over_time":
 		maxValue := window[0].value
 		for _, sample := range window[1:] {
@@ -2148,18 +2179,8 @@ func bareParserMetricWindowValue(funcName string, window []bareParserMetricSampl
 		for _, sample := range window {
 			values = append(values, sample.value)
 		}
-		sort.Float64s(values)
-		if len(values) == 1 {
-			return values[0]
-		}
-		pos := spec.quantile * float64(len(values)-1)
-		lower := int(math.Floor(pos))
-		upper := int(math.Ceil(pos))
-		if lower == upper {
-			return values[lower]
-		}
-		weight := pos - float64(lower)
-		return values[lower] + ((values[upper] - values[lower]) * weight)
+		// Loki's interpolation (quantileFloat64), not lower + (upper-lower)*weight: the two differ in the last digits.
+		return quantileFloat64(values, spec.quantile)
 	default:
 		return 0
 	}
@@ -2458,9 +2479,9 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "sum_over_time":
 		statsAggFunc, aggFunc = "sum("+translator.UnwrapValueAlias+") as c", "sum"
 	case "max_over_time":
-		statsAggFunc, aggFunc = "max("+translator.UnwrapValueAlias+") as c", "max"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("max", unwrapConvKeepsText(spec.unwrapConv)), "max"
 	case "min_over_time":
-		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("min", unwrapConvKeepsText(spec.unwrapConv)), "min"
 	}
 	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
 	// bare one over a parser is read by tryBareRootBucketMerge.
@@ -2492,13 +2513,11 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	endT := time.Unix(0, endNanos)
 	stepD := time.Duration(stepNanos)
 	// fetchBareParserStatsBuckets applied the series limit.
-	result, err := buildManualRangeMetricMatrixContext(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()))
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
+	if _, err := p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildManualRangeMetricMatrixStream(r.Context(), aggFunc, 0, uwSeries, startT, endT, stepD, spec.rangeWindow, p.resolvedMaxStatsQuerySeries(r.Context()), stream)
+	}); err != nil {
 		return true
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter
 	elapsed := time.Since(start)
 	p.recordRangeRequest(r.Context(), "query_range", unwrapRecordedStatus(r.Context(), http.StatusOK), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, false)

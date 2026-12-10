@@ -1,0 +1,48 @@
+id: semantics/metric-copied-level-read-as-label
+title: A level copied from a JSON line into a stored field is a group and a filter key of range aggregations, where Loki has no level (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found by the Loki oracle of semantics/stored-level-hidden-beside-json-level-key (TestStoredLevelBesideJSONLevelKeyMatchesLoki,
+  Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-10) on a stream whose rows store only a level copied from
+  their JSON line (Loki holds the line alone and the entry has no level):
+    * `sum by (level) (count_over_time({app="x"} [10m]))` answers `{level="warn"}` on the proxy and `{}` on Loki.
+    * `sum(count_over_time({app="x"} | level="warn" [10m]))` counts the rows on the proxy (the filter reaches
+      VictoriaLogs as a field filter) and answers no series on Loki; a `rate` of the same over a mixed selector adds
+      the series of the streams that only copied the level.
+  The log answers of the same rows equal Loki (the label filter drops them). The metric paths decide this in the
+  handler (hidesMetricRowLevel and the stats pushdown), outside the plan; they move into it when the lowering carries
+  the hidden-level rule.
+  The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({app="x"} | keep app, level="error" [5m])'
+    start: now-15m
+    end: now
+    step: "60"
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need a level or an attribute stored beside a JSON line; the recorded Loki oracle holds them"
+compare:
+  mode: exact
+  fields: [status, series]
+  expect: |
+    No series for a stream whose rows hold no level.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/range_metric_compat.go hidesMetricRowLevel, the stats pushdown of a level filter'
+  loki: 'a level the entry does not have is no label, no group and no filter match'
+  proxy: 'range aggregations group by and filter on the copied level'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'

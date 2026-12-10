@@ -171,7 +171,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
+		// The raw read rootTooLargeChunks started or waited for is the request's: kept, so the raw evaluator takes its
+		// answer instead of reading the window again.
+		served, handled, out := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c)
+		raw = out
+		if handled {
 			return served, raw
 		}
 	}
@@ -192,7 +196,11 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
 	ahead.refused(p, ctx, c, verdict)
 	if verdict == rootTooLarge {
-		if served, handled, raw := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c); handled {
+		// The raw read rootTooLargeChunks started or waited for is the request's: kept, so the raw evaluator takes its
+		// answer instead of reading the window again.
+		served, handled, out := p.rootTooLargeChunks(w, r, ctx, raw, rawRead, instant, c)
+		raw = out
+		if handled {
 			return served, raw
 		}
 	}
@@ -276,7 +284,7 @@ func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery str
 		return c, "", rootExposure, false
 	}
 	c = rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
-		statsAggFunc: unwrapBucketAgg(manualFunc), exposure: exposure, startT: startT, endT: endT, step: step,
+		statsAggFunc: unwrapBucketAggOf(manualFunc, unwrapConvKeepsText(spec.unwrapConv)), exposure: exposure, startT: startT, endT: endT, step: step,
 		window: window, bucket: bucket}
 	return c, query, "", true
 }
@@ -468,7 +476,7 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
-		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
+		status = p.writeRootMatrix(ctx, w, c, series)
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)

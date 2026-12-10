@@ -1281,6 +1281,33 @@
    ]
   },
   {
+   "id": "explore-logs-line-format-function",
+   "kind": "explore",
+   "query": "{env=\"production\"} | json | line_format \"{{ .method | ToUpper }} {{ .status }}\"",
+   "covers": [
+    "line-format-template-functions",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-logs-line-format-pattern",
+   "kind": "explore",
+   "query": "{env=\"production\"} | line_format \"{{ __line__ | lower }}\" | pattern \"<_>\\\"method\\\": \\\"<method>\\\"<_>\"",
+   "covers": [
+    "semantics/template-function-parsers-and-unwrap",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-logs-line-format-upper-filter",
+   "kind": "explore",
+   "query": "{env=\"production\"} | line_format \"{{ __line__ | upper }}\" |= \"PATCH\"",
+   "covers": [
+    "semantics/line-format-template-functions-on-victorialogs",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-logs-line-format",
    "kind": "explore",
    "query": "{env=\"production\"} | json | line_format \"{{.message}}\"",

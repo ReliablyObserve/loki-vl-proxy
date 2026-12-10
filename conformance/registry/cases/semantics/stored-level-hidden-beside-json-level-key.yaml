@@ -22,6 +22,17 @@ why: |
   pod logs: on pod JSON log streams it shows level and detected_level as stored fields without a parser, on rows that
   also store many fields that are no keys of the line (pod, node and resource attributes) (checked 2026-12-06).
 
+  Held against Loki by TestStoredLevelBesideJSONLevelKeyMatchesLoki: Loki's engine over the same lines (the record
+  with its level and an attribute as structured metadata, the level copied alone, every key copied), recorded
+  (testdata/loki_engine/stored_level_beside_line.jsonl.gz), and VictoriaLogs v1.49.0 and v1.54.0 answers recorded
+  through the serve oracle (testdata/stored_level_beside_line_vl_answers.json.gz), replayed in the normal unit run.
+  The record rows equal Loki: log answers with and without categorize-labels, filters on level and on the
+  attribute, and range aggregations grouped or filtered by level or parsed with a bare json stage, range and
+  instant (53 requests per VictoriaLogs version; the base answered 21 of them otherwise). The rows of the copied-level
+  streams and of the metric series split by metadata that still differ are held as known rows that must keep
+  differing: semantics/metric-copied-level-read-as-label, semantics/level-filter-page-fills-short-beside-line,
+  semantics/stream-order-by-structured-metadata-beside-line, metric-identity/structured-metadata-splits-series.
+
   Remaining difference on these rows: after `| json`, Loki renames the parsed level to level_extracted beside the
   stored one; the proxy's log answer gives the parsed value under level (semantics/parsed-key-named-like-structured-metadata).
 request:
@@ -51,7 +62,7 @@ gap:
   area: 'internal/proxy/stored_level_beside_line.go, lineFieldExposure.hidesStoredLevel call sites'
   loki: 'structured metadata level is shown and filtered whatever the line holds'
   proxy: 'shown when the row stores fields beside its line; hidden when every stored field is a key of the line'
-  planned_test: 'TestStoredLevelBesideJSONLevelKey, TestStoresFieldsBesideLine, TestLogQuery_ExtractionListHidesStoredLineLevel, TestCompat_JSONExtractionListExposesOnlyListed'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki, TestStoredLevelBesideJSONLevelKey, TestStoresFieldsBesideLine, TestLogQuery_ExtractionListHidesStoredLineLevel, TestCompat_JSONExtractionListExposesOnlyListed'
   clusters: []
   visual: none
   visual_reason: 'no stack fixture writes a record with attributes beside a JSON line; the in-process tests hold the routes'

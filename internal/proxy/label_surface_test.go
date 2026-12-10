@@ -35,7 +35,7 @@ func TestLabelSurface_LabelsIncludeConfiguredExtras(t *testing.T) {
 		Cache:             cache.New(60*time.Second, 1000),
 		LogLevel:          "error",
 		LabelStyle:        LabelStyleUnderscores,
-		ExtraLabelFields:  []string{"host.id", "custom.pipeline.processing"},
+		ExtraLabelFields:  []string{"host.id", "custom.stage.name"},
 		MetadataFieldMode: MetadataFieldModeTranslated,
 	})
 	if err != nil {
@@ -52,7 +52,7 @@ func TestLabelSurface_LabelsIncludeConfiguredExtras(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode labels response: %v", err)
 	}
-	if !contains(resp.Data, "app") || !contains(resp.Data, "host_id") || !contains(resp.Data, "custom_pipeline_processing") {
+	if !contains(resp.Data, "app") || !contains(resp.Data, "host_id") || !contains(resp.Data, "custom_stage_name") {
 		t.Fatalf("expected translated extra labels in response, got %v", resp.Data)
 	}
 	for _, label := range resp.Data {
@@ -385,7 +385,7 @@ func TestLabelSurface_TargetLabelInventoryLookupUsesCache(t *testing.T) {
 		case "/select/logsql/stream_field_names":
 			streamFieldCalls++
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"values":[{"value":"custom.pipeline.processing","hits":3}]}`))
+			w.Write([]byte(`{"values":[{"value":"custom.stage.name","hits":3}]}`))
 		default:
 			t.Fatalf("unexpected backend path %s", r.URL.Path)
 		}
@@ -410,13 +410,13 @@ func TestLabelSurface_TargetLabelInventoryLookupUsesCache(t *testing.T) {
 
 	ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
 
-	got1 := p.resolveTargetLabelFields(ctx, "custom_pipeline_processing", params)
-	got2 := p.resolveTargetLabelFields(ctx, "custom_pipeline_processing", params)
-	if len(got1) != 1 || got1[0] != "custom.pipeline.processing" {
-		t.Fatalf("expected first lookup to resolve custom.pipeline.processing, got %v", got1)
+	got1 := p.resolveTargetLabelFields(ctx, "custom_stage_name", params)
+	got2 := p.resolveTargetLabelFields(ctx, "custom_stage_name", params)
+	if len(got1) != 1 || got1[0] != "custom.stage.name" {
+		t.Fatalf("expected first lookup to resolve custom.stage.name, got %v", got1)
 	}
-	if len(got2) != 1 || got2[0] != "custom.pipeline.processing" {
-		t.Fatalf("expected second lookup to resolve custom.pipeline.processing, got %v", got2)
+	if len(got2) != 1 || got2[0] != "custom.stage.name" {
+		t.Fatalf("expected second lookup to resolve custom.stage.name, got %v", got2)
 	}
 	if streamFieldCalls != 1 {
 		t.Fatalf("expected one stream_field_names call due cache reuse, got %d", streamFieldCalls)

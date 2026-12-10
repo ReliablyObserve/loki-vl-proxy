@@ -310,6 +310,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `flow.reuse.recorded` | `query_translation.go` | scalar | none |
 | `flow.reuse.unknown` | `query_translation.go` | scalar | none |
 | `flow.served` | `query_translation.go` | scalar | none |
+| `flow.shared.wait_ms` | `query_flow.go` | scalar | none |
 | `flow.translate.count` | `query_flow.go` | scalar | none |
 | `flow.translate.ms` | `query_flow.go` | scalar | none |
 | `flow.vl.bytes` | `query_flow.go` | scalar | none |

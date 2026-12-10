@@ -87,8 +87,9 @@ type Coalescer struct {
 	WaitCount      atomic.Int64
 	WaitNanos      atomic.Int64
 	// OnShare, when set (before the first call), is told of a caller that got a shared call's answer without
-	// running it: the caller's context and the work measured for the call (CallWorkFrom of the call's context).
-	OnShare func(waiter context.Context, work *CallWork)
+	// running it: the caller's context, the work measured for the call (CallWorkFrom of the call's context) and how
+	// long the caller waited for it.
+	OnShare func(waiter context.Context, work *CallWork, wait time.Duration)
 }
 
 // CallWork is the backend work recorded for one shared call while it ran: whoever measures a backend call made
@@ -242,7 +243,7 @@ func (c *Coalescer) doOnce(ctx context.Context, key string, fn func(context.Cont
 	select {
 	case <-f.done:
 	case <-ctx.Done():
-		f.shared.Leave()
+		f.shared.LeaveWith(ctx.Err())
 		return 0, nil, nil, nil, false, false, ctx.Err()
 	}
 
@@ -264,7 +265,7 @@ func (c *Coalescer) doOnce(ctx context.Context, key string, fn func(context.Cont
 		return 0, nil, nil, nil, shared, inherited, f.err
 	}
 	if !executed && c.OnShare != nil {
-		c.OnShare(ctx, &f.work)
+		c.OnShare(ctx, &f.work, time.Since(started))
 	}
 	if shared {
 		c.CoalescedTotal.Add(1)

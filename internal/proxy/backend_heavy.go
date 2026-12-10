@@ -310,6 +310,40 @@ func isBackgroundInventory(ctx context.Context) bool {
 	return ctx.Value(backgroundInventoryKey{}) != nil
 }
 
+// splitStreamListingKey marks the capped streams listing that decides a presence scan's split
+// (presenceSplitFewStreams).
+type splitStreamListingKey struct{}
+
+func withSplitStreamListing(ctx context.Context) context.Context {
+	return context.WithValue(ctx, splitStreamListingKey{}, true)
+}
+
+// boundedListingKey marks a metadata listing its caller bounds (the presence class's field names of its selector):
+// admitted at once, as a measured scan of its class (admitBoundedListing).
+type boundedListingKey struct{}
+
+func withBoundedListing(ctx context.Context) context.Context {
+	return context.WithValue(ctx, boundedListingKey{}, true)
+}
+
+// admitBoundedListing admits a bounded listing (boundedListingKey) at once. As a long-range metadata scan it holds a
+// token of the metadata-scan limiter (admitBounded) instead of skipping the limiter: the class gets a measured cost,
+// as on a listing that waited for its slot, so the class's next listing does not pay the wait of a class nobody has
+// measured.
+func (p *Proxy) admitBoundedListing(ctx context.Context, path string, params url.Values) *backendAdmission {
+	l := p.metadataScanLimiter
+	if l == nil || !isMetadataScanRequest(path, params, p.backendHeavyQueryMinRange) {
+		return noAdmission
+	}
+	token := l.admitBounded(ctx, path, params)
+	return &backendAdmission{scan: token, release: func() {
+		if ctx.Err() != nil {
+			token.markAborted()
+		}
+		l.release(token)
+	}}
+}
+
 // rawFetchRowBound returns the row bound of a /select/logsql/query call: the
 // smaller of the limit argument and a trailing limit pipe. Zero means unbounded.
 func rawFetchRowBound(params url.Values) int {
@@ -440,6 +474,13 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		// A bucket row count reads less than the listing it stands in for
 		// (metadata_inventory.go).
 		return noAdmission, nil
+	case ctx.Value(splitStreamListingKey{}) != nil:
+		// The split's stream count reads at most presenceSplitFewStreams streams from VictoriaLogs' stream index (about
+		// 1 ms over 24 h on v1.54.0): admitted as a listing nobody has measured, it waited for the admission jitter and
+		// held back the presence class's own field listing behind it for up to a second.
+		return noAdmission, nil
+	case ctx.Value(boundedListingKey{}) != nil:
+		return p.admitBoundedListing(ctx, path, params), nil
 	case isRootFieldListing(ctx):
 		// The bucket merge's field listings of one selector read block headers only (3 to 5 ms on VictoriaLogs v1.54.0
 		// for a day of a million rows): a wait for a scan slot cost its request up to a second (bare_root_bucket_merge.go).

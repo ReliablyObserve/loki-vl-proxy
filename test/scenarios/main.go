@@ -87,7 +87,7 @@ var recordNames = []string{
 	"pages-compare-1885", "patterns-restart-1887", "patterns-load-1887", "patterns-stack-1887", "loki-pod-listing",
 	"label-values-startup-warm-1898", "unpack-metrics-1770", "drilldown-answer-budget-1909", "drilldown-chart-partial-1922", "issues-1795-1821",
 	"patterns-owner-forward", "drilldown-new-range-1821", "parsed-value-restriction-1964", "bounded-raw-rows-2040", "labels-late-rows-1988",
-	"numeric-filter-errors", "patterns-history-24h",
+	"numeric-filter-errors", "patterns-history-24h", "labels-count-budget",
 }
 
 func load(root string) (records, error) {
@@ -1305,6 +1305,83 @@ func labelsLateRows(r records) string {
 	return b.String()
 }
 
+// labelsCountBudget is the metadata endpoints of main and the change next to Loki, then the same endpoints with
+// VictoriaLogs slow row counts, a slow VictoriaLogs and a front proxy that lost its backend.
+func labelsCountBudget(r records) string {
+	rec := r["labels-count-budget"]
+	var b strings.Builder
+	b.WriteString(provenance(rec.Meta))
+	one := func(phase, cell, ask, build string) (row, bool) {
+		rs := rec.pick(func(x row) bool { return x.Phase == phase && x.Cell == cell && x.Ask == ask && x.Build == build })
+		if len(rs) == 0 {
+			return row{}, false
+		}
+		return rs[0], true
+	}
+	cellOf := func(x row, ok bool) string {
+		if !ok {
+			return "-"
+		}
+		s := fmt.Sprintf("%s s; %s calls", seconds(x.Secs), whole(x.VLCalls))
+		if x.Status != 200 {
+			s = fmt.Sprintf("%d, %s s", x.Status, seconds(x.Secs))
+		}
+		return s
+	}
+	same := func(x row, ok bool) string {
+		if !ok || x.EqualRef == nil {
+			return "-"
+		}
+		if *x.EqualRef {
+			return "yes"
+		}
+		return "no"
+	}
+	var cells, asks []string
+	for _, x := range rec.Rows {
+		if x.Phase != "normal" {
+			continue
+		}
+		if !slices.Contains(cells, x.Cell) {
+			cells = append(cells, x.Cell)
+		}
+		if !slices.Contains(asks, x.Ask) {
+			asks = append(asks, x.Ask)
+		}
+	}
+	var rows [][]string
+	for _, cell := range cells {
+		for _, ask := range asks {
+			l, lok := one("normal", cell, ask, "loki")
+			m, mok := one("normal", cell, ask, "main")
+			c, cok := one("normal", cell, ask, "pr")
+			loki := "-"
+			if lok {
+				loki = seconds(l.Secs) + " s"
+			}
+			rows = append(rows, []string{cellName(cell), ask, loki, cellOf(m, mok), cellOf(c, cok), same(m, mok) + " / " + same(c, cok)})
+		}
+	}
+	b.WriteString("VictoriaLogs healthy.\n\n")
+	table(&b, []string{"endpoint", "ask", "Loki", "main", "change", "same answer as Loki, main / change"}, rows)
+	for _, phase := range []string{"slow counts", "slow VL", "502 front"} {
+		var rows [][]string
+		for _, x := range rec.Rows {
+			if x.Phase != phase || x.Build != "main" {
+				continue
+			}
+			c, cok := one(phase, x.Cell, x.Ask, "pr")
+			rows = append(rows, []string{cellName(x.Cell), x.Ask, cellOf(x, true), cellOf(c, cok)})
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\nVictoriaLogs: %s.\n\n", phase)
+		table(&b, []string{"endpoint", "ask", "main", "change"}, rows)
+	}
+	return b.String()
+}
+
 // blocks lists the generated blocks of each page.
 var blocks = map[string][]struct {
 	name   string
@@ -1319,6 +1396,7 @@ var blocks = map[string][]struct {
 		{"patterns-owner-forward", patternsOwnerForward}, {"parsed-value-restriction", parsedValueRestriction}, {"labels-late-rows", labelsLateRows},
 		{"numeric-filter-errors", numericFilterErrors},
 		{"patterns-history-24h", patternsHistory24h},
+		{"labels-count-budget", labelsCountBudget},
 	},
 }
 

@@ -1,6 +1,6 @@
 {
- "commit": "61ccbd621bcc",
- "date": "2026-12-07",
+ "commit": "8acedd4339ef",
+ "date": "2026-12-09",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
@@ -18,68 +18,68 @@
  },
  "loki": "3.7.10",
  "perf_weekly": {
-  "date": "2026-11-30",
+  "date": "2026-12-07",
   "loki_version": "3.7.10",
-  "pairs": 598,
-  "faster": 381,
-  "par": 205,
-  "slower": 12,
+  "pairs": 632,
+  "faster": 391,
+  "par": 217,
+  "slower": 24,
   "distribution": [
    {
-    "above": 6,
-    "below": 394,
-    "between": 6,
-    "close": 249,
+    "above": 8,
+    "below": 402,
+    "between": 16,
+    "close": 262,
     "profile": "loki-defaults",
     "request": "first",
-    "rows": 655
-   },
-   {
-    "above": 0,
-    "below": 199,
-    "between": 1,
-    "close": 662,
-    "profile": "loki-defaults",
-    "request": "repeat",
-    "rows": 862
+    "rows": 688
    },
    {
     "above": 6,
-    "below": 350,
-    "between": 6,
-    "close": 161,
-    "profile": "aligned",
-    "request": "first",
-    "rows": 523
+    "below": 157,
+    "between": 4,
+    "close": 755,
+    "profile": "loki-defaults",
+    "request": "repeat",
+    "rows": 922
    },
    {
-    "above": 0,
-    "below": 18,
-    "between": 1,
-    "close": 589,
+    "above": 6,
+    "below": 353,
+    "between": 21,
+    "close": 170,
+    "profile": "aligned",
+    "request": "first",
+    "rows": 550
+   },
+   {
+    "above": 6,
+    "below": 27,
+    "between": 3,
+    "close": 616,
     "profile": "aligned",
     "request": "repeat",
-    "rows": 608
+    "rows": 652
    }
   ],
-  "over_2x_rows": 3
+  "over_2x_rows": 7
  },
  "red": true,
  "registry": {
-  "cases": 567,
+  "cases": 597,
   "by_status": {
-   "documented": 18,
-   "fixed": 208,
-   "no gap": 125,
-   "open": 201,
+   "documented": 19,
+   "fixed": 231,
+   "no gap": 121,
+   "open": 211,
    "owner-kept": 9,
    "upstream": 6
   },
   "open_by_impact": {
-   "api-only": 21,
+   "api-only": 23,
    "drilldown-visible": 18,
-   "edge": 47,
-   "explore-visible": 113,
+   "edge": 50,
+   "explore-visible": 118,
    "grafana-datasource": 2
   }
  },
@@ -102,9 +102,9 @@
    "tree fact differs: outermost operation": 4
   },
   "live_check": {
-   "conclusion": "success",
-   "date": "2026-12-07",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/47735992099",
+   "conclusion": "cancelled",
+   "date": "2026-12-09",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/48259639090",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"

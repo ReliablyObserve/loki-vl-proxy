@@ -24,7 +24,7 @@ type Answer struct {
 	// started before its headers were written. Nil when the proxy sent none, which says nothing about the count:
 	// a recording made before the header, a route that does not report it, a proxy run without the flag.
 	VLCalls *int `json:"vl_calls,omitempty"`
-	// CacheResult is the proxy's X-Loki-VL-Cache-Result: hit, miss, or bypass.
+	// CacheResult is the proxy's X-Loki-VL-Cache-Result: hit, miss, shared, or bypass.
 	CacheResult string `json:"cache_result,omitempty"`
 }
 

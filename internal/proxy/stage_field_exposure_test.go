@@ -189,9 +189,10 @@ func stageRows(t *testing.T, p *Proxy, query string, categorize bool) []stageRow
 	q := url.Values{}
 	q.Set("query", query)
 	// One window of the windowed path (15m split interval), so each row is
-	// fetched once.
-	q.Set("start", "1790871720000000000")
-	q.Set("end", "1790872320000000000")
+	// fetched once: 17:21:00 to 17:31:00, holding the rows' times (17:21:10 to
+	// 17:21:15), as Loki and VictoriaLogs answer only entries of [start, end).
+	q.Set("start", "1790875260000000000")
+	q.Set("end", "1790875860000000000")
 	q.Set("limit", "10")
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
 	if categorize {

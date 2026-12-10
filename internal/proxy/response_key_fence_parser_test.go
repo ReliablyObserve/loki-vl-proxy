@@ -389,6 +389,8 @@ func fenceWants(query string) map[string]bool {
 		"a-label-filter-stage": f.labelFilterStages >= 1,
 	}
 	want["unpack-metric"] = metricOverUnpack(expr)
+	// A template that calls a function or reads ._line, read from the printed tree's templates.
+	want["template-functions"] = treeTemplateChanged(fenceVariablesResolved(query), expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
 	// The dynamic unwrap identity is a plan attribute: the screen in front of the plan must let every query through
 	// whose plan holds it. The plan is built here from the tree of the query as written, not read from the memo the
@@ -888,6 +890,7 @@ func fenceFires(name, query string) bool {
 		"ordered-logfmt-evaluator": func() string {
 			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
+		"template-functions": func() string { return templateFunctionResponseKeyVersion(query) },
 	}[name]() != ""
 }
 
@@ -905,6 +908,20 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		fence, query string
 		want         bool
 	}{
+		{"template-functions", `{a="b"} | line_format "{{ default \"-\" .y }}"`, true},
+		{"template-functions", `{a="b"} | LINE_FORMAT "{{ default \"-\" .y }}"`, true},
+		{"template-functions", "{a=\"b\"} | # c\n Line_Format \"{{ default 0 .y }}\"", true},
+		{"template-functions", `{a="b"} | line_format "{{ d\u0065fault 0 .y }}"`, true},
+		{"template-functions", `{a="b"} | line_format "[{{ ._line }}]"`, true},
+		{"template-functions", `{a="b"} | LABEL_FORMAT x="{{ default \"-\" .y }}"`, true},
+		{"template-functions", `sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]))`, true},
+		{"template-functions", `{a="b"} | Label_Format x="{{ .y | upper }}"`, true},
+		{"template-functions", `{a="b"} | line_format "{{ .y | upper }}" |= "A"`, true},
+		{"template-functions", `{a="b"} | line_format "{{ __line__ | trunc 3 }}"`, false},
+		{"template-functions", `sum(count_over_time({a="b"} | line_format "{{ .y | upper }}" [1m]))`, false},
+		{"template-functions", `{a="b"} | line_format "{{ .a }}"`, false},
+		{"template-functions", `{a="b"} | label_format x="{{ .y }}", z=y`, false},
+		{"template-functions", `{a="b"} |= "{{ default 0 .a }} _format"`, false},
 		{"ordered-json-evaluator", `sum by(k)(count_over_time({a="b"}|json|drop __error__,__error_details__|k!=""[1m]))`, true},
 		{"ordered-json-evaluator", "SUM BY(k)(COUNT_OVER_TIME({a=\"b\"}| # parser\n JSON|DROP __error__,__error_details__|k!=\"\"[1m]))", true},
 		{"ordered-json-evaluator", `sum by(k)(rate({a="b"}|JSON[1m] offset 1h))`, true},
@@ -1419,4 +1436,68 @@ func metricOverBothParsers(expr logqlpkg.Expr) bool {
 		return ok && pipelineHasParserStageOf(lq.Pipeline, true, false) && pipelineHasParserStageOf(lq.Pipeline, false, true)
 	}
 	return false
+}
+
+// treeTemplateChanged is, read from the tree with the typed templates, whether a line_format template or a
+// label_format value calls default or reads ._line, or a template's output is refused where VictoriaLogs would print
+// it: what the template-functions fence guards.
+func treeTemplateChanged(query string, e logqlpkg.Expr) bool {
+	var walk func(e logqlpkg.Expr) bool
+	walk = func(e logqlpkg.Expr) bool {
+		changed := func(text string) bool {
+			t := logqlpkg.ParseLineTemplate(text)
+			if t == nil {
+				return false
+			}
+			for _, f := range t.Fields {
+				if f == "_line" {
+					return true
+				}
+			}
+			for _, f := range t.Funcs {
+				if f == "default" {
+					return true
+				}
+			}
+			return false
+		}
+		switch v := e.(type) {
+		case *logqlpkg.LogQuery:
+			for _, stage := range v.Pipeline {
+				switch s := stage.(type) {
+				case *logqlpkg.LineFormatStage:
+					if changed(s.Template) {
+						return true
+					}
+				case *logqlpkg.LabelFormatStage:
+					for _, f := range s.Formats {
+						if !f.Rename && changed(f.Value) {
+							return true
+						}
+					}
+				}
+			}
+		case *logqlpkg.RangeAggregation:
+			return walk(v.Inner)
+		case *logqlpkg.VectorAggregation:
+			return walk(v.Inner)
+		case *logqlpkg.BinOpExpr:
+			return walk(v.Left) || walk(v.Right)
+		case *logqlpkg.OpaqueMetricExpr:
+			return v.Inner != nil && walk(v.Inner)
+		}
+		return false
+	}
+	if walk(e) {
+		return true
+	}
+	// The refused class reads the query as the handlers do: a log query without the line_format the proxy renders.
+	if lq, ok := e.(*logqlpkg.LogQuery); ok {
+		if stripped, ok := stripUnreadLineFormat(query, lq.Pipeline); ok {
+			if se, err := logqlpkg.Parse(stripped); err == nil {
+				return templateOutputReaches(se, keepAll)
+			}
+		}
+	}
+	return templateOutputReaches(e, keepAll)
 }

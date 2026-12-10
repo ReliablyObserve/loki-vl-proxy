@@ -1160,3 +1160,44 @@ func TestLoad_WithCache_ScalingProfile(t *testing.T) {
 		})
 	}
 }
+
+// BenchmarkApplyLineFormatTemplateFunctions is the cost of the template functions of line_format on ten entries of
+// one response. The first two templates are ones the base renders too (fields only; the functions the base held), so
+// base and branch compare the same work; the others are templates only the branch renders: a pipeline of Sprig
+// functions, the entry functions, a regular-expression replacement and a decimal division.
+func BenchmarkApplyLineFormatTemplateFunctions(b *testing.B) {
+	for _, tc := range []struct{ name, tmpl string }{
+		{"fields", `{{.app}} [{{.level}}]`},
+		{"base_functions", `{{ .app | ToUpper }} [{{ printf "%s" .level }}] {{ TrimPrefix .app "ng" }}`},
+		{"pipeline", `{{.app | upper}} [{{.level | trunc 3}}] {{ __line__ | replace "request" "req" }}`},
+		{"entry_functions", `{{ __timestamp__ | unixEpoch }} {{ __line__ | lower }}`},
+		{"regexp", `{{ regexReplaceAll "([0-9]+)" __line__ "<$1>" }}`},
+		{"decimal", `{{ divf 10 3 }} {{ addf 0.1 0.2 }}`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			streams := make([]map[string]interface{}, 0, 10)
+			for i := 0; i < 10; i++ {
+				streams = append(streams, map[string]interface{}{
+					"stream": map[string]string{"app": "nginx", "level": "info"},
+					"values": [][]string{{fmt.Sprintf("%d", 1705312200000000000+int64(i)), fmt.Sprintf("request %d processed", i)}},
+				})
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				cp := make([]map[string]interface{}, len(streams))
+				for j, s := range streams {
+					vals := s["values"].([][]string)
+					cpVals := make([][]string, len(vals))
+					for k, v := range vals {
+						cpVals[k] = []string{v[0], v[1]}
+					}
+					cp[j] = map[string]interface{}{"stream": s["stream"], "values": cpVals}
+				}
+				if _, err := applyLineFormatTemplate(cp, tc.tmpl); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

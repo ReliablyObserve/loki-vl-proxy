@@ -1,0 +1,42 @@
+id: semantics/stream-order-by-structured-metadata-beside-line
+title: Streams that differ by structured metadata beside a JSON line are listed by level first, where Loki orders by the label text (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found by the Loki oracle of semantics/stored-level-hidden-beside-json-level-key (2026-12-10, Loki 3.7.10,
+  VictoriaLogs v1.49.0 and v1.54.0): `{app="recd"}` over rows that each carry an item_id of their own lists, on the
+  proxy, the streams of one level together (info streams, then warn streams); Loki lists them by label text
+  (`item_id` before `level`). The categorized answer keys its streams without the metadata and equals Loki. The order
+  is decided where the answer groups entries into streams, outside the plan.
+  The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need a level or an attribute stored beside a JSON line; the recorded Loki oracle holds them"
+compare:
+  mode: exact
+  fields: [status, lines]
+  expect: |
+    Streams in the order of their label text.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/stream_processing.go stream grouping'
+  loki: 'streams ordered by the text of their labels'
+  proxy: 'streams ordered with level first'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'

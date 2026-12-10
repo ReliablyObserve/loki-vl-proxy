@@ -1,0 +1,60 @@
+id: semantics/metric-answer-samples-loki-maximum
+title: A metric answer the proxy evaluates holds Loki's largest answer (500 series at 11,000 points) and is held to its samples bound alike on every route (issue #2072, item 1)
+proves:
+  - operator-configurable-limits
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  -binary-metric-max-output-samples (1,000,000) answered `400 limit reached while evaluating the query` where Loki
+  answers 200: Grafana Explore asks a range function at the root of a parser at a 1 s step, and an hour of a few
+  hundred series passes a million samples. Seen in #2006 with `min_over_time` after `| logfmt` at 15m and 1h, where
+  Loki answered 200. The bound applied unevenly: the raw evaluator's buffered answer checked it, the time chunks of the
+  raw evaluator and the bucket merge of the same query did not, so one query answered 400 or 200 by the route its
+  window took.
+
+  A sample of such an answer was held as a []any of a timestamp and its value's text (about 100 bytes) and the whole
+  answer was encoded in memory, bounded at -backend-max-buffered-response-bytes (64 MiB, about 2,300,000 samples): a
+  larger bound alone would have answered Loki's message-size 500 instead. Now a sample is two float64 (16 bytes),
+  written as text when the answer is written, byte for byte the text before; a range metric the proxy evaluates at the
+  root of a parser streams past the buffered bound; and the default is Loki's largest answer, 5,500,000 samples (500
+  series, Loki's default max_query_series, at Loki's 11,000 points), checked on every route before the answer's first
+  byte.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min_over_time({app="samples"} | logfmt | unwrap v [1m])'
+    start: 'now-3h'
+    end: 'now'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    250 series (a route label parsed from each line), a line per series every 20 s: 2,700,000 samples at a 1 s step
+    over 3 h, an encoded answer of about 75 MB.
+  verify:
+    blocked_by: fixture
+    reason: "needs a window of a few hundred parsed series at a 1 s step over hours; the shared stack's generator does not hold it"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Loki's 200 with every series and value. Over 5,500,000 samples (more than 500 series at full resolution, which
+    Loki refuses with its own series-limit 400 at its defaults), 400 `limit reached while evaluating the query` on
+    every route, before the answer's first byte. An answer held whole to be read again (a binary operand, a union's
+    answer) past -backend-max-buffered-response-bytes: the 400 of -binary-metric-max-operand-samples once its samples
+    pass it, never the buffered bound's 500.
+gap:
+  status: fixed
+  fixed_by: 'this pull request'
+  visual: none
+  visual_reason: 'Grafana shows the 400 as an error panel before and the series after; the series are the ones Loki answers'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/binary_encoding.go (encodeBinarySeries), internal/proxy/metric_answer_samples.go, internal/proxy/bare_raw_chunks.go'
+  loki: '200 with every series up to max_query_series at 11,000 points'
+  proxy: '400 limit reached while evaluating the query past 1,000,000 samples on the raw evaluator; 200 on its time chunks and the bucket merge'
+  planned_test: 'TestMetricAnswerSamplesMatchRecordedLoki, TestBufferedBoundNeverAnswersTheSamples500, TestOutputSamplesLimitEvenOnEveryRoute, TestBinaryEncoderStreamsLegacyBytes, TestBinaryEncoderMatchesLegacy (internal/proxy)'
+  note: 'Item 1 of issue #2072; items 2 and 3 stay open there. Held in CI by TestMetricAnswerSamplesMatchRecordedLoki (this request at a 1 s step over 3 h of 100 streams, 1,080,100 samples, answered 200 with every point equal to the digest of Loki 3.7.10''s answer recorded with its engine), TestBufferedBoundNeverAnswersTheSamples500 (every route, in and out of the Loki-compatible profile: a top-level answer past the buffered bound streams the buffered answer, binary expressions included; one held whole to be read again answers the typed 400 of -binary-metric-max-operand-samples, never the buffered bound''s 500), TestOutputSamplesLimitEvenOnEveryRoute (every route answers the raw evaluator''s 200 at an answer''s own samples and the same 400 one sample under), TestBinaryEncoderMatchesLegacy and FuzzBinaryEncoderMatchesLegacy / FuzzMetricPointMatchesLegacy (the bytes and errors of the encoder before for any series, timestamp and value), TestBinaryEncoderStreamsLegacyBytes (a streamed answer is the buffered bytes; a limit is answered before the first byte). Memory: BenchmarkMetricAnswerEncode and TestMetricAnswerPeakMemory (internal/proxy). Binary expressions stay held by -binary-metric-max-operand-samples (1,000,000 per operand) and -binary-metric-max-arrays, which keep their answers under the old bound: semantics/limits-group-d-known-difference. An answer held whole to be read again (a binary operand, a union''s answer, the input of label_replace or of an aggregation) past -backend-max-buffered-response-bytes answers that operand bound''s 400 once its samples pass it, as it answered the samples 400 before the output bound rose.'
+  clusters: []

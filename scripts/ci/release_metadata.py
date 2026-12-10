@@ -13,9 +13,11 @@ and leaves every entry added since in `[Unreleased]`.
   refresh                   for the open release/metadata-v* pull requests of
                             the release bot or the owner: regenerate the newest
                             one when what main needs differs from what the
-                            branch holds, and close the older ones. The newest
-                            branch files every tag section main lacks, so an
-                            older pull request has nothing left to do.
+                            branch holds, merge main into it (GitHub's
+                            update-branch) when it holds the right files but is
+                            behind, and close the older ones. The newest branch
+                            files every tag section main lacks, so an older pull
+                            request has nothing left to do.
 
 The new commit is built on a temporary branch off main (an API commit, so it is
 signed) and the pull request branch is then moved once, straight to that commit:
@@ -41,6 +43,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+try:
+    from scripts.ci import check_release_metadata_merge as metadata_gate
+except ImportError:  # run as a script from scripts/ci
+    import check_release_metadata_merge as metadata_gate  # type: ignore[no-redef]
 
 HERE = Path(__file__).resolve().parent
 FILES = ["CHANGELOG.md", "README.md", "docs/observability.md", "charts/loki-vl-proxy/Chart.yaml"]
@@ -256,6 +263,42 @@ def ensure_open(slug, token, number, branch, version, body_file):
     return number
 
 
+def is_behind(repo, base, head):
+    """True when `head` does not contain `base`."""
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", base, head], cwd=repo, capture_output=True, text=True)
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"git merge-base --is-ancestor {base} {head}: {result.stderr.strip()}")
+    return result.returncode == 1
+
+
+def merge_keeps_files(repo, base, head):
+    """True when merging `base` into `head` is clean and leaves the metadata files as `head` holds them."""
+    tree, conflicts = metadata_gate.merge_tree(repo, base, head)
+    if conflicts:
+        return False
+    return subprocess.run(["git", "diff", "--quiet", tree, head, "--", *FILES], cwd=repo).returncode == 0
+
+
+def update_branch(slug, token, number, branch, head, base):
+    """Merge main into the pull request branch, keeping its commits; GitHub signs the merge commit.
+
+    The branch is not regenerated when this fails: that would rewrite its commits.
+    """
+    try:
+        gh(token, "api", "-X", "PUT", f"repos/{slug}/pulls/{number}/update-branch", "-f", f"expected_head_sha={head}")
+    except RuntimeError as exc:
+        message = (f"#{number} ({branch}) is behind main {base[:8]} and could not be updated from head {head[:8]}; "
+                   f"use the pull request's Update branch button (a refusal over workflow-file changes repeats on every run). "
+                   f"{' '.join(str(exc).split())}")
+        print(f"::error::{message}")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"Release metadata: {message}\n")
+        raise RuntimeError(message) from exc
+    print(f"#{number}: asked GitHub to merge main {base[:8]} into {branch} (head {head[:8]})")
+
+
 def refresh(repo, slug, token):
     """Bring the newest open metadata pull request up to date with main."""
     prs = open_metadata_prs(slug, token)
@@ -289,15 +332,24 @@ def refresh(repo, slug, token):
         close_pr(slug, token, number, f"main already carries the v{version} release metadata.")
         close_older()
         return
-    # The branch is touched only when what main needs differs from what it holds.
-    # A merge of a branch that holds the right files is correct whatever else main
-    # changed, and rewriting it would replace a commit the owner re-signed and
-    # start its checks again.
+    # The branch's commits are rewritten only when what main needs differs from
+    # what it holds: rewriting would replace a commit the owner re-signed. A
+    # branch that holds the right files but is behind main cannot merge (branch
+    # protection requires an up to date branch), so main is merged into it, unless
+    # that merge would conflict or change the metadata files: then it is
+    # regenerated like a stale one.
     stale = subprocess.run(["git", "diff", "--quiet", f"origin/{branch}", "--", *FILES], cwd=repo).returncode != 0
     if not stale:
-        print(f"#{number} ({branch}) holds what main needs")
-        close_older()
-        return
+        head = run(["git", "rev-parse", f"origin/{branch}"], cwd=repo)
+        behind = is_behind(repo, base, head)
+        if not behind or merge_keeps_files(repo, base, head):
+            print(f"#{number} ({branch}) holds what main needs")
+            # First, so that a refused update does not leave them open.
+            close_older()
+            if behind:
+                update_branch(slug, token, number, branch, head, base)
+            return
+        print(f"#{number} ({branch}) holds what main needs, but merging main {base[:8]} into it would not keep it")
     sha, recreated = publish_branch(repo, slug, token, branch, base, version, files)
     body_file = tempfile.mkstemp(suffix=".md")[1]
     Path(body_file).write_text(pr_body(version, warnings), encoding="utf-8")
