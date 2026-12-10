@@ -125,6 +125,29 @@ var parserErrorFailFastQueries = []string{
 	// line to its end looking for it, and fails.
 	`sum(count_over_time({env="edge"} | json | label_format x="{{.method}}" | x!="POST" [1m]))`,
 	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | path="/a" [1m]))`,
+	// Lines cut inside their JSON object whose extracted keys a template function's filter drops (stream edge-service):
+	// Loki answers.
+	`sum by (x) (count_over_time({env="edge"} | json | label_format x="{{ .method | ToUpper }}" | x="POST" [1m]))`,
+	// A template function (the template pipeline route) whose filter drops every failing line, over more failing
+	// lines than one lookup reads: Loki answers; one it keeps fails.
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x="API-GATEWAY" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x="API-GATEWAY" [5m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x=~"API.*" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x!="DB-POSTGRES" [1m]))`,
+	// The kinds of a cut line (stream trunc-service): after whole keys, inside a key, inside a string, inside a number,
+	// inside a nested object, an array, a cut object after whitespace, `{ }`, beside whole objects.
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x!="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="POST" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | method!="GET" | label_format x="{{.app}}" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | method="POST" | label_format x="{{.app}}" [1m]))`,
+	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{.req_method}}" | x="GET" [1m]))`,
+	`sum(count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{ .method | ToUpper }}" | x="GET" [1m]))`,
+	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{ .method | ToUpper }}" | x="POST" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.app}}" [1m]))`,
+	// A line filter after the format reads the line: it keeps a failing line (Loki fails), or drops every one.
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" |= "payment" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" |= "users" [1m]))`,
 	// An unwrap over the same lines: Loki drops the rejected lines' samples and answers (U1, U10, I1, G1 of the census).
 	`first_over_time({env="production"} | json | unwrap duration_ms [1m])`,
 	`avg_over_time({env="production"} | json | unwrap duration_ms [1m])`,
@@ -134,23 +157,19 @@ var parserErrorFailFastQueries = []string{
 	`sum by (app) (sum_over_time({env="production"} | json | status >= 500 | unwrap duration_ms [1m]))`,
 }
 
-// parserErrorFailFastOpenQueries are recorded differences that stay open (semantics/parser-error-tail-open), with the
-// statuses held as recorded, Loki's then the proxy's, so the day the proxy answers Loki's the row fails and moves to
-// parserErrorFailFastQueries:
-//
-//   - A line cut inside its JSON object (stream edge-service): Loki's parser extracted the keys before the cut, and a
-//     filter on a label made of them keeps the failing line; VictoriaLogs unpacks nothing of such a line, so the
-//     filter of the metric's own read drops it before the check sees its mark. The same holds for a filter before
-//     the format stage.
-//   - A template the translator does not lower (a function) and a filter that drops every failing line, over a range
-//     whose failing lines outnumber the check's lookups (-json-error-check-max-lookups times
-//     -json-error-check-lookup-rows): proving that no failing line reaches the series needs the filter in the
-//     lookup, so the check stays unsure and the prefix's error stands.
+// parserErrorFailFastOpenQueries are recorded differences that stay open, with the statuses held as recorded, Loki's
+// then the proxy's (0: either), so the day the proxy answers Loki's the row fails and moves to
+// parserErrorFailFastQueries: a line cut inside its JSON object whose extracted keys a filter VictoriaLogs runs keeps
+// (semantics/parser-error-tail-open).
 var parserErrorFailFastOpenQueries = map[string][2]int{
-	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:                   {400, 200},
-	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | x="/a" [1m]))`:                      {0, 200},
-	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | label_format x="{{.path}}" [1m]))`:                {400, 200},
-	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x="API-GATEWAY" [1m]))`: {200, 0},
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:     {0, 200},
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | x="/a" [1m]))`:        {0, 200},
+	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | label_format x="{{.path}}" [1m]))`:  {0, 200},
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:    {0, 200},
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x=~"G.+" [1m]))`:   {0, 200},
+	`sum by (method) (count_over_time({env="trunc"} | json | method="GET" | label_format x="{{.app}}" [1m]))`:  {0, 200},
+	`sum by (method) (count_over_time({env="trunc"} | json | method=~"G.+" | label_format x="{{.app}}" [1m]))`: {0, 200},
+	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{.status}}" | x="20" [1m]))`:          {0, 200},
 }
 
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small
@@ -201,14 +220,39 @@ func parserErrorFailFastFixture() metricFixture {
 		}
 		return `{"app":"web","method":"GET","path":"/a","duration_ms":` + strconv.Itoa(i%97+1) + `}`
 	}})
+	kinds = append(kinds, kind{"trunc-service", func(i int) string {
+		// Every kind of a line cut inside its object, an array and `{ }`, beside whole objects.
+		switch i % 10 {
+		case 0:
+			return `{"app":"web","method":"GET"`
+		case 1:
+			return `{"app":"web","meth`
+		case 2:
+			return `{"app":"web","method":"GE`
+		case 3:
+			return `{"app":"web","method":"GET","status":20`
+		case 4:
+			return `{"app":"web","req":{"method":"GET"`
+		case 5:
+			return `[{"app":"web","method":"GET"}]`
+		case 6:
+			return `  {"app":"web","method":"GET"`
+		case 7:
+			return `{ }`
+		}
+		return `{"app":"web","method":"GET","status":200,"req":{"method":"GET"}}`
+	}})
 	f := metricFixture{}
 	first := metricEnd.Add(-metricWindow - 20*time.Minute)
 	span := metricEnd.Sub(first)
 	const perStream = 240
 	for s, k := range kinds {
 		env := "production"
-		if k.app == "edge-service" {
+		switch k.app {
+		case "edge-service":
 			env = "edge" // its own environment: the other queries' selector does not read the truncated lines
+		case "trunc-service":
+			env = "trunc"
 		}
 		f.Streams = append(f.Streams, map[string]string{"env": env, "app": k.app, "service_name": k.app, "cluster": "us-east-1"})
 		for i := 0; i < perStream; i++ {
@@ -332,6 +376,8 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 // the labels a label_format after the parser writes (a rename moves its source, a template writes the label even when
 // it renders empty). Series of the same stream are equal label for label; series of other streams carry the same label
 // names (a series without service_name, which a keep or a drop removed, is of no stream the comparison can tell).
+// __error_details__ is left out of the comparison of two series of the same stream: lines of one stream cut at
+// different places fail with other details (stream trunc-service), and one step can hold several of them.
 // detected_level is left out where Loki's series carries none: the engine oracle runs no ingest-time level
 // discovery, the stack's Loki does (the perf smoke's error_series check holds it there).
 func parserErrorSeriesLabelsDiff(loki metricLokiAnswer, run metricHandlerRun) string {
@@ -366,7 +412,10 @@ func parserErrorSeriesLabelsDiff(loki metricLokiAnswer, run metricHandlerRun) st
 		return fmt.Sprintf("names a series with labels %s where Loki's failing samples carry %s: proxy %s, Loki %s", names(got), names(want), gotSeries, wantSeries)
 	}
 	// A series a keep or a drop left without its stream's labels names no stream: any failing sample's labels hold.
-	if got["service_name"] != "" && got["service_name"] == want["service_name"] && !maps.Equal(got, want) {
+	gotSame, wantSame := maps.Clone(got), maps.Clone(want)
+	delete(gotSame, "__error_details__")
+	delete(wantSame, "__error_details__")
+	if got["service_name"] != "" && got["service_name"] == want["service_name"] && !maps.Equal(gotSame, wantSame) {
 		return fmt.Sprintf("names another series of the same stream: proxy %s, Loki %s", gotSeries, wantSeries)
 	}
 	return ""

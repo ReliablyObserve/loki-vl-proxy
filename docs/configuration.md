@@ -1393,6 +1393,7 @@ Each takes `0` to mean "use the built-in default", so a configuration that sets 
 | `-json-error-check-max-hits` | `0` (uses `256`) | Spans one request records for JSON parser error confirmation (internal safety bound; no client error) |
 | `-json-error-check-max-lookups` | `0` (uses `8`) | VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed (internal safety bound; no client error) |
 | `-json-error-check-lookup-rows` | `0` (uses `8`) | Marked rows one JSON parser error lookup reads (internal safety bound; no client error) |
+| `-json-error-check-census-rows` | `0` (uses `1000`) | Groups and rows one JSON parser error census reads (once a lookup reads no failing line the pipeline keeps); HTTP 400 `limit reached while evaluating the query` above it |
 | `-json-error-check-memo-max-entries` | `0` (uses `4096`) | Marked query texts remembered per process (internal safety bound; no client error) |
 | `-json-error-check-memo-max-bytes` | `0` (uses `16777216`) | Bytes of marked query texts remembered per process (internal safety bound; no client error) |
 | `-json-error-check-memo-max-text-bytes` | `0` (uses `65536`) | Longest query text remembered; a longer one is marked on every read (internal safety bound; no client error) |

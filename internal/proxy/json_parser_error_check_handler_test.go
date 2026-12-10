@@ -444,75 +444,215 @@ func TestJSONErrorLookupPagesAtTiedInstant(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	bad := at.Add(3*time.Minute + 7*time.Second)
 	tied := bad.Add(10 * time.Second)
-	type stored struct {
-		ts  time.Time
-		app string
-	}
-	var rows []stored
+	var rows []censusRow
 	for i := 0; i < 7; i++ {
-		rows = append(rows, stored{bad.Add(time.Duration(i) * time.Second), "drop"})
+		rows = append(rows, censusRow{ts: bad.Add(time.Duration(i) * time.Second), app: "drop", line: "plain text line"})
 	}
-	rows = append(rows, stored{tied, "drop"}, stored{tied, "drop"})
-	limitRe := regexp.MustCompile(`\| limit (\d+)`)
+	rows = append(rows, censusRow{ts: tied, app: "drop", line: "plain text line"}, censusRow{ts: tied, app: "drop", line: "plain text line"})
 	for _, tc := range []struct {
 		name string
 		kept bool
 		want int
 	}{{"kept failing row at the tied instant", true, http.StatusBadRequest}, {"every failing row dropped", false, http.StatusOK}} {
 		t.Run(tc.name, func(t *testing.T) {
-			stored := append([]stored(nil), rows...)
+			stored := append([]censusRow(nil), rows...)
 			if tc.kept {
-				stored = append(stored, stored[len(stored)-1])
-				stored[len(stored)-1].app = "keep"
+				stored = append(stored, censusRow{ts: tied, app: "keep", line: "plain text line"})
 			}
-			fake := &jsonMarkFakeVL{at: bad, line: "plain text line"}
-			inner := newJSONMarkFakeVL(t, fake)
-			pages := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_ = r.ParseForm()
-				query := r.Form.Get("query")
-				if r.URL.Path != "/select/logsql/query" || !strings.Contains(query, "| filter NOT "+jsonValidField+":*") {
-					req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(r.Form.Encode()))
-					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-					resp, err := http.DefaultClient.Do(req)
-					if err != nil {
-						w.WriteHeader(http.StatusBadGateway)
-						return
-					}
-					defer resp.Body.Close()
-					w.WriteHeader(resp.StatusCode)
-					_, _ = io.Copy(w, resp.Body)
-					return
-				}
-				pages++
-				start, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
-				limit := 1 << 30
-				if m := limitRe.FindStringSubmatch(query); m != nil {
-					limit, _ = strconv.Atoi(m[1])
-				}
-				for _, s := range stored {
-					if s.ts.Before(start) || limit == 0 {
-						continue
-					}
-					limit--
-					b, _ := json.Marshal(map[string]string{"_time": s.ts.UTC().Format(time.RFC3339Nano), "_stream": `{app="` + s.app + `"}`, "app": s.app, "_msg": "plain text line"})
-					_, _ = w.Write(append(b, '\n'))
-				}
-			}))
-			t.Cleanup(srv.Close)
-			p := newTestProxy(t, srv.URL)
-			v := url.Values{"query": {`sum by (x) (count_over_time({app=~".+"} | json | label_format x="{{.app}}" | x="keep" [1m]))`},
-				"start": {strconv.FormatInt(at.UnixNano(), 10)}, "end": {strconv.FormatInt(at.Add(10*time.Minute).UnixNano(), 10)}, "step": {"60"}}
-			rec := httptest.NewRecorder()
-			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+			// A template that reads the whole label map: the census refuses to group, so the lookup pages past the
+			// tied instant.
+			v := censusVL{rows: stored, at: bad}
+			p := newTestProxy(t, v.serve(t))
+			rec := censusQueryRange(p, `sum by (x) (count_over_time({app=~".+"} | json | label_format x="{{ index . \"app\" }}" | x="keep" [1m]))`, at)
 			if rec.Code != tc.want {
-				t.Fatalf("status %d (%d lookup pages), want %d: %s", rec.Code, pages, tc.want, rec.Body.String())
+				t.Fatalf("status %d (%d lookup pages), want %d: %s", rec.Code, v.count("page"), tc.want, rec.Body.String())
 			}
 			if tc.kept && !strings.Contains(rec.Body.String(), `x="keep"`) {
 				t.Errorf("the error names %s, want the kept row's series", rec.Body.String())
 			}
-			if pages < 2 {
-				t.Errorf("%d lookup pages, want the full first page read on", pages)
+			if v.count("page") < 2 || v.count("names") != 0 {
+				t.Errorf("reads %v, want the full first page read on and no census", v.reads)
+			}
+		})
+	}
+}
+
+// censusRow is one stored line of censusVL: a line VictoriaLogs cannot parse as one JSON object.
+type censusRow struct {
+	ts   time.Time
+	app  string
+	line string
+}
+
+// censusVL plays VictoriaLogs for the JSON parser error check's lookups and census (jsonCensus): a lookup page, the
+// field names, the groups (row_min of each) and the lines that open an object, of rows that all fail to parse; every
+// other read goes to a jsonMarkFakeVL whose marked bucket is at.
+type censusVL struct {
+	inner *jsonMarkFakeVL
+	rows  []censusRow
+	at    time.Time
+	mu    sync.Mutex
+	reads []string
+}
+
+var (
+	censusLimitRe   = regexp.MustCompile(`\| limit (\d+)`)
+	censusGroupByRe = regexp.MustCompile(`\| stats by \(([^)]*)\) row_min\(_time\) as ` + censusRowField)
+	censusObjectRe  = regexp.MustCompile(`^[ \t\r\n]*\{`)
+)
+
+func (v *censusVL) count(kind string) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	n := 0
+	for _, r := range v.reads {
+		if r == kind {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *censusVL) serve(t *testing.T) string {
+	t.Helper()
+	v.inner = &jsonMarkFakeVL{at: v.at, line: "plain text line"}
+	inner := newJSONMarkFakeVL(t, v.inner)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query := r.Form.Get("query")
+		if r.URL.Path != "/select/logsql/query" || !strings.Contains(query, "| filter NOT "+jsonValidField+":*") {
+			req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(r.Form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer resp.Body.Close()
+			w.WriteHeader(resp.StatusCode)
+			_, _ = io.Copy(w, resp.Body)
+			return
+		}
+		start, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+		limit := 1 << 30
+		if m := censusLimitRe.FindStringSubmatch(query); m != nil {
+			limit, _ = strconv.Atoi(m[1])
+		}
+		objects := strings.Contains(query, "AND _msg:~")
+		nonObjects := strings.Contains(query, "AND NOT _msg:~")
+		var sel []map[string]string
+		for _, s := range v.rows {
+			if s.ts.Before(start) || objects && !censusObjectRe.MatchString(s.line) || nonObjects && censusObjectRe.MatchString(s.line) {
+				continue
+			}
+			sel = append(sel, map[string]string{"_time": s.ts.UTC().Format(time.RFC3339Nano), "_stream": `{app="` + s.app + `"}`, "app": s.app, "_msg": s.line})
+		}
+		kind := "page"
+		var out []map[string]string
+		switch m := censusGroupByRe.FindStringSubmatch(query); {
+		case strings.HasSuffix(strings.TrimSpace(query), "| field_names"):
+			kind = "names"
+			out = []map[string]string{{"name": "_msg", "hits": "1"}, {"name": "_stream", "hits": "1"}, {"name": "_time", "hits": "1"}, {"name": "app", "hits": "1"}}
+			if len(sel) == 0 {
+				out = nil
+			}
+		case m != nil:
+			kind = "groups"
+			by := strings.Split(m[1], ", ")
+			seen := map[string]bool{}
+			for _, row := range sel { // oldest first: the first row of a group is its row_min
+				var key strings.Builder
+				for _, f := range by {
+					key.WriteString(row[f] + "\x00")
+				}
+				if seen[key.String()] {
+					continue
+				}
+				seen[key.String()] = true
+				packed, _ := json.Marshal(row)
+				group := map[string]string{censusRowField: string(packed)}
+				for _, f := range by {
+					group[f] = row[f]
+				}
+				out = append(out, group)
+			}
+		default:
+			if objects {
+				kind = "objects"
+			}
+			out = sel
+		}
+		v.mu.Lock()
+		v.reads = append(v.reads, kind)
+		v.mu.Unlock()
+		for _, row := range out {
+			if limit == 0 {
+				break
+			}
+			limit--
+			b, _ := json.Marshal(row)
+			_, _ = w.Write(append(b, '\n'))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func censusQueryRange(p *Proxy, query string, at time.Time) *httptest.ResponseRecorder {
+	v := url.Values{"query": {query}, "start": {strconv.FormatInt(at.UnixNano(), 10)}, "end": {strconv.FormatInt(at.Add(10*time.Minute).UnixNano(), 10)}, "step": {"60"}}
+	rec := httptest.NewRecorder()
+	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+	return rec
+}
+
+// TestJSONErrorCensusDecidesWithoutPaging: once a lookup page holds no failing line the pipeline keeps, the census
+// decides on every failing line of the span in three reads (field names, groups, cut objects) instead of a page per
+// eight lines: a filter that drops every failing line answers 200, one that keeps the latest failing line (a line
+// with no object, or a cut object) fails on it, and more groups than -json-error-check-census-rows answers Loki's
+// limit text. TestJSONErrorCensusReads holds the shapes the census refuses (they page as before).
+func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	bad := at.Add(3*time.Minute + 7*time.Second)
+	var dropped []censusRow
+	for i := 0; i < 40; i++ {
+		dropped = append(dropped, censusRow{ts: bad.Add(time.Duration(i) * time.Second), app: "drop", line: "plain text line"})
+	}
+	late := bad.Add(5 * time.Minute)
+	const keep = `sum by (x) (count_over_time({app=~".+"} | json | label_format x="{{ .app | ToUpper }}" | x="KEEP" [1m]))`
+	for _, tc := range []struct {
+		name  string
+		query string
+		extra []censusRow
+		bound int
+		want  int
+		names string
+		reads map[string]int
+	}{
+		{name: "every failing line dropped", query: keep, want: http.StatusOK, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
+		{name: "the latest line kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: "another plain line"}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1}},
+		{name: "a cut object kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: ` {"app":"keep","method":"GE`}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
+		{name: "groups over the bound", query: keep, bound: 1, extra: []censusRow{{ts: late, app: "other", line: "x"}}, want: http.StatusBadRequest, names: "limit reached while evaluating the query"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := censusVL{rows: append(append([]censusRow(nil), dropped...), tc.extra...), at: bad}
+			p := newTestProxy(t, v.serve(t))
+			if tc.bound > 0 {
+				p.execLimits.JSONErrorCheckCensusRows = tc.bound
+			}
+			rec := censusQueryRange(p, tc.query, at)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d (reads %v), want %d: %s", rec.Code, v.reads, tc.want, rec.Body.String())
+			}
+			if tc.names != "" && !strings.Contains(rec.Body.String(), tc.names) {
+				t.Errorf("the answer %s does not name %s", rec.Body.String(), tc.names)
+			}
+			if hits := limitHitsByOutcome(t, p); (tc.bound > 0) != (hits["answered"] == 1) {
+				t.Errorf("limit hits %v, want one answered hit only over the bound", hits)
+			}
+			for kind, want := range tc.reads {
+				if got := v.count(kind); got != want {
+					t.Errorf("%d %s reads, want %d (reads %v)", got, kind, want, v.reads)
+				}
 			}
 		})
 	}

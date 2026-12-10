@@ -2826,6 +2826,7 @@
       "internal/proxy/ordered_json_value_restriction_oracle_test.go"
     ],
     "semantics/parser-error-label-filter-after-format": [
+      "internal/logsql/json_mark_test.go",
       "internal/proxy/json_parser_error_check_handler_test.go",
       "internal/proxy/json_parser_error_check_test.go",
       "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
@@ -4469,6 +4470,7 @@
     ],
     "internal/logsql/json_mark_test.go": [
       "semantics/json-parser-error-under-wrappers",
+      "semantics/parser-error-label-filter-after-format",
       "semantics/unpack-parser-error-not-raised"
     ],
     "internal/logsql/keyword_fields_test.go": [

@@ -135,6 +135,47 @@ func TestJSONMarkRowsAndLookup(t *testing.T) {
 	}
 }
 
+// The census reads of the JSON parser error check: the failing lines that open no JSON object (after JSON
+// whitespace) listed by field name and grouped with their oldest row each, and the failing lines that open one, oldest
+// first; the line class is read on the stored line, the validity on its copy.
+//
+// conformance: semantics/parser-error-label-filter-after-format
+func TestJSONMarkCensusReads(t *testing.T) {
+	base := `job:="sp" | math ((_time - 1) % 3) as __lvp_window_phase | filter __lvp_window_phase:>1`
+	names, ok1 := testMark.FailingFieldNames(base, "__lvp_window_phase")
+	groups, ok2 := testMark.FailingGroups(base, []string{"_stream", "level", "service.name"}, "__lvp_row", 1001, "__lvp_window_phase")
+	objects, ok3 := testMark.FailingObjects(base, 1001, "__lvp_window_phase")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatal("no census read")
+	}
+	for got, parts := range map[string][]string{
+		names:   {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `delete __vlm, __vlp, __lvp_window_phase | field_names`},
+		groups:  {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `| stats by (_stream, level, service.name) row_min(_time) as __lvp_row | limit 1001`},
+		objects: {`filter NOT __vlp:* AND _msg:~"^[ \\t\\r\\n]*\\{"`, `| sort by (_time) | limit 1001`},
+	} {
+		for _, part := range append(parts, `copy _msg as __vlm`, `unpack_json from __vlm fields (__vlp)`) {
+			if !strings.Contains(got, part) {
+				t.Errorf("census read %s: no %q", got, part)
+			}
+		}
+		if _, err := logsql.Parse(got); err != nil {
+			t.Errorf("the census read %s does not parse: %v", got, err)
+		}
+	}
+	if _, ok := testMark.FailingGroups(`not a query (`, nil, "r", 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.FailingObjects(`not a query (`, 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.FailingFieldNames(`not a query (`); ok {
+		t.Error("a census of a broken base")
+	}
+	if logsql.ObjectLine().String() != `_msg:~"^[ \\t\\r\\n]*\\{"` {
+		t.Errorf("ObjectLine is %s", logsql.ObjectLine())
+	}
+}
+
 // FuzzJSONMark marks fuzzed queries: it never panics, a marked text parses, keeps the query's own text, holds the
 // sentinel, and is not marked again.
 func FuzzJSONMark(f *testing.F) {

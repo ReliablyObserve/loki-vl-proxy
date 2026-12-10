@@ -790,3 +790,48 @@ func TestJSONErrorTailEdgeCases(t *testing.T) {
 		t.Fatalf("two operands: %d probes, want two of one plan with other tails", len(probes))
 	}
 }
+
+// TestJSONErrorCensusReads holds the labels the census groups the failing lines that open no JSON object by
+// (censusReads), and the shapes it refuses because a decision reads more than their stored fields: the line, the
+// row's time, every label, the derived level, a second parser.
+func TestJSONErrorCensusReads(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		reads []string // nil: refused
+	}{
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ .app | ToUpper }}" | x="A" [1m]))`, []string{"app", "x"}},
+		{`sum by (x) (count_over_time({app="a"} | json | method="GET" | label_format x="{{.path}}" [1m]))`, []string{"path", "method"}},
+		{`sum by (x) (count_over_time({app="a"} | json | drop y="1" | label_format x=app | x="a" [1m]))`, []string{"app", "x", "y"}},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ .app | ToUpper }}" |= "a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ __line__ }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ __timestamp__ }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ . }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{.app}}" | detected_level="info" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | detected_level="info" | json | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | logfmt | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json |= "a" | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+	} {
+		expr, ok := sharedLogQLExpr(tc.query)
+		if !ok {
+			t.Fatalf("%s does not parse", tc.query)
+		}
+		probes, _ := jsonErrorProbesWithin(expr, boundsOf(defaultExecutionLimits()))
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d probes, want 1", tc.query, len(probes))
+		}
+		reads, grouped := probes[0].censusReads()
+		if tc.reads == nil {
+			if grouped {
+				t.Errorf("%s: grouped by %v, want refused", tc.query, reads)
+			}
+			continue
+		}
+		slices.Sort(reads)
+		reads = slices.Compact(reads)
+		want := slices.Clone(tc.reads)
+		slices.Sort(want)
+		if !grouped || !slices.Equal(reads, want) {
+			t.Errorf("%s: reads %v grouped %v, want %v", tc.query, reads, grouped, want)
+		}
+	}
+}

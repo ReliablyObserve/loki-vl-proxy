@@ -1044,7 +1044,10 @@ func (p *Proxy) templatePrefixFailed(r *http.Request, plan *templatePipelinePlan
 	if pipelineErr == nil {
 		// The stages drop the prefix's failing series: Loki fails on another failing line they keep, or on none.
 		var sure bool
-		if pipelineErr, sure = p.templateTailPipelineError(r, plan, isRange); pipelineErr == nil && sure && !plan.errorsDropped {
+		if pipelineErr, sure, err = p.templateTailPipelineError(r, plan, isRange); err != nil {
+			return nil, err // the census over its bound: Loki's limit error, or VictoriaLogs did not answer
+		}
+		if pipelineErr == nil && sure && !plan.errorsDropped {
 			return p.templateSeriesMetric(r, plan.withoutPrefixErrors(), run, builder, isRange, grouped)
 		}
 	}
@@ -1054,27 +1057,32 @@ func (p *Proxy) templatePrefixFailed(r *http.Request, plan *templatePipelinePlan
 
 // templateTailPipelineError is Loki's pipeline error for a query whose prefix failed on a line the stages drop: the
 // earliest failing line of the query's own probes (jsonErrorProbes, the stages run on each as their tail,
-// withoutFormatTail) over the request's windows, read by the JSON parser error check's lookups within its budget. sure
-// is false when the lookups could not decide (no probe, the budget spent, a lookup not built): the prefix's answer
-// stands, as before.
-func (p *Proxy) templateTailPipelineError(r *http.Request, plan *templatePipelinePlan, isRange bool) (*orderedJSONPipelineError, bool) {
+// withoutFormatTail) over the request's windows, read by the JSON parser error check's lookups and, when a lookup page
+// holds no line the stages keep, its census (jsonCensus), which decides on every failing line of the windows without
+// reading them all. sure is false when the lookups could not decide (no probe, the budget spent, a lookup not built):
+// the prefix's answer stands, as before. err is the census's limit error past -json-error-check-census-rows, or a
+// lookup VictoriaLogs did not answer.
+func (p *Proxy) templateTailPipelineError(r *http.Request, plan *templatePipelinePlan, isRange bool) (*orderedJSONPipelineError, bool, error) {
 	if plan.expr == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	bounds := boundsOf(p.execLimits)
 	probes, truncated := jsonErrorProbesWithin(plan.expr, bounds)
 	if truncated || len(probes) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 	start, end, step, err := orderedJSONMetricTimes(r, isRange)
 	if err != nil {
-		return nil, false
+		return nil, false, nil
 	}
 	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, json: p.newJSONErrorCheck(probes, bounds)}
 	if found, ok := c.json.confirmHits(r.Context(), p, c, []jsonErrorHit{{}}); ok {
-		return found.err, true
+		return found.err, true, nil
 	}
-	return nil, !c.json.uncertain()
+	if err := c.json.backendFailure(); err != nil {
+		return nil, false, err
+	}
+	return nil, !c.json.uncertain(), nil
 }
 
 // withoutPrefixErrors is the plan whose prefix drops the parser's error labels (`| drop __error__, __error_details__`):
