@@ -992,6 +992,9 @@
     "semantics/matcher-keep-stream-label-residual | compare:observed",
     "semantics/matcher-keep-stream-label-residual | gap:fixed",
     "semantics/matcher-keep-stream-label-residual | query",
+    "semantics/max-by-unwrap-range-missing-points | compare:observed",
+    "semantics/max-by-unwrap-range-missing-points | gap:open",
+    "semantics/max-by-unwrap-range-missing-points | query",
     "semantics/metadata-answered-as-parsed-after-extraction-list | compare:observed",
     "semantics/metadata-answered-as-parsed-after-extraction-list | gap:open",
     "semantics/metadata-answered-as-parsed-after-extraction-list | query",
@@ -1657,6 +1660,9 @@
     "semantics/unwrap-wrapper-internal-line-series-identity | compare:observed",
     "semantics/unwrap-wrapper-internal-line-series-identity | gap:open",
     "semantics/unwrap-wrapper-internal-line-series-identity | query",
+    "semantics/unwrap-wrapper-line-series-identity-logfmt | compare:observed",
+    "semantics/unwrap-wrapper-line-series-identity-logfmt | gap:open",
+    "semantics/unwrap-wrapper-line-series-identity-logfmt | query",
     "semantics/uppercase-topk-ranks-once | compare:observed",
     "semantics/uppercase-topk-ranks-once | gap:open",
     "semantics/uppercase-topk-ranks-once | query",
@@ -2704,6 +2710,9 @@
     "internal/proxy/metadata_series_test.go | limits-group-d-resolver",
     "internal/proxy/metadata_series_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/metadata_series_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/metric_answer_known_differences_loki_test.go | semantics/max-by-unwrap-range-missing-points",
+    "internal/proxy/metric_answer_known_differences_loki_test.go | semantics/unwrap-quantile-sum-by-group-quantile",
+    "internal/proxy/metric_answer_known_differences_loki_test.go | semantics/unwrap-wrapper-line-series-identity-logfmt",
     "internal/proxy/metric_answer_samples_loki_test.go | semantics/metric-answer-samples-loki-maximum",
     "internal/proxy/metric_answer_samples_loki_test.go | semantics/scalar-on-range-metric-streams",
     "internal/proxy/metric_sample_limit_bench_test.go | limits/metric-sample-cap-is-a-flag-and-memory-bound",
@@ -4589,12 +4598,12 @@
       "any": 58,
       "api": 131,
       "drilldown": 79,
-      "explore": 328,
+      "explore": 330,
       "grafana-datasource": 4,
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1122,
+      "go": 1123,
       "playwright": 3
     },
     "page_kinds": {
@@ -4616,7 +4625,7 @@
     "shape_covers_distinct": 146,
     "shapes_path_only": 10,
     "unwired_items": 163,
-    "wired_items": 604
+    "wired_items": 606
   },
   "gates": [
     "A/B shape selection",

@@ -2187,6 +2187,13 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"api-gateway\"} | json [3m])"
   },
+  "q-cd852923aeed": {
+    "classes": {
+      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
+    },
+    "delegation": "VectorAgg route unwrap pipeline",
+    "q": "max by (route) (min_over_time({app=\"samples\"} | logfmt | unwrap v [1m]))"
+  },
   "q-ce49b8ddc6b2": {
     "classes": {
       "writes another value": "a value differs from Loki's"
