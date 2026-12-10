@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The `go/reflected-xss` code-scanning alerts on the replayed and streamed JSON answers (the ordered JSON metric and vector routes, the binary operand and aggregation routes, the parsed-key and grouped-parser replays, and the answer stream) are closed by restructuring, with no change to any answer. These responses were already `application/json` (or `text/plain` with `nosniff` for an error); the replays now set that type as a constant in the function that writes the body (`writeReplayBody`, and the answer stream's first write), so the type is stated where the body is sent.
+- The caller's user name, tenant and `X-Query-Tags` in the log lines already passed one escaping function; it is now named `encodeCallerValue`, so its name says what it does. No log line changes.
 
 ### Changed
 
