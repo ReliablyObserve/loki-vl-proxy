@@ -92,6 +92,39 @@ var parserErrorFailFastQueries = []string{
 	`stddev(count_over_time({env="edge"} | json [1m]))`,
 	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}", y="{{.method}}" [1m]))`,
 	`count_over_time({env="edge"} | json | label_format x="{{.path}}" [1m])`,
+	// A label filter, a drop, a keep, a line filter or a format stage after a label_format runs on the line the parser
+	// rejected too, over its labels (the stream's, what the parser extracted before it failed, what the label_format
+	// wrote): a failing line the stages keep fails the metric, whatever label the filter reads (one the label_format
+	// wrote, a stream label, a parsed one), and Loki answers when they drop every failing line or when a stage filters
+	// or drops __error__ (semantics/parser-error-label-filter-after-format).
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x=~"db-.*" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="api-gateway" or x="nginx-ingress" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x=app | x!="worker-service" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | app="db-postgres" [1m]))`,
+	`sum by (y) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" | label_format y="{{.x}}" [1m]))`,
+	`sum by (app) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" | line_format "{{.x}}" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | drop app [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | keep x [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" |= "duration" [1m]))`,
+	`sum(count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))`,
+	`sum by (x) (rate({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [1m]))`,
+	`topk(1, sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m])))`,
+	`count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m])`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x="DB-POSTGRES" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="api-gateway" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | method="GET" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" | __error__="" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | drop __error__, __error_details__ [1m]))`,
+	// Two operands over one plan with other filters: each decides on its own failing lines, in either order.
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="api-gateway" [1m])) + sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m])) + sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="api-gateway" [1m]))`,
+	// A filter's label is one of the parser's hints, a label the label_format wrote included: Loki's parser reads a cut
+	// line to its end looking for it, and fails.
+	`sum(count_over_time({env="edge"} | json | label_format x="{{.method}}" | x!="POST" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | path="/a" [1m]))`,
 	// An unwrap over the same lines: Loki drops the rejected lines' samples and answers (U1, U10, I1, G1 of the census).
 	`first_over_time({env="production"} | json | unwrap duration_ms [1m])`,
 	`avg_over_time({env="production"} | json | unwrap duration_ms [1m])`,
@@ -101,13 +134,23 @@ var parserErrorFailFastQueries = []string{
 	`sum by (app) (sum_over_time({env="production"} | json | status >= 500 | unwrap duration_ms [1m]))`,
 }
 
-// parserErrorFailFastOpenQueries are recorded differences that stay open (semantics/parser-error-label-filter-after-format):
-// Loki answers 400 for a label filter on a label a label_format wrote when the stages before it fail on a line, and the
-// proxy answers 200, for an equality and for an inequality alike. The test holds both sides as recorded, so the day the
-// proxy answers Loki's 400 the row fails and moves to parserErrorFailFastQueries.
-var parserErrorFailFastOpenQueries = []string{
-	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))`,
-	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [1m]))`,
+// parserErrorFailFastOpenQueries are recorded differences that stay open (semantics/parser-error-tail-open), with the
+// statuses held as recorded, Loki's then the proxy's, so the day the proxy answers Loki's the row fails and moves to
+// parserErrorFailFastQueries:
+//
+//   - A line cut inside its JSON object (stream edge-service): Loki's parser extracted the keys before the cut, and a
+//     filter on a label made of them keeps the failing line; VictoriaLogs unpacks nothing of such a line, so the
+//     filter of the metric's own read drops it before the check sees its mark. The same holds for a filter before
+//     the format stage.
+//   - A template the translator does not lower (a function) and a filter that drops every failing line, over a range
+//     whose failing lines outnumber the check's lookups (-json-error-check-max-lookups times
+//     -json-error-check-lookup-rows): proving that no failing line reaches the series needs the filter in the
+//     lookup, so the check stays unsure and the prefix's error stands.
+var parserErrorFailFastOpenQueries = map[string][2]int{
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:                   {400, 200},
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | x="/a" [1m]))`:                      {0, 200},
+	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | label_format x="{{.path}}" [1m]))`:                {400, 200},
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x="API-GATEWAY" [1m]))`: {200, 0},
 }
 
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small
@@ -182,7 +225,12 @@ func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
 	t.Helper()
 	fix := parserErrorFailFastFixture()
 	var out []metricQuery
-	for _, q := range append(append([]string{}, parserErrorFailFastQueries...), parserErrorFailFastOpenQueries...) {
+	all := append([]string{}, parserErrorFailFastQueries...)
+	for q := range parserErrorFailFastOpenQueries {
+		all = append(all, q)
+	}
+	sort.Strings(all[len(parserErrorFailFastQueries):])
+	for _, q := range all {
 		p, err := planOfText(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -197,6 +245,7 @@ func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
 //
 // conformance: semantics/json-parser-error-fail-fast
 // conformance: semantics/parser-error-label-filter-after-format
+// conformance: semantics/parser-error-tail-open
 func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -204,14 +253,14 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	queries := parserErrorFailFastMetricQueries(t)
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
-		recordMetricAnswers(t, parserErrorFailFastAnswersPath, queries)
+		if os.Getenv("LVP_METRIC_DIFF_RECORD") == "missing" {
+			recordMissingMetricAnswers(t, parserErrorFailFastAnswersPath, queries)
+		} else {
+			recordMetricAnswers(t, parserErrorFailFastAnswersPath, queries)
+		}
 	}
 	answers := readMetricAnswersFrom(t, parserErrorFailFastAnswersPath)
-	lokiErrors, lokiAnswers := 0, 0
-	open := map[string]bool{}
-	for _, q := range parserErrorFailFastOpenQueries {
-		open[q] = true
-	}
+	lokiErrors, lokiAnswers, openEqual, openDiffer := 0, 0, 0, 0
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -223,11 +272,19 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 				if !ok {
 					t.Fatalf("no Loki answer for %s %s: record them again", mr.kind, mq.q)
 				}
-				if open[mq.q] {
-					// Open difference: Loki fails the request, the proxy answers. Held as recorded, neither side drifts.
+				if want, open := parserErrorFailFastOpenQueries[mq.q]; open {
+					// Open difference: held as recorded per request kind (0: either side's status may be the other's).
 					run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-					if loki.Status != 400 || run.status != 200 {
-						t.Errorf("%s %s %s: the open difference moved (Loki %d, proxy %d): the recorded one is Loki 400, proxy 200; if the proxy now answers 400, move the query to parserErrorFailFastQueries and close semantics/parser-error-label-filter-after-format", prof.name, mr.kind, mq.q, loki.Status, run.status)
+					if missing := answerRequests(run.missing); len(missing) > 0 {
+						t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
+					}
+					if want[0] != 0 && loki.Status != want[0] || want[1] != 0 && run.status != want[1] {
+						t.Errorf("%s %s %s: the open difference moved (Loki %d, proxy %d, recorded %v): if the proxy now answers Loki's, move the query to parserErrorFailFastQueries and close semantics/parser-error-tail-open", prof.name, mr.kind, mq.q, loki.Status, run.status, want)
+					}
+					if loki.Status == run.status {
+						openEqual++
+					} else {
+						openDiffer++
 					}
 					continue
 				}
@@ -266,7 +323,7 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	if lokiErrors == 0 || lokiAnswers == 0 {
 		t.Errorf("the differential needs both Loki's errors and answers: %d errors, %d answers", lokiErrors, lokiAnswers)
 	}
-	t.Logf("%d runs Loki fails, %d it answers, every one held to Loki's status and error text", lokiErrors, lokiAnswers)
+	t.Logf("%d runs Loki fails, %d it answers, every one held to Loki's status and error text; open rows: %d runs equal, %d differ, held as recorded", lokiErrors, lokiAnswers, openEqual, openDiffer)
 }
 
 // parserErrorSeriesLabelsDiff holds the series a pipeline error names to the labels Loki gives a failing sample, "" when
@@ -274,7 +331,8 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 // samples; the labels a sample carries are not random: the stream's, those the parser extracted, the error labels, and
 // the labels a label_format after the parser writes (a rename moves its source, a template writes the label even when
 // it renders empty). Series of the same stream are equal label for label; series of other streams carry the same label
-// names. detected_level is left out where Loki's series carries none: the engine oracle runs no ingest-time level
+// names (a series without service_name, which a keep or a drop removed, is of no stream the comparison can tell).
+// detected_level is left out where Loki's series carries none: the engine oracle runs no ingest-time level
 // discovery, the stack's Loki does (the perf smoke's error_series check holds it there).
 func parserErrorSeriesLabelsDiff(loki metricLokiAnswer, run metricHandlerRun) string {
 	if loki.Status != 400 || run.status != 400 {
@@ -307,7 +365,8 @@ func parserErrorSeriesLabelsDiff(loki metricLokiAnswer, run metricHandlerRun) st
 	if names(got) != names(want) {
 		return fmt.Sprintf("names a series with labels %s where Loki's failing samples carry %s: proxy %s, Loki %s", names(got), names(want), gotSeries, wantSeries)
 	}
-	if got["service_name"] == want["service_name"] && !maps.Equal(got, want) {
+	// A series a keep or a drop left without its stream's labels names no stream: any failing sample's labels hold.
+	if got["service_name"] != "" && got["service_name"] == want["service_name"] && !maps.Equal(got, want) {
 		return fmt.Sprintf("names another series of the same stream: proxy %s, Loki %s", gotSeries, wantSeries)
 	}
 	return ""

@@ -1,5 +1,5 @@
 id: semantics/parser-error-label-filter-after-format
-title: A label filter on a label a label_format wrote, after a JSON parser that fails on a line, answers 200 where Loki answers 400 (open)
+title: A label filter, drop, keep or line filter after a label_format runs on the line the JSON parser rejected, and a failing line it keeps fails the metric as in Loki (fixed)
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -7,23 +7,41 @@ proves:
   - loki_api_v1_query
 consumer: any
 why: |
-  Loki fails a metric with HTTP 400 and its pipeline error text when a line its JSON parser rejects reaches a range
-  vector, and a label filter placed after a label_format on a label the label_format wrote does not clear the error:
-  `sum by (x) (count_over_time({...} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))` and the same with
-  `x!="worker-service"` answer 400 on a window that holds a line `| json` rejects. Recorded with Loki's engine
-  (test/oracle/loki, Loki 3.7.x) over the lines of the repository's log generator, the data of
-  semantics/json-parser-error-fail-fast, every shape and request kind of the differential (instant, step equal to,
-  below and above the range).
+  Loki runs every stage after the parser on a line its JSON parser rejected, over that line's labels: its stream
+  labels, what the parser extracted before it failed, and what a label_format wrote. A label filter after the
+  label_format reads those labels as it reads any line's: a failing line it keeps reaches the range vector with
+  __error__ and fails the metric with HTTP 400 and the pipeline error text; a failing line it drops fails nothing.
+  `sum by (x) (count_over_time({...} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))` is 400 naming a
+  db-postgres series with x="db-postgres" (the database lines do not parse as JSON), and the same with
+  `x!="worker-service"` is 400 naming a series the filter keeps (payment-service); `x="api-gateway"` (every line of
+  that stream parses) and `x="{{.method}}" | x="GET"` (no failing line has a method) answer 200. The filter's labels
+  are parser hints like the grouping's, a label the label_format wrote included: on lines cut inside the object,
+  `sum(... | label_format x="{{.method}}" [1m])` answers 200 and the same with `| x!="POST"` answers 400. The same
+  holds for a regexp or an `or` filter, a filter on a stream label after the format, a second label_format or a
+  line_format after the filter, a drop or a keep (keep leaves the error labels), a line filter, a rate, a wrapping
+  topk, a root without aggregation, a sum without grouping, a template function, and two operands of one binary
+  operation over the same pipeline with other filters; a filter on __error__ or a drop of it after the format lets
+  Loki answer, as before the format. Recorded with Loki's engine (test/oracle/loki, Loki 3.7.x) and VictoriaLogs
+  v1.49.0 and v1.54.0 over the lines of the repository's log generator, every request kind of the differential
+  (instant, step equal to, below and above the range): internal/querycorpus
+  testdata/parser-error-failfast-loki-diff.jsonl.gz.
 
-  The proxy answers 200 with the series the filter keeps, for the equality and for the inequality alike: its JSON parser
-  error check strips the trailing format stages to decide which rows fail, and a filter that reads a label the stripped
-  stage wrote is not part of that decision, so the rows the parser rejects are dropped by the filter's native route
-  before the check sees them. The same query without the filter is 400 on both (semantics/json-parser-error-fail-fast).
+  The proxy answered 200 with the series the filter keeps: the JSON parser error check stripped only the format
+  stages that end the pipeline, so a filter after them left the whole range aggregation to the ordered JSON
+  evaluator, which compiles no label_format, and no probe was built; the native route's unpack_json drops the line
+  it cannot parse. Fixed in the check, from the typed stages: the probe's plan is the pipeline before its first
+  label_format, and the stages from it on (label and line filters, drop, keep, line_format, label_format) are the
+  probe's tail (withoutFormatTail), which the lookup runs on each failing row with the template evaluator
+  (formatErrorLabels): a row it drops is skipped, a row it keeps with its error is Loki's error, its series the
+  labels the tail leaves. A lookup page whose failing rows the tail all drops reads the next page within the
+  request's lookup budget, and the lookups of two probes of one plan with other tails are kept apart. The template
+  pipeline route, whose prefix read fails on a line its stages drop, asks the same probes over the request's
+  windows (templateTailPipelineError) and, when no failing line reaches its series, reads the prefix with the error
+  labels dropped and answers the stages' series.
 
-  Open, not fixed here: the model that decides which rows reach the sample after a format stage and a filter belongs in
-  the plan (the planner follow-up named in the pull request that opened this case), not in another probe variant. The
-  difference is held as recorded by TestParserErrorFailFastMatchesLoki: Loki 400 and proxy 200 on both profiles of
-  both VictoriaLogs versions, so the day the proxy answers Loki's 400 the row fails and closes this case.
+  Not covered here (semantics/parser-error-tail-open): a line cut inside its object whose extracted keys a filter
+  keeps, and a template function with a filter that drops every failing line of a range longer than the lookup
+  budget reads.
 corpus:
   size: 2
   dimensions:
@@ -49,15 +67,17 @@ compare:
   mode: exact
   fields: [status, error_text]
   expect: |
-    HTTP 400 on both with Loki's errorType and text, as the same query without the filter.
+    HTTP 400 on both with Loki's errorType and text, naming a series the filter keeps; 200 with Loki's series where
+    the stages drop every failing line.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2145"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy json_parser_error_check.go (a filter after the stripped trailing format stages is not part of the probe); the plan route that should decide the rows reaching the sample'
-  loki: '400 with the pipeline error'
-  proxy: '200 with the series the filter keeps'
-  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, recorded Loki engine answers: the open rows are held as Loki 400, proxy 200)'
+  area: 'internal/proxy json_parser_error_check.go (withoutFormatTail, jsonLookup, formatErrorLabels), template_pipeline.go (templateTailPipelineError)'
+  loki: '400 with the pipeline error when a failing line passes the stages after the label_format; 200 when they drop every failing line'
+  proxy: '400 with Loki''s text and a series the stages keep (was 200 with the series the filter keeps)'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 recorded), TestJSONErrorProbesFormatStages, TestJSONErrorTailEdgeCases (internal/proxy)'
   visual: none
   visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
   clusters: []

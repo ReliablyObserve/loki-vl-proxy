@@ -2081,13 +2081,6 @@
     "delegation": "VectorAgg LogSelect label format function",
     "q": "sum by (x) (count_over_time({env=\"production\"} | label_format x=\"{{ .level | ToUpper }}\" [5m]))"
   },
-  "q-c2208791fecd": {
-    "classes": {
-      "answers status 200 where Loki answers 400": "a label filter on a label a label_format wrote does not clear the JSON parser error in Loki; the proxy answers the series the filter keeps (open case semantics/parser-error-label-filter-after-format)"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x!=\"worker-service\" [1m]))"
-  },
   "q-c2574209b69b": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"

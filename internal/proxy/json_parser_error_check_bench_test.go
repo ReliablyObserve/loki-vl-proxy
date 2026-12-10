@@ -221,8 +221,30 @@ func BenchmarkJSONErrorSeriesFormats(b *testing.B) {
 	b.Run("lookup", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := formatErrorLabels(ctx, probe.formats, "level=info msg=ok", 1, labels); err != nil {
+			run, err := newTemplatePipelineRun(ctx, probe.tail)
+			if err != nil {
 				b.Fatal(err)
+			}
+			if _, _, err := formatErrorLabels(run, "level=info msg=ok", 1, labels); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	// A tail with a filter: one run per lookup, applied to each failing row it reads.
+	filtered, err := logqlpkg.Parse(`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [5m]))`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	filteredProbe := jsonErrorProbes(filtered)[0]
+	b.Run("lookup-filtered-row", func(b *testing.B) {
+		run, err := newTemplatePipelineRun(ctx, filteredProbe.tail)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, keep, err := formatErrorLabels(run, "level=info msg=ok", 1, labels); err != nil || !keep {
+				b.Fatal(keep, err)
 			}
 		}
 	})

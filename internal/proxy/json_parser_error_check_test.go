@@ -120,9 +120,19 @@ func TestJSONErrorProbesFormatStages(t *testing.T) {
 		{`sum by (app) (count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 1, false},
 		{`sum(count_over_time({job="sp"} | json | label_format x=a, y="{{.b}}" [1m]))`, 1, false},
 		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, 1, false},
-		// A filter, a drop or a later stage reads what the format stage wrote: not stripped, not checked.
+		// After a label_format, the filters, drops, keeps and format stages that follow are its tail: they run on each
+		// failing row (recorded Loki answers: semantics/parser-error-label-filter-after-format). A filter or a drop of
+		// __error__ in it lets Loki answer: not checked. Without a label_format, a filter after a line_format stays in
+		// the plan, which does not compile it: not checked, as before.
 		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | a="x" [1m]))`, 0, false},
-		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | x!="y" or x=~"z.*" | keep x [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=a | drop b | line_format "{{.x}}" |= "q" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x="const" | x="const" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | x="y" | __error__="" [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | __error__!="" [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | logfmt | x="y" [1m]))`, 0, false},
 		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
 		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" | json [1m]))`, 0, false},
 		// The error is filtered or dropped before the format stage: Loki answers.
@@ -169,6 +179,12 @@ func TestJSONErrorProbeParserHints(t *testing.T) {
 		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, nil},
 		{`rate({job="sp"} | json | label_format x="{{.path}}" [1m])`, nil},
 		{`sum without (pod) (rate({job="sp"} | json | label_format x="{{.path}}" [1m]))`, nil},
+		// A filter after the label_format asks for its labels too, the one the label_format wrote included (recorded:
+		// `sum(... | label_format x="{{.method}}" | x!="POST")` fails on a line cut after method, the same without the
+		// filter answers); a drop, a keep and a line filter add none.
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{.method}}" | x!="POST" [1m]))`, []string{"method", "x"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" | a="1" or b=~"2" [1m]))`, []string{"a", "b", "method", "path"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" | drop c | keep x, method |= "q" [1m]))`, []string{"method", "path"}},
 	} {
 		expr, err := logqlpkg.Parse(tc.query)
 		if err != nil {
@@ -624,14 +640,18 @@ func TestJSONErrorSeriesCarriesTrailingFormatLabels(t *testing.T) {
 			t.Fatalf("%s: %d probes, want 1", tc.query, len(probes))
 		}
 		if tc.want == nil {
-			if len(probes[0].formats) != 0 {
-				t.Errorf("%s: %d stages kept to run on the error's labels, want none", tc.query, len(probes[0].formats))
+			if len(probes[0].tail) != 0 {
+				t.Errorf("%s: %d stages kept to run on the error's labels, want none", tc.query, len(probes[0].tail))
 			}
 			continue
 		}
-		got, err := formatErrorLabels(context.Background(), probes[0].formats, "not json", 1, failing())
+		tail, err := newTemplatePipelineRun(context.Background(), probes[0].tail)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.query, err)
+		}
+		got, keep, err := formatErrorLabels(tail, "not json", 1, failing())
+		if err != nil || !keep {
+			t.Fatalf("%s: keep %v, %v", tc.query, keep, err)
 		}
 		if lokiSeriesString(got) != lokiSeriesString(tc.want) {
 			t.Errorf("%s: the error names %s, want %s", tc.query, lokiSeriesString(got), lokiSeriesString(tc.want))
@@ -677,5 +697,96 @@ func TestTemplatePrefixErrorSlot(t *testing.T) {
 	noteTemplatePrefixError(ctx, want)
 	if got := slot.err.Load(); got != want || got.series["app"] != "a" {
 		t.Fatalf("the slot holds %v, want %v", got, want)
+	}
+}
+
+// The tail of a probe (withoutFormatTail) runs on a failing row's labels and line as Loki's pipeline runs it on a line
+// its parser rejected (recorded Loki answers: internal/querycorpus TestParserErrorFailFastMatchesLoki): a row a filter
+// drops fails nothing, a kept row's error names the labels the tail leaves. Edge cases: an empty value, a missing
+// label, a regexp, an `or`, a numeric comparison (the row keeps its parser error), an ip() filter (Loki keeps a row
+// with an error), a drop and a keep (the error labels stay), a line filter (reads the stored line), a second
+// label_format after the filter, and two probes of one plan with other tails (their lookups are not one).
+//
+// conformance: semantics/parser-error-label-filter-after-format
+func TestJSONErrorTailEdgeCases(t *testing.T) {
+	failing := func() map[string]string {
+		return map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol",
+			"app": "db", "env": "production", "empty": ""}
+	}
+	const line = "2026-01-01 LOG: duration: 1.5 ms"
+	for _, tc := range []struct {
+		pipeline string
+		keep     bool
+		want     map[string]string // the labels named, when kept; nil: failing() with x=db
+	}{
+		{`| label_format x="{{.app}}" | x="db"`, true, nil},
+		{`| label_format x="{{.app}}" | x!="db"`, false, nil},
+		{`| label_format x="{{.app}}" | x=~"d.*"`, true, nil},
+		{`| label_format x="{{.app}}" | x="web" or x="db"`, true, nil},
+		{`| label_format x="{{.app}}" | x="web" and app="db"`, false, nil},
+		{`| label_format x="{{.app}}" | app="db"`, true, nil},
+		{`| label_format x="{{.app}}" | method="GET"`, false, nil},
+		{`| label_format x="{{.app}}" | method=""`, true, nil},
+		{`| label_format x="{{.app}}" | empty=""`, true, nil},
+		{`| label_format x="{{.app}}" | empty!=""`, false, nil},
+		{`| label_format x="{{.method}}" | x=""`, true, map[string]string{"x": ""}},
+		{`| label_format x=method | x=""`, true, map[string]string{}},
+		{`| label_format x="{{.app}}" | x > 5`, true, nil},
+		{`| label_format x="{{.app}}" | x = ip("10.0.0.0/8")`, true, nil},
+		{`| label_format x="{{.app}}" | drop app`, true, map[string]string{"x": "db", "-app": ""}},
+		{`| label_format x="{{.app}}" | keep x`, true, map[string]string{"x": "db", "-app": "", "-env": "", "-empty": ""}},
+		{`| label_format x="{{.app}}" |= "duration"`, true, nil},
+		{`| label_format x="{{.app}}" |= "status"`, false, nil},
+		{`| label_format x="{{.app}}" | x="db" | label_format y="{{.x}}-1"`, true, map[string]string{"x": "db", "y": "db-1"}},
+		{`| label_format x="{{.app}}" | x="db" | line_format "{{.x}}" |= "db"`, true, nil},
+	} {
+		query := `sum by (x) (count_over_time({job="sp"} | json ` + tc.pipeline + ` [1m]))`
+		expr, err := logqlpkg.Parse(query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 || len(probes[0].tail) == 0 {
+			t.Fatalf("%s: %d probes, want one with a tail", query, len(probes))
+		}
+		run, err := newTemplatePipelineRun(context.Background(), probes[0].tail)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		got, keep, err := formatErrorLabels(run, line, 1, failing())
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if keep != tc.keep {
+			t.Errorf("%s: keep %v, want %v", query, keep, tc.keep)
+			continue
+		}
+		if !keep {
+			continue
+		}
+		want := failing()
+		changes := tc.want
+		if changes == nil {
+			changes = map[string]string{"x": "db"}
+		}
+		for name, value := range changes {
+			if strings.HasPrefix(name, "-") {
+				delete(want, name[1:])
+				continue
+			}
+			want[name] = value
+		}
+		if lokiSeriesString(got) != lokiSeriesString(want) {
+			t.Errorf("%s: the error names %s, want %s", query, lokiSeriesString(got), lokiSeriesString(want))
+		}
+	}
+	// Two operands over one plan with other filters: other tails, other lookup keys.
+	expr, err := logqlpkg.Parse(`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.app}}" | x="a" [1m])) + sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.app}}" | x="b" [1m]))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := jsonErrorProbes(expr)
+	if len(probes) != 2 || probes[0].plan.fetchQuery != probes[1].plan.fetchQuery || probes[0].tailText == probes[1].tailText || !probes[0].tailFilters {
+		t.Fatalf("two operands: %d probes, want two of one plan with other tails", len(probes))
 	}
 }

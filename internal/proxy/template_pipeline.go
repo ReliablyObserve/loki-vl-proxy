@@ -42,8 +42,12 @@ import (
 // templatePipelinePlan is a query the evaluator answers: a log query, or a range aggregation of one under vector
 // aggregations.
 type templatePipelinePlan struct {
-	// prefix is the log query of the stages before the split, which the proxy's routes answer.
-	prefix string
+	// prefix is the log query of the stages before the split, which the proxy's routes answer; prefixQuery is it typed.
+	prefix      string
+	prefixQuery *logqlpkg.LogQuery
+	// expr is the query the plan answers, whose JSON parser error probes (jsonErrorProbes) decide a prefix's pipeline
+	// error the stages drop (templateTailPipelineError).
+	expr logqlpkg.Expr
 	// stages are the stages from the split, which the evaluator runs over each entry.
 	stages []logqlpkg.Stage
 	// rangeOp is the range function of a metric query, empty for a log query.
@@ -70,6 +74,8 @@ type templatePipelinePlan struct {
 	// are otherwise labels only (templateTruncLine): an entry's bytes are its length up to n.
 	truncBytes int
 	truncLine  bool
+	// errorsDropped marks a plan whose prefix drops the parser's error labels (withoutPrefixErrors).
+	errorsDropped bool
 }
 
 // templateUnwrapFuncs are the range functions over an unwrapped label the evaluator answers, by the name
@@ -96,7 +102,7 @@ func templatePipelinePlanOf(query string, instant bool) *templatePipelinePlan {
 
 // templatePipelinePlanOfExpr is templatePipelinePlanOf of a parsed expression.
 func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipelinePlan {
-	plan := &templatePipelinePlan{}
+	plan := &templatePipelinePlan{expr: expr}
 	for {
 		agg, ok := expr.(*logqlpkg.VectorAggregation)
 		if !ok {
@@ -162,7 +168,8 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	}
 	prefix = append(prefix, templatePrefilters(stages)...)
 	stages = templateCountedStages(plan, stages)
-	plan.prefix = (&logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: prefix}).String()
+	plan.prefixQuery = &logqlpkg.LogQuery{Selector: lq.Selector, Pipeline: prefix}
+	plan.prefix = plan.prefixQuery.String()
 	plan.stages = stages
 	plan.rawPrefix = !slices.ContainsFunc(prefix, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
 	bytesOp := plan.rangeOp == logqlpkg.RangeBytesOverTime || plan.rangeOp == logqlpkg.RangeBytesRate
@@ -1021,6 +1028,67 @@ func noteTemplatePrefixError(ctx context.Context, err error) {
 	}
 }
 
+// templatePrefixFailed answers a prefix read of templateSeriesMetric that did not answer 200: the prefix's answer as it
+// is, or, for a pipeline error (prefixErr), Loki's error after the stages: the one the stages leave on the prefix's
+// failing series, else the earliest failing line of the query they keep (templateTailPipelineError), else, when no
+// failing line reaches their series, the stages' answer over the prefix read with the error labels dropped.
+func (p *Proxy) templatePrefixFailed(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, builder *orderedJSONMetricPlan, isRange bool, grouped []string, buf *bufferedResponseWriter, prefixErr *orderedJSONPipelineError) ([]byte, error) {
+	failure := &templatePrefixFailure{code: buf.code, header: buf.header, body: buf.body}
+	if prefixErr == nil || buf.code != http.StatusBadRequest {
+		return nil, failure
+	}
+	pipelineErr, err := templatePrefixPipelineError(run, builder, prefixErr)
+	if err != nil {
+		return nil, err
+	}
+	if pipelineErr == nil {
+		// The stages drop the prefix's failing series: Loki fails on another failing line they keep, or on none.
+		var sure bool
+		if pipelineErr, sure = p.templateTailPipelineError(r, plan, isRange); pipelineErr == nil && sure && !plan.errorsDropped {
+			return p.templateSeriesMetric(r, plan.withoutPrefixErrors(), run, builder, isRange, grouped)
+		}
+	}
+	failure.pipeline = pipelineErr
+	return nil, failure
+}
+
+// templateTailPipelineError is Loki's pipeline error for a query whose prefix failed on a line the stages drop: the
+// earliest failing line of the query's own probes (jsonErrorProbes, the stages run on each as their tail,
+// withoutFormatTail) over the request's windows, read by the JSON parser error check's lookups within its budget. sure
+// is false when the lookups could not decide (no probe, the budget spent, a lookup not built): the prefix's answer
+// stands, as before.
+func (p *Proxy) templateTailPipelineError(r *http.Request, plan *templatePipelinePlan, isRange bool) (*orderedJSONPipelineError, bool) {
+	if plan.expr == nil {
+		return nil, false
+	}
+	bounds := boundsOf(p.execLimits)
+	probes, truncated := jsonErrorProbesWithin(plan.expr, bounds)
+	if truncated || len(probes) == 0 {
+		return nil, false
+	}
+	start, end, step, err := orderedJSONMetricTimes(r, isRange)
+	if err != nil {
+		return nil, false
+	}
+	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, json: p.newJSONErrorCheck(probes, bounds)}
+	if found, ok := c.json.confirmHits(r.Context(), p, c, []jsonErrorHit{{}}); ok {
+		return found.err, true
+	}
+	return nil, !c.json.uncertain()
+}
+
+// withoutPrefixErrors is the plan whose prefix drops the parser's error labels (`| drop __error__, __error_details__`):
+// when no failing line of the query reaches the stages' series (templateTailPipelineError), its lines count as
+// Loki counts them, every one under the labels the parser gave it, and the series the stages drop take the failing
+// ones with them. errorsDropped marks it: its read fails on no parser error.
+func (plan *templatePipelinePlan) withoutPrefixErrors() *templatePipelinePlan {
+	out := *plan
+	q := *plan.prefixQuery
+	q.Pipeline = append(slices.Clip(q.Pipeline), &logqlpkg.DropStage{Labels: []string{errorLabel, errorDetailsLabel}})
+	out.prefixQuery, out.prefix, out.errorsDropped = &q, q.String(), true
+	return &out
+}
+
 // templatePrefixPipelineError is Loki's pipeline error for a prefix read that failed with one: Loki runs the stages
 // after the parser on the failing line too, so the series its error names holds the labels a label_format writes (a
 // rename moves its source; recorded Loki answers: parser_error_failfast_loki_diff_test.go). The stages run on the
@@ -1711,15 +1779,7 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 		p.handleQuery(buf, child)
 	}
 	if buf.code != 0 && buf.code != http.StatusOK {
-		failure := &templatePrefixFailure{code: buf.code, header: buf.header, body: buf.body}
-		if prefixErr := slot.err.Load(); prefixErr != nil && buf.code == http.StatusBadRequest {
-			pipelineErr, err := templatePrefixPipelineError(run, builder, prefixErr)
-			if err != nil {
-				return nil, err
-			}
-			failure.pipeline = pipelineErr
-		}
-		return nil, failure
+		return p.templatePrefixFailed(r, plan, run, builder, isRange, grouped, buf, slot.err.Load())
 	}
 	var answer templateSeriesAnswer
 	if err := json.Unmarshal(buf.body, &answer); err != nil {

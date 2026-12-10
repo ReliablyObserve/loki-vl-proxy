@@ -1,0 +1,58 @@
+id: semantics/parser-error-tail-open
+title: A JSON parser error a filter keeps on a line cut inside its object, or one a template-function tail drops over a long range, is not decided as in Loki (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: any
+why: |
+  Two shapes of the class of semantics/parser-error-label-filter-after-format stay open, both recorded with Loki's
+  engine (test/oracle/loki, Loki 3.7.x) and VictoriaLogs v1.49.0 and v1.54.0 over the lines of the repository's log
+  generator (internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz), and held as recorded by
+  TestParserErrorFailFastMatchesLoki (parserErrorFailFastOpenQueries):
+
+    - A line cut inside its JSON object (`{"app":"web","method":"GET"`): Loki's parser keeps the keys it read
+      before the cut, so `sum by (method) (count_over_time({...} | json | label_format x="{{.method}}" | x="GET" [1m]))`
+      keeps the failing line and answers 400 on every request kind; so does a filter before the format,
+      `| json | method="GET" | label_format x="{{.path}}"`. VictoriaLogs' unpack_json extracts nothing from such a
+      line, so the filter in the metric's own read drops the marked line before the JSON parser error check sees
+      it, and the proxy answers 200. Lines that are not JSON objects at all (logfmt, access logs) are decided as in
+      Loki: neither parser extracts a key from them.
+    - A label_format calling a template function (answered by the template pipeline route) with a filter that drops
+      every failing line, `sum by (x) (count_over_time({...} | json | label_format x="{{ .app | ToUpper }}" | x="API-GATEWAY" [1m]))`:
+      Loki answers 200; the proxy answers 200 for an instant request and 400 for a range one, whose failing lines
+      outnumber the check's lookups (-json-error-check-max-lookups times -json-error-check-lookup-rows), so the
+      check cannot prove that none reaches the series and the prefix's error stands.
+
+  Both need the filter evaluated where the rows are read: a lowering of the stages after the parser into the
+  lookup (a necessary condition VictoriaLogs runs, the exact stages after it in the proxy), and for cut lines a
+  mark that survives the read's own filters. Not changed here.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The window holds a JSON line cut inside its object after the key the filter reads.
+compare:
+  mode: observed
+  fields: [status, error_text]
+  expect: |
+    HTTP 400 with Loki's pipeline error text.
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: 'internal/proxy json_parser_error_check.go (the lookup reads failing rows without the stages after the parser; the marks of a read go through its filters)'
+  loki: '400 for a cut line a filter keeps; 200 when a template-function tail drops every failing line'
+  proxy: '200 for the cut line; 400 for a range request of the template-function tail'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, recorded Loki answers: the open rows are held as recorded)'
+  visual: none
+  visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
+  clusters: []

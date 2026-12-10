@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,10 +63,16 @@ type jsonErrorProbe struct {
 	// under its sum when the sum pushes its grouping down (Loki's parser hints).
 	plan           *orderedJSONMetricPlan
 	window, offset time.Duration
-	// formats are the line_format and label_format stages that end the pipeline, held only when a label_format is
-	// among them: the plan runs without them (withoutTrailingFormatStages), and they run on the failing row's labels
-	// before its error is written, since the series Loki names carries the labels they write.
-	formats []logqlpkg.Stage
+	// tail is the pipeline from its first label_format on (withoutFormatTail): the plan runs without it, and it runs on
+	// each failing row's labels and line before the row's error is written, as Loki's pipeline runs it on a line its
+	// parser rejected: the series Loki names carries the labels it writes, and a row a filter of it drops fails
+	// nothing. Empty when no label_format is part of it.
+	tail []logqlpkg.Stage
+	// tailFilters reports a tail that can drop a failing row (a label or line filter): a lookup page whose rows it
+	// all drops does not end the lookup.
+	tailFilters bool
+	// tailText is the tail as written: the lookups of two probes of one plan with other tails are not one lookup.
+	tailText string
 }
 
 // jsonErrorProbes returns the range aggregations in expr whose JSON parser
@@ -118,7 +125,7 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 	if !hasJSONParser(ra) {
 		return unpackErrorProbeFor(ra, parent)
 	}
-	stripped, formatted, reads, readsAll, ok := withoutTrailingFormatStages(ra)
+	stripped, tail, reads, readsAll, ok := withoutFormatTail(ra)
 	if !ok {
 		return jsonErrorProbe{}, false
 	}
@@ -129,73 +136,147 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 		expr = &logqlpkg.VectorAggregation{Op: logqlpkg.VectorSum, Grouping: parent.Grouping, Inner: &leaf}
 	}
 	plan, ok := compileOrderedJSONMetricExpr(expr)
-	if ok && formatted {
+	if ok && len(tail) > 0 {
 		plan.requireFormatReads(reads, readsAll)
 	}
 	if !ok || plan.parser != "json" || plan.noLabels || plan.preserveError || plan.dropsParserErrors() {
 		return jsonErrorProbe{}, false
 	}
-	probe := jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}
-	if formatted {
-		pipeline := ra.Inner.(*logqlpkg.LogQuery).Pipeline
-		probe.formats = pipeline[len(stripped.Inner.(*logqlpkg.LogQuery).Pipeline):]
+	probe := jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration, tail: tail}
+	var text strings.Builder
+	for _, stage := range tail {
+		text.WriteString(stage.String())
+		text.WriteByte(' ')
+		switch stage.(type) {
+		case *logqlpkg.LabelFilterStage, *logqlpkg.LineFilterStage:
+			probe.tailFilters = true
+		}
 	}
+	probe.tailText = text.String()
 	return probe, true
 }
 
-// withoutTrailingFormatStages is the range aggregation without the line_format and label_format stages that end
-// its pipeline. Such a stage rewrites the line or adds labels after every parser has run: it neither clears nor
-// sets __error__ on a line the parser rejected (recorded Loki answers: parser_error_failfast_loki_diff_test.go,
-// templates with functions, printf and conditions included), so the rows Loki fails on are the rows of the
-// pipeline without it, except for the labels Loki's parser is asked to extract: a label_format reads labels (a
-// template's {{.name}} and a rename's source), which join the grouping's and the filters' as the parser's hints,
-// while a line_format's template adds none (recorded Loki answers: a line cut before such a label fails the
-// metric, and under a sum without grouping Loki parses only for a label_format). reads lists those names and
-// all is true when a template reads the whole label map. ok is false for a trailing stage the check cannot take
-// for a plain rewrite: a template Loki does not accept (untyped), and a label_format that writes an internal
-// label (`__error__`).
-func withoutTrailingFormatStages(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, formatted bool, reads []string, all, ok bool) {
+// withoutFormatTail is the range aggregation without the tail of its pipeline that starts at its first label_format:
+// the stages after every parser that rewrite the line or labels (line_format, label_format, decolorize), filter on
+// labels or on the line, or keep or drop labels, as the template evaluator runs them (templateStageRuns), with the
+// line_format stages right before that label_format. Loki runs them on a line its parser rejected too (recorded Loki
+// answers: parser_error_failfast_loki_diff_test.go): a format stage neither clears nor sets __error__, and a filter
+// reads the failing line's labels (its stream labels, what the parser extracted before it failed, what a
+// label_format wrote): a failing line it keeps fails the metric, one it drops fails nothing. So the rows Loki fails
+// on are the rows of the pipeline without the tail that the tail keeps (the tail runs on each, jsonLookup).
+//
+// The labels the tail reads join the grouping's and the filters' as the parser's hints (reads; all when a template
+// reads the whole label map): a template's {{.name}}, a rename's source and every label a filter reads, a label an
+// earlier label_format wrote included, while a line_format's template adds none (recorded Loki answers: a line cut
+// before such a label fails the metric, and under a sum without grouping Loki parses for a label_format or a filter).
+//
+// Without a label_format at the end of the pipeline, only the line_format stages that end it leave, with no tail, as
+// before. ok is false for a tail the check cannot take: a template Loki does not accept (untyped), a label_format
+// that writes an internal label (`__error__`), and a filter on __error__ or a drop of it (Loki keeps the error as a
+// label, or drops it: no row fails).
+func withoutFormatTail(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, tail []logqlpkg.Stage, reads []string, all, ok bool) {
 	lq, isLog := ra.Inner.(*logqlpkg.LogQuery)
 	if !isLog {
-		return ra, false, nil, false, true
+		return ra, nil, nil, false, true
 	}
-	end := len(lq.Pipeline)
-	for end > 0 {
-		switch st := lq.Pipeline[end-1].(type) {
-		case *logqlpkg.LineFormatStage:
-			if logqlpkg.ParseLineTemplate(st.Template) == nil {
-				return nil, false, nil, false, false
-			}
-		case *logqlpkg.LabelFormatStage:
-			formatted = true
-			for _, f := range st.Formats {
-				if strings.HasPrefix(f.Name, "__") {
-					return nil, false, nil, false, false
-				}
-				if f.Rename {
-					reads = append(reads, f.Value)
-					continue
-				}
-				tmpl := logqlpkg.ParseLineTemplate(f.Value)
-				if tmpl == nil {
-					return nil, false, nil, false, false
-				}
-				reads = append(reads, tmpl.Fields...)
-				all = all || tmpl.ReadsDot
-			}
-		default:
-			if end == len(lq.Pipeline) {
-				return ra, false, nil, false, true
-			}
-			cut := *lq
-			cut.Pipeline = lq.Pipeline[:end:end]
-			out := *ra
-			out.Inner = &cut
-			return &out, formatted, reads, all, true
+	pipeline := lq.Pipeline
+	first := -1
+	if slices.ContainsFunc(pipeline, isLabelFormatStage) { // the common pipeline has none: no stage is compiled
+		from := len(pipeline)
+		for from > 0 && formatTailStage(pipeline[from-1]) {
+			from--
 		}
-		end--
+		for i := from; i < len(pipeline); i++ {
+			if isLabelFormatStage(pipeline[i]) {
+				first = i
+				break
+			}
+		}
 	}
-	return nil, false, nil, false, false // a pipeline of format stages alone has no parser
+	start := len(pipeline)
+	if first >= 0 {
+		start = first
+	}
+	for start > 0 {
+		lf, isLine := pipeline[start-1].(*logqlpkg.LineFormatStage)
+		if !isLine {
+			break
+		}
+		if logqlpkg.ParseLineTemplate(lf.Template) == nil {
+			return nil, nil, nil, false, false
+		}
+		start--
+	}
+	if start == 0 {
+		return nil, nil, nil, false, false // a pipeline of format stages alone has no parser
+	}
+	if first >= 0 {
+		tail = pipeline[start:]
+		for _, stage := range tail {
+			read, readsAll, accepted := formatTailReads(stage)
+			if !accepted {
+				return nil, nil, nil, false, false
+			}
+			reads, all = append(reads, read...), all || readsAll
+		}
+	}
+	if start == len(pipeline) {
+		return ra, nil, nil, false, true
+	}
+	cut := *lq
+	cut.Pipeline = pipeline[:start:start]
+	out := *ra
+	out.Inner = &cut
+	return &out, tail, reads, all, true
+}
+
+// formatTailStage is whether stage can be part of a tail withoutFormatTail strips: a stage the template evaluator runs
+// that is not a parser.
+func formatTailStage(stage logqlpkg.Stage) bool {
+	if _, parser := stage.(*logqlpkg.ParserStage); parser {
+		return false
+	}
+	return templateStageRuns(stage)
+}
+
+// formatTailReads is the labels a stage of a tail asks the parser for (withoutFormatTail), all when it reads the whole
+// label map; accepted is false for a stage the check does not take.
+func formatTailReads(stage logqlpkg.Stage) (reads []string, all, accepted bool) {
+	switch st := stage.(type) {
+	case *logqlpkg.LineFormatStage:
+		return nil, false, logqlpkg.ParseLineTemplate(st.Template) != nil
+	case *logqlpkg.LabelFormatStage:
+		for _, f := range st.Formats {
+			if strings.HasPrefix(f.Name, "__") {
+				return nil, false, false
+			}
+			if f.Rename {
+				reads = append(reads, f.Value)
+				continue
+			}
+			tmpl := logqlpkg.ParseLineTemplate(f.Value)
+			if tmpl == nil {
+				return nil, false, false
+			}
+			reads = append(reads, tmpl.Fields...)
+			all = all || tmpl.ReadsDot
+		}
+		return reads, all, true
+	case *logqlpkg.LabelFilterStage:
+		expr := st.Expr
+		if expr == nil {
+			expr, _ = logqlpkg.ParseLabelFilterExpr(st.Raw)
+		}
+		reads, ok := templateFilterReads(expr)
+		if !ok || slices.Contains(reads, errorLabel) {
+			return nil, false, false
+		}
+		return reads, false, true
+	case *logqlpkg.DropStage:
+		compiled, ok := compileOrderedJSONStage(stage)
+		return nil, false, ok && !compiled.fields[errorLabel]
+	}
+	return nil, false, true
 }
 
 // requireFormatReads adds the labels a stripped label_format reads to the parser's hints: Loki asks the parser for
@@ -814,7 +895,7 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 			if !to.After(from) {
 				continue
 			}
-			key := probe.plan.fetchQuery + "\x00" + from.String() + "\x00" + to.String()
+			key := probe.plan.fetchQuery + "\x00" + probe.tailText + "\x00" + from.String() + "\x00" + to.String()
 			if seen[key] {
 				continue
 			}
@@ -920,7 +1001,10 @@ func (c *unwrapCheck) jsonVisible(ts int64, probe *jsonErrorProbe, last time.Tim
 
 // jsonLookup reads the stored rows of probe's selection in [from, to) that
 // VictoriaLogs cannot vouch for, and returns Loki's error for the earliest one
-// Loki fails on.
+// Loki fails on. A probe whose tail filters rows reads on while a full page of
+// rows holds none the tail keeps, each further page a lookup of the request's
+// budget (-json-error-check-max-lookups): the rows a selective filter keeps can
+// come after the first page. Past the budget the marks stay unconfirmed.
 func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonErrorProbe, from, to time.Time) (jsonFoundError, bool, error) {
 	plan := probe.plan
 	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
@@ -935,19 +1019,57 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 	}
 	// The phase is no label: the lookup drops it with its own fields.
 	spec, _ := c.json.markSpec()
-	query, ok := spec.Lookup(base, int(c.json.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase")
+	limit := int(c.json.Value(limitspec.JSONErrorLookupRows))
+	query, ok := spec.Lookup(base, limit, "__lvp_window_phase")
 	if !ok {
 		return jsonFoundError{}, false, errJSONLookupUnbuilt
 	}
+	var run *templatePipelineRun
+	if len(probe.tail) > 0 {
+		if run, err = newTemplatePipelineRun(ctx, probe.tail); err != nil {
+			return jsonFoundError{}, false, err
+		}
+	}
+	for page := 0; ; page++ {
+		if page > 0 && int64(c.json.lookups.Add(1)) > c.json.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
+			c.json.noteBound(limitspec.JSONErrorLookups)
+			return jsonFoundError{}, false, errJSONLookupUnbuilt
+		}
+		found, ok, read, err := c.jsonLookupPage(ctx, p, probe, run, query, from, to, last)
+		if err != nil || ok {
+			return found, ok, err
+		}
+		if !probe.tailFilters || read.rows < limit {
+			return jsonFoundError{}, false, nil
+		}
+		if read.first == read.last {
+			return jsonFoundError{}, false, errJSONLookupUnbuilt // a page of rows of one instant: no later page starts after it
+		}
+		if from = time.Unix(0, read.last+1); !to.After(from) {
+			return jsonFoundError{}, false, nil
+		}
+	}
+}
+
+// jsonLookupRead is what one lookup page read: its rows and the times of its first and last one.
+type jsonLookupRead struct {
+	rows        int
+	first, last int64
+}
+
+// jsonLookupPage sends one lookup page of [from, to) and returns Loki's error for the earliest row Loki fails on: a
+// row the plan fails that the probe's tail, run over it, keeps with its error.
+func (c *unwrapCheck) jsonLookupPage(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, query string, from, to, last time.Time) (jsonFoundError, bool, jsonLookupRead, error) {
+	var read jsonLookupRead
 	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.UTC().Format(time.RFC3339Nano)}}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
-		return jsonFoundError{}, false, err
+		return jsonFoundError{}, false, read, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-		return jsonFoundError{}, false, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+		return jsonFoundError{}, false, read, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
@@ -957,24 +1079,35 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 			continue
 		}
 		ts, ok := parseFlexibleUnixNanos(row["_time"])
-		if !ok || !c.jsonVisible(ts, probe, last) {
+		if !ok {
 			continue
 		}
-		labels := p.orderedJSONRowErrorLabels(ctx, plan, row)
+		if read.rows == 0 {
+			read.first = ts
+		}
+		read.rows, read.last = read.rows+1, ts
+		if !c.jsonVisible(ts, probe, last) {
+			continue
+		}
+		labels := p.orderedJSONRowErrorLabels(ctx, probe.plan, row)
 		if labels == nil {
 			continue
 		}
-		if len(probe.formats) > 0 {
-			if labels, err = formatErrorLabels(ctx, probe.formats, row["_msg"], ts, labels); err != nil {
-				return jsonFoundError{}, false, err
+		if run != nil {
+			var keep bool
+			if labels, keep, err = formatErrorLabels(run, row["_msg"], ts, labels); err != nil {
+				return jsonFoundError{}, false, read, err
+			}
+			if !keep || labels[errorLabel] == "" {
+				continue
 			}
 		}
-		return jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, true, nil
+		return jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, true, read, nil
 	}
 	if err := scanner.Err(); err != nil {
-		return jsonFoundError{}, false, err
+		return jsonFoundError{}, false, read, err
 	}
-	return jsonFoundError{}, false, nil
+	return jsonFoundError{}, false, read, nil
 }
 
 // orderedJSONRowPipelineError is Loki's pipeline error for a stored row the
@@ -986,24 +1119,22 @@ func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJS
 	return nil
 }
 
-// formatErrorLabels runs the line_format and label_format stages that end a probe's pipeline over a failing row's
-// labels, with the shared template evaluator: Loki's pipeline runs them on a line its parser rejected, so the series
-// its error names holds what they write (recorded Loki answers: parser_error_failfast_loki_diff_test.go). A rename
-// moves its source's value and writes nothing when the source is absent; a template writes its label even when it
-// renders empty. The line they read is the row's line. A template limit or a canceled request fails the lookup.
-func formatErrorLabels(ctx context.Context, stages []logqlpkg.Stage, line string, ts int64, labels map[string]string) (map[string]string, error) {
-	run, err := newTemplatePipelineRun(ctx, stages)
-	if err != nil {
-		return nil, err
-	}
+// formatErrorLabels runs a probe's tail (withoutFormatTail) over a failing row's labels and line, with the shared
+// template evaluator: Loki's pipeline runs it on a line its parser rejected, so the series its error names holds what
+// its label_format stages write, and a filter of it reads those labels (recorded Loki answers:
+// parser_error_failfast_loki_diff_test.go). A rename moves its source's value and writes nothing when the source is
+// absent; a template writes its label even when it renders empty. keep is false when a filter drops the row. A
+// template limit or a canceled request fails the lookup.
+func formatErrorLabels(run *templatePipelineRun, line string, ts int64, labels map[string]string) (map[string]string, bool, error) {
 	e := &templatePipelineEntry{ts: strconv.FormatInt(ts, 10), ns: ts, line: line, labels: make(map[string]templateLabel, len(labels))}
 	for name, value := range labels {
 		e.labels[name] = templateLabel{value: value}
 	}
-	if _, err := run.apply(e); err != nil {
-		return nil, err
+	keep, err := run.apply(e)
+	if err != nil || !keep {
+		return nil, false, err
 	}
-	return e.flat(), nil
+	return e.flat(), true, nil
 }
 
 // orderedJSONRowErrorLabels is the labels of the failing sample Loki makes of a stored row the plan evaluates, or nil

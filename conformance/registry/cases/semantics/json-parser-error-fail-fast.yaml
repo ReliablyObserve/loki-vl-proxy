@@ -34,8 +34,9 @@ why: |
   Loki answers 400 (census I7), after reading the 67 MB of rows (census V6: 400 at the end of the read).
 
   Fixed: the probe of the JSON parser error check (jsonErrorProbeFor) is built from the pipeline without the
-  line_format and label_format stages that end it (withoutTrailingFormatStages), since they do not change which
-  rows Loki fails on. What changes is the parser's hints: a label_format's reads (a template's {{.name}}, a
+  line_format and label_format stages that end it (withoutFormatTail, which since #2145 also takes the filters,
+  drop, keep and line filters after the first label_format into the probe's tail: semantics/parser-error-label-filter-after-format),
+  since they do not change which rows Loki fails on. What changes is the parser's hints: a label_format's reads (a template's {{.name}}, a
   rename's source) join the grouping's and the filters' (a sum without grouping then parses, and a line cut before
   such a label fails), a line_format's template adds none (recorded on lines cut after and before the keys: stream
   edge-service of the differential). The raw-row reads decide the check at the first marked row (decideOnMark),
