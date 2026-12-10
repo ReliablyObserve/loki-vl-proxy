@@ -45,4 +45,5 @@ gap:
   loki: 'the text parsed with strconv.ParseFloat'
   proxy: 'VictoriaLogs math parse of the text, one ulp off on some values of 17 significant digits'
   planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus) lists each such run by query and request kind (minMaxDigitsResidual) and fails when one matches Loki'
+  note: 'Planner: delegated (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded). Held by TestMinMaxOverTimeMatchLokiDigits (minMaxDigitsResidual, replayed in CI, fails when a listed run matches Loki); the plan step (b) that moves it gives the sliding and keep routes their function from lower.MetricRoute instead of the stats text (issue #2132).'
   clusters: []
