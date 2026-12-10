@@ -1006,7 +1006,7 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 				// With the fleet flight on, a leader reads this replica's memory once more: an identical request's
 				// flight may have ended, and its answer been stored, between this request's lookup and its join, and
 				// the fleet must not read VictoriaLogs again for it.
-				if p.fleetFlight.on && p.serveCompatLocalHit(endpoint, route, w, r, cacheKey, ttl, start) {
+				if p.fleetFlight.on && p.peerCache != nil && p.serveCompatLocalHit(endpoint, route, w, r, cacheKey, ttl, start) {
 					return
 				}
 				// The leader of a cold key asks the key's owner first (fleet_flight.go).

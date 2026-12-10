@@ -98,7 +98,8 @@ type fleetPeers struct {
 	frozen []atomic.Bool
 }
 
-// fleetPeersWriteTimeout is the replicas' server write timeout (0: none), set by a test that needs one.
+// fleetPeersWriteTimeout is the write deadline the owner route's requests start with (0: none), as the server's
+// write timeout gives them; set by a test that needs one.
 var fleetPeersWriteTimeout time.Duration
 
 func newFleetPeers(t testing.TB, n int, mutate func(i int, cfg *Config)) *fleetPeers {
@@ -149,7 +150,12 @@ func newFleetPeers(t testing.TB, n int, mutate func(i int, cfg *Config)) *fleetP
 		p.RegisterRoutes(mux)
 		handler := p.WithClientAuth(mux) // the mux itself without caller authentication
 		frozen := &fp.frozen[i]
-		srv := &http.Server{WriteTimeout: fleetPeersWriteTimeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if fleetPeersWriteTimeout > 0 && r.URL.Path == fleetFlightPath {
+				// What -http-write-timeout does to a request: a deadline from now, on the owner route only (a
+				// client's own request waits as long as its answer takes).
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fleetPeersWriteTimeout))
+			}
 			if frozen.Load() {
 				<-r.Context().Done() // the caller gives up, or the server closes
 				return
