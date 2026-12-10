@@ -34,7 +34,7 @@ compare:
     Loki's 200 with every series and value; `* -1` answers -0 where Loki does.
 gap:
   status: fixed
-  fixed_by: 'this pull request'
+  fixed_by: '#2099'
   visual: none
   visual_reason: 'Grafana shows the 400 as an error panel before and the series after; the series are the ones Loki answers'
   impact: explore-visible
@@ -43,5 +43,5 @@ gap:
   loki: '200 with every series'
   proxy: '400 limit reached while evaluating the query past 1,000,000 operand samples'
   planned_test: 'TestMetricAnswerSamplesMatchRecordedLoki/2072-double, TestScalarRootMatchesTheHeldPath, TestScalarRootStreams, TestScalarValueWriter (internal/proxy)'
-  note: 'Held by TestMetricAnswerSamplesMatchRecordedLoki/2072-double (the digest of Loki 3.7.10 engine''s answer, 100 series, 1,080,100 samples) and TestScalarRootMatchesTheHeldPath (the route against the held path for every range function, operator, number and side, nested, offset, series limit).'
+  note: 'Held by TestMetricAnswerSamplesMatchRecordedLoki/2072-double (the digest of Loki 3.7.10 engine''s answer, 100 series, 1,080,100 samples) and TestScalarRootMatchesTheHeldPath (the route against the held path for every range function, operator, number and side, nested, offset, series limit). Planner: delegated (`BinOp operand RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded); the route is binary_scalar_root.go. Held by TestMetricAnswerSamplesMatchRecordedLoki/2072-double (Loki 3.7.10 engine digest, replayed in CI); it moves into the differential with a ScalarApply step after the range aggregation''s root and the unwrap pipeline route.'
   clusters: []
