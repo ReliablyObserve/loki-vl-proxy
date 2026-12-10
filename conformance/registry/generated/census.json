@@ -1109,6 +1109,9 @@
     "semantics/parsed-value-restriction-listing-admitted-at-once | gap:fixed",
     "semantics/parsed-value-restriction-listing-admitted-at-once | perf",
     "semantics/parsed-value-restriction-listing-admitted-at-once | query",
+    "semantics/parser-error-label-filter-after-format | compare:exact",
+    "semantics/parser-error-label-filter-after-format | gap:open",
+    "semantics/parser-error-label-filter-after-format | query",
     "semantics/parser-probe-drop-keeps-range | compare:observed",
     "semantics/parser-probe-drop-keeps-range | gap:fixed",
     "semantics/parser-probe-drop-keeps-range | perf",
@@ -3655,6 +3658,7 @@
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/topk-per-step-membership-differs",
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/two-parsers-keep-one",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/json-parser-error-fail-fast",
+    "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-label-filter-after-format",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-under-wrappers",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/logfmt-strict-parser-error-not-raised",
@@ -4603,7 +4607,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 58,
+      "any": 59,
       "api": 131,
       "drilldown": 81,
       "explore": 330,
@@ -4633,7 +4637,7 @@
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
     "unwired_items": 162,
-    "wired_items": 608
+    "wired_items": 609
   },
   "gates": [
     "A/B shape selection",

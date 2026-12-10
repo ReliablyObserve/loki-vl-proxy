@@ -2812,6 +2812,9 @@
       "internal/proxy/ordered_json_value_restriction_line_keys_test.go",
       "internal/proxy/ordered_json_value_restriction_oracle_test.go"
     ],
+    "semantics/parser-error-label-filter-after-format": [
+      "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
+    ],
     "semantics/parser-probe-drop-keeps-range": [
       "internal/logql/drop_parser_stages_test.go",
       "internal/proxy/parser_probe_drop_loki_test.go",
@@ -4065,7 +4068,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 884,
+  "registry_items": 885,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7470,7 +7473,8 @@
       "semantics/two-parsers-keep-one"
     ],
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go": [
-      "semantics/json-parser-error-fail-fast"
+      "semantics/json-parser-error-fail-fast",
+      "semantics/parser-error-label-filter-after-format"
     ],
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go": [
       "semantics/json-parser-error-hazard-lines-not-marked",
@@ -9338,5 +9342,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 608
+  "wired_items": 609
 }

@@ -1,0 +1,63 @@
+id: semantics/parser-error-label-filter-after-format
+title: A label filter on a label a label_format wrote, after a JSON parser that fails on a line, answers 200 where Loki answers 400 (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: any
+why: |
+  Loki fails a metric with HTTP 400 and its pipeline error text when a line its JSON parser rejects reaches a range
+  vector, and a label filter placed after a label_format on a label the label_format wrote does not clear the error:
+  `sum by (x) (count_over_time({...} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))` and the same with
+  `x!="worker-service"` answer 400 on a window that holds a line `| json` rejects. Recorded with Loki's engine
+  (test/oracle/loki, Loki 3.7.x) over the lines of the repository's log generator, the data of
+  semantics/json-parser-error-fail-fast, every shape and request kind of the differential (instant, step equal to,
+  below and above the range).
+
+  The proxy answers 200 with the series the filter keeps, for the equality and for the inequality alike: its JSON parser
+  error check strips the trailing format stages to decide which rows fail, and a filter that reads a label the stripped
+  stage wrote is not part of that decision, so the rows the parser rejects are dropped by the filter's native route
+  before the check sees them. The same query without the filter is 400 on both (semantics/json-parser-error-fail-fast).
+
+  Open, not fixed here: the model that decides which rows reach the sample after a format stage and a filter belongs in
+  the plan (the planner follow-up named in the pull request that opened this case), not in another probe variant. The
+  difference is held as recorded by TestParserErrorFailFastMatchesLoki: Loki 400 and proxy 200 on both profiles of
+  both VictoriaLogs versions, so the day the proxy answers Loki's 400 the row fails and closes this case.
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: 'sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))'
+      - query: 'sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [1m]))'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [5m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The window holds at least one line that is not a JSON object in a stream the selector reads.
+  verify:
+    met_by: stack
+    evidence: "payment-service writes only logfmt lines (gen_payment_service, test/e2e-compat/log-generator.py), in every window of the stack's standing data."
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: |
+    HTTP 400 on both with Loki's errorType and text, as the same query without the filter.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy json_parser_error_check.go (a filter after the stripped trailing format stages is not part of the probe); the plan route that should decide the rows reaching the sample'
+  loki: '400 with the pipeline error'
+  proxy: '200 with the series the filter keeps'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, recorded Loki engine answers: the open rows are held as Loki 400, proxy 200)'
+  visual: none
+  visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
+  clusters: []

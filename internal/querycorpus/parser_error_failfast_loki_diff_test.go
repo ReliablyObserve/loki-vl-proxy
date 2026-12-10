@@ -101,6 +101,15 @@ var parserErrorFailFastQueries = []string{
 	`sum by (app) (sum_over_time({env="production"} | json | status >= 500 | unwrap duration_ms [1m]))`,
 }
 
+// parserErrorFailFastOpenQueries are recorded differences that stay open (semantics/parser-error-label-filter-after-format):
+// Loki answers 400 for a label filter on a label a label_format wrote when the stages before it fail on a line, and the
+// proxy answers 200, for an equality and for an inequality alike. The test holds both sides as recorded, so the day the
+// proxy answers Loki's 400 the row fails and moves to parserErrorFailFastQueries.
+var parserErrorFailFastOpenQueries = []string{
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" [1m]))`,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x!="worker-service" [1m]))`,
+}
+
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small
 // for the read: the census' 64 MiB limit, at the size of this fixture.
 var parserErrorFailFastBufLimited = map[string]bool{
@@ -173,7 +182,7 @@ func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
 	t.Helper()
 	fix := parserErrorFailFastFixture()
 	var out []metricQuery
-	for _, q := range parserErrorFailFastQueries {
+	for _, q := range append(append([]string{}, parserErrorFailFastQueries...), parserErrorFailFastOpenQueries...) {
 		p, err := planOfText(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -187,6 +196,7 @@ func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
 // Loki's status and error text.
 //
 // conformance: semantics/json-parser-error-fail-fast
+// conformance: semantics/parser-error-label-filter-after-format
 func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -198,6 +208,10 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	}
 	answers := readMetricAnswersFrom(t, parserErrorFailFastAnswersPath)
 	lokiErrors, lokiAnswers := 0, 0
+	open := map[string]bool{}
+	for _, q := range parserErrorFailFastOpenQueries {
+		open[q] = true
+	}
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -208,6 +222,14 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 				loki, ok := rec.Loki[mr.kind]
 				if !ok {
 					t.Fatalf("no Loki answer for %s %s: record them again", mr.kind, mq.q)
+				}
+				if open[mq.q] {
+					// Open difference: Loki fails the request, the proxy answers. Held as recorded, neither side drifts.
+					run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+					if loki.Status != 400 || run.status != 200 {
+						t.Errorf("%s %s %s: the open difference moved (Loki %d, proxy %d): the recorded one is Loki 400, proxy 200; if the proxy now answers 400, move the query to parserErrorFailFastQueries and close semantics/parser-error-label-filter-after-format", prof.name, mr.kind, mq.q, loki.Status, run.status)
+					}
+					continue
 				}
 				if loki.Status == 400 {
 					lokiErrors++
