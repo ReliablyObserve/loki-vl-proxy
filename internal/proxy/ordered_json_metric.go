@@ -1853,13 +1853,13 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 	}
 	statsDone := make(chan orderedJSONStatsResult, 1)
 	running.Go(func() { statsDone <- runStats(statsCtx, false, query) })
-	if legacy.wait() {
-		cancelStats()
-		return nil, false, true, nil
-	}
 	if deterministicProbes(ctx) {
 		// Every check and the stats reach VictoriaLogs before a verdict cancels them.
 		running.Wait()
+	}
+	if legacy.wait() {
+		cancelStats()
+		return nil, false, true, nil
 	}
 	// A strict split's unparsed-line lookup is read first: a line Loki's parser rejects decides the answer (Loki's
 	// error, from the row evaluator) without waiting for the scans the other checks and the stats run.
@@ -4834,12 +4834,23 @@ type logfmtLegacyProbe struct {
 // the stats: a window whose first lines already read differently is answered by the row evaluator at once, as before
 // the class. risky is the verdict when it came within head.
 func startLogfmtLegacyProbe(ctx context.Context, running *sync.WaitGroup, head time.Duration, probe func(context.Context) (bool, error)) (lp *logfmtLegacyProbe, risky bool) {
-	probeCtx, cancel := context.WithTimeout(ctx, logfmtLegacyProbeGrace)
+	var probeCtx context.Context
+	var cancel context.CancelFunc
+	if deterministicProbes(ctx) {
+		// A deadline would reach VictoriaLogs as the call's timeout, a text that moves from run to run.
+		probeCtx, cancel = context.WithCancel(ctx)
+	} else {
+		probeCtx, cancel = context.WithTimeout(ctx, logfmtLegacyProbeGrace)
+	}
 	lp = &logfmtLegacyProbe{done: make(chan orderedJSONRiskResult, 1), cancel: cancel}
 	running.Go(func() {
 		risky, err := probe(probeCtx)
 		lp.done <- orderedJSONRiskResult{risky && probeCtx.Err() == nil, err}
 	})
+	if deterministicProbes(ctx) {
+		// The route-parity and snapshot runs see every call: the probe's early verdict is read after the stats start.
+		return lp, false
+	}
 	select {
 	case r := <-lp.done:
 		lp.done <- r
