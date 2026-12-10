@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -204,7 +205,8 @@ class Values(unittest.TestCase):
                 try:
                     bodies.append(frc.compose(kind, archive({n: hostile_verdict(rnd, v) for n, v in base.items()}), "failure", repo, rnd.randint(1, 10 ** 11), SHA))
                 except frc.Refused:
-                    pass
+                    # A hostile value may make the whole report refuse; that is the expected outcome, nothing to render.
+                    continue
         for body in bodies:
             html = subprocess.run(["gh", "api", "markdown", "-f", "text=" + body, "-f", "mode=gfm", "-f", "context=" + repo],
                                   capture_output=True, text=True, check=True, env={k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}).stdout
@@ -387,12 +389,11 @@ class Publish(unittest.TestCase):
 class Main(unittest.TestCase):
     def go(self, event, api):
         import tempfile
-        from unittest import mock
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "event.json")
             path.write_text(json.dumps({"workflow_run": event}))
             env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
-            with mock.patch.dict(os.environ, env), mock.patch.object(frc, "GitHub", lambda repo, token: api), mock.patch.object(sys, "argv", ["x"]):
+            with unittest.mock.patch.dict(os.environ, env), unittest.mock.patch.object(frc, "GitHub", lambda repo, token: api), unittest.mock.patch.object(sys, "argv", ["x"]):
                 return frc.main()
 
     def test_publishes_from_the_event_file(self):
