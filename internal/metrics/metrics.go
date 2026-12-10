@@ -62,7 +62,8 @@ type Metrics struct {
 	// savings is what the proxy saved VictoriaLogs and its clients (vl_savings.go).
 	savings *savingsMetrics
 
-	requestSignals requestSignals // request_signals.go
+	requestSignals requestSignals     // request_signals.go
+	fleetFlight    fleetFlightSignals // fleet_flight.go
 
 	// Singleflight coalescing stats
 	coalescedTotal         atomic.Int64 // requests served from coalesced results

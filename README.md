@@ -216,7 +216,7 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints with tests that compare the proxy against Loki | **19 of 27** (70%) |
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
-| Behaviour and feature items | 12 proven, 30 partial, 3 gaps |
+| Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
 | Known differences from Loki (ranked) | **250**: 216 open, 19 documented, 9 owner-kept, 6 upstream |
 | Open differences visible in Grafana (registry impact) | **139 of 216**: 119 Explore, 18 Logs Drilldown, 2 Grafana datasource; 26 API only, 51 edge cases |
 

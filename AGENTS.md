@@ -466,6 +466,15 @@ operators may raise or remove. No limit is the safety mechanism.
   bounded by construction (chunking, streaming, aggregated input), not by a
   limit that rejects.
 - Shareable state lives in the fleet cache so replicas reuse each other's work.
+  Data is not routed to a key's owner, with one exception (owner decision,
+  2026-12-05): the fleet single flight for cold query and query_range keys
+  (`internal/proxy/fleet_flight.go`, registry `peer-cache-fleet-single-flight`).
+  A replica that misses a key in every tier asks the key's ring owner to run
+  or join the VictoriaLogs call and makes its own call when the owner cannot
+  answer within a short timeout; same key, same answer only. The owner relays
+  the value its response cache keeps, or a failure its error layer recorded in
+  a class a local follower is handed; never its own cancellation, timeout or
+  queue.
 - Pull requests that change VictoriaLogs calls state the calls per request
   (first, repeat, refresh), their growth with replicas and clients, and the
   memory and concurrency bounds. See CONTRIBUTING.md, Performance Rules.

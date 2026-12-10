@@ -372,6 +372,8 @@ type Config struct {
 	// deadline kept for answering locally (patternsForwardBudget).
 	PatternsOwnerForwardTimeout time.Duration
 	PatternsOwnerForwardMargin  time.Duration
+	// FleetFlight configures the fleet single flight for cold query and query_range keys (fleet_flight.go).
+	FleetFlight FleetFlightConfig
 	// PatternsFullRange answers a /patterns range longer than Loki's pattern retention (3h) over all of it: the
 	// patterns the state answers, their samples before the state's counted from VictoriaLogs (addPatternHistory).
 	// Off, such a range has the retention's samples alone, as Loki's.
@@ -1073,10 +1075,12 @@ type Proxy struct {
 	patternState                      *patternStateStore
 	patternsOwnerForwardTimeout       time.Duration
 	patternsOwnerForwardMargin        time.Duration
-	patternsFullRange                 bool
-	patternsSelectorScope             bool
-	exactParserSeriesIdentity         bool
-	alignQueriesWithStep              bool
+	// fleetFlight is the fleet single flight for cold keys (fleet_flight.go).
+	fleetFlight               fleetFlight
+	patternsFullRange         bool
+	patternsSelectorScope     bool
+	exactParserSeriesIdentity bool
+	alignQueriesWithStep      bool
 	// The step layer's settings (step_adapt.go) and the steps it learned.
 	stepMode                              stepMode
 	stepFloor                             time.Duration
@@ -1953,6 +1957,7 @@ func New(cfg Config) (*Proxy, error) {
 		patternState:                          newPatternStateStoreFor(cfg.PatternsStateMaxBytes, cfg.PatternsStateStreamIdle, cfg.PatternsStateMaxBuildLines),
 		patternsOwnerForwardTimeout:           cfg.PatternsOwnerForwardTimeout,
 		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
+		fleetFlight:                           newFleetFlight(cfg.FleetFlight),
 		patternsFullRange:                     cfg.PatternsFullRange,
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
@@ -2543,6 +2548,9 @@ func (p *Proxy) rejectAdmission(w http.ResponseWriter, r *http.Request, err *lok
 func (p *Proxy) Shutdown(ctx context.Context) error {
 	// The start-up warm-up stops first: nothing loads while the flush runs.
 	p.stopResponseCacheWarm()
+	if c := p.fleetFlight.client; c != nil {
+		c.CloseIdleConnections() // the fleet flight's pooled connections to owners (fleet_flight.go)
+	}
 	p.loweringShadow.close(ctx)
 	p.statsExtentStores.close()
 	p.keepWarmMu.Lock()
@@ -2651,20 +2659,27 @@ func (p *Proxy) GetQueryTracker() *metrics.QueryTracker { return p.queryTracker 
 // headers → tenant auth → rate limiter → request logger → query stats →
 // compat cache.
 func (p *Proxy) routeHandler(endpoint, route string, h http.HandlerFunc) http.Handler {
+	return p.routeGate(endpoint, route, querycorpus.Handler(securityHeaders(
+		p.tenantMiddleware(
+			p.limiter.Middleware(
+				p.requestLogger(endpoint, route, p.routeCore(endpoint, route, h)), p.rejectAdmission)))))
+}
+
+// routeCore is the part of a route's chain that reads the request's parameters and answers it: query stats →
+// keyword rewrite → parameter validation → tenant limits → step alignment → Drilldown chart layer → label names →
+// compat cache → the handler. A peer's fleet flight request on the key's owner runs through it too
+// (fleetOwnerHandler), so both compute the same response key.
+func (p *Proxy) routeCore(endpoint, route string, h http.HandlerFunc) http.HandlerFunc {
 	inner := p.requestTimeBounds(endpoint, h)
 	if endpoint == "query_range" {
 		// The step layer (step_adapt.go) serves an effective request through the compatibility cache of its own key.
 		inner = p.rangeStepLayer(inner, p.compatCacheMiddleware(endpoint, route, inner))
 	}
-	return p.routeGate(endpoint, route, querycorpus.Handler(securityHeaders(
-		p.tenantMiddleware(
-			p.limiter.Middleware(
-				p.requestLogger(endpoint, route,
-					p.queryStatsLayer(endpoint, p.lowercaseQueryKeywords(p.lokiQueryParamValidation(endpoint,
-						p.tenantLimitsMiddleware(endpoint,
-							p.alignToStepMiddleware(endpoint, p.drilldownChartLayer(endpoint, route,
-								p.bothNamesLayer(endpoint, p.compatCacheMiddleware(endpoint, route,
-									inner))))))))), p.rejectAdmission)))))
+	return p.queryStatsLayer(endpoint, p.lowercaseQueryKeywords(p.lokiQueryParamValidation(endpoint,
+		p.tenantLimitsMiddleware(endpoint,
+			p.alignToStepMiddleware(endpoint, p.drilldownChartLayer(endpoint, route,
+				p.bothNamesLayer(endpoint, p.compatCacheMiddleware(endpoint, route,
+					inner))))))))
 }
 
 // RegisterRoutes wires every proxy, admin, debug, and metrics route onto the
@@ -2770,6 +2785,15 @@ func (p *Proxy) RegisterProxyRoutes(mux RouteMux) {
 		// Peer-side cache purge (fanout target of /admin/cache/flush?peers=1).
 		// Same shared-token gate; purges this node's caches only (no re-fanout).
 		mux.Handle("/_cache/purge", securityHeaders(p.peerCacheMiddleware(http.HandlerFunc(p.handlePeerCachePurge))))
+		// The fleet single flight's owner route (fleet_flight.go): same shared-token gate. With -fleet-flight=false it
+		// serves no peer's request.
+		if p.fleetFlight.on {
+			p.fleetFlight.handlers = map[string]http.Handler{
+				"query":       p.fleetOwnerHandler("query", "/loki/api/v1/query", p.handleQuery),
+				"query_range": p.fleetOwnerHandler("query_range", "/loki/api/v1/query_range", p.handleQueryRange),
+			}
+		}
+		mux.Handle(fleetFlightPath, securityHeaders(p.fleetFlightMiddleware(http.HandlerFunc(p.handleFleetFlight))))
 	}
 }
 
