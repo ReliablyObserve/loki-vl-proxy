@@ -83,6 +83,8 @@ func TestCompat_Issue1937ShapesLikeLoki(t *testing.T) {
 		{"c", `sum(count_over_time(` + X + ` | logfmt` + drop + ` | ID="0xfeed01" [1m]))`},
 		{"e", `sum by (level, detected_level) (count_over_time(` + X + ` | logfmt | ID="0xfeed01"` + drop + ` [1m]))`},
 		{"i", `sum by (detected_level) (count_over_time(` + X + ` | logfmt | ID="0xfeed01" [1m]))`},
+		{"i-ne", `sum by (detected_level) (count_over_time(` + X + ` | logfmt | ID!="" [1m]))`},
+		{"i-re", `sum by (detected_level) (count_over_time(` + X + ` | logfmt | ID=~"0xfeed0.*" [1m]))`},
 		{"j", `sum by (level) (count_over_time(` + X + ` | logfmt | ID="0xfeed01" [1m]))`},
 		{"l", `sum by (detected_level) (count_over_time(` + X + ` |= "0xfeed01" [1m]))`},
 		{"o", `sum by (host_id) (count_over_time(` + Y + ` | logfmt` + drop + ` | host_id!="" [1m]))`},

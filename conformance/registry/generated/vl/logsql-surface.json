@@ -223,6 +223,7 @@
       "used_in": [
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/json_line_keys.go",
+        "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/numeric_label_filter_error.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_stats.go",
@@ -623,6 +624,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown.go",
+        "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
