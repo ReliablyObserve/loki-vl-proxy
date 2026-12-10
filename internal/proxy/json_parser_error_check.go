@@ -1160,7 +1160,7 @@ func (p *Proxy) censusGroupFields(names []string, reads []string) []string {
 // censusGroupFields, FailingGroups), each group with its oldest line, and the plan and the tail decide each group on
 // that line. The lines that open an object (a line cut inside it: Loki's parser reads keys before it
 // fails) are read oldest first (FailingObjects) and decided one by one, up to the first kept one or the earliest
-// group's line. More groups or lines than -json-error-check-census-rows answers Loki's limit error.
+// group's line. More groups or lines than -json-error-check-census-rows leave the marks unconfirmed (overCensus).
 func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, spec logsql.JSONMark, base string, reads []string, from, to, last time.Time) (jsonFoundError, bool, error) {
 	bound := int(c.json.Value(limitspec.JSONErrorCensusRows))
 	listed, ok := spec.FailingFieldNames(base, "__lvp_window_phase")
@@ -1170,7 +1170,7 @@ func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonError
 	var names []string
 	err := c.jsonCensusRead(ctx, p, listed, from, to, func(line map[string]any) (bool, error) {
 		if len(names) >= bound {
-			return false, limitExceeded(limitspec.JSONErrorCensusRows, int64(bound), int64(len(names)+1))
+			return false, c.json.overCensus()
 		}
 		if name, _ := line["name"].(string); name != "" {
 			names = append(names, name)
@@ -1225,7 +1225,7 @@ func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonError
 	n := 0
 	err = c.jsonCensusRead(ctx, p, groups, from, to, func(line map[string]any) (bool, error) {
 		if n++; n > bound {
-			return false, limitExceeded(limitspec.JSONErrorCensusRows, int64(bound), int64(n))
+			return false, c.json.overCensus()
 		}
 		raw, _ := line[censusRowField].(string)
 		var row map[string]any
@@ -1245,7 +1245,7 @@ func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonError
 			return false, nil // later than the earliest kept line already found
 		}
 		if n++; n > bound {
-			return false, limitExceeded(limitspec.JSONErrorCensusRows, int64(bound), int64(n))
+			return false, c.json.overCensus()
 		}
 		kept, err := decide(row, false)
 		return !kept, err // the lines come oldest first: the first kept one is the earliest
@@ -1254,6 +1254,14 @@ func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonError
 		return jsonFoundError{}, false, err
 	}
 	return best, have, nil
+}
+
+// overCensus is a census past -json-error-check-census-rows: like a lookup past the lookup budget, the marks stay
+// unconfirmed (each route answers as it did before the census: the JSON route without the error, the template route
+// its prefix's error), never an error of its own, and the bound's hit is counted.
+func (j *jsonErrorCheck) overCensus() error {
+	j.noteBound(limitspec.JSONErrorCensusRows)
+	return errJSONLookupUnbuilt
 }
 
 // censusRowStrings is a census row's fields as strings, as a lookup row reads them.

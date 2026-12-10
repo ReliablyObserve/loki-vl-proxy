@@ -195,11 +195,18 @@ var parserErrorFailFastCensus = map[string]bool{
 }
 
 // parserErrorFailFastNoLookup are rows whose failing lines a filter drops in VictoriaLogs and the read keeps none of
-// for the check (indented lines that open no JSON object): the proxy must answer them without a lookup or a census.
+// for the check (indented lines that open no JSON object), and rows that filter or drop __error__: the proxy must
+// answer them without a lookup or a census.
 var parserErrorFailFastNoLookup = map[string]bool{
-	`sum by (level) (count_over_time({env="stack"} | json | level="info" [1m]))`:                       true,
-	`sum by (level) (count_over_time({env="stack"} | json | level="error" [1m]))`:                      true,
-	`sum by (x) (count_over_time({env="stack"} | json | label_format x="{{.level}}" | x="info" [1m]))`: true,
+	`sum by (app) (count_over_time({env="production"} | json | __error__="" | line_format "{{.method}}" [1m]))`:                      true,
+	`sum by (app) (count_over_time({env="production"} | json | drop __error__, __error_details__ | line_format "{{.method}}" [1m]))`: true,
+	`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" | drop __error__, __error_details__ [1m]))`: true,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | drop __error__, __error_details__ [1m]))`:   true,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | x="db-postgres" | __error__="" [1m]))`:      true,
+	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.app}}" | drop __error__, __error_details__ [1m]))`:   true,
+	`sum by (level) (count_over_time({env="stack"} | json | level="info" [1m]))`:                                                     true,
+	`sum by (level) (count_over_time({env="stack"} | json | level="error" [1m]))`:                                                    true,
+	`sum by (x) (count_over_time({env="stack"} | json | label_format x="{{.level}}" | x="info" [1m]))`:                               true,
 }
 
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small

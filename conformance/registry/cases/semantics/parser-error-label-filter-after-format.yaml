@@ -41,8 +41,10 @@ why: |
   group), each group decided on its oldest line; the lines that open one (a line cut inside it, from which Loki's
   parser keeps the keys before the cut) are read oldest first and decided one by one. A decision that reads the line,
   the time, every label or the derived level is not grouped: the next page is read within the request's lookup
-  budget, as before. More groups or cut lines than -json-error-check-census-rows (default 1000) answers Loki's limit
-  text (semantics/limits-group-d-known-difference). A template function with a filter that drops every failing line
+  budget, as before. More groups or cut lines than -json-error-check-census-rows (default 1000) leave the marks
+  unconfirmed, as a lookup past the lookup budget does: each route answers as it did before the census (the JSON
+  route without the error, the template route its prefix's error), counted as a fallback limit hit, never an error
+  of the bound's own. A template function with a filter that drops every failing line
   of a range answers 200 as Loki does (it answered 400 where the failing lines outnumbered the lookup budget), and a
   filter after the parser with no format that keeps a failing line after a page of dropped ones answers 400. The template
   pipeline route, whose prefix read fails on a line its stages drop, asks the same probes over the request's

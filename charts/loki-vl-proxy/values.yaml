@@ -258,7 +258,7 @@ extraArgs:
   # json-error-check-max-hits: "256"                  # spans one request records for JSON parser error confirmation
   # json-error-check-max-lookups: "8"                 # VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed
   # json-error-check-lookup-rows: "8"                 # marked rows one JSON parser error lookup reads
-  # json-error-check-census-rows: "1000"              # groups and rows one JSON parser error census reads; HTTP 400 above it
+  # json-error-check-census-rows: "1000"              # groups and rows one JSON parser error census reads; above it the check answers as before the census
   # json-error-check-memo-max-entries: "4096"         # marked query texts remembered per process
   # json-error-check-memo-max-bytes: "16777216"       # bytes of marked query texts remembered per process
   # json-error-check-memo-max-text-bytes: "65536"     # longest query text remembered; a longer one is marked on every read

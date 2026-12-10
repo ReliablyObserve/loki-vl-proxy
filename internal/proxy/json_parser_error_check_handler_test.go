@@ -608,8 +608,8 @@ func censusQueryRange(p *Proxy, query string, at time.Time) *httptest.ResponseRe
 // TestJSONErrorCensusDecidesWithoutPaging: once a lookup page holds no failing line the pipeline keeps, the census
 // decides on every failing line of the span in three reads (field names, groups, cut objects) instead of a page per
 // eight lines: a filter that drops every failing line answers 200, one that keeps the latest failing line (a line
-// with no object, or a cut object) fails on it, and more groups than -json-error-check-census-rows answers Loki's
-// limit text. TestJSONErrorCensusReads holds the shapes the census refuses (they page as before).
+// with no object, or a cut object) fails on it, and more groups than -json-error-check-census-rows leave the marks
+// unconfirmed as before the census (a fallback, no error of the bound's own). TestJSONErrorCensusReads holds the shapes the census refuses (they page as before).
 func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	bad := at.Add(3*time.Minute + 7*time.Second)
@@ -631,7 +631,9 @@ func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 		{name: "every failing line dropped", query: keep, want: http.StatusOK, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
 		{name: "the latest line kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: "another plain line"}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1}},
 		{name: "a cut object kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: ` {"app":"keep","method":"GE`}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
-		{name: "groups over the bound", query: keep, bound: 1, extra: []censusRow{{ts: late, app: "other", line: "x"}}, want: http.StatusBadRequest, names: "limit reached while evaluating the query"},
+		// Over the bound the marks stay unconfirmed, as before the census: this template route answers its prefix's
+		// pipeline error as it did (the JSON route answers without the error), never an error of the bound's own.
+		{name: "groups over the bound", query: keep, bound: 1, extra: []censusRow{{ts: late, app: "other", line: "x"}}, want: http.StatusBadRequest, names: "JSONParserErr"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := censusVL{rows: append(append([]censusRow(nil), dropped...), tc.extra...), at: bad}
@@ -646,8 +648,11 @@ func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 			if tc.names != "" && !strings.Contains(rec.Body.String(), tc.names) {
 				t.Errorf("the answer %s does not name %s", rec.Body.String(), tc.names)
 			}
-			if hits := limitHitsByOutcome(t, p); (tc.bound > 0) != (hits["answered"] == 1) {
-				t.Errorf("limit hits %v, want one answered hit only over the bound", hits)
+			if hits := limitHitsByOutcome(t, p); (tc.bound > 0) != (hits["fallback"] == 1) || hits["answered"] != 0 {
+				t.Errorf("limit hits %v, want one fallback hit only over the bound", hits)
+			}
+			if strings.Contains(rec.Body.String(), "limit reached") {
+				t.Errorf("the census bound answered an error of its own: %s", rec.Body.String())
 			}
 			for kind, want := range tc.reads {
 				if got := v.count(kind); got != want {

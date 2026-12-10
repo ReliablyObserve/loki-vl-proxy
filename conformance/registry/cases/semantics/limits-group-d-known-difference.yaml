@@ -34,14 +34,6 @@ why: |
   request over the new default is one Loki at its defaults refuses with its own series-limit 400 (`maximum number of
   series (500) reached for a single query`); the proxy answers its limit text instead, a difference of the text only.
   A Loki whose max_query_series is raised answers 200 there; the proxy's bound is raised per tenant with it.
-
-  -json-error-check-census-rows (default 1000) bounds the groups and the cut lines one census of the JSON parser
-  error check reads (semantics/parser-error-label-filter-after-format): over it the answer is this 400 where Loki
-  answers its own pipeline error or 200. It is reached only by a span whose failing lines the pipeline drops come
-  from more than 1000 combinations of the level and the values of the labels the pipeline reads (not of streams: a
-  selector over many streams counts each such combination once), or hold more than 1000 lines cut inside their object
-  before the first one it keeps. TestJSONErrorCensusDecidesWithoutPaging drives it at bound 1
-  (400 with Loki's limit text, one answered limit hit) and at the default (Loki's answer).
 request:
   scope: internal
   entry: limitExceeded and requestBounds.Check (internal/proxy/limit_resolver.go); nextBinaryEvaluation, binarySamplesByTime, checkBinaryOutputSample, binaryJSONEncoder.point, binaryConstantResponse, encodeWindowMatrix, buildBoundedBareParserMetric
