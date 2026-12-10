@@ -909,6 +909,7 @@
       "internal/proxy/step_align_diff_test.go",
       "internal/proxy/step_align_test.go",
       "internal/proxy/step_grammar_loki_test.go",
+      "internal/proxy/stored_fields_metadata_loki_test.go",
       "internal/proxy/stream_metadata_test.go",
       "internal/proxy/stream_tag_restore_test.go",
       "internal/proxy/stream_window_chunks_test.go",
@@ -1471,6 +1472,10 @@
       "internal/proxy/stage_field_exposure_test.go",
       "internal/translator/label_format_rename_test.go",
       "test/e2e-compat/stage_field_exposure_test.go"
+    ],
+    "profiles/stored-fields-structured-metadata": [
+      "internal/proxy/stage_field_exposure_test.go",
+      "internal/proxy/stored_fields_metadata_loki_test.go"
     ],
     "profiles/stream-selector-regexp-anchoring": [
       "internal/proxy/label_matcher_regexp_routes_test.go",
@@ -4060,7 +4065,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 883,
+  "registry_items": 884,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6672,7 +6677,8 @@
       "profiles/json-extraction-list-exposes-only-listed",
       "profiles/label-filter-on-line-field",
       "profiles/parsed-fields-without-parser",
-      "profiles/stage-field-exposure"
+      "profiles/stage-field-exposure",
+      "profiles/stored-fields-structured-metadata"
     ],
     "internal/proxy/stats_body_failure_test.go": [
       "semantics/error-layer-backend-failure-status",
@@ -6752,6 +6758,10 @@
       "loki_api_v1_query_range",
       "semantics/step-duration-grammar-wider-than-loki",
       "semantics/step-nonpositive-or-unparsable-is-400"
+    ],
+    "internal/proxy/stored_fields_metadata_loki_test.go": [
+      "loki_api_v1_query_range",
+      "profiles/stored-fields-structured-metadata"
     ],
     "internal/proxy/stored_level_series_limit_test.go": [
       "semantics/json-metric-detected-level-derivation"
@@ -9162,7 +9172,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1127,
+  "tests_with_markers": 1128,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9328,5 +9338,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 607
+  "wired_items": 608
 }
