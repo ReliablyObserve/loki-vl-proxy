@@ -775,6 +775,27 @@ commit and workflow attempt identify each source. Missing, expired or stale
 artifacts contribute no measurements; the publisher rechecks revisions before
 updating the comment.
 
+A pull request from a fork runs Perf A/B and Visual smoke with a read-only
+token, so those runs cannot post their sticky comment.
+`fork-pr-report-comments.yaml` posts a summary of counts (not the full tables, which stay in the run's job summary and artifacts) for forks only (the same-repository
+steps keep posting for pull requests from this repository and skip forks, so
+there is never a second comment). It runs from the default branch with
+`pull-requests: write`, checks out and runs nothing of the pull request, and
+reads fixed JSON members of the run's report artifact (perf: two, visual: one)
+as bounded untrusted data and composes the comment itself from validated
+values only: counts, flags and a few fixed words, plus the run's own conclusion
+and a link to the run built from its id. No text of the artifact is copied; a
+value that is present but does not validate is left out and the comment says
+so. The run is the pull request's own copy of the workflow and its scripts, so
+the conclusion and the values are what the fork's run reported: checked for
+type and range, not verified; a maintainer confirms a result from a run of
+trusted code. A run that left no report replaces an earlier comment with a fixed
+text, so an old table never stands (a successful run never starts a comment).
+The pull request is found from the run's head commit in the run's head
+repository and must be unique and still current. The logic and its tests are
+`scripts/ci/fork_report_comment.py` and
+`scripts/ci/tests/test_fork_report_comment.py`.
+
 Synthetic handler microbenchmarks reuse two existing sources. The quality
 snapshots pair QueryRange and Labels cache-hit/bypass samples on one runner;
 the summary counts comparable cases and regressed/improved/stable metric axes
