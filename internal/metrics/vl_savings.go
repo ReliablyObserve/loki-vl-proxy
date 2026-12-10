@@ -30,10 +30,13 @@ const (
 	ServedLocal
 	// ServedError: a 4xx or 5xx answer, apart so it never blurs a comparison of answers.
 	ServedError
+	// ServedSharedFleet: no VictoriaLogs call, the answer read from the key's owner in the peer ring, which ran the
+	// call once for the fleet (the fleet single flight).
+	ServedSharedFleet
 	servedClassCount
 )
 
-var servedClassNames = [servedClassCount]string{"cache", "shared", "partial", "vl", "local", "error"}
+var servedClassNames = [servedClassCount]string{"cache", "shared", "partial", "vl", "local", "error", "shared_fleet"}
 
 func (c ServedClass) String() string {
 	if c < servedClassCount {
@@ -60,10 +63,12 @@ const (
 	ReuseVLCall
 	// ReuseBurst: a Logs Drilldown field count read by another request's fused call.
 	ReuseBurst
+	// ReuseFleetFlight: the answer of the key's owner in the peer ring, which ran or joined the call for the fleet.
+	ReuseFleetFlight
 	reuseLayerCount
 )
 
-var reuseLayerNames = [reuseLayerCount]string{"response", "window", "stats_extent", "request_flight", "held_failure", "vl_call", "burst"}
+var reuseLayerNames = [reuseLayerCount]string{"response", "window", "stats_extent", "request_flight", "held_failure", "vl_call", "burst", "fleet_flight"}
 
 // ReuseTier is where a reused answer came from.
 type ReuseTier uint8
@@ -202,13 +207,13 @@ func (m *Metrics) RecordVLReuse(endpoint, route string, layer ReuseLayer, tier R
 }
 
 const (
-	servedDurationHelp  = "Client request latency by route and how the request was served (served: cache = no VictoriaLogs call and a cache hit, shared = no VictoriaLogs call and an identical request's answer or calls in flight, partial = VictoriaLogs calls plus reused windows, stats buckets or shared calls, vl = VictoriaLogs calls and nothing reused, local = neither, error = a 4xx or 5xx answer)."
+	servedDurationHelp  = "Client request latency by route and how the request was served (served: cache = no VictoriaLogs call and a cache hit, shared = no VictoriaLogs call and an identical request's answer or calls in flight, partial = VictoriaLogs calls plus reused windows, stats buckets or shared calls, vl = VictoriaLogs calls and nothing reused, local = neither, error = a 4xx or 5xx answer, shared_fleet = no VictoriaLogs call and the answer of the key's owner in the peer ring, which made the call once for the fleet)."
 	servedBytesHelp     = "Response bytes written to clients, by route and how the request was served."
 	servedVLCallsHelp   = "VictoriaLogs calls client requests made themselves, by route and how the request was served."
 	servedVLSecondsHelp = "Summed time of those VictoriaLogs calls to the end of their bodies (calls in parallel add up)."
 	servedVLBytesHelp   = "Decoded body bytes those VictoriaLogs calls returned."
 	servedVLRowsHelp    = "Log rows those VictoriaLogs calls returned from raw queries (/select/logsql/query, one row per line); stats and metadata calls add no rows."
-	reuseHelp           = "Answers client requests reused instead of asking VictoriaLogs, by route, layer (response, window, stats_extent, request_flight, held_failure, vl_call, burst), tier (l1_memory, l2_disk, l3_peer, in_flight) and cost: recorded when this replica measured the VictoriaLogs work that built the answer, unknown otherwise (restored from disk, read from a peer, stats buckets, a fused burst read). One answer counts once, at the tier that answered it."
+	reuseHelp           = "Answers client requests reused instead of asking VictoriaLogs, by route, layer (response, window, stats_extent, request_flight, held_failure, vl_call, burst, fleet_flight), tier (l1_memory, l2_disk, l3_peer, in_flight) and cost: recorded when this replica measured the VictoriaLogs work that built the answer, unknown otherwise (restored from disk, read from a peer, stats buckets, a fused burst read). One answer counts once, at the tier that answered it."
 	avoidedCallsHelp    = "VictoriaLogs calls the reused answers with a recorded cost did not make again: the calls measured when each answer was built, by route, layer and tier."
 	avoidedSecondsHelp  = "VictoriaLogs time those calls took when the answers were built (summed to the end of their bodies)."
 	avoidedBytesHelp    = "Decoded VictoriaLogs body bytes those calls returned when the answers were built."
