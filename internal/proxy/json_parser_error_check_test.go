@@ -330,6 +330,32 @@ func TestJSONTakeRawRow(t *testing.T) {
 	if _, ok := entry[jsonErrorField]; ok || len(c.rawHits) != 1 || c.rawHits[0].from.UnixNano() != 5 {
 		t.Errorf("entry %v hits %v", entry, c.rawHits)
 	}
+	// A row the read's filters kept for the check only (a line cut inside its object) is a hit and counts nowhere.
+	for _, tc := range []struct {
+		mark           string
+		marked, exempt bool
+	}{{"1", true, false}, {jsonExemptMark, true, true}, {"", false, false}} {
+		e := map[string]interface{}{"_msg": `{"a":"b"`}
+		raw := `{"_msg":"x"}`
+		if tc.marked {
+			e[jsonErrorField] = tc.mark
+			raw = `{"_msg":"x","` + jsonErrorField + `":"` + tc.mark + `"}`
+		}
+		hits := len(c.rawHits)
+		marked, exempt := c.takeRawRowEntry(e, 7)
+		_, left := e[jsonErrorField]
+		if marked != tc.marked || exempt != tc.exempt || left || (len(c.rawHits) > hits) != tc.marked {
+			t.Errorf("mark %q: marked %v exempt %v left %v hits %d -> %d", tc.mark, marked, exempt, left, hits, len(c.rawHits))
+		}
+		v, err := fj.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.marked && (c.takeRawRowMark(v, 8) != tc.exempt || v.Exists(jsonErrorField)) {
+			t.Errorf("raw mark %q: exempt not %v or the mark stays", tc.mark, tc.exempt)
+		}
+	}
+	c.rawHits = c.rawHits[:1]
 	var nilCheck *jsonErrorCheck
 	nilCheck.takeRawRowEntry(entry, 1)
 	for i := 0; i < DefaultJSONErrorCheckMaxHits+5; i++ {

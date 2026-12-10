@@ -20,6 +20,13 @@ import (
 // The line is restored after the unpack when a later pipe reads it. A raw-row read sets Flag to "1" on a marked line
 // and deletes the sentinel, the line restored.
 //
+// A filter pipe after the unpack (before the stats) keeps a marked line that opens with a brace or JSON whitespace
+// (ObjectPrefix) though the filter drops it: VictoriaLogs' unpack extracts nothing from a line cut inside its object,
+// where Loki's parser keeps the keys before the cut, so the filter cannot decide such a line. A stats query counts it
+// in a marked group only; a raw-row read sets Flag to "2" on it, a line that must take the check and count nowhere.
+// The prefix filters run only on the lines the filter drops and the sentinel left unset: a line VictoriaLogs parses
+// pays one field check.
+//
 // The query's own text is kept as written: the mark is inserted at the offsets of the tokens the scanner finds, so
 // every reader of the text (a prune of a level chain, a cache key) sees the pipes it sent before.
 type JSONMark struct {
@@ -314,7 +321,12 @@ func (m JSONMark) markStats(query string) (string, string) {
 				return "", RefusedFields
 			}
 			stats = true
-		case PipeMath, PipeFilter:
+		case PipeMath:
+		case PipeFilter:
+			if !stats {
+				// A cut object the filter drops stays, marked, for the check (the sentinel is unset on it).
+				k.exemptFilter(i, And(Not(FieldAny(m.Sentinel)), ObjectPrefix()))
+			}
 		case PipeFields:
 			if stats {
 				return "", RefusedAfter
@@ -368,12 +380,20 @@ func (m JSONMark) markRows(query string) (string, string) {
 	if !k.markUnpack(m) {
 		return "", RefusedFields
 	}
+	flag := func(v string) FilterExpr { return FieldExact(m.Flag, v) }
 	for i := k.at + 1; i < len(k.q.Pipes); i++ {
 		switch k.q.Pipes[i].(type) {
 		case PipeStats:
 			return "", RefusedDropped
 		case PipeFields:
 			k.keepField(i, m.Flag) // a keep stage: the mark stays on the row
+		case PipeFilter:
+			// A cut object the filter drops stays with Flag "2": the check takes it, the read counts it nowhere.
+			if expr, ok := k.exemptFilter(i, flag("2")); ok {
+				lo, _ := k.pipeText(i)
+				k.inserts = append(k.inserts, insert{lo, "| format if (" + flag("1").String() + " AND NOT (" + expr + ") AND (" +
+					ObjectPrefix().String() + ")) \"2\" as " + m.Flag + " "})
+			}
 		}
 	}
 	tail := append(append(m.parsed("_msg"), m.restore()...),
@@ -390,6 +410,38 @@ func (m JSONMark) markRows(query string) (string, string) {
 // deleted. ok is false when base does not parse.
 func (m JSONMark) Lookup(base string, limit int, drop ...string) (string, bool) {
 	return m.failing(base, nil, []Pipe{PipeSort{By: []SortField{{Field: "_time"}}}, PipeLimit{N: limit}}, drop)
+}
+
+// ObjectPrefix is true of a line whose first byte opens a JSON object or is JSON whitespace: every line Loki's JSON
+// parser can read keys of before it fails (ObjectLine), and lines led by whitespace that open none. Exact prefix
+// filters: no regular expression.
+func ObjectPrefix() FilterExpr {
+	var out FilterExpr
+	for _, prefix := range []string{"{", " ", "\t", "\r", "\n"} {
+		f := FieldFilter{Field: "_msg", Op: FieldOpExactPrefix, Value: prefix}
+		if out == nil {
+			out = f
+		} else {
+			out = Or(out, f)
+		}
+	}
+	return out
+}
+
+// exemptFilter makes filter pipe i keep, beside the lines it keeps, the lines exempt keeps: "(F) or (exempt)". It
+// returns F's text; ok is false for a pipe whose text is not "| filter F".
+func (k *markedQuery) exemptFilter(i int, exempt FilterExpr) (expr string, ok bool) {
+	lo, hi := k.pipeText(i)
+	j := lo + 1
+	for j < hi && k.src[j] == ' ' {
+		j++
+	}
+	j, ok = k.word(j, "filter")
+	if !ok || j >= hi {
+		return "", false
+	}
+	k.inserts = append(k.inserts, insert{j, "("}, insert{hi, ") or (" + exempt.String() + ")"})
+	return k.src[j:hi], true
 }
 
 // ObjectLine is true of a line that opens a JSON object after JSON whitespace: a line Loki's JSON parser reads keys

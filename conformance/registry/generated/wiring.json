@@ -2832,6 +2832,7 @@
       "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
     ],
     "semantics/parser-error-tail-open": [
+      "internal/logsql/json_mark_test.go",
       "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
     ],
     "semantics/parser-probe-drop-keeps-range": [
@@ -4471,6 +4472,7 @@
     "internal/logsql/json_mark_test.go": [
       "semantics/json-parser-error-under-wrappers",
       "semantics/parser-error-label-filter-after-format",
+      "semantics/parser-error-tail-open",
       "semantics/unpack-parser-error-not-raised"
     ],
     "internal/logsql/keyword_fields_test.go": [

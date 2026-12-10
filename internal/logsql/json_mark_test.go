@@ -176,6 +176,48 @@ func TestJSONMarkCensusReads(t *testing.T) {
 	}
 }
 
+// A filter after the unpack keeps, beside its own lines, a marked line that opens with a brace or JSON whitespace (a
+// line cut inside its object, whose keys VictoriaLogs' unpack does not extract and Loki's parser does): a stats query
+// counts it in a marked group, a raw-row read flags it "2" ahead of the filter. Filters after the stats, and a query
+// with no filter after the unpack, are as before; no regular expression is added.
+//
+// conformance: semantics/parser-error-tail-open
+func TestJSONMarkExemptsCutObjects(t *testing.T) {
+	const prefix = `(_msg:="{"* OR _msg:=" "* OR _msg:="	"* OR _msg:="\r"* OR _msg:="\n"*)`
+	for _, tc := range []struct {
+		in, want string
+		rows     bool
+	}{
+		{`job:="sp" | unpack_json fields (method) | filter method:="GET" | stats by (method) count() as c`, `| filter (method:="GET") or (NOT __vlp:* AND ` + prefix + `) | stats by (method, __vlp) count() as c`, false},
+		{`job:="sp" | unpack_json | filter a:="1" or b:~"x" | filter d:* | stats count() as c | filter c:>1`, `| filter (a:="1" or b:~"x") or (NOT __vlp:* AND ` + prefix + `) | filter (d:*) or (NOT __vlp:* AND ` + prefix + `) | stats by (__vlp) count() as c | filter c:>1`, false},
+		{`job:="sp" | filter p:>1 | unpack_json | stats count() as c`, `| filter p:>1 | replace`, false},
+		{`job:="sp" | unpack_json | filter method:="GET"`, `| delete __vlp | format if (__lvp_perr:="1" AND NOT (method:="GET") AND ` + prefix + `) "2" as __lvp_perr | filter (method:="GET") or (__lvp_perr:="2")`, true},
+		{`job:="sp" | unpack_json | fields _time, _msg, method | filter method:="GET"`, `| fields _time, _msg, method, __lvp_perr | format if (__lvp_perr:="1" AND NOT (method:="GET") AND ` + prefix + `) "2" as __lvp_perr | filter (method:="GET") or (__lvp_perr:="2")`, true},
+	} {
+		mark := testMark.MarkStats
+		if tc.rows {
+			mark = testMark.MarkRows
+		}
+		got, ok := mark(tc.in)
+		if !ok || !strings.Contains(got, tc.want) {
+			t.Errorf("%s:\n got %s (%v)\nwant %s", tc.in, got, ok, tc.want)
+			continue
+		}
+		if strings.Count(got, "_msg:~") != strings.Count(tc.in, "_msg:~") {
+			t.Errorf("%s: a regular expression added: %s", tc.in, got)
+		}
+		if _, err := logsql.Parse(got); err != nil {
+			t.Errorf("%s: the marked text does not parse: %v", got, err)
+		}
+		if !keepsText(tc.in, got) {
+			t.Errorf("%s: the marked text %s does not keep the query's own text", tc.in, got)
+		}
+	}
+	if got := logsql.ObjectPrefix().String(); got != strings.Trim(prefix, "()") {
+		t.Errorf("ObjectPrefix is %s", got)
+	}
+}
+
 // FuzzJSONMark marks fuzzed queries: it never panics, a marked text parses, keeps the query's own text, holds the
 // sentinel, and is not marked again.
 func FuzzJSONMark(f *testing.F) {

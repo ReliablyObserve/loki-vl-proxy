@@ -49,8 +49,7 @@ why: |
   windows (templateTailPipelineError) and, when no failing line reaches its series, reads the prefix with the error
   labels dropped and answers the stages' series.
 
-  Not covered here (semantics/parser-error-tail-open): a line cut inside its object whose extracted keys a filter
-  keeps.
+  A line cut inside its object whose extracted keys a filter keeps: semantics/parser-error-tail-open.
 corpus:
   size: 2
   dimensions:

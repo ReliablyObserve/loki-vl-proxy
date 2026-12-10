@@ -125,6 +125,12 @@ var parserErrorFailFastQueries = []string{
 	// line to its end looking for it, and fails.
 	`sum(count_over_time({env="edge"} | json | label_format x="{{.method}}" | x!="POST" [1m]))`,
 	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | path="/a" [1m]))`,
+	// Lines cut inside their JSON object whose extracted keys a filter keeps (stream edge-service): the filter before
+	// or after the format reads what the parser extracted before the cut, and Loki fails; the read's own filter keeps
+	// the cut line for the check (semantics/parser-error-label-filter-after-format).
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | x="/a" [1m]))`,
+	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | label_format x="{{.path}}" [1m]))`,
 	// Lines cut inside their JSON object whose extracted keys a template function's filter drops (stream edge-service):
 	// Loki answers.
 	`sum by (x) (count_over_time({env="edge"} | json | label_format x="{{ .method | ToUpper }}" | x="POST" [1m]))`,
@@ -136,6 +142,16 @@ var parserErrorFailFastQueries = []string{
 	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" | x!="DB-POSTGRES" [1m]))`,
 	// The kinds of a cut line (stream trunc-service): after whole keys, inside a key, inside a string, inside a number,
 	// inside a nested object, an array, a cut object after whitespace, `{ }`, beside whole objects.
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x=~"G.+" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | method="GET" | label_format x="{{.app}}" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} | json | method=~"G.+" | label_format x="{{.app}}" [1m]))`,
+	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{.status}}" | x="20" [1m]))`,
+	// One kind alone, by a line filter: a cut object after whitespace, an array, `{ }`, a line cut inside a string.
+	`sum by (method) (count_over_time({env="trunc"} |~ "^\\s+\\{" | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} |~ "^\\[" | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} |= "{ }" | json | label_format x="{{.method}}" | x="GET" [1m]))`,
+	`sum by (method) (count_over_time({env="trunc"} |~ "GE$" | json | label_format x="{{.method}}" | x!="GET" [1m]))`,
 	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x!="GET" [1m]))`,
 	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="POST" [1m]))`,
 	`sum by (method) (count_over_time({env="trunc"} | json | method!="GET" | label_format x="{{.app}}" [1m]))`,
@@ -159,18 +175,8 @@ var parserErrorFailFastQueries = []string{
 
 // parserErrorFailFastOpenQueries are recorded differences that stay open, with the statuses held as recorded, Loki's
 // then the proxy's (0: either), so the day the proxy answers Loki's the row fails and moves to
-// parserErrorFailFastQueries: a line cut inside its JSON object whose extracted keys a filter VictoriaLogs runs keeps
-// (semantics/parser-error-tail-open).
-var parserErrorFailFastOpenQueries = map[string][2]int{
-	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:     {0, 200},
-	`sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.path}}" | x="/a" [1m]))`:        {0, 200},
-	`sum by (method) (count_over_time({env="edge"} | json | method="GET" | label_format x="{{.path}}" [1m]))`:  {0, 200},
-	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x="GET" [1m]))`:    {0, 200},
-	`sum by (method) (count_over_time({env="trunc"} | json | label_format x="{{.method}}" | x=~"G.+" [1m]))`:   {0, 200},
-	`sum by (method) (count_over_time({env="trunc"} | json | method="GET" | label_format x="{{.app}}" [1m]))`:  {0, 200},
-	`sum by (method) (count_over_time({env="trunc"} | json | method=~"G.+" | label_format x="{{.app}}" [1m]))`: {0, 200},
-	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{.status}}" | x="20" [1m]))`:          {0, 200},
-}
+// parserErrorFailFastQueries. None stays open.
+var parserErrorFailFastOpenQueries = map[string][2]int{}
 
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small
 // for the read: the census' 64 MiB limit, at the size of this fixture.

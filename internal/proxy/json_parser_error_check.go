@@ -777,42 +777,52 @@ func rawRowString(v *fj.Value) []byte {
 }
 
 // takeRawRowMark drops the mark from a raw row that carries it and records the
-// row's time.
-func (j *jsonErrorCheck) takeRawRowMark(v *fj.Value, ts int64) {
+// row's time; exempt is true for a row the read's filters dropped and kept only
+// for the check (logsql.JSONMark: a line cut inside its object), which counts
+// nowhere.
+func (j *jsonErrorCheck) takeRawRowMark(v *fj.Value, ts int64) (exempt bool) {
+	exempt = string(v.GetStringBytes(jsonErrorField)) == jsonExemptMark
 	v.Del(jsonErrorField)
 	t := time.Unix(0, ts)
 	j.addRawHit(jsonErrorHit{from: t, to: t.Add(time.Nanosecond)})
+	return exempt
 }
 
-// takeRawRowEntry is takeRawRowMark for a decoded row.
-func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) bool {
+// jsonExemptMark is the mark of a raw row the read's filters dropped and kept for the check only (takeRawRowMark).
+const jsonExemptMark = "2"
+
+// takeRawRowEntry is takeRawRowMark for a decoded row; marked is false for a row without the mark.
+func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) (marked, exempt bool) {
 	if j == nil {
-		return false
+		return false, false
 	}
-	if _, ok := entry[jsonErrorField]; !ok {
-		return false
+	mark, ok := entry[jsonErrorField]
+	if !ok {
+		return false, false
 	}
 	delete(entry, jsonErrorField)
 	t := time.Unix(0, ts)
 	j.addRawHit(jsonErrorHit{from: t, to: t.Add(time.Nanosecond)})
-	return true
+	return true, mark == jsonExemptMark
 }
 
-// takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it.
-func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) error {
+// takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it; skip is true for a
+// row the read keeps for the check only, which the caller counts nowhere.
+func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) (skip bool, err error) {
 	if !marked {
-		return nil
+		return false, nil
 	}
-	j.takeRawRowMark(v, ts)
-	return p.decideOnMark(ctx)
+	skip = j.takeRawRowMark(v, ts)
+	return skip, p.decideOnMark(ctx)
 }
 
 // takeMarkedEntry is takeMarkedRow for a decoded row.
-func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry map[string]interface{}, ts int64) error {
-	if !j.takeRawRowEntry(entry, ts) {
-		return nil
+func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry map[string]interface{}, ts int64) (skip bool, err error) {
+	marked, skip := j.takeRawRowEntry(entry, ts)
+	if !marked {
+		return false, nil
 	}
-	return p.decideOnMark(ctx)
+	return skip, p.decideOnMark(ctx)
 }
 
 // decideOnMark runs the request's check on the marks a raw-row read has met, as soon as it meets one, so that a
