@@ -2615,6 +2615,11 @@
       "internal/proxy/ordered_json_vector_cache_test.go",
       "test/e2e-compat/logfmt_existence_filter_test.go"
     ],
+    "semantics/logfmt-filter-native-guards": [
+      "internal/proxy/logfmt_filter_class_test.go",
+      "internal/proxy/logfmt_filter_class_unit_test.go",
+      "internal/proxy/logfmt_filter_server_test.go"
+    ],
     "semantics/logfmt-quoted-apostrophe-escape": [
       "internal/proxy/ordered_json_logfmt_loki_test.go",
       "internal/proxy/ordered_json_parsed_value_restriction_test.go"
@@ -4025,7 +4030,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 873,
+  "registry_items": 874,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5591,6 +5596,15 @@
     ],
     "internal/proxy/log_sites_test.go": [
       "observability-slow-query-log"
+    ],
+    "internal/proxy/logfmt_filter_class_test.go": [
+      "semantics/logfmt-filter-native-guards"
+    ],
+    "internal/proxy/logfmt_filter_class_unit_test.go": [
+      "semantics/logfmt-filter-native-guards"
+    ],
+    "internal/proxy/logfmt_filter_server_test.go": [
+      "semantics/logfmt-filter-native-guards"
     ],
     "internal/proxy/logfmt_risk_candidates_test.go": [
       "loki_api_v1_query_range",
@@ -9090,7 +9104,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1117,
+  "tests_with_markers": 1120,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9255,5 +9269,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 598
+  "wired_items": 599
 }
