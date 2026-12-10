@@ -24,6 +24,11 @@ func (e *lineFieldExposure) storesFieldsBesideLine(line []byte, fields iter.Seq[
 	if e == nil || len(line) < 2 || line[0] != '{' {
 		return false
 	}
+	if e.storedFieldsAreMetadata {
+		// The operator declared every stored field beside the stream fields the row's structured metadata
+		// (-structured-metadata-series-identity): the stored level is the record's own, with no other field beside it.
+		return true
+	}
 	for name := range fields {
 		if name == "" || name == "level" || name == detectedLevelLabel || isVLInternalField(name) || e.names.has(name) {
 			continue

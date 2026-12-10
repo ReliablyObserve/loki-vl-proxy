@@ -274,6 +274,8 @@
     "profiles/stage-field-exposure | compare:exact",
     "profiles/stage-field-exposure | perf",
     "profiles/stage-field-exposure | query",
+    "profiles/stored-fields-structured-metadata | compare:exact",
+    "profiles/stored-fields-structured-metadata | query",
     "profiles/stream-selector-regexp-anchoring | compare:observed",
     "profiles/stream-selector-regexp-anchoring | gap:fixed",
     "profiles/stream-selector-regexp-anchoring | perf",
@@ -3195,6 +3197,7 @@
     "internal/proxy/stage_field_exposure_test.go | profiles/label-filter-on-line-field",
     "internal/proxy/stage_field_exposure_test.go | profiles/parsed-fields-without-parser",
     "internal/proxy/stage_field_exposure_test.go | profiles/stage-field-exposure",
+    "internal/proxy/stage_field_exposure_test.go | profiles/stored-fields-structured-metadata",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-backend-failure-status",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-backend-text",
     "internal/proxy/stats_body_failure_test.go | semantics/error-layer-proxy-limit-status",
@@ -3238,6 +3241,8 @@
     "internal/proxy/step_grammar_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-duration-grammar-wider-than-loki",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-nonpositive-or-unparsable-is-400",
+    "internal/proxy/stored_fields_metadata_loki_test.go | loki_api_v1_query_range",
+    "internal/proxy/stored_fields_metadata_loki_test.go | profiles/stored-fields-structured-metadata",
     "internal/proxy/stored_level_beside_line_loki_test.go | loki_api_v1_query",
     "internal/proxy/stored_level_beside_line_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/stored_level_beside_line_loki_test.go | semantics/stored-level-hidden-beside-json-level-key",
@@ -4616,12 +4621,12 @@
       "any": 58,
       "api": 131,
       "drilldown": 81,
-      "explore": 332,
+      "explore": 333,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1126,
+      "go": 1127,
       "playwright": 3
     },
     "page_kinds": {
@@ -4643,7 +4648,7 @@
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
     "unwired_items": 164,
-    "wired_items": 608
+    "wired_items": 609
   },
   "gates": [
     "A/B shape selection",

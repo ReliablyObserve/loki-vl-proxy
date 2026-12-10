@@ -123,6 +123,13 @@ func TestStoresFieldsBesideLine(t *testing.T) {
 	if (*lineFieldExposure)(nil).storesFieldsBesideLine(line, keys("attr.x"), stream) {
 		t.Error("no exposure reads no field")
 	}
+	declared := &lineFieldExposure{storedFieldsAreMetadata: true}
+	if !declared.storesFieldsBesideLine(line, keys("msg"), stream) {
+		t.Error("a declared structured-metadata store keeps the stored level as metadata whatever else the row holds")
+	}
+	if declared.storesFieldsBesideLine([]byte("plain text"), keys("attr.x"), stream) {
+		t.Error("a line that is no JSON object stores no field beside it, declared or not")
+	}
 	written := &lineFieldExposure{names: exposedNames{namePos: map[string]int{"captured": 0}, n: 1}}
 	if written.storesFieldsBesideLine(line, keys("captured"), stream) {
 		t.Error("a name the stages write is no stored field")
