@@ -903,6 +903,7 @@
       "internal/proxy/step_align_diff_test.go",
       "internal/proxy/step_align_test.go",
       "internal/proxy/step_grammar_loki_test.go",
+      "internal/proxy/stored_fields_metadata_loki_test.go",
       "internal/proxy/stream_metadata_test.go",
       "internal/proxy/stream_tag_restore_test.go",
       "internal/proxy/stream_window_chunks_test.go",
@@ -1463,7 +1464,8 @@
       "test/e2e-compat/stage_field_exposure_test.go"
     ],
     "profiles/stored-fields-structured-metadata": [
-      "internal/proxy/stage_field_exposure_test.go"
+      "internal/proxy/stage_field_exposure_test.go",
+      "internal/proxy/stored_fields_metadata_loki_test.go"
     ],
     "profiles/stream-selector-regexp-anchoring": [
       "internal/proxy/label_matcher_regexp_routes_test.go",
@@ -6623,6 +6625,10 @@
       "semantics/step-duration-grammar-wider-than-loki",
       "semantics/step-nonpositive-or-unparsable-is-400"
     ],
+    "internal/proxy/stored_fields_metadata_loki_test.go": [
+      "loki_api_v1_query_range",
+      "profiles/stored-fields-structured-metadata"
+    ],
     "internal/proxy/stored_level_series_limit_test.go": [
       "semantics/json-metric-detected-level-derivation"
     ],
@@ -8976,7 +8982,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1100,
+  "tests_with_markers": 1101,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

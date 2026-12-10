@@ -3150,6 +3150,8 @@
     "internal/proxy/step_grammar_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-duration-grammar-wider-than-loki",
     "internal/proxy/step_grammar_loki_test.go | semantics/step-nonpositive-or-unparsable-is-400",
+    "internal/proxy/stored_fields_metadata_loki_test.go | loki_api_v1_query_range",
+    "internal/proxy/stored_fields_metadata_loki_test.go | profiles/stored-fields-structured-metadata",
     "internal/proxy/stored_level_series_limit_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/stream_grouped_parsers_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/proxy/stream_label_refresh_test.go | semantics/plain-name-after-parser-reads-stream-label",
@@ -4499,7 +4501,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1097,
+      "go": 1098,
       "playwright": 3
     },
     "page_kinds": {

@@ -34,6 +34,23 @@ why: |
   Loki's 3 lines with Loki's label set. Without the flag nothing changes.
   Not covered: Loki names the parsed copy of a key that collides with metadata
   `<key>_extracted` (profiles/parsed-key-colliding-with-structured-metadata).
+
+  Against Loki, recorded: TestStoredFieldsStructuredMetadataMatchesLoki
+  (internal/proxy) pushes two streams of JSON lines that repeat `action` as a
+  key of the line, each entry with metadata `action` (Loki) or the stored field
+  `action` (VictoriaLogs) beside it: metadata refund with line key sale,
+  metadata sale with line key refund, both refund, no metadata with line key
+  sale, and no metadata with no key, a metadata `region` on every entry. The
+  label filters before a parser `action="refund"`, `=~"ref.*"`, `!="refund"`,
+  `!=""` and `=""` answer the entries Loki's pipeline keeps (24, 24, 36, 36 and
+  24 of 60, recorded with the pipeline oracle, stored_fields_structured_metadata_lines)
+  with `action` and `region` among their structured metadata, and the sums over
+  the same filters, by pod and by `action`, answer Loki's engine
+  (stored_fields_structured_metadata). Through the full HTTP route over the
+  fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0 with
+  LVP_RUN_ORACLES=1. With the declaration off the three filters that keep
+  entries answer 0 and `!="refund"` reports `action` as no metadata, as
+  profiles/label-filter-on-line-field describes; the metrics are equal either way.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -52,3 +69,10 @@ compare:
     With -structured-metadata-series-identity on a stack whose rows keep the
     line as sent: the entries whose stored field matches, the field among
     structuredMetadata; the same entries as Loki pushed with the metadata.
+    Unit proof: TestLogQuery_LabelFilterOnStoredFieldWithDeclaration
+    (internal/proxy: no row dropped on the buffered, streamed and windowed
+    paths, the field's category before and after a parser). Against Loki:
+    TestStoredFieldsStructuredMetadataMatchesLoki (internal/proxy: five label
+    filters before a parser and eleven metrics over them, equal to Loki's
+    recorded pipeline and engine answers over the fake VictoriaLogs and, with
+    LVP_RUN_ORACLES=1, VictoriaLogs v1.49.0 and v1.54.0).
