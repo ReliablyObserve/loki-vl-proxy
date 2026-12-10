@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -24,9 +25,14 @@ type fleetChain struct {
 
 func newFleetChain(t *testing.T, peers, token string, resolve bool, mutate func(*Config)) *fleetChain {
 	t.Helper()
+	return newFleetChainWith(t, peers, token, resolve, nil, mutate)
+}
+
+func newFleetChainWith(t *testing.T, peers, token string, resolve bool, lookup func(context.Context, string) ([]string, error), mutate func(*Config)) *fleetChain {
+	t.Helper()
 	vl := newFleetVL(t)
 	pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: "10.0.0.1:3100", DiscoveryType: "static", StaticPeers: peers, AuthToken: token,
-		ReplicationFactor: 1, Timeout: 50 * time.Millisecond, ResolvePeerAddrs: resolve})
+		ReplicationFactor: 1, Timeout: 50 * time.Millisecond, ResolvePeerAddrs: resolve, LookupHost: lookup})
 	t.Cleanup(pc.Close)
 	primary, compat := cache.New(time.Minute, 100), cache.New(time.Minute, 100)
 	t.Cleanup(primary.Close)
@@ -143,12 +149,18 @@ func TestFleetFlightChain_GuardedRequestsReachTheHandler(t *testing.T) {
 		}
 	})
 	t.Run("host name peer accepted by its resolved address", func(t *testing.T) {
-		c := newFleetChain(t, "10.0.0.1:3100,localhost:3100", token, true, nil)
+		lookup := func(_ context.Context, host string) ([]string, error) { // no system resolver in the test
+			if host == "proxy-b" {
+				return []string{"10.0.0.7"}, nil
+			}
+			return nil, errors.New("no such host")
+		}
+		c := newFleetChainWith(t, "10.0.0.1:3100,proxy-b:3100", token, true, lookup, nil)
 		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) && c.p.peerCache.HasPeerSource("127.0.0.1") == false {
+		for time.Now().Before(deadline) && !c.p.peerCache.HasPeerSource("10.0.0.7") {
 			time.Sleep(10 * time.Millisecond)
 		}
-		c.do("GET", "127.0.0.1:5000", token, nil)
+		c.do("GET", "10.0.0.7:5000", token, nil)
 		if c.reached.Load() != 1 {
 			t.Fatal("a peer listed by name was refused at its resolved address")
 		}
@@ -309,7 +321,7 @@ func TestFleetFlightServe_WriteDeadlinePerWrite(t *testing.T) {
 			released <- failed
 		}))
 		defer srv.Close()
-		conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+		conn, err := (&net.Dialer{}).Dial("tcp", strings.TrimPrefix(srv.URL, "http://")) // the test server on loopback
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -121,8 +121,14 @@ func TestFleetFlightGuardBucketRefillsAndBounds(t *testing.T) {
 		t.Fatal("another source shares the first one's budget")
 	}
 	now = now.Add(time.Second)
-	if !g.allow("a") || !g.allow("a") || g.allow("a") {
-		t.Fatal("one second refills the rate, no more")
+	// One second refills the rate (2 requests), no more.
+	for i := 0; i < 2; i++ {
+		if !g.allow("a") {
+			t.Fatalf("request %d after the refill was refused", i)
+		}
+	}
+	if g.allow("a") {
+		t.Fatal("one second refilled more than the rate")
 	}
 	for i := 0; i < fleetFlightMaxSources+50; i++ {
 		g.allow(string(rune('A'+i%26)) + time.Duration(i).String())

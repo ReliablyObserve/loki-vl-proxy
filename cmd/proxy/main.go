@@ -2626,6 +2626,12 @@ func startOTLPMetricsPusher(cfg otlpRuntimeConfig, m *metrics.Metrics, logger *s
 	return pusher.Stop
 }
 
+// fleetFlightChecksSources reports whether the fleet flight's source check reads the peers' addresses, so the peer cache
+// resolves the names it lists: only with the flight on and the check on.
+func fleetFlightChecksSources(cfg proxyRuntimeConfig) bool {
+	return cfg.fleetFlight && cfg.fleetFlightSourceCheck
+}
+
 func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 	clientAuth, err := buildClientAuth(cfg.authUsersFile, cfg.authCacheTTL, cfg.authMaxConcurrentVerifications)
 	if err != nil {
@@ -2717,7 +2723,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 	if cfg.peerSelf != "" && cfg.peerDiscovery != "" {
 		peerCache = cache.NewPeerCache(cache.PeerConfig{
 			SelfAddr:                 cfg.peerSelf,
-			ResolvePeerAddrs:         cfg.fleetFlight && cfg.fleetFlightSourceCheck,
+			ResolvePeerAddrs:         fleetFlightChecksSources(cfg),
 			SelfAZ:                   cfg.peerSelfAZ,
 			DiscoveryType:            cfg.peerDiscovery,
 			DNSName:                  cfg.peerDNS,

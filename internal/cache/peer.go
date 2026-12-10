@@ -83,6 +83,7 @@ type PeerCache struct {
 	peerAddrs    map[string]struct{} // addresses the peers' host names resolve to (peerSource)
 	resolving    atomic.Bool
 	resolveAddrs bool
+	lookupHost   func(ctx context.Context, host string) ([]string, error)
 	client       *http.Client
 	log          *slog.Logger
 	done         chan struct{}
@@ -207,7 +208,9 @@ type PeerConfig struct {
 	SelfAZ   string // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
 	// ResolvePeerAddrs resolves the peers listed by name to the addresses HasPeerSource accepts (the fleet flight's
 	// source check); off, no lookup runs.
-	ResolvePeerAddrs         bool
+	ResolvePeerAddrs bool
+	// LookupHost resolves a peer's name for ResolvePeerAddrs; nil uses the system resolver (tests inject one).
+	LookupHost               func(ctx context.Context, host string) ([]string, error)
 	DiscoveryType            string        // "dns", "srv", "http", "static", or "" (disabled)
 	DNSName                  string        // headless service DNS name (for "dns" mode)
 	SRVName                  string        // full SRV name e.g. "_loki-vl-proxy._tcp.ns.svc.cluster.local" (for "srv" mode)
@@ -320,6 +323,7 @@ func NewPeerCache(cfg PeerConfig) *PeerCache {
 	pc := &PeerCache{
 		selfAddr:     cfg.SelfAddr,
 		resolveAddrs: cfg.ResolvePeerAddrs,
+		lookupHost:   cfg.LookupHost,
 		selfAZ:       strings.TrimSpace(cfg.SelfAZ),
 		ring:         newHashRing(150),
 		client: &http.Client{
@@ -2018,7 +2022,11 @@ func (pc *PeerCache) resolvePeerAddrs(peers []string) {
 			return
 		default:
 		}
-		ips, err := lookupHostContext(ctx, host)
+		lookup := pc.lookupHost
+		if lookup == nil {
+			lookup = lookupHostContext
+		}
+		ips, err := lookup(ctx, host)
 		if err != nil {
 			continue
 		}
