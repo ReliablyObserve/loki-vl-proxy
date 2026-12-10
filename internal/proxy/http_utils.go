@@ -556,6 +556,7 @@ func (p *Proxy) fail(w http.ResponseWriter, r *http.Request, err error) int {
 // writeFailure writes err in shape (unless err's message has a shape of its
 // own) and logs it; it returns the status written.
 func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err error, shape errorShape) int {
+	noteTemplatePrefixError(ctx, err)
 	var (
 		status int
 		text   string

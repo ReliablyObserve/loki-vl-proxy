@@ -45,6 +45,18 @@ why: |
   limit error, never after the whole body). The series the error names is the first failing row read, which Loki
   chooses arbitrarily among the series failing at its first failing step as well.
 
+  Its labels are not arbitrary: Loki runs the stages after the parser on the line it rejected, so the series holds
+  what a trailing label_format writes (a template's label even when it renders empty, a rename's target in place of
+  its source, nothing for a rename of an absent label). The error named the series without them (`x` missing from
+  the series of `sum by (x) (bytes_over_time(... | json | label_format x="{{.app}}" [5m]))`, the perf smoke's F2 on
+  every run). Fixed: the check's lookup runs the stripped trailing stages over the failing row's labels with the
+  template evaluator (formatErrorLabels), and the template pipeline route, whose prefix read fails first for a root
+  that keeps a label_format label (`rate(... | json | label_format x="{{.app}}" [1m])`), runs its stages over the
+  series the prefix's error names (templatePrefixPipelineError, the series kept on the typed error). Held by
+  TestParserErrorFailFastMatchesLoki, which compares the labels of the series each error names with the recorded
+  Loki answer (same label names; label for label on the same stream; detected_level aside, which the engine oracle
+  does not derive at ingest), and on the stack by the perf smoke's error_series check, which F1-F3 declare.
+
   Open, owner decision: Loki as deployed with query sharding answers 400 for an instant
   `avg_over_time(... | json | unwrap duration_ms [1h]) by (app)` over the census data (I7: the error series named is
   a logfmt app), where the single engine (the oracle) answers 200 like the proxy, and it answers 200 for the same
@@ -77,7 +89,8 @@ compare:
   mode: exact
   fields: [status, error_text]
   expect: |
-    HTTP 400 on both with Loki's errorType and text (the series named of Loki's form); 200 with Loki's series and
+    HTTP 400 on both with Loki's errorType and text (the series named of Loki's form, with the labels a trailing
+    label_format writes); 200 with Loki's series and
     values where Loki answers (a sum without grouping under a line_format, a label or error filter, a drop, an
     unwrap that drops the rejected lines).
 gap:

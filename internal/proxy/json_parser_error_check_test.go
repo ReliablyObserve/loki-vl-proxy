@@ -575,3 +575,107 @@ func TestJSONErrorCheckBoundsFollowFlags(t *testing.T) {
 		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times; want 2 (it is not kept)", calls)
 	}
 }
+
+// The series a JSON parser error names carries the labels the label_format stages that end the pipeline write, as
+// Loki's error does (recorded Loki answers: internal/querycorpus TestParserErrorFailFastMatchesLoki): a template
+// writes its label even when it renders empty, a rename moves its source's value and writes nothing when the source
+// is absent, a line_format alone adds no label. Both routes that answer such an error are held: the check's lookup
+// (formatErrorLabels over the probe's trailing stages) and the template pipeline's prefix read
+// (templatePrefixPipelineError over its stages).
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorSeriesCarriesTrailingFormatLabels(t *testing.T) {
+	failing := func() map[string]string {
+		return map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol",
+			"app": "worker", "env": "production", "method": "GET"}
+	}
+	with := func(changes map[string]string, removed ...string) map[string]string {
+		out := failing()
+		for _, name := range removed {
+			delete(out, name)
+		}
+		for name, value := range changes {
+			out[name] = value
+		}
+		return out
+	}
+	templateRoutes := 0
+	for _, tc := range []struct {
+		query string
+		want  map[string]string // nil: no stage to run
+	}{
+		{`sum by (x) (bytes_over_time({env="production"} | json | label_format x="{{.app}}" [5m]))`, with(map[string]string{"x": "worker"})},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x=app [1m]))`, with(map[string]string{"x": "worker"}, "app")},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x=path [1m]))`, failing()},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.path}}" [1m]))`, with(map[string]string{"x": ""})},
+		{`sum(count_over_time({env="production"} | json | label_format x=path, y=method [1m]))`, with(map[string]string{"y": "GET"}, "method")},
+		{`sum by (app) (count_over_time({env="production"} | json | label_format x="const" [1m]))`, with(map[string]string{"x": "const"})},
+		{`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" | label_format x="{{.app}}" [1m]))`, with(map[string]string{"x": "worker"})},
+		{`sum by (x, y) (count_over_time({env="production"} | json | label_format x="{{.app}}", y="{{.method | upper}}" [1m]))`, with(map[string]string{"x": "worker", "y": "GET"})},
+		{`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [1m]))`, nil},
+		{`stddev(count_over_time({env="production"} | json [5m]))`, nil},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d probes, want 1", tc.query, len(probes))
+		}
+		if tc.want == nil {
+			if len(probes[0].formats) != 0 {
+				t.Errorf("%s: %d stages kept to run on the error's labels, want none", tc.query, len(probes[0].formats))
+			}
+			continue
+		}
+		got, err := formatErrorLabels(context.Background(), probes[0].formats, "not json", 1, failing())
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		if lokiSeriesString(got) != lokiSeriesString(tc.want) {
+			t.Errorf("%s: the error names %s, want %s", tc.query, lokiSeriesString(got), lokiSeriesString(tc.want))
+		}
+		// The template pipeline's prefix read of the same pipeline names the same series.
+		plan := templatePipelinePlanOf(strings.Replace(tc.query, "sum by (x) (", "(", 1), false)
+		if plan == nil {
+			continue
+		}
+		run, err := newTemplatePipelineRun(context.Background(), plan.stages)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		prefixErr, err := templatePrefixPipelineError(run, &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}, lokiPipelineError(failing()))
+		if err != nil || prefixErr == nil {
+			t.Fatalf("%s: prefix error %v, %v", tc.query, prefixErr, err)
+		}
+		if prefixErr.Error() != lokiPipelineError(tc.want).Error() {
+			t.Errorf("%s: the template route names %q, want %q", tc.query, prefixErr.Error(), lokiPipelineError(tc.want).Error())
+		}
+		templateRoutes++
+	}
+	if templateRoutes < 4 {
+		t.Errorf("%d shapes reached the template route's prefix error, want at least 4", templateRoutes)
+	}
+}
+
+// The slot of a nested prefix read keeps the pipeline error the error layer wrote under its context, and only that:
+// another error, or a write outside a prefix read, leaves it as it is.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestTemplatePrefixErrorSlot(t *testing.T) {
+	slot := &templatePrefixErrorSlot{}
+	ctx := context.WithValue(context.Background(), templatePrefixErrorKey{}, slot)
+	noteTemplatePrefixError(nil, lokiPipelineError(map[string]string{"__error__": "JSONParserErr"})) //nolint:staticcheck // a write without a context
+	noteTemplatePrefixError(context.Background(), lokiPipelineError(map[string]string{"__error__": "JSONParserErr"}))
+	noteTemplatePrefixError(ctx, &orderedJSONPipelineError{message: "no series"})
+	noteTemplatePrefixError(ctx, errLabelFormatSeries)
+	if slot.err.Load() != nil {
+		t.Fatalf("the slot holds %v, want nothing", slot.err.Load())
+	}
+	want := lokiPipelineError(map[string]string{"__error__": "JSONParserErr", "app": "a"})
+	noteTemplatePrefixError(ctx, want)
+	if got := slot.err.Load(); got != want || got.series["app"] != "a" {
+		t.Fatalf("the slot holds %v, want %v", got, want)
+	}
+}

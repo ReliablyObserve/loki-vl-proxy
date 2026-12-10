@@ -14,6 +14,7 @@ import (
 	fj "github.com/valyala/fastjson"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // BenchmarkJSONWrappedMetricHandler measures the query_range handler for JSON metrics under functions the ordered
@@ -202,4 +203,42 @@ func BenchmarkRawRowContextCheck(b *testing.B) {
 		})
 	}
 
+}
+
+// BenchmarkJSONErrorSeriesFormats measures what an error answer of a pipeline ending in a label_format costs on top of
+// the row's own evaluation: the trailing stages run once over the failing row's labels (formatErrorLabels), and the
+// template route's prefix error runs its stages once over the prefix's series (templatePrefixPipelineError).
+func BenchmarkJSONErrorSeriesFormats(b *testing.B) {
+	labels := map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol",
+		"app": "payment-service", "cluster": "us-east-1", "detected_level": "info", "env": "production", "service_name": "payment-service"}
+	query := `sum by (x) (bytes_over_time({env="production"} | json | label_format x="{{.app}}" [5m]))`
+	expr, err := logqlpkg.Parse(query)
+	if err != nil {
+		b.Fatal(err)
+	}
+	probe := jsonErrorProbes(expr)[0]
+	ctx := context.Background()
+	b.Run("lookup", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := formatErrorLabels(ctx, probe.formats, "level=info msg=ok", 1, labels); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("template-prefix", func(b *testing.B) {
+		plan := templatePipelinePlanOf(`rate({env="production"} | json | label_format x="{{.app}}" [1m])`, false)
+		run, err := newTemplatePipelineRun(ctx, plan.stages)
+		if err != nil {
+			b.Fatal(err)
+		}
+		builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+		prefix := lokiPipelineError(labels)
+		b.ReportAllocs()
+		for b.Loop() {
+			if got, err := templatePrefixPipelineError(run, builder, prefix); err != nil || got == nil {
+				b.Fatal(got, err)
+			}
+		}
+	})
 }

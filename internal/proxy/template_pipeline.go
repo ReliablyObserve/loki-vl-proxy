@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/template"
 	"time"
 
@@ -986,11 +987,54 @@ func (p *Proxy) newTemplatePrefixReader(r *http.Request, prefix string, forward 
 		refills: exposure != nil && exposure.filtersLineFields()}, nil
 }
 
-// templatePrefixFailure is a non-200 answer of the routes to a page: the answer the client gets, as it is.
+// templatePrefixFailure is a non-200 answer of the routes to a page: the answer the client gets, as it is. pipeline,
+// when set, is the client's answer instead: the prefix's pipeline error after the stages ran on its series
+// (templatePrefixPipelineError).
 type templatePrefixFailure struct {
-	code   int
-	header http.Header
-	body   []byte
+	code     int
+	header   http.Header
+	body     []byte
+	pipeline *orderedJSONPipelineError
+}
+
+// templatePrefixErrorKey keys the templatePrefixErrorSlot of a nested read of the template pipeline's prefix.
+type templatePrefixErrorKey struct{}
+
+// templatePrefixErrorSlot holds the pipeline error a nested read of the prefix answered, as the error layer wrote it
+// (noteTemplatePrefixError): its series is the prefix's failing sample, before the stages from the split.
+type templatePrefixErrorSlot struct {
+	err atomic.Pointer[orderedJSONPipelineError]
+}
+
+// noteTemplatePrefixError keeps err in the slot of the nested prefix read ctx belongs to, when it is a pipeline error
+// that names its series.
+func noteTemplatePrefixError(ctx context.Context, err error) {
+	if ctx == nil {
+		return
+	}
+	slot, ok := ctx.Value(templatePrefixErrorKey{}).(*templatePrefixErrorSlot)
+	if !ok {
+		return
+	}
+	if pipelineErr, isPipeline := asType[*orderedJSONPipelineError](err); isPipeline && pipelineErr.series != nil {
+		slot.err.Store(pipelineErr)
+	}
+}
+
+// templatePrefixPipelineError is Loki's pipeline error for a prefix read that failed with one: Loki runs the stages
+// after the parser on the failing line too, so the series its error names holds the labels a label_format writes (a
+// rename moves its source; recorded Loki answers: parser_error_failfast_loki_diff_test.go). The stages run on the
+// prefix's failing series as they run on every series (templateSeriesLabels); nil when they leave no error (a stage
+// drops the series or clears the error), and the prefix's answer stands.
+func templatePrefixPipelineError(run *templatePipelineRun, builder *orderedJSONMetricPlan, prefix *orderedJSONPipelineError) (*orderedJSONPipelineError, error) {
+	_, _, _, err := templateSeriesLabels(run, builder, prefix.series)
+	if pipelineErr, ok := asType[*orderedJSONPipelineError](err); ok {
+		return pipelineErr, nil
+	}
+	if err != nil && templateRequestFailure(run.ctx, err) {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (f *templatePrefixFailure) Error() string {
@@ -1223,6 +1267,8 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 	}
 	var failure *templatePrefixFailure
 	switch {
+	case errors.As(err, &failure) && failure.pipeline != nil:
+		return p.fail(w, r, failure.pipeline), true
 	case errors.As(err, &failure):
 		writeTemplatePrefixFailure(w, failure)
 		return failure.code, true
@@ -1655,7 +1701,9 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 		}
 		query = sum.String()
 	}
+	slot := &templatePrefixErrorSlot{}
 	child := cloneMetricQueryRequest(r, query)
+	child = child.WithContext(context.WithValue(child.Context(), templatePrefixErrorKey{}, slot))
 	buf := &bufferedResponseWriter{header: make(http.Header)}
 	if isRange {
 		p.handleQueryRange(buf, child)
@@ -1663,7 +1711,15 @@ func (p *Proxy) templateSeriesMetric(r *http.Request, plan *templatePipelinePlan
 		p.handleQuery(buf, child)
 	}
 	if buf.code != 0 && buf.code != http.StatusOK {
-		return nil, &templatePrefixFailure{code: buf.code, header: buf.header, body: buf.body}
+		failure := &templatePrefixFailure{code: buf.code, header: buf.header, body: buf.body}
+		if prefixErr := slot.err.Load(); prefixErr != nil && buf.code == http.StatusBadRequest {
+			pipelineErr, err := templatePrefixPipelineError(run, builder, prefixErr)
+			if err != nil {
+				return nil, err
+			}
+			failure.pipeline = pipelineErr
+		}
+		return nil, failure
 	}
 	var answer templateSeriesAnswer
 	if err := json.Unmarshal(buf.body, &answer); err != nil {

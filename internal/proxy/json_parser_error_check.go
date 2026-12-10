@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,6 +62,10 @@ type jsonErrorProbe struct {
 	// under its sum when the sum pushes its grouping down (Loki's parser hints).
 	plan           *orderedJSONMetricPlan
 	window, offset time.Duration
+	// formats are the line_format and label_format stages that end the pipeline, held only when a label_format is
+	// among them: the plan runs without them (withoutTrailingFormatStages), and they run on the failing row's labels
+	// before its error is written, since the series Loki names carries the labels they write.
+	formats []logqlpkg.Stage
 }
 
 // jsonErrorProbes returns the range aggregations in expr whose JSON parser
@@ -130,7 +135,12 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 	if !ok || plan.parser != "json" || plan.noLabels || plan.preserveError || plan.dropsParserErrors() {
 		return jsonErrorProbe{}, false
 	}
-	return jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}, true
+	probe := jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}
+	if formatted {
+		pipeline := ra.Inner.(*logqlpkg.LogQuery).Pipeline
+		probe.formats = pipeline[len(stripped.Inner.(*logqlpkg.LogQuery).Pipeline):]
+	}
+	return probe, true
 }
 
 // withoutTrailingFormatStages is the range aggregation without the line_format and label_format stages that end
@@ -950,9 +960,16 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 		if !ok || !c.jsonVisible(ts, probe, last) {
 			continue
 		}
-		if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
-			return jsonFoundError{ts: ts, err: pipelineErr}, true, nil
+		labels := p.orderedJSONRowErrorLabels(ctx, plan, row)
+		if labels == nil {
+			continue
 		}
+		if len(probe.formats) > 0 {
+			if labels, err = formatErrorLabels(ctx, probe.formats, row["_msg"], ts, labels); err != nil {
+				return jsonFoundError{}, false, err
+			}
+		}
+		return jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, true, nil
 	}
 	if err := scanner.Err(); err != nil {
 		return jsonFoundError{}, false, err
@@ -963,6 +980,35 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 // orderedJSONRowPipelineError is Loki's pipeline error for a stored row the
 // plan evaluates, or nil when Loki makes no failing sample of it.
 func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) *orderedJSONPipelineError {
+	if labels := p.orderedJSONRowErrorLabels(ctx, plan, row); labels != nil {
+		return lokiPipelineError(labels)
+	}
+	return nil
+}
+
+// formatErrorLabels runs the line_format and label_format stages that end a probe's pipeline over a failing row's
+// labels, with the shared template evaluator: Loki's pipeline runs them on a line its parser rejected, so the series
+// its error names holds what they write (recorded Loki answers: parser_error_failfast_loki_diff_test.go). A rename
+// moves its source's value and writes nothing when the source is absent; a template writes its label even when it
+// renders empty. The line they read is the row's line. A template limit or a canceled request fails the lookup.
+func formatErrorLabels(ctx context.Context, stages []logqlpkg.Stage, line string, ts int64, labels map[string]string) (map[string]string, error) {
+	run, err := newTemplatePipelineRun(ctx, stages)
+	if err != nil {
+		return nil, err
+	}
+	e := &templatePipelineEntry{ts: strconv.FormatInt(ts, 10), ns: ts, line: line, labels: make(map[string]templateLabel, len(labels))}
+	for name, value := range labels {
+		e.labels[name] = templateLabel{value: value}
+	}
+	if _, err := run.apply(e); err != nil {
+		return nil, err
+	}
+	return e.flat(), nil
+}
+
+// orderedJSONRowErrorLabels is the labels of the failing sample Loki makes of a stored row the plan evaluates, or nil
+// when it makes none.
+func (p *Proxy) orderedJSONRowErrorLabels(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) map[string]string {
 	dropIngestUnpackedFields(row)
 	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(row, desc, map[string][]metadataFieldExposure{})
@@ -987,7 +1033,7 @@ func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJS
 	if err != nil || !keep || labels["__error__"] == "" {
 		return nil
 	}
-	return lokiPipelineError(labels)
+	return labels
 }
 
 // jsonStripResponse applies strip to a 200 stats answer; when the answer held
