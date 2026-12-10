@@ -415,6 +415,59 @@ and `-probes.json`.
 - The VictoriaLogs container's restart count is recorded before and after. A
   run that spans a restart is marked `INVALID` and must be repeated; never
   attribute its errors to either build.
+- The Loki container's restart count is read when a profile's Loki is ready and
+  after each set (`pr_smoke.check_loki_survived`). Loki 3.7.10 can exit on its
+  own with a nil-pointer panic in the pattern ingester's push tee
+  (grafana/loki#23075) and Docker restarts it; a pass that spans that restart
+  stops the run as not completed, with `measure-<profile>-backends.json` and
+  both backends' log tails. A seed during which Loki exited, or whose push Loki
+  answered with its push deadline (a 5xx naming `DeadlineExceeded`, seen while
+  the ingester flushed a seed checkpoint; the generator exits with
+  `LOKI_PUSH_DEADLINE_EXIT`, 75), is done again on a
+  fresh stack (`down -v`, `up`), at most `SEED_ATTEMPTS` (3) times
+  (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
+  in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
+  Loki and VictoriaLogs never hold different copies of a line; a seed that
+  finished on a Loki that restarted is done again too, so the first profile
+  runs on the process the seed wrote to. A Loki moved to a profile
+  (`set_profile`) that exits on its own is recreated on the same data, at most
+  `PROFILE_ATTEMPTS` (3) times (`profile-<profile>-attemptN-*`). Any other
+  failure, a Loki killed for memory (no `panic:` line in its log) included,
+  ends the run at once. Every profile pass
+  leaves `profile-<profile>-backends.json` and the log tails, also when it
+  went well, so an empty or slow Loki answer can be read against Loki's log.
+- The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
+  (in the project's generated overlay; the shared e2e config is unchanged):
+  gRPC messages between its querier and frontend may reach 128 MiB (a sharded
+  inner result of B2 at 1h is 93 MB, and a full hour split of B2 at 6h, step
+  10 s, is 68 MB; at 64 MiB those requests timed out at 180 s instead of
+  answering in seconds). Only `pr_smoke.py` writes that overlay;
+  the weekly `daily.py` run does not.
+- A stitched Loki reference (Loki could not answer the whole request) reads
+  each piece in its own correctness spelling: pieces of one split interval
+  under a shared spelling would be answered from the results-cache entry the
+  first of them stored, and the stitch would rightly fail as not computed.
+- A Loki reference lower than every build at the same points (a point Loki
+  leaves out counts as 0), where the builds differ from it in values or points
+  only, is read once more with a fresh spelling
+  (`perf_matrix.lower_reference_reread`): the row keeps
+  `lower_reference_reread` with those points (up to 50), Loki's second answer
+  at them, whether it now equals the builds, and Loki's own statistics of both
+  reads (`data.stats` without the cache block). Evidence only: the verdict is
+  the first reference's, and the read is not one of the row's `extra_reads`.
+- Loki answers `detected_labels` for a window in its newest hours from its
+  ingesters only, and the seed's final `/flush` (`chunk_retain_period: 0s`)
+  empties them: after it, `drilldown detected labels` 1h got `{}` from Loki
+  and had no Loki answer to compare. A shape's `pre_flush_loki_ranges` (only
+  that shape, only 1h) sends its Loki requests at those ranges once every line
+  is in and before the flush, while the ingesters hold the window as a live
+  Loki's do: every matrix, confirm and refresh window of the seeding profile
+  (`pr_smoke.pre_flush_loki_requests`, `Stack.before_flush`,
+  `pre-flush-loki.json`). The matrix answers those Loki requests from the
+  recorded replies (row `loki_source: "pre-flush"`, Loki's timing is the
+  recorded one) only for the same URL and headers and a 200 answer; any other
+  request is sent to Loki as before. The builds are measured as always and
+  compared with that answer.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
 

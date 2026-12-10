@@ -64,7 +64,7 @@ compare:
     Loki's samples at every step, the values equal to 1e-9 relative.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#1437"
   impact: explore-visible
   effort: M
   area: 'internal/proxy unwrap_samples.go (deviationBucketStats, deviationPartials, mergeDeviationBuckets, unwrapWindowBuckets), range_metric_compat.go (handleStatsCompatRange for a stats query answered as translated), metric_binary.go (logRangeFunctions); internal/queryplan/lower route.go (routeUnwrapOps)'

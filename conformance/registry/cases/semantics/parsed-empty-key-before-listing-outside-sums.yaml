@@ -1,0 +1,44 @@
+id: semantics/parsed-empty-key-before-listing-outside-sums
+title: Before the stream label names are listed, an empty parsed key over a stream label is still compared outside a sum (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  semantics/parsed-empty-key-before-stream-label-listing fixed the sums whose unpack now keeps the stored fields. Every
+  other shape keeps the earlier text: before the proxy has listed the tenant's stream label names, VictoriaLogs'
+  unpack writes the empty value over the stored stream label, and the comparison reads it.
+
+  Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0):
+    - log queries over a number comparison, which drop the lines Loki keeps;
+    - a metric without a sum, `sum without`, and the instant request of a sum grouped by the compared key
+      (`sum by (status)`; its range reads keep the stored fields, quality/numeric-filter-unpack-projection);
+    - a sum over an unwrap (`sum by (method) (sum_over_time(... | unwrap n [5m]))`);
+    - not an empty key but the same listing: log queries over a key with a number under a stream label of its name
+      (`{app="b"} | json | status >= 500`), which Loki compares by the stream label.
+  These match Loki once the names are listed, apart from the label differences of
+  semantics/parsed-empty-key-extracted-series-label and semantics/parsed-empty-key-extracted-log-label.
+
+  Keeping the stored fields outside a sum is not a fix: the row then holds the stored value under the parsed key, and the
+  answer gained <key>_extracted="<stored value>", which Loki never writes (measured and rejected, 2026-12-07).
+request:
+  scope: query-grammar
+  entry: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the cold runs over apps w, b, f and l'
+  setup: 'Send {app="w"} | json | status >= 500 to a proxy that has not listed the tenant''s stream label names.'
+compare:
+  mode: exact
+  fields: [status, streams, series labels, values]
+  expect: 'Loki''s lines and series, which compare the stream label where the parsed key is empty.'
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower (the unpack of a parser stage); internal/proxy/plain_stream_labels.go (the background listing)'
+  loki: 'the stream label is compared; the parsed empty key is status_extracted'
+  proxy: 'before the listing, the parsed empty key, which drops the line'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, held in jsonNumberInstantKnown)'
+  clusters: []
+  visual: none
+  visual_reason: 'the stack lists the stream label names before its panels load; the difference shows only on a proxy that has not listed them'

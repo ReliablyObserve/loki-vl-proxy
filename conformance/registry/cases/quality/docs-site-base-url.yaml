@@ -1,0 +1,27 @@
+id: quality/docs-site-base-url
+title: 'The documentation site is built for the path GitHub Pages serves it at'
+pending: true
+proves:
+  - docs-site-published-path
+consumer: operator
+why: |
+  The Docusaurus baseUrl was the repository name with its capitals, /Loki-VL-proxy/, while GitHub Pages serves the
+  site at the lowercased name, so the published documentation did not load and its links were broken (issue #353).
+request:
+  scope: build
+  entry: 'go test ./test/ciworkflows -run "^TestDocsSiteBaseURLIsThePagesPath$"'
+compare:
+  mode: exact
+  expect: |
+    website/docusaurus.config.ts sets baseUrl to the lowercased repository name of go.mod, /loki-vl-proxy/.
+gap:
+  status: fixed
+  fixed_by: "09d3730b8"
+  impact: edge
+  effort: S
+  area: 'website/docusaurus.config.ts baseUrl'
+  loki: 'n/a (the project documentation site)'
+  proxy: 'the site was built for /Loki-VL-proxy/ and did not load at /loki-vl-proxy/'
+  planned_test: 'TestDocsSiteBaseURLIsThePagesPath (test/ciworkflows, lint job and unit shard rest)'
+  note: 'Reported in issue #353. Fixed by a direct commit before pull requests were required (09d3730b8), so fixed_by names the commit.'
+  clusters: []

@@ -142,7 +142,7 @@ func numericFilterErrorFixture(p *queryplan.Plan) metricFixture {
 // The filters the plan does not yet hold to Loki's error (numericFilterErrorOpenQueries) keep their recorded
 // difference. The Loki engine's answers and VictoriaLogs' are recorded (LVP_RUN_ORACLES=1 records them).
 //
-// conformance: semantics/label-filter-numeric-error-label
+// conformance: semantics/label-filter-numeric-error-label, semantics/log-volume-numeric-filter-keeps-unconvertible-line
 func TestNumericFilterErrorMetricMatchLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	var queries []metricQuery

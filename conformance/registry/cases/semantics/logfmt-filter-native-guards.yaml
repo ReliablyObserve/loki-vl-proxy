@@ -1,0 +1,71 @@
+id: semantics/logfmt-filter-native-guards
+title: A grouped-by-detected_level count over `| logfmt` with a label filter (`K!=""`, `K="v"`, `K=~"re"`) is counted natively by one VictoriaLogs scan that marks the rows it could read differently, and answers Loki's series
+pending: true
+proves:
+  - parser-logfmt
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: drilldown
+why: |
+  Reported in issue #2118. Logs Drilldown's volume panels send `sum by
+  (detected_level) (count_over_time({...} | logfmt | K!="" [1m]))` (and the
+  `K="v"` and `K=~"re"` spellings). The proxy first ran a grammar probe over
+  the window to learn whether VictoriaLogs' `unpack_logfmt` and Loki's logfmt
+  parser read every line alike, which cost 0.5-2.5 s on a 6 h to 24 h range
+  where Loki answers in 25-125 ms.
+
+  The class (internal/proxy/logfmt_filter_class.go) replaces the probe with
+  in-scan marking: one VictoriaLogs scan unpacks the key, marks the rows the
+  two parsers can read differently (a stored field of the key's name, a leading
+  space, an alias word of an underscored key, an empty or unusual value, an
+  apostrophe, a duplicate key, a quote that never closes) and counts the clean
+  rows per bucket; the buckets that hold a marked row are read by the exact row
+  evaluator. A window whose first lines already read differently is answered by
+  the row evaluator at once, as before. Held to Loki 3.7.10's recorded answers
+  over the forward-order table on VictoriaLogs v1.49.0 and v1.54.0
+  (TestLogfmtFilterClassGuardsMatchRecordedLoki).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (detected_level) (count_over_time({app="logfmt-filter-guards"} | logfmt | caller!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (detected_level) (count_over_time({app="logfmt-filter-guards"} | logfmt | caller="a.go:1" [1m]))'
+      - query: 'sum by (detected_level) (count_over_time({app="logfmt-filter-guards"} | logfmt | caller=~"a.*" [1m]))'
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values, dirty rows included. Unit proof
+    against Loki's own answers: TestLogfmtFilterClassGuardsMatchRecordedLoki.
+    Real Loki 3.7.10: TestCompat_Issue1937ShapesLikeLoki (shapes i-ne and i-re).
+gap:
+  status: fixed
+  note: 'Reported in issue #2118.'
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
+  loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
+  proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
+  planned_test: 'TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
+  fixed_by: "#2130"
+  clusters: []
+  visual: none
+  visual_reason: 'the answer is the same series and values; the visual proof is the real-Grafana timing table in the pull request'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'the scan evaluates the dirty-row guards on every row; cold 6 h and 24 h stay above 2x Loki at the VictoriaLogs floor (direct VictoriaLogs timing of the same query in the pull request)'
+    follow_up: 'a window certificate that drops guards whose hazard no row of a stored window holds (proxy index layer)'

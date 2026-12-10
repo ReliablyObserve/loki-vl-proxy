@@ -1,0 +1,39 @@
+id: semantics/parsed-empty-key-extracted-log-label
+title: A log line with an empty parsed key lacks Loki's empty label (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Over a stream {app="w", status="502"} with the line {"status":"","method":"GET"}, Loki's entry of
+  `{app="w"} | json | status >= 500` carries status_extracted="". The proxy's entry has the same line and the stream
+  label, and no status_extracted label. Over a line with an empty key and no stored field of the name, Loki writes
+  status="" and the proxy leaves the label out.
+
+  The proxy writes no <key>_extracted label with a value Loki does not have
+  (TestJSONNumberFilterInstantMatchesLoki asserts it on every run).
+
+  Recorded by TestJSONNumberFilterInstantMatchesLoki (Loki engine, VictoriaLogs v1.49.0 and v1.54.0) over apps w, f
+  and g, before and after the stream label listing. Before it, some of these queries also return other lines
+  (semantics/parsed-empty-key-before-listing-outside-sums).
+request:
+  scope: query-grammar
+  entry: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus): the log rows over apps w, f and g'
+  setup: 'Send {app="w"} | json | status >= 500 over a stream whose status label is also an empty JSON key.'
+compare:
+  mode: exact
+  fields: [streams.stream, streams.values]
+  expect: 'Loki''s labels per entry, the empty ones included.'
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'the entry labels of a log answer over a parser (internal/proxy log rows)'
+  loki: 'the entry carries status_extracted="" (or status="" with no stored field)'
+  proxy: 'the entry has no such label'
+  planned_test: 'TestJSONNumberFilterInstantMatchesLoki (internal/querycorpus, held in jsonNumberInstantKnown)'
+  clusters: []
+  visual: none
+  visual_reason: 'a label with an empty value is not shown in the Grafana log details; the difference is in the API entry only'

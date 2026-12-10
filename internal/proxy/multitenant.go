@@ -17,6 +17,12 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
+// multiTenantRequest is whether r names more than one tenant, so handleMultiTenantFanout answers it per tenant.
+func multiTenantRequest(r *http.Request) bool {
+	orgID := strings.TrimSpace(r.Header.Get("X-Scope-OrgID"))
+	return hasMultiTenantOrgID(orgID) && len(splitMultiTenantOrgIDs(orgID)) > 0
+}
+
 func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, endpoint string) bool {
 	orgID := strings.TrimSpace(r.Header.Get("X-Scope-OrgID"))
 	if !hasMultiTenantOrgID(orgID) {
@@ -402,6 +408,9 @@ func parseDetectedLineLimit(r *http.Request) int {
 func (p *Proxy) multiTenantCacheKey(r *http.Request, endpoint string) (string, bool) {
 	if r.Method != http.MethodGet {
 		return "", false
+	}
+	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
+		return "", false // a template that calls now: the merged answer depends on when it ran
 	}
 	if endpoint == "patterns" || endpoint == "index_stats" || endpoint == "volume" || endpoint == "volume_range" || endpoint == "detected_labels" || endpoint == "detected_fields" || endpoint == "detected_field_values" || endpoint == "series" || endpoint == "labels" || endpoint == "label_values" || endpoint == "query" || endpoint == "query_range" {
 		key := "mt:" + endpoint + ":" + r.Header.Get("X-Scope-OrgID") + ":" + r.URL.RawQuery

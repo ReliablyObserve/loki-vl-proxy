@@ -120,11 +120,13 @@ func UnwrapPatternWithoutInfinity(conv string) string {
 
 // UnwrapPlainConvert returns the pipes that convert a plain unwrapped value into
 // UnwrapValueAlias. The math pipe does not read "infinity" (it reads inf): the
-// word is shortened on a copy, for the rows infinityIf selects.
+// word is shortened on a copy, for the rows infinityIf selects. It adds 0: Loki
+// reads an unwrapped negative zero as +0, and in float64 -0 + 0 is +0, so every
+// aggregation and a product computed after it (`* -1`) start from Loki's zero.
 func UnwrapPlainConvert(field, infinityIf string) string {
 	return " | copy " + strconv.Quote(field) + " as __lvp_n" +
 		" | replace_regexp if (" + infinityIf + `) ("(?i)inity$","") at __lvp_n` +
-		" | math __lvp_n as " + UnwrapValueAlias
+		" | math __lvp_n + 0 as " + UnwrapValueAlias
 }
 
 // UnwrapFilterPipe is what the range filter of the gate (UnwrapInRange) follows.

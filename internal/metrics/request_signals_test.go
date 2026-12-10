@@ -111,7 +111,7 @@ func TestRequestSignalsExporterParityAndCardinality(t *testing.T) {
 // conformance: observability-cache-reuse-signals
 func TestRequestSignalRecordersDoNotAllocate(t *testing.T) {
 	m := NewMetrics()
-	hits, misses := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
+	hits, misses, shared := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
 	if allocs := testing.AllocsPerRun(100, func() {
 		m.RecordRequestTimeShape(0, TimeShapeEndFresh, TimeShapeStartMinute)
 		m.RecordFreshnessBypass("query_range")
@@ -121,29 +121,32 @@ func TestRequestSignalRecordersDoNotAllocate(t *testing.T) {
 		m.RecordPatternsForwardFailure(PatternsForwardStatus)
 		hits.Add(1)
 		misses.Add(1)
+		shared.Add(1)
 	}); allocs != 0 {
 		t.Fatalf("%v allocations per run", allocs)
 	}
 }
 
-// The endpoint answer-cache counters are the pre-seeded series of
-// loki_vl_proxy_cache_hits_by_endpoint and _misses_by_endpoint, and leave the
+// The endpoint answer-cache counters are the series of
+// loki_vl_proxy_cache_hits_by_endpoint, _misses_by_endpoint and _shared_by_endpoint, and leave the
 // cache totals alone; the canceled client error reason is pre-seeded.
 //
 // conformance: observability-cache-reuse-signals
 func TestEndpointCacheCountersAndCanceledReason(t *testing.T) {
 	m := NewMetrics()
-	hits, misses := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
-	again, _ := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
-	if hits != again {
+	hits, misses, shared := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
+	again, _, sharedAgain := m.EndpointCacheCounters("query_range", "/loki/api/v1/query_range")
+	if hits != again || shared != sharedAgain {
 		t.Fatal("counters resolved twice differ")
 	}
 	hits.Add(2)
 	misses.Add(1)
+	shared.Add(3)
 	body := scrape(m)
 	for _, line := range []string{
 		`loki_vl_proxy_cache_hits_by_endpoint{system="loki",direction="downstream",endpoint="query_range",route="/loki/api/v1/query_range"} 2`,
 		`loki_vl_proxy_cache_misses_by_endpoint{system="loki",direction="downstream",endpoint="query_range",route="/loki/api/v1/query_range"} 1`,
+		`loki_vl_proxy_cache_shared_by_endpoint{system="loki",direction="downstream",endpoint="query_range",route="/loki/api/v1/query_range"} 3`,
 		`loki_vl_proxy_cache_hits_total 0`,
 		`loki_vl_proxy_cache_misses_total 0`,
 		`reason="canceled"`,
@@ -151,5 +154,47 @@ func TestEndpointCacheCountersAndCanceledReason(t *testing.T) {
 		if !strings.Contains(body, line) {
 			t.Fatalf("scrape lacks %s", line)
 		}
+	}
+}
+
+// Client requests and calls to VictoriaLogs are counted by direction, endpoint and outcome, with a fixed outcome set;
+// the counters of one series add up.
+//
+// conformance: observability-metrics-histograms-and-labels
+func TestRequestOutcomesExposition(t *testing.T) {
+	m := NewMetrics()
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeServerError)
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeServerError)
+	m.RecordDownstreamOutcome("query", RequestOutcomeClientCanceled)
+	m.RecordUpstreamOutcome("vl", "select_logsql_query", RequestOutcomeProxyCanceled)
+	m.RecordUpstreamOutcome("", "select_logsql_query", RequestOutcomeSuccess)
+	body := scrape(m)
+	for _, line := range []string{
+		"# TYPE loki_vl_proxy_request_outcomes_total counter",
+		`loki_vl_proxy_request_outcomes_total{system="loki",direction="downstream",endpoint="query_range",outcome="server_error"} 2`,
+		`loki_vl_proxy_request_outcomes_total{system="loki",direction="downstream",endpoint="query",outcome="client_canceled"} 1`,
+		`loki_vl_proxy_request_outcomes_total{system="vl",direction="upstream",endpoint="select_logsql_query",outcome="proxy_canceled"} 1`,
+	} {
+		if !strings.Contains(body, line) {
+			t.Fatalf("scrape lacks %s", line)
+		}
+	}
+	var nilMetrics *Metrics
+	nilMetrics.RecordDownstreamOutcome("query", RequestOutcomeSuccess) // safe without metrics
+}
+
+// Counting an outcome builds no string: a client request and each VictoriaLogs call cost no allocation once their
+// series exists.
+//
+// conformance: observability-metrics-histograms-and-labels
+func TestRequestOutcomeRecordersDoNotAllocate(t *testing.T) {
+	m := NewMetrics()
+	m.RecordDownstreamOutcome("query_range", RequestOutcomeSuccess)
+	m.RecordUpstreamOutcome("vl", "select_logsql_query", RequestOutcomeProxyCanceled)
+	if allocs := testing.AllocsPerRun(100, func() {
+		m.RecordDownstreamOutcome("query_range", RequestOutcomeSuccess)
+		m.RecordUpstreamOutcome("vl", "select_logsql_query", RequestOutcomeProxyCanceled)
+	}); allocs != 0 {
+		t.Fatalf("%v allocations per run", allocs)
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -108,6 +109,7 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 	recordUpstreamCall(ctx, system, requestType, statusCode, duration, err != nil)
 
 	p.metrics.RecordUpstreamRequest(system, requestType, observedRoute, statusCode, duration)
+	p.metrics.RecordUpstreamOutcome(system, requestType, metrics.RequestOutcome(statusCode, statusCode == 499 && proxyCanceled(ctx)))
 	if system == "vl" {
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
@@ -472,6 +474,9 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err := refuseDrilldownCacheOnly(ctx); err != nil {
 		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // ended before it was sent: no VictoriaLogs call to send or record
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {
@@ -524,6 +529,9 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	}
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
+		if p.abandonedByProxy(ctx, path, duration) {
+			return nil, err
+		}
 		mappedStatus := upstreamErrorStatus(ctx, err)
 		p.observeUpstreamFailure(ctx, http.MethodGet, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		if shouldRecordBreakerFailure(ctx, err) {
@@ -594,7 +602,11 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 	// cannot vouch for in the same stats pass (json_parser_error_check.go).
 	var stripJSONMarks func([]byte) ([]byte, []jsonErrorHit, error)
 	if fetch, _ := ctx.Value(statsExtentFetchKey{}).(bool); !fetch {
-		params, stripUnwrapCounter, _ = unwrapCheckFrom(ctx).countingStatsQuery(path, params)
+		var projection string
+		params, stripUnwrapCounter, projection, _ = unwrapCheckFrom(ctx).countingStatsQuery(path, params)
+		if projection != "" {
+			p.observeInternalOperation(ctx, statsUnpackProjectionOperation, projection, 0)
+		}
 		params, stripJSONMarks, _ = jsonErrorCheckFrom(ctx).jsonCountingStatsQuery(ctx, path, params)
 		// Loki's structured-metadata series (metadata_series.go), ahead of the extent cache, which keys the rebuilt query.
 		var err error
@@ -652,6 +664,9 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	if err := refuseDrilldownCacheOnly(ctx); err != nil {
 		return nil, err // a cache-only evaluation (drilldown_chart_partial.go)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // ended before it was sent: no VictoriaLogs call to send or record
+	}
 	if st := serviceNameRouteOf(ctx); st != nil {
 		// A read of a log query the service_name stream filter narrows (service_name_route.go).
 		return p.sendServiceNameRouted(ctx, st, path, params, func(c context.Context, ps url.Values) (*http.Response, error) {
@@ -698,6 +713,9 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 	duration := time.Since(start)
 	if err != nil {
 		err = p.sanitizeUpstreamError(err)
+		if p.abandonedByProxy(ctx, path, duration) {
+			return nil, err
+		}
 		mappedStatus := upstreamErrorStatus(ctx, err)
 		p.observeUpstreamFailure(ctx, http.MethodPost, path, params, u.Hostname(), serverPort, mappedStatus, duration, err)
 		return nil, err

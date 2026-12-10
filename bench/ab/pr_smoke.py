@@ -76,6 +76,7 @@ cold reuse across sets (step 4) only applies within one Loki process, so each sh
 sets and the merge leaves it as it is.
 """
 import argparse
+import base64
 import json
 import math
 import os
@@ -126,6 +127,44 @@ def matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, extr
     return cmd
 
 
+def pre_flush_loki_requests(plans, runs, sel, spec, args, profile, loki):
+    """(url, headers) of every Loki request the matrix, confirm and refresh passes of `profile` will send for a
+    shape's pre_flush_loki_ranges (perf_matrix.read_pre_flush_loki): one per run window of each pass."""
+    cells, out = selection.cells_of(sel), []
+    for plan, (run_profile, name, names) in zip(plans, runs):
+        if run_profile != profile:
+            continue
+        for shape in spec["sets"][name]["shapes"]:
+            if names and shape["name"] not in names or not shape.get("pre_flush_loki_ranges"):
+                continue
+            ranges = cells.get(f"{name}/{shape['name']}") or shape.get("ranges") or args.ranges
+            for rng in [r for r in ranges if r in shape["pre_flush_loki_ranges"]]:
+                secs, step = spec["ranges"][rng]
+                query = perf_matrix.shape_query(shape, step)
+                passes = [(plan["end"], args.runs, 0), (plan["confirm_end"], args.confirm_runs, 0)]
+                if args.refresh_s:
+                    passes.append((plan["refresh_end"], args.refresh_runs, args.refresh_s))
+                for end, count, refresh_s in passes:
+                    for run in range(count):
+                        run_end = perf_matrix.run_end_for(end, shape, rng, run, count, refresh_s)
+                        out.append((perf_matrix.request_url(loki, shape, query, secs, step, run_end),
+                                    perf_matrix.request_headers(shape)))
+    return out
+
+
+def capture_pre_flush_loki(requests, path, profile, tenant="0", timeout=180):
+    """Send `requests` to Loki and keep the replies in `path` (Stack.before_flush: every line is in, nothing is
+    flushed yet). A failed or empty reply is kept as it came: the matrix refuses it and asks Loki itself."""
+    replies = []
+    for url, headers in requests:
+        status, body, seconds, at, _ = perf_matrix.request_full(url, headers, tenant, timeout)
+        replies.append({"url": url, "headers": headers, "status": status, "seconds": round(seconds, 3), "at": at,
+                        "body_b64": base64.b64encode(body).decode()})
+    with open(path, "w") as f:
+        json.dump({"profile": profile, "replies": replies}, f)
+    stack.log(f"Loki before the flush: {sum(r['status'] == 200 for r in replies)} of {len(replies)} answered")
+
+
 def raw_path(out, set_name, profile="", suffix=""):
     """The raw file of a set's pass: raw-<set>[-<profile>][<suffix>].json."""
     return os.path.join(out, f"raw-{set_name}{'-' + profile if profile else ''}{suffix}.json")
@@ -143,6 +182,8 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     if profile:
         tag = f"-{profile}{tag}"
         extra = [*extra, "--profile", profile]
+        if getattr(args, "pre_flush_loki", {}).get(profile):
+            extra = [*extra, "--pre-flush-loki", args.pre_flush_loki[profile]]
     for name in unlike:
         extra = [*extra, "--not-like-for-like", name]
     raw = os.path.join(out, f"raw-{set_name}{tag}.json")
@@ -521,7 +562,21 @@ def stitched_reference_problems(ref, shape, query, secs, step, end, loki_url):
                 and type(receipt.get("response_bytes")) is int and 0 < receipt["response_bytes"] <= perf_matrix.CORRECTNESS_BODY_CAP
                 and re.fullmatch(r"[0-9a-f]{64}", receipt.get("body_sha256") or "")
                 and (not computed or projected is not None and receipt.get("cache") == projected and receipt.get("reference_skip") == ""))
-    if not all(read(p, actual, p["start"], p["end"]) for p in pieces) or ref.get("cache") != report.sum_cache(
+    # Each piece is read in its own spelling: the record's for the first, and for a correctness read (the measured
+    # spelling is the query itself) a new suffix spelling for every later one, none shared, so no piece can be
+    # answered from a results-cache entry another piece of the read stored in the same split interval.
+    spellings = [p.get("actual_query") for p in pieces]
+    def suffix(text):
+        return (isinstance(text, str) and text.startswith(query) and len(text) == len(query) + 128
+                and not set(text[len(query):]) - {" ", "\t"})
+    if actual == query:
+        spelled_wrong = any(s != query for s in spellings)
+    else:
+        spelled_wrong = (spellings[0] != actual or ref.get("correctness_query_mode") != "space-tab-suffix-128"
+                         or len(set(spellings)) != len(spellings) or not all(suffix(s) for s in spellings))
+    if spelled_wrong:
+        return problem
+    if not all(read(p, p["actual_query"], p["start"], p["end"]) for p in pieces) or ref.get("cache") != report.sum_cache(
             [{"cache": p["cache"]} for p in pieces]):
         return problem
     # The joined answer holds every piece's points, once: the pieces share no grid point and the join rejects a
@@ -1244,6 +1299,19 @@ def reuse_per_profile(summaries):
     return summaries
 
 
+def check_loki_survived(st, profile, set_name, before):
+    """Raise when Docker restarted the stack's Loki since `before` (its RestartCount when the profile's Loki was
+    ready): Loki exited during the pass, for whatever reason (a panic, a memory kill), so the pass's Loki answers are partly a
+    dead or a just-restarted process's and no reference. The run stops as not completed, with both backends' state
+    and log tails in measure-<profile>-*; it is never measured on."""
+    now = st.loki_restart_count()
+    if now != before:
+        st.capture_backends(f"measure-{profile}", "measure", extra={"set": set_name, "loki_restarts": [before, now]})
+        raise RuntimeError(f"Loki exited during the {profile} pass of {set_name} and Docker restarted it "
+                           f"(RestartCount {before} to {now}): its answers are no reference; see "
+                           f"measure-{profile}-backends.json and the Loki log tail")
+
+
 def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
     """Stack up, seed, build, run every selected set in every profile; returns the summaries."""
     st = stack.stack_from(args)
@@ -1286,11 +1354,20 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
         builds = [("pr", args.head or None, bins["pr"])]
         if not args.same_build:
             builds.append(("base", base_sha, bins["base"]))
+        # The first profile runs on the Loki the seed writes to: its requests that need the newest hours in the
+        # ingesters are sent before the seed's flush (perf_matrix.read_pre_flush_loki).
+        early = pre_flush_loki_requests(plans, runs, sel, spec, args, profiles[0], st.loki) if profiles else []
+        if early:
+            path = os.path.join(out, "pre-flush-loki.json")
+            st.before_flush = lambda: capture_pre_flush_loki(early, path, profiles[0], timeout=args.timeout)
+            args.pre_flush_loki = {profiles[0]: path}
         try:
             trees.update(stack.build_and_seed(st, builds, (seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))))
         except BaseException as e:
             trees.update(getattr(e, "trees", {}))
             raise
+        if meta is not None:
+            meta["seed_attempts"] = getattr(st, "seed_attempts", 1)
         lap("seed_and_build")
         spare = cold.spare_region(end, blocks_span(plans), max_range_secs(args))
         base_name = "pr" if args.same_build else "base"
@@ -1308,7 +1385,12 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                                                                           "-align-queries-with-step")
                 continue
             restarted = profile != profiles[0]  # the first profile runs on the Loki the seed wrote to
-            settings = st.set_profile(profile, (end - seed_s, end), max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
+            try:
+                settings = st.set_profile(profile, (end - seed_s, end), max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
+            except Exception as error:
+                st.capture_backends(f"profile-{profile}", "set_profile", error)
+                raise
+            loki_restarts = st.loki_restart_count()
             lap(f"{profile}:loki_profile")
             first = len(proxies)
             # Appended to `proxies` as each starts, so teardown stops a build whose start failed too.
@@ -1359,6 +1441,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                     if meta is not None:
                         meta.setdefault("cold_resampled", []).extend(records)
                         meta["cold_resample_s"] = round(meta.get("cold_resample_s", 0) + sum(r["seconds"] for r in records), 1)
+                check_loki_survived(st, profile, set_name, loki_restarts)
                 # The set ran on its own block of windows: perf_evidence trusts its warm and refresh figures.
                 # summary-<set>-<profile>.json is rewritten with the marker and the confirmed rows, as the
                 # comment shows them.
@@ -1376,6 +1459,9 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                     if not p.alive():
                         raise RuntimeError(f"proxy '{p.name}' died during the run; see {p.log_path}")
             lap(f"{profile}:matrix")
+            # Both backends' state and log tails of every pass, also when it went well: a slow or empty Loki
+            # answer can then be read against Loki's own log (profile-<profile>-*).
+            st.capture_backends(f"profile-{profile}", "measure", extra={"loki_restarts": loki_restarts})
             for p in here:  # the next profile starts its own processes, with their own caches
                 p.stop()
         # Every set is measured and confirmed: a repeated query's Loki cold now has its reference.

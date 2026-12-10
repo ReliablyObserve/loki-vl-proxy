@@ -156,6 +156,12 @@ func fenceCorpusYAMLQueries(t *testing.T) []string {
 // fenceSyntheticQueries fire each fence alone and in combination.
 var fenceSyntheticQueries = []string{
 	`{app="a"}`,
+	// Sums whose unpack keeps the stored fields, as an operand too, and shapes over the same filter that keep the plain one.
+	`sum(count_over_time({app="a"} | json | status >= 500 [5m]))`,
+	`sum by (method) (rate({app="a"} | logfmt | size > 1KB [5m]))`,
+	`sum(count_over_time({app="a"} | json | status >= 500 [5m])) / sum(count_over_time({app="a"} [5m]))`,
+	`sum by (status_extracted) (count_over_time({app="a"} | json | status >= 500 [5m]))`,
+	`{app="a"} | json | status >= 500`,
 	`{app="a"} | keep level`,
 	`{app="a"} |keep   level, msg`,
 	`{app="a"} | json | keep detected_level`,
@@ -259,6 +265,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			// The template function fence (semantics/line-format-template-functions) ends the query chains.
+			added += templateFunctionResponseKeyVersion(query)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -278,8 +286,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion,
+				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -287,7 +295,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			}
 
 			// The full keys, built by the real key builders, keep the old chain.
-			if query == "" || shape.name == "query_range_nostep" {
+			// A template that calls now is kept out of the answer caches (semantics/line-format-template-functions).
+			if query == "" || shape.name == "query_range_nostep" || queryCallsNow(query) {
 				continue
 			}
 			if key, ok := p.compatCacheKey(endpoint, r); !ok {
@@ -312,7 +321,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		orderedJSONVectorResponseVersion, bareJSONMetricResponseVersion, logfmtPresenceResponseVersion,
 		detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
-		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, levelAfterStageResponseVersion,
+		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
 		orderedLogfmtEvaluatorResponseVersion,
 	} {

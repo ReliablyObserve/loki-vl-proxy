@@ -277,8 +277,9 @@ func servedClass(status, vlCalls, cacheHits int, reuse flowReuse) metrics.Served
 }
 
 // coalescedCallShared is the coalescer's OnShare: the waiter avoided the shared call, whose work was measured
-// while it ran (the call's body is read and closed before its waiters are released).
-func (p *Proxy) coalescedCallShared(waiter context.Context, work *mw.CallWork) {
+// while it ran (the call's body is read and closed before its waiters are released), and waited wait for it.
+func (p *Proxy) coalescedCallShared(waiter context.Context, work *mw.CallWork, wait time.Duration) {
+	noteSharedWait(waiter, wait)
 	p.noteSharedWork(waiter, metrics.ReuseVLCall, metrics.VLWork{Calls: work.Calls.Load(), Duration: time.Duration(work.Nanos.Load()),
 		Bytes: work.Bytes.Load(), Rows: work.Rows.Load()}, true)
 }

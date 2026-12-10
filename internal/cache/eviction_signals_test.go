@@ -63,7 +63,7 @@ func histogramBucket(h HistogramSnapshot) int {
 	return -1
 }
 
-// conformance: cache-eviction-signals
+// conformance: cache-eviction-signals, quality/cache-eviction-and-sizing-signals
 func TestEvictionSignalsMemoryReasons(t *testing.T) {
 	const layer = LayerLoki
 	t.Run("expired", func(t *testing.T) {
@@ -281,7 +281,7 @@ func TestEvictionSignalsDiskRejections(t *testing.T) {
 	assertSignalsBalance(t, nil, dc)
 }
 
-// conformance: cache-eviction-signals
+// conformance: cache-eviction-signals, quality/cache-eviction-and-sizing-signals
 func TestEvictionSignalsDiskReasons(t *testing.T) {
 	const layer = LayerLoki
 	t.Run("expired_with_age_and_hits", func(t *testing.T) {
@@ -446,7 +446,7 @@ func TestEvictionSignalsPeerPromotion(t *testing.T) {
 // layer counters they break down, and the per-entry metadata bounded by the
 // entries.
 //
-// conformance: cache-eviction-signals
+// conformance: cache-eviction-signals, quality/cache-eviction-and-sizing-signals
 func TestEvictionSignalsRandomOperationsBalance(t *testing.T) {
 	for seed := int64(1); seed <= 4; seed++ {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {

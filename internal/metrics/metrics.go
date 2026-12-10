@@ -37,6 +37,7 @@ type Metrics struct {
 	// Cache stats (per-endpoint + route)
 	endpointCacheHits   map[string]*atomic.Int64 // "endpoint<sep>route" → hits
 	endpointCacheMisses map[string]*atomic.Int64 // "endpoint<sep>route" → misses
+	endpointCacheShared map[string]*atomic.Int64 // "endpoint<sep>route" → answers shared with an identical request in flight
 
 	// Backend latency (VL response time, separate from total proxy latency)
 	backendDurations map[string]*histogram // "endpoint<sep>route" → VL duration histogram
@@ -50,9 +51,10 @@ type Metrics struct {
 	// internalOperationSeries finds both series of an operation and outcome without building their key, so a
 	// recorded operation allocates nothing once its series exist.
 	internalOperationSeries map[internalOperationKey]internalOperationSeries
-	loweringShadowTotal     map[string]*atomic.Int64 // "result<sep>construct" → count
-	planDefectsTotal        map[string]*atomic.Int64 // "endpoint<sep>plan_route" → count
-	limitHitsTotal          map[string]*atomic.Int64 // "limit<sep>outcome" → count
+	loweringShadowTotal     map[string]*atomic.Int64     // "result<sep>construct" → count
+	planDefectsTotal        map[string]*atomic.Int64     // "endpoint<sep>plan_route" → count
+	requestOutcomes         map[outcomeKey]*atomic.Int64 // keyed by its labels: a lookup builds no string
+	limitHitsTotal          map[string]*atomic.Int64     // "limit<sep>outcome" → count
 	queryComplexity         queryComplexityRejections
 
 	// Per-request work and phase times, and per-lookup cache times (request_flow.go)
@@ -462,12 +464,14 @@ func NewMetricsWithDurationBuckets(maxTenantLabels, maxClientLabels int, exportS
 		clientErrors:               make(map[string]*atomic.Int64),
 		endpointCacheHits:          make(map[string]*atomic.Int64),
 		endpointCacheMisses:        make(map[string]*atomic.Int64),
+		endpointCacheShared:        make(map[string]*atomic.Int64),
 		backendDurations:           make(map[string]*histogram),
 		upstreamCallsPerRequest:    make(map[string]*histogram),
 		internalOperationTotal:     make(map[string]*atomic.Int64),
 		internalOperationDurations: make(map[string]*histogram),
 		loweringShadowTotal:        make(map[string]*atomic.Int64),
 		planDefectsTotal:           make(map[string]*atomic.Int64),
+		requestOutcomes:            make(map[outcomeKey]*atomic.Int64),
 		limitHitsTotal:             make(map[string]*atomic.Int64),
 		flow:                       newFlowMetrics(durationBuckets),
 		savings:                    newSavingsMetrics(durationBuckets),
@@ -1692,17 +1696,18 @@ func (m *Metrics) RecordTupleMode(mode string) {
 	counter.Add(1)
 }
 
-// EndpointCacheCounters returns the counters of loki_vl_proxy_cache_hits_by_endpoint
-// and loki_vl_proxy_cache_misses_by_endpoint for endpoint and route, created once:
-// a caller resolves them when it builds a route's handler and adds to them per
-// request without a map lookup or an allocation. They count the Loki answer
-// cache's outcome of each client request and leave the totals of RecordCacheHit
-// and RecordCacheMiss alone.
-func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses *atomic.Int64) {
+// EndpointCacheCounters returns the counters of loki_vl_proxy_cache_hits_by_endpoint,
+// loki_vl_proxy_cache_misses_by_endpoint and loki_vl_proxy_cache_shared_by_endpoint
+// for endpoint and route, created once: a caller resolves them when it builds a
+// route's handler and adds to them per request without a map lookup or an
+// allocation. They count the Loki answer cache's outcome of each client request
+// (shared: the answer of an identical request in flight, neither a hit nor a
+// miss) and leave the totals of RecordCacheHit and RecordCacheMiss alone.
+func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses, shared *atomic.Int64) {
 	key := joinMetricKey(endpoint, normalizeMetricRoute(route, endpoint))
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	hits, misses = m.endpointCacheHits[key], m.endpointCacheMisses[key]
+	hits, misses, shared = m.endpointCacheHits[key], m.endpointCacheMisses[key], m.endpointCacheShared[key]
 	if hits == nil {
 		hits = &atomic.Int64{}
 		m.endpointCacheHits[key] = hits
@@ -1711,7 +1716,11 @@ func (m *Metrics) EndpointCacheCounters(endpoint, route string) (hits, misses *a
 		misses = &atomic.Int64{}
 		m.endpointCacheMisses[key] = misses
 	}
-	return hits, misses
+	if shared == nil {
+		shared = &atomic.Int64{}
+		m.endpointCacheShared[key] = shared
+	}
+	return hits, misses, shared
 }
 
 // RecordEndpointCacheHit records a cache hit for a specific endpoint.
@@ -1829,6 +1838,120 @@ func (m *Metrics) RecordLoweringShadow(result, construct string) {
 		if counter, ok = m.loweringShadowTotal[name]; !ok {
 			counter = &atomic.Int64{}
 			m.loweringShadowTotal[name] = counter
+		}
+		m.mu.Unlock()
+	}
+	counter.Add(1)
+}
+
+// writeEndpointCacheShared writes loki_vl_proxy_cache_shared_by_endpoint from a snapshot of its counters.
+func writeEndpointCacheShared(sb *strings.Builder, sEndpointCacheShared map[string]*atomic.Int64) {
+	sb.WriteString("# HELP loki_vl_proxy_cache_shared_by_endpoint Client requests per endpoint answered by an identical request in flight (neither a cache hit nor a miss).\n")
+	sb.WriteString("# TYPE loki_vl_proxy_cache_shared_by_endpoint counter\n")
+	cacheSharedKeys := make([]string, 0, len(sEndpointCacheShared))
+	for k := range sEndpointCacheShared {
+		cacheSharedKeys = append(cacheSharedKeys, k)
+	}
+	sort.Strings(cacheSharedKeys)
+	for _, key := range cacheSharedKeys {
+		parts := splitMetricKey(key, 2)
+		if parts == nil {
+			continue
+		}
+		fmt.Fprintf(sb, "loki_vl_proxy_cache_shared_by_endpoint{system=%q,direction=%q,endpoint=%q,route=%q} %d\n", lokiSystemLabel, downstreamDirection, parts[0], parts[1], sEndpointCacheShared[key].Load())
+	}
+}
+
+// writeRequestOutcomes writes loki_vl_proxy_request_outcomes_total from a snapshot of its counters.
+func writeRequestOutcomes(sb *strings.Builder, sRequestOutcomes map[outcomeKey]*atomic.Int64) {
+	sb.WriteString("# HELP loki_vl_proxy_request_outcomes_total " + requestOutcomesHelp + "\n")
+	sb.WriteString("# TYPE loki_vl_proxy_request_outcomes_total counter\n")
+	for _, k := range sortedOutcomeKeys(sRequestOutcomes) {
+		fmt.Fprintf(sb, "loki_vl_proxy_request_outcomes_total{system=%q,direction=%q,endpoint=%q,outcome=%q} %d\n", k.system, k.direction, k.endpoint, k.outcome, sRequestOutcomes[k].Load())
+	}
+}
+
+// outcomeKey is the label set of one loki_vl_proxy_request_outcomes_total series.
+type outcomeKey struct{ system, direction, endpoint, outcome string }
+
+// sortedOutcomeKeys are the series of m in label order.
+func sortedOutcomeKeys(m map[outcomeKey]*atomic.Int64) []outcomeKey {
+	keys := make([]outcomeKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.system != b.system {
+			return a.system < b.system
+		}
+		if a.direction != b.direction {
+			return a.direction < b.direction
+		}
+		if a.endpoint != b.endpoint {
+			return a.endpoint < b.endpoint
+		}
+		return a.outcome < b.outcome
+	})
+	return keys
+}
+
+// requestOutcomesHelp is the help text of loki_vl_proxy_request_outcomes_total, the same in the scrape and OTLP.
+const requestOutcomesHelp = "Client requests (direction downstream, once each, where the answer is complete; the proxy's own requests to itself are not counted) and the proxy's calls to VictoriaLogs or the ruler (direction upstream), by endpoint and outcome: success, client_error (4xx but 499), client_canceled (499, the client went away), proxy_canceled (499, the proxy stopped work no client needed any more: not an error), server_error (5xx)."
+
+// The outcomes of loki_vl_proxy_request_outcomes_total: a fixed set. A 499 is either side's cancellation: the
+// client's (it went away) or the proxy's own (it stopped work no client needs any more, such as the slower read of
+// two it raced, or the reads left of a request that already failed). Neither is an error of the proxy or of
+// VictoriaLogs.
+const (
+	RequestOutcomeSuccess        = "success"         // status below 400
+	RequestOutcomeClientError    = "client_error"    // a 4xx other than 499
+	RequestOutcomeClientCanceled = "client_canceled" // 499: every client of the work went away
+	RequestOutcomeProxyCanceled  = "proxy_canceled"  // 499: the proxy cancelled work while its client still waited
+	RequestOutcomeServerError    = "server_error"    // 5xx
+)
+
+// RequestOutcome is the outcome of a request answered with status; proxyCanceled tells whose cancellation a 499 was.
+func RequestOutcome(status int, proxyCanceled bool) string {
+	switch {
+	case status == 499 && proxyCanceled:
+		return RequestOutcomeProxyCanceled
+	case status == 499:
+		return RequestOutcomeClientCanceled
+	case status >= 500:
+		return RequestOutcomeServerError
+	case status >= 400:
+		return RequestOutcomeClientError
+	}
+	return RequestOutcomeSuccess
+}
+
+// RecordDownstreamOutcome counts one client request by the endpoint it came to and its outcome (RequestOutcome). The
+// caller counts each client request once, where its answer is complete: a request the proxy makes to itself (a
+// binary operand, a window of a split range) is not a client request.
+func (m *Metrics) RecordDownstreamOutcome(endpoint, outcome string) {
+	m.recordOutcome(lokiSystemLabel, downstreamDirection, endpoint, outcome)
+}
+
+// RecordUpstreamOutcome counts one call the proxy made to system (vl, or loki for the ruler) by its request type
+// and outcome (RequestOutcome).
+func (m *Metrics) RecordUpstreamOutcome(system, requestType, outcome string) {
+	m.recordOutcome(normalizeMetricSystem(system), upstreamDirection, requestType, outcome)
+}
+
+func (m *Metrics) recordOutcome(system, direction, endpoint, outcome string) {
+	if m == nil {
+		return
+	}
+	key := outcomeKey{system: system, direction: direction, endpoint: endpoint, outcome: outcome}
+	m.mu.RLock()
+	counter, ok := m.requestOutcomes[key]
+	m.mu.RUnlock()
+	if !ok {
+		m.mu.Lock()
+		if counter, ok = m.requestOutcomes[key]; !ok {
+			counter = &atomic.Int64{}
+			m.requestOutcomes[key] = counter
 		}
 		m.mu.Unlock()
 	}
@@ -2112,12 +2235,14 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 	sClientErrors := snapshotAtomicMap(m.clientErrors)
 	sEndpointCacheHits := snapshotAtomicMap(m.endpointCacheHits)
 	sEndpointCacheMisses := snapshotAtomicMap(m.endpointCacheMisses)
+	sEndpointCacheShared := snapshotAtomicMap(m.endpointCacheShared)
 	sBackendDurations := snapshotHistogramMap(m.backendDurations)
 	sUpstreamCallsPerRequest := snapshotHistogramMap(m.upstreamCallsPerRequest)
 	sInternalOperationTotal := snapshotAtomicMap(m.internalOperationTotal)
 	sInternalOperationDurations := snapshotHistogramMap(m.internalOperationDurations)
 	sLoweringShadow := snapshotAtomicMap(m.loweringShadowTotal)
 	sPlanDefects := snapshotAtomicMap(m.planDefectsTotal)
+	sRequestOutcomes := maps.Clone(m.requestOutcomes)
 	sLimitHits := snapshotAtomicMap(m.limitHitsTotal)
 	sCacheStatsFn := m.cacheStatsProvider
 	sCbStateFn := m.cbStateFunc
@@ -2570,6 +2695,8 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(&sb, "loki_vl_proxy_cache_misses_by_endpoint{system=%q,direction=%q,endpoint=%q,route=%q} %d\n", lokiSystemLabel, downstreamDirection, parts[0], parts[1], sEndpointCacheMisses[key].Load())
 	}
 
+	writeEndpointCacheShared(&sb, sEndpointCacheShared)
+
 	// Backend latency histogram
 	sb.WriteString("# HELP loki_vl_proxy_backend_duration_seconds VL backend response time.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_backend_duration_seconds histogram\n")
@@ -2642,6 +2769,8 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(&sb, "loki_vl_proxy_lowering_shadow_total{result=%q,construct=%q} %d\n", parts[0], parts[1], sLoweringShadow[key].Load())
 	}
+
+	writeRequestOutcomes(&sb, sRequestOutcomes)
 
 	sb.WriteString("# HELP loki_vl_proxy_plan_defects_total Requests the proxy validated as Loki does whose LogsQL VictoriaLogs refused, answered with Loki's 500, by client endpoint and VictoriaLogs route.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_plan_defects_total counter\n")

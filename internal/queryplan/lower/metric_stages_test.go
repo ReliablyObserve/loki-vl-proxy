@@ -268,7 +268,9 @@ func TestAnyClientString(t *testing.T) {
 // label filters and stage values, functions, clauses, ranges and offsets under every profile: both write the same
 // query, or the lowering leaves the query to the translator. Values that spell a parser, an unwrap, a without clause
 // or a boolean modifier are kept in (the translator reads them as syntax and the lowering must leave those queries
-// to it); unbalanced parentheses and the words of a range or a vector matching stay out.
+// to it); unbalanced parentheses and the words of a range or a vector matching stay out. A query with a filter on
+// detected_level after a stage is held to Loki's recorded answers (TestLevelFilterAfterStageMatchesLoki), not to the
+// translator's text.
 //
 // conformance: architecture-syntax-package-layering
 func FuzzMetricStagesLowering(f *testing.F) {
@@ -322,8 +324,13 @@ func FuzzMetricStagesLowering(f *testing.F) {
 		if logql.ParseAndValidate(logql.CanonicalizeLogRanges(body)) != nil {
 			return // every route answers Loki's rejection before it translates anything
 		}
+		// A filter on detected_level after a stage lowers ahead of the stages, as Loki reads it, where the translator
+		// keeps it behind them (semantics/level-filter-after-stage): held to Loki's recorded answers, not to the
+		// translator's text, as in FuzzParserLowering. The recording (TestLevelFilterAfterStageMatchesLoki) holds json and
+		// regexp parsers that name detected_level; a pattern parser that names it is the same class and has no row yet.
+		levelAfterStage := queryWritesLevelAfterStage(handlerText(body))
 		for _, prof := range rangeProfiles() {
-			if lowered, legacy, same, delegated, ok := rangeAggLowering(t, body, prof); ok && !delegated && !same {
+			if lowered, legacy, same, delegated, ok := rangeAggLowering(t, body, prof); ok && !delegated && !same && !levelAfterStage {
 				t.Fatalf("%s: %s:\n lowered %s\n  string %s", prof.name, body, lowered, legacy)
 			}
 		}
