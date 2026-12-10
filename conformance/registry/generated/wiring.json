@@ -2668,6 +2668,9 @@
       "internal/querycorpus/physical_security_test.go",
       "test/e2e-compat/marker_text_test.go"
     ],
+    "semantics/max-by-unwrap-range-missing-points": [
+      "internal/proxy/metric_answer_known_differences_loki_test.go"
+    ],
     "semantics/metadata-answered-as-parsed-after-extraction-list": [
       "internal/querycorpus/plan_loki_vl_diff_test.go"
     ],
@@ -3591,6 +3594,7 @@
       "test/e2e-compat/unwrap_quantile_test.go"
     ],
     "semantics/unwrap-quantile-sum-by-group-quantile": [
+      "internal/proxy/metric_answer_known_differences_loki_test.go",
       "internal/querycorpus/keep_unwrap_identity_loki_diff_test.go",
       "internal/querycorpus/unwrap_dynamic_identity_loki_diff_test.go"
     ],
@@ -3647,6 +3651,9 @@
     "semantics/unwrap-unknown-conversion-function-accepted": [
       "internal/proxy/plan_spellings_loki_test.go",
       "internal/querycorpus/grammar_sweep_test.go"
+    ],
+    "semantics/unwrap-wrapper-line-series-identity-logfmt": [
+      "internal/proxy/metric_answer_known_differences_loki_test.go"
     ],
     "semantics/vector-aggregation-over-log-selector-status": [
       "internal/logql/vector_agg_log_expr_test.go",
@@ -4056,7 +4063,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 882,
+  "registry_items": 884,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5805,6 +5812,11 @@
       "limits-group-d-resolver",
       "metric-identity/structured-metadata-splits-series",
       "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/metric_answer_known_differences_loki_test.go": [
+      "semantics/max-by-unwrap-range-missing-points",
+      "semantics/unwrap-quantile-sum-by-group-quantile",
+      "semantics/unwrap-wrapper-line-series-identity-logfmt"
     ],
     "internal/proxy/metric_answer_samples_loki_test.go": [
       "semantics/metric-answer-samples-loki-maximum",
@@ -9154,7 +9166,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1125,
+  "tests_with_markers": 1126,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9321,5 +9333,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 605
+  "wired_items": 607
 }

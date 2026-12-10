@@ -36,7 +36,7 @@ compare:
     Every point equal to Loki's text.
 gap:
   status: fixed
-  fixed_by: 'this pull request'
+  fixed_by: '#2099'
   visual: none
   visual_reason: 'the values differ in the last digit'
   impact: api-only
@@ -45,5 +45,5 @@ gap:
   loki: 'the text parsed with strconv.ParseFloat'
   proxy: 'VictoriaLogs math parse of the text, one ulp off on some values of 17 significant digits'
   planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.54.0)'
-  note: 'Two values of one bucket that VictoriaLogs parses to the same number are one value to the pick: either text may be read (v1.49.0 and v1.54.0 pick differently by row order). A conversion (duration, bytes) keeps the converted value. first, last and sum read the converted value too and keep the same one-ulp difference on such values (listed, not changed here). A by clause at a step of the range or longer, an instant query with a by clause, and a vector aggregation over min or max over time are semantics/min-max-over-time-loki-digits-stats-route.'
+  note: 'Two values of one bucket that VictoriaLogs parses to the same number are one value to the pick: either text may be read (v1.49.0 and v1.54.0 pick differently by row order). A conversion (duration, bytes) keeps the converted value. first, last and sum read the converted value too and keep the same one-ulp difference on such values (listed, not changed here). A by clause at a step of the range or longer, an instant query with a by clause, and a vector aggregation over min or max over time are semantics/min-max-over-time-loki-digits-stats-route. Planner: partly. The bucket route''s text pick is named by the plan (lower.MetricRoute.ExtremeText), but the query is delegated in the generated differential (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded), so TestMinMaxOverTimeMatchLokiDigits (recorded Loki 3.7.10 and VictoriaLogs v1.49.0/v1.54.0, replayed in CI) holds it instead; it moves into the differential when lower.RouteQuery routes a range function of an unwrapped label after a parser (lower.MetricRoute giving the bucket, sliding and keep routes their function).'
   clusters: []
