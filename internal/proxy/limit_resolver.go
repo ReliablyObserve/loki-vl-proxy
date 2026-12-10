@@ -45,8 +45,9 @@ const (
 	flagTemplateFunctionMaxBytes  = "-template-function-max-bytes"
 	flagTemplateRegexpMaxWork     = "-template-regexp-max-work"
 
-	flagInventoryCountBudget  = "-inventory-count-budget"
-	flagInventoryCountSlowFor = "-inventory-count-slow-for"
+	flagInventoryCountBudget    = "-inventory-count-budget"
+	flagInventoryCountSlowFor   = "-inventory-count-slow-for"
+	flagMaxDeleteTasksPerTenant = "-max-delete-tasks-per-tenant"
 )
 
 var boundFlags = [limitspec.Count]string{
@@ -69,6 +70,7 @@ var boundFlags = [limitspec.Count]string{
 	limitspec.TemplateRegexpWork:     flagTemplateRegexpMaxWork,
 	limitspec.InventoryCountBudget:   flagInventoryCountBudget,
 	limitspec.InventoryCountSlowFor:  flagInventoryCountSlowFor,
+	limitspec.DeleteTasksPerTenant:   flagMaxDeleteTasksPerTenant,
 }
 
 // boundWhat names what each bound counts, for the request error log line.
@@ -92,6 +94,7 @@ var boundWhat = [limitspec.Count]string{
 	limitspec.TemplateRegexpWork:     "regular-expression steps of one template run",
 	limitspec.InventoryCountBudget:   "wait for one label inventory row count",
 	limitspec.InventoryCountSlowFor:  "time a scope with a slow row count lists without counting",
+	limitspec.DeleteTasksPerTenant:   "running delete tasks of the tenant",
 }
 
 // requestBounds are the values of the resolver's bounds for one request.
@@ -119,6 +122,7 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.TemplateRegexpWork] = int64(l.TemplateRegexpWork)
 	b.values[limitspec.InventoryCountBudget] = int64(l.InventoryCountBudget)
 	b.values[limitspec.InventoryCountSlowFor] = int64(l.InventoryCountSlowFor)
+	b.values[limitspec.DeleteTasksPerTenant] = int64(l.DeleteTasksPerTenant)
 	return b
 }
 

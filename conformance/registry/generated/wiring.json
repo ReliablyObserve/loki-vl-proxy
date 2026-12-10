@@ -604,7 +604,8 @@
     ],
     "loki_api_v1_delete": [
       "internal/proxy/delete_api_test.go",
-      "internal/proxy/delete_route_test.go"
+      "internal/proxy/delete_route_test.go",
+      "internal/proxy/delete_tombstones_bounds_test.go"
     ],
     "loki_api_v1_detected_field_name_values": [
       "test/e2e-compat/detected_level_test.go"
@@ -4911,6 +4912,7 @@
       "semantics/delete-route-disabled-like-loki"
     ],
     "internal/proxy/delete_tombstones_bounds_test.go": [
+      "loki_api_v1_delete",
       "loki_api_v1_index_stats",
       "loki_api_v1_index_volume",
       "semantics/delete-hides-rows-at-once"

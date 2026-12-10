@@ -214,3 +214,58 @@ func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
 		t.Errorf("an unmarked context: extra_filters %q, want [%q]", got, want)
 	}
 }
+
+// A delete request through the proxy that would take the tenant past -max-delete-tasks-per-tenant running tasks
+// answers the limit resolver's 400 and starts no task; tasks VictoriaLogs lists or peers push are held whatever
+// their number, and a raised bound admits the request.
+//
+// conformance: semantics/delete-hides-rows-at-once, loki_api_v1_delete
+func TestDeleteCreateHeldToTasksPerTenant(t *testing.T) {
+	now := time.Now()
+	create := func(t *testing.T, vl *tombstoneVL, addr string) lokiErrorReply {
+		t.Helper()
+		target := "/loki/api/v1/delete?" + url.Values{"query": {`{app="nginx"} |= "late"`},
+			"start": {strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10)}, "end": {strconv.FormatInt(now.Add(-time.Hour).Unix(), 10)}}.Encode()
+		row := lokiErrorAnswer{ID: "held", Method: http.MethodPost, Target: target, Headers: []string{"X-Scope-OrgID: team-a", "X-Delete-Token: " + testDeleteToken}}
+		return row.replay(t, addr)
+	}
+	pushTwo := func(p *Proxy) {
+		for i, id := range []string{"1794790000000000040", "1794790000000000041"} {
+			b, _ := json.Marshal(deleteTombstone{Tenant: teamA, TaskID: id, Filter: `{app="nginx"} "t` + strconv.Itoa(i) + `"`, Created: now.UnixMilli(), Expires: now.Add(time.Hour).UnixMilli()})
+			p.receiveDeleteTombstone("k", b, 0)
+		}
+	}
+	t.Run("default", func(t *testing.T) {
+		vl := &tombstoneVL{}
+		p, addr := newTombstoneProxy(t, vl)
+		pushTwo(p) // two tasks the fleet already runs: held, the bound is not on them
+		if n := p.deleteTombstones.count(); n != 2 {
+			t.Fatalf("%d tombstones held from peers, want 2", n)
+		}
+		vl.taken()
+		got := create(t, vl, addr)
+		if got.Status != http.StatusBadRequest || !strings.Contains(got.Body, "limit reached while evaluating the query") {
+			t.Fatalf("a third task: %s, want Loki's 400 limit text", summarizeReply(got))
+		}
+		for _, c := range vl.taken() {
+			if c.path == vlDeleteRunTaskPath {
+				t.Fatal("a refused delete started a task")
+			}
+		}
+		if n := p.deleteTombstones.count(); n != 2 {
+			t.Fatalf("%d tombstones after the refusal, want 2", n)
+		}
+	})
+	t.Run("raised", func(t *testing.T) {
+		vl := &tombstoneVL{}
+		p, addr := newTombstoneProxy(t, vl, func(c *Config) { c.ExecutionLimits.MaxDeleteTasksPerTenant = 3 })
+		pushTwo(p)
+		vl.taken()
+		if got := create(t, vl, addr); got.Status != http.StatusNoContent {
+			t.Fatalf("a third task under a bound of 3: %s, want 204", summarizeReply(got))
+		}
+		if n := p.deleteTombstones.count(); n != 3 {
+			t.Fatalf("%d tombstones after the create, want 3", n)
+		}
+	})
+}

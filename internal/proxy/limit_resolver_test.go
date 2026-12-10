@@ -41,6 +41,7 @@ func TestLimitResolver_CheckAtUnderAndOverEveryBound(t *testing.T) {
 		limitspec.BinaryOutputSamples:  5_500_000,
 		limitspec.MetricEvalPoints:     1_000_000,
 		limitspec.LokiPointsPerSeries:  11_000,
+		limitspec.DeleteTasksPerTenant: 2,
 	} {
 		t.Run(id.Name(), func(t *testing.T) {
 			if got := b.Value(id); got != want {

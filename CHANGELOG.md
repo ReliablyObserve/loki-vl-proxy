@@ -24,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with
   the list's filter and retires a tombstone whose task is gone: a task leaves the list when every vlstorage node
   finished it. A cancel retires the task's tombstone. A refused list (a vlstorage node down, the delete API off)
-  keeps the set; `-delete-tombstone-max-age` (168h) is the safety net. The tenant's cache identity carries its
+  keeps the set; `-delete-tombstone-max-age` (168h) is the safety net. A delete request through the proxy that would
+  take the tenant past `-max-delete-tasks-per-tenant` running tasks (2; each is one `extra_filters` value on every
+  read of the tenant's rows) answers `400 limit reached while evaluating the query` and starts no task, through the
+  limit resolver; tasks VictoriaLogs lists are held whatever their number. The tenant's cache identity carries its
   delete generation (the largest task id seen, kept in the primary cache) and the digest of its active task ids, so
   an answer cached before the delete is not read again and an answer computed under a tombstone is kept apart; the
   reads of a tenant with no delete known keep their identities. Readiness waits up to 30s for the first read of

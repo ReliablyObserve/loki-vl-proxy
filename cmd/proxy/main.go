@@ -310,6 +310,7 @@ type proxyRuntimeConfig struct {
 	binaryMetricMaxArrays               int
 	binaryMetricMaxEvaluations          int
 	binaryMetricMaxDepth                int
+	maxDeleteTasksPerTenant             int
 	binaryMetricMaxOperandSamples       int
 	binaryMetricMaxOutputSamples        int
 	metricEvalMaxPoints                 int
@@ -846,6 +847,7 @@ func run(
 	deleteTombstones := fs.Bool("delete-tombstones", true, "With -delete-api-enabled, hide the rows of a running VictoriaLogs delete task from the tenant's reads at once, as Loki filters them out of its reads while the request is pending (from at once to a few minutes after it is received): every read of rows of a query, query_range or tail request carries the task's filter negated in extra_filters until the task has ended on every vlstorage node (index volume, index stats and patterns, which Loki answers without its delete requests, carry none) (VictoriaLogs' /delete/active_tasks no longer lists it). A delete request through the proxy is hidden here at once and on every peer of the peer cache within a push; the task list is read every -delete-tombstone-sync-interval, so a replica that missed the push, a restarted one, and a task submitted to VictoriaLogs directly follow. The tenant's cached answers from before the delete are not read again.")
 	deleteTombstoneSyncInterval := fs.Duration("delete-tombstone-sync-interval", proxy.DefaultDeleteTombstoneSyncInterval, "How often a replica reads VictoriaLogs' active delete tasks (GET /delete/active_tasks) to add the tasks it does not hold and retire the ones that ended; also once at startup, which readiness waits up to 30s for. Below zero: never (a tombstone then ends with a cancel through this replica or -delete-tombstone-max-age).")
 	deleteTombstoneMaxAge := fs.Duration("delete-tombstone-max-age", proxy.DefaultDeleteTombstoneMaxAge, "How long a delete tombstone is kept when its task is never seen to end (the task list could not be read for that long): a safety net, not the normal end, which is the task leaving VictoriaLogs' list. At least 1h.")
+	maxDeleteTasksPerTenant := fs.Int("max-delete-tasks-per-tenant", proxy.DefaultMaxDeleteTasksPerTenant, "Maximum running VictoriaLogs delete tasks of one tenant a delete request through the proxy may add to (with -delete-api-enabled and -delete-tombstones): the tenant's tombstones this replica holds, the new task included; each is one extra_filters value on every read of rows of the tenant's query, query_range and tail requests while it runs. A request past it answers HTTP 400 \"limit reached while evaluating the query\" and starts no task (Loki accepts any number of delete requests); tasks VictoriaLogs lists are held whatever their number; with -delete-tombstones=false there is no bound. 0 uses the default.")
 	exactParserSeriesIdentity := fs.Bool("exact-parser-series-identity", false, "Name the series of a metric over `| json` or `| logfmt` with the labels those parsers extracted, as Loki does, instead of the stream. Every such query is then evaluated from rows (bounded by -manual-metric-row-budget) rather than pushed down to VictoriaLogs stats, so it costs far more on wide ranges; `| regexp` and `| pattern` captures are always part of the identity because the query names them")
 	alignQueriesWithStep := fs.Bool("align-queries-with-step", true, "Move the start and end of a metric query_range request down to a multiple of its step before evaluating it, as Loki's query frontend does with query_range.align_queries_with_step (-querier.align-querier-with-step; false in Loki's flag defaults, true in its example configuration and Helm chart). On by default: answers share that Loki's evaluation grid, and a refresh that moves the window by less than a step maps onto the same request and is served from the caches. Log queries, instant queries, step-less requests, /loki/api/v1/patterns and Grafana Logs Drilldown query-split residual chunks are not changed. Set false to evaluate at the start the client sent")
 	rangeMetricStepMode := fs.String("range-metric-step-mode", "adaptive", "How a range metric query_range request gets its step when a read at the requested step would pass a bound the proxy sets itself (-backend-max-buffered-response-bytes, -manual-range-metric-row-limit, -ordered-json-metric-max-bytes, -ordered-json-metric-max-samples, -binary-metric-max-operand-bytes, -multi-tenant-max-merged-response-bytes). adaptive (default): the request is served as sent; only when its answer is such a limit error is it served again at the closest step that fits: the smallest whole multiple of its step whose reads fit, or the finest fitting step when that multiple is more than twice coarser, anchored as Loki anchors a request at that step, with Loki's warnings field naming both steps; Loki's own limits and errors (series limit, 11,000 points, parse errors, backend failures, timeouts) are answered as before. floor: a step below -range-metric-min-step is raised to the smallest multiple of it at or above the floor before any read. off: the step the client sent, as before. Per tenant as range_metric_step_mode in -tenant-limits and -tenant-default-limits")
@@ -1414,6 +1416,7 @@ func run(
 			binaryMetricMaxArrays:               *binaryMetricMaxArrays,
 			binaryMetricMaxEvaluations:          *binaryMetricMaxEvaluations,
 			binaryMetricMaxDepth:                *binaryMetricMaxDepth,
+			maxDeleteTasksPerTenant:             *maxDeleteTasksPerTenant,
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
 			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
@@ -3012,6 +3015,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
 			BinaryMetricMaxEvaluations:        cfg.binaryMetricMaxEvaluations,
 			BinaryMetricMaxDepth:              cfg.binaryMetricMaxDepth,
+			MaxDeleteTasksPerTenant:           cfg.maxDeleteTasksPerTenant,
 			BinaryMetricMaxOperandSamples:     cfg.binaryMetricMaxOperandSamples,
 			BinaryMetricMaxOutputSamples:      cfg.binaryMetricMaxOutputSamples,
 			MetricEvalMaxPoints:               cfg.metricEvalMaxPoints,
@@ -3101,6 +3105,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-binary-metric-max-arrays", cfg.binaryMetricMaxArrays},
 		{"-binary-metric-max-evaluations", cfg.binaryMetricMaxEvaluations},
 		{"-binary-metric-max-depth", cfg.binaryMetricMaxDepth},
+		{"-max-delete-tasks-per-tenant", cfg.maxDeleteTasksPerTenant},
 		{"-binary-metric-max-operand-samples", cfg.binaryMetricMaxOperandSamples},
 		{"-binary-metric-max-output-samples", cfg.binaryMetricMaxOutputSamples},
 		{"-metric-eval-max-points", cfg.metricEvalMaxPoints},

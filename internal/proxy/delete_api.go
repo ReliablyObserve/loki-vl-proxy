@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
@@ -245,6 +246,14 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
 	vlTenantID, _ := p.vlTenantForOrg(r.Context())
+	// The tenant's running tasks, this one included, stay within -max-delete-tasks-per-tenant: each is one
+	// extra_filters value on every read of the tenant's rows while it runs (delete_tombstones.go). Tasks
+	// VictoriaLogs lists are held whatever their number; the bound is on what the proxy starts.
+	if p.deleteTombstones != nil {
+		if err := requestBoundsFrom(r.Context()).Check(limitspec.DeleteTasksPerTenant, int64(len(p.deleteTombstones.active(vlTenantID)))+1); err != nil {
+			return err
+		}
+	}
 	// Drilldown's last answers read before the delete may list deleted rows.
 	p.noteDrilldownDelete(tenant)
 	p.log.Warn("DELETE request", "tenant", tenant, "query", r.FormValue("query"),

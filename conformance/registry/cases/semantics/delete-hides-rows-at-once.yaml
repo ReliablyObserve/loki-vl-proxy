@@ -28,9 +28,12 @@ why: |
   task gone from the list) wins over a push that arrives after it. The tenant's cache identity carries its delete
   generation and the digest of its active task ids (the memo built under the lock an add clears it under), so an
   answer cached before the delete is not read again on any replica that knows of the delete. The per-tenant
-  generation memo is bounded; the number of tombstones per tenant is not yet (VictoriaLogs runs any number of
-  tasks per tenant: lib/logstorage Storage.DeleteRunTask refuses only a repeated task id, v1.49.0 and v1.54.0), a
-  bound through the limits registry is a follow-up.
+  generation memo is bounded. VictoriaLogs runs any number of tasks per tenant (lib/logstorage
+  Storage.DeleteRunTask refuses only a repeated task id, v1.49.0 and v1.54.0), so a delete request through the
+  proxy that would take the tenant past -max-delete-tasks-per-tenant running tasks (2) answers Loki's 400 `limit
+  reached while evaluating the query` through the limit resolver and starts no task (Loki accepts any number of
+  delete requests, a known difference); tasks VictoriaLogs lists are held whatever their number, since refusing one
+  would show deleted rows (TestDeleteCreateHeldToTasksPerTenant).
 
   Recorded as documented behaviour where Loki's timing cannot be pinned: the proxy hides at once, Loki between at
   once and a few minutes. The stack test (planned, test/e2e-compat, semantics group) deletes through the proxy and

@@ -2161,6 +2161,7 @@
     "internal/proxy/delete_route_test.go | delete-api-requires-token",
     "internal/proxy/delete_route_test.go | loki_api_v1_delete",
     "internal/proxy/delete_route_test.go | semantics/delete-route-disabled-like-loki",
+    "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_delete",
     "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_index_stats",
     "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_index_volume",
     "internal/proxy/delete_tombstones_bounds_test.go | semantics/delete-hides-rows-at-once",
