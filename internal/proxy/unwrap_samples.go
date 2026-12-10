@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"slices"
@@ -42,10 +43,17 @@ func unwrapManualSpecs(spec statsCompatSpec, manualFunc string) (stats, raw stat
 	if !spec.gated() {
 		return raw, raw, ""
 	}
-	if agg := unwrapBucketAgg(manualFunc); agg != "" {
+	if agg := unwrapBucketAggOf(manualFunc, unwrapGateKeepsText(spec.Gate, spec.UnwrapField)); agg != "" {
 		return spec, raw, agg
 	}
 	return raw, raw, ""
+}
+
+// unwrapGateKeepsText reports a gate that keeps the value's text (unwrapNumberText) beside the value it converts:
+// the gate of an unwrap without a conversion, whose text Loki parses as a number (strconv.ParseFloat). The plan's
+// route says the same (lower.MetricRoute ExtremeText).
+func unwrapGateKeepsText(gate, field string) bool {
+	return gate != "" && gate == translate.UnwrapGateFor(field, "")
 }
 
 // The stats a bucket keeps for the functions that merge from buckets. The value is the gate's converted field.
@@ -66,17 +74,85 @@ const (
 	lastBucketStats  = "row_max(_time, " + translate.UnwrapValueAlias + ") as " + rowBucketInner
 	// rowBucketUnpack reads the value out of the picked row, and rowBucketValue takes it again per group: the
 	// groups of a bucket hold one row each.
-	rowBucketUnpack = "| unpack_json from " + rowBucketInner + " fields (" + translate.UnwrapValueAlias + ") | math " + translate.UnwrapValueAlias + " as " + rowBucketInner
+	rowBucketUnpack = rowBucketFields + translate.UnwrapValueAlias + ") | math " + translate.UnwrapValueAlias + " as " + rowBucketInner
+	// rowBucketFields opens the unpack of the picked row's fields, closed by the field list.
+	rowBucketFields = "| unpack_json from " + rowBucketInner + " fields ("
 	rowBucketValue  = "max(" + rowBucketInner + ") as c"
+	// unwrapNumberText is the gate's copy of the value's text, normalized before VictoriaLogs converts it
+	// (translate.UnwrapGateFor).
+	unwrapNumberText = "__lvp_n"
+	// minBucketStats and maxBucketStats pick the row of a bucket's least and greatest value, with the text the gate
+	// kept of it; extremeBucketUnpack and extremeBucketValue read that text again per group. VictoriaLogs' math
+	// parse of a value of 17 significant digits can land one ulp off (0.42857142857142855 reads as
+	// 0.4285714285714286 on v1.49 and v1.54), so its min() and max() of the converted value answered other last
+	// digits than Loki, which parses the text with strconv.ParseFloat; the proxy parses the picked text the same
+	// way (semantics/min-max-over-time-loki-digits). Two values that VictoriaLogs' parse cannot tell apart are one
+	// value to the pick: either text may be read.
+	minBucketStats      = "row_min(" + translate.UnwrapValueAlias + ", " + unwrapNumberText + ") as " + rowBucketInner
+	maxBucketStats      = "row_max(" + translate.UnwrapValueAlias + ", " + unwrapNumberText + ") as " + rowBucketInner
+	extremeBucketUnpack = rowBucketFields + unwrapNumberText + ")"
+	extremeBucketValue  = "max(" + unwrapNumberText + ") as c"
 )
 
 // rowBucketPick is what follows statsAggFunc in a bucket query: for first and last, the pick of the row's value
-// grouped like the stats (by is the stats pipe up to its function, " | stats by (...) "); nothing otherwise.
+// grouped like the stats (by is the stats pipe up to its function, " | stats by (...) "); for min and max over a
+// gate that keeps the text, the pick of the row's text; nothing otherwise.
 func rowBucketPick(statsAggFunc, by string) string {
-	if statsAggFunc != firstBucketStats && statsAggFunc != lastBucketStats {
-		return ""
+	switch statsAggFunc {
+	case firstBucketStats, lastBucketStats:
+		return " " + rowBucketUnpack + by + rowBucketValue
+	case minBucketStats, maxBucketStats:
+		return " " + extremeBucketUnpack + by + extremeBucketValue
 	}
-	return " " + rowBucketUnpack + by + rowBucketValue
+	return ""
+}
+
+// extremePickReadKey marks a read whose stats pick the extreme's text (rowBucketPick of minBucketStats or
+// maxBucketStats): its detected_level presence witness rides every stats pipe of the pick (pruneLevelChain), so the
+// read keeps the narrowed chain the min() and max() read it replaced did.
+type extremePickReadKey struct{}
+
+// withExtremePickRead is ctx marked for a read of statsAggFunc when that is the text pick of min or max.
+func withExtremePickRead(ctx context.Context, statsAggFunc string) context.Context {
+	if statsAggFunc != minBucketStats && statsAggFunc != maxBucketStats {
+		return ctx
+	}
+	return context.WithValue(ctx, extremePickReadKey{}, true)
+}
+
+func extremePickRead(ctx context.Context) bool {
+	on, _ := ctx.Value(extremePickReadKey{}).(bool)
+	return on
+}
+
+// extremeBucketNumber is statsAggFunc with the text pick of min and max as the min() or max() of the converted
+// value: the stats a read that folds the series computes in VictoriaLogs (series_fold_read.go), whose values the
+// fold aggregates there.
+func extremeBucketNumber(statsAggFunc string) string {
+	switch statsAggFunc {
+	case minBucketStats:
+		return unwrapBucketAgg("min")
+	case maxBucketStats:
+		return unwrapBucketAgg("max")
+	}
+	return statsAggFunc
+}
+
+// unwrapConvKeepsText reports an unwrap conversion whose gate keeps the value's text (unwrapGateKeepsText).
+func unwrapConvKeepsText(conv string) bool { return conv == "" }
+
+// unwrapBucketAggOf is unwrapBucketAgg for a gate that keeps the value's text (keepsText, unwrapGateKeepsText): min
+// and max pick the row of the bucket's extreme and read its text.
+func unwrapBucketAggOf(manualFunc string, keepsText bool) string {
+	if keepsText {
+		switch manualFunc {
+		case "min":
+			return minBucketStats
+		case "max":
+			return maxBucketStats
+		}
+	}
+	return unwrapBucketAgg(manualFunc)
 }
 
 // unwrapBucketAgg is the stats function of a bucket for the window evaluator's function manualFunc, "" for one
@@ -97,6 +173,19 @@ func unwrapBucketAgg(manualFunc string) string {
 		return "sum(" + translate.UnwrapValueAlias + ") as c, count() as __sample_count"
 	}
 	return ""
+}
+
+// oneSampleBuckets reports whether every bucket holds one sample (counts beside buckets, bucket for bucket).
+func oneSampleBuckets(buckets, counts []rangeMetricSample) bool {
+	if len(counts) != len(buckets) {
+		return false
+	}
+	for i, c := range counts {
+		if c.value != 1 || c.ts != buckets[i].ts {
+			return false
+		}
+	}
+	return true
 }
 
 // mergeUnwrapBuckets is the value of one window of manualFunc from the partial aggregates of the buckets it holds
@@ -124,6 +213,16 @@ func mergeUnwrapBuckets(manualFunc string, buckets, counts, devs []rangeMetricSa
 		}
 		return v
 	case "avg":
+		if oneSampleBuckets(buckets, counts) {
+			// Each bucket's sum is its one sample: Loki's running mean over them in time order, exactly.
+			var mean lokiMean
+			for _, b := range buckets {
+				mean.add(b.value)
+			}
+			return mean.mean
+		}
+		// A bucket of several samples holds only their sum: the mean of the window from the sums, which can differ
+		// from Loki's running mean in the last digits (a held difference, semantics/avg-over-time-loki-mean).
 		var sum, n float64
 		for _, b := range buckets {
 			sum += b.value

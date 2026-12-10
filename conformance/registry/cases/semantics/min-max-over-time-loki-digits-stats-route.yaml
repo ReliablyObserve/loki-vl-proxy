@@ -1,0 +1,48 @@
+id: semantics/min-max-over-time-loki-digits-stats-route
+title: min_over_time and max_over_time read VictoriaLogs' converted value on the stats route and under a vector aggregation
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  The bucket route of min and max over time reads the extreme's text (semantics/min-max-over-time-loki-digits). Two
+  routes still read VictoriaLogs' min() or max() of the value its math pipe converted, one unit in the last place off
+  for some values of 17 significant digits (recorded: 0.4285714285714286 where Loki writes 0.42857142857142855, on
+  VictoriaLogs v1.49.0 and v1.54.0):
+    - a range function with a by clause that the stats route answers from the query's own text, at a step of its
+      range or longer (`min_over_time(... [1m]) by (pod)`, `by (detected_level)`) and on an instant query: the
+      sliding and keep routes read that text back into their function, so the plan cannot write the pick there yet;
+      the plan step that moves it gives those routes their function from lower.MetricRoute instead of the text;
+    - a vector aggregation over min or max over time (`max by (pod) (min_over_time(...))`, `min(min_over_time(...))`):
+      VictoriaLogs aggregates the converted values of the series.
+  The instant query with a by clause matched Loki on the recorded data, not by construction.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min_over_time({app="samples"} | logfmt | unwrap v [1m]) by (pod)'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs values of 17 significant digits; held by the recorded differential against Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'the values differ in the last digit'
+  impact: api-only
+  effort: M
+  area: 'internal/queryplan/lower (lower.MetricRoute for the sliding and keep routes); internal/proxy range_metric_compat.go (the routes that read the stats text back)'
+  loki: 'the text parsed with strconv.ParseFloat'
+  proxy: 'VictoriaLogs math parse of the text, one ulp off on some values of 17 significant digits'
+  planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus) lists each such run by query and request kind (minMaxDigitsResidual) and fails when one matches Loki'
+  clusters: []

@@ -1756,6 +1756,9 @@
     "semantics/approx-topk-opaque-plan": [
       "internal/querycorpus/grammar_sweep_test.go"
     ],
+    "semantics/avg-over-time-loki-mean": [
+      "internal/proxy/avg_quantile_loki_digits_test.go"
+    ],
     "semantics/backend-aborted-response": [
       "internal/proxy/backend_read_bounds_test.go",
       "internal/proxy/backend_response_guard_review_test.go",
@@ -2682,8 +2685,20 @@
     "semantics/metadata-routes-validate-before-selector-rule": [
       "internal/proxy/query_tree_validation_test.go"
     ],
+    "semantics/metric-answer-samples-loki-maximum": [
+      "internal/proxy/binary_encoding_stream_test.go",
+      "internal/proxy/binary_scalar_root_test.go",
+      "internal/proxy/metric_answer_samples_loki_test.go"
+    ],
     "semantics/metric-unread-line-format-template-error": [
       "internal/querycorpus/grammar_sweep_test.go"
+    ],
+    "semantics/min-max-over-time-loki-digits": [
+      "internal/proxy/detected_level_presence_test.go",
+      "internal/querycorpus/min_max_digits_loki_diff_test.go"
+    ],
+    "semantics/min-max-over-time-loki-digits-stats-route": [
+      "internal/querycorpus/min_max_digits_loki_diff_test.go"
     ],
     "semantics/nested-aggregation-outer-by-native-routes": [
       "internal/proxy/nested_aggregation_reference_test.go",
@@ -2878,6 +2893,9 @@
     "semantics/push-route-read-only-answer": [
       "internal/proxy/route_gate_test.go"
     ],
+    "semantics/quantile-over-time-loki-interpolation": [
+      "internal/proxy/avg_quantile_loki_digits_test.go"
+    ],
     "semantics/quantile-over-time-out-of-range": [
       "internal/proxy/compat_oversized_reply_test.go"
     ],
@@ -2975,6 +2993,10 @@
     ],
     "semantics/router-unknown-paths-and-redirects-like-loki": [
       "internal/proxy/route_gate_test.go"
+    ],
+    "semantics/scalar-on-range-metric-streams": [
+      "internal/proxy/binary_scalar_root_test.go",
+      "internal/proxy/metric_answer_samples_loki_test.go"
     ],
     "semantics/scalar-sample-time-units": [
       "internal/proxy/binary_matching_test.go",
@@ -3594,6 +3616,7 @@
     "semantics/unwrap-sample-validity": [
       "internal/proxy/unwrap_bytes_gate_property_test.go",
       "internal/proxy/unwrap_fuzz_test.go",
+      "internal/proxy/unwrap_negative_zero_loki_test.go",
       "internal/proxy/unwrap_recorded_loki_test.go",
       "internal/translator/unwrap_gate_property_test.go",
       "internal/translator/unwrap_gate_test.go",
@@ -4030,7 +4053,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 875,
+  "registry_items": 881,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4598,6 +4621,10 @@
     "internal/proxy/answer_stream_unix_test.go": [
       "metric-identity/structured-metadata-splits-series"
     ],
+    "internal/proxy/avg_quantile_loki_digits_test.go": [
+      "semantics/avg-over-time-loki-mean",
+      "semantics/quantile-over-time-loki-interpolation"
+    ],
     "internal/proxy/backend_capabilities_test.go": [
       "instrumentation-reveals-no-secrets",
       "vl-capability-layer"
@@ -4699,6 +4726,9 @@
       "cache-response-key-versions",
       "semantics/binary-operand-without-empty-collapses"
     ],
+    "internal/proxy/binary_encoding_stream_test.go": [
+      "semantics/metric-answer-samples-loki-maximum"
+    ],
     "internal/proxy/binary_ignoring_matching_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -4734,6 +4764,10 @@
       "architecture-syntax-package-layering",
       "operator-and",
       "operator-gt"
+    ],
+    "internal/proxy/binary_scalar_root_test.go": [
+      "semantics/metric-answer-samples-loki-maximum",
+      "semantics/scalar-on-range-metric-streams"
     ],
     "internal/proxy/blank_after_keyword_test.go": [
       "semantics/parser-reads-unicode-blank-as-white-space",
@@ -4913,7 +4947,8 @@
     ],
     "internal/proxy/detected_level_presence_test.go": [
       "semantics/detected-level-pipes-known-differences",
-      "semantics/json-metric-detected-level-derivation"
+      "semantics/json-metric-detected-level-derivation",
+      "semantics/min-max-over-time-loki-digits"
     ],
     "internal/proxy/detected_level_reference_test.go": [
       "severity-detected-level-derivation",
@@ -5776,6 +5811,10 @@
       "limits-group-d-resolver",
       "metric-identity/structured-metadata-splits-series",
       "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/metric_answer_samples_loki_test.go": [
+      "semantics/metric-answer-samples-loki-maximum",
+      "semantics/scalar-on-range-metric-streams"
     ],
     "internal/proxy/metric_sample_limit_bench_test.go": [
       "limits/metric-sample-cap-is-a-flag-and-memory-bound"
@@ -7043,6 +7082,9 @@
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-identity-nan-partials"
     ],
+    "internal/proxy/unwrap_negative_zero_loki_test.go": [
+      "semantics/unwrap-sample-validity"
+    ],
     "internal/proxy/unwrap_over_time_reference_test.go": [
       "semantics/unwrap-over-time-range-windows",
       "window-bounds-and-step-alignment"
@@ -7369,6 +7411,10 @@
     ],
     "internal/querycorpus/metric_stages_grid_test.go": [
       "architecture-syntax-package-layering"
+    ],
+    "internal/querycorpus/min_max_digits_loki_diff_test.go": [
+      "semantics/min-max-over-time-loki-digits",
+      "semantics/min-max-over-time-loki-digits-stats-route"
     ],
     "internal/querycorpus/numeric_equality_vlcost_test.go": [
       "semantics/label-filter-numeric-equality"
@@ -9104,7 +9150,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1120,
+  "tests_with_markers": 1126,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9270,5 +9316,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 599
+  "wired_items": 605
 }
