@@ -1887,10 +1887,24 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	key := "stats_query:" + getOrgID(r.Context()) + ":" + params.Encode()
 	// A read joined in flight is fresh for this request too (stream_grouped_fresh_reads.go).
 	recordStreamGroupedFreshRead(r.Context(), "/select/logsql/stats_query", params)
-	status, body, err := p.vlPostCoalesced(r.Context(), key, "/select/logsql/stats_query", params)
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
-		return
+	// A binary expression's operands read the same stats one after the other: the second takes the first's body.
+	// (A read an unwrap conversion check observes is its own: vlPostCoalesced.)
+	var memo *binaryReadMemo
+	if unwrapCheckFrom(r.Context()) == nil {
+		memo = binaryReadMemoFrom(r.Context())
+	}
+	status := http.StatusOK
+	body, memoized := memo.get(key)
+	var err error
+	if !memoized {
+		status, body, err = p.vlPostCoalesced(r.Context(), key, "/select/logsql/stats_query", params)
+		if err != nil {
+			p.writeErr(w, r.Context(), err)
+			return
+		}
+		if status == http.StatusOK {
+			memo.put(key, body)
+		}
 	}
 
 	// Propagate VL error status

@@ -222,13 +222,34 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 		out.Calls, steps = append(out.Calls, calls...), append(steps, opSteps...)
 	}
 	// Each operand sends its own requests. On a range request the handlers mostly send a request two operands
-	// share once (the second reads the first's answer), which the route does not decide: delegated.
+	// share once (the second reads the first's answer), which the route does not decide: delegated. On an instant
+	// request a stats read the same as the evaluation's last one takes its answer (binaryReadMemo).
 	out.Started = len(out.Calls)
+	if route.Binary && rp.instant {
+		out.Started = instantBinaryReads(out.Calls)
+	}
 	out.Calls, out.Steps = uniqueSorted(out.Calls), uniqueSorted(steps)
 	if route.Binary && !rp.instant && len(out.Calls) < out.Started {
 		return routeRecord{}, routeTextDelegation(p, "shared operand read")
 	}
 	return out, nil
+}
+
+// instantBinaryReads is the requests an instant binary evaluation sends of calls, its operands' requests in order: a
+// stats read the same as the last stats read is answered from it (binaryReadMemo), not sent.
+func instantBinaryReads(calls []string) int {
+	sent, last := 0, ""
+	for _, call := range calls {
+		stats := strings.HasPrefix(call, "/select/logsql/stats_query?")
+		if stats && call == last {
+			continue
+		}
+		sent++
+		if stats {
+			last = call
+		}
+	}
+	return sent
 }
 
 // routeOperandText is the query a route operand is evaluated as: the text the handlers read and the plan of the
@@ -541,7 +562,7 @@ func routeStatsText(q string, route lower.MetricRoute, phase string, start time.
 		// An unwrap function keeps its stats on a window up to the step; a longer one merges the partial aggregate
 		// of each bucket (unwrapBucketAgg).
 		if route.Window == lower.WindowBuckets {
-			agg = unwrapBucketAgg(strings.TrimSuffix(string(route.Op), "_over_time"))
+			agg = unwrapBucketAggOf(strings.TrimSuffix(string(route.Op), "_over_time"), route.ExtremeText)
 		} else {
 			agg, by = text[at+len("| stats "):], ""
 		}

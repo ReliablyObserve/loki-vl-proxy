@@ -310,6 +310,8 @@ type proxyRuntimeConfig struct {
 	binaryMetricMaxOperandSamples       int
 	binaryMetricMaxOutputSamples        int
 	metricEvalMaxPoints                 int
+	templateFunctionMaxBytes            int
+	templateRegexpMaxWork               int
 	jsonErrorCheckMaxProbes             int
 	jsonErrorCheckMaxProbeDepth         int
 	jsonErrorCheckMaxHits               int
@@ -751,7 +753,7 @@ func run(
 	binaryMetricMaxEvaluations := fs.Int("binary-metric-max-evaluations", proxy.DefaultBinaryMetricMaxEvaluations, "Maximum operand evaluations of the binary metric expressions of one request; more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 1024")
 	binaryMetricMaxDepth := fs.Int("binary-metric-max-depth", proxy.DefaultBinaryMetricMaxDepth, "Maximum nesting depth of the binary metric expressions of one request; deeper returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 64")
 	binaryMetricMaxOperandSamples := fs.Int("binary-metric-max-operand-samples", proxy.DefaultBinaryMetricMaxOperandSamples, "Maximum samples of one binary metric operand the join reads. An operand over it is read again keeping only the series the join matches; still over it returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
-	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
+	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 5500000, Loki's largest answer (500 series at 11,000 points)")
 	jsonErrorCheckMaxProbes := fs.Int("json-error-check-max-probes", proxy.DefaultJSONErrorCheckMaxProbes, "Maximum range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails the query on a JSON parser error under any function). Later ones are not checked. 0 uses the built-in default of 16")
 	jsonErrorCheckMaxProbeDepth := fs.Int("json-error-check-max-probe-depth", proxy.DefaultJSONErrorCheckMaxProbeDepth, "Maximum nesting depth of a metric query the JSON parser error check walks for range aggregations; deeper ones are not checked. 0 uses the built-in default of 64")
 	jsonErrorCheckMaxHits := fs.Int("json-error-check-max-hits", proxy.DefaultJSONErrorCheckMaxHits, "Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256")
@@ -760,6 +762,8 @@ func run(
 	jsonErrorCheckMemoMaxEntries := fs.Int("json-error-check-memo-max-entries", proxy.DefaultJSONErrorCheckMemoMaxEntries, "Maximum marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 4096")
 	jsonErrorCheckMemoMaxBytes := fs.Int("json-error-check-memo-max-bytes", proxy.DefaultJSONErrorCheckMemoMaxBytes, "Maximum bytes of marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 16777216 (16 MiB)")
 	jsonErrorCheckMemoMaxTextBytes := fs.Int("json-error-check-memo-max-text-bytes", proxy.DefaultJSONErrorCheckMemoMaxTextBytes, "Maximum length of a query text the JSON parser error check remembers; a longer text is marked on every read. 0 uses the built-in default of 65536 (64 KiB)")
+	templateFunctionMaxBytes := fs.Int("template-function-max-bytes", proxy.DefaultTemplateFunctionMaxBytes, "Maximum bytes one call of a line_format or label_format template function (repeat, indent, alignLeft, regexReplaceAll, b64enc, ...) may return; more returns HTTP 400 \"limit reached while evaluating the query\". 0 uses the built-in default of 65536")
+	templateRegexpMaxWork := fs.Int("template-regexp-max-work", proxy.DefaultTemplateRegexpMaxWork, "Maximum work of the regular-expression template functions (count, regexReplaceAll, regexReplaceAllLiteral) in one template run: pattern length on compile, and text length plus one times program size on each scan, charged before the scan; more returns HTTP 400 \"limit reached while evaluating the query\". 0 uses the built-in default of 1073741824")
 	metricEvalMaxPoints := fs.Int("metric-eval-max-points", proxy.DefaultMetricEvalMaxPoints, "Maximum evaluation points of one metric window the proxy evaluates itself (a scalar operand, a range metric over raw rows); more returns HTTP 400 \"limit reached while evaluating the query\". The request validation (Loki's 11,000 points per series) rejects every client request above it first unless it is set below 11001. Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
 	multiTenantMaxFanout := fs.Int("multi-tenant-max-fanout", proxy.DefaultMultiTenantMaxFanout, "Maximum tenants one multi-tenant request may fan out to; more returns HTTP 400 naming this flag. 0 uses the built-in default of 64")
 	multiTenantMaxMergedResponseBytes := fs.Int("multi-tenant-max-merged-response-bytes", proxy.DefaultMultiTenantMaxMergedResponseBytes, "Maximum bytes of a merged multi-tenant response; more returns HTTP 413 naming this flag. 0 uses the built-in default of 32 MiB")
@@ -1404,6 +1408,8 @@ func run(
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
 			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
+			templateFunctionMaxBytes:            *templateFunctionMaxBytes,
+			templateRegexpMaxWork:               *templateRegexpMaxWork,
 			jsonErrorCheckMaxProbes:             *jsonErrorCheckMaxProbes,
 			jsonErrorCheckMaxProbeDepth:         *jsonErrorCheckMaxProbeDepth,
 			jsonErrorCheckMaxHits:               *jsonErrorCheckMaxHits,
@@ -2975,6 +2981,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			BinaryMetricMaxOperandSamples:     cfg.binaryMetricMaxOperandSamples,
 			BinaryMetricMaxOutputSamples:      cfg.binaryMetricMaxOutputSamples,
 			MetricEvalMaxPoints:               cfg.metricEvalMaxPoints,
+			TemplateFunctionMaxBytes:          cfg.templateFunctionMaxBytes,
+			TemplateRegexpMaxWork:             cfg.templateRegexpMaxWork,
 			JSONErrorCheckMaxProbes:           cfg.jsonErrorCheckMaxProbes,
 			JSONErrorCheckMaxProbeDepth:       cfg.jsonErrorCheckMaxProbeDepth,
 			JSONErrorCheckMaxHits:             cfg.jsonErrorCheckMaxHits,
@@ -3062,6 +3070,8 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-binary-metric-max-operand-samples", cfg.binaryMetricMaxOperandSamples},
 		{"-binary-metric-max-output-samples", cfg.binaryMetricMaxOutputSamples},
 		{"-metric-eval-max-points", cfg.metricEvalMaxPoints},
+		{"-template-function-max-bytes", cfg.templateFunctionMaxBytes},
+		{"-template-regexp-max-work", cfg.templateRegexpMaxWork},
 		{"-json-error-check-max-probes", cfg.jsonErrorCheckMaxProbes},
 		{"-json-error-check-max-probe-depth", cfg.jsonErrorCheckMaxProbeDepth},
 		{"-json-error-check-max-hits", cfg.jsonErrorCheckMaxHits},

@@ -1,0 +1,49 @@
+id: semantics/min-max-over-time-loki-digits
+title: min_over_time and max_over_time of an unwrapped label answer Loki's last digits
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  A bucket of min or max over time kept VictoriaLogs' min() or max() of the converted value. VictoriaLogs' math parse
+  of a value of 17 significant digits can land one ulp off (0.42857142857142855 reads as 0.4285714285714286, on
+  v1.49.0 and v1.54.0), so the proxy wrote other last digits than Loki, which parses the text with
+  strconv.ParseFloat (#2099's stack: 60 / 60 / 120 points of min_over_time over 15m / 1h / 3h at a 1 s step). For an
+  unwrap without a conversion the bucket now keeps the row of its extreme with the text the gate copied
+  (row_min(__lvp_v, __lvp_n), row_max), and the proxy reads that text; the plan's route says so
+  (lower.MetricRoute ExtremeText), and the route parity holds the handlers to it. The read that picks the text has
+  two stats pipes; the detected_level presence witness rides both, so it keeps the narrowed level chain the min() and
+  max() read had (TestExtremePickKeepsThePrunedChain).
+  Still open: semantics/min-max-over-time-loki-digits-stats-route.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min_over_time({app="samples"} | logfmt | unwrap v [1m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs values of 17 significant digits; held by the recorded differential against Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: fixed
+  fixed_by: '#2099'
+  visual: none
+  visual_reason: 'the values differ in the last digit'
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/unwrap_samples.go (minBucketStats), internal/queryplan/lower/route.go (ExtremeText)'
+  loki: 'the text parsed with strconv.ParseFloat'
+  proxy: 'VictoriaLogs math parse of the text, one ulp off on some values of 17 significant digits'
+  planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.54.0)'
+  note: 'Two values of one bucket that VictoriaLogs parses to the same number are one value to the pick: either text may be read (v1.49.0 and v1.54.0 pick differently by row order). A conversion (duration, bytes) keeps the converted value. first, last and sum read the converted value too and keep the same one-ulp difference on such values (listed, not changed here). A by clause at a step of the range or longer, an instant query with a by clause, and a vector aggregation over min or max over time are semantics/min-max-over-time-loki-digits-stats-route. Planner: partly. The bucket route''s text pick is named by the plan (lower.MetricRoute.ExtremeText), but the query is delegated in the generated differential (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded), so TestMinMaxOverTimeMatchLokiDigits (recorded Loki 3.7.10 and VictoriaLogs v1.49.0/v1.54.0, replayed in CI) holds it instead; it moves into the differential when lower.RouteQuery routes a range function of an unwrapped label after a parser (lower.MetricRoute giving the bucket, sliding and keep routes their function).'
+  clusters: []

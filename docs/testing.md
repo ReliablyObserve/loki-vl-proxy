@@ -173,7 +173,7 @@ Test, security and quality jobs defined under `.github/workflows/` (release, doc
 | `ci.yaml` | `docker` | image build and binary smoke run |
 | `ci.yaml` | `image` | builds the proxy image once (`docker/build-push-action`, `type=docker` tar uploaded as the `proxy-image` artifact); `tuple-smoke`, `e2e-compat`, `e2e-fleet` and `e2e-ui` download and `docker load` it instead of building it themselves |
 | `ci.yaml` | `helm` | `helm lint`, template regressions, `scripts/ci/validate_helm_flags.sh` |
-| `ci.yaml` | `e2e-compat (core, drilldown, otel-edge, tail-multitenancy, semantics)` | one fresh compose stack per group, `go test -tags=e2e -run '<group pattern>' ./test/e2e-compat/` |
+| `ci.yaml` | `e2e-compat (core, drilldown, otel-edge, tail-multitenancy, tail-template, error-flights, semantics)` | one fresh compose stack per group, `go test -tags=e2e -run '<group pattern>' ./test/e2e-compat/` |
 | `ci.yaml` | `e2e-compat` | aggregates the five grouped jobs into one result |
 | `ci.yaml` | `e2e-fleet` | `test/e2e-fleet` 3-proxy stack, `TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics` only |
 | `ci.yaml` | `e2e-ui (5 shards)` | compose stack with `--profile ui`, one group of Playwright tags per job (see [CI Shards](#ci-shards)) |
@@ -404,6 +404,7 @@ The Docker-backed `test/e2e-compat` suite now runs as five functional PR shards 
 | `e2e-compat (drilldown)` | `TestDrilldown_*` contracts including runtime-family checks, index statistics/volume, Drilldown limits, long-range pieces compared with Loki (24h–7d), cluster/level filter features, Loki/Drilldown/VL track scores |
 | `e2e-compat (otel-edge)` | OTel label translation, structured metadata, underscore-proxy surfaces, label dedup/translation, `TestEdge_*`, `TestComplex_*` |
 | `e2e-compat (tail-multitenancy)` | multi-tenant behavior, tail transport semantics, admin/analytics endpoints, security headers, metrics, gzip and unsupported-codec fallback parity, response-shape and edge checks |
+| `e2e-compat (tail-template)` | the live tail's template pipeline against Loki's tail frames: history and live entries, flat and categorize-labels, on every proxy tail variant (`TestTailTemplatePipelineLikeLoki`) |
 | `e2e-compat (semantics)` | query semantics matrix and operations inventory, `TestOperationsMatrix_*`, `TestLogQL_Exhaustive_*`, `TestPipeline_*`, range metric compatibility, Grafana clickout parity, `TestMissingOps_*` |
 
 The group patterns are anchored regexes in `.github/workflows/ci.yaml`.
@@ -848,7 +849,7 @@ For reliable metadata PR auto-merge under branch protection, set repository secr
 
 Required-check note:
 
-- The repo exposes the grouped compat jobs directly: `e2e-compat (core)`, `e2e-compat (drilldown)`, `e2e-compat (otel-edge)`, `e2e-compat (tail-multitenancy)`, and `e2e-compat (semantics)`.
+- The repo exposes the grouped compat jobs directly: `e2e-compat (core)`, `e2e-compat (drilldown)`, `e2e-compat (otel-edge)`, `e2e-compat (tail-multitenancy)`, `e2e-compat (tail-template)`, `e2e-compat (error-flights)`, and `e2e-compat (semantics)`.
 - The umbrella `e2e-compat` job depends on all five groups and fails when any group fails, so one required check covers every group.
 
 That report is part of the required PR gate. It is still a smoke signal rather than a full benchmark lab run, but it now blocks obvious regressions in coverage, compatibility, and the tracked performance signals.
