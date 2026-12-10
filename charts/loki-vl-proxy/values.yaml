@@ -397,7 +397,7 @@ extraArgs:
   #                               # Requires the delete API's own token (deleteAuth.existingSecret): every delete request must carry it in X-Delete-Token or
   #                               # Authorization: Bearer; rendering fails without one. The admin token and the admin listener are unaffected.
   # delete-tombstones: "true"     # with delete-api-enabled: hide the rows of a running VictoriaLogs delete task from the tenant's reads at once,
-  #                               # as Loki does from the moment a delete request is received (extra_filters with the task's filter negated,
+  #                               # as Loki filters them out while the request is pending (extra_filters with the task's filter negated,
   #                               # until VictoriaLogs' /delete/active_tasks no longer lists the task); pushed to the peers of the peer cache
   # delete-tombstone-sync-interval: "1m"  # how often VictoriaLogs' active delete tasks are read (also at startup); negative: never
   # delete-tombstone-max-age: "168h"      # safety net for a task never seen to end (at least 1h)

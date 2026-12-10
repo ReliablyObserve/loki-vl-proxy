@@ -512,6 +512,8 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 // Loki: GET /loki/api/v1/index/stats?query={...}&start=...&end=...
 // Response: {"streams":N, "chunks":N, "entries":N, "bytes":N}
 func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "index_stats") {
 		return

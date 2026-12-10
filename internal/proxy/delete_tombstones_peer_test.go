@@ -115,7 +115,7 @@ func waitTombstones(t *testing.T, nodes []*tombstoneNode, want int, what string)
 // everywhere. A replica that joins later, or missed a push, rebuilds the same tombstone from VictoriaLogs'
 // task list and retires it from there.
 //
-// conformance: semantics/delete-api-via-victorialogs
+// conformance: semantics/delete-hides-rows-at-once, semantics/delete-api-via-victorialogs
 func TestDeleteTombstonePeerPushHidesRowsOnEveryReplica(t *testing.T) {
 	nodes := newTombstoneRing(t, 3)
 	first, second, third := nodes[0], nodes[1], nodes[2]

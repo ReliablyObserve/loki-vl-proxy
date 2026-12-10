@@ -16,17 +16,21 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
-// Delete tombstones: Loki hides the lines of a delete request from the moment
-// its compactor receives it (its queriers filter them out of every log and
-// metric read), while VictoriaLogs shows them until its delete task has
+// Delete tombstones: Loki filters the lines of a pending delete request out of
+// every log and metric read (its queriers apply every request not yet
+// completed, learned through a per-tenant cache, so from at once to a few
+// minutes after the request), while VictoriaLogs shows them until its delete task has
 // rewritten the parts that hold them, node by node. A tombstone is a delete
 // task the proxy knows of: the VictoriaLogs tenant it runs for, its task id and
 // its filter. While a tenant has tombstones, every read of its rows (the paths
-// of readsQueryRows, and tail) carries `extra_filters=-(<filter>)` for each,
-// which VictoriaLogs ANDs with the query and every subquery, so the rows the
-// task will remove are left out at once, on this replica.
+// of readsQueryRows, and tail) for a route Loki filters with its delete
+// requests (query, query_range, tail; not index volume, index stats or
+// patterns, deleteUnfilteredRouteKey) carries `extra_filters=-(<filter>)` for
+// each, which VictoriaLogs ANDs with the query and every subquery, so the rows
+// the task will remove are left out at once, on this replica.
 //
 // A tombstone is created by this replica's delete handler (createDelete), by a
 // peer's push (every replica of the ring hears a delete within a push: the
@@ -60,6 +64,13 @@ const (
 	deleteTombstoneGenTTL = answerSettledEpochTTL
 	// deleteTombstoneGenRecheck bounds how often a replica re-reads a tenant's stored generation.
 	deleteTombstoneGenRecheck = answerSettledEpochRecheck
+	// deleteTombstoneRetiredFor is how long a retired task id is remembered, so a push of its tombstone that
+	// arrives after the retirement (a buffered or reordered push) does not bring it back until the next sync.
+	deleteTombstoneRetiredFor = time.Hour
+	// deleteTombstoneGenMemoMax is the size of the per-tenant memo of delete generations; past it, the tenants with
+	// no delete known are dropped and read again from the cache when next asked. A memo entry decides no client
+	// answer: a dropped tenant's next request reads its stored generation again.
+	deleteTombstoneGenMemoMax = answerSettledEpochMemoMax
 	// deleteTombstoneGenKeyPrefix starts the cache keys of a tenant's delete generation.
 	deleteTombstoneGenKeyPrefix = "delete-gen:v1:"
 	// deleteTombstoneSyncKeyPrefix starts the peer keys of pushed tombstones.
@@ -104,6 +115,8 @@ type deleteTombstones struct {
 	byTenant map[vlTenant]map[string]*deleteTombstone
 	gen      map[vlTenant]deleteGen
 	scopes   map[vlTenant]string
+	// retired remembers the task ids retired lately (until the unix ms), so a late push does not re-add one.
+	retired map[vlTenant]map[string]int64
 
 	synced    atomic.Bool
 	syncedAt  atomic.Int64 // unix ms of the last successful sync
@@ -124,6 +137,7 @@ func newDeleteTombstones(c *cache.Cache, maxAge time.Duration) *deleteTombstones
 		byTenant:  map[vlTenant]map[string]*deleteTombstone{},
 		gen:       map[vlTenant]deleteGen{},
 		scopes:    map[vlTenant]string{},
+		retired:   map[vlTenant]map[string]int64{},
 		startedAt: cache.Now(),
 	}
 }
@@ -152,6 +166,12 @@ func (d *deleteTombstones) add(t *deleteTombstone) bool {
 		t.Created = now.UnixMilli()
 	}
 	d.mu.Lock()
+	if until, ok := d.retired[t.Tenant][t.TaskID]; ok && until > now.UnixMilli() {
+		// A retirement wins over a late add: the task was cancelled or ended. The next sync adds it again if
+		// VictoriaLogs still lists it.
+		d.mu.Unlock()
+		return false
+	}
 	set := d.byTenant[t.Tenant]
 	if set == nil {
 		set = map[string]*deleteTombstone{}
@@ -184,8 +204,33 @@ func (d *deleteTombstones) retire(tenant vlTenant, taskID string) bool {
 	if len(set) == 0 {
 		delete(d.byTenant, tenant)
 	}
+	d.rememberRetiredLocked(tenant, taskID)
 	delete(d.scopes, tenant)
 	return true
+}
+
+// rememberRetiredLocked notes a retired task id for deleteTombstoneRetiredFor; the caller holds the write lock.
+func (d *deleteTombstones) rememberRetiredLocked(tenant vlTenant, taskID string) {
+	ids := d.retired[tenant]
+	if ids == nil {
+		ids = map[string]int64{}
+		d.retired[tenant] = ids
+	}
+	ids[taskID] = cache.Now().Add(deleteTombstoneRetiredFor).UnixMilli()
+}
+
+// boundGenMemoLocked keeps the generation memo at deleteTombstoneGenMemoMax entries before one is added for a
+// tenant it does not hold: the tenants with no delete known are dropped (their next request reads the cache again);
+// the caller holds the write lock.
+func (d *deleteTombstones) boundGenMemoLocked(tenant vlTenant) {
+	if _, held := d.gen[tenant]; held || len(d.gen) < deleteTombstoneGenMemoMax {
+		return
+	}
+	for t, g := range d.gen {
+		if g.gen == 0 {
+			delete(d.gen, t)
+		}
+	}
 }
 
 // raiseGenLocked moves the tenant's generation to gen when later, in memory
@@ -195,6 +240,7 @@ func (d *deleteTombstones) raiseGenLocked(tenant vlTenant, gen int64, now time.T
 	if gen <= cur.gen {
 		return
 	}
+	d.boundGenMemoLocked(tenant)
 	d.gen[tenant] = deleteGen{gen: gen, readAt: now.UnixNano()}
 	delete(d.scopes, tenant)
 	if d.c != nil {
@@ -233,6 +279,7 @@ func (d *deleteTombstones) generation(tenant vlTenant) int64 {
 		delete(d.scopes, tenant)
 	}
 	cur.readAt = now.UnixNano()
+	d.boundGenMemoLocked(tenant)
 	d.gen[tenant] = cur
 	d.mu.Unlock()
 	return cur.gen
@@ -273,37 +320,52 @@ func (d *deleteTombstones) extraFilters(tenant vlTenant) []string {
 
 // scope is the part of the tenant's cache identity its deletes decide: "" for
 // a tenant with no delete known, else its generation and the digest of its
-// active task ids. The same on every replica that knows the same tasks.
+// active task ids. The same on every replica that knows the same tasks. The
+// memo is built and stored under the write lock, the lock add, retire and a
+// raised generation clear it under, so a scope from before a concurrent add
+// is never written back over the cleared memo.
 func (d *deleteTombstones) scope(tenant vlTenant) string {
 	if d == nil {
 		return ""
 	}
-	gen := d.generation(tenant)
-	if gen == 0 {
-		return ""
-	}
+	d.generation(tenant) // re-reads the stored generation when due
 	d.mu.RLock()
 	s, ok := d.scopes[tenant]
 	d.mu.RUnlock()
 	if ok {
 		return s
 	}
+	now := cache.Now().UnixMilli()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.scopes[tenant]; ok {
+		return s
+	}
+	gen := d.gen[tenant].gen
+	if gen == 0 {
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString("del:")
 	b.WriteString(strconv.FormatInt(gen, 36))
-	if active := d.active(tenant); len(active) > 0 {
+	ids := make([]string, 0, len(d.byTenant[tenant]))
+	for id, t := range d.byTenant[tenant] {
+		if t.Expires > now {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		sort.Strings(ids)
 		h := sha256.New()
-		for _, t := range active {
-			h.Write([]byte(t.TaskID))
+		for _, id := range ids {
+			h.Write([]byte(id))
 			h.Write([]byte{0})
 		}
 		b.WriteByte(':')
 		b.WriteString(hex.EncodeToString(h.Sum(nil)[:8]))
 	}
 	s = b.String()
-	d.mu.Lock()
 	d.scopes[tenant] = s
-	d.mu.Unlock()
 	return s
 }
 
@@ -325,6 +387,16 @@ func (d *deleteTombstones) expire(now time.Time) int {
 		}
 		if len(set) == 0 {
 			delete(d.byTenant, tenant)
+		}
+	}
+	for tenant, ids := range d.retired {
+		for id, until := range ids {
+			if until <= ms {
+				delete(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			delete(d.retired, tenant)
 		}
 	}
 	d.mu.Unlock()
@@ -439,10 +511,31 @@ func readsRowsOfTenant(path string) bool {
 	return readsQueryRows(path) || path == vlTailPath
 }
 
+// deleteUnfilteredRouteKey marks the context of a request of a route Loki
+// answers without applying its delete requests: index volume and
+// volume_range, index stats (answered from Loki's index) and patterns (the
+// pattern ingester). Their VictoriaLogs reads share the paths of the routes
+// Loki does filter (query, query_range, tail), so the routes say so instead
+// of the path. A read with no marker carries the tombstones: a background
+// re-read of a cached answer stays on the safe side.
+type deleteUnfilteredRouteKey struct{}
+
+// withDeleteUnfilteredRoute marks ctx as a route Loki answers without its delete requests.
+func withDeleteUnfilteredRoute(ctx context.Context) context.Context {
+	return context.WithValue(ctx, deleteUnfilteredRouteKey{}, true)
+}
+
+// deleteUnfilteredRouteFrom reports whether ctx is a route Loki answers without its delete requests.
+func deleteUnfilteredRouteFrom(ctx context.Context) bool {
+	v, _ := ctx.Value(deleteUnfilteredRouteKey{}).(bool)
+	return v
+}
+
 // withDeleteTombstoneParams adds the tenant's tombstones to a read of its
-// rows as extra_filters, one negated filter per tombstone.
+// rows as extra_filters, one negated filter per tombstone, for the routes
+// Loki filters with its delete requests (deleteUnfilteredRouteKey).
 func (p *Proxy) withDeleteTombstoneParams(ctx context.Context, path string, params url.Values) url.Values {
-	if p.deleteTombstones == nil || !readsRowsOfTenant(path) {
+	if p.deleteTombstones == nil || !readsRowsOfTenant(path) || deleteUnfilteredRouteFrom(ctx) {
 		return params
 	}
 	tenant, ok := p.vlTenantForOrg(ctx)
@@ -540,6 +633,13 @@ func (p *Proxy) receiveDeleteTombstone(_ string, value []byte, _ time.Duration) 
 	if t.Filter == "" || t.Expires <= cache.Now().UnixMilli() {
 		return
 	}
+	// The filter is held as a peer sent it, so it is checked as the delete handler's own is: it must read as a
+	// LogsQL filter (a malformed or unbalanced text would change what -(<filter>) means, or fail every read of the
+	// tenant) and pass the reserved-field-case guard.
+	if _, err := logsql.ParseFilter(t.Filter); err != nil {
+		return
+	}
+	t.Filter = logsql.GuardReservedFieldCase(t.Filter)
 	if p.holdDeleteTombstone(&t) {
 		outcome = "peer_received"
 		p.log.Warn("DELETE tombstone from peer", "tenant", t.Tenant.String(), "task_id", t.TaskID)
@@ -612,6 +712,7 @@ func (p *Proxy) StartDeleteTombstoneSync() {
 	go func() {
 		defer p.keepWarmWG.Done()
 		interval := max(p.deleteTombstoneSyncInterval, time.Second)
+		lastErr := "" // the warning is written when the error text changes, and once when the list is read again
 		round := func() {
 			timeout := 30 * time.Second
 			if interval < timeout {
@@ -626,8 +727,17 @@ func (p *Proxy) StartDeleteTombstoneSync() {
 				case <-ctx.Done():
 				}
 			}()
-			if err := p.syncDeleteTombstones(ctx); err != nil {
+			err := p.syncDeleteTombstones(ctx)
+			switch {
+			case err != nil && err.Error() != lastErr:
 				p.log.Warn("delete tombstones: VictoriaLogs' task list not read; the set is kept", "error", err)
+			case err == nil && lastErr != "":
+				p.log.Info("delete tombstones: VictoriaLogs' task list read again")
+			}
+			if err != nil {
+				lastErr = err.Error()
+			} else {
+				lastErr = ""
 			}
 		}
 		round()

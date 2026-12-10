@@ -9,13 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki hides them
-  from the moment its compactor receives a delete request (its queriers filter them out of every log and metric
-  read), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
+- The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
+  pending delete request out of every log and metric read (its queriers apply every request not yet completed,
+  learned through a per-tenant cache, so from at once to a few minutes after the request; the compactor rewrites
+  storage later), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
   `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
-  the task's tenant, id and filter, and every read of the tenant's rows (`/select/logsql/query`, `stats_query`,
-  `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)` for each tombstone, which VictoriaLogs
-  ANDs with the query and every subquery. The tombstone is pushed to every peer of the peer cache (the everywhere
+  the task's tenant, id and filter, and every read of rows of a `query`, `query_range` or `tail` request
+  (`/select/logsql/query`, `stats_query`, `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)`
+  for each tombstone, which VictoriaLogs ANDs with the query and every subquery; the reads of `index/volume`,
+  `index/volume_range`, `index/stats` and `patterns`, which Loki answers from its index and pattern ingester
+  without its delete requests, carry none. The tombstone is pushed to every peer of the peer cache (the everywhere
   class, as held refusals travel), so the fleet hides the rows within a push; every replica also reads
   VictoriaLogs' task list (`GET /delete/active_tasks`) every `-delete-tombstone-sync-interval` (1m) and at startup,
   which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with

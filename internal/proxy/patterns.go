@@ -165,6 +165,8 @@ func (p *Proxy) recordPatternFetchDiagnostics(diag patternFetchDiagnostics) {
 //
 //nolint:gocyclo // handler dispatches across enable flag, multi-tenant fanout, windowing, mining, and response shaping for the patterns endpoint; complexity is inherent.
 func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if !p.patternsEnabled {
 		p.writeJSON(w, emptyMultiTenantResponse("patterns"))

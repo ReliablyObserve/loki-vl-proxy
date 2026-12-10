@@ -152,7 +152,7 @@ func readRows(t *testing.T, vl *tombstoneVL, addr, org, query string) []tombston
 // task's filter negated in extra_filters, another tenant's reads carry nothing, and the tenant's cache identity
 // moves so answers cached before the delete are not read again.
 //
-// conformance: semantics/delete-api-via-victorialogs
+// conformance: semantics/delete-hides-rows-at-once, semantics/delete-api-via-victorialogs
 func TestDeleteTombstoneHidesRowsAtOnce(t *testing.T) {
 	vl := &tombstoneVL{}
 	p, addr := newTombstoneProxy(t, vl)

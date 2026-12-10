@@ -1,0 +1,29 @@
+id: vl-extra-filters-negated-task-filter
+kind: version_gated_capability
+since: v1.49
+generated:
+  used_in: 0
+
+description: |
+  The extra_filters query argument of /select/logsql/* takes a LogsQL filter
+  that VictoriaLogs ANDs with the query and pushes into every subquery of it
+  (in(...), join, union). It is repeatable: every value is ANDed. A negated
+  filter, -(<filter>), with a _time range, a stream filter and word or phrase
+  filters inside, leaves the matching rows out of query, stats_query,
+  stats_query_range and hits, and out of a subquery's rows, on v1.49.0 and
+  v1.54.0 (TestDeleteTombstoneExtraFiltersOnVictoriaLogs, internal/proxy, run
+  against the real VictoriaLogs through test/oracle/vl serve with
+  LVP_RUN_ORACLES=1; the live tail is not served by the oracle and is covered
+  by the proxy's parameter test only).
+proxy_usage: |
+  Delete tombstones (delete_tombstones.go): while a tenant has a running
+  VictoriaLogs delete task, every read of rows of a query, query_range or tail
+  request carries the task's filter negated, one extra_filters value per
+  task, so the rows the task will remove are left out at once. The task's
+  filter is the one the delete handler sent VictoriaLogs (a _time range and
+  the query's filter), or the one VictoriaLogs' /delete/active_tasks lists.
+fallback: |
+  None: the argument is read by every supported version. With
+  -delete-tombstones=false no tombstone is sent and the rows show until the
+  task has rewritten the parts that hold them.
+proves: []

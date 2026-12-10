@@ -633,6 +633,7 @@
       "test/e2e-compat/tenant_limits_published_test.go"
     ],
     "loki_api_v1_index_stats": [
+      "internal/proxy/delete_tombstones_bounds_test.go",
       "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/flight_cancel_test.go",
       "internal/proxy/gaps_test.go",
@@ -641,6 +642,7 @@
       "test/e2e-compat/line_fields_parity_test.go"
     ],
     "loki_api_v1_index_volume": [
+      "internal/proxy/delete_tombstones_bounds_test.go",
       "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/volume_segments_test.go",
       "internal/proxy/volume_test.go",
@@ -1848,6 +1850,11 @@
       "internal/proxy/delete_tombstones_peer_test.go",
       "internal/proxy/delete_tombstones_test.go",
       "internal/queryplan/lower/delete_filter_test.go"
+    ],
+    "semantics/delete-hides-rows-at-once": [
+      "internal/proxy/delete_tombstones_bounds_test.go",
+      "internal/proxy/delete_tombstones_peer_test.go",
+      "internal/proxy/delete_tombstones_test.go"
     ],
     "semantics/delete-route-disabled-like-loki": [
       "internal/proxy/delete_route_test.go"
@@ -3952,6 +3959,9 @@
     "vl-empty-in-matches-nothing": [
       "test/e2e-compat/vl_empty_in_test.go"
     ],
+    "vl-extra-filters-negated-task-filter": [
+      "internal/proxy/delete_tombstones_vl_test.go"
+    ],
     "vl-extra-filters-too-long": [
       "internal/logsql/refusal_baseline_test.go",
       "internal/logsql/refusal_test.go",
@@ -4062,7 +4072,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 883,
+  "registry_items": 885,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4900,11 +4910,21 @@
       "loki_api_v1_delete",
       "semantics/delete-route-disabled-like-loki"
     ],
+    "internal/proxy/delete_tombstones_bounds_test.go": [
+      "loki_api_v1_index_stats",
+      "loki_api_v1_index_volume",
+      "semantics/delete-hides-rows-at-once"
+    ],
     "internal/proxy/delete_tombstones_peer_test.go": [
-      "semantics/delete-api-via-victorialogs"
+      "semantics/delete-api-via-victorialogs",
+      "semantics/delete-hides-rows-at-once"
     ],
     "internal/proxy/delete_tombstones_test.go": [
-      "semantics/delete-api-via-victorialogs"
+      "semantics/delete-api-via-victorialogs",
+      "semantics/delete-hides-rows-at-once"
+    ],
+    "internal/proxy/delete_tombstones_vl_test.go": [
+      "vl-extra-filters-negated-task-filter"
     ],
     "internal/proxy/detected_backend_failure_test.go": [
       "semantics/detected-fields-scan-budget-answer",
@@ -9170,7 +9190,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1129,
+  "tests_with_markers": 1131,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9336,5 +9356,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 607
+  "wired_items": 609
 }

@@ -351,12 +351,12 @@ type Config struct {
 	// Authorization: Bearer); it plays no part on the admin routes.
 	DeleteAPIAuthToken string
 	// DeleteTombstones hides the rows of a running VictoriaLogs delete task from
-	// the tenant's reads, as Loki hides them from the moment a delete request
-	// is received (delete_tombstones.go). It needs DeleteAPIEnabled.
+	// the tenant's reads, as Loki filters them out of its reads while the
+	// request is pending (delete_tombstones.go). It needs DeleteAPIEnabled.
 	DeleteTombstones bool
 	// DeleteTombstoneSyncInterval is how often a replica reads VictoriaLogs'
-	// active delete tasks (0: never; the default when unset is
-	// DefaultDeleteTombstoneSyncInterval).
+	// active delete tasks: 0 (unset) is DefaultDeleteTombstoneSyncInterval,
+	// a negative value never (deleteTombstoneSyncIntervalOf).
 	DeleteTombstoneSyncInterval time.Duration
 	// DeleteTombstoneMaxAge bounds a tombstone whose task is never seen to end.
 	DeleteTombstoneMaxAge time.Duration

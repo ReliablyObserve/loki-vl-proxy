@@ -54,6 +54,7 @@ var statusName = regexp.MustCompile(`(?i)status|code`)
 var limitInternalCapacities = map[string]string{
 	"AnswerSettledDeleteQuietMax": "the upper bound of a start-up flag value (-cache-answer-settled-delete-quiet-period): checked once at start, never against a request",
 	"answerSettledEpochMemoMax":   "the size of a per-tenant memo of delete epochs; past it, tenants without a delete are dropped and read again; no client answer depends on it",
+	"deleteTombstoneGenMemoMax":   "the size of the per-tenant memo of delete generations (delete_tombstones.go); past it, tenants with no delete known are dropped and read again from the cache; no client answer depends on it",
 	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
 	// a filter missing from it is built again, so no request is refused and no answer changes.
 	"seriesSpecCacheMax": "memo size of rebuilt series filters",

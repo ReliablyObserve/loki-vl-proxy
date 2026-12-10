@@ -87,7 +87,8 @@ The key index below lists the keys by source file.
 | `DELETE tombstone from VictoriaLogs' task list` | WARN | `internal/proxy/delete_tombstones.go` | none: an application event (a running delete task this replica did not hold, found in `/delete/active_tasks`) |
 | `DELETE tombstone from peer` | WARN | `internal/proxy/delete_tombstones.go` | none: an application event (a delete request a peer accepted, pushed over the peer cache) |
 | `delete tombstones synced` | INFO | `internal/proxy/delete_tombstones.go` | none: once per sync with VictoriaLogs' task list that changed the set (every `-delete-tombstone-sync-interval`) |
-| `delete tombstones: VictoriaLogs' task list not read; the set is kept` | WARN | `internal/proxy/delete_tombstones.go` | none: once per failed sync (every `-delete-tombstone-sync-interval`) |
+| `delete tombstones: VictoriaLogs' task list not read; the set is kept` | WARN | `internal/proxy/delete_tombstones.go` | none: when a sync fails with an error text the last one did not have (a list refused every minute for the same reason is one line) |
+| `delete tombstones: VictoriaLogs' task list read again` | INFO | `internal/proxy/delete_tombstones.go` | none: once, when a sync succeeds after a failed one |
 | `VL request` | DEBUG | `internal/proxy/backend.go` | none: an application event |
 | `VictoriaLogs call failed, retrying` | WARN | `internal/proxy/backend_retry.go` | none: an application event |
 | `VictoriaLogs response aborted after its headers` | ERROR | `internal/proxy/backend_response_guard.go` | none: an application event |
