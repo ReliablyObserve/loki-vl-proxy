@@ -1,9 +1,9 @@
 {
   "description": "Ratchets of the query plan (internal/queryplan), one section per gate; a count may only fall, and LVP_QUERY_PLAN_UPDATE=1 rewrites the section of the test that ran. `logical` is the logical plan built from every query of the plan corpus (the curated sources and the capture sample): how many rows parse and build (all of them), and the spots the plan still holds as text, per construct (typing them lowers the count). `logical_key_sound` is, per profile, how the logical keys group the corpus and what the string translator wrote for the queries of a group: no group may differ in structure. `predicate_parity` is, per attribute of the resolver (queryplan.Resolve), the text predicate it replaces and every corpus row where the two differ, each with its reason (internal/proxy TestPlanPredicateParity: an unexplained or stale row fails).",
   "logical": {
-    "rows": 3047,
-    "parsed": 2961,
-    "built": 2961,
+    "rows": 3061,
+    "parsed": 2975,
+    "built": 2975,
     "untyped_by_construct": {
       "labelfilter_untyped": 0,
       "line_format_raw": 3,
@@ -271,119 +271,142 @@
     }
   },
   "loki_metric_differential": {
-    "queries": 1066,
-    "entries": 41256,
+    "queries": 2573,
+    "entries": 106905,
     "excluded": {
-      "the plan does not route it: BinOp bool": 9,
-      "the plan does not route it: BinOp constant operands": 9,
-      "the plan does not route it: BinOp operand BinOp": 14,
-      "the plan does not route it: BinOp operand LabelReplace": 5,
-      "the plan does not route it: BinOp operand RangeAgg": 1,
-      "the plan does not route it: BinOp operand RangeAgg route pipeline": 1,
-      "the plan does not route it: BinOp operand RangeAgg route unwrap pipeline": 2,
-      "the plan does not route it: BinOp operand Rank": 1,
-      "the plan does not route it: BinOp operand VectorAgg": 3,
-      "the plan does not route it: BinOp operand VectorAgg route pipeline": 6,
-      "the plan does not route it: BinOp operand VectorAgg route unwrap pipeline": 49,
-      "the plan does not route it: BinOp operand VectorAgg route unwrap rate": 29,
-      "the plan does not route it: BinOp operand VectorAgg without empty": 37,
-      "the plan does not route it: BinOp route mixed offsets": 7,
-      "the plan does not route it: BinOp route rewrite": 1,
-      "the plan does not route it: BinOp scalar operands": 2,
-      "the plan does not route it: BinOp set operator": 9,
-      "the plan does not route it: LabelReplace operand BinOp": 3,
-      "the plan does not route it: LabelReplace operand RangeAgg route pipeline": 1,
-      "the plan does not route it: LabelReplace operand RangeAgg route unwrap pipeline": 2,
-      "the plan does not route it: LabelReplace operand VectorAgg": 6,
-      "the plan does not route it: LabelReplace operand VectorAgg route evaluated level": 1,
-      "the plan does not route it: LabelReplace operand VectorAgg route pipeline": 6,
-      "the plan does not route it: LabelReplace operand VectorAgg route unwrap pipeline": 1,
-      "the plan does not route it: LabelReplace operand VectorAgg route unwrap rate": 19,
-      "the plan does not route it: LabelReplace operand VectorLit": 1,
-      "the plan does not route it: LabelReplace service_name grouping": 4,
-      "the plan does not route it: RangeAgg LogSelect line format function": 1,
-      "the plan does not route it: RangeAgg LogSelect unpack label read": 25,
-      "the plan does not route it: RangeAgg LogSelect unpack line read": 2,
-      "the plan does not route it: RangeAgg LogSelect unpack parser order": 1,
-      "the plan does not route it: RangeAgg route level filter": 2,
-      "the plan does not route it: RangeAgg route offset bounds": 1,
-      "the plan does not route it: RangeAgg route pipeline": 128,
-      "the plan does not route it: RangeAgg route rewrite": 2,
-      "the plan does not route it: RangeAgg route spelling": 2,
-      "the plan does not route it: RangeAgg route unwrap absent": 9,
-      "the plan does not route it: RangeAgg route unwrap grouping": 3,
-      "the plan does not route it: RangeAgg route unwrap pipeline": 175,
-      "the plan does not route it: RangeAgg route unwrap quantile": 71,
-      "the plan does not route it: RangeAgg route unwrap rate": 2,
-      "the plan does not route it: RangeAgg route unwrap rate_counter": 8,
-      "the plan does not route it: RangeAgg route unwrap stdvar": 5,
-      "the plan does not route it: Rank operand BinOp": 8,
-      "the plan does not route it: Rank operand LabelReplace operand BinOp operand VectorAgg route pipeline": 1,
-      "the plan does not route it: Rank operand RangeAgg": 1,
-      "the plan does not route it: Rank operand RangeAgg route pipeline": 5,
-      "the plan does not route it: Rank operand RangeAgg route unwrap pipeline": 15,
-      "the plan does not route it: Rank operand RangeAgg route unwrap rate": 5,
-      "the plan does not route it: Rank operand RangeAgg route unwrap stdvar": 2,
-      "the plan does not route it: Rank operand VectorAgg route evaluated level": 2,
-      "the plan does not route it: Rank operand VectorAgg route level filter": 1,
-      "the plan does not route it: Rank operand VectorAgg route pipeline": 12,
-      "the plan does not route it: Rank operand VectorAgg route unwrap pipeline": 14,
-      "the plan does not route it: Rank operand VectorAgg route unwrap rate": 10,
-      "the plan does not route it: Rank route rewrite": 2,
-      "the plan does not route it: Rank spelling": 1,
-      "the plan does not route it: SeriesAgg operand BinOp": 1,
-      "the plan does not route it: VectorAgg LogSelect json extraction": 33,
-      "the plan does not route it: VectorAgg LogSelect label filter json extraction label": 1,
-      "the plan does not route it: VectorAgg LogSelect label format function": 1,
-      "the plan does not route it: VectorAgg LogSelect line format function": 1,
-      "the plan does not route it: VectorAgg LogSelect unpack parser": 1,
-      "the plan does not route it: VectorAgg grouping": 3,
-      "the plan does not route it: VectorAgg nested unwrap": 4,
-      "the plan does not route it: VectorAgg operand": 23,
-      "the plan does not route it: VectorAgg parser extracted label": 5,
-      "the plan does not route it: VectorAgg parser label filter": 8,
-      "the plan does not route it: VectorAgg route absent operand": 9,
-      "the plan does not route it: VectorAgg route evaluated level": 174,
-      "the plan does not route it: VectorAgg route level filter": 12,
-      "the plan does not route it: VectorAgg route operand": 8,
-      "the plan does not route it: VectorAgg route pipeline": 325,
-      "the plan does not route it: VectorAgg route rewrite": 2,
-      "the plan does not route it: VectorAgg route unwrap filter": 1,
-      "the plan does not route it: VectorAgg route unwrap pipeline": 122,
-      "the plan does not route it: VectorAgg route unwrap quantile": 9,
-      "the plan does not route it: VectorAgg route unwrap rate": 22,
-      "the plan does not route it: VectorAgg route unwrap rate_counter": 3,
-      "the plan does not route it: VectorAgg route unwrap stdvar": 5,
-      "the plan does not route it: VectorAgg stddev parsed label operand": 2,
-      "the plan does not route it: VectorAgg without empty": 2
+      "the query selects no line, so its fixture compares nothing": 15
     },
+    "compared": 2573,
+    "plan_routed": 1066,
+    "plan_delegated": 1507,
+    "plan_delegated_by_reason": {
+      "BinOp bool": 7,
+      "BinOp operand BinOp": 14,
+      "BinOp operand LabelReplace": 5,
+      "BinOp operand RangeAgg": 1,
+      "BinOp operand RangeAgg route pipeline": 1,
+      "BinOp operand RangeAgg route unwrap pipeline": 2,
+      "BinOp operand Rank": 1,
+      "BinOp operand VectorAgg": 3,
+      "BinOp operand VectorAgg route pipeline": 6,
+      "BinOp operand VectorAgg route unwrap pipeline": 49,
+      "BinOp operand VectorAgg route unwrap rate": 29,
+      "BinOp operand VectorAgg without empty": 37,
+      "BinOp route mixed offsets": 7,
+      "BinOp route rewrite": 1,
+      "BinOp set operator": 8,
+      "LabelReplace operand BinOp": 3,
+      "LabelReplace operand RangeAgg route pipeline": 1,
+      "LabelReplace operand RangeAgg route unwrap pipeline": 2,
+      "LabelReplace operand VectorAgg": 6,
+      "LabelReplace operand VectorAgg route evaluated level": 1,
+      "LabelReplace operand VectorAgg route pipeline": 6,
+      "LabelReplace operand VectorAgg route unwrap pipeline": 1,
+      "LabelReplace operand VectorAgg route unwrap rate": 19,
+      "LabelReplace service_name grouping": 4,
+      "RangeAgg LogSelect line format function": 1,
+      "RangeAgg LogSelect unpack label read": 25,
+      "RangeAgg LogSelect unpack line read": 2,
+      "RangeAgg LogSelect unpack parser order": 1,
+      "RangeAgg route level filter": 2,
+      "RangeAgg route offset bounds": 1,
+      "RangeAgg route pipeline": 128,
+      "RangeAgg route rewrite": 2,
+      "RangeAgg route spelling": 2,
+      "RangeAgg route unwrap absent": 9,
+      "RangeAgg route unwrap grouping": 3,
+      "RangeAgg route unwrap pipeline": 175,
+      "RangeAgg route unwrap quantile": 71,
+      "RangeAgg route unwrap rate": 2,
+      "RangeAgg route unwrap rate_counter": 8,
+      "RangeAgg route unwrap stdvar": 5,
+      "Rank operand BinOp": 8,
+      "Rank operand LabelReplace operand BinOp operand VectorAgg route pipeline": 1,
+      "Rank operand RangeAgg": 1,
+      "Rank operand RangeAgg route pipeline": 5,
+      "Rank operand RangeAgg route unwrap pipeline": 15,
+      "Rank operand RangeAgg route unwrap rate": 5,
+      "Rank operand RangeAgg route unwrap stdvar": 2,
+      "Rank operand VectorAgg route evaluated level": 2,
+      "Rank operand VectorAgg route level filter": 1,
+      "Rank operand VectorAgg route pipeline": 12,
+      "Rank operand VectorAgg route unwrap pipeline": 14,
+      "Rank operand VectorAgg route unwrap rate": 10,
+      "Rank route rewrite": 2,
+      "Rank spelling": 1,
+      "SeriesAgg operand BinOp": 1,
+      "VectorAgg LogSelect json extraction": 33,
+      "VectorAgg LogSelect label filter json extraction label": 1,
+      "VectorAgg LogSelect label format function": 1,
+      "VectorAgg LogSelect line format function": 1,
+      "VectorAgg LogSelect unpack parser": 1,
+      "VectorAgg grouping": 3,
+      "VectorAgg nested unwrap": 4,
+      "VectorAgg operand": 23,
+      "VectorAgg parser extracted label": 5,
+      "VectorAgg parser label filter": 8,
+      "VectorAgg route absent operand": 9,
+      "VectorAgg route evaluated level": 174,
+      "VectorAgg route level filter": 12,
+      "VectorAgg route operand": 8,
+      "VectorAgg route pipeline": 325,
+      "VectorAgg route rewrite": 2,
+      "VectorAgg route unwrap filter": 1,
+      "VectorAgg route unwrap pipeline": 122,
+      "VectorAgg route unwrap quantile": 9,
+      "VectorAgg route unwrap rate": 22,
+      "VectorAgg route unwrap rate_counter": 3,
+      "VectorAgg route unwrap stdvar": 5,
+      "VectorAgg stddev parsed label operand": 2,
+      "VectorAgg without empty": 2
+    },
+    "delegated_differ_rows": 370,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1066,
+          "not_plan": {
+            "the route rule delegates the request": 1506
+          },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 453,
-          "translator_matches_loki": 1063,
+          "translator_matches_loki": 2427,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
             "misses a series Loki has": 3
           },
           "translator_differs_by_class": {
-            "adds a series Loki does not have": 3,
-            "misses a series Loki has": 3
+            "adds a series Loki does not have": 8,
+            "answers status 200 where Loki answers 400": 70,
+            "answers status 400 where Loki answers 200": 2,
+            "answers status 500 where Loki answers 200": 4,
+            "misses a series Loki has": 25,
+            "series: adds a label": 3,
+            "series: misses a label": 5,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of detected_level": 1,
+            "writes another error text": 22,
+            "writes another value": 11,
+            "writes another value in the last digits": 2
           }
         },
         "step\u003crange": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1027,
           "not_plan": {
-            "the route rule delegates the request": 39
+            "the route rule delegates the request": 1545
           },
           "plan_matches_loki": 1008,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 1047,
+          "translator_matches_loki": 2240,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -394,45 +417,72 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 10,
-            "adds a series Loki does not have": 9,
-            "misses a point Loki has": 10,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 52,
+            "adds a series Loki does not have": 34,
+            "answers status 200 where Loki answers 400": 147,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 23,
+            "misses a series Loki has": 48,
+            "series: adds a label": 19,
+            "series: adds detected_level": 2,
+            "series: misses a label": 25,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 4,
+            "series: writes another value of detected_level": 5,
+            "writes another error text": 18,
+            "writes another value": 54,
+            "writes another value in the last digits": 8
           }
         },
         "step=range": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 11
+            "the route rule delegates the request": 1517
           },
           "plan_matches_loki": 1047,
           "plan_matches_loki_empty": 321,
-          "translator_matches_loki": 1055,
+          "translator_matches_loki": 2312,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
             "misses a point Loki has": 8
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 10,
-            "adds a series Loki does not have": 1,
-            "misses a point Loki has": 10,
-            "series: adds a label": 1,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 52,
+            "adds a series Loki does not have": 22,
+            "answers status 200 where Loki answers 400": 87,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 16,
+            "misses a series Loki has": 46,
+            "series: adds a label": 11,
+            "series: adds detected_level": 1,
+            "series: misses a label": 26,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 4,
+            "series: writes another value of detected_level": 4,
+            "writes another error text": 21,
+            "writes another value": 48,
+            "writes another value in the last digits": 10
           }
         },
         "step\u003erange": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1049,
           "not_plan": {
-            "the route rule delegates the request": 17
+            "the route rule delegates the request": 1523
           },
           "plan_matches_loki": 1032,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 1049,
+          "translator_matches_loki": 2324,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -442,40 +492,70 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 7,
-            "adds a series Loki does not have": 10,
-            "misses a series Loki has": 10,
-            "series: adds a label": 7,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 44,
+            "adds a series Loki does not have": 26,
+            "answers status 200 where Loki answers 400": 90,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 3,
+            "misses a series Loki has": 46,
+            "series: adds a label": 21,
+            "series: adds detected_level": 2,
+            "series: misses a label": 39,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 9,
+            "series: writes another value of detected_level": 13,
+            "writes another error text": 32,
+            "writes another value": 11,
+            "writes another value in the last digits": 4
           }
         }
       },
       "v1.54 loki profile": {
         "instant": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1066,
+          "not_plan": {
+            "the route rule delegates the request": 1506
+          },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 453,
-          "translator_matches_loki": 1063,
+          "translator_matches_loki": 2427,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
             "misses a series Loki has": 3
           },
           "translator_differs_by_class": {
-            "adds a series Loki does not have": 3,
-            "misses a series Loki has": 3
+            "adds a series Loki does not have": 8,
+            "answers status 200 where Loki answers 400": 70,
+            "answers status 400 where Loki answers 200": 2,
+            "answers status 500 where Loki answers 200": 4,
+            "misses a series Loki has": 25,
+            "series: adds a label": 3,
+            "series: misses a label": 5,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of detected_level": 1,
+            "writes another error text": 22,
+            "writes another value": 11,
+            "writes another value in the last digits": 2
           }
         },
         "step\u003crange": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1027,
           "not_plan": {
-            "the route rule delegates the request": 39
+            "the route rule delegates the request": 1545
           },
           "plan_matches_loki": 1008,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 1047,
+          "translator_matches_loki": 2240,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -486,45 +566,72 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 10,
-            "adds a series Loki does not have": 9,
-            "misses a point Loki has": 10,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 52,
+            "adds a series Loki does not have": 34,
+            "answers status 200 where Loki answers 400": 147,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 23,
+            "misses a series Loki has": 48,
+            "series: adds a label": 19,
+            "series: adds detected_level": 2,
+            "series: misses a label": 25,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 4,
+            "series: writes another value of detected_level": 5,
+            "writes another error text": 18,
+            "writes another value": 54,
+            "writes another value in the last digits": 8
           }
         },
         "step=range": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 11
+            "the route rule delegates the request": 1517
           },
           "plan_matches_loki": 1047,
           "plan_matches_loki_empty": 321,
-          "translator_matches_loki": 1055,
+          "translator_matches_loki": 2312,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
             "misses a point Loki has": 8
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 10,
-            "adds a series Loki does not have": 1,
-            "misses a point Loki has": 10,
-            "series: adds a label": 1,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 52,
+            "adds a series Loki does not have": 22,
+            "answers status 200 where Loki answers 400": 87,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 16,
+            "misses a series Loki has": 46,
+            "series: adds a label": 11,
+            "series: adds detected_level": 1,
+            "series: misses a label": 26,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 4,
+            "series: writes another value of detected_level": 4,
+            "writes another error text": 21,
+            "writes another value": 48,
+            "writes another value in the last digits": 10
           }
         },
         "step\u003erange": {
-          "runs": 1066,
+          "runs": 2572,
+          "not_comparable": {
+            "Loki rejects the query at parse": 1
+          },
           "plan_runs": 1049,
           "not_plan": {
-            "the route rule delegates the request": 17
+            "the route rule delegates the request": 1523
           },
           "plan_matches_loki": 1032,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 1049,
+          "translator_matches_loki": 2324,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -534,11 +641,22 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 7,
-            "adds a series Loki does not have": 10,
-            "misses a series Loki has": 10,
-            "series: adds a label": 7,
-            "series: adds detected_level": 1
+            "adds a point Loki does not have": 44,
+            "adds a series Loki does not have": 26,
+            "answers status 200 where Loki answers 400": 90,
+            "answers status 400 where Loki answers 200": 1,
+            "answers status 500 where Loki answers 200": 3,
+            "misses a point Loki has": 3,
+            "misses a series Loki has": 46,
+            "series: adds a label": 21,
+            "series: adds detected_level": 2,
+            "series: misses a label": 39,
+            "series: misses an _extracted label": 1,
+            "series: writes another value of a label": 9,
+            "series: writes another value of detected_level": 13,
+            "writes another error text": 32,
+            "writes another value": 11,
+            "writes another value in the last digits": 4
           }
         }
       }

@@ -1,0 +1,51 @@
+name: Fork PR report comments
+
+# A pull request from a fork runs Perf A/B and Visual smoke with a read-only token, so
+# those runs cannot post their sticky comment. This workflow does, for forks only: the
+# same-repository steps keep posting for pull requests from this repository and skip
+# forks, this one skips everything but forks, so a pull request never gets two comments.
+#
+# It runs in the context of the base repository, from the default branch (workflow_run
+# workflows always do), and never checks out or runs anything of the pull request. It
+# reads one JSON member of the report artifact the fork's run built as untrusted data
+# (a fixed name, a size cap) and composes the comment itself from validated values
+# only (counts, flags, a few fixed words); no text of the artifact is copied
+# (scripts/ci/fork_report_comment.py). Nothing of the artifact, the branch name or the
+# title is used in a shell command, GITHUB_ENV or an output. See docs/ci-workflows.md.
+on:  # zizmor: ignore[dangerous-triggers] trusted default-branch publisher only; the artifact is bounded data, never executed
+  workflow_run:
+    workflows: [Perf A/B, Visual smoke]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-pr-report-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Fork pull requests only. A run with no head repository (a deleted fork) passes this test and is refused by the script.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # For workflow_run, github.sha is the default branch: the trusted script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Publish the report comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/fork_report_comment.py

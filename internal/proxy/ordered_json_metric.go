@@ -200,11 +200,7 @@ func (p *Proxy) handleOrderedJSONMetricUnderTransform(w http.ResponseWriter, r *
 		body = sortSeriesByLabels(transforms.apply(body), !isRange && queryIsSortable(query))
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
-	setReplayContentType(w, buffered.code)
-	if buffered.code != 0 {
-		w.WriteHeader(buffered.code)
-	}
-	_, _ = w.Write(body)
+	writeReplayBody(w, buffered.code, body)
 	return true
 }
 

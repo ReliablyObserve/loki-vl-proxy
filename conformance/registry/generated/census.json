@@ -383,6 +383,8 @@
     "quality/pipeline-error-series-chosen-at-random | compare:observed",
     "quality/pipeline-error-series-chosen-at-random | gap:upstream",
     "quality/pipeline-error-series-chosen-at-random | query",
+    "quality/plan-coverage-ratchet | compare:exact",
+    "quality/plan-coverage-ratchet | gap:fixed",
     "quality/presence-guard-regexp-parse-cost | compare:exact",
     "quality/presence-guard-regexp-parse-cost | gap:fixed",
     "quality/presence-guard-regexp-parse-cost | perf",
@@ -501,6 +503,9 @@
     "semantics/decolorize-derived-level-content | compare:observed",
     "semantics/decolorize-derived-level-content | gap:open",
     "semantics/decolorize-derived-level-content | query",
+    "semantics/delegated-metric-rows-differ-from-loki | compare:observed",
+    "semantics/delegated-metric-rows-differ-from-loki | gap:open",
+    "semantics/delegated-metric-rows-differ-from-loki | query",
     "semantics/delete-api-via-victorialogs | compare:observed",
     "semantics/delete-api-via-victorialogs | gap:open",
     "semantics/delete-api-via-victorialogs | query",
@@ -3652,6 +3657,7 @@
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/querycorpus/odd_spellings_loki_test.go | semantics/translator-writes-signed-number-with-blank",
     "internal/querycorpus/oracle_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/oracle_tests_ci_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/outbound_guard_test.go | semantics/reserved-field-name-case-outbound",
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/parsed-key-sum-skips-logfmt",
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/stream-grouped-sum-skips-parsers",
@@ -3681,6 +3687,7 @@
     "internal/querycorpus/pipeline_error_series_random_test.go | quality/pipeline-error-series-chosen-at-random",
     "internal/querycorpus/plan_corpus_test.go | semantics/label-replace-new-label",
     "internal/querycorpus/plan_corpus_test.go | semantics/without-over-inner-aggregation-collapses",
+    "internal/querycorpus/plan_coverage_ratchet_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_loki_vl_diff_harness_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_loki_vl_diff_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_loki_vl_diff_test.go | semantics/json-key-named-error-label",
@@ -4610,12 +4617,12 @@
       "any": 59,
       "api": 131,
       "drilldown": 81,
-      "explore": 330,
+      "explore": 331,
       "grafana-datasource": 4,
-      "operator": 17
+      "operator": 18
     },
     "claiming_tests": {
-      "go": 1125,
+      "go": 1127,
       "playwright": 3
     },
     "page_kinds": {
@@ -4636,7 +4643,7 @@
     },
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
-    "unwired_items": 162,
+    "unwired_items": 164,
     "wired_items": 609
   },
   "gates": [
