@@ -2688,6 +2688,13 @@
     "semantics/metric-unread-line-format-template-error": [
       "internal/querycorpus/grammar_sweep_test.go"
     ],
+    "semantics/min-max-over-time-loki-digits": [
+      "internal/proxy/detected_level_presence_test.go",
+      "internal/querycorpus/min_max_digits_loki_diff_test.go"
+    ],
+    "semantics/min-max-over-time-loki-digits-stats-route": [
+      "internal/querycorpus/min_max_digits_loki_diff_test.go"
+    ],
     "semantics/nested-aggregation-outer-by-native-routes": [
       "internal/proxy/nested_aggregation_reference_test.go",
       "internal/proxy/nested_vector_aggregation_differential_test.go",
@@ -4041,7 +4048,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 877,
+  "registry_items": 879,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4935,7 +4942,8 @@
     ],
     "internal/proxy/detected_level_presence_test.go": [
       "semantics/detected-level-pipes-known-differences",
-      "semantics/json-metric-detected-level-derivation"
+      "semantics/json-metric-detected-level-derivation",
+      "semantics/min-max-over-time-loki-digits"
     ],
     "internal/proxy/detected_level_reference_test.go": [
       "severity-detected-level-derivation",
@@ -7390,6 +7398,10 @@
     "internal/querycorpus/metric_stages_grid_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/querycorpus/min_max_digits_loki_diff_test.go": [
+      "semantics/min-max-over-time-loki-digits",
+      "semantics/min-max-over-time-loki-digits-stats-route"
+    ],
     "internal/querycorpus/numeric_equality_vlcost_test.go": [
       "semantics/label-filter-numeric-equality"
     ],
@@ -9124,7 +9136,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1122,
+  "tests_with_markers": 1123,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9289,5 +9301,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 602
+  "wired_items": 604
 }

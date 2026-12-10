@@ -1852,7 +1852,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	if hitStep <= 0 {
 		hitStep = time.Minute
 	}
-	ctx = guardAuxStatsGroups(ctx, aux)
+	ctx = withExtremePickRead(guardAuxStatsGroups(ctx, aux), statsAggFunc)
 	lt := p.labelsFor(ctx)
 
 	// Build LogsQL stats query so VL returns pre-aggregated bucket values.
@@ -2169,7 +2169,8 @@ func appendBucketSamples(dst []rangeMetricSample, values []byte, start time.Time
 	}
 	eachBucketPoint(values, start, hitStep, func(ts int64, value []byte) {
 		if v, err := jsonparser.ParseFloat(value); err == nil {
-			dst = append(dst, rangeMetricSample{ts: ts, value: v})
+			// + 0 reads a value's text "-0" (the text min and max pick, minBucketStats) as 0, as Loki reads it.
+			dst = append(dst, rangeMetricSample{ts: ts, value: v + 0})
 		}
 	})
 	if from > 0 && !sort.SliceIsSorted(dst, func(i, j int) bool { return dst[i].ts < dst[j].ts }) {

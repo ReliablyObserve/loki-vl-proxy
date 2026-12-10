@@ -1006,6 +1006,12 @@
     "semantics/metric-line-format-level-extracted | query",
     "semantics/metric-unread-line-format-template-error | compare:observed",
     "semantics/metric-unread-line-format-template-error | gap:open",
+    "semantics/min-max-over-time-loki-digits | compare:observed",
+    "semantics/min-max-over-time-loki-digits | gap:fixed",
+    "semantics/min-max-over-time-loki-digits | query",
+    "semantics/min-max-over-time-loki-digits-stats-route | compare:observed",
+    "semantics/min-max-over-time-loki-digits-stats-route | gap:open",
+    "semantics/min-max-over-time-loki-digits-stats-route | query",
     "semantics/mixed-parser-log-level-collision | compare:observed",
     "semantics/mixed-parser-log-level-collision | gap:open",
     "semantics/mixed-parser-log-level-collision | query",
@@ -2165,6 +2171,7 @@
     "internal/proxy/detected_level_presence_sweep_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/detected_level_presence_test.go | semantics/detected-level-pipes-known-differences",
     "internal/proxy/detected_level_presence_test.go | semantics/json-metric-detected-level-derivation",
+    "internal/proxy/detected_level_presence_test.go | semantics/min-max-over-time-loki-digits",
     "internal/proxy/detected_level_reference_test.go | severity-detected-level-derivation",
     "internal/proxy/detected_level_reference_test.go | severity/recorded-level-table",
     "internal/proxy/detected_level_response_test.go | severity-exposure-surfaces",
@@ -3606,6 +3613,8 @@
     "internal/querycorpus/logql_surface_loki_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/loki_tie_check_test.go | semantics/rank-over-binary-operation",
     "internal/querycorpus/metric_stages_grid_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits",
+    "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits-stats-route",
     "internal/querycorpus/numeric_equality_vlcost_test.go | semantics/label-filter-numeric-equality",
     "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/label-filter-numeric-error-label",
     "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go | semantics/log-volume-numeric-filter-keeps-unconvertible-line",
@@ -4573,12 +4582,12 @@
       "any": 58,
       "api": 131,
       "drilldown": 79,
-      "explore": 325,
+      "explore": 327,
       "grafana-datasource": 4,
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1119,
+      "go": 1120,
       "playwright": 3
     },
     "page_kinds": {
@@ -4600,7 +4609,7 @@
     "shape_covers_distinct": 146,
     "shapes_path_only": 10,
     "unwired_items": 161,
-    "wired_items": 602
+    "wired_items": 604
   },
   "gates": [
     "A/B shape selection",

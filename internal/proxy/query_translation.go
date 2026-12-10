@@ -1984,8 +1984,10 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 		group += ", " + quoteLogsQLIdent(label)
 	}
 	params := url.Values{}
-	params.Set("query", logsqlQuery+pre+" | stats by ("+group+") "+statsAggFunc)
+	by := " | stats by (" + group + ") "
+	params.Set("query", logsqlQuery+pre+by+statsAggFunc+rowBucketPick(statsAggFunc, by))
 	setSlidingStatsRangeParams(params, fetchStart, time.Unix(0, evalEnd), bucket)
+	ctx = withExtremePickRead(ctx, statsAggFunc)
 	params = p.levelLessFirstRead(ctx, "/select/logsql/stats_query_range", params)
 
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
@@ -2476,9 +2478,9 @@ func (p *Proxy) tryUnwrapViaStatsFastPath(w http.ResponseWriter, r *http.Request
 	case "sum_over_time":
 		statsAggFunc, aggFunc = "sum("+translator.UnwrapValueAlias+") as c", "sum"
 	case "max_over_time":
-		statsAggFunc, aggFunc = "max("+translator.UnwrapValueAlias+") as c", "max"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("max", unwrapConvKeepsText(spec.unwrapConv)), "max"
 	case "min_over_time":
-		statsAggFunc, aggFunc = "min("+translator.UnwrapValueAlias+") as c", "min"
+		statsAggFunc, aggFunc = unwrapBucketAggOf("min", unwrapConvKeepsText(spec.unwrapConv)), "min"
 	}
 	// The other functions keep a partial aggregate per bucket that the windows merge from (unwrapBucketAgg); a
 	// bare one over a parser is read by tryBareRootBucketMerge.

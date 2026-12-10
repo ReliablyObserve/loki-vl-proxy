@@ -562,7 +562,7 @@ func routeStatsText(q string, route lower.MetricRoute, phase string, start time.
 		// An unwrap function keeps its stats on a window up to the step; a longer one merges the partial aggregate
 		// of each bucket (unwrapBucketAgg).
 		if route.Window == lower.WindowBuckets {
-			agg = unwrapBucketAgg(strings.TrimSuffix(string(route.Op), "_over_time"))
+			agg = unwrapBucketAggOf(strings.TrimSuffix(string(route.Op), "_over_time"), route.ExtremeText)
 		} else {
 			agg, by = text[at+len("| stats "):], ""
 		}

@@ -284,7 +284,7 @@ func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery str
 		return c, "", rootExposure, false
 	}
 	c = rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
-		statsAggFunc: unwrapBucketAgg(manualFunc), exposure: exposure, startT: startT, endT: endT, step: step,
+		statsAggFunc: unwrapBucketAggOf(manualFunc, unwrapConvKeepsText(spec.unwrapConv)), exposure: exposure, startT: startT, endT: endT, step: step,
 		window: window, bucket: bucket}
 	return c, query, "", true
 }
