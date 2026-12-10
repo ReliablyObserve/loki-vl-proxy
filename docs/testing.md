@@ -777,16 +777,17 @@ updating the comment.
 
 A pull request from a fork runs Perf A/B and Visual smoke with a read-only
 token, so those runs cannot post their sticky comment.
-`fork-pr-report-comments.yaml` posts it for forks only (the same-repository
+`fork-pr-report-comments.yaml` posts a summary of counts (not the full tables, which stay in the run's job summary and artifacts) for forks only (the same-repository
 steps keep posting for pull requests from this repository and skip forks, so
 there is never a second comment). It runs from the default branch with
 `pull-requests: write`, checks out and runs nothing of the pull request, and
-reads one fixed artifact member as bounded untrusted data: the perf markdown is
-neutralised (no mentions, cross references, images or links outside this
-repository, only `details`, `summary`, `sub`, `i` and `b` as HTML) and the visual comment
-is rendered by the default branch's `visual_comment.py`. The pull request is
-found from the run's head commit in the run's head repository and must be
-unique and still current. The logic and its tests are
+reads one fixed JSON member of the run's report artifact as bounded untrusted
+data and composes the comment itself from validated values only: counts, flags
+and a few fixed words, plus the run's own conclusion and a link to the run
+built from its id. No text of the artifact is copied; a value that does not
+validate is left out and the comment says so. The pull request is found from the
+run's head commit in the run's head repository and must be unique and still
+current. The logic and its tests are
 `scripts/ci/fork_report_comment.py` and
 `scripts/ci/tests/test_fork_report_comment.py`.
 

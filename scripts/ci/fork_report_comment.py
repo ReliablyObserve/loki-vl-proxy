@@ -1,38 +1,34 @@
 #!/usr/bin/env python3
-"""Publish the Perf A/B and Visual smoke report of a pull request from a fork.
+"""Publish the Perf A/B and Visual smoke result of a pull request from a fork.
 
 A pull request from a fork runs with a read-only token, so its own workflow run cannot
 comment. This script runs from the `workflow_run` workflow `fork-pr-report-comments.yaml`, in the
 context of the base repository with the default branch's code, and posts or updates ONE sticky
-comment per kind from the report artifact the fork's run already built.
+comment per kind on the fork's pull request.
 
   fork_report_comment.py                       publish (reads the workflow_run event payload)
-  fork_report_comment.py --dry-run --kind perf --artifact-zip F --repo O/N --pr 1 --run-id 2 \\
-      --head-sha SHA --out FILE                render the comment of a downloaded artifact; no network
+  fork_report_comment.py --dry-run --kind perf --artifact-zip F --repo O/N --run-id 2 \\
+      --head-sha SHA --out FILE                compose the comment of a downloaded artifact; no network
 
-The artifact is untrusted data written by code the fork's author controls:
-  - nothing from it is executed, imported or extracted by path: one fixed member name is read
-    into memory with a size cap (perf: comment.md; visual: five JSON files, parsed as JSON
-    and handed to bench/visual/visual_comment.py of this checkout, which escapes every string);
-  - the perf markdown is neutralised (neutralise): no mentions, no cross references, no
-    images or links outside this repository, only <details>, <summary>, <sub>, <i> and <b> as HTML, no hidden
-    comments, no control or bidirectional characters, capped length;
-  - the pull request number comes from the event payload or an API lookup restricted to this
-    repository (exactly one open pull request whose head is the run's head commit in the run's
-    head repository), and the comment is only written while that head is still the run's;
-  - nothing from the artifact, the branch name or the title reaches a shell, GITHUB_ENV or an
-    output; the comment carries only the neutralised report plus text built here from integers.
-The marker, the bot author and the one comment per kind are the same as in the same-repository
-steps, which never run for a fork (and this script refuses a same-repository run): no duplicates.
+No text of the fork's artifact ever reaches the comment. The artifact is untrusted data written by
+code the fork's author controls; one fixed JSON member (perf: verdict.json and meta.json of
+`perf-ab-smoke`; visual: verdict.json of `visual-quality-evidence`) is read into memory with a size
+cap and parsed as JSON, and the comment is composed here, from VALIDATED VALUES only:
+  - integers inside a bound (counts), booleans, and members of a fixed list of words (a mode, a
+    profile name, a time range spelled like 6h); a free-text field is never read, only counted;
+  - the verdict of the run itself (success or failure) comes from the event payload, not the artifact;
+  - the only link is the run of this repository, built from the run id (an integer) of the event.
+A field that does not validate is left out and the comment says so; when nothing validates the
+comment is a fixed text. The pull request is the one open pull request whose head is the run's head
+commit in the run's head repository (an API lookup restricted to this repository when the payload
+names none), re-read right before the write. The same-repository steps never run for a fork and this
+script refuses a same-repository run: no duplicates.
 """
 import argparse
 import io
 import os
 import re
-import subprocess
 import sys
-import tempfile
-import unicodedata
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -41,11 +37,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pr_evidence import GitHub, strict_json  # noqa: E402  (trusted code of the default branch)
 
 MAX_ZIP = 32 * 1024 * 1024
-MAX_MARKDOWN = 256 * 1024
-MAX_VISUAL_JSON = 8 * 1024 * 1024
-MAX_COMMENT = 60000
+MAX_JSON = 2 * 1024 * 1024
 BOT = "github-actions[bot]"
-ZWSP = "​"
 
 KINDS = {
     "perf": {
@@ -53,121 +46,41 @@ KINDS = {
         "marker": "<!-- perf-ab-smoke -->", "title": "Performance A/B",
     },
     "visual": {
-        "workflow": "Visual smoke", "path": ".github/workflows/visual-smoke.yaml", "artifact": "visual-montage",
+        "workflow": "Visual smoke", "path": ".github/workflows/visual-smoke.yaml", "artifact": "visual-quality-evidence",
         "marker": "<!-- visual-smoke -->", "title": "Visual smoke",
     },
 }
-# The visual renderer's inputs: a name and the JSON type it must have.
-VISUAL_FILES = {"plan.json": dict, "meta.json": dict, "compare.json": list, "pixeldiff.json": dict, "error.json": dict}
-VISUAL_LABEL = "visual-change-expected"
-ALLOWED_TAG = re.compile(r"<(?!(?:/?(?:summary|sub|i|b)|/details|details(?: open)?)>)")
 SHA = re.compile(r"[0-9a-f]{40}")
+RANGE = re.compile(r"[1-9][0-9]{0,2}[mhd]")
+MAX_COUNT = 10_000_000
+# The words a verdict may carry, with the text this script shows for each.
+CLASSES = {"same": "same as the base", "faster": "faster", "slower": "slower", "broken": "broken", "fixed": "fixed", "n/a": "not comparable"}
+PROFILES = ("aligned", "loki-defaults")
+MODES = ("warn", "fail")
 
 
 class Refused(Exception):
     """The report is not published, with a reason that is safe to print."""
 
 
-SAFE_DEST = re.compile(r"[A-Za-z0-9._~:/?#&=%+,;-]*")
-SAFE_PATH = re.compile(r"actions/runs/\d+(?:/(?:attempts/\d+|artifacts/\d+|job/\d+))?(?:#artifacts)?|tree/pr-visuals(?:/pr-\d+)?/?")
+ABSENT = object()
 
 
-def drop_comments(text):
-    """Remove every <!-- ... --> in one linear pass; an unclosed one stays and is made inert later."""
-    out, i = [], 0
-    while True:
-        start = text.find("<!--", i)
-        if start < 0:
-            out.append(text[i:])
-            return "".join(out)
-        end = text.find("-->", start + 4)
-        if end < 0:
-            out.append(text[i:])
-            return "".join(out)
-        out.append(text[i:start])
-        i = end + 3
+def nat(value, high=MAX_COUNT):
+    """An integer in [0, high], or None. A bool, a float or a string is not one; ABSENT stays ABSENT."""
+    if value is ABSENT:
+        return ABSENT
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= high else None
 
 
-def allowed_url(url, base):
-    """The only addresses of this repository the trusted generators write (a run and its artifacts, the pr-visuals folder),
-    spelled plainly: no issue, pull request or commit page (they create cross-reference events), no path climbing,
-    no encoded dots or slashes."""
-    low = url.lower()
-    if not low.startswith(base) or SAFE_DEST.fullmatch(url) is None or ".." in low or "%2e" in low or "%2f" in low:
-        return False
-    return SAFE_PATH.fullmatch(low[len(base):]) is not None
+def flag(value):
+    return value if isinstance(value, bool) else None
 
 
-def neutralise(text, repo):
-    """Make attacker-written markdown safe to post: see the module text for what stays."""
-    base = "https://github.com/" + repo.lower() + "/"
-    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
-    # Control, format (bidirectional, zero width), private-use and line/paragraph separator characters.
-    text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
-    text = drop_comments(text)  # hidden text, including any marker of the author's
-    # An entity can spell "@", "#", ":" or "[": only the ones the trusted renderers emit stay.
-    text = re.sub(r"&(?!(?:lt|gt|amp|quot|#x27);)", "&amp;", text)
-    kept = []
-
-    def keep(url):
-        kept.append(url)
-        return len(kept) - 1
-
-    def link(match):
-        bang, label, dest = match.group(1), match.group(2), match.group(3)
-        if not bang and allowed_url(dest, base):
-            return f"\ue001{keep(dest)}\ue002{label}\ue003{len(kept) - 1}\ue004"
-        return label
-    text = re.sub(r"(!?)\[([^\]\n]{0,500})\]\([ \t]*<?([^)\s>]*)>?[^)\n]*\)", link, text)
-
-    def bare(match):
-        return f"\ue005{keep(match.group(0))}\ue006" if allowed_url(match.group(0), base) else "(link removed)"
-    # No word boundary: the autolinker reads the letters before "://" or "www." whatever precedes them ("_", digits, accents).
-    text = re.sub(r"(?i)(?:[a-z][a-z0-9+.-]{1,20}://|www\.)[^\s<>\]\)\ue001-\ue006]*", bare, text)
-    # Whatever is left must not autolink either: the kept addresses are placeholders until the very end.
-    text = text.replace("://", ":" + ZWSP + "//")
-    text = re.sub(r"(?i)www\.", lambda m: m.group(0)[:3] + ZWSP + ".", text)
-    text = ALLOWED_TAG.sub("\uff1c", text)  # a full-width "<": inert, and still readable in a code span
-    text = re.sub(r"@(?=[A-Za-z0-9_-])", "@" + ZWSP, text)  # no notification, no mailto
-    text = re.sub(r"#(?=\d)", "#" + ZWSP, text)  # no cross reference event on another issue
-    text = re.sub(r"(?i)\bGH-(?=\d)", "GH-" + ZWSP, text)
-    # No reference link can form without a bracket: every one left is an entity.
-    # A backslash before one would turn its entity into literal text ("&#93;" then reads as a "#93" reference).
-    text = re.sub(r"\\+(?=[\[\]&])", "", text)
-    text = text.replace("[", "&#91;").replace("]", "&#93;")
-    # Restore with independent linear substitutions: placeholders only ever come from this function.
-    text = re.sub("\ue001(\\d+)\ue002", "[", text)
-    text = re.sub("\ue003(\\d+)\ue004", lambda m: f"]({kept[int(m.group(1))]})", text)
-    text = re.sub("\ue005(\\d+)\ue006", lambda m: kept[int(m.group(1))], text)
-    return text
-
-
-CODE_SPAN = re.compile(r"`[^`\n]*`")
-CUT_NOTE = "\n\n_The report was cut to fit the comment limit; the run has all of it._\n"
-
-
-def unclosed(text):
-    """<details> left open, counting only real tags: a tag inside a code span is text."""
-    plain = CODE_SPAN.sub("", text)
-    return max(0, len(re.findall(r"<details[ >]", plain)) - plain.count("</details>"))
-
-
-def cap(text, limit):
-    """At most `limit` characters, cut at a line boundary, with every <details> the cut left open closed."""
-    closer = "</details>\n"
-    budget = limit
-    if unclosed(text) > 20:  # absurd nesting: no closer list could be bounded, so make the tags inert
-        text = text.replace("<details", "\uff1cdetails").replace("</details>", "\uff1c/details>")
-    for _ in range(8):
-        cut = text
-        if len(text) > budget:
-            cut = text[:max(0, budget - len(CUT_NOTE))].rsplit("\n", 1)[0] + CUT_NOTE
-        n = unclosed(cut)
-        if len(cut) + n * len(closer) <= limit:
-            return cut + closer * n
-        budget -= n * len(closer)
-    # Pathological nesting: make every tag inert instead of closing thousands of them.
-    return cut.replace("<details", "\uff1cdetails").replace("</details>", "\uff1c/details>")[:limit]
+def section(value, key):
+    """A JSON object member that is itself an object, or an empty one."""
+    inner = value.get(key) if isinstance(value, dict) else None
+    return inner if isinstance(inner, dict) else {}
 
 
 def read_member(raw, name, limit):
@@ -197,66 +110,103 @@ def read_member(raw, name, limit):
     return data
 
 
-def perf_body(raw, kind):
-    data = read_member(raw, "comment.md", MAX_MARKDOWN)
-    if data is None:
-        raise Refused("comment.md missing")
+def read_json(raw, name):
+    """One JSON object member of the archive, or None when it is missing."""
+    blob = read_member(raw, name, MAX_JSON)
+    if blob is None:
+        return None
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise Refused("comment.md is not UTF-8") from exc
-    head = text.lstrip("﻿ \n\t")
-    if not head.startswith(kind["marker"]) or not re.match(r"\s*### \S", head[len(kind["marker"]):]):
-        raise Refused("comment.md is not a performance report")
-    return head[len(kind["marker"]):]
+        value = strict_json(blob.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise Refused(f"{name} is not JSON") from exc
+    if not isinstance(value, dict):
+        raise Refused(f"{name} is not a JSON object")
+    return value
 
 
-def visual_body(raw, repo, pr, run_url, artifact_url, expected, renderer_root):
-    """Render with the trusted bench/visual/visual_comment.py of this checkout from validated JSON only."""
-    plan = None
-    with tempfile.TemporaryDirectory() as scratch:
-        data_dir = Path(scratch, "data")
-        data_dir.mkdir(mode=0o700)
-        for name, kind in VISUAL_FILES.items():
-            blob = read_member(raw, name, MAX_VISUAL_JSON)
-            if blob is None:
-                continue
-            try:
-                value = strict_json(blob.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-                raise Refused(f"{name} is not JSON") from exc
-            if not isinstance(value, kind):
-                raise Refused(f"{name} has an unexpected shape")
-            if name == "plan.json":
-                plan = value
-            (data_dir / name).write_bytes(blob)
-        if plan is None:
-            raise Refused("plan.json missing")
-        renderer = Path(renderer_root, "bench/visual/visual_comment.py")
-        if not renderer.is_file():
-            raise Refused("no renderer on the default branch")
-        md = Path(scratch, "comment.md")
-        args = [sys.executable, str(renderer), "--out", str(data_dir), "--mode", "artifact", "--repo", repo, "--pr", str(pr),
-                "--run-url", run_url, "--artifact-url", artifact_url, "--md", str(md), "--verdict", str(Path(scratch, "verdict.json"))]
-        if expected:
-            args.append("--expected-change")
-        # The renderer never sees the token.
-        env = {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "LC_ALL", "SYSTEMROOT"}}
-        done = subprocess.run(args, cwd=renderer_root, env=env, capture_output=True, timeout=120, check=False)
-        if done.returncode != 0 or not md.is_file():
-            raise Refused("the renderer failed")
-        text = md.read_text(encoding="utf-8")
-    return text, plan.get("run") is not False
+def length(value):
+    """The number of items of a list (its text is never read), ABSENT when the key is missing, None for anything else."""
+    return ABSENT if value is ABSENT else nat(len(value)) if isinstance(value, list) else None
 
 
-def compose(kind, body, repo, run_id, head_sha):
-    url = f"https://github.com/{repo}/actions/runs/{run_id}"
-    banner = (f"> This pull request comes from a fork. The report below was built by the fork's own run of `{kind['workflow']}` "
-              f"for `{head_sha[:10]}` and published here by a separate workflow that runs no code from the pull request. "
-              f"The check status of the run decides the gate.\n")
-    footer = f"\n\n[The run and its artifacts]({url}#artifacts)\n"
-    inner = cap(body.strip("\n"), MAX_COMMENT - len(kind["marker"]) - len(banner) - len(footer) - 200)
-    return f"{kind['marker']}\n{banner}\n{inner}{footer}"
+class Values:
+    """The lines of the comment and whether any value had to be left out."""
+
+    def __init__(self):
+        self.lines, self.left_out = [], False
+
+    def fields(self, label, items):
+        """'label: name value, ...' for the (name, value) pairs that validated; a None counts as left out."""
+        items = [(name, value) for name, value in items if value is not ABSENT]  # a key the run did not write is not an error
+        shown = [f"{name} {value}".strip() for name, value in items if value is not None]
+        self.left_out |= len(shown) < len(items)
+        if shown:
+            self.lines.append(f"- {label}: " + ", ".join(shown))
+
+    def text(self, label, words):
+        self.left_out |= not words
+        if words:
+            self.lines.append(f"- {label}: " + ", ".join(words))
+
+
+def perf_values(raw):
+    verdict = read_json(raw, "verdict.json")
+    if verdict is None:
+        raise Refused("verdict.json missing")
+    meta = read_json(raw, "meta.json") or {}
+    counts, over, proof, profiles = (section(verdict, k) for k in ("counts", "over_2x", "runtime_proof", "profiles"))
+    out = Values()
+    out.fields("Rows compared (shape and range)", [("", nat(verdict.get("rows", ABSENT)))])
+    out.fields("Against the base", [(CLASSES[k], nat(counts.get(k, ABSENT))) for k in CLASSES])
+    out.fields("Differences from Loki", [("new", nat(verdict.get("new_differences", ABSENT))), ("already on the base", nat(verdict.get("preexisting_differences", ABSENT)))])
+    mode = over.get("mode") if over.get("mode") in MODES else None
+    out.fields("Above 2x Loki" + (f" ({mode} mode)" if mode else ""),
+               [(n, nat(over.get(k, ABSENT))) for n, k in (("new", "new"), ("worsened", "worsened"), ("known", "known"), ("cleared", "cleared"),
+                                                   ("locked", "locked"), ("lost below Loki", "lost_below"))])
+    if flag(proof.get("required")) is True:
+        done, problems = flag(proof.get("complete")), nat(proof.get("problems", ABSENT))
+        out.text("Required runtime proof", ([] if done is None else ["complete" if done else "incomplete"])
+                 + ([f"{problems} problems"] if isinstance(problems, int) else []))
+    out.text("Loki profiles run", [p for p in PROFILES if flag(section(profiles, p).get("ran")) is True])
+    ranges = meta.get("ranges")
+    out.text("Ranges", ranges if isinstance(ranges, list) and 0 < len(ranges) <= 12 and all(isinstance(r, str) and RANGE.fullmatch(r) for r in ranges) else [])
+    out.fields("Runs per measurement", [("", nat(meta.get("runs", ABSENT), 1000))])
+    return out
+
+
+def visual_values(raw):
+    verdict = read_json(raw, "verdict.json")
+    if verdict is None:
+        raise Refused("verdict.json missing")
+    proof = section(verdict, "runtime_proof")
+    failures, missing = verdict.get("failures", ABSENT), verdict.get("missing", ABSENT)
+    out = Values()
+    out.fields("Captures", [(n, nat(verdict.get(k, ABSENT))) for n, k in (("compared", "captures"), ("improved", "improved"), ("warnings", "warnings"), ("expected", "expected"))])
+    out.fields("Gate findings", [("failures", length(failures)), ("missing captures", length(missing))])
+    out.fields("Runtime proof", [(n, nat(proof.get(k, ABSENT))) for n, k in (("measured pairs", "measured_pairs"), ("regressions", "regressions"), ("unproven", "unproven"),
+                                                                    ("not reproduced cold", "not_reproduced_cold"),
+                                                                    ("expected client-error scenes", "expected_client_error_scenes"))])
+    return out
+
+
+VALUES = {"perf": perf_values, "visual": visual_values}
+WORDS = {"success": ("\u2705", "passed"), "failure": ("\u274c", "failed")}
+
+
+def compose(kind_name, raw, conclusion, repo, run_id, head_sha):
+    """The comment: our text, the run's own conclusion, and the values that validated."""
+    kind = KINDS[kind_name]
+    values = VALUES[kind_name](raw)
+    if not values.lines:
+        raise Refused("no value of the report validated")
+    icon, word = WORDS[conclusion]
+    url = f"https://github.com/{repo}/actions/runs/{int(run_id)}"
+    omitted = "\nSome values were missing or did not validate and are left out.\n" if values.left_out else ""
+    return (f"{kind['marker']}\n> This pull request comes from a fork. Its own run of `{kind['workflow']}` for `{head_sha[:10]}` "
+            f"reported the values below; they are checked here and no text of the report is copied. A separate workflow, "
+            f"which runs no code from the pull request, posts this. The check status of the run decides the gate.\n\n"
+            f"### {icon} {kind['title']}: the run {word}\n\n" + "\n".join(values.lines) + "\n" + omitted +
+            f"\n[The run, its job summary and its artifacts]({url}#artifacts)\n")
 
 
 def fixed(kind, run_id, head_sha, repo):
@@ -330,7 +280,11 @@ def run_kind(run):
     return next((k for k in KINDS.values() if k["workflow"] == run.get("name") and (path == k["path"] or path.startswith(k["path"] + "@"))), None)
 
 
-def publish(api, run, repo, renderer_root):
+def name_of(kind):
+    return next(name for name, k in KINDS.items() if k is kind)
+
+
+def publish(api, run, repo):
     kind = run_kind(run)
     if kind is None or run.get("event") != "pull_request":
         raise Refused("not a pull request run of a report workflow")
@@ -348,14 +302,7 @@ def publish(api, run, repo, renderer_root):
         if artifact.get("size_in_bytes", 0) > MAX_ZIP:
             raise Refused("artifact exceeds the download limit")
         raw = api.request(f"actions/artifacts/{int(artifact['id'])}/zip", binary=True)
-        if kind is KINDS["perf"]:
-            body = compose(kind, neutralise(perf_body(raw, kind), repo), repo, run_id, head_sha)
-        else:
-            url = f"https://github.com/{repo}/actions/runs/{run_id}"
-            labels = {label.get("name") for label in pr.get("labels") or []}
-            text, create = visual_body(raw, repo, pr["number"], url, f"{url}/artifacts/{int(artifact['id'])}",
-                                       VISUAL_LABEL in labels, renderer_root)
-            body = compose(kind, neutralise(text, repo), repo, run_id, head_sha)
+        body = compose(name_of(kind), raw, run["conclusion"], repo, run_id, head_sha)
     except Exception as exc:  # noqa: BLE001 - whatever goes wrong with untrusted data or the download is one outcome
         print(f"::warning::the {kind['title']} report was not used: {exc if isinstance(exc, Refused) else type(exc).__name__}")
         if run.get("conclusion") == "success":
@@ -367,16 +314,8 @@ def publish(api, run, repo, renderer_root):
 
 
 def dry_run(args):
-    kind = KINDS[args.kind]
     raw = Path(args.artifact_zip).read_bytes()
-    repo = args.repo
-    if args.kind == "perf":
-        text = perf_body(raw, kind)
-        body = compose(kind, neutralise(text, repo), repo, args.run_id, args.head_sha)
-    else:
-        url = f"https://github.com/{repo}/actions/runs/{args.run_id}"
-        text, _ = visual_body(raw, repo, args.pr, url, url + "/artifacts/0", False, args.renderer_root)
-        body = compose(kind, neutralise(text, repo), repo, args.run_id, args.head_sha)
+    body = compose(args.kind, raw, args.conclusion, args.repo, args.run_id, args.head_sha)
     Path(args.out).write_text(body, encoding="utf-8")
     print(f"wrote {len(body)} characters to {args.out}")
 
@@ -387,11 +326,10 @@ def main():
     parser.add_argument("--kind", choices=sorted(KINDS))
     parser.add_argument("--artifact-zip")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
-    parser.add_argument("--pr", type=int, default=0)
+    parser.add_argument("--conclusion", choices=sorted(WORDS), default="failure")
     parser.add_argument("--run-id", type=int, default=0)
     parser.add_argument("--head-sha", default="0" * 40)
     parser.add_argument("--out")
-    parser.add_argument("--renderer-root", default=str(Path(__file__).resolve().parents[2]))
     args = parser.parse_args()
     if args.dry_run:
         dry_run(args)
@@ -400,7 +338,7 @@ def main():
     event = strict_json(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     api = GitHub(repo, os.environ["GITHUB_TOKEN"])
     try:
-        publish(api, event["workflow_run"], repo, args.renderer_root)
+        publish(api, event["workflow_run"], repo)
     except Refused as exc:
         # Ambiguity is a failure to look at; everything else is a quiet no-op.
         level = "error" if "more than one" in str(exc) else "notice"
