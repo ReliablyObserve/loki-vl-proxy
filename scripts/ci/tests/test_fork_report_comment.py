@@ -118,16 +118,16 @@ class Values(unittest.TestCase):
         out = self.comp("perf", PERF_FILES)
         self.assertTrue(out.startswith("<!-- perf-ab-smoke -->\n> This pull request comes from a fork."))
         for text in ("Rows compared (shape and range): 12", "same as the base 10, slower 2", "new 1, already on the base 3", "Above 2x Loki (fail mode)",
-                     "incomplete, 2 problems", "aligned, loki-defaults", "Ranges: 1h, 6h", "Runs per measurement: 4", "the run failed"):
+                     "incomplete, 2 problems", "aligned, loki-defaults", "Ranges: 1h, 6h", "Runs per measurement: 4", "the run reported failure"):
             self.assertIn(text, out)
         self.assertEqual(re.findall(r"\]\(([^)]*)\)", out), [f"https://github.com/{REPO}/actions/runs/99#artifacts"])
 
     def test_visual_comment_and_the_runs_own_conclusion(self):
         out = self.comp("visual", VISUAL_FILES, "success")
-        self.assertIn("the run passed", out)
+        self.assertIn("the run reported success", out)
         self.assertIn("compared 9, improved 2, warnings 1, expected 0", out)
         # The verdict of the run is the event's, never the artifact's claim.
-        self.assertIn("the run failed", self.comp("visual", VISUAL_FILES, "failure"))
+        self.assertIn("the run reported failure", self.comp("visual", VISUAL_FILES, "failure"))
 
     def test_a_value_that_does_not_validate_is_left_out_and_said_so(self):
         bad = dict(VERDICT, rows="12", new_differences=-1, counts={"same": True, "slower": 2.5, "faster": 3})
@@ -138,6 +138,19 @@ class Values(unittest.TestCase):
         self.assertNotIn("Runs per measurement", out)
         self.assertNotIn("Ranges", out)
         self.assertIn("Some values were missing or did not validate", out)
+
+    def test_a_valid_run_without_optional_keys_has_no_left_out_note(self):
+        out = self.comp("perf", {"verdict.json": {"rows": 3, "counts": {"same": 3}}})
+        self.assertNotIn("left out", out)
+        out = self.comp("perf", {"verdict.json": {"rows": 3, "profiles": {"aligned": {"ran": "yes"}}, "runtime_proof": {"required": True, "complete": "x"}}})
+        self.assertIn("left out", out)
+
+    def test_the_banner_does_not_claim_verification(self):
+        out = self.comp("perf", PERF_FILES)
+        for claim in ("decides the gate", "checked here and", "verified by"):
+            self.assertNotIn(claim, out)
+        self.assertIn("not verified", out)
+        self.assertIn("the run reported failure", out)
 
     def test_nothing_valid_or_nothing_there_is_refused(self):
         for files in ({"verdict.json": {}}, {"verdict.json": {"rows": "x"}}, {"meta.json": META}, {"verdict.json": []}, {"verdict.json": "not json"}):
@@ -167,6 +180,8 @@ class Values(unittest.TestCase):
                 self.assertEqual(out.count("["), 1)
                 self.assertEqual(len(re.findall(r"^#", out, re.M)), 1)
                 self.assertLessEqual(len(out), 4000)
+        out = frc.fixed(frc.KINDS["perf"], 99, SHA, REPO)
+        self.assertEqual(re.findall(r"https?://[^\s)]*", out), [f"https://github.com/{REPO}/actions/runs/99"])
 
     def test_a_hostile_archive_is_one_refusal(self):
         with self.assertRaises(frc.Refused):
@@ -181,7 +196,8 @@ class Values(unittest.TestCase):
         repo = "ReliablyObserve/loki-vl-proxy"
         rnd = random.Random(7)
         safe = re.compile(rf"https://github\.com/{re.escape(repo)}/actions/runs/[0-9]+#artifacts")
-        bodies = [frc.compose("perf", archive(PERF_FILES), "failure", repo, 48536215912, SHA),
+        bodies = [frc.fixed(frc.KINDS["perf"], 48536215912, SHA, repo), frc.fixed(frc.KINDS["visual"], 48536215673, SHA, repo),
+                  frc.compose("perf", archive(PERF_FILES), "failure", repo, 48536215912, SHA),
                   frc.compose("visual", archive(VISUAL_FILES), "success", repo, 48536215673, SHA)]
         for kind, base in (("perf", PERF_FILES), ("visual", VISUAL_FILES)):
             for _ in range(15):
@@ -194,7 +210,7 @@ class Values(unittest.TestCase):
                                   capture_output=True, text=True, check=True, env={k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}).stdout
             hrefs = re.findall(r'href="([^"]*)"', html)
             self.assertEqual(len(hrefs), 1, body)
-            self.assertRegex(hrefs[0], safe)
+            self.assertRegex(hrefs[0], re.compile(safe.pattern.replace("#artifacts", "(?:#artifacts)?")))
             self.assertNotIn("..", hrefs[0])
             for cls in ("issue-link", "commit-link", "user-mention", "team-mention", "hovercard", "<img", "math", "mermaid", "<script", "<iframe"):
                 self.assertNotIn(cls, html, cls)
@@ -267,7 +283,7 @@ class Publish(unittest.TestCase):
         (method, path, body), = api.writes
         self.assertEqual((method, path), ("POST", "issues/7/comments"))
         self.assertTrue(body["body"].startswith("<!-- perf-ab-smoke -->\n> This pull request comes from a fork."))
-        self.assertIn("the run failed", body["body"])
+        self.assertIn("the run reported failure", body["body"])
 
     def test_visual_uses_its_own_artifact_and_marker(self):
         api = self.api(VISUAL_FILES, name="visual-quality-evidence")
@@ -296,18 +312,23 @@ class Publish(unittest.TestCase):
         self.assertIn("no report to show", body)
         self.assertNotIn(EVIL, body)
 
-    def test_successful_run_without_a_usable_report_writes_nothing(self):
-        stale = [{"id": 2, "user": {"login": "github-actions[bot]"}, "body": "<!-- perf-ab-smoke -->old"}]
+    def test_successful_run_without_a_usable_report_replaces_an_old_comment_but_never_starts_one(self):
+        stale = [{"id": 2, "user": {"login": "github-actions[bot]"}, "body": "<!-- perf-ab-smoke -->old failing table"}]
         for case in ("none", "invalid", "oversize"):
-            api = self.api(comments=stale)
-            if case == "none":
-                api.artifacts = []
-            elif case == "invalid":
-                api.zips[5] = archive({"verdict.json": {"rows": "x"}})
-            else:
-                api.artifacts[0]["size_in_bytes"] = frc.MAX_ZIP + 1
-            frc.publish(api, run(), REPO)
-            self.assertEqual(api.writes, [], case)
+            for comments, writes in ((stale, [("PATCH", "issues/comments/2")]), ([], [])):
+                api = self.api(comments=comments)
+                if case == "none":
+                    api.artifacts = []
+                elif case == "invalid":
+                    api.zips[5] = archive({"verdict.json": {"rows": EVIL}})
+                else:
+                    api.artifacts[0]["size_in_bytes"] = frc.MAX_ZIP + 1
+                frc.publish(api, run(), REPO)
+                self.assertEqual([(m, p) for m, p, _ in api.writes], writes, case)
+                for _, _, body in api.writes:
+                    self.assertIn("no report to show", body["body"])
+                    self.assertNotIn(EVIL, body["body"])
+                    self.assertNotIn("old failing table", body["body"])
 
     def test_every_way_the_artifact_can_fail_is_one_outcome(self):
         enc = io.BytesIO()
@@ -363,19 +384,60 @@ class Publish(unittest.TestCase):
                 frc.publish(self.api(), r, REPO)
 
 
+class Main(unittest.TestCase):
+    def go(self, event, api):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "event.json")
+            path.write_text(json.dumps({"workflow_run": event}))
+            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
+            with mock.patch.dict(os.environ, env), mock.patch.object(frc, "GitHub", lambda repo, token: api), mock.patch.object(sys, "argv", ["x"]):
+                return frc.main()
+
+    def test_publishes_from_the_event_file(self):
+        api = FakeAPI({7: pr(7)}, [], [{"id": 5, "name": "perf-ab-smoke", "created_at": "2026-01-01T00:01:00Z"}], {5: archive(PERF_FILES)})
+        self.assertEqual(self.go(run(), api), 0)
+        self.assertEqual(len(api.writes), 1)
+
+    def test_ambiguity_is_a_failure_and_other_refusals_are_quiet(self):
+        self.assertEqual(self.go(run(), FakeAPI({7: pr(7), 8: pr(8)})), 1)
+        self.assertEqual(self.go(run(), FakeAPI({})), 0)
+        self.assertEqual(self.go(run(event="push"), FakeAPI({7: pr(7)})), 0)
+
+    def test_dry_run_rejects_a_bad_head_commit(self):
+        done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/ci/fork_report_comment.py"), "--dry-run", "--kind", "perf",
+                               "--artifact-zip", "/nonexistent", "--repo", REPO, "--head-sha", "x; rm -rf /", "--out", "/nonexistent"],
+                              capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not a commit", done.stderr)
+
+
 class WorkflowFiles(unittest.TestCase):
     def text(self, name):
         return (ROOT / ".github" / "workflows" / name).read_text()
 
+    EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
+    ALLOWED = {"github.sha", "github.token", "github.workflow_run.name"}
+
     def test_publisher_never_runs_or_checks_out_pull_request_code(self):
         text = self.text("fork-pr-report-comments.yaml")
         self.assertRegex(text, r"ref: \$\{\{ github\.sha \}\}")
-        for forbidden in ("pull_request_target", "head_sha", "head_branch}}", "workflow_run.head_repository.full_name }}\n", "GITHUB_ENV", "GITHUB_OUTPUT",
-                          "download-artifact", "npm ", "docker ", "make "):
-            self.assertNotIn(forbidden, text.split("jobs:", 1)[1], forbidden)
-        run_blocks = re.findall(r"run: (.+)", text)
-        self.assertEqual(run_blocks, ["python3 -I scripts/ci/fork_report_comment.py"])
-        self.assertNotIn("github.event", "".join(run_blocks))
+        body = text.split("jobs:", 1)[1]
+        for forbidden in ("pull_request_target", "GITHUB_ENV", "GITHUB_OUTPUT", "download-artifact", "npm ", "docker ", "make ", "head_branch", "head_ref"):
+            self.assertNotIn(forbidden, text.split("on:", 1)[1].split("\n", 1)[1] if forbidden == "head_branch" else body, forbidden)
+        self.assertEqual(re.findall(r"(?m)^\s*run: (.+)", text), ["python3 -I scripts/ci/fork_report_comment.py"])
+
+    def test_every_expression_is_a_known_one_and_none_is_in_a_run_line(self):
+        text = self.text("fork-pr-report-comments.yaml")
+        known = {"github.sha", "github.token", "github.event.workflow_run.name", "github.event.workflow_run.head_repository.id",
+                 "github.event.workflow_run.head_sha"}
+        found = set(self.EXPRESSION.findall(text))
+        self.assertTrue(found <= known, found - known)
+        for line in text.splitlines():
+            if re.match(r"\s*(?:-\s+)?run:", line):
+                self.assertNotIn("${{", line)
+        self.assertIn("head_sha }}\n", text.split("concurrency:", 1)[1])
 
     def test_permissions_are_the_minimum(self):
         text = self.text("fork-pr-report-comments.yaml")

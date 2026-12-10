@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-pr-report-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  group: fork-pr-report-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:

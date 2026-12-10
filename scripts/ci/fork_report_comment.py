@@ -11,15 +11,19 @@ comment per kind on the fork's pull request.
       --head-sha SHA --out FILE                compose the comment of a downloaded artifact; no network
 
 No text of the fork's artifact ever reaches the comment. The artifact is untrusted data written by
-code the fork's author controls; one fixed JSON member (perf: verdict.json and meta.json of
-`perf-ab-smoke`; visual: verdict.json of `visual-quality-evidence`) is read into memory with a size
+code the fork's author controls; fixed JSON members (perf: verdict.json and meta.json of
+`perf-ab-smoke`; visual: verdict.json of `visual-quality-evidence`) are read into memory with a size
 cap and parsed as JSON, and the comment is composed here, from VALIDATED VALUES only:
   - integers inside a bound (counts), booleans, and members of a fixed list of words (a mode, a
     profile name, a time range spelled like 6h); a free-text field is never read, only counted;
-  - the verdict of the run itself (success or failure) comes from the event payload, not the artifact;
+  - the pass or fail word is the conclusion of the run in the event payload. The run is the pull
+    request's own copy of the workflow and its scripts, so that conclusion and every value are what
+    the fork's run reported: checked for type and range, NOT verified. A maintainer confirms a result
+    from a run of trusted code;
   - the only link is the run of this repository, built from the run id (an integer) of the event.
-A field that does not validate is left out and the comment says so; when nothing validates the
-comment is a fixed text. The pull request is the one open pull request whose head is the run's head
+A field that is present but does not validate is left out and the comment says so; when nothing
+validates the comment is a fixed text, and a run that left no report replaces an earlier comment of
+this kind with that fixed text (no comment is created for a successful run), so an old table never stands. The pull request is the one open pull request whose head is the run's head
 commit in the run's head repository (an API lookup restricted to this repository when the payload
 names none), re-read right before the write. The same-repository steps never run for a fork and this
 script refuses a same-repository run: no duplicates.
@@ -143,7 +147,9 @@ class Values:
         if shown:
             self.lines.append(f"- {label}: " + ", ".join(shown))
 
-    def text(self, label, words):
+    def text(self, label, words, present=True):
+        if not present:  # a key the run did not write is not an error
+            return
         self.left_out |= not words
         if words:
             self.lines.append(f"- {label}: " + ", ".join(words))
@@ -166,10 +172,11 @@ def perf_values(raw):
     if flag(proof.get("required")) is True:
         done, problems = flag(proof.get("complete")), nat(proof.get("problems", ABSENT))
         out.text("Required runtime proof", ([] if done is None else ["complete" if done else "incomplete"])
-                 + ([f"{problems} problems"] if isinstance(problems, int) else []))
-    out.text("Loki profiles run", [p for p in PROFILES if flag(section(profiles, p).get("ran")) is True])
+                 + ([f"{problems} problems"] if isinstance(problems, int) else []), "complete" in proof or "problems" in proof)
+    out.text("Loki profiles run", [p for p in PROFILES if flag(section(profiles, p).get("ran")) is True], "profiles" in verdict)
     ranges = meta.get("ranges")
-    out.text("Ranges", ranges if isinstance(ranges, list) and 0 < len(ranges) <= 12 and all(isinstance(r, str) and RANGE.fullmatch(r) for r in ranges) else [])
+    out.text("Ranges", ranges if isinstance(ranges, list) and 0 < len(ranges) <= 12 and all(isinstance(r, str) and RANGE.fullmatch(r) for r in ranges) else [],
+             "ranges" in meta)
     out.fields("Runs per measurement", [("", nat(meta.get("runs", ABSENT), 1000))])
     return out
 
@@ -190,7 +197,7 @@ def visual_values(raw):
 
 
 VALUES = {"perf": perf_values, "visual": visual_values}
-WORDS = {"success": ("\u2705", "passed"), "failure": ("\u274c", "failed")}
+WORDS = {"success": ("\u2705", "success"), "failure": ("\u274c", "failure")}
 
 
 def compose(kind_name, raw, conclusion, repo, run_id, head_sha):
@@ -202,17 +209,18 @@ def compose(kind_name, raw, conclusion, repo, run_id, head_sha):
     icon, word = WORDS[conclusion]
     url = f"https://github.com/{repo}/actions/runs/{int(run_id)}"
     omitted = "\nSome values were missing or did not validate and are left out.\n" if values.left_out else ""
-    return (f"{kind['marker']}\n> This pull request comes from a fork. Its own run of `{kind['workflow']}` for `{head_sha[:10]}` "
-            f"reported the values below; they are checked here and no text of the report is copied. A separate workflow, "
-            f"which runs no code from the pull request, posts this. The check status of the run decides the gate.\n\n"
-            f"### {icon} {kind['title']}: the run {word}\n\n" + "\n".join(values.lines) + "\n" + omitted +
+    return (f"{kind['marker']}\n> This pull request comes from a fork. The run of `{kind['workflow']}` for `{head_sha[:10]}` is the "
+            f"pull request's own copy of the workflow, so the result and the values below are what that run reported: only their "
+            f"type and range were checked here, they are not verified, and no text of its report is copied. A maintainer confirms "
+            f"a result from a run of trusted code. A separate workflow that runs no code from the pull request posts this.\n\n"
+            f"### {icon} {kind['title']}: the run reported {word}\n\n" + "\n".join(values.lines) + "\n" + omitted +
             f"\n[The run, its job summary and its artifacts]({url}#artifacts)\n")
 
 
 def fixed(kind, run_id, head_sha, repo):
     url = f"https://github.com/{repo}/actions/runs/{run_id}"
     return (f"{kind['marker']}\n### ⚠️ {kind['title']}: no report to show\n\nThe run for `{head_sha[:10]}` ({url}) "
-            f"did not leave a report this workflow could read, so nothing from it is shown here. Its job summary and "
+            f"did not leave a report this workflow could read, so any earlier report is not shown here. Its job summary and "
             f"artifacts have what was measured.\n")
 
 
@@ -264,7 +272,7 @@ def upsert(api, pr, run, kind, body, create):
         print("::notice::the pull request moved on; nothing written")
         return False
     comments = api.pages(f"issues/{pr['number']}/comments")
-    existing = next((c for c in comments if c.get("user", {}).get("login") == BOT and (c.get("body") or "").startswith(kind["marker"])), None)
+    existing = next((c for c in comments if (c.get("user") or {}).get("login") == BOT and (c.get("body") or "").startswith(kind["marker"])), None)
     if existing:
         api.request(f"issues/comments/{int(existing['id'])}", {"body": body}, "PATCH")
     elif create:
@@ -305,11 +313,8 @@ def publish(api, run, repo):
         body = compose(name_of(kind), raw, run["conclusion"], repo, run_id, head_sha)
     except Exception as exc:  # noqa: BLE001 - whatever goes wrong with untrusted data or the download is one outcome
         print(f"::warning::the {kind['title']} report was not used: {exc if isinstance(exc, Refused) else type(exc).__name__}")
-        if run.get("conclusion") == "success":
-            # A successful run with nothing to show is a change the gate skipped: no comment, and no edit of an earlier one.
-            print("::notice::successful run without a usable report; nothing written")
-            return
         body = fixed(kind, run_id, head_sha, repo)
+        create = run["conclusion"] == "failure"  # a successful run without a report replaces an old comment but never starts one
     upsert(api, pr, run, kind, body, create)
 
 
@@ -327,8 +332,8 @@ def main():
     parser.add_argument("--artifact-zip")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--conclusion", choices=sorted(WORDS), default="failure")
-    parser.add_argument("--run-id", type=int, default=0)
-    parser.add_argument("--head-sha", default="0" * 40)
+    parser.add_argument("--run-id", type=int, default=1)
+    parser.add_argument("--head-sha", default="0" * 40, type=lambda v: v if SHA.fullmatch(v) else parser.error("--head-sha is not a commit"))
     parser.add_argument("--out")
     args = parser.parse_args()
     if args.dry_run:
