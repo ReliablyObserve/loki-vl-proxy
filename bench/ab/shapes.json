@@ -4414,6 +4414,40 @@
      ]
     }
    ]
+  },
+  "logfmt-filter-native-guards": {
+   "description": "A grouped-by-detected_level count over `| logfmt` with a label filter (semantics/logfmt-filter-native-guards): the proxy counts the clean rows in one VictoriaLogs scan that marks the rows the two parsers could read differently, instead of a grammar probe over the window first.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "LF1 count by detected_level, logfmt, presence filter",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method!=\"\" [5m]))",
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LF2 count by detected_level, logfmt, equality filter",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=\"card\" [5m]))",
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LF3 count by detected_level, logfmt, regexp filter",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=~\"ca.*\" [5m]))",
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

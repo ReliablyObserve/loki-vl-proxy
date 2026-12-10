@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `sum by (detected_level) (count_over_time({...} | logfmt | K!="" [1m]))`, and the same with `K="v"` or `K=~"re"` (Logs Drilldown's volume panels over a logfmt service), no longer read every row of a risky window through a grammar probe. One VictoriaLogs scan marks the rows VictoriaLogs' `unpack_logfmt` and Loki's parser can read differently (a stored field of the key's name, a leading space, an alias word, an empty or unusual value, an apostrophe, a duplicate key, a quote that never closes) and counts the clean rows per bucket; the buckets that hold a marked row are read by the exact row evaluator, so every answer equals Loki's (Reported in issue #2118). The guards are held to Loki 3.7.10's recorded answers on VictoriaLogs v1.49.0 and v1.54.0. A window that already reads differently is answered by the row evaluator at once, as before, so it is no slower than before.
+
 ## [2.454.0] - 2026-12-10
 
 ### Fixed

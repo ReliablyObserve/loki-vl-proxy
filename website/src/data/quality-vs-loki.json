@@ -229,15 +229,15 @@
   ],
   "date": "2026-12-07",
   "differences": {
-    "open": 214,
+    "open": 215,
     "open_by_impact": {
       "api-only": 25,
       "drilldown-visible": 18,
-      "edge": 50,
+      "edge": 51,
       "explore-visible": 119,
       "grafana-datasource": 2
     },
-    "ranked": 248
+    "ranked": 249
   },
   "distribution": [
     {
