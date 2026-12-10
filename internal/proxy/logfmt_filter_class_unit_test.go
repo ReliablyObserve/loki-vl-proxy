@@ -123,3 +123,22 @@ func TestLogfmtLegacyProbeHeadFor(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkLogfmtFilterClassQueries measures the class's own new code: admitting a plan and writing the marker, the
+// row query and the pipeline text a request sends.
+func BenchmarkLogfmtFilterClassQueries(b *testing.B) {
+	plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | caller!="" [1m]))`)
+	if !ok {
+		b.Fatal("not compiled")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		c, ok := plan.logfmtFilterClassOf(nil)
+		if !ok {
+			b.Fatal("not admitted")
+		}
+		_ = c.marker()
+		_ = c.rowQuery(`{app="a"}`)
+		_ = c.prefilter() + c.unpackPipe()
+	}
+}

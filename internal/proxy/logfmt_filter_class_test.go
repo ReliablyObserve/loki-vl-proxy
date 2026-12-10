@@ -1,6 +1,10 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -89,8 +93,13 @@ func logfmtFilterTestCases(lines []string) []oraclerun.ProcessCase {
 //
 // conformance: semantics/logfmt-filter-native-guards
 func TestLogfmtFilterClassGuardsMatchRecordedLoki(t *testing.T) {
-	if os.Getenv("LVP_RUN_ORACLES") != "1" {
-		t.Skip("requires VictoriaLogs (test/oracle/vl serve) and the recorded Loki pipeline answers: LVP_RUN_ORACLES=1")
+	live := os.Getenv("LVP_RUN_ORACLES") == "1"
+	var recorded logfmtVLRecording
+	if !live {
+		recorded = readLogfmtVLRecording(t)
+	} else if os.Getenv("LVP_RECORD_VL_ORACLE") == "1" {
+		recorded = logfmtVLRecording{}
+		t.Cleanup(func() { writeLogfmtVLRecording(t, recorded) })
 	}
 	lines := logfmtFilterTestLines()
 	cases := logfmtFilterTestCases(lines)
@@ -127,11 +136,15 @@ func TestLogfmtFilterClassGuardsMatchRecordedLoki(t *testing.T) {
 	}
 	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
-			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
-			if err != nil {
-				t.Fatal(err)
+			var backend *oraclerun.VLServer
+			if live {
+				var err error
+				backend, err = oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(backend.Stop)
 			}
-			t.Cleanup(backend.Stop)
 			needed := map[string][]string{}
 			dirtyCount, cleanCount := 0, 0
 			for _, key := range keys {
@@ -169,15 +182,7 @@ func TestLogfmtFilterClassGuardsMatchRecordedLoki(t *testing.T) {
 				}
 				query = appendMixedClassPipes(query, []logsql.Pipe{logsql.PipeFields{Labels: append([]string{"_stream"}, fields...)}})
 				form := url.Values{"query": {query}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}}
-				resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
-				if err != nil {
-					t.Fatal(err)
-				}
-				body, _ := io.ReadAll(resp.Body)
-				_ = resp.Body.Close()
-				if resp.StatusCode != http.StatusOK {
-					t.Fatalf("%d %s", resp.StatusCode, body)
-				}
+				body := logfmtVLAnswer(t, backend, recorded, version.name, key, query, form)
 				rows := strings.Split(strings.TrimSpace(string(body)), "\n")
 				if len(rows) != len(lines) {
 					t.Fatalf("%s: %d rows for %d lines", key, len(rows), len(lines))
@@ -237,4 +242,85 @@ func TestLogfmtFilterClassGuardsMatchRecordedLoki(t *testing.T) {
 			}
 		})
 	}
+}
+
+// logfmtVLRecordingPath holds VictoriaLogs' answers to the guard test's queries, per version and key, with the hash
+// of the query text each answers: the CI run replays them, so a change to the class's guard text fails until the
+// file is recorded again (LVP_RUN_ORACLES=1 LVP_RECORD_VL_ORACLE=1).
+const logfmtVLRecordingPath = "testdata/vl_oracle/logfmt_filter_class.json.gz"
+
+type logfmtVLRecording map[string]struct {
+	Query string `json:"query_sha256"`
+	Body  string `json:"body"`
+}
+
+func readLogfmtVLRecording(t *testing.T) logfmtVLRecording {
+	t.Helper()
+	f, err := os.Open(logfmtVLRecordingPath)
+	if err != nil {
+		t.Fatalf("%s: %v: LVP_RUN_ORACLES=1 LVP_RECORD_VL_ORACLE=1 records it", logfmtVLRecordingPath, err)
+	}
+	defer func() { _ = f.Close() }()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec logfmtVLRecording
+	if err := json.NewDecoder(zr).Decode(&rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func writeLogfmtVLRecording(t *testing.T, rec logfmtVLRecording) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	zw.ModTime = time.Time{}
+	enc := json.NewEncoder(zw)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(logfmtVLRecordingPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logfmtVLRecordingPath, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// logfmtVLAnswer is VictoriaLogs' answer to the guard query: read from the oracle (and recorded on request), or
+// replayed from the recording when its query text is the one the recording answers.
+func logfmtVLAnswer(t *testing.T, backend *oraclerun.VLServer, rec logfmtVLRecording, version, key, query string, form url.Values) []byte {
+	t.Helper()
+	sum := sha256.Sum256([]byte(query))
+	hash := hex.EncodeToString(sum[:])
+	name := version + "|" + key
+	if backend == nil {
+		got, ok := rec[name]
+		if !ok || got.Query != hash {
+			t.Fatalf("%s: the recorded VictoriaLogs answer is not for the class's current guard query (%s): record it with LVP_RUN_ORACLES=1 LVP_RECORD_VL_ORACLE=1", name, hash[:12])
+		}
+		return []byte(got.Body)
+	}
+	resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if rec != nil {
+		rec[name] = struct {
+			Query string `json:"query_sha256"`
+			Body  string `json:"body"`
+		}{hash, string(body)}
+	}
+	return body
 }

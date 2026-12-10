@@ -4030,7 +4030,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 874,
+  "registry_items": 875,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -9201,6 +9201,7 @@
     "semantics/log-entries-differ-same-count",
     "semantics/log-line-format-function-catalog-rejections",
     "semantics/logfmt-drop-error-offset-count-failure",
+    "semantics/logfmt-filter-class-route-outside-plan",
     "semantics/logfmt-keep-empty-json-token-labels",
     "semantics/logfmt-level-filter-extra-entries",
     "semantics/logfmt-level-group-membership-residual",

@@ -937,6 +937,9 @@
     "semantics/logfmt-existence-filter-ungrouped-sum | compare:numeric",
     "semantics/logfmt-existence-filter-ungrouped-sum | gap:fixed",
     "semantics/logfmt-existence-filter-ungrouped-sum | query",
+    "semantics/logfmt-filter-class-route-outside-plan | compare:exact",
+    "semantics/logfmt-filter-class-route-outside-plan | gap:open",
+    "semantics/logfmt-filter-class-route-outside-plan | query",
     "semantics/logfmt-filter-native-guards | compare:exact",
     "semantics/logfmt-filter-native-guards | gap:fixed",
     "semantics/logfmt-filter-native-guards | perf",
@@ -4559,7 +4562,7 @@
     "case_consumers": {
       "any": 58,
       "api": 131,
-      "drilldown": 80,
+      "drilldown": 81,
       "explore": 321,
       "grafana-datasource": 4,
       "operator": 17
@@ -4586,7 +4589,7 @@
     },
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
-    "unwired_items": 161,
+    "unwired_items": 162,
     "wired_items": 599
   },
   "gates": [
