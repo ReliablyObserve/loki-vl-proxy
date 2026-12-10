@@ -1132,10 +1132,12 @@ func (probe *jsonErrorProbe) censusReads() (reads []string, grouped bool) {
 	return reads, true
 }
 
-// censusGroupFields are the fields the census groups by: the stream, the stored level, and every listed field the
-// proxy exposes under a label of reads (orderedJSONBaseLabels), so the labels a decision reads are one per group.
+// censusGroupFields are the fields the census groups by: the stored level and every listed field the proxy exposes
+// under a label of reads (orderedJSONBaseLabels, stream fields included), so the labels a decision reads are one per
+// group. Not the stream: the groups follow the values the stages read, not how many streams fail, and each group's
+// oldest row carries its own stream labels for the error's series.
 func (p *Proxy) censusGroupFields(names []string, reads []string) []string {
-	fields := []string{"_stream", "level"}
+	fields := []string{"level"}
 	exposures := map[string][]metadataFieldExposure{}
 	for _, name := range names {
 		if isVLInternalField(name) || name == "_stream_id" || slices.Contains(fields, name) {

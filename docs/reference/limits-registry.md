@@ -487,7 +487,7 @@ The lookup needs the earliest row Loki fails on; it reads the first few marked r
 
 ### `-json-error-check-census-rows`
 
-A group is one combination of a stream and the values of the labels the pipeline reads among the failing lines of the span, and a row is one failing line that opens a JSON object (a line cut inside it). The default, 1000, holds a range whose failing lines come from up to 1000 such combinations plus up to 1000 cut lines; each row is read and decided one at a time. Raise it for data with more; 0 uses the default. Instance-wide.
+A group is one combination of the level and the values of the labels the pipeline reads (stream labels included; not one per stream) among the failing lines of the span, and a row is one failing line that opens a JSON object (a line cut inside it). The default, 1000, holds a range whose failing lines come from up to 1000 such combinations plus up to 1000 cut lines; each row is read and decided one at a time. Raise it for data with more; 0 uses the default. Instance-wide.
 
 ### `-json-error-check-memo-max-entries`
 

@@ -20,12 +20,12 @@ import (
 // The line is restored after the unpack when a later pipe reads it. A raw-row read sets Flag to "1" on a marked line
 // and deletes the sentinel, the line restored.
 //
-// A filter pipe after the unpack (before the stats) keeps a marked line that opens with a brace or JSON whitespace
-// (ObjectPrefix) though the filter drops it: VictoriaLogs' unpack extracts nothing from a line cut inside its object,
-// where Loki's parser keeps the keys before the cut, so the filter cannot decide such a line. A stats query counts it
-// in a marked group only; a raw-row read sets Flag to "2" on it, a line that must take the check and count nowhere.
-// The prefix filters run only on the lines the filter drops and the sentinel left unset: a line VictoriaLogs parses
-// pays one field check.
+// A filter pipe after the unpack (before the stats) keeps a marked line that opens a JSON object (ObjectPrefix) though
+// the filter drops it: VictoriaLogs' unpack extracts nothing from a line cut inside its object, where Loki's parser
+// keeps the keys before the cut, so the filter cannot decide such a line. A stats query counts it in a marked group
+// only; a raw-row read sets Flag to "2" on it, a line that must take the check and count nowhere. The exemption runs
+// only on the lines the filter drops and the sentinel left unset (a line VictoriaLogs parses pays one field check), and
+// its regular expression only on those led by whitespace.
 //
 // The query's own text is kept as written: the mark is inserted at the offsets of the tokens the scanner finds, so
 // every reader of the text (a prune of a level chain, a cache key) sees the pipes it sent before.
@@ -412,20 +412,21 @@ func (m JSONMark) Lookup(base string, limit int, drop ...string) (string, bool) 
 	return m.failing(base, nil, []Pipe{PipeSort{By: []SortField{{Field: "_time"}}}, PipeLimit{N: limit}}, drop)
 }
 
-// ObjectPrefix is true of a line whose first byte opens a JSON object or is JSON whitespace: every line Loki's JSON
-// parser can read keys of before it fails (ObjectLine), and lines led by whitespace that open none. Exact prefix
-// filters: no regular expression.
+// ObjectPrefix is ObjectLine for the lines a filter drops: an exact prefix filter for a line that opens with a brace,
+// and ObjectLine's regular expression only for a line led by JSON whitespace (a stack trace's continuation lines and
+// other indented lines open no object and stay dropped). VictoriaLogs runs each branch on the rows still undecided,
+// so the expression runs only on lines that the filter drops, VictoriaLogs could not parse and whitespace leads.
 func ObjectPrefix() FilterExpr {
-	var out FilterExpr
-	for _, prefix := range []string{"{", " ", "\t", "\r", "\n"} {
+	var space FilterExpr
+	for _, prefix := range []string{" ", "\t", "\r", "\n"} {
 		f := FieldFilter{Field: "_msg", Op: FieldOpExactPrefix, Value: prefix}
-		if out == nil {
-			out = f
+		if space == nil {
+			space = f
 		} else {
-			out = Or(out, f)
+			space = Or(space, f)
 		}
 	}
-	return out
+	return Or(FieldFilter{Field: "_msg", Op: FieldOpExactPrefix, Value: "{"}, And(space, ObjectLine()))
 }
 
 // exemptFilter makes filter pipe i keep, beside the lines it keeps, the lines exempt keeps: "(F) or (exempt)". It

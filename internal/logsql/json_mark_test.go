@@ -179,11 +179,12 @@ func TestJSONMarkCensusReads(t *testing.T) {
 // A filter after the unpack keeps, beside its own lines, a marked line that opens with a brace or JSON whitespace (a
 // line cut inside its object, whose keys VictoriaLogs' unpack does not extract and Loki's parser does): a stats query
 // counts it in a marked group, a raw-row read flags it "2" ahead of the filter. Filters after the stats, and a query
-// with no filter after the unpack, are as before; no regular expression is added.
+// with no filter after the unpack, are as before; a regular expression runs only on dropped lines whitespace leads.
 //
 // conformance: semantics/parser-error-tail-open
 func TestJSONMarkExemptsCutObjects(t *testing.T) {
-	const prefix = `(_msg:="{"* OR _msg:=" "* OR _msg:="	"* OR _msg:="\r"* OR _msg:="\n"*)`
+	// AND binds before OR: a brace, or whitespace AND ObjectLine.
+	const prefix = `(_msg:="{"* OR (_msg:=" "* OR _msg:="	"* OR _msg:="\r"* OR _msg:="\n"*) AND _msg:~"^[ \\t\\r\\n]*\\{")`
 	for _, tc := range []struct {
 		in, want string
 		rows     bool
@@ -203,8 +204,9 @@ func TestJSONMarkExemptsCutObjects(t *testing.T) {
 			t.Errorf("%s:\n got %s (%v)\nwant %s", tc.in, got, ok, tc.want)
 			continue
 		}
-		if strings.Count(got, "_msg:~") != strings.Count(tc.in, "_msg:~") {
-			t.Errorf("%s: a regular expression added: %s", tc.in, got)
+		// The one regular expression of an exemption is ObjectLine's, behind the whitespace prefixes.
+		if strings.Count(got, "_msg:~") != strings.Count(tc.in, "_msg:~")+strings.Count(got, `AND _msg:~"^[ \\t\\r\\n]*\\{")`) {
+			t.Errorf("%s: a regular expression added outside the exemption: %s", tc.in, got)
 		}
 		if _, err := logsql.Parse(got); err != nil {
 			t.Errorf("%s: the marked text does not parse: %v", got, err)

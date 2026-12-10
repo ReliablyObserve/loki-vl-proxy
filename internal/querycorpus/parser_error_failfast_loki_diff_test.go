@@ -147,6 +147,15 @@ var parserErrorFailFastQueries = []string{
 	`sum by (method) (count_over_time({env="trunc"} | json | method="GET" | label_format x="{{.app}}" [1m]))`,
 	`sum by (method) (count_over_time({env="trunc"} | json | method=~"G.+" | label_format x="{{.app}}" [1m]))`,
 	`sum by (x) (count_over_time({env="trunc"} | json | label_format x="{{.status}}" | x="20" [1m]))`,
+	// Indented lines that open no object (stream stack-service): a filter on a parsed label drops them, Loki answers;
+	// without the filter they fail the metric.
+	`sum by (level) (count_over_time({env="stack"} | json | level="info" [1m]))`,
+	`sum by (level) (count_over_time({env="stack"} | json | level="error" [1m]))`,
+	`sum by (x) (count_over_time({env="stack"} | json | label_format x="{{.level}}" | x="info" [1m]))`,
+	`sum by (app) (count_over_time({env="stack"} | json [1m]))`,
+	// A census that tells two groups apart by a stream label only (streams early-service and late-service).
+	`sum by (x) (count_over_time({env="census"} | json | label_format x="{{ .app | ToUpper }}" | x="LATE-SERVICE" [1m]))`,
+	`sum by (x) (count_over_time({env="census"} | json | label_format x="{{ .app | ToUpper }}" | x="NONE" [1m]))`,
 	// One kind alone, by a line filter: a cut object after whitespace, an array, `{ }`, a line cut inside a string.
 	`sum by (method) (count_over_time({env="trunc"} |~ "^\\s+\\{" | json | label_format x="{{.method}}" | x="GET" [1m]))`,
 	`sum by (method) (count_over_time({env="trunc"} |~ "^\\[" | json | label_format x="{{.method}}" | x="GET" [1m]))`,
@@ -177,6 +186,21 @@ var parserErrorFailFastQueries = []string{
 // then the proxy's (0: either), so the day the proxy answers Loki's the row fails and moves to
 // parserErrorFailFastQueries. None stays open.
 var parserErrorFailFastOpenQueries = map[string][2]int{}
+
+// parserErrorFailFastCensus are rows whose range requests read a first lookup page of failing lines the stages all
+// drop, so the census decides them (its group read is sent): the late stream's group is told apart by its stream label.
+var parserErrorFailFastCensus = map[string]bool{
+	`sum by (x) (count_over_time({env="census"} | json | label_format x="{{ .app | ToUpper }}" | x="LATE-SERVICE" [1m]))`: true,
+	`sum by (x) (count_over_time({env="census"} | json | label_format x="{{ .app | ToUpper }}" | x="NONE" [1m]))`:         true,
+}
+
+// parserErrorFailFastNoLookup are rows whose failing lines a filter drops in VictoriaLogs and the read keeps none of
+// for the check (indented lines that open no JSON object): the proxy must answer them without a lookup or a census.
+var parserErrorFailFastNoLookup = map[string]bool{
+	`sum by (level) (count_over_time({env="stack"} | json | level="info" [1m]))`:                       true,
+	`sum by (level) (count_over_time({env="stack"} | json | level="error" [1m]))`:                      true,
+	`sum by (x) (count_over_time({env="stack"} | json | label_format x="{{.level}}" | x="info" [1m]))`: true,
+}
 
 // parserErrorFailFastBufLimited are the queries the differential also runs under a buffered-body limit too small
 // for the read: the census' 64 MiB limit, at the size of this fixture.
@@ -248,6 +272,27 @@ func parserErrorFailFastFixture() metricFixture {
 		}
 		return `{"app":"web","method":"GET","status":200,"req":{"method":"GET"}}`
 	}})
+	kinds = append(kinds, kind{"stack-service", func(i int) string {
+		// JSON lines beside the indented continuation lines of a stack trace: Loki's parser rejects those and extracts
+		// nothing, so a filter on a parsed label drops them, and the read keeps none of them for the check.
+		switch i % 3 {
+		case 1:
+			return "\tat com.example.Handler.run(Handler.java:42)"
+		case 2:
+			return "    at com.example.Main.main(Main.java:7)"
+		}
+		return `{"app":"web","level":"info","msg":"request"}`
+	}})
+	// Two streams of lines that are no JSON, one only in the last sixth of the span: a census of a page of the early
+	// stream's lines finds the late stream's group by its stream label alone.
+	kinds = append(kinds, kind{"early-service", func(i int) string {
+		return `level=info msg="tick" n=` + strconv.Itoa(i)
+	}}, kind{"late-service", func(i int) string {
+		if i < 200 {
+			return ""
+		}
+		return `level=info msg="tock" n=` + strconv.Itoa(i)
+	}})
 	f := metricFixture{}
 	first := metricEnd.Add(-metricWindow - 20*time.Minute)
 	span := metricEnd.Sub(first)
@@ -259,11 +304,17 @@ func parserErrorFailFastFixture() metricFixture {
 			env = "edge" // its own environment: the other queries' selector does not read the truncated lines
 		case "trunc-service":
 			env = "trunc"
+		case "stack-service":
+			env = "stack"
+		case "early-service", "late-service":
+			env = "census"
 		}
 		f.Streams = append(f.Streams, map[string]string{"env": env, "app": k.app, "service_name": k.app, "cluster": "us-east-1"})
 		for i := 0; i < perStream; i++ {
 			at := first.Add(span*time.Duration(i)/perStream + time.Duration(s)*7*time.Millisecond + 500*time.Microsecond)
-			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: k.line(i)})
+			if line := k.line(i); line != "" {
+				f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line})
+			}
 		}
 	}
 	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].TS < f.Entries[j].TS })
@@ -357,6 +408,22 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 					}
 					if missing := answerRequests(run.missing); len(missing) > 0 {
 						t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
+					}
+					if parserErrorFailFastCensus[mq.q] && mr.kind != "instant" && !limited {
+						census := false
+						for _, sent := range sentStatsQueries(run.sent) {
+							census = census || strings.Contains(sent, "row_min(_time)")
+						}
+						if !census {
+							t.Errorf("%s %s %s: no census read", prof.name, mr.kind, mq.q)
+						}
+					}
+					if parserErrorFailFastNoLookup[mq.q] {
+						for _, sent := range sentStatsQueries(run.sent) {
+							if strings.Contains(sent, "| filter NOT __vlp:*") {
+								t.Errorf("%s %s %s: a lookup or census read for lines no filter keeps: %s", prof.name, mr.kind, mq.q, sent)
+							}
+						}
 					}
 					if limited && loki.Status == 200 {
 						continue // under the tiny limit an answer is the proxy's own limit error: only Loki's failures are held

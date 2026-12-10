@@ -36,8 +36,8 @@ why: |
   labels the tail leaves. The lookups of two probes of one plan with other tails are kept apart. A full lookup page
   whose failing rows the plan and its tail all drop goes on to the census of the span (jsonCensus), which decides on
   every failing line in three VictoriaLogs reads however many there are: the failing lines that open no JSON object
-  give the parser nothing, so their labels are their stored fields, and VictoriaLogs groups them by the stream and the
-  fields the plan's filters and the tail read (field_names, then stats by those fields with row_min(_time), one line a
+  give the parser nothing, so their labels are their stored fields, and VictoriaLogs groups them by their level and the
+  fields the plan's filters and the tail read (stream labels included, not the stream itself) (field_names, then stats by those fields with row_min(_time), one line a
   group), each group decided on its oldest line; the lines that open one (a line cut inside it, from which Loki's
   parser keeps the keys before the cut) are read oldest first and decided one by one. A decision that reads the line,
   the time, every label or the derived level is not grouped: the next page is read within the request's lookup

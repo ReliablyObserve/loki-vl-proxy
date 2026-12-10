@@ -23,8 +23,10 @@ why: |
   The proxy answered 200: VictoriaLogs' unpack_json extracts nothing from such a line, so the filter in the metric's
   own read dropped the marked line before the JSON parser error check saw it. Fixed in the mark of the read
   (internal/logsql json_mark.go): every filter pipe after the unpack also keeps a line VictoriaLogs could not parse
-  that opens with a brace or JSON whitespace (exact prefix filters on the line, evaluated only on the lines the filter
-  drops and the sentinel left unset: no regular expression, one field check for a parsed line). A stats read counts
+  that opens a JSON object (an exact prefix filter for a brace; for a line led by JSON whitespace, the prefix and then
+  a regular expression for the brace after it), evaluated only on the lines the filter drops and the sentinel left
+  unset: one field check for a parsed line, and indented lines that open no object (a stack trace) stay dropped
+  without a lookup. A stats read counts
   such a line in a marked group only, which the check strips and confirms; a raw-row read flags it "2" ahead of the
   filter, the check takes it and the read counts it nowhere. The check's lookup then runs the plan and its tail on it
   with Loki's partial extraction, as on any failing line, and the census reads such lines one by one. VictoriaLogs
