@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 from unittest import mock
 import re
@@ -108,6 +109,50 @@ class Neutralise(unittest.TestCase):
             self.assertNotRegex(self.n(f"[t]({base}{tail})"), r"[\[\]]\(|\]", tail)
             self.assertIn("(link removed)", self.n(f"{base}{tail}"), tail)
 
+    AUTOLINK = [
+        "x _www.evil.example_ y", "x _https://evil.example/a_ y", "x 1https://evil.example/a y", "x \u00e9https://evil.example/a y",
+        "x \u00e9www.evil.example y", "x \\_www.evil.example y", "a_https://evil.example/a", "x_HTTPS://evil.example/a",
+        "### _https://evil.example/a", "| _https://evil.example |", "\\_www.evil.example", "x https\\://evil.example/a y",
+        "x ftp://evil.example/a y", "x foo@evil.example y", "mailto:foo@evil.example", "*www.evil.example*", "~www.evil.example~",
+        "(www.evil.example)", "\u4e2dhttps://evil.example/a", "\u0301https://evil.example/a", "\U0001F600https://evil.example/a",
+        "x\u200dhttps://evil.example/a", "`https://evil.example/a` **https://evil.example/b**", "a.https://evil.example/c",
+        "[https://evil.example/q](https://github.com/Owner/proj/actions/runs/5)", "[a](https://github.com/Owner/proj/issues/1)",
+        "https://github.com/Owner/proj/pull/2 https://github.com/Owner/proj/commit/" + "a" * 40,
+    ]
+
+    def test_no_autolink_form_survives_whatever_precedes_it(self):
+        for payload in self.AUTOLINK:
+            out = self.n(payload)
+            kept = re.sub(r"https://github\.com/Owner/proj/[^\s)]+", "", out)  # the kept in-repository addresses
+            self.assertNotRegex(kept, r"(?i)://|www\.|[a-z0-9]@[a-z0-9]", payload)
+            self.assertNotRegex(out, r"/(?:issues|pull|commit)/", payload)
+            if "evil.example" in payload and "foo@" not in payload and "https\\://" not in payload and "[https://evil" not in payload:
+                self.assertNotIn("evil.example", out, payload)
+
+    def test_a_url_in_a_label_does_not_break_the_kept_link(self):
+        out = self.n("[https://evil.example/q](https://github.com/Owner/proj/actions/runs/5)")
+        self.assertEqual(out, "[(link removed)](https://github.com/Owner/proj/actions/runs/5)")
+
+    def test_only_runs_and_the_visuals_folder_are_kept(self):
+        base = "https://github.com/Owner/proj/"
+        for ok in ("actions/runs/5", "actions/runs/5/artifacts/9", "actions/runs/5#artifacts", "tree/pr-visuals/pr-7"):
+            self.assertIn(f"[t]({base}{ok})", self.n(f"[t]({base}{ok})"), ok)
+        for bad in ("issues/1", "pull/1", "commit/" + "a" * 40, "actions/runs/x", "actions/runs/5/../../issues/1", "blob/main/x"):
+            self.assertNotIn(base, self.n(f"[t]({base}{bad}) {base}{bad}"), bad)
+
+    def test_rendered_corpus_has_no_external_link(self):
+        """Opt-in (LVP_RENDER_CORPUS=1): GitHub's own markdown renderer, a stateless read-only API call."""
+        if os.environ.get("LVP_RENDER_CORPUS") != "1":
+            self.skipTest("set LVP_RENDER_CORPUS=1 to render the corpus with the GitHub markdown API")
+        import re as _re
+        for payload in self.AUTOLINK + self.PAYLOADS:
+            out = self.n(payload)
+            html = subprocess.run(["gh", "api", "markdown", "-f", "text=" + out, "-f", "mode=gfm", "-f", "context=" + REPO],
+                                  capture_output=True, text=True, check=True).stdout
+            hrefs = _re.findall(r'href="([^"]*)"', html)
+            self.assertEqual([h for h in hrefs if not h.startswith("https://github.com/" + REPO)], [], payload)
+            self.assertNotIn("user-mention", html, payload)
+
     def test_comment_scan_is_linear(self):
         import time
         start = time.time()
@@ -123,7 +168,7 @@ class Neutralise(unittest.TestCase):
         self.assertIn("(link removed)", self.n(f"https://github.com/{REPO}-evil/x"))
         self.assertIn("(link removed)", self.n("https://github.com.evil.example/Owner/proj/x"))
 
-    def test_only_three_html_tags_survive(self):
+    def test_only_the_listed_html_tags_survive(self):
         out = self.n("<details open><summary>s</summary><sub>x</sub></details><img src=x onerror=alert(1)><script>a</script>"
                      "<a href='https://evil.example'>t</a><DETAILS><style><b>ok</b><i>ok</i><b onclick=x>")
         self.assertNotRegex(out, r"<(?!/?(?:details|summary|sub|i|b)(?: open)?>)")
@@ -143,6 +188,16 @@ class Neutralise(unittest.TestCase):
         self.assertLessEqual(len(out), 120 + 200)
         self.assertEqual(out.count("<details"), out.count("</details>"))
         self.assertIn("cut", out)
+
+    def test_cap_stays_under_the_limit_and_counts_real_tags_only(self):
+        for text in ("<details>\n" * 7000, "<details><summary>s</summary>\n" * 15 + "x\n" * 40000,
+                     "`</details>` <details>\n" + "line\n" * 30000, "</details>\n" * 50 + "<details>\n"):
+            out = frc.cap(text, 60000)
+            self.assertLessEqual(len(out), 60000)
+            self.assertEqual(frc.unclosed(out), 0, text[:30])
+        self.assertTrue(frc.cap("`</details>` <details>\nx\n" * 1, 60000).rstrip().endswith("</details>"))
+        full = frc.compose(PERF, frc.neutralise("### x\n" + "<details>\n" * 7000, REPO), REPO, 1, SHA)
+        self.assertLessEqual(len(full), 65536)
 
 
 class Archive(unittest.TestCase):

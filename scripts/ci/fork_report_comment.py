@@ -60,7 +60,7 @@ KINDS = {
 # The visual renderer's inputs: a name and the JSON type it must have.
 VISUAL_FILES = {"plan.json": dict, "meta.json": dict, "compare.json": list, "pixeldiff.json": dict, "error.json": dict}
 VISUAL_LABEL = "visual-change-expected"
-ALLOWED_TAG = re.compile(r"<(?!/?(?:details|summary|sub|i|b)(?: open)?>)")
+ALLOWED_TAG = re.compile(r"<(?!(?:/?(?:summary|sub|i|b)|/details|details(?: open)?)>)")
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -69,7 +69,7 @@ class Refused(Exception):
 
 
 SAFE_DEST = re.compile(r"[A-Za-z0-9._~:/?#&=%+,;-]*")
-OPEN, SHUT = "\ue001", "\ue002"
+SAFE_PATH = re.compile(r"actions/runs/\d+(?:/(?:attempts/\d+|artifacts/\d+|job/\d+))?(?:#artifacts)?|tree/pr-visuals(?:/pr-\d+)?/?")
 
 
 def drop_comments(text):
@@ -88,16 +88,19 @@ def drop_comments(text):
         i = end + 3
 
 
-def allowed_url(url, allowed):
-    """An address inside this repository, spelled plainly: no path climbing, no encoded dots or slashes."""
+def allowed_url(url, base):
+    """The only addresses of this repository the trusted generators write (a run and its artifacts, the pr-visuals folder),
+    spelled plainly: no issue, pull request or commit page (they create cross-reference events), no path climbing,
+    no encoded dots or slashes."""
     low = url.lower()
-    return (low.startswith(allowed) and SAFE_DEST.fullmatch(url) is not None and ".." not in low
-            and "%2e" not in low and "%2f" not in low and "\\" not in url)
+    if not low.startswith(base) or SAFE_DEST.fullmatch(url) is None or ".." in low or "%2e" in low or "%2f" in low:
+        return False
+    return SAFE_PATH.fullmatch(low[len(base):]) is not None
 
 
 def neutralise(text, repo):
     """Make attacker-written markdown safe to post: see the module text for what stays."""
-    allowed = "https://github.com/" + repo.lower() + "/"
+    base = "https://github.com/" + repo.lower() + "/"
     text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
     # Control, format (bidirectional, zero width), private-use and line/paragraph separator characters.
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
@@ -106,35 +109,65 @@ def neutralise(text, repo):
     text = re.sub(r"&(?!(?:lt|gt|amp|quot|#x27);)", "&amp;", text)
     kept = []
 
+    def keep(url):
+        kept.append(url)
+        return len(kept) - 1
+
     def link(match):
         bang, label, dest = match.group(1), match.group(2), match.group(3)
-        if not bang and allowed_url(dest, allowed):
-            kept.append(dest)
-            return f"{OPEN}{len(kept) - 1}{SHUT}{label}{SHUT}{len(kept) - 1}{OPEN}"
+        if not bang and allowed_url(dest, base):
+            return f"\ue001{keep(dest)}\ue002{label}\ue003{len(kept) - 1}\ue004"
         return label
     text = re.sub(r"(!?)\[([^\]\n]{0,500})\]\([ \t]*<?([^)\s>]*)>?[^)\n]*\)", link, text)
 
     def bare(match):
-        return match.group(0) if allowed_url(match.group(0), allowed) else "(link removed)"
-    text = re.sub(r"(?i)(?:\b[a-z][a-z0-9+.-]{1,20}://|\bwww\.)[^\s<>\]\)]*", bare, text)
+        return f"\ue005{keep(match.group(0))}\ue006" if allowed_url(match.group(0), base) else "(link removed)"
+    # No word boundary: the autolinker reads the letters before "://" or "www." whatever precedes them ("_", digits, accents).
+    text = re.sub(r"(?i)(?:[a-z][a-z0-9+.-]{1,20}://|www\.)[^\s<>\]\)\ue001-\ue006]*", bare, text)
+    # Whatever is left must not autolink either: the kept addresses are placeholders until the very end.
+    text = text.replace("://", ":" + ZWSP + "//")
+    text = re.sub(r"(?i)www\.", lambda m: m.group(0)[:3] + ZWSP + ".", text)
     text = ALLOWED_TAG.sub("\uff1c", text)  # a full-width "<": inert, and still readable in a code span
-    text = re.sub(r"@(?=[A-Za-z0-9_-])", "@" + ZWSP, text)  # no notification
+    text = re.sub(r"@(?=[A-Za-z0-9_-])", "@" + ZWSP, text)  # no notification, no mailto
     text = re.sub(r"#(?=\d)", "#" + ZWSP, text)  # no cross reference event on another issue
     text = re.sub(r"(?i)\bGH-(?=\d)", "GH-" + ZWSP, text)
-    # No reference link can form without a bracket: every one left is an entity, then the kept links are restored.
+    # No reference link can form without a bracket: every one left is an entity.
     # A backslash before one would turn its entity into literal text ("&#93;" then reads as a "#93" reference).
     text = re.sub(r"\\+(?=[\[\]&])", "", text)
     text = text.replace("[", "&#91;").replace("]", "&#93;")
-    text = re.sub(OPEN + r"(\d+)" + SHUT + "(.*?)" + SHUT + r"\1" + OPEN,
-                  lambda m: f"[{m.group(2)}]({kept[int(m.group(1))]})", text, flags=re.S)
+    # Restore with independent linear substitutions: placeholders only ever come from this function.
+    text = re.sub("\ue001(\\d+)\ue002", "[", text)
+    text = re.sub("\ue003(\\d+)\ue004", lambda m: f"]({kept[int(m.group(1))]})", text)
+    text = re.sub("\ue005(\\d+)\ue006", lambda m: kept[int(m.group(1))], text)
     return text
 
 
+CODE_SPAN = re.compile(r"`[^`\n]*`")
+CUT_NOTE = "\n\n_The report was cut to fit the comment limit; the run has all of it._\n"
+
+
+def unclosed(text):
+    """<details> left open, counting only real tags: a tag inside a code span is text."""
+    plain = CODE_SPAN.sub("", text)
+    return max(0, len(re.findall(r"<details[ >]", plain)) - plain.count("</details>"))
+
+
 def cap(text, limit):
-    """Cut at a line boundary and close every <details> the cut left open."""
-    if len(text) > limit:
-        text = text[:limit].rsplit("\n", 1)[0] + "\n\n_The report was cut to fit the comment limit; the run has all of it._\n"
-    return text + "</details>\n" * max(0, len(re.findall(r"<details[ >]", text)) - text.count("</details>"))
+    """At most `limit` characters, cut at a line boundary, with every <details> the cut left open closed."""
+    closer = "</details>\n"
+    budget = limit
+    if unclosed(text) > 20:  # absurd nesting: no closer list could be bounded, so make the tags inert
+        text = text.replace("<details", "\uff1cdetails").replace("</details>", "\uff1c/details>")
+    for _ in range(8):
+        cut = text
+        if len(text) > budget:
+            cut = text[:max(0, budget - len(CUT_NOTE))].rsplit("\n", 1)[0] + CUT_NOTE
+        n = unclosed(cut)
+        if len(cut) + n * len(closer) <= limit:
+            return cut + closer * n
+        budget -= n * len(closer)
+    # Pathological nesting: make every tag inert instead of closing thousands of them.
+    return cut.replace("<details", "\uff1cdetails").replace("</details>", "\uff1c/details>")[:limit]
 
 
 def read_member(raw, name, limit):
