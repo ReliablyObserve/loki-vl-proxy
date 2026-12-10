@@ -6,8 +6,8 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
-  The Loki differential now compares every metric row through the handler, including the 1,493 the plan's route
-  rule does not route. 369 of them answer otherwise than Loki: Loki fails a query on a pipeline error series where the
+  The Loki differential now compares every metric row through the handler, including the 1,504 the plan's route
+  rule does not route. 370 of them answer otherwise than Loki: Loki fails a query on a pipeline error series where the
   proxy answers 200 (and the error text names another series), the label set a parser or an extraction leaves on a
   series differs, series and points are missing or added, and the aggregations the proxy evaluates itself
   (stddev, stdvar, rankings) and binary or nested shapes write other values. Each row is listed with a short reason in

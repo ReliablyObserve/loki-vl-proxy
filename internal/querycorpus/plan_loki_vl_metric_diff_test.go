@@ -613,6 +613,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 		}
 		byVersion[prof.version] = append(byVersion[prof.version], prof)
 	}
+	settle := os.Getenv("LVP_METRIC_DIFF_SETTLE") == "1"
 	tenants := make([]uint32, len(queries))
 	owner := map[uint32]string{}
 	for i, mq := range queries {
@@ -639,6 +640,9 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if settle {
+						settleMetricRuns(t, prof, r, front)
+					}
 					if len(mq.streamNames) > 0 {
 						front.streamNames = mq.streamNames
 						runMetricHandler(t, prof, r, front)
@@ -709,6 +713,30 @@ func delegatedStatusOnlyDifference(live, committed *metricRecord) bool {
 		}
 	}
 	return true
+}
+
+// settleMetricRuns runs a request again at the speed of a replay (a recorded request is answered from the record,
+// only a new one reaches VictoriaLogs) until twelve runs in a row send no request the front has not recorded (at
+// most 400 runs): a handler that races its probes ends in one of several requests by which answer comes first, and the
+// slow runs of a recording see one outcome, the replay another. LVP_METRIC_DIFF_SETTLE=1 turns it on.
+func settleMetricRuns(t *testing.T, prof diffProfile, r metricRequest, front *metricFront) {
+	t.Helper()
+	front.fast = true
+	defer func() { front.fast = false }()
+	still := 0
+	for run := 0; run < 400 && still < 12; run++ {
+		front.mu.Lock()
+		before := len(front.recorded)
+		front.mu.Unlock()
+		runMetricHandler(t, prof, r, front)
+		front.mu.Lock()
+		if len(front.recorded) == before {
+			still++
+		} else {
+			still = 0
+		}
+		front.mu.Unlock()
+	}
 }
 
 // lokiTieOnlyDifference reports a live record that differs from the committed one only in how Loki broke a tie: which of
@@ -1175,6 +1203,9 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	sec.PlanRouted = scope.routed
 	sec.PlanDelegated = len(queries) - scope.routed
 	sec.PlanDelegatedByReason = scope.delegated
+	if len(stale) > 1 {
+		t.Logf("every stale answer (LVP_METRIC_DIFF_RERECORD takes the queries after the last \" of \"):\n%s", strings.Join(stale, "\n"))
+	}
 	if len(stale) > 0 {
 		t.Fatalf("%d recorded answers are stale for the current corpus, fixtures, requests or handler (first: %s): record them again with "+
 			"LVP_RUN_ORACLES=1 go test ./internal/querycorpus -run '^TestPlanMatchesLokiOnMetricQueries$' (a module cache whose "+
