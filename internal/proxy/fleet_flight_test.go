@@ -98,6 +98,9 @@ type fleetPeers struct {
 	frozen []atomic.Bool
 }
 
+// fleetPeersWriteTimeout is the replicas' server write timeout (0: none), set by a test that needs one.
+var fleetPeersWriteTimeout time.Duration
+
 func newFleetPeers(t testing.TB, n int, mutate func(i int, cfg *Config)) *fleetPeers {
 	t.Helper()
 	vl := newFleetVL(t)
@@ -146,7 +149,7 @@ func newFleetPeers(t testing.TB, n int, mutate func(i int, cfg *Config)) *fleetP
 		p.RegisterRoutes(mux)
 		handler := p.WithClientAuth(mux) // the mux itself without caller authentication
 		frozen := &fp.frozen[i]
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := &http.Server{WriteTimeout: fleetPeersWriteTimeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if frozen.Load() {
 				<-r.Context().Done() // the caller gives up, or the server closes
 				return

@@ -30,6 +30,9 @@ import (
 var lookupHost = net.LookupHost
 var lookupSRV = net.LookupSRV
 
+// lookupHostContext resolves a peer's name for the fleet flight's source check; Close cancels it.
+var lookupHostContext = net.DefaultResolver.LookupHost
+
 const (
 	maxPeerResponseBytes    int64 = 32 << 20
 	maxPeerDecodedBodyBytes int64 = 32 << 20
@@ -79,6 +82,7 @@ type PeerCache struct {
 	peerHosts    map[string]struct{}
 	peerAddrs    map[string]struct{} // addresses the peers' host names resolve to (peerSource)
 	resolving    atomic.Bool
+	resolveAddrs bool
 	client       *http.Client
 	log          *slog.Logger
 	done         chan struct{}
@@ -199,8 +203,11 @@ type inflightEntry struct {
 
 // PeerConfig configures the distributed peer cache.
 type PeerConfig struct {
-	SelfAddr                 string        // this instance's address (ip:port)
-	SelfAZ                   string        // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	SelfAddr string // this instance's address (ip:port)
+	SelfAZ   string // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	// ResolvePeerAddrs resolves the peers listed by name to the addresses HasPeerSource accepts (the fleet flight's
+	// source check); off, no lookup runs.
+	ResolvePeerAddrs         bool
 	DiscoveryType            string        // "dns", "srv", "http", "static", or "" (disabled)
 	DNSName                  string        // headless service DNS name (for "dns" mode)
 	SRVName                  string        // full SRV name e.g. "_loki-vl-proxy._tcp.ns.svc.cluster.local" (for "srv" mode)
@@ -311,9 +318,10 @@ func NewPeerCache(cfg PeerConfig) *PeerCache {
 	}
 
 	pc := &PeerCache{
-		selfAddr: cfg.SelfAddr,
-		selfAZ:   strings.TrimSpace(cfg.SelfAZ),
-		ring:     newHashRing(150),
+		selfAddr:     cfg.SelfAddr,
+		resolveAddrs: cfg.ResolvePeerAddrs,
+		selfAZ:       strings.TrimSpace(cfg.SelfAZ),
+		ring:         newHashRing(150),
 		client: &http.Client{
 			Timeout: cfg.Timeout,
 			Transport: &http.Transport{
@@ -1971,8 +1979,12 @@ func (pc *PeerCache) setPeers(peers []string) {
 		pc.ring.add(p)
 	}
 	pc.log.Info("peer cache updated", "peers", len(peers), "self", pc.selfAddr)
-	go pc.resolvePeerAddrs(peers)
+	if pc.resolveAddrs {
+		go pc.resolvePeerAddrs(peers)
+	}
 }
+
+const peerResolveTimeout = 5 * time.Second
 
 // resolvePeerAddrs looks up the addresses of the peers listed by name (a static, SRV or HTTP list names hosts; DNS
 // discovery lists addresses), off the discovery round: a name that does not resolve costs a lookup timeout, and the
@@ -1982,6 +1994,16 @@ func (pc *PeerCache) resolvePeerAddrs(peers []string) {
 		return
 	}
 	defer pc.resolving.Store(false)
+	// Close ends a lookup in flight; a lookup that hangs ends by itself.
+	ctx, cancel := context.WithTimeout(context.Background(), peerResolveTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-pc.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	addrs := map[string]struct{}{}
 	for _, p := range peers {
 		host, _, err := net.SplitHostPort(p)
@@ -1996,7 +2018,7 @@ func (pc *PeerCache) resolvePeerAddrs(peers []string) {
 			return
 		default:
 		}
-		ips, err := lookupHost(host)
+		ips, err := lookupHostContext(ctx, host)
 		if err != nil {
 			continue
 		}

@@ -2411,6 +2411,7 @@
     "internal/proxy/first_last_window_cache_test.go | quality/query-range-extent-cache",
     "internal/proxy/first_last_window_cache_test.go | quality/query-range-settled-steps",
     "internal/proxy/first_last_window_cache_test.go | semantics/unwrap-first-last-range-longer-than-step",
+    "internal/proxy/fleet_flight_chain_test.go | peer-cache-fleet-single-flight",
     "internal/proxy/fleet_flight_guard_test.go | peer-cache-fleet-single-flight",
     "internal/proxy/fleet_flight_test.go | client-authentication",
     "internal/proxy/fleet_flight_test.go | peer-cache-fleet-single-flight",
@@ -4620,7 +4621,7 @@
       "operator": 17
     },
     "claiming_tests": {
-      "go": 1131,
+      "go": 1132,
       "playwright": 3
     },
     "page_kinds": {

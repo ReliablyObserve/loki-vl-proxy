@@ -56,10 +56,13 @@ const (
 	FleetFlightKeyMismatch
 	// FleetFlightTooLarge: the owner's answer passed what the asking replica's response cache keeps.
 	FleetFlightTooLarge
+	// FleetFlightRefused: the owner refused the request (401: no or another peer token; 403: this replica's source
+	// address is not in the owner's peer set). A settings difference between replicas, not an owner that is down.
+	FleetFlightRefused
 	fleetFlightFallbackCount
 )
 
-var fleetFlightFallbackNames = [fleetFlightFallbackCount]string{"owner_down", "owner_timeout", "owner_busy", "owner_lost", "unshared", "key_mismatch", "too_large"}
+var fleetFlightFallbackNames = [fleetFlightFallbackCount]string{"owner_down", "owner_timeout", "owner_busy", "owner_lost", "unshared", "key_mismatch", "too_large", "refused"}
 
 // String is the reason's label value.
 func (f FleetFlightFallback) String() string {
@@ -124,7 +127,7 @@ func (m *Metrics) fleetFlightSignalMetrics() []signalMetric {
 		roles.points = append(roles.points, signalPoint{labels: []signalLabel{{"role", fleetFlightRoleNames[r]}}, value: s.roles[r].Load()})
 	}
 	fallbacks := signalMetric{name: "loki_vl_proxy_fleet_flight_fallbacks_total", kind: "counter",
-		help: "Requests a replica answered with its own VictoriaLogs call after asking the key's owner, by reason: owner_down (refused, or its breaker open), owner_timeout (no acceptance within -fleet-flight-owner-timeout), owner_busy (the owner serves -fleet-flight-max-joiners peers' requests), owner_lost (the owner stopped answering after it accepted), unshared (the owner had no answer a local follower would get: its own cancellation, timeout, queue or defect, or a success its response cache does not keep), key_mismatch (the owner computes another key: another build, configuration or release) and too_large (the answer passed the response cache's entry bound)."}
+		help: "Requests a replica answered with its own VictoriaLogs call after asking the key's owner, by reason: owner_down (refused, or its breaker open), owner_timeout (no acceptance within -fleet-flight-owner-timeout), owner_busy (the owner serves -fleet-flight-max-joiners peers' requests), owner_lost (the owner stopped answering after it accepted), refused (the owner answered 401 or 403: another peer token, or this replica's address is not in its peer set), unshared (the owner had no answer a local follower would get: its own cancellation, timeout, queue or defect, or a success its response cache does not keep), key_mismatch (the owner computes another key: another build, configuration or release) and too_large (the answer passed the response cache's entry bound)."}
 	for r := range fleetFlightFallbackCount {
 		fallbacks.points = append(fallbacks.points, signalPoint{labels: []signalLabel{{"reason", fleetFlightFallbackNames[r]}}, value: s.fallbacks[r].Load()})
 	}

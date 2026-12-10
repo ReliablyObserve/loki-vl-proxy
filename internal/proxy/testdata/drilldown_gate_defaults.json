@@ -144,7 +144,8 @@
       "OwnerTimeout": 200000000,
       "MaxJoiners": 256,
       "SourceCheckOff": false,
-      "PeerRate": 200
+      "PeerRate": 200,
+      "MaxConcurrent": 0
     },
     "ForwardCookies": null,
     "ForwardHeaders": null,

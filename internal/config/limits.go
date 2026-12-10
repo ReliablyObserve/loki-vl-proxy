@@ -1122,9 +1122,9 @@ var Limits = []Limit{
 	{
 		Flag:       "fleet-flight-source-check",
 		Unit:       "switch",
-		Bounds:     "the owner's check that the source address of a fleet flight request is a discovered or static peer (HasPeerHost on the connection's remote host), besides the peer token. The route runs queries for the caller (any tenant, any query the caller writes), so it is guarded more than the other /_cache/* routes: it needs -peer-auth-token (the route is refused when only -peer-insecure-ip-allowlist is set) and, with this check, a source in the peer set",
+		Bounds:     "the owner's check that the source address of a fleet flight request is a discovered or static peer (HasPeerSource on the connection's remote host), besides the peer token. The route runs queries for the caller (any tenant, any query the caller writes), so it is guarded more than the other /_cache/* routes: it needs -peer-auth-token (the route is refused when only -peer-insecure-ip-allowlist is set) and, with this check, a source in the peer set",
 		Error:      "none to a client: the owner answers a peer 403 (source outside the peer set) or 401 (no or wrong token) with no body, and the asking replica answers with its own call",
-		Metric:     "loki_vl_proxy_fleet_flight_fallbacks_total{reason=\"owner_down\"} on the asking replica; a warning log line per refusal reason every 10 s on the owner",
+		Metric:     "loki_vl_proxy_fleet_flight_fallbacks_total{reason=\"refused\"} on the asking replica; a warning log line per refusal reason every 10 s on the owner",
 		Alert:      "none",
 		LokiParity: "",
 		Sizing:     "On (the default). It does not protect against a compromised replica (a peer holds the token and an address in the set). A replica discovered after the last discovery round may be refused until the next one and its peers' owners fall back to their own call. Behind NAT, a service mesh or a load balancer the source is the intermediary: turn the check off there, and the token is then the only guard.",
@@ -1142,7 +1142,7 @@ var Limits = []Limit{
 	{
 		Flag:       "fleet-flight-max-joiners",
 		Unit:       "requests",
-		Bounds:     "peers' fleet flight requests one replica serves at once as the owner of their keys (across all keys); each holds one goroutine and its connection while the owner's flight runs, and the answer sent is the value the owner's response cache holds (no copy per request)",
+		Bounds:     "peers' fleet flight requests one replica serves at once as the owner of their keys (across all keys), at most half of -max-concurrent so an alert burst from the fleet cannot take the whole backend budget; each holds one goroutine and its connection while the owner's flight runs, and the answer sent is the value the owner's response cache holds (no copy per request)",
 		Error:      "none: a peer's request beyond it is turned away at once and answered by that peer with its own call",
 		Metric:     "loki_vl_proxy_fleet_flight_fallbacks_total{reason=\"owner_busy\"}",
 		Alert:      "none",

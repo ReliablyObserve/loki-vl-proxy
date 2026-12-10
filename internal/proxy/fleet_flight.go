@@ -76,6 +76,14 @@ var fleetFlightRoutes = map[string]string{
 	"query_range": "/loki/api/v1/query_range",
 }
 
+// fleetFailureHeaders are the owner's failure headers an asking replica copies to its client (besides the content type
+// the failure's status sets).
+var fleetFailureHeaders = canonicalSet(map[string]bool{"Retry-After": true, "Cache-Control": true})
+
+// fleetFlightMaxWait is the longest an asking replica waits for an owner's answer whatever the heartbeats say or the
+// request's deadline (a request without a deadline waits no longer than this).
+const fleetFlightMaxWait = 10 * time.Minute
+
 // fleetFlightDropHeaders are the client headers a forward never carries: credentials, hop-by-hop framing, the
 // encoding (the owner's reply has its own) and the peers' own marks.
 var fleetFlightDropHeaders = canonicalSet(map[string]bool{
@@ -99,6 +107,9 @@ type FleetFlightConfig struct {
 	SourceCheckOff bool
 	// PeerRate is the requests per second one source may send to the owner; 0 uses DefaultFleetFlightPeerRate.
 	PeerRate int
+	// MaxConcurrent is the proxy's -max-concurrent: the owner serves at most half of it peers' requests at once, so an
+	// alert burst from the fleet cannot take the whole backend budget; 0 (unlimited) bounds nothing.
+	MaxConcurrent int
 }
 
 // fleetFlight is the proxy's fleet single flight state.
@@ -121,6 +132,9 @@ func newFleetFlight(cfg FleetFlightConfig) fleetFlight {
 	joiners := cfg.MaxJoiners
 	if joiners <= 0 {
 		joiners = DefaultFleetFlightMaxJoiners
+	}
+	if half := cfg.MaxConcurrent / 2; cfg.MaxConcurrent > 0 && joiners > half {
+		joiners = max(half, 1)
 	}
 	transport := &http.Transport{
 		Proxy:                 nil,
@@ -263,7 +277,7 @@ func (p *Proxy) noteFleetAnswer(ctx context.Context, a fleetAnswer) {
 // askFleetOwner asks owner for the answer of r's key. On failure it reports why.
 func (p *Proxy) askFleetOwner(r *http.Request, endpoint, owner, digest string, maxValue int) (fleetAnswer, metrics.FleetFlightFallback, error) {
 	ctx := r.Context()
-	callCtx, cancel := context.WithCancel(ctx)
+	callCtx, cancel := context.WithTimeout(ctx, fleetFlightMaxWait)
 	defer cancel()
 	// The request as the client sent it (before the keyword and step rewrites), so the owner's route reads it as
 	// this replica's did.
@@ -295,6 +309,12 @@ func (p *Proxy) askFleetOwner(r *http.Request, endpoint, owner, digest string, m
 		return fleetAnswer{}, metrics.FleetFlightOwnerDown, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		// The owner refused this replica: not an answer, so no success for the peer breaker (a persistent refusal
+		// opens it, and the request is not asked again for its cooldown).
+		p.peerCache.NoteFlightCall(owner, callCtx, errFleetRefused)
+		return fleetAnswer{}, metrics.FleetFlightRefused, errFleetRefused
+	}
 	p.peerCache.NoteFlightCall(owner, callCtx, nil)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(fleetFlightStateHeader) != fleetFlightAccepted {
 		if resp.Header.Get(fleetFlightStateHeader) == fleetFlightBusy {
@@ -357,6 +377,10 @@ type fleetServe struct {
 	role      metrics.FleetFlightRole
 	rt        *requestTelemetry
 	stopBeats chan struct{}
+	// window is how long one write to the peer may take (set per write, so a long answer is not cut off by the
+	// server's write timeout and a peer that stops reading is let go); cancel ends the owner's work for the peer.
+	window time.Duration
+	cancel context.CancelFunc
 
 	// What the owner's response cache layer saw, to read the answer back when the flight ends.
 	endpoint string
@@ -382,6 +406,7 @@ func (p *Proxy) fleetClaim(fs *fleetServe, endpoint string, r *http.Request, cac
 	fs.accepted = true
 	fs.out.Header().Set(fleetFlightStateHeader, fleetFlightAccepted)
 	fs.out.Header().Set("Content-Type", "application/octet-stream")
+	fs.armLocked(0)
 	fs.out.WriteHeader(http.StatusOK)
 	fs.flushLocked()
 	fs.stopBeats = make(chan struct{})
@@ -415,18 +440,39 @@ func (fs *fleetServe) beat(stop chan struct{}, period time.Duration) {
 	}
 }
 
+// fleetFlightWritePace is the bytes per second a long value's write deadline allows beyond the window.
+var fleetFlightWritePace int64 = 256 << 10
+
+// armLocked sets the write deadline of the next write: a few heartbeats, plus a pace for a long value.
+func (fs *fleetServe) armLocked(n int) {
+	d := fs.window + time.Duration(int64(n)*int64(time.Second)/fleetFlightWritePace)
+	_ = fs.rc.SetWriteDeadline(time.Now().Add(d))
+}
+
+func (fs *fleetServe) failLocked() {
+	fs.writeErr = true // the asking replica went away or stopped reading
+	if fs.cancel != nil {
+		fs.cancel()
+	}
+}
+
 func (fs *fleetServe) writeLocked(b []byte) {
 	if fs.writeErr || fs.ended {
 		return
 	}
+	fs.armLocked(len(b))
 	if _, err := fs.out.Write(b); err != nil {
-		fs.writeErr = true // the asking replica went away
+		fs.failLocked()
 	}
 }
 
 func (fs *fleetServe) flushLocked() {
-	if !fs.writeErr && !fs.ended && fs.rc.Flush() != nil {
-		fs.writeErr = true
+	if fs.writeErr || fs.ended {
+		return
+	}
+	fs.armLocked(0)
+	if fs.rc.Flush() != nil {
+		fs.failLocked()
 	}
 }
 
@@ -526,7 +572,10 @@ func (p *Proxy) handleFleetFlight(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel = context.WithTimeout(ctx, budget)
 		defer cancel()
 	}
-	fs := &fleetServe{key: key, out: w, rc: http.NewResponseController(w), role: metrics.FleetFlightJoinerRemote}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	fs := &fleetServe{key: key, out: w, rc: http.NewResponseController(w), role: metrics.FleetFlightJoinerRemote,
+		window: fleetFlightIdleBeats*ff.heartbeat + ff.ownerTimeout, cancel: stop}
 	defer fs.end() // no heartbeat or frame after this handler returns, whatever ended it
 	ctx = context.WithValue(context.WithValue(ctx, fleetServeKey{}, fs), fleetDecidedKey{}, true)
 	inner := r.Clone(ctx)
@@ -534,8 +583,8 @@ func (p *Proxy) handleFleetFlight(w http.ResponseWriter, r *http.Request) {
 	inner.RequestURI = inner.URL.RequestURI()
 	inner.Form, inner.PostForm = nil, nil
 	for name := range inner.Header {
-		if fleetFlightDropHeaders[http.CanonicalHeaderKey(name)] {
-			delete(inner.Header, name)
+		if fleetFlightDropHeaders[http.CanonicalHeaderKey(name)] || p.forwardsHeader(http.CanonicalHeaderKey(name)) {
+			delete(inner.Header, name) // credentials the peer sent are never read by the owner's route
 		}
 	}
 	out := &fleetDiscardWriter{header: http.Header{}}
@@ -647,9 +696,11 @@ func (p *Proxy) serveFleetFailure(endpoint, route string, w http.ResponseWriter,
 		rt.reuse.fleet = true
 		rt.mu.Unlock()
 	}
+	// Only the headers an error answer carries are copied from the owner's failure: a peer's header never reaches a
+	// client unless it is on this list.
 	h := w.Header()
 	for name, values := range flightHeader(f.header) {
-		if name != "Content-Type" && name != "X-Content-Type-Options" {
+		if fleetFailureHeaders[http.CanonicalHeaderKey(name)] {
 			h[name] = values
 		}
 	}

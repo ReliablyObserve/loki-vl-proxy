@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"net/http"
 	"sync"
 	"time"
@@ -13,6 +15,9 @@ const (
 	DefaultFleetFlightPeerRate = 200
 	// fleetFlightMaxSources bounds the rate limiter's table when the source check is off (any address may call).
 	fleetFlightMaxSources = 1024
+	// fleetFlightIdleEvict is how long a source sends nothing before its bucket may be dropped when the table is full
+	// (a bucket refills to its ceiling in two seconds at any rate of at least one).
+	fleetFlightIdleEvict = 2 * time.Second
 	// fleetFlightRefusalLogEvery is the shortest time between two log lines of one refusal reason.
 	fleetFlightRefusalLogEvery = 10 * time.Second
 )
@@ -56,6 +61,15 @@ func (g *fleetFlightGuard) allow(source string) bool {
 	b, ok := g.buckets[source]
 	if !ok {
 		if len(g.buckets) >= fleetFlightMaxSources {
+			// Pod churn must not push a new peer into the shared bucket: a source idle for fleetFlightIdleEvict is
+			// back at its ceiling, so dropping it changes no budget.
+			for name, idle := range g.buckets {
+				if now.Sub(idle.at) >= fleetFlightIdleEvict {
+					delete(g.buckets, name)
+				}
+			}
+		}
+		if len(g.buckets) >= fleetFlightMaxSources {
 			source = "other"
 			b = g.buckets[source]
 		}
@@ -92,10 +106,20 @@ func (g *fleetFlightGuard) shouldLog(reason string) bool {
 // opted in, the address allowlist) with cached answers, this route runs queries, so it needs the token itself:
 // without -peer-auth-token the route is refused even with -peer-insecure-ip-allowlist=true. With the token it also
 // needs the source address in the discovered peer set (-fleet-flight-source-check, on by default) and keeps one
-// source to -fleet-flight-peer-rate requests per second.
+// source to -fleet-flight-peer-rate requests per second. Every refusal is a status with no body.
 func (p *Proxy) fleetFlightMiddleware(next http.Handler) http.Handler {
 	g := p.fleetFlight.guard
-	checked := p.peerCacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.peerAuthToken == "" {
+			p.refuseFleetFlight(w, r, http.StatusUnauthorized, "no_token")
+			return
+		}
+		// Digests of equal length are compared in constant time, so neither the token nor its length is timed.
+		got, want := sha256.Sum256([]byte(r.Header.Get("X-Peer-Token"))), sha256.Sum256([]byte(p.peerAuthToken))
+		if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			p.refuseFleetFlight(w, r, http.StatusUnauthorized, "token")
+			return
+		}
 		host := hostOnly(r.RemoteAddr)
 		if !g.sourceCheckOff && !p.peerCache.HasPeerSource(host) {
 			p.refuseFleetFlight(w, r, http.StatusForbidden, "source")
@@ -112,13 +136,6 @@ func (p *Proxy) fleetFlightMiddleware(next http.Handler) http.Handler {
 			p.log.Debug("fleet flight request from a peer", "peer", host, "endpoint", r.Header.Get(fleetFlightRouteHeader))
 		}
 		next.ServeHTTP(w, r)
-	}))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p.peerAuthToken == "" {
-			p.refuseFleetFlight(w, r, http.StatusUnauthorized, "no_token")
-			return
-		}
-		checked.ServeHTTP(w, r)
 	})
 }
 

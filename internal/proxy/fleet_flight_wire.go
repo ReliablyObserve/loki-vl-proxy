@@ -67,6 +67,7 @@ type fleetFailureAnswer struct {
 
 var (
 	// errFleetUnshared is an owner without an answer to share (U).
+	errFleetRefused  = errors.New("fleet flight: the owner refused the request (peer token or source address)")
 	errFleetUnshared = errors.New("fleet flight: the owner has no answer to share")
 	// errFleetTooLarge is an answer above the asking replica's bound.
 	errFleetTooLarge = errors.New("fleet flight: the owner's answer is above the response cache's entry bound")

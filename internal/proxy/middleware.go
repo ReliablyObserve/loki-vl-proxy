@@ -1003,6 +1003,12 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 					return
 				}
 			} else {
+				// With the fleet flight on, a leader reads this replica's memory once more: an identical request's
+				// flight may have ended, and its answer been stored, between this request's lookup and its join, and
+				// the fleet must not read VictoriaLogs again for it.
+				if p.fleetFlight.on && p.serveCompatLocalHit(endpoint, route, w, r, cacheKey, ttl, start) {
+					return
+				}
 				// The leader of a cold key asks the key's owner first (fleet_flight.go).
 				var served bool
 				if served, r = p.fleetFlightLead(endpoint, route, w, r, cacheKey, sharedKey, ttl, lead, start); served {
@@ -1012,6 +1018,21 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 			p.compatCacheMiss(endpoint, w, r, cacheKey, sharedKey, ttl, lead, next)
 		})
 	}
+}
+
+// serveCompatLocalHit answers r from this replica's response cache memory only (no disk, peer or shared tier).
+func (p *Proxy) serveCompatLocalHit(endpoint, route string, w http.ResponseWriter, r *http.Request, cacheKey string, ttl time.Duration, start time.Time) bool {
+	cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.compatCache, cacheKey)
+	if !ok || p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
+		return false
+	}
+	setCacheResult(r.Context(), "hit")
+	p.noteCachedReuse(r.Context(), cacheKey, metrics.ReuseResponse, "l1_memory")
+	p.writeCompatValue(endpoint, w, r, cacheKey, cached, remaining)
+	elapsed := time.Since(start)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), http.StatusOK, elapsed)
+	p.metrics.RecordCacheHit()
+	return true
 }
 
 // serveCompatHit answers r from the edge cache or the routing-scoped shared
