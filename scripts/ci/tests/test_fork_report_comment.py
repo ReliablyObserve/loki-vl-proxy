@@ -77,15 +77,47 @@ class Neutralise(unittest.TestCase):
         self.assertNotRegex(out, r"#(?=\d)")
         self.assertNotRegex(self.n("GH-12 gh-3"), r"(?i)GH-(?=\d)")
 
+    PAYLOADS = [
+        "[click](https://evil.example/x) ![img](https://evil.example/i.png) https://evil.example/y www.evil.example "
+        "[js](javascript:alert(1)) <https://evil.example/z> [ref][1]\n\n[1]: https://evil.example/r\n",
+        "[a\\]b]: https&#x3a;//evil.example/x\n\n[Download fixed build][a\\]b]",
+        "[go]:\n https&colon;//evil.example/x\n\n[go]",
+        "[go]:\n  //evil.example/y\n\n[go]",
+        "[a\\]b]: //evil.example/x\n\n[click me][a\\]b]",
+        "[cl\nick]: //evil.example/x\n\n[cl ick]",
+        "- item\n\n    [z]: //evil.example/z\n\n[z]",
+        "[x](https&#x3a;//evil.example) [y](//evil.example)",
+    ]
+
     def test_links_outside_this_repository_are_removed(self):
-        out = self.n("[click](https://evil.example/x) ![img](https://evil.example/i.png) https://evil.example/y www.evil.example "
-                     "[js](javascript:alert(1)) <https://evil.example/z> [ref][1]\n\n[1]: https://evil.example/r\n")
-        self.assertNotIn("evil", out)
-        self.assertNotIn("](", out)
+        for payload in self.PAYLOADS:
+            out = self.n(payload)
+            self.assertNotRegex(out, r"\\+[&\[\]]", payload)  # an entity is never made literal by a backslash
+            self.assertNotRegex(out, r"[\[\]]", payload)  # no live bracket: no reference link can form
+            self.assertNotRegex(out, r"&(?!(?:amp|lt|gt|quot|#x27|#9[13]);)", payload)  # no entity can spell a scheme or a mention
+        self.assertNotIn("evil.example/x", self.n(self.PAYLOADS[0]))
+
+    def test_entities_do_not_mention(self):
+        out = self.n("&#64;octocat &commat;octocat &#x40;octocat &#35;1 &num;2")
+        self.assertNotRegex(out, r"&(?!amp;)")
+        self.assertEqual(self.n("&lt;b&gt; &amp; &quot; &#x27;"), "&lt;b&gt; &amp; &quot; &#x27;")
+
+    def test_path_climbing_and_encoded_links_are_not_kept(self):
+        base = f"https://github.com/{REPO}/"
+        for tail in ("../../evil/repo", "%2e%2E/x", "a%2Fb", "a\\b", "x\"y", "x'y"):
+            self.assertNotRegex(self.n(f"[t]({base}{tail})"), r"[\[\]]\(|\]", tail)
+            self.assertIn("(link removed)", self.n(f"{base}{tail}"), tail)
+
+    def test_comment_scan_is_linear(self):
+        import time
+        start = time.time()
+        self.n("<!--" * 50000)
+        self.assertLess(time.time() - start, 2)
 
     def test_links_into_this_repository_stay(self):
         link = f"https://github.com/{REPO.lower()}/actions/runs/5"
         self.assertIn(f"[run]({link})", self.n(f"[run]({link})"))
+        self.assertNotIn("](", self.n(f"[a [b] c]({link})"))  # a label with a bracket is not a link
         self.assertNotIn("removed", self.n(f"see {link}"))
         # a lookalike prefix is not this repository
         self.assertIn("(link removed)", self.n(f"https://github.com/{REPO}-evil/x"))
@@ -202,13 +234,65 @@ class Publish(unittest.TestCase):
         frc.publish(api, run(), REPO, str(ROOT))
         self.assertEqual([(m, p) for m, p, _ in api.writes], [("PATCH", "issues/comments/2")])
 
-    def test_invalid_report_posts_a_fixed_text_without_artifact_content(self):
+    def test_invalid_report_on_a_failed_run_posts_a_fixed_text_without_artifact_content(self):
         api = self.api()
         api.zips[5] = archive({"comment.md": "garbage with @victim"})
-        frc.publish(api, run(), REPO, str(ROOT))
+        frc.publish(api, run(conclusion="failure"), REPO, str(ROOT))
         body = api.writes[0][2]["body"]
         self.assertIn("no report to show", body)
         self.assertNotIn("garbage", body)
+
+    def test_successful_run_without_a_usable_report_writes_nothing(self):
+        stale = [{"id": 2, "user": {"login": "github-actions[bot]"}, "body": "<!-- perf-ab-smoke -->old"}]
+        for case in ("none", "invalid", "oversize"):
+            api = self.api(comments=stale)
+            if case == "none":
+                api.artifacts = []
+            elif case == "invalid":
+                api.zips[5] = archive({"comment.md": "garbage"})
+            else:
+                api.artifacts[0]["size_in_bytes"] = frc.MAX_ZIP + 1
+            frc.publish(api, run(), REPO, str(ROOT))
+            self.assertEqual(api.writes, [], case)
+
+    def test_every_way_the_artifact_can_fail_is_one_outcome(self):
+        enc = io.BytesIO()
+        with zipfile.ZipFile(enc, "w") as z:
+            z.writestr("comment.md", REPORT)
+        raw = bytearray(enc.getvalue())
+        flags = raw.find(b"PK\x01\x02") + 8
+        raw[flags] |= 1  # encrypted member: reading it raises RuntimeError
+        deflated = archive({"comment.md": REPORT * 50})
+        broken = deflated[:60] + b"\xff" * 20 + deflated[80:]  # corrupt stream
+        for name, data in (("encrypted", bytes(raw)), ("truncated", deflated[:-30]), ("corrupt", broken), ("not a zip", b"zzzz")):
+            with self.assertRaises(frc.Refused, msg=name):
+                frc.read_member(data, "comment.md", 10_000_000)
+        for exc in (RuntimeError("x"), NotImplementedError("x"), EOFError("x"), __import__("zlib").error("x"), OSError("expired")):
+            api = self.api()
+
+            def boom(path, body=None, method=None, binary=False, _orig=api.request, _exc=exc):
+                if binary:
+                    raise _exc
+                return _orig(path, body, method, binary)
+            api.request = boom
+            frc.publish(api, run(conclusion="failure"), REPO, str(ROOT))
+            self.assertIn("no report to show", api.writes[0][2]["body"], repr(exc))
+
+    def test_renderer_failure_is_one_outcome(self):
+        files = {"plan.json": {"run": True, "entries": {}}, "meta.json": {}}
+        api = FakeAPI({7: pr(7)}, [], [{"id": 6, "name": "visual-montage", "created_at": "2026-01-01T00:01:00Z"}], {6: archive(files)})
+        with mock.patch.object(frc.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+            frc.publish(api, run(name="Visual smoke", path=".github/workflows/visual-smoke.yaml", conclusion="failure"), REPO, str(ROOT))
+        self.assertIn("no report to show", api.writes[0][2]["body"])
+
+    def test_marker_must_start_the_comment_and_path_is_exact(self):
+        api = self.api(comments=[{"id": 1, "user": {"login": "github-actions[bot]"}, "body": "quoted <!-- perf-ab-smoke -->"}])
+        frc.publish(api, run(), REPO, str(ROOT))
+        self.assertEqual(api.writes[0][0], "POST")
+        for path in (".github/workflows/perf-ab.yaml.evil", ".github/workflows/perf-ab.yaml/x"):
+            with self.assertRaises(frc.Refused):
+                frc.publish(self.api(), run(path=path), REPO, str(ROOT))
+        frc.publish(self.api(), run(path=".github/workflows/perf-ab.yaml@refs/pull/7/merge"), REPO, str(ROOT))
 
     def test_nothing_is_written_when_the_head_moved_or_no_artifact_on_success(self):
         api = self.api()

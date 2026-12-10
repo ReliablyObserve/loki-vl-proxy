@@ -68,30 +68,65 @@ class Refused(Exception):
     """The report is not published, with a reason that is safe to print."""
 
 
+SAFE_DEST = re.compile(r"[A-Za-z0-9._~:/?#&=%+,;-]*")
+OPEN, SHUT = "\ue001", "\ue002"
+
+
+def drop_comments(text):
+    """Remove every <!-- ... --> in one linear pass; an unclosed one stays and is made inert later."""
+    out, i = [], 0
+    while True:
+        start = text.find("<!--", i)
+        if start < 0:
+            out.append(text[i:])
+            return "".join(out)
+        end = text.find("-->", start + 4)
+        if end < 0:
+            out.append(text[i:])
+            return "".join(out)
+        out.append(text[i:start])
+        i = end + 3
+
+
+def allowed_url(url, allowed):
+    """An address inside this repository, spelled plainly: no path climbing, no encoded dots or slashes."""
+    low = url.lower()
+    return (low.startswith(allowed) and SAFE_DEST.fullmatch(url) is not None and ".." not in low
+            and "%2e" not in low and "%2f" not in low and "\\" not in url)
+
+
 def neutralise(text, repo):
     """Make attacker-written markdown safe to post: see the module text for what stays."""
     allowed = "https://github.com/" + repo.lower() + "/"
-    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
     # Control, format (bidirectional, zero width), private-use and line/paragraph separator characters.
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # hidden text, including any marker of the author's
-    text = re.sub(r"(?m)^ {0,3}\[[^\]\n]*\]:[ \t]*\S.*$", "", text)  # link reference definitions
+    text = drop_comments(text)  # hidden text, including any marker of the author's
+    # An entity can spell "@", "#", ":" or "[": only the ones the trusted renderers emit stay.
+    text = re.sub(r"&(?!(?:lt|gt|amp|quot|#x27);)", "&amp;", text)
+    kept = []
 
     def link(match):
         bang, label, dest = match.group(1), match.group(2), match.group(3)
-        if not bang and dest.lower().startswith(allowed):
-            return f"[{label}]{dest})"  # restored below; any other "](" is escaped
+        if not bang and allowed_url(dest, allowed):
+            kept.append(dest)
+            return f"{OPEN}{len(kept) - 1}{SHUT}{label}{SHUT}{len(kept) - 1}{OPEN}"
         return label
     text = re.sub(r"(!?)\[([^\]\n]{0,500})\]\([ \t]*<?([^)\s>]*)>?[^)\n]*\)", link, text)
-    text = text.replace("](", "]\\(").replace("", "(")
 
     def bare(match):
-        return match.group(0) if match.group(0).lower().startswith(allowed) else "(link removed)"
+        return match.group(0) if allowed_url(match.group(0), allowed) else "(link removed)"
     text = re.sub(r"(?i)(?:\b[a-z][a-z0-9+.-]{1,20}://|\bwww\.)[^\s<>\]\)]*", bare, text)
-    text = ALLOWED_TAG.sub("＜", text)  # a full-width "<": inert, and still readable in a code span
+    text = ALLOWED_TAG.sub("\uff1c", text)  # a full-width "<": inert, and still readable in a code span
     text = re.sub(r"@(?=[A-Za-z0-9_-])", "@" + ZWSP, text)  # no notification
     text = re.sub(r"#(?=\d)", "#" + ZWSP, text)  # no cross reference event on another issue
     text = re.sub(r"(?i)\bGH-(?=\d)", "GH-" + ZWSP, text)
+    # No reference link can form without a bracket: every one left is an entity, then the kept links are restored.
+    # A backslash before one would turn its entity into literal text ("&#93;" then reads as a "#93" reference).
+    text = re.sub(r"\\+(?=[\[\]&])", "", text)
+    text = text.replace("[", "&#91;").replace("]", "&#93;")
+    text = re.sub(OPEN + r"(\d+)" + SHUT + "(.*?)" + SHUT + r"\1" + OPEN,
+                  lambda m: f"[{m.group(2)}]({kept[int(m.group(1))]})", text, flags=re.S)
     return text
 
 
@@ -120,8 +155,10 @@ def read_member(raw, name, limit):
                 raise Refused(f"{name} exceeds the size limit")
             with archive.open(found[0]) as stream:
                 data = stream.read(limit + 1)
-    except zipfile.BadZipFile as exc:
-        raise Refused("artifact is not a zip archive") from exc
+    except Refused:
+        raise
+    except Exception as exc:  # noqa: BLE001 - bad zip, encrypted member, unsupported method, corrupt stream
+        raise Refused(f"artifact cannot be read ({type(exc).__name__})") from exc
     if len(data) > limit:
         raise Refused(f"{name} exceeds the size limit")
     return data
@@ -244,7 +281,7 @@ def upsert(api, pr, run, kind, body, create):
         print("::notice::the pull request moved on; nothing written")
         return False
     comments = api.pages(f"issues/{pr['number']}/comments")
-    existing = next((c for c in comments if c.get("user", {}).get("login") == BOT and kind["marker"] in c.get("body", "")), None)
+    existing = next((c for c in comments if c.get("user", {}).get("login") == BOT and (c.get("body") or "").startswith(kind["marker"])), None)
     if existing:
         api.request(f"issues/comments/{int(existing['id'])}", {"body": body}, "PATCH")
     elif create:
@@ -255,8 +292,13 @@ def upsert(api, pr, run, kind, body, create):
     return True
 
 
+def run_kind(run):
+    path = run.get("path") or ""
+    return next((k for k in KINDS.values() if k["workflow"] == run.get("name") and (path == k["path"] or path.startswith(k["path"] + "@"))), None)
+
+
 def publish(api, run, repo, renderer_root):
-    kind = next((k for k in KINDS.values() if k["workflow"] == run.get("name") and run.get("path", "").startswith(k["path"])), None)
+    kind = run_kind(run)
     if kind is None or run.get("event") != "pull_request":
         raise Refused("not a pull request run of a report workflow")
     if run.get("conclusion") not in {"success", "failure"}:
@@ -266,27 +308,27 @@ def publish(api, run, repo, renderer_root):
     pr = resolve_pr(api, run, repo)
     run_id, head_sha = int(run["id"]), run["head_sha"]
     artifact = find_artifact(api, run, kind["artifact"])
-    create = run.get("conclusion") == "failure"
-    body = None
-    if artifact is not None:
+    create = True
+    try:
+        if artifact is None:
+            raise Refused("no report artifact")
         if artifact.get("size_in_bytes", 0) > MAX_ZIP:
             raise Refused("artifact exceeds the download limit")
         raw = api.request(f"actions/artifacts/{int(artifact['id'])}/zip", binary=True)
-        try:
-            if kind is KINDS["perf"]:
-                body = compose(kind, neutralise(perf_body(raw, kind), repo), repo, run_id, head_sha)
-                create = True
-            else:
-                url = f"https://github.com/{repo}/actions/runs/{run_id}"
-                labels = {label.get("name") for label in pr.get("labels") or []}
-                text, ran = visual_body(raw, repo, pr["number"], url, f"{url}/artifacts/{int(artifact['id'])}",
-                                        VISUAL_LABEL in labels, renderer_root)
-                body = compose(kind, neutralise(text, repo), repo, run_id, head_sha)
-                create = ran
-        except Refused as exc:
-            print(f"::warning::the {kind['title']} artifact was not used: {exc}")
-            body, create = fixed(kind, run_id, head_sha, repo), True
-    if body is None:
+        if kind is KINDS["perf"]:
+            body = compose(kind, neutralise(perf_body(raw, kind), repo), repo, run_id, head_sha)
+        else:
+            url = f"https://github.com/{repo}/actions/runs/{run_id}"
+            labels = {label.get("name") for label in pr.get("labels") or []}
+            text, create = visual_body(raw, repo, pr["number"], url, f"{url}/artifacts/{int(artifact['id'])}",
+                                       VISUAL_LABEL in labels, renderer_root)
+            body = compose(kind, neutralise(text, repo), repo, run_id, head_sha)
+    except Exception as exc:  # noqa: BLE001 - whatever goes wrong with untrusted data or the download is one outcome
+        print(f"::warning::the {kind['title']} report was not used: {exc if isinstance(exc, Refused) else type(exc).__name__}")
+        if run.get("conclusion") == "success":
+            # A successful run with nothing to show is a change the gate skipped: no comment, and no edit of an earlier one.
+            print("::notice::successful run without a usable report; nothing written")
+            return
         body = fixed(kind, run_id, head_sha, repo)
     upsert(api, pr, run, kind, body, create)
 
