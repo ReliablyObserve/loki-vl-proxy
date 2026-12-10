@@ -56,7 +56,7 @@ gap:
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
   planned_test: 'TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
-  fixed_by: "#TBD"
+  fixed_by: "#2130"
   clusters: []
   visual: none
   visual_reason: 'the answer is the same series and values; the visual proof is the real-Grafana timing table in the pull request'

@@ -421,7 +421,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/instant-parser-probe-window` — The parser probe of an instant query reads the window the query evaluates (fixed) | #1825 | 0 | 0 |
 | `semantics/json-detected-level-error-split` — `sum by (detected_level)` over `\| json` with the parser errors kept, or `\| json \| __error__!=""`, is answered from VictoriaLogs stats,... | #996 | 0 | 0 |
 | `semantics/json-metric-step-wider-than-range` — A `\| json` metric whose range is shorter than the step (`[1m]` at a 120 s step) is answered from VictoriaLogs stats over the lines insid... | #1057 | 0 | 0 |
-| `semantics/logfmt-filter-native-guards` — A grouped-by-detected_level count over `\| logfmt` with a label filter (`K!=""`, `K="v"`, `K=~"re"`) is counted natively by one VictoriaL... | #TBD | 0 | 0 |
+| `semantics/logfmt-filter-native-guards` — A grouped-by-detected_level count over `\| logfmt` with a label filter (`K!=""`, `K="v"`, `K=~"re"`) is counted natively by one VictoriaL... | #2130 | 0 | 0 |
 | `semantics/parser-probe-drop-keeps-range` — Keeping one of `\| json` and `\| logfmt` leaves the range of a metric query in place (fixed) | #1832 | 0 | 0 |
 | `semantics/pattern-line-filter-anchoring` — A pattern line filter (`\|>`, `!>`) keeps exactly the lines Loki's pattern matcher accepts (fixed) | #747 | 0 | 0 |
 | `semantics/patterns-history-window-reads` — A long patterns range reads its cached history windows in parallel, answering as before | #1887 | 0 | 0 |
