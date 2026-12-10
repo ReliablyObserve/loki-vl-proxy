@@ -1800,23 +1800,12 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		probeBase = withWindowPhaseFilter(statsCtx, base, start, step, plan.window)
 	}
 	groupBy, lokiGroupBy, bytesMetric, statsAggFunc, query := pipes.groupBy, pipes.lokiGroupBy, pipes.bytesMetric, pipes.aggFunc, pipes.query
-	if plan.logfmtGuard != nil && storedLevel && !p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
-		// One row without a stored level (or with a stored detected_level) sends the request to the chain: found in
-		// a millisecond, where the guarded stored read would count every row first to learn it.
-		if unstored, err := p.statsPushdownRiskExists(ctx, base+" | filter (level:\"\" OR detected_level:*) | limit 1", windowStart, end); err == nil && unstored {
-			p.markLevelNeedsChain(ctx, base)
-		}
-	}
+	p.probeUnstoredLevel(ctx, plan, storedLevel, base, query, windowStart, end)
 	if p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
 		return nil, false, false, errLevelNotStored
 	}
-	if plan.split == jsonSplitStrict {
-		// A line Loki's parser rejects, found in this window before, decides
-		// the answer (the row evaluator's) before any check or the stats start.
-		first, last := unparsedLineWindow(start, end, step, plan.window)
-		if _, ok := p.cachedUnparsedLineRow(ctx, unparsedLineLookup(probeBase), first, last, false); ok {
-			return nil, false, false, nil
-		}
+	if p.strictUnparsedLineKnown(ctx, plan, probeBase, start, end, step) {
+		return nil, false, false, nil
 	}
 	// The parse-risk check and the bucket query run concurrently; the buckets
 	// are discarded when the check finds a line the parsers read differently.
@@ -1856,44 +1845,17 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		// counts move onto the window they hold.
 		return orderedJSONStatsResult{shiftSeriesSamples(series, sampleShift), rowEdges, err}
 	}
-	var legacyDone chan orderedJSONRiskResult
-	var cancelLegacy context.CancelFunc
-	if plan.logfmtGuard != nil {
-		// A window whose first lines already read differently is answered by the row evaluator at once, as before the
-		// class: the full probe finds such a line in a few milliseconds and its read ends there. The stats start once
-		// the probe has had logfmtLegacyProbeHead to decide, so a risky window never pays for them; a window the probe
-		// does not decide within logfmtLegacyProbeGrace is read by the stats, which mark such lines themselves, and the
-		// probe is cancelled.
-		legacy := *plan
-		legacy.logfmtGuard = nil
-		var legacyCtx context.Context
-		legacyCtx, cancelLegacy = context.WithTimeout(riskCtx, logfmtLegacyProbeGrace)
-		defer cancelLegacy()
-		legacyDone = make(chan orderedJSONRiskResult, 1)
-		running.Go(func() {
-			risky, err := p.pushdownParseRisk(legacyCtx, &legacy, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
-			legacyDone <- orderedJSONRiskResult{risky && legacyCtx.Err() == nil, err}
-		})
-		select {
-		case r := <-legacyDone:
-			legacyDone <- r
-			if r.err == nil && r.risky {
-				cancelLegacy()
-				cancelStats()
-				return nil, false, true, nil
-			}
-		case <-time.After(logfmtLegacyProbeHeadFor(end.Sub(windowStart))):
-		}
+	legacy, legacyRisky := p.startClassLegacyProbe(riskCtx, &running, plan, probeBase+plan.levelRestriction(), plain, extracted, extractedKeys, stored, storedLevel, windowStart, end)
+	defer legacy.cancelProbe()
+	if legacyRisky {
+		cancelStats()
+		return nil, false, true, nil
 	}
 	statsDone := make(chan orderedJSONStatsResult, 1)
 	running.Go(func() { statsDone <- runStats(statsCtx, false, query) })
-	if legacyDone != nil {
-		r := <-legacyDone
-		cancelLegacy()
-		if r.err == nil && r.risky {
-			cancelStats()
-			return nil, false, true, nil
-		}
+	if legacy.wait() {
+		cancelStats()
+		return nil, false, true, nil
 	}
 	if deterministicProbes(ctx) {
 		// Every check and the stats reach VictoriaLogs before a verdict cancels them.
@@ -4837,4 +4799,95 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 		return nil, newBufferLimitError(flagOrderedJSONMetricMaxBytes, int64(len(body)), maxBytes, causeOrderedOutput)
 	}
 	return body, nil
+}
+
+// unstoredLevelProbe asks for one row without a stored level, or with a stored detected_level, which only the chain reads.
+func unstoredLevelProbe(base string) string {
+	return appendMixedClassPipes(base, []logsql.Pipe{
+		logsql.PipeFilter{Expr: logsql.AnyOf{
+			logsql.FieldFilter{Field: "level", Op: logsql.FieldOpPhrase, Value: ""},
+			logsql.FieldFilter{Field: "detected_level", Op: logsql.FieldOpAny},
+		}},
+		logsql.PipeLimit{N: 1},
+	})
+}
+
+// probeUnstoredLevel sends a logfmt-class request that holds one row without a stored level (or with a stored
+// detected_level) straight to the chain: found in a millisecond, where the guarded stored read would count every row
+// first to learn it.
+func (p *Proxy) probeUnstoredLevel(ctx context.Context, plan *orderedJSONMetricPlan, storedLevel bool, base, query string, windowStart, end time.Time) {
+	if plan.logfmtGuard == nil || !storedLevel || p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
+		return
+	}
+	if unstored, err := p.statsPushdownRiskExists(ctx, unstoredLevelProbe(base), windowStart, end); err == nil && unstored {
+		p.markLevelNeedsChain(ctx, base)
+	}
+}
+
+// logfmtLegacyProbe is the full parse-risk probe a logfmt-class request runs beside its stats.
+type logfmtLegacyProbe struct {
+	done   chan orderedJSONRiskResult
+	cancel context.CancelFunc
+}
+
+// startLogfmtLegacyProbe runs probe under logfmtLegacyProbeGrace and gives it head to decide before the caller starts
+// the stats: a window whose first lines already read differently is answered by the row evaluator at once, as before
+// the class. risky is the verdict when it came within head.
+func startLogfmtLegacyProbe(ctx context.Context, running *sync.WaitGroup, head time.Duration, probe func(context.Context) (bool, error)) (lp *logfmtLegacyProbe, risky bool) {
+	probeCtx, cancel := context.WithTimeout(ctx, logfmtLegacyProbeGrace)
+	lp = &logfmtLegacyProbe{done: make(chan orderedJSONRiskResult, 1), cancel: cancel}
+	running.Go(func() {
+		risky, err := probe(probeCtx)
+		lp.done <- orderedJSONRiskResult{risky && probeCtx.Err() == nil, err}
+	})
+	select {
+	case r := <-lp.done:
+		lp.done <- r
+		if r.err == nil && r.risky {
+			cancel()
+			return lp, true
+		}
+	case <-time.After(head):
+	}
+	return lp, false
+}
+
+// wait is the probe's verdict once the stats run: a probe the grace ended is no verdict.
+func (lp *logfmtLegacyProbe) wait() bool {
+	if lp == nil {
+		return false
+	}
+	r := <-lp.done
+	lp.cancel()
+	return r.err == nil && r.risky
+}
+
+// strictUnparsedLineKnown reports a strict split whose window holds a line Loki's parser rejects, found there before:
+// it decides the answer (the row evaluator's) before any check or the stats start.
+func (p *Proxy) strictUnparsedLineKnown(ctx context.Context, plan *orderedJSONMetricPlan, probeBase string, start, end time.Time, step time.Duration) bool {
+	if plan.split != jsonSplitStrict {
+		return false
+	}
+	first, last := unparsedLineWindow(start, end, step, plan.window)
+	_, ok := p.cachedUnparsedLineRow(ctx, unparsedLineLookup(probeBase), first, last, false)
+	return ok
+}
+
+// startClassLegacyProbe starts the logfmt class's full parse-risk probe, read as the plan without the class; it is
+// nil for any other plan.
+func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGroup, plan *orderedJSONMetricPlan, probeBase string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, windowStart, end time.Time) (*logfmtLegacyProbe, bool) {
+	if plan.logfmtGuard == nil {
+		return nil, false
+	}
+	classless := *plan
+	classless.logfmtGuard = nil
+	return startLogfmtLegacyProbe(ctx, running, logfmtLegacyProbeHeadFor(end.Sub(windowStart)), func(ctx context.Context) (bool, error) {
+		return p.pushdownParseRisk(ctx, &classless, probeBase, plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
+	})
+}
+
+func (lp *logfmtLegacyProbe) cancelProbe() {
+	if lp != nil {
+		lp.cancel()
+	}
 }

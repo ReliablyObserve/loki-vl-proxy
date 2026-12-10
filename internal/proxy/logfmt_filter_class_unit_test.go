@@ -98,7 +98,7 @@ func TestLogfmtFilterClassQueries(t *testing.T) {
 		t.Errorf("marker %q", c.marker())
 	}
 	row := c.rowQuery(`{app="a"}`)
-	if !strings.HasSuffix(row, "| delete __vlg_k8s_pod_name") || !strings.Contains(row, "| filter (") {
+	if !strings.HasSuffix(row, "| delete __vlg_k8s_pod_name") || strings.Count(row, "| filter ") != 2 {
 		t.Errorf("row query %q", row)
 	}
 	// No negated class that holds a letter: VictoriaLogs parses each at 4-15 ms (the Kelvin sign branch spelling).

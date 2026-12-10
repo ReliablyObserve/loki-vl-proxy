@@ -189,7 +189,6 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown_burst_coalescer.go",
-        "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_unparsed_row.go",

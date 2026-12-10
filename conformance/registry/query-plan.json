@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 2956,
-      "keys": 2901,
+      "rows": 2962,
+      "keys": 2907,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -992,9 +992,9 @@
     }
   },
   "shadow": {
-    "rows": 27264,
+    "rows": 27318,
     "profiles": 12,
-    "native": 25010,
+    "native": 25064,
     "native_proxy_evaluated": 4662,
     "native_loki_held": 1937,
     "mismatches": 0,

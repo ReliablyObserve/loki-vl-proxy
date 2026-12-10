@@ -51,10 +51,7 @@ func (c logfmtFilterClass) valueField() string { return logfmtGuardPrefix + c.ke
 // logfmtFilterClassOf admits the plan: one bare `| logfmt` stage and one string filter on a parsed key, grouped by
 // detected_level alone, no line filter before the parser, no derived-level filter.
 func (plan *orderedJSONMetricPlan) logfmtFilterClassOf(stored map[string]string) (logfmtFilterClass, bool) {
-	if plan.parser != "logfmt" || plan.mixedParsers || plan.validOnly || !plan.pushdown || !plan.aggregated || !plan.derivesLevel ||
-		plan.preserveError || plan.mixedErrorsCanSurvive || len(plan.preLevelFilters) != 0 || plan.fetchQuery != plan.selector ||
-		plan.grouping == nil || plan.grouping.Without || len(plan.grouping.Labels) != 1 || plan.grouping.Labels[0] != detectedLevelLabel ||
-		len(plan.unpackFields) != 0 || len(plan.pushdownFilters) != 1 || len(plan.stages) != 2 || !presenceFunction(plan.function) {
+	if !plan.logfmtFilterPlanShape() {
 		return logfmtFilterClass{}, false
 	}
 	first, second := plan.stages[0], plan.stages[1]
@@ -86,6 +83,18 @@ func (plan *orderedJSONMetricPlan) logfmtFilterClassOf(stored map[string]string)
 		c.stored = append(c.stored, vl)
 	}
 	return c, true
+}
+
+// logfmtFilterPlanShape admits the plan's outline: the parser, the grouping, the function and the absence of the
+// features the class does not answer (mixed parsers, a derived-level filter, a line filter before the parser).
+func (plan *orderedJSONMetricPlan) logfmtFilterPlanShape() bool {
+	if plan.parser != "logfmt" || plan.mixedParsers || plan.validOnly || !plan.pushdown || !plan.aggregated || !plan.derivesLevel ||
+		plan.preserveError || plan.mixedErrorsCanSurvive || len(plan.preLevelFilters) != 0 || plan.fetchQuery != plan.selector ||
+		plan.grouping == nil || plan.grouping.Without || len(plan.grouping.Labels) != 1 || plan.grouping.Labels[0] != detectedLevelLabel ||
+		len(plan.unpackFields) != 0 || len(plan.pushdownFilters) != 1 || len(plan.stages) != 2 || !presenceFunction(plan.function) {
+		return false
+	}
+	return true
 }
 
 // logfmtRegexpUTF8Safe reports whether a regexp reads a space and the replacement character alike, so a value with
@@ -175,7 +184,7 @@ func logfmtDirtyGuards(c logfmtFilterClass) (line, word []logfmtGuard) {
 		}}},
 		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`}},
 		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
-		{name: "duplicate word", filter: logsql.Sequence{Parts: []string{c.key, c.key}}},
+		{name: "duplicate word", filter: logsql.Sequence{Field: "_msg", Parts: []string{c.key, c.key}}},
 		{name: "open quote", filter: logsql.AnyOf{
 			presenceMsg(logsql.FieldOpRegexp, logfmtOpenQuote), presenceMsg(logsql.FieldOpRegexp, logfmtOpenEscapedQuote),
 		}},
@@ -220,7 +229,7 @@ func (c logfmtFilterClass) prefilter() string {
 	}
 	any = append(any, presenceMsg(logsql.FieldOpPhrase, c.key))
 	any = append(any, logfmtAliasWords(c.key)...)
-	return " | filter (" + any.String() + ")"
+	return appendMixedClassPipes("", []logsql.Pipe{logsql.PipeFilter{Expr: any}})
 }
 
 // unpackPipe reads the key under the class's prefix, so a stored field of the key's name stays as stored.
@@ -235,8 +244,10 @@ func (c logfmtFilterClass) marker() string {
 
 // rowQuery reads the dirty rows as stored: the prefix field is deleted after the filter.
 func (c logfmtFilterClass) rowQuery(base string) string {
-	return base + c.prefilter() + c.unpackPipe() + " | filter (" + c.dirtyFilter().String() + ") " +
-		logsql.PipeDelete{Labels: []string{c.valueField()}}.String()
+	return appendMixedClassPipes(base+c.prefilter()+c.unpackPipe(), []logsql.Pipe{
+		logsql.PipeFilter{Expr: c.dirtyFilter()},
+		logsql.PipeDelete{Labels: []string{c.valueField()}},
+	})
 }
 
 // logfmtFilterClassFor admits a plan to the class for this request: the backend and the label mapping must read the
@@ -252,7 +263,7 @@ func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetri
 		return logfmtFilterClass{}, false
 	}
 	// Both forms of the class, the native count and the dirty rows, fit the backend's query length limit.
-	if !classQueriesFit(class.marker()+" | filter x", class.rowQuery("*")) {
+	if !classQueriesFit(class.marker(), class.rowQuery("*")) {
 		return logfmtFilterClass{}, false
 	}
 	return class, true
