@@ -539,9 +539,7 @@ func (p *Proxy) readOperandsUnderSampleBound(r *http.Request, expr *logqlpkg.Bin
 // writeBinaryOperandFailure answers an operand's failure as the expression's.
 func (p *Proxy) writeBinaryOperandFailure(w http.ResponseWriter, response *binaryOperandResponse) {
 	p.answerPendingOperand(response)
-	setReplayContentType(w, response.status)
-	w.WriteHeader(response.status)
-	_, _ = w.Write(response.body.Bytes())
+	writeReplayBody(w, response.status, response.body.Bytes())
 	if rec, ok := w.(failureRecorder); ok {
 		rec.recordFailure(response.failure)
 	}

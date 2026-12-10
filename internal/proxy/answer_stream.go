@@ -599,7 +599,14 @@ func (s *answerStream) flush() error {
 		return err
 	}
 	began := time.Now()
-	_, err := s.w.Write(s.buf)
+	// The answer's type is said where its bytes are written too (begin set it before the first chunk; the same
+	// constants again, on the first write only, change nothing): one function holds the type and the write.
+	w := s.w
+	if s.flushes == 1 {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
+	_, err := w.Write(s.buf)
 	if err == nil {
 		if f, ok := s.w.(http.Flusher); ok {
 			f.Flush()
