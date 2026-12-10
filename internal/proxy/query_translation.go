@@ -1808,6 +1808,7 @@ func (p *Proxy) bareParserMetricExposure(originalQuery, baseQuery string) *lineF
 		return nil
 	}
 	exposure := pipelineAddsLabels(logs.Pipeline)
+	p.declareStoredFields(&exposure)
 	p.withPlaceholderLine(&exposure, logs.Pipeline)
 	return &exposure
 }

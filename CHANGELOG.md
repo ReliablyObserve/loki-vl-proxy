@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `-structured-metadata-series-identity`, a log query in the Loki-compatible profile reads a label filter before any parser from the stored field, as Loki reads structured metadata: `{app="api"} | action="refund"` on lines whose JSON body also carries an `action` key answered no lines (every row VictoriaLogs matched was dropped as content of the line no stage had exposed, and the refill pages were dropped too), while Loki answered the lines whose metadata matched. The declaration states that nothing parsed the line into fields at ingest, so such a field is the row's structured metadata; the row is kept on the single-request, streamed and windowed paths (a request longer than `-query-range-split-interval` builds its own exposure), and the field is reported as structured metadata until a parser exposes the key, after which it is the parsed label as before. Without the flag nothing changes (registry `profiles/stored-fields-structured-metadata`, `TestLogQuery_LabelFilterOnStoredFieldWithDeclaration`; against Loki's recorded pipeline and engine answers over the fake VictoriaLogs and VictoriaLogs v1.49.0 and v1.54.0, `TestStoredFieldsStructuredMetadataMatchesLoki`).
+
+## [2.455.0] - 2026-12-10
+
 ### Performance
 
 - `sum by (detected_level) (count_over_time({...} | logfmt | K!="" [1m]))`, and the same with `K="v"` or `K=~"re"` (Logs Drilldown's volume panels over a logfmt service), no longer read every row of a risky window through a grammar probe. One VictoriaLogs scan marks the rows VictoriaLogs' `unpack_logfmt` and Loki's parser can read differently (a stored field of the key's name, a leading space, an alias word, an empty or unusual value, an apostrophe, a duplicate key, a quote that never closes) and counts the clean rows per bucket; the buckets that hold a marked row are read by the exact row evaluator, so every answer equals Loki's (Reported in issue #2118). The guards are held to Loki 3.7.10's recorded answers on VictoriaLogs v1.49.0 and v1.54.0. A window that already reads differently is answered by the row evaluator at once, as before, so it is no slower than before.
