@@ -1079,6 +1079,31 @@ jobs:
           rm -f conformance/registry/generated/evidence.json
           python3 scripts/ci/check_conformance.py --go-results unit-results/unit-results.json --go-results unit-results/race-sensitive.json
 
+      # The merged tree's plan coverage only moves toward the plan: the loki_metric_differential
+      # section of conformance/registry/query-plan.json against the base commit's. It runs after the
+      # gate and even when the gate failed, so both results show. A growth of the delegated counts
+      # needs "Plan coverage growth: <open case id>" in the pull request description, read by the
+      # strict parser in check_local_proof_pr.py; a description edit does not re-run this job, so
+      # re-run it after changing that line. The description is data: it reaches the parser through
+      # the environment only, and what the parser prints is one validated case id or nothing.
+      - name: Plan coverage against the base commit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          git show "${BASE_SHA}:conformance/registry/query-plan.json" > "${RUNNER_TEMP}/base-query-plan.json"
+          growth="$(python3 scripts/ci/check_local_proof_pr.py --print-growth-case)"
+          LVP_PLAN_COVERAGE_BASE="${RUNNER_TEMP}/base-query-plan.json" \
+          LVP_QUERY_PLAN_ALLOW_GROWTH="${growth}" \
+            go test ./internal/querycorpus -run '^TestMetricCoverageAgainstBase$' -count=1 -v | tee "${RUNNER_TEMP}/plan-coverage.log"
+          grep -q -- '--- PASS: TestMetricCoverageAgainstBase' "${RUNNER_TEMP}/plan-coverage.log" || {
+            echo "::error::TestMetricCoverageAgainstBase did not pass (a skip is a failure here: the base file is set)"
+            exit 1
+          }
+
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}
         run: |
