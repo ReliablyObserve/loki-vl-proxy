@@ -3659,7 +3659,13 @@ func (plan *orderedJSONMetricPlan) mixedProjectionStages(key string) bool {
 		filter.filter != nil && filter.filter.Field == key && filter.filter.Op == "!=" && filter.filter.Value == ""
 }
 
-type orderedJSONPipelineError struct{ message string }
+// orderedJSONPipelineError is Loki's pipeline error. series, when set, is the failing sample's labels the message
+// names: a route that runs stages after the read that failed (the template pipeline's label-only stages) names the
+// series they make of it (templatePrefixErrorSlot).
+type orderedJSONPipelineError struct {
+	message string
+	series  map[string]string
+}
 
 func (e *orderedJSONPipelineError) Error() string { return e.message }
 
@@ -3699,7 +3705,7 @@ func lokiPipelineErrorLabels(labels map[string]string, sourcePreserveLabel bool)
 		}
 	}
 	errorType := lokiPipelineErrorType(labels["__error__"])
-	return &orderedJSONPipelineError{fmt.Sprintf(
+	return &orderedJSONPipelineError{series: series, message: fmt.Sprintf(
 		"pipeline error: '%s' for series: '%s'.\n"+
 			"Use a label filter to intentionally skip this error. (e.g | __error__!=\"%s\").\n"+
 			"To skip all potential errors you can match empty errors.(e.g __error__=\"\")\n"+

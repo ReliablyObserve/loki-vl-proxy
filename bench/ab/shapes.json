@@ -4334,6 +4334,11 @@
     },
     {
      "name": "F2 json label_format bytes by x",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json | label_format x=\"{{.app}}\"",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",
@@ -4343,6 +4348,11 @@
     },
     {
      "name": "F3 stddev of json count",
+     "error_series": {
+      "log_query": "{env=\"production\"} | json",
+      "range_s": 300,
+      "pin_error_labels": true
+     },
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",

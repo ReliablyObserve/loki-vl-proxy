@@ -18,15 +18,15 @@ mdx:
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-10 on `8af0cd00229d` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 56 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-11 on `bc87c9dc00c2` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 59 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 212 open, 244 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 117 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 25 api-only, 50 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 206 match, 95 differ on equal data, 48 not comparable on that day's data, 164 blocked; v1.54.0: 205 match, 95 differ on equal data, 48 not comparable on that day's data, 165 blocked.
+- Registry: 216 open, 246 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 119 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 26 api-only, 51 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 206 match, 97 differ on equal data, 48 not comparable on that day's data, 168 blocked; v1.54.0: 205 match, 97 differ on equal data, 48 not comparable on that day's data, 169 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-10 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-11 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-07 (Loki 3.7.10): 632 comparable shape x range pairs, 391 faster, 217 on par, 24 slower; 7 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-10: 285 rows, 6 above 2x Loki, 5 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-10: registry cases on v1.49.0: 287 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 287 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 22 of 285 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-11: 293 rows, 3 above 2x Loki, 6 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-11: registry cases on v1.49.0: 289 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 289 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 20 of 293 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -153,8 +153,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **250**: 216 open, 19 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **139 of 216**: 119 Explore, 18 Logs Drilldown, 2 Grafana datasource; 26 API only, 51 edge cases |
+| Known differences from Loki (ranked) | **251**: 217 open, 19 documented, 9 owner-kept, 6 upstream |
+| Open differences visible in Grafana (registry impact) | **139 of 217**: 119 Explore, 18 Logs Drilldown, 2 Grafana datasource; 26 API only, 52 edge cases |
 
 **Readiness by client**
 

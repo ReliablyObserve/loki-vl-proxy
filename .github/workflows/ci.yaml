@@ -88,7 +88,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # A pull request replays unchanged packages from the Go test cache; main,
@@ -275,7 +275,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       - name: Locate the Go module cache
@@ -354,7 +354,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Tuple contract gate (default 2-tuple + categorize-labels 3-tuple)
@@ -380,7 +380,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # Every Fuzz function in the tree is either a smoke row or an unscheduled
@@ -482,7 +482,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # Go keys a cached test result on the modification time of each file the
@@ -645,7 +645,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -698,7 +698,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # bench-results.txt is read only by the PR evidence report, which keeps the
@@ -1059,7 +1059,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # A few tests skip or assert less under the race detector (the metadata scan
@@ -1078,6 +1078,31 @@ jobs:
           # A failed/partial collector must never publish the checked-in snapshot.
           rm -f conformance/registry/generated/evidence.json
           python3 scripts/ci/check_conformance.py --go-results unit-results/unit-results.json --go-results unit-results/race-sensitive.json
+
+      # The merged tree's plan coverage only moves toward the plan: the loki_metric_differential
+      # section of conformance/registry/query-plan.json against the base commit's. It runs after the
+      # gate and even when the gate failed, so both results show. A growth of the delegated counts
+      # needs "Plan coverage growth: <open case id>" in the pull request description, read by the
+      # strict parser in check_local_proof_pr.py; a description edit does not re-run this job, so
+      # re-run it after changing that line. The description is data: it reaches the parser through
+      # the environment only, and what the parser prints is one validated case id or nothing.
+      - name: Plan coverage against the base commit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          git show "${BASE_SHA}:conformance/registry/query-plan.json" > "${RUNNER_TEMP}/base-query-plan.json"
+          growth="$(python3 scripts/ci/check_local_proof_pr.py --print-growth-case)"
+          LVP_PLAN_COVERAGE_BASE="${RUNNER_TEMP}/base-query-plan.json" \
+          LVP_QUERY_PLAN_ALLOW_GROWTH="${growth}" \
+            go test ./internal/querycorpus -run '^TestMetricCoverageAgainstBase$' -count=1 -v | tee "${RUNNER_TEMP}/plan-coverage.log"
+          grep -q -- '--- PASS: TestMetricCoverageAgainstBase' "${RUNNER_TEMP}/plan-coverage.log" || {
+            echo "::error::TestMetricCoverageAgainstBase did not pass (a skip is a failure here: the base file is set)"
+            exit 1
+          }
 
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}
@@ -1119,7 +1144,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: gofmt -s (Go Report Card parity)
@@ -1248,7 +1273,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1350,7 +1375,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1467,7 +1492,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
@@ -1581,7 +1606,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Stress tests (concurrency + race detector)
@@ -1609,7 +1634,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Memory-leak tests (bounded heap growth + race detector)
@@ -1634,7 +1659,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Install Helm

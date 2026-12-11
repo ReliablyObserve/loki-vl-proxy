@@ -1,6 +1,6 @@
 module github.com/ReliablyObserve/Loki-VL-proxy/test/oracle/vl
 
-go 1.27.4
+go 1.27.5
 
 require github.com/VictoriaMetrics/VictoriaLogs v1.54.0
 
