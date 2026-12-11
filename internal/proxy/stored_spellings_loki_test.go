@@ -293,3 +293,81 @@ func logsqlAnyOfFields(names ...string) logsql.AnyOf {
 	}
 	return out
 }
+
+// storedSpellingReuseData is one stream of json lines: the first half stores svc_tier as the dotted field svc.tier
+// (structured metadata on Loki), the second half holds svc_tier in the line's JSON and stores no field.
+func storedSpellingReuseData(s0 time.Time) (oraclerun.EngineStream, []pushdownRow) {
+	stream := oraclerun.EngineStream{Labels: map[string]string{"app": "spell-reuse"}}
+	var rows []pushdownRow
+	for i := 0; i < 48; i++ {
+		ts := s0.Add(time.Duration(i) * 5 * time.Second)
+		tier := []string{"gold", "silver", "gold-edge"}[i%3]
+		line := fmt.Sprintf(`{"msg":"handled","n":%d}`, i)
+		entry := oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line}
+		row := pushdownRow{ts: ts, stream: map[string]string{"app": "spell-reuse"}, vl: map[string]string{}, msg: line}
+		if i < 24 {
+			entry.Metadata = map[string]string{"svc_tier": tier}
+			row.vl["svc.tier"] = tier
+		} else {
+			line = fmt.Sprintf(`{"msg":"handled","n":%d,"svc_tier":%q}`, i, tier)
+			entry.Line, row.msg = line, line
+		}
+		stream.Entries = append(stream.Entries, entry)
+		rows = append(rows, row)
+	}
+	return stream, rows
+}
+
+// A found stored spelling is remembered with its window and reused for a later window of the same selector, whose
+// lines store no other spelling: the copy pipes are then written where no line needs them, and the answer is still
+// Loki's (recorded with the engine oracle). The first request reads the window that holds the dotted field; the
+// second, a different function over the same selector (its own answer, no response cache entry to reuse), reads the
+// second half, where the label comes from the line's JSON alone.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingFoundVerdictReusedMatchesLoki(t *testing.T) {
+	s0 := time.Unix(1700001000, 0).UTC()
+	stream, rows := storedSpellingReuseData(s0)
+	const (
+		first  = `sum by (app) (count_over_time({app="spell-reuse"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`
+		second = `sum by (app) (bytes_over_time({app="spell-reuse"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`
+	)
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream}, Requests: []oraclerun.EngineRequest{
+		lokiMetricRequest("reuse/first", first, s0.Add(time.Minute).UnixNano(), s0.Add(3*time.Minute).UnixNano(), time.Minute),
+		lokiMetricRequest("reuse/second", second, s0.Add(3*time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute),
+		lokiMetricRequest("reuse/second-alone", second, s0.Add(3*time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute),
+	}}
+	answers := lokiEngineAnswers(t, "stored_spelling_verdict_reuse", []oraclerun.EngineDataSet{set})
+	for _, reuse := range []bool{true, false} {
+		srv, fake := newPushdownFakeVL(t, rows, nil)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(time.Minute, 1000), LogLevel: "error", MetadataInventoryParallelism: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		requests := set.Requests[2:]
+		if reuse {
+			requests = set.Requests[:2]
+		}
+		for _, request := range requests {
+			fake.mu.Lock()
+			before := len(fake.stats)
+			fake.mu.Unlock()
+			got := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+request.Form, nil)
+			want := answers[request.ID]
+			if err := recordedParserDifference(recordedParserCase{Status: want.Status, Response: want.Body}, got.Code, got.Body.Bytes()); err != nil {
+				t.Errorf("%s: %v", request.ID, err)
+			}
+			fake.mu.Lock()
+			copied := slices.ContainsFunc(fake.stats[before:], func(q string) bool { return strings.Contains(q, "| format if") })
+			fake.mu.Unlock()
+			// The second request reads no line that stores svc.tier: alone it writes no copy pipe, after the first it
+			// reuses the found verdict and writes them.
+			if wantCopies := request.ID != "reuse/second-alone"; copied != wantCopies {
+				t.Errorf("%s: copy pipes written %v, want %v", request.ID, copied, wantCopies)
+			}
+		}
+	}
+}
