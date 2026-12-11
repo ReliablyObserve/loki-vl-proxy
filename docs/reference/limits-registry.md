@@ -298,7 +298,7 @@ The default of 10,000,000 admits about 140k series of 70 points. A request holds
 
 ### `-label-filter-refill-max-pages`
 
-Each page is one more VictoriaLogs request of at most limit rows. The default of 8 fills a page unless the newest 9 x limit rows of the window are almost all JSON lines holding the filtered key, the case Loki answers with fewer lines too. Raise it for streams where structured metadata named like a JSON key is rare; lower it, or set 0, to bound VictoriaLogs reads to one page per request.
+Each page is one more VictoriaLogs request of at most limit rows; the first read takes up to two of them up front (limit x (1 + min(N, 2)) rows in one request), so a window where at least one matched row in three is kept fills its limit with one VictoriaLogs call. The default of 8 fills a page unless the newest 9 x limit rows of the window are almost all JSON lines holding the filtered key, the case Loki answers with fewer lines too. Raise it for streams where structured metadata named like a JSON key is rare; lower it, or set 0, to bound VictoriaLogs reads to one page per request.
 
 ### `-backend-max-buffered-response-bytes`
 
