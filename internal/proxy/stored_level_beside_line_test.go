@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,11 +294,21 @@ func besideLineObject(t *testing.T, names []string) *fj.Object {
 // besideLinePage is a VictoriaLogs page of n rows cycling through a record row (a field beside the line), a row
 // that copied only its level from the line and a row that copied every key, each with a warn level, newest first.
 func besideLinePage(n int, from time.Time) string {
+	return besideLinePageEvery(n, from, 3)
+}
+
+// besideLinePageEvery is besideLinePage with one record row in every rows (at least 3): the others alternate between
+// a row that copied only its level and one that copied every key of its line.
+func besideLinePageEvery(n int, from time.Time, every int) string {
 	var b strings.Builder
 	for i := 0; i < n; i++ {
 		ts := from.Add(-time.Duration(i) * time.Second).UTC().Format(time.RFC3339Nano)
 		line := `{\"level\":\"warn\",\"msg\":\"request accepted\"}`
-		switch i % 3 {
+		kind := i % every
+		if kind > 0 {
+			kind = 1 + (kind-1)%2
+		}
+		switch kind {
 		case 0:
 			b.WriteString(`{"_time":"` + ts + `","_msg":"` + line + `","_stream":"{app=\"rec\"}","app":"rec","level":"warn","item_id":"it-1"}` + "\n")
 		case 1:
@@ -377,27 +388,43 @@ func BenchmarkFilterLineFieldPage_StoredLevelBesideLine(b *testing.B) {
 // A level filter over streams that mix record rows with rows that only copied their level answers its limit with
 // record rows on the buffered, streamed and windowed routes, with and without categorize-labels: every route's
 // refill drops a row whose level the answer hides and reads further pages (VictoriaLogs answers each page with rows
-// older than its end).
+// older than its end). The first read takes two refill pages up front (refillFirstPageLimit): one record row in
+// three fills the limit with that one read; one in five reads further pages.
 //
 // conformance: semantics/level-filter-page-fills-short-beside-line, loki_api_v1_query_range
 func TestLevelFilterRefill_HiddenStoredLevelOnEveryRoute(t *testing.T) {
+	var every atomic.Int64
+	var reads atomic.Int64
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		if r.URL.Path != "/select/logsql/query" {
 			_, _ = w.Write([]byte(`{"values":[]}`))
 			return
 		}
+		reads.Add(1)
 		end, err := parseBesideLineBound(r.Form.Get("end"))
 		if err != nil {
 			t.Errorf("end %q: %v", r.Form.Get("end"), err)
 		}
 		n, _ := strconv.Atoi(r.Form.Get("limit"))
-		_, _ = w.Write([]byte(besideLinePage(n, end.Add(-time.Nanosecond))))
+		_, _ = w.Write([]byte(besideLinePageEvery(n, end.Add(-time.Nanosecond), int(every.Load()))))
 	}))
 	t.Cleanup(backend.Close)
+	for _, tc := range []struct {
+		every     int64
+		manyReads bool
+	}{{3, false}, {5, true}} {
+		every.Store(tc.every)
+		testLevelFilterRefillOnEveryRoute(t, backend.URL, tc.every, tc.manyReads, &reads)
+	}
+}
+
+func testLevelFilterRefillOnEveryRoute(t *testing.T, backendURL string, every int64, manyReads bool, reads *atomic.Int64) {
+	t.Helper()
 	for _, route := range []string{"buffered", "streamed", "windowed"} {
-		p := lineFieldsProxy(t, backend.URL, route)
+		p := lineFieldsProxy(t, backendURL, route)
 		for _, categorize := range []bool{false, true} {
+			reads.Store(0)
 			q := url.Values{}
 			q.Set("query", `{app=~"rec|proj|copy"} | level="warn"`)
 			q.Set("start", "1790875260000000000")
@@ -431,7 +458,10 @@ func TestLevelFilterRefill_HiddenStoredLevelOnEveryRoute(t *testing.T) {
 				lines += len(s.Values)
 			}
 			if lines != 10 {
-				t.Errorf("%s categorize=%v: %d lines, want the limit of 10", route, categorize, lines)
+				t.Errorf("every %d, %s categorize=%v: %d lines, want the limit of 10", every, route, categorize, lines)
+			}
+			if n := reads.Load(); (n > 1) != manyReads {
+				t.Errorf("every %d, %s categorize=%v: %d VictoriaLogs reads, want more than one: %v", every, route, categorize, n, manyReads)
 			}
 		}
 	}
@@ -443,4 +473,37 @@ func parseBesideLineBound(v string) (time.Time, error) {
 		return time.Unix(0, n).UTC(), nil
 	}
 	return time.Parse(time.RFC3339Nano, v)
+}
+
+// The first read of a filtered log query takes up to two refill pages up front, inside the
+// -label-filter-refill-max-pages budget, and a page that fills the limit early is still read to its end without
+// decoding: a counting reader (the windowed route's row count, which decides whether a window was read in full)
+// sees every row, and the kept rows are the first limit rows the filter keeps.
+//
+// conformance: semantics/level-filter-page-fills-short-beside-line
+func TestRefillFirstPage_OverFetchWithinBudget(t *testing.T) {
+	for _, tc := range []struct{ pages, limit, want int }{
+		{8, 100, 300}, {2, 100, 300}, {1, 100, 200}, {0, 100, 100}, {8, 0, 0}, {8, 1, 3},
+	} {
+		p := &Proxy{labelFilterRefillMaxPages: tc.pages}
+		if got := p.refillFirstPageLimit(tc.limit); got != tc.want {
+			t.Errorf("pages %d, limit %d: first read %d rows, want %d", tc.pages, tc.limit, got, tc.want)
+		}
+	}
+	p := lineFieldsProxy(t, "http://127.0.0.1:1", "buffered")
+	exposure := p.lineFieldExposure(`{app=~"rec|proj|copy"} | level="warn"`)
+	from := time.Date(2026, 10, 1, 17, 0, 0, 0, time.UTC)
+	page := besideLinePage(30, from)
+	counted := &lineCountingReader{r: strings.NewReader(page)}
+	var out bytes.Buffer
+	read, kept, _, _, _, err := p.filterLineFieldPage(counted, nil, time.Time{}, 4, exposure, true, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept != 4 || read != 10 || counted.rows() != 30 {
+		t.Fatalf("kept %d after %d decoded rows, %d rows counted; want 4 kept after 10, 30 counted", kept, read, counted.rows())
+	}
+	if got, want := strings.SplitN(out.String(), "\n", 2)[0], strings.SplitN(page, "\n", 2)[0]; got != want {
+		t.Fatalf("first kept row %q, want the page's first row %q", got, want)
+	}
 }

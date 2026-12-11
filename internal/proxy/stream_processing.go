@@ -90,6 +90,14 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		limit = strconv.Itoa(p.maxLines)
 	}
 	params.Set("limit", sanitizeLimit(limit, p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery))
+	// Rows a Loki label filter would not match are dropped before the limit
+	// is applied to the response; the first read takes part of the refill
+	// budget up front (refillFirstPageLimit), further pages fill the rest.
+	exposure := p.lineFieldExposure(r.FormValue("query"))
+	limitValue, _ := strconv.Atoi(params.Get("limit"))
+	if exposure.filtersLineFields() {
+		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limitValue)))
+	}
 
 	resp, err := p.vlPost(r.Context(), "/select/logsql/query", params)
 	if err != nil {
@@ -109,10 +117,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	categorizedLabels := requestWantsCategorizedLabels(r)
 	emitStructuredMetadata := p.shouldEmitStructuredMetadata(r)
 	p.metrics.RecordTupleMode(tupleModeForRequest(categorizedLabels, emitStructuredMetadata))
-	// Rows a Loki label filter would not match are dropped before the limit
-	// is applied to the response, reading further pages to fill it.
-	if exposure := p.lineFieldExposure(r.FormValue("query")); exposure.filtersLineFields() {
-		limitValue, _ := strconv.Atoi(params.Get("limit"))
+	if exposure.filtersLineFields() {
 		body, err := p.refillLineFieldRows(r.Context(), resp.Body, params, limitValue, direction == "forward", exposure,
 			!categorizedLabels || !emitStructuredMetadata, func(ctx context.Context, next url.Values) (*http.Response, error) {
 				return p.vlPost(ctx, "/select/logsql/query", next)

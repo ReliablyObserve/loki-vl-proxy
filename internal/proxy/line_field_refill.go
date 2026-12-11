@@ -26,15 +26,36 @@ const (
 	DefaultLabelFilterRefillMaxPages = 8
 )
 
+// refillFirstPages is how many pages of the -label-filter-refill-max-pages
+// budget the first read of a log query whose label filters may drop rows
+// takes up front: one page plus two refill pages, so a window where at least
+// one matched row in three is kept fills its limit with one VictoriaLogs call.
+const refillFirstPages = 3
+
 // vlRowFetch posts one VictoriaLogs log query with the given parameters.
 type vlRowFetch func(ctx context.Context, params url.Values) (*http.Response, error)
+
+// refillFirstPageLimit is the row limit of the first VictoriaLogs read of a
+// log query whose label filters may drop rows (refillLineFieldRows): limit
+// rows and up to refillFirstPages-1 of the refill pages
+// -label-filter-refill-max-pages allows, so the read stays inside the
+// documented (1 + N) x limit rows. refillLineFieldRows counts the pages it
+// took from the budget.
+func (p *Proxy) refillFirstPageLimit(limit int) int {
+	if limit <= 0 {
+		return limit
+	}
+	return limit * (1 + min(p.labelFilterRefillMaxPages, refillFirstPages-1))
+}
 
 // refillLineFieldRows reads a VictoriaLogs NDJSON log response (first) for
 // params, drops the rows a Loki label filter would not match
 // (lineFieldExposure.dropsRow) and, while the limit is not filled and the
 // page was full, reads the next page: rows older than the oldest row read
 // (backward) or newer than the newest (forward), up to
-// -label-filter-refill-max-pages more requests. It returns the kept rows as an NDJSON body in response
+// -label-filter-refill-max-pages more requests. The first read asked for the
+// limit of params (refillFirstPageLimit); the refill pages it read up front
+// count against that budget. It returns the kept rows as an NDJSON body in response
 // order. levelAsLabel mirrors the classification: the stored level field is
 // a stream label of the response unless levels go to structured metadata.
 func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params url.Values, limit int, forward bool, exposure *lineFieldExposure, levelAsLabel bool, fetch vlRowFetch) ([]byte, error) {
@@ -46,7 +67,10 @@ func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params
 	)
 	page := first
 	pageLimit := limit
-	for round := 0; ; round++ {
+	if n, err := strconv.Atoi(params.Get("limit")); err == nil && limit > 0 && n > limit {
+		pageLimit = n
+	}
+	for round := (pageLimit - 1) / max(limit, 1); ; round++ {
 		read, fresh, oldest, newest, newSeen, err := p.filterLineFieldPage(page, seen, boundary, limit-kept, exposure, levelAsLabel, &out)
 		if err != nil {
 			return nil, err
@@ -182,6 +206,15 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 		out.Write(line)
 		out.WriteByte('\n')
 		kept++
+		if kept >= want && badRows == 0 {
+			// The limit is filled and refillLineFieldRows stops here: the rest
+			// of an over-fetched page is read without decoding, so a counting
+			// reader still sees every row and the connection is reused.
+			if _, err = io.Copy(io.Discard, page); err != nil {
+				return 0, 0, time.Time{}, time.Time{}, nil, err
+			}
+			return read, kept, oldest, newest, nil, nil
+		}
 	}
 	if err = scanner.Err(); err != nil {
 		return 0, 0, time.Time{}, time.Time{}, nil, err
