@@ -380,9 +380,14 @@ func streamLabelNamesRefreshReason(err error) string {
 	var waited *admissionWaitError
 	var status *upstreamStatusError
 	var netErr net.Error
-	typed, _ := lokierr.As(err)
+	queueFull := false
+	if typed, ok := lokierr.As(err); ok {
+		// The proxy's own cap names its flag; a VictoriaLogs 429 is a backend status.
+		_, _, ownLimit := typed.Limit()
+		queueFull = typed.Kind() == lokierr.KindQueueFull && ownLimit
+	}
 	switch {
-	case typed != nil && typed.Kind() == lokierr.KindQueueFull:
+	case queueFull:
 		return "admission_queue_full"
 	case errors.As(err, &waited):
 		return "admission_wait"

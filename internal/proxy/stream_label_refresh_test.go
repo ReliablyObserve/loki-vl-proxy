@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
 // refreshBackend is a VictoriaLogs stand-in for the stream label names
@@ -300,6 +302,8 @@ func TestStreamLabelNamesRefreshReason(t *testing.T) {
 		{&admissionWaitError{err: context.Canceled}, "admission_wait"},
 		{errBreakerOpen, "breaker_open"},
 		{&upstreamStatusError{status: http.StatusGatewayTimeout, msg: "timeout"}, "backend_status"},
+		{&upstreamStatusError{status: http.StatusTooManyRequests, msg: "too many requests"}, "backend_status"},
+		{lokierr.QueueFull(errors.New("busy")), "other"},
 		{&url.Error{Op: "Get", URL: "http://vl", Err: context.DeadlineExceeded}, "timeout"},
 		{&url.Error{Op: "Get", URL: "http://vl", Err: timeoutNetError{}}, "timeout"},
 		{context.Canceled, "canceled"},
