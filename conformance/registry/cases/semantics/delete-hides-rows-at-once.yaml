@@ -1,5 +1,5 @@
 id: semantics/delete-hides-rows-at-once
-title: "The rows of a pending delete request are hidden from the tenant's query, query_range and tail answers at once, on every replica, as Loki filters them; index volume, index stats and patterns answer as Loki does without the filter (pending the stack test)"
+title: "The rows of a pending delete request are hidden from the tenant's query, query_range and tail answers at once, on every replica, as Loki filters them; index volume, index stats and patterns answer as Loki does without the filter"
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -35,7 +35,8 @@ why: |
   labels read VictoriaLogs' metadata endpoints with no marker, which the hook leaves alone: the same split as
   Loki's. A coalesced or cached listing read under a tombstone is keyed apart from the same listing without one. A tombstone reaches every peer of the peer cache
   within a push (checked on arrival: it must read as a LogsQL filter and pass the reserved-field-case guard), is
-  re-read from the task list every -delete-tombstone-sync-interval and at startup, and a retirement (a cancel, a
+  re-read from the task list every -delete-tombstone-sync-interval and at startup (one small read per replica per
+  interval; on a VictoriaLogs cluster vlselect fans it out to every storage node), and a retirement (a cancel, a
   task gone from the list) wins over a push that arrives after it. The tenant's cache identity carries its delete
   generation and the digest of its active task ids (the memo built under the lock an add clears it under), so an
   answer cached before the delete is not read again on any replica that knows of the delete. The per-tenant
@@ -64,9 +65,13 @@ why: |
   compactor processes the request, after the cancellation period.
 
   Recorded as documented behaviour where Loki's timing cannot be pinned: the proxy hides at once, Loki between at
-  once and its querier's next cache refresh, five minutes by default. The stack test (planned, test/e2e-compat, semantics group) deletes through the proxy and
-  through Loki on the same data and checks that the proxy hides the rows at once, that both answers are equal once
-  Loki hides them, and that the unfiltered routes answer as Loki does.
+  once and its querier's next cache refresh, five minutes by default. The stack test TestCompat_DeleteHidesRowsAtOnceLikeLoki (test/e2e-compat, the delete group, its own
+  stack) deletes through the proxy and through Loki on the same data and checks that the proxy hides the rows at once
+  on every node of its ring, that both answers are equal once Loki hides them (it waits for Loki's refresh), and that
+  index volume, index stats and detected labels carry no tombstone on either side (the proxy's count what
+  VictoriaLogs holds, which its task empties within seconds; Loki's keep the chunks until its compactor rewrites
+  them, after the cancellation period). Header-less reads of the default tenant move
+  with the delete too (TestDeleteTombstoneHidesRowsFromHeaderlessReads).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -84,8 +89,11 @@ compare:
     After POST /loki/api/v1/delete for `{app="api-gateway"} |= "two"` over the window: the lines matching the delete are
     absent from the proxy's answer at once, on every replica, while VictoriaLogs still holds them; Loki's answer
     loses them between at once and five minutes later (its querier's delete-request cache), after which both
-    answers are equal. Index volume, index
-    stats and patterns keep counting the rows on both sides until VictoriaLogs' task ends. Unit proof
+    answers are equal. Index volume, index stats, patterns and detected labels carry no tombstone: they count what
+    the storage holds, as Loki's do. The two storages part there: VictoriaLogs' task removes the rows within seconds
+    on a stream of a few lines (the stack test saw the proxy's index stats fall from six rows to four while Loki's
+    volume kept its bytes), Loki's compactor rewrites its chunks after the cancellation period, 24h by default, so
+    the proxy's index volume and stats drop a day or more before Loki's. Unit proof
     (internal/proxy): TestDeleteTombstoneHidesRowsAtOnce, TestDeleteTombstoneRidesTheRoutesLokiFilters,
     TestDeleteTombstoneSyncFollowsVictoriaLogs, TestDeleteTombstonePeerMessages, TestDeleteTombstonePeerFilterChecked,
     TestDeleteCancelRetiresTombstone, TestDeleteTombstoneRetirementWinsOverLateAdd, TestDeleteTombstoneSet,
@@ -98,7 +106,7 @@ gap:
   area: 'internal/proxy/delete_tombstones.go, delete_api.go'
   loki: 'the lines of a pending delete request are filtered out of query, query_range, tail and detected_fields answers (from at once to five minutes after the request, the querier''s delete-request cache); volume, index stats, series, labels, detected labels and patterns are answered from the index, the ingesters'' label sets and the pattern ingester without them (read in v3.7.10''s source)'
   proxy: 'hidden at once through extra_filters on the reads of query, query_range and tail; the other routes carry no tombstone'
-  planned_test: 'TestCompat_DeleteHidesRowsAtOnceLikeLoki (test/e2e-compat, semantics group, planned), TestDeleteTombstoneHidesRowsAtOnce, TestDeleteTombstoneRidesTheRoutesLokiFilters, TestDeleteTombstoneSyncFollowsVictoriaLogs, TestDeleteTombstonePeerMessages, TestDeleteTombstonePeerFilterChecked, TestDeleteCancelRetiresTombstone, TestDeleteTombstoneRetirementWinsOverLateAdd, TestDeleteTombstoneSet, TestDeleteTombstoneScopeTracksConcurrentAdds, TestDeleteTombstoneGenerationMemoBounded, TestDeleteTombstonePeerPushHidesRowsOnEveryReplica (internal/proxy)'
+  planned_test: 'TestCompat_DeleteHidesRowsAtOnceLikeLoki (test/e2e-compat, delete group), TestFleet_DeleteTombstonesReachEveryReplica (test/e2e-fleet), TestDeleteTombstoneHidesRowsFromHeaderlessReads, TestDeleteTombstoneHidesRowsAtOnce, TestDeleteTombstoneRidesTheRoutesLokiFilters, TestDeleteTombstoneSyncFollowsVictoriaLogs, TestDeleteTombstonePeerMessages, TestDeleteTombstonePeerFilterChecked, TestDeleteCancelRetiresTombstone, TestDeleteTombstoneRetirementWinsOverLateAdd, TestDeleteTombstoneSet, TestDeleteTombstoneScopeTracksConcurrentAdds, TestDeleteTombstoneGenerationMemoBounded, TestDeleteTombstonePeerPushHidesRowsOnEveryReplica (internal/proxy)'
   visual: none
   visual_reason: 'no Grafana panel changes shape: the same panels show fewer lines after a delete, as they do on Loki'
   clusters: []

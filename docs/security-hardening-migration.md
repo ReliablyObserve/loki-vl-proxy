@@ -160,11 +160,19 @@ What remains:
   tenant its label confines (a tenant mapped to its own account is served): a
   VictoriaLogs delete task takes no tenant stream filter;
 - Loki processes a request after its cancellation period (24h by default);
-  VictoriaLogs runs the task at once, so a cancel stops only what is still running;
+  VictoriaLogs runs the task at once, so a cancel stops only what is still running.
+  The index routes (`index/volume`, `index/volume_range`, `index/stats`), the
+  pattern and detected-label routes carry no tombstone on either side, so they
+  count what the storage holds: the proxy's fall as soon as the VictoriaLogs task
+  has removed the rows (seconds on a small stream), Loki's when its compactor has
+  rewritten the chunks, a day or more later;
 - with `-delete-tombstones=false`, answers cached before a delete (response
   cache, extent cache, peer tier) keep serving the deleted rows until they
   expire. With tombstones on (the default with the delete API) the rows of a
-  running task are hidden at once on every replica and the tenant's cache
+  running task are hidden at once on every replica (every replica reads
+  `GET /delete/active_tasks` once per `-delete-tombstone-sync-interval`, 1m by
+  default; on a VictoriaLogs cluster vlselect fans that read out to every storage
+  node) and the tenant's cache
   identity carries its delete generation, so an answer cached before the delete
   is not read again on any replica that knows of the delete (a replica
   unreachable for the whole life of a task and the sync round after it keeps

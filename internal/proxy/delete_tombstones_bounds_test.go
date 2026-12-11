@@ -426,3 +426,64 @@ func TestDeleteTombstoneCreatorPushesAgainEachSyncRound(t *testing.T) {
 		t.Fatalf("a retired task is still pushed again: %+v", own)
 	}
 }
+
+// A request without X-Scope-OrgID reads the default tenant, so a delete of that tenant (sent without the header,
+// or for an org the routing serves as the default tenant) hides its rows from header-less reads at once and moves
+// their cache identity: answers cached before the delete are not read again. The identity of a header-less
+// request without any delete known is the routing namespace, as before.
+//
+// conformance: semantics/delete-hides-rows-at-once
+func TestDeleteTombstoneHidesRowsFromHeaderlessReads(t *testing.T) {
+	vl := &tombstoneVL{}
+	p, addr := newTombstoneProxy(t, vl)
+	ctx := orgContext(t, p, "")
+	namespace := p.routingForContext(ctx).namespace
+	if namespace == "" {
+		namespace = p.buildRoutingNamespace(p.routingForContext(ctx))
+	}
+	if before := p.scopeFingerprint(ctx, ""); before != namespace {
+		t.Fatalf("header-less fingerprint before any delete %q, want the namespace %q", before, namespace)
+	}
+	for _, c := range rowReads(readRows(t, vl, addr, "", `{app="nginx"}`)) {
+		if len(c.extra) != 0 {
+			t.Fatalf("%s before the delete: extra_filters %q, want none", c.path, c.extra)
+		}
+	}
+	now := time.Now()
+	target := "/loki/api/v1/delete?" + url.Values{"query": {`{app="nginx"} |= "error"`},
+		"start": {strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10)}, "end": {strconv.FormatInt(now.Add(-time.Hour).Unix(), 10)}}.Encode()
+	got := (&lokiErrorAnswer{ID: "headerless delete", Method: http.MethodPost, Target: target, Headers: []string{"X-Delete-Token: " + testDeleteToken}}).replay(t, addr)
+	if got.Status != http.StatusNoContent {
+		t.Fatalf("header-less create: %s, want 204", summarizeReply(got))
+	}
+	var filter string
+	for _, c := range vl.taken() {
+		if c.path == vlDeleteRunTaskPath {
+			filter = c.filter
+		}
+	}
+	if filter == "" {
+		t.Fatal("header-less create: no run_task call")
+	}
+	defaultTenant := vlTenant{Account: "0", Project: "0"}
+	if active := p.deleteTombstones.active(defaultTenant); len(active) != 1 || active[0].Filter != filter {
+		t.Fatalf("tombstones of the default tenant after the create: %+v", active)
+	}
+	reads := rowReads(readRows(t, vl, addr, "", `{app="nginx"}`))
+	if len(reads) == 0 {
+		t.Fatal("the header-less read made no VictoriaLogs call of rows")
+	}
+	for _, c := range reads {
+		if len(c.extra) != 1 || c.extra[0] != "-("+filter+")" {
+			t.Errorf("header-less %s: extra_filters %q, want [%q]", c.path, c.extra, "-("+filter+")")
+		}
+	}
+	for _, c := range rowReads(readRows(t, vl, addr, "team-a", `{app="nginx"}`)) {
+		if len(c.extra) != 0 {
+			t.Errorf("team-a %s: extra_filters %q, want none", c.path, c.extra)
+		}
+	}
+	if during := p.scopeFingerprint(ctx, ""); during == namespace {
+		t.Fatal("the header-less cache identity did not move with the delete of the default tenant")
+	}
+}

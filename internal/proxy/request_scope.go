@@ -88,13 +88,20 @@ func (p *Proxy) scopeFingerprint(ctx context.Context, orgID string) string {
 	if namespace == "" {
 		namespace = p.buildRoutingNamespace(routing)
 	}
-	if orgID == "" {
-		return namespace
-	}
 	// A tenant with a delete known carries its delete generation and active
 	// tombstones (delete_tombstones.go): answers cached before a delete are
 	// not read again, and answers computed under a tombstone are kept apart.
-	if del := p.deleteScopeForOrg(ctx, orgID); del != "" {
+	// A request without an org reads the default tenant (resolveTenant), so a
+	// delete of that tenant moves its identity too.
+	del := p.deleteScopeForOrg(ctx, orgID)
+	if orgID == "" {
+		if del == "" {
+			return namespace
+		}
+		sum := sha256.Sum256([]byte(namespace + "\n" + del))
+		return hex.EncodeToString(sum[:])
+	}
+	if del != "" {
 		sum := sha256.Sum256([]byte(namespace + orgID + "\n" + del))
 		return hex.EncodeToString(sum[:])
 	}

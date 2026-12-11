@@ -676,9 +676,10 @@ func (p *Proxy) withDeleteTombstoneParams(ctx context.Context, path string, para
 }
 
 // deleteScopeForOrg is the delete part of an org's cache identity, "" when
-// the org's tenant has no delete known (scopeFingerprint).
+// the org's tenant has no delete known (scopeFingerprint). An empty org is
+// the default tenant where the routing serves it (resolveTenant).
 func (p *Proxy) deleteScopeForOrg(ctx context.Context, orgID string) string {
-	if p.deleteTombstones == nil || orgID == "" {
+	if p.deleteTombstones == nil {
 		return ""
 	}
 	route := p.resolveTenant(orgID, p.routingForContext(ctx))

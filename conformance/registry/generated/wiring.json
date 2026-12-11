@@ -642,6 +642,7 @@
       "internal/proxy/flight_cancel_test.go",
       "internal/proxy/gaps_test.go",
       "internal/proxy/index_stats_window_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go",
       "test/e2e-compat/index_stats_like_loki_test.go",
       "test/e2e-compat/line_fields_parity_test.go"
     ],
@@ -650,6 +651,7 @@
       "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/volume_segments_test.go",
       "internal/proxy/volume_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go",
       "test/e2e-compat/drilldown_volume_bytes_test.go",
       "test/e2e-compat/drilldown_volume_segments_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go"
@@ -786,6 +788,7 @@
       "test/e2e-compat/binary_division_zero_test.go",
       "test/e2e-compat/binary_ignoring_matching_test.go",
       "test/e2e-compat/binary_operand_literals_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go",
       "test/e2e-compat/detected_level_filter_test.go",
       "test/e2e-compat/detected_level_unknown_stats_test.go",
       "test/e2e-compat/drilldown_fields_json_path_test.go",
@@ -948,6 +951,7 @@
       "test/e2e-compat/binary_ignoring_matching_test.go",
       "test/e2e-compat/binary_operand_literals_test.go",
       "test/e2e-compat/comments_offsets_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go",
       "test/e2e-compat/detected_level_filter_test.go",
       "test/e2e-compat/detected_level_test.go",
       "test/e2e-compat/detected_level_unknown_stats_test.go",
@@ -1867,12 +1871,15 @@
       "internal/proxy/delete_api_test.go",
       "internal/proxy/delete_tombstones_peer_test.go",
       "internal/proxy/delete_tombstones_test.go",
-      "internal/queryplan/lower/delete_filter_test.go"
+      "internal/queryplan/lower/delete_filter_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go"
     ],
     "semantics/delete-hides-rows-at-once": [
       "internal/proxy/delete_tombstones_bounds_test.go",
       "internal/proxy/delete_tombstones_peer_test.go",
-      "internal/proxy/delete_tombstones_test.go"
+      "internal/proxy/delete_tombstones_test.go",
+      "test/e2e-compat/delete_hides_rows_test.go",
+      "test/e2e-fleet/delete_tombstones_fleet_test.go"
     ],
     "semantics/delete-route-disabled-like-loki": [
       "internal/proxy/delete_route_test.go"
@@ -8258,6 +8265,14 @@
       "limits/max-query-length-volume-whole-seconds",
       "tenant-query-limits"
     ],
+    "test/e2e-compat/delete_hides_rows_test.go": [
+      "loki_api_v1_index_stats",
+      "loki_api_v1_index_volume",
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/delete-api-via-victorialogs",
+      "semantics/delete-hides-rows-at-once"
+    ],
     "test/e2e-compat/detected_fields_empty_answer_test.go": [
       "loki_api_v1_detected_fields",
       "semantics/detected-fields-empty-answer"
@@ -9124,6 +9139,9 @@
       "peer-cache-fleet-recovery",
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
+    "test/e2e-fleet/delete_tombstones_fleet_test.go": [
+      "semantics/delete-hides-rows-at-once"
+    ],
     "test/e2e-fleet/drilldown_chart_partial_test.go": [
       "loki_api_v1_query_range",
       "quality/drilldown-answer-budget"
@@ -9246,7 +9264,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1141,
+  "tests_with_markers": 1143,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
