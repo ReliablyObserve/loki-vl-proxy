@@ -194,6 +194,10 @@ func handlerTextWithin(query string, maxQueryBytes int, p *Proxy, seg *planSegme
 			lower = logql.LowercaseKeywords(uncommented)
 		}
 	}
+	// A logfmt stage the template evaluator runs keeps its flags: the evaluator reads them as Loki does.
+	if flagged := logql.LowercaseKeywords(uncommented); stripped != uncommented && flagged != lower && templateRunsParserFlags(flagged) {
+		lower = flagged
+	}
 	var validated queryValidation
 	budgeted := false
 	// A query too long for the cache is validated here only where the rewrite validates it anyway (below), so the
@@ -579,19 +583,28 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 	// A failure the step layer may answer at a coarser step is logged and held by it when it answers it after all
 	// (step_adapt.go).
 	if !holdStepFixable(ctx, err, typed, status, text) {
-		p.logRequestError(ctx, status, text, err, typed)
-		recordFlightFailure(ctx, err, status, typed)
-		if typed != nil {
-			if flag, _, isLimit := typed.Limit(); isLimit {
-				p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
-			}
-		}
+		p.noteFailureAnswered(ctx, status, text, err, typed)
 	}
 	shape(w, status, text)
 	if rec, ok := w.(failureRecorder); ok {
 		rec.recordFailure(err)
 	}
 	return status
+}
+
+// noteFailureAnswered records a failure a client got, once per request: the request error line, the hold for the error
+// cache, and, when a bound of the limits registry answered the request, loki_vl_proxy_limit_hits_total under the
+// bound's flag (answeredLimitFlag). The error layer calls it as it writes the answer; the step layer calls it when it
+// answers a failure it held after all (answerHeldFailure), so every route that answers a limit failure counts it here.
+func (p *Proxy) noteFailureAnswered(ctx context.Context, status int, text string, err error, typed *lokierr.Error) {
+	p.logRequestError(ctx, status, text, err, typed)
+	recordFlightFailure(ctx, err, status, typed)
+	if status == lokierr.StatusClientClosedRequest || status == http.StatusGatewayTimeout {
+		return // the client went away or the request ran out of time: no bound answered it
+	}
+	if flag := answeredLimitFlag(err, typed); flag != "" {
+		p.metrics.RecordLimitHit(strings.TrimPrefix(flag, "-"), limitspec.Answered.String())
+	}
 }
 
 // failureRecorder is a writer that keeps the error behind the answer written
@@ -784,6 +797,21 @@ func setReplayContentType(w http.ResponseWriter, code int) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+}
+
+// writeReplayBody writes a replayed buffered answer: setReplayContentType's content types, set as constants right
+// where the body is written (so one function holds the type and the write), the status when it has one, then the body.
+func writeReplayBody(w http.ResponseWriter, code int, body []byte) {
+	if code >= http.StatusBadRequest {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	if code != 0 {
+		w.WriteHeader(code)
+	}
+	_, _ = w.Write(body)
 }
 
 // writeLokiHTTPError answers like Go's http.Error, which Loki's compactor

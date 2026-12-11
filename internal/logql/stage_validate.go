@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -22,7 +23,10 @@ const lokiErrorLabel = "__error__"
 // lokiTemplateFunctions lists every function name Loki registers for
 // line_format and label_format templates: functionMap, the sprig subset in
 // templateFunctions, and __line__/__timestamp__.
-// text/template only needs the names to parse, so each maps to a stub.
+// text/template only needs the names to parse, so each maps to a stub. The
+// proxy renders a template with the real functions of the same names:
+// TemplateFunctionNames is the one list, and the proxy refuses to start when
+// a name has no implementation.
 var lokiTemplateFunctions = func() template.FuncMap {
 	names := []string{
 		// functionMap
@@ -48,6 +52,17 @@ var lokiTemplateFunctions = func() template.FuncMap {
 	}
 	return funcs
 }()
+
+// TemplateFunctionNames is every function name a line_format or label_format
+// template may call, sorted: the names the request validation accepts.
+func TemplateFunctionNames() []string {
+	names := make([]string, 0, len(lokiTemplateFunctions))
+	for name := range lokiTemplateFunctions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
 
 // validateTemplate parses tmpl the way Loki's formatters do; name is the
 // template name Loki uses in the error ("line" or "label").

@@ -13,3 +13,31 @@ package proxy
 func vlNotInRun(set string) string {
 	return `(?:[^` + set + `A-Za-z]*[A-Za-z]*)*`
 }
+
+// vlFoldBreak is the Kelvin sign (U+212A), which case-folds to k and K. A negated class that leaves it out is not
+// closed under case folding, so Go's regexp/syntax prints it in microseconds (the slow print is the fold-closed
+// check of vlNotInRun's comment); the sign itself is matched by a branch of its own.
+const vlFoldBreak = `\x{212A}`
+
+// vlNotInRunFast matches what (?:[^set]|alt)* matches (with alt empty, [^set]*), written so that VictoriaLogs parses it
+// cheaply, as vlNotInRun is, and matches it about as fast as the [^set] spelling: the wide class keeps every character
+// but the Kelvin sign, so a line without that sign is read one class step per character, where vlNotInRun's nested
+// runs of letters and non-letters cost a VictoriaLogs scan up to 15% more (the presence guards over 960,000 lines). It is
+// the unrolled loop C*(?:(?:alt|K)C*)*, C the class without the sign. set is the inside of a character class that does
+// not hold the sign.
+func vlNotInRunFast(set, alt string) string {
+	class := `[^` + set + vlFoldBreak + `]`
+	sep := vlFoldBreak
+	if alt != "" {
+		sep = `(?:` + alt + `|` + vlFoldBreak + `)`
+	}
+	return class + `*(?:` + sep + class + `*)*`
+}
+
+// vlNotInLast is one character outside set, as [^set] is, for the last item of an unanchored regexp only, written so
+// that VictoriaLogs parses it cheaply (vlFoldBreak). An alternation of a class and one character is merged back into
+// the fold-closed class by the parser, so the sign is a run here: at the end of an unanchored regexp the characters it
+// reads past the first decide nothing.
+func vlNotInLast(set string) string {
+	return `(?:[^` + set + vlFoldBreak + `]|` + vlFoldBreak + `+)`
+}

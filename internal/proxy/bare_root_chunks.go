@@ -93,7 +93,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		} else {
 			p.rootStage("chunks", "read_"+strconv.Itoa(min(ch.reads, 9)), began)
 			stage := time.Now()
-			status := p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
+			status := p.writeRootMatrix(ctx, w, c, series)
 			p.rootStage("merge", "chunks", stage)
 			p.recordRootChunksAnswer(ctx, c, status)
 			return true

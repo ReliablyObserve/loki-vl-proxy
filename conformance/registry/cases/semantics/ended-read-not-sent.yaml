@@ -1,0 +1,23 @@
+id: semantics/ended-read-not-sent
+title: A VictoriaLogs read whose context already ended is neither sent nor recorded
+pending: true
+proves:
+  - backend-deadlines-and-cancellation
+consumer: any
+why: |
+  A listing that ran past its deadline went on with its remaining pieces and
+  sent each one with a context that had already ended: the transport failed
+  at once and each was recorded as a VictoriaLogs 504 of a few microseconds
+  (most of the upstream 504s under /labels). The read now returns the
+  context's error before it is sent, like a refused admission.
+request:
+  scope: internal
+  entry: (*Proxy).vlGetInner
+  setup: |
+    TestBackend_DeadContextIsNeitherSentNorRecorded (internal/proxy): GET and
+    POST reads with a passed deadline and with a cancelled context.
+compare:
+  mode: exact
+  expect: |
+    The caller gets context.DeadlineExceeded or context.Canceled; the backend
+    receives no call; no upstream 499 or 504 is recorded.

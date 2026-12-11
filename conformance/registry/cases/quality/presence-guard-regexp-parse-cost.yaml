@@ -1,0 +1,66 @@
+id: quality/presence-guard-regexp-parse-cost
+title: "The presence class's dirty-row guards hold no regexp class that costs VictoriaLogs milliseconds to parse (fixed)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - parser-json
+  - parser-logfmt
+consumer: explore
+why: |
+  An ungrouped sum over `| json | logfmt | drop __error__, __error_details__ | K!=""` (the presence class,
+  semantics/ungrouped-mixed-parser-sum-filter) is counted by VictoriaLogs' stats with dirty-row guards: the rows the
+  native count may read differently from Loki are read raw. Three guards held a negated class closed under case
+  folding: `="(?:[^"\\]|\\.)*"[^ ]` (a quoted logfmt value followed by more text), `="[^"]*$` and `\\"[^"]*$` (a quote
+  that never closes). Go's regexp/syntax prints such a class in about a millisecond, and VictoriaLogs prints every
+  regexp several times while it simplifies it on each query parse (quality/probe-regexp-parse-cost). Measured on the
+  #1937 data (VictoriaLogs v1.54.0 host process, 960,000 lines over 24h), with the selector matching no stream: the
+  three guards cost 8, 8 and 15 ms, about 37 ms of every presence stats call on v1.49.0 and v1.54.0. The presence
+  class splits its scan into parts that run side by side and each pays it: a one-hour query took 44 to 69 ms on a
+  fresh proxy where Loki answers in about 15 to 25 ms.
+
+  Fixed: each run is written with vlNotInRunFast, the unrolled loop `C*(?:(?:alt|K)C*)*` where C is the class
+  without the Kelvin sign (U+212A, which folds to k and K) and K is the sign itself. A negated class that leaves the
+  sign out is not closed under case folding, so it prints in microseconds, and C is still one class step per
+  character, so VictoriaLogs matches it as fast as the [^set] spelling. vlNotInRun's split into runs of letters and
+  non-letters parses as cheaply but cost the 24h scan about 8% more. The trailing `[^ ]` is vlNotInLast, a branch
+  for the sign written as a run so that the parser does not merge it back into the wide class. The guards select
+  the same lines: Go's regexp over the edge lines and a fuzz target, and VictoriaLogs' store on v1.49.0 and v1.54.0.
+  The whole query parses in about 1 ms instead of 37. At Grafana's steps (a fresh proxy per request, medians of 5)
+  `q/M` took 12 ms at 1h, 45 ms at 6h and 139 ms at 24h, against 59, 88 and 228 ms on main and Loki's 28, 34 and
+  63 ms. The 24h scan (four parts of about 120 ms) is the remaining difference.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum(count_over_time({app="payment-service",env="production"} | json | logfmt | drop __error__, __error_details__ | method!="" [1m]))'
+    start: now-1h
+    end: now
+    step: "15"
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values, unchanged from the base; the guards select the same lines; VictoriaLogs
+    parses the presence stats query in about 1 ms instead of about 37 ms.
+gap:
+  status: fixed
+  fixed_by: "#2125"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: the guards select the same lines, so every answer and every panel is the base''s'
+  effort: S
+  area: 'internal/proxy/vl_regexp_class.go vlNotInRunFast, vlNotInLast; internal/proxy/ordered_json_presence_class.go presenceDirtyGuards'
+  loki: 'the presence filter counts in Loki''s time'
+  proxy: 'three guard regexps cost VictoriaLogs about 37 ms of query parse per presence stats call (v1.49.0, v1.54.0)'
+  planned_test: 'proxy TestVLNotInMatchesTheNegatedClass, TestVLNotInPatternsHoldNoWideLetterClass, TestVLNotInPrintsCheaply, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1, v1.49.0 and v1.54.0), FuzzVLNotInMatchesTheNegatedClass, TestPresenceClassGuardsMatchRecordedLoki, TestPresenceClassGuardsMatchEvaluatorGenerated; e2e-compat TestCompat_Issue1937ShapesLikeLoki (shape q equal to Loki); bench/ab set mixed-parser-ungrouped-filter (MU1)'
+  note: 'Reported in issue #2116 (the presence filter shape q is 3.3-3.7x Loki at every range). #2102 moved phased steps (a step longer than the window) to projected raw reads, near Loki; at Grafana''s steps (the step no longer than the window) the presence stats class still answers, and its guards'' parse cost was the gap at 1h.'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

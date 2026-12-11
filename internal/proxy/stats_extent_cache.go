@@ -253,8 +253,9 @@ func (p *Proxy) statsExtentSplit(ctx context.Context, req *statsExtentRequest, g
 	}
 	var release func()
 	if parts >= 2 {
+		// One split read per replica at a time (statsSplitFetch clears the mark when its parts are read).
 		var ok bool
-		if release, ok = p.statsSplitFreeSlot(ctx, req); !ok {
+		if release, ok = p.beginSplitRead(ctx, statsQueryRangePath, req.params); !ok {
 			parts, outcome = 1, "busy"
 		}
 	}

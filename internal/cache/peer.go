@@ -30,6 +30,9 @@ import (
 var lookupHost = net.LookupHost
 var lookupSRV = net.LookupSRV
 
+// lookupHostContext resolves a peer's name for the fleet flight's source check; Close cancels it.
+var lookupHostContext = net.DefaultResolver.LookupHost
+
 const (
 	maxPeerResponseBytes    int64 = 32 << 20
 	maxPeerDecodedBodyBytes int64 = 32 << 20
@@ -77,6 +80,10 @@ type PeerCache struct {
 	peerAZs      sync.Map // string → string: peer addr → availability zone
 	peers        []string
 	peerHosts    map[string]struct{}
+	peerAddrs    map[string]struct{} // addresses the peers' host names resolve to (peerSource)
+	resolving    atomic.Bool
+	resolveAddrs bool
+	lookupHost   func(ctx context.Context, host string) ([]string, error)
 	client       *http.Client
 	log          *slog.Logger
 	done         chan struct{}
@@ -197,8 +204,13 @@ type inflightEntry struct {
 
 // PeerConfig configures the distributed peer cache.
 type PeerConfig struct {
-	SelfAddr                 string        // this instance's address (ip:port)
-	SelfAZ                   string        // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	SelfAddr string // this instance's address (ip:port)
+	SelfAZ   string // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	// ResolvePeerAddrs resolves the peers listed by name to the addresses HasPeerSource accepts (the fleet flight's
+	// source check); off, no lookup runs.
+	ResolvePeerAddrs bool
+	// LookupHost resolves a peer's name for ResolvePeerAddrs; nil uses the system resolver (tests inject one).
+	LookupHost               func(ctx context.Context, host string) ([]string, error)
 	DiscoveryType            string        // "dns", "srv", "http", "static", or "" (disabled)
 	DNSName                  string        // headless service DNS name (for "dns" mode)
 	SRVName                  string        // full SRV name e.g. "_loki-vl-proxy._tcp.ns.svc.cluster.local" (for "srv" mode)
@@ -309,9 +321,11 @@ func NewPeerCache(cfg PeerConfig) *PeerCache {
 	}
 
 	pc := &PeerCache{
-		selfAddr: cfg.SelfAddr,
-		selfAZ:   strings.TrimSpace(cfg.SelfAZ),
-		ring:     newHashRing(150),
+		selfAddr:     cfg.SelfAddr,
+		resolveAddrs: cfg.ResolvePeerAddrs,
+		lookupHost:   cfg.LookupHost,
+		selfAZ:       strings.TrimSpace(cfg.SelfAZ),
+		ring:         newHashRing(150),
 		client: &http.Client{
 			Timeout: cfg.Timeout,
 			Transport: &http.Transport{
@@ -1783,6 +1797,22 @@ func (pc *PeerCache) HasPeerHost(host string) bool {
 	return ok
 }
 
+// HasPeerSource reports whether host (without port) is a peer's address: a listed address, or an address a listed
+// name resolved to at the last discovery round. A peer added since may be refused until the next round. Used by the
+// fleet flight route (the legacy allowlist reads HasPeerHost).
+func (pc *PeerCache) HasPeerSource(host string) bool {
+	if pc == nil {
+		return false
+	}
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	if _, ok := pc.peerHosts[host]; ok {
+		return true
+	}
+	_, ok := pc.peerAddrs[host]
+	return ok
+}
+
 // WriteThroughEnabled reports whether owner write-through is active.
 func (pc *PeerCache) WriteThroughEnabled() bool {
 	return pc != nil && pc.writeThrough
@@ -1953,6 +1983,60 @@ func (pc *PeerCache) setPeers(peers []string) {
 		pc.ring.add(p)
 	}
 	pc.log.Info("peer cache updated", "peers", len(peers), "self", pc.selfAddr)
+	if pc.resolveAddrs {
+		go pc.resolvePeerAddrs(peers)
+	}
+}
+
+const peerResolveTimeout = 5 * time.Second
+
+// resolvePeerAddrs looks up the addresses of the peers listed by name (a static, SRV or HTTP list names hosts; DNS
+// discovery lists addresses), off the discovery round: a name that does not resolve costs a lookup timeout, and the
+// source check of the fleet flight route reads the result through HasPeerSource. One lookup round runs at a time.
+func (pc *PeerCache) resolvePeerAddrs(peers []string) {
+	if !pc.resolving.CompareAndSwap(false, true) {
+		return
+	}
+	defer pc.resolving.Store(false)
+	// Close ends a lookup in flight; a lookup that hangs ends by itself.
+	ctx, cancel := context.WithTimeout(context.Background(), peerResolveTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-pc.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	addrs := map[string]struct{}{}
+	for _, p := range peers {
+		host, _, err := net.SplitHostPort(p)
+		if err != nil {
+			host = p
+		}
+		if net.ParseIP(host) != nil {
+			continue
+		}
+		select {
+		case <-pc.done:
+			return
+		default:
+		}
+		lookup := pc.lookupHost
+		if lookup == nil {
+			lookup = lookupHostContext
+		}
+		ips, err := lookup(ctx, host)
+		if err != nil {
+			continue
+		}
+		for _, ip := range ips {
+			addrs[ip] = struct{}{}
+		}
+	}
+	pc.mu.Lock()
+	pc.peerAddrs = addrs
+	pc.mu.Unlock()
 }
 
 func classifyPeerFetchError(err error) string {

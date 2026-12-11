@@ -141,7 +141,24 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
+	b.add(templateFunctionResponseKeyVersion(query))
 	return b.String()
+}
+
+// templateFunctionResponseVersion fences a query whose answer this change moves (registry
+// semantics/line-format-template-functions, templateAnswerChanged): a template that calls default (any type now) or
+// reads `._line` (a label now), and a template whose output VictoriaLogs would print as text where the answer reads it
+// (Loki's 500 now). Answers cached before carry the earlier lines and labels; a template main could not render was
+// answered 400 and never cached, and one main rendered the same way keeps its key.
+const templateFunctionResponseVersion = "@template-functions-v1:"
+
+// templateFunctionResponseKeyVersion reads the memoised parsed tree of a query with `_format` in any letter case (the
+// keywords are read in any case and cannot be escaped, so no other spelling holds a template).
+func templateFunctionResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) || !queryTemplateFacts(fenceVariablesResolved(query)).answerChanged {
+		return ""
+	}
+	return templateFunctionResponseVersion
 }
 
 // jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse

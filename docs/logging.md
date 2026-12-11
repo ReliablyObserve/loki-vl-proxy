@@ -119,6 +119,9 @@ The key index below lists the keys by source file.
 | `disk cache flush failed` | WARN | `internal/cache/disk_batch.go` | none: an application event |
 | `disk cache index rebuilt` | INFO | `internal/cache/disk.go` | none: an application event |
 | `disk cache purge failed` | WARN | `internal/cache/disk.go` | none: an application event |
+| `fleet flight request from a peer` | DEBUG | `internal/proxy/fleet_flight_guard.go` | none: an application event |
+| `fleet flight request refused` | WARN | `internal/proxy/fleet_flight_guard.go` | none: an application event |
+| `fleet flight: a peer sent more requests than -fleet-flight-peer-rate; they are answered by the peer itself` | WARN | `internal/proxy/fleet_flight_guard.go` | none: an application event |
 | `invalid derived field regex` | WARN | `internal/proxy/stream_processing.go` | none: an application event |
 | `label cache warmed from VL` | DEBUG | `internal/proxy/label_metadata.go` | none: an application event |
 | `label cache warmup aborted: VL not ready within deadline` | DEBUG | `internal/proxy/label_metadata.go` | none: an application event |
@@ -310,6 +313,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `flow.reuse.recorded` | `query_translation.go` | scalar | none |
 | `flow.reuse.unknown` | `query_translation.go` | scalar | none |
 | `flow.served` | `query_translation.go` | scalar | none |
+| `flow.shared.wait_ms` | `query_flow.go` | scalar | none |
 | `flow.translate.count` | `query_flow.go` | scalar | none |
 | `flow.translate.ms` | `query_flow.go` | scalar | none |
 | `flow.vl.bytes` | `query_flow.go` | scalar | none |

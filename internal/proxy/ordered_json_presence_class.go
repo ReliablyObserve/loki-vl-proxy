@@ -136,6 +136,11 @@ func presenceMsg(op logsql.FieldOp, value string) logsql.FieldFilter {
 	return logsql.FieldFilter{Field: "_msg", Op: op, Value: value}
 }
 
+// presenceAnyCase matches the lines that hold word in any case, as a word (VictoriaLogs' i(), v1.49 and later).
+func presenceAnyCase(word string) logsql.CaseInsensitive {
+	return logsql.CaseInsensitive{Field: "_msg", Value: word}
+}
+
 // presenceJSONLine is the class's test for a JSON line: the line opens with `{`.
 func presenceJSONLine() logsql.FieldFilter { return presenceMsg(logsql.FieldOpExactPrefix, "{") }
 
@@ -155,6 +160,16 @@ type presenceGuard struct {
 	// the unpacked value passes the plan's filter.
 	oneWay bool
 }
+
+// The regexps of the dirty-row guards, written with vlNotInRunFast and vlNotInLast: the [^set] spellings they match as
+// (="(?:[^"\\]|\\.)*"[^ ], ="[^"]*$ and \\"[^"]*$, TestVLNotInMatchesTheNegatedClass) cost VictoriaLogs 8 to 15 ms
+// each to parse (v1.49.0 and v1.54.0), about 36 ms of every presence stats call, which a one-hour query pays on each
+// of its parts.
+var (
+	presenceQuotedThenText   = `="` + vlNotInRunFast(`"\\`, `\\.`) + `"` + vlNotInLast(` `)
+	presenceOpenQuote        = `="` + vlNotInRunFast(`"`, "") + `$`
+	presenceOpenEscapedQuote = `\\"` + vlNotInRunFast(`"`, "") + `$`
+)
 
 // presenceDirtyGuards are the parts of the dirty-row filter (see the class comment): the line guards, which make a row
 // dirty alone, and the word guards, which do when the line also holds the key's word. The cheap message tests come
@@ -180,19 +195,10 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		line = append(line, presenceGuard{name: "alias word", filter: alias})
 	}
 	value := presenceValuePrefix + key
-	hazards := logsql.AnyOf{}
-	for _, w := range []string{"nan", "inf"} {
-		for mask := 0; mask < 1<<len(w); mask++ {
-			b := []byte(w)
-			for i := range b {
-				if mask&(1<<i) != 0 {
-					b[i] -= 'a' - 'A'
-				}
-			}
-			hazards = append(hazards, presenceMsg(logsql.FieldOpPhrase, string(b)))
-		}
-	}
-	hazards = append(hazards, presenceMsg(logsql.FieldOpRegexp, `:\s*[+.]`))
+	// NaN and Inf in any case: VictoriaLogs' i() reads every row the eight phrases of each word read, in one pass over
+	// the line instead of eight (TestPresenceAnyCaseHazardMatchesPhrases); the rows it adds hold a letter outside ASCII
+	// (İnf) and are read raw, as any dirty row.
+	hazards := logsql.AnyOf{presenceAnyCase("nan"), presenceAnyCase("inf"), presenceMsg(logsql.FieldOpRegexp, `:\s*[+.]`)}
 	word = []presenceGuard{
 		// An empty unpack differs from Loki on a JSON line (Loki's lenient JSON, then its logfmt over the text) and on
 		// a logfmt line that Loki reads on where VictoriaLogs' logfmt stops or splits otherwise: a control character
@@ -202,7 +208,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		{name: "empty value", filter: logsql.AllOf{logsql.FieldFilter{Field: value, Op: logsql.FieldOpEmpty}, logsql.AnyOf{
 			presenceJSONLine(),
 			presenceMsg(logsql.FieldOpRegexp, `[\x00-\x1f]`),
-			presenceMsg(logsql.FieldOpRegexp, `="(?:[^"\\]|\\.)*"[^ ]`),
+			presenceMsg(logsql.FieldOpRegexp, presenceQuotedThenText),
 		}}},
 		{name: "value text", filter: logsql.AnyOf{
 			logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`},
@@ -217,7 +223,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 		// of which no quote follows: `="` or `\"` with no quote after it (an escaped backslash before a closing quote
 		// reads as an escaped quote here, which only marks more rows).
 		{name: "open quote", filter: logsql.AllOf{logsql.NotExpr{Expr: presenceJSONLine()}, logsql.AnyOf{
-			presenceMsg(logsql.FieldOpRegexp, `="[^"]*$`), presenceMsg(logsql.FieldOpRegexp, `\\"[^"]*$`),
+			presenceMsg(logsql.FieldOpRegexp, presenceOpenQuote), presenceMsg(logsql.FieldOpRegexp, presenceOpenEscapedQuote),
 		}}, oneWay: true},
 	}
 	return line, word
@@ -372,7 +378,10 @@ func (p *Proxy) collectPresenceStats(ctx context.Context, plan *orderedJSONMetri
 		}
 		mergeOrderedJSONRowSeries(clean, rows, false)
 	}
-	names, listed := p.mixedClassWindowFieldNames(ctx, base, fetchStart, end, bucket)
+	// The selector's field listing reads block headers only, its answer capped: it is admitted at once, and as a scan of
+	// its class (withBoundedListing), so the class is measured for the Drilldown listings that follow. Waiting for a
+	// slot as a class nobody measured, started as a split scan's parts ended, it waited about a second.
+	names, listed := p.mixedClassWindowFieldNames(withBoundedListing(ctx), base, fetchStart, end, bucket)
 	if !listed || !presenceFieldNamesClean(class.key, names) {
 		p.observeInternalOperation(ctx, "presence_class", "field_names", 0)
 		return nil, false, nil

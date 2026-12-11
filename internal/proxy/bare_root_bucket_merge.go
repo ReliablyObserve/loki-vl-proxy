@@ -292,7 +292,7 @@ func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery str
 		return c, "", rootExposure, false
 	}
 	c = rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
-		statsAggFunc: unwrapBucketAgg(manualFunc), exposure: exposure, startT: startT, endT: endT, step: step,
+		statsAggFunc: unwrapBucketAggOf(manualFunc, unwrapConvKeepsText(spec.unwrapConv)), exposure: exposure, startT: startT, endT: endT, step: step,
 		window: window, bucket: bucket}
 	return c, query, "", true
 }
@@ -484,7 +484,7 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
-		status = p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
+		status = p.writeRootMatrix(ctx, w, c, series)
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)

@@ -643,11 +643,13 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 			p.leadFlight(endpoint, w, r, lead, run)
 			return
 		}
+		waited := time.Now()
 		outcome, answer, ok := p.waitFlight(r, f)
+		noteSharedWait(r.Context(), time.Since(waited))
 		if !ok {
 			// This client went away while it waited: its own cancellation.
 			status := p.fail(w, r, r.Context().Err())
-			p.metrics.RecordRequestWithRoute(endpoint, route, status, time.Since(start))
+			p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), status, time.Since(start))
 			return
 		}
 		if answer != nil && answer.Key != "" && answer.Key != lead.key.exactKey() {
@@ -666,11 +668,14 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 			p.writeFlightAnswer(endpoint, route, w, r, answer, start, metrics.ReuseRequestFlight)
 			return
 		case cache.OutcomeStored:
-			run(w, r, nil)
 			// The leader's answer is in the response cache: a follower the
 			// cache answered read it instead of running (counted there as a
-			// response reuse); one whose read missed ran on its own.
-			if cacheResultOf(r.Context()) == "hit" {
+			// response reuse, its cache result the shared answer's); one whose
+			// read missed ran on its own.
+			setJoinedFlight(r.Context(), true)
+			run(w, r, nil)
+			setJoinedFlight(r.Context(), false)
+			if cacheResultOf(r.Context()) == cacheResultShared {
 				p.errorFlightCounters.succeeded.Add(1)
 				// It waited for the leader: served as shared, not as a cache hit's latency.
 				markShared(r.Context())
@@ -736,10 +741,12 @@ func (p *Proxy) serveWindowFreeProbe(endpoint, route string, w http.ResponseWrit
 		p.leadFlight(endpoint, w, r, probe, run)
 		return true
 	}
+	waited := time.Now()
 	outcome, answer, ok := p.waitFlight(r, f)
+	noteSharedWait(r.Context(), time.Since(waited))
 	if !ok {
 		status := p.fail(w, r, r.Context().Err())
-		p.metrics.RecordRequestWithRoute(endpoint, route, status, time.Since(start))
+		p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), status, time.Since(start))
 		return true
 	}
 	if outcome == cache.OutcomeFailed {
@@ -793,6 +800,12 @@ func (p *Proxy) leadFlight(endpoint string, w http.ResponseWriter, r *http.Reque
 		shared.Close()
 	}()
 	r = r.WithContext(&flightContext{Context: shared.Context(), leader: leaderCtx, shared: shared})
+	if lead.rt != nil {
+		// The leader's work ends for a client only when every request of the flight went away.
+		lead.rt.mu.Lock()
+		lead.rt.cancelRoot = shared.Context()
+		lead.rt.mu.Unlock()
+	}
 	defer func() {
 		// A panic in the handler ends the flight too: its followers run on their own.
 		answer, ttl := p.errorFlights.Finish(key, f, outcome, build, pol)
@@ -985,7 +998,12 @@ func flightHeader(h http.Header) http.Header {
 // layer is how the answer was reused: an identical request's answer in flight
 // (request_flight) or a held failure (held_failure).
 func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter, r *http.Request, a *cache.Answer, start time.Time, layer metrics.ReuseLayer) {
-	setCacheResult(r.Context(), "hit")
+	// A held failure is read from the error cache (a hit); an identical request's answer in flight is shared.
+	result := cacheResultHit
+	if layer == metrics.ReuseRequestFlight {
+		result = cacheResultShared
+	}
+	setCacheResult(r.Context(), result)
 	built := metrics.VLWork{Calls: a.Cost.Calls, Duration: time.Duration(a.Cost.Nanos), Bytes: a.Cost.Bytes, Rows: a.Cost.Rows}
 	if layer == metrics.ReuseRequestFlight {
 		p.noteSharedWork(r.Context(), layer, built, a.Cost.Recorded)
@@ -1007,7 +1025,7 @@ func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter,
 		_, _ = w.Write(a.Body)
 	}
 	elapsed := time.Since(start)
-	p.metrics.RecordRequestWithRoute(endpoint, route, a.Status, elapsed)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), a.Status, elapsed)
 	if endpoint == "query" || endpoint == "query_range" {
 		p.queryTracker.Record(endpoint, r.FormValue("query"), elapsed, a.Status >= http.StatusBadRequest)
 	}

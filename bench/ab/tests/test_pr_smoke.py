@@ -282,6 +282,62 @@ class RuntimeProofTest(unittest.TestCase):
             change(changed)
             self.assertTrue(check(changed), mutation)
 
+    def test_quarter_hour_pieces_in_one_hour_are_not_answered_from_each_others_cache_entry(self):
+        """B2 at 1h on run 48086547331 (aligned, window end 240 s past an hour): Loki timed out on the whole request,
+        and the correctness read of its five quarter-hour pieces sent one spelling. Loki's results cache keys an entry
+        on the query text, the step and the hour a request starts in, so pieces 2 to 4 found the entry piece 1
+        stored, counted as cache hits, and the cell had no reference. Each piece now has its own spelling."""
+        from copy import deepcopy
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import test_matrix_loop as loop
+        spec = pr_smoke.selection.load_shapes()
+        name = "B2 sum by over a ratio of two per-stream metrics"
+        shape = next(s for s in spec["sets"]["aggregation-over-binary"]["shapes"] if s["name"] == name)
+        secs, step = spec["ranges"]["1h"]
+        end = 1796745840
+        plan = perf_matrix.stitch_plan(end - secs, end, step, perf_matrix.stitch_partition(secs))
+        self.assertEqual(len({s // 3600 for s, _ in plan[:4]}), 1)  # four pieces start in one hour
+        fake = loop.StitchedReferenceTest()
+        fake.SHAPE, fake.END, fake.RANGE, fake.RANGE_SPEC = shape, end, "1h", [secs, step]
+
+        def stitched(raw):
+            return next(r for r in raw["rows"] if r["run"] == 0 and r["target"] == "loki")["original_window_correctness"]
+        raw = fake.run_matrix(fake.loki([], whole_limit=secs // 2, split_cache=True))
+        proof = stitched(raw)
+        self.assertTrue(proof["complete"], proof.get("problem") or proof["reference"].get("problem"))
+        self.assertEqual(proof["extra_reads"], 1)  # the measured pieces found each other's entries: read again
+        pieces = proof["reference"]["partitions"]
+        self.assertEqual(len({p["actual_query"] for p in pieces}), len(pieces))
+        self.assertTrue(all(p["cache_raw"]["result"]["entriesFound"] == 0 for p in pieces))
+        by_target = {}
+        for r in raw["rows"]:
+            by_target.setdefault(r["target"], []).append(r)
+        samples = pr_smoke.report.request_samples(by_target, 2, "loki", "pr")
+        wrapper = pr_smoke.report.original_window(by_target, "loki", raw["target_urls"])
+        check = lambda item: pr_smoke.original_window_problems(item, shape, "1h", samples["loki"], {"end": end, "seed_s": 90000})
+        self.assertEqual(check(wrapper), [])
+        ref = lambda item: item["proof"]["reference"]
+
+        def respell(piece, text):
+            piece["url"] = piece["url"].replace(perf_matrix.urllib.parse.quote_plus(piece["actual_query"]),
+                                                perf_matrix.urllib.parse.quote_plus(text))
+            piece["actual_query"] = text
+        for mutation, change in {
+            "pieces-share-a-spelling": lambda w: [respell(p, ref(w)["actual_query"]) for p in ref(w)["partitions"]],
+            "piece-plain-spelling": lambda w: respell(ref(w)["partitions"][2], shape["query"]),
+            "piece-spelling-not-its-url": lambda w: ref(w)["partitions"][2].update(actual_query=ref(w)["partitions"][3]["actual_query"]),
+            "piece-spelling-missing": lambda w: ref(w)["partitions"][2].pop("actual_query"),
+        }.items():
+            changed = deepcopy(wrapper)
+            change(changed)
+            self.assertTrue(check(changed), mutation)
+        # Before: one spelling for every piece of the read, and the cell had no reference.
+        fixed = answers.correctness_spelling(shape["query"], shape)
+        with mock.patch.object(perf_matrix, "correctness_spelling", lambda query, shape: fixed):
+            proof = stitched(fake.run_matrix(fake.loki([], whole_limit=secs // 2, split_cache=True)))
+        self.assertFalse(proof["complete"])
+        self.assertEqual(proof["reference"]["problem"], "a piece was not computed")
+
     def fixture(self):
         name = next(sh["name"] for sh in pr_smoke.selection.load_shapes()["sets"]["control"]["shapes"] if pr_smoke.range_metric(sh))
         sel = {"sets": {"control": [name]}, "runtime_proof": {"required": True, "cells": {f"control/{name}": ["1h"]}}}
@@ -514,6 +570,59 @@ def selection(*sets):
     with open(os.path.join(pr_smoke.HERE, "shapes.json")) as f:
         spec = json.load(f)
     return {"run": True, "sets": {name: [s["name"] for s in spec["sets"][name]["shapes"]] for name in sets}}
+
+
+class PreFlushLokiPlanTest(unittest.TestCase):
+    def test_only_the_declared_cell_of_the_seeding_profile_is_read_before_the_flush(self):
+        spec = pr_smoke.selection.load_shapes()
+        declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
+                    for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
+        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h"])])
+        sel = selection("control", "metadata-inventory")
+        sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
+        a = args(ranges=["1h", "6h", "24h"])
+        runs = [("loki-defaults", "control", sel["sets"]["control"]),
+                ("loki-defaults", "metadata-inventory", sel["sets"]["metadata-inventory"]),
+                ("aligned", "metadata-inventory", sel["sets"]["metadata-inventory"])]
+        plans, _ = pr_smoke.window_plan(a, sel, END, runs)
+        got = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "loki-defaults", "http://loki")
+        shape = next(s for s in spec["sets"]["metadata-inventory"]["shapes"] if s["name"] == "drilldown detected labels")
+        plan = plans[1]
+        ends = [perf_matrix.run_end_for(plan["end"], shape, "1h", r, a.runs) for r in range(a.runs)] + [
+            perf_matrix.run_end_for(plan["confirm_end"], shape, "1h", r, a.confirm_runs) for r in range(a.confirm_runs)]
+        self.assertEqual(got, [(perf_matrix.request_url("http://loki", shape, shape["query"], 3600, 0, e),
+                                perf_matrix.request_headers(shape)) for e in ends])  # 1h only, matrix and confirm runs
+        # Each profile's requests are its own block's: the aligned pass's windows are not the seeding profile's.
+        aligned = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "aligned", "http://loki")
+        self.assertEqual(len(aligned), len(got))
+        self.assertFalse({u for u, _ in aligned} & {u for u, _ in got})
+        self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs[:1], sel, spec, a, "loki-defaults", "http://loki"), [])
+
+    def test_captured_replies_are_kept_as_they_came(self):
+        replies = iter([(200, b'{"detectedLabels":[]}', 0.01, 5.0, None), (0, b"connection refused", 0.0, 6.0, None)])
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(pr_smoke.perf_matrix, "request_full", side_effect=lambda *a, **kw: next(replies)), \
+                mock.patch.object(pr_smoke.stack, "log"):
+            path = os.path.join(directory, "pre-flush-loki.json")
+            pr_smoke.capture_pre_flush_loki([("http://loki/a", {"h": "1"}), ("http://loki/b", {})], path, "loki-defaults")
+            got = read_json(path)
+        self.assertEqual(got["profile"], "loki-defaults")
+        self.assertEqual([(r["url"], r["status"], r["headers"]) for r in got["replies"]],
+                         [("http://loki/a", 200, {"h": "1"}), ("http://loki/b", 0, {})])
+
+    def test_only_the_seeding_profile_passes_get_the_recorded_replies(self):
+        a = args()
+        a.pre_flush_loki = {"loki-defaults": "/out/pre-flush-loki.json"}
+        for profile, want in (("loki-defaults", True), ("aligned", False)):
+            with self.subTest(profile=profile), mock.patch.object(pr_smoke.subprocess, "run") as run, \
+                    mock.patch.object(pr_smoke, "open", mock.mock_open(read_data="{}"), create=True):
+                st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
+                pr_smoke.run_matrix("metadata-inventory", [], [("base", "b"), ("pr", "p"), ("loki", "l")], a, END, st,
+                                    "/out", 4, profile=profile)
+                cmd = run.call_args_list[0].args[0]
+                self.assertEqual("--pre-flush-loki" in cmd, want)
+                if want:
+                    self.assertEqual(cmd[cmd.index("--pre-flush-loki") + 1], "/out/pre-flush-loki.json")
 
 
 class WindowPlanTest(unittest.TestCase):
@@ -1053,10 +1162,12 @@ class MeasureProfilesTest(unittest.TestCase):
     def run_measure(self, supported, mode="both", sets=("control",)):
         return self.run_measure_with(supported, mode, sets)
 
-    def run_measure_with(self, supported, mode="both", sets=("control",), **argv):
+    def run_measure_with(self, supported, mode="both", sets=("control",), st_setup=None, **argv):
         events = []
         st = mock.Mock(loki="http://loki")
         st.set_profile.side_effect = lambda profile, *a, **kw: events.append(("loki", profile)) or {"p": profile}
+        if st_setup:
+            st_setup(st, events)
         a = args(end=argv.get("end", END), end_lead=argv.get("end_lead", 0), same_build=False, head=None,
                  proxy_port=1, service="s", keep_stack=False, profiles=mode)
         made = []
@@ -1101,6 +1212,36 @@ class MeasureProfilesTest(unittest.TestCase):
         self.assertEqual(meta["profiles"]["aligned"]["proxy_align"], {"base": "unsupported", "pr": "on"})
         self.assertEqual(meta["profiles"]["loki-defaults"]["not_like_for_like"], [])
         self.assertEqual(set(meta["phases_s"]) >= {"stack_up", "seed_and_build", "aligned:matrix", "loki-defaults:matrix"}, True)
+
+    def test_a_loki_that_exits_during_a_pass_stops_the_run_with_its_evidence(self):
+        """Loki 3.7.10 can exit on its own (grafana/loki#23075) and Docker restarts it: the answers of that pass are
+        partly a dead or a just-restarted process's, so the run does not complete, and it says why."""
+        def setup(st, events):
+            counts = iter([0, 0, 0, 1])  # loki-defaults: ready, after its set; aligned: ready, after its set
+            st.loki_restart_count.side_effect = lambda: next(counts)
+            st.capture_backends.side_effect = lambda prefix, phase, *a, **kw: events.append(("evidence", prefix, phase))
+        with self.assertRaises(RuntimeError) as raised:
+            self.run_measure_with({"base": True, "pr": True}, st_setup=setup)
+        self.assertIn("Loki exited during the aligned pass of control", str(raised.exception))
+        self.assertIn("RestartCount 0 to 1", str(raised.exception))
+        # A pass that went well keeps its evidence too; a broken one gets its own.
+        events = []
+        def capture(st, sink):
+            counts = iter([0, 0, 0, 1])
+            st.loki_restart_count.side_effect = lambda: next(counts)
+            st.capture_backends.side_effect = lambda prefix, phase, *a, **kw: events.append((prefix, phase))
+        with self.assertRaises(RuntimeError):
+            self.run_measure_with({"base": True, "pr": True}, st_setup=capture)
+        self.assertEqual(events, [("profile-loki-defaults", "measure"), ("measure-aligned", "measure")])
+
+    def test_a_profile_loki_that_never_gets_ready_leaves_its_evidence(self):
+        events = []
+        def setup(st, sink):
+            st.set_profile.side_effect = RuntimeError("Loki not ready at http://loki/ready")
+            st.capture_backends.side_effect = lambda prefix, phase, error=None, **kw: events.append((prefix, phase, str(error)))
+        with self.assertRaises(RuntimeError):
+            self.run_measure_with({"base": True, "pr": True}, st_setup=setup)
+        self.assertEqual(events, [("profile-loki-defaults", "set_profile", "Loki not ready at http://loki/ready")])
 
     def test_auto_without_a_build_that_supports_the_flag_runs_defaults_only_and_records_why(self):
         out, events, made, meta = self.run_measure({"base": False, "pr": False}, mode="auto")

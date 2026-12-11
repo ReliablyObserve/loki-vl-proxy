@@ -909,13 +909,9 @@ func (p *Proxy) proxyManualRangeMetricRange(w http.ResponseWriter, r *http.Reque
 		return true
 	}
 
-	result, err := buildManualRangeMetricMatrixContext(r.Context(), manualFunc, quantile, series, startTS, endTS, step, origSpec.Window, p.manualSeriesLimit(r.Context()))
-	if err != nil {
-		p.writeErr(w, r.Context(), err)
-		return true
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
+	_, _ = p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildManualRangeMetricMatrixStream(r.Context(), manualFunc, quantile, series, startTS, endTS, step, origSpec.Window, p.manualSeriesLimit(r.Context()), stream)
+	})
 	return true
 }
 
@@ -989,15 +985,7 @@ func windowPhaseFilter(start time.Time, step, window time.Duration) string {
 
 // appendWindowPhaseFilter appends windowPhaseFilter's text to b.
 func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Duration) []byte {
-	const quantum, readError int64 = 256, 128
-	anchor := ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
-	rest := anchor % quantum
-	anchor -= rest
-	lower := rest + readError
-	upper := int64(window) + rest + readError
-	if upper >= int64(step) {
-		upper = int64(step) - 1
-	}
+	anchor, lower, upper := windowPhaseBounds(start, step, window)
 	b = append(b, " | math ((_time - "...)
 	b = strconv.AppendInt(b, anchor, 10)
 	b = append(b, ") % "...)
@@ -1006,6 +994,20 @@ func appendWindowPhaseFilter(b []byte, start time.Time, step, window time.Durati
 	b = strconv.AppendInt(b, lower, 10)
 	b = append(b, " __lvp_window_phase:<="...)
 	return strconv.AppendInt(b, upper, 10)
+}
+
+// windowPhaseBounds are the anchor of the phase and its bounds (appendWindowPhaseFilter).
+func windowPhaseBounds(start time.Time, step, window time.Duration) (anchor, lower, upper int64) {
+	const quantum, readError int64 = 256, 128
+	anchor = ((start.Add(-window).UnixNano())%int64(step) + int64(step)) % int64(step)
+	rest := anchor % quantum
+	anchor -= rest
+	lower = rest + readError
+	upper = int64(window) + rest + readError
+	if upper >= int64(step) {
+		upper = int64(step) - 1
+	}
+	return anchor, lower, upper
 }
 
 // withWindowPhaseFilter puts windowPhaseFilter at the head of query's pipeline,
@@ -1043,6 +1045,7 @@ func withWindowPhaseFilter(ctx context.Context, query string, start time.Time, s
 	result := b.String()
 	if check := unwrapCheckFrom(ctx); check != nil {
 		check.numericDerivedQuery(query, result)
+		check.deriveStatsTree(query, result, start, step, window)
 	}
 	return result
 }
@@ -1086,11 +1089,14 @@ func (p *Proxy) writeHitsRangeMetricMatrix(w http.ResponseWriter, manualFunc str
 // of a series per stream that passes the buffered bound streams when the request
 // allows it (answer_stream.go).
 func (p *Proxy) writeHitsRangeMetricMatrixFolded(ctx context.Context, w http.ResponseWriter, manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, fold *matrixFold) int {
+	if finish := p.armEvaluatedAnswer(ctx, w); finish != nil {
+		defer finish()
+	}
 	stream := p.answerStreamFor(ctx, w)
 	if fold != nil {
 		stream = p.answerStreamForFold(ctx, w)
 	}
-	result, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream)
+	result, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, p.limits().BufferedBackendBodyBytes, fold, stream, ctx)
 	if stream != nil && stream.started {
 		if err == nil {
 			err = stream.finish()
@@ -1846,7 +1852,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	if hitStep <= 0 {
 		hitStep = time.Minute
 	}
-	ctx = guardAuxStatsGroups(ctx, aux)
+	ctx = withExtremePickRead(guardAuxStatsGroups(ctx, aux), statsAggFunc)
 	lt := p.labelsFor(ctx)
 
 	// Build LogsQL stats query so VL returns pre-aggregated bucket values.
@@ -1857,7 +1863,9 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	}
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
-	statsQuery := baseQuery + by + statsAggFunc + rowBucketPick(statsAggFunc, by)
+	pick := rowBucketPick(statsAggFunc, by)
+	statsQuery := baseQuery + by + statsAggFunc + pick
+	admitCountingRead(ctx, statsAggFunc, pick, baseQuery, statsQuery, groupBy, byExplicit)
 	// A parser's series identity folds the series that lie in one bucket (series_fold_read.go).
 	ctx, statsQuery, fold := seriesFoldFrom(ctx).foldedQuery(ctx, statsQuery, baseQuery, groupBy, statsAggFunc, start, hitStep)
 
@@ -2161,7 +2169,8 @@ func appendBucketSamples(dst []rangeMetricSample, values []byte, start time.Time
 	}
 	eachBucketPoint(values, start, hitStep, func(ts int64, value []byte) {
 		if v, err := jsonparser.ParseFloat(value); err == nil {
-			dst = append(dst, rangeMetricSample{ts: ts, value: v})
+			// + 0 reads a value's text "-0" (the text min and max pick, minBucketStats) as 0, as Loki reads it.
+			dst = append(dst, rangeMetricSample{ts: ts, value: v + 0})
 		}
 	})
 	if from > 0 && !sort.SliceIsSorted(dst, func(i, j int) bool { return dst[i].ts < dst[j].ts }) {
@@ -2730,10 +2739,10 @@ func parseFloatValueFJ(v *fj.Value) (float64, bool) {
 	switch v.Type() {
 	case fj.TypeNumber:
 		f, err := v.Float64()
-		return f, err == nil
+		return unwrapZero(f), err == nil
 	case fj.TypeString:
 		f, err := strconv.ParseFloat(string(v.GetStringBytes()), 64)
-		return f, err == nil
+		return unwrapZero(f), err == nil
 	default:
 		return 0, false
 	}
@@ -3054,6 +3063,12 @@ func buildManualRangeMetricMatrix(functionName string, quantile float64, series 
 }
 
 func buildManualRangeMetricMatrixContext(ctx context.Context, functionName string, quantile float64, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxSeries int) ([]byte, error) {
+	return buildManualRangeMetricMatrixStream(ctx, functionName, quantile, series, start, end, step, window, maxSeries, nil)
+}
+
+// buildManualRangeMetricMatrixStream is buildManualRangeMetricMatrixContext whose answer past the buffered bound
+// streams (encodeBinarySeries).
+func buildManualRangeMetricMatrixStream(ctx context.Context, functionName string, quantile float64, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxSeries int, stream *answerStream) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -3080,7 +3095,7 @@ func buildManualRangeMetricMatrixContext(ctx context.Context, functionName strin
 		}
 		return aggregateManualWindow(functionName, quantile, samples, windowStart, windowEnd, window.Seconds())
 	}
-	return encodeWindowMatrix(ctx, keys, metric, value, start, end, step, window)
+	return encodeWindowMatrixStream(ctx, keys, metric, value, start, end, step, window, stream)
 }
 
 // encodeWindowMatrix evaluates every series (keys, in order) at each step of
@@ -3088,6 +3103,11 @@ func buildManualRangeMetricMatrixContext(ctx context.Context, functionName strin
 // answers a series' window given its edges in nanoseconds; false leaves the
 // step out, as Loki does for a window without samples.
 func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key string) map[string]string, value func(key string, windowStart, windowEnd int64) (float64, bool), start, end time.Time, step, window time.Duration) ([]byte, error) {
+	return encodeWindowMatrixStream(ctx, keys, metric, value, start, end, step, window, nil)
+}
+
+// encodeWindowMatrixStream is encodeWindowMatrix whose answer past the buffered bound streams (encodeBinarySeries).
+func encodeWindowMatrixStream(ctx context.Context, keys []string, metric func(key string) map[string]string, value func(key string, windowStart, windowEnd int64) (float64, bool), start, end time.Time, step, window time.Duration, stream *answerStream) ([]byte, error) {
 	if outer := quantileOuterFrom(ctx); outer != nil {
 		var err error
 		if keys, metric, value, err = outer.fold(ctx, keys, metric, value); err != nil {
@@ -3106,6 +3126,7 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 	}
 
 	perSeries := make(map[string]*binaryMatchedSeries)
+	budget := binaryOutputBudget(ctx)
 	for t := start; !t.After(end); t = t.Add(step) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -3124,7 +3145,7 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 			if !ok {
 				continue
 			}
-			if err := checkBinaryOutputSample(ctx); err != nil {
+			if err := budget.takeOutputSample(); err != nil {
 				return nil, err
 			}
 
@@ -3138,11 +3159,48 @@ func encodeWindowMatrix(ctx context.Context, keys []string, metric func(key stri
 				perSeries[key] = dst
 			}
 
-			dst.points = append(dst.points, []any{lokiSampleSeconds(t.UnixNano()), strconv.FormatFloat(v, 'f', -1, 64)})
+			dst.points = append(dst.points, metricPoint{ts: lokiSampleSeconds(t.UnixNano()), v: v})
 		}
 	}
 
-	return encodeBinarySeriesContext(ctx, perSeries, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return encodeBinarySeries(ctx, perSeries, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+}
+
+// armEvaluatedAnswer arms a request no route armed, whose answer the proxy evaluated (an aggregation over raw rows or
+// buckets, a binary expression), so it streams past the buffered bound too (armAnswerStreamNow): the end of the
+// request's arming, or nil when it is not armed now. It is called once the answer's backend reads are done, so they
+// are not held by the answer's hold.
+func (p *Proxy) armEvaluatedAnswer(ctx context.Context, w http.ResponseWriter) func() {
+	if ctx == nil || answerStreamHoldOf(ctx) != nil || answerStreamUnboundedRoot(ctx) != nil {
+		return nil
+	}
+	return p.armAnswerStreamNow(ctx, w, getOrgID(ctx))
+}
+
+// writeEvaluatedAnswer writes the answer build encodes, given the request's stream (nil where the answer stays
+// buffered): past the buffered bound the answer streams (answer_stream.go). An error before its first byte is
+// answered as any error is; an error after it cuts the body off. err is the answer's error.
+func (p *Proxy) writeEvaluatedAnswer(ctx context.Context, w http.ResponseWriter, build func(stream *answerStream) ([]byte, error)) (status int, err error) {
+	if finish := p.armEvaluatedAnswer(ctx, w); finish != nil {
+		defer finish()
+	}
+	stream := p.answerStreamFor(ctx, w)
+	body, err := build(stream)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		return http.StatusOK, nil
+	}
+	if err != nil {
+		return p.writeErr(w, ctx, err), err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
+	return http.StatusOK, nil
 }
 
 // buildHitsRangeMetricMatrix builds a Prometheus matrix response from pre-bucketed
@@ -3166,12 +3224,13 @@ func buildHitsRangeMetricMatrix(manualFunc string, series map[string]manualSerie
 // it folds each series into the vector aggregations around the range metric as
 // it is built, so the per-series matrix is never encoded (matrix_fold_sink.go).
 func buildHitsRangeMetricMatrixFolded(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold) ([]byte, error) {
-	return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes, fold, nil)
+	return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes, fold, nil, nil)
 }
 
 // buildHitsRangeMetricMatrixStreamed is buildHitsRangeMetricMatrixFolded; with stream, an answer whose encoding
-// passes maxBytes is written to it from that point on and nothing is returned (stream.started).
-func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream) ([]byte, error) {
+// passes maxBytes is written to it from that point on and nothing is returned (stream.started). held is the request
+// of an answer held whole past maxBytes (heldWholeError), or nil.
+func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream, held context.Context) ([]byte, error) {
 	if end.Before(start) || step <= 0 {
 		return marshalManualMetricResponse("matrix", []map[string]interface{}{}), nil
 	}
@@ -3181,7 +3240,7 @@ func buildHitsRangeMetricMatrixStreamed(manualFunc string, series map[string]man
 		// The folded answer is the groups': it streams, where it may, once they are encoded.
 		foldStream, stream = stream, nil
 	}
-	results, err := hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, nil, 0, stream)
+	results, err := hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, nil, 0, stream, held)
 	if err != nil {
 		return nil, err
 	}
@@ -3204,16 +3263,16 @@ func hitsRangeMetricSeries(manualFunc string, series map[string]manualSeriesSamp
 // enforcing a caller's preexisting aggregate output budget and cancellation.
 // Existing stats callers retain their previous defaults through the wrapper.
 func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int) ([]map[string]interface{}, error) {
-	return hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, ctx, maxPoints, nil)
+	return hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, ctx, maxPoints, nil, ctx)
 }
 
 // hitsRangeMetricSeriesStreamed is hitsRangeMetricSeriesBounded; with stream (and no sink), an answer whose
 // encoding passes maxBytes is not refused: the series encoded so far are written to the stream, and every further
 // series is written to it as it is encoded (answer_stream.go).
-func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream) ([]map[string]interface{}, error) {
+func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) ([]map[string]interface{}, error) {
 	// The encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is the
 	// groups').
-	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream}
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}
 	var done <-chan struct{}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -3529,7 +3588,7 @@ func encodeWindowVector(ctx context.Context, keys []string, metric func(key stri
 		if err := checkBinaryOutputLabels(ctx, labels); err != nil {
 			return nil, err
 		}
-		results[key] = &binaryMatchedSeries{labels: labels, points: [][]any{{lokiSampleSeconds(evalTime.UnixNano()), strconv.FormatFloat(v, 'f', -1, 64)}}}
+		results[key] = &binaryMatchedSeries{labels: labels, points: []metricPoint{{ts: lokiSampleSeconds(evalTime.UnixNano()), v: v}}}
 	}
 
 	return encodeBinarySeriesContext(ctx, results, "vector", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
@@ -3723,6 +3782,25 @@ func manualWindowValues(samples []rangeMetricSample, windowStart, windowEnd int6
 	return values
 }
 
+// lokiMean is avg_over_time as Loki computes it: a running mean over the window's samples in time order (mean +=
+// v/n - mean/n), where an infinite mean stays until a value of the other sign's infinity or NaN. Its digits differ
+// from sum/count in the last places (registry semantics/avg-over-time-loki-mean); it has no multiply, so
+// no platform fuses it differently.
+type lokiMean struct{ mean, count float64 }
+
+func (m *lokiMean) add(v float64) {
+	m.count++
+	if math.IsInf(m.mean, 0) {
+		if math.IsInf(v, 0) && (m.mean > 0) == (v > 0) {
+			return
+		}
+		if !math.IsInf(v, 0) && !math.IsNaN(v) {
+			return
+		}
+	}
+	m.mean += v/m.count - m.mean/m.count
+}
+
 // lokiMinMax folds v into a running minimum and maximum as Loki's minOverTime
 // and maxOverTime do: a NaN is replaced by the next sample, and never replaces
 // one.
@@ -3773,6 +3851,7 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		firstVal float64
 		lastVal  float64
 		hasFirst bool
+		mean     lokiMean
 	)
 	// A LogQL range vector is (start, end] for EVERY function: Loki skips
 	// `sample.Timestamp <= start`, for unwrapped ranges too (registry
@@ -3785,6 +3864,9 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		v := sample.value
 		count++
 		sum += v
+		if functionName == "avg" {
+			mean.add(v)
+		}
 		if !hasFirst {
 			firstVal = v
 			minVal = v
@@ -3816,7 +3898,7 @@ func aggregateManualWindow(functionName string, quantile float64, samples []rang
 		}
 		return sum / windowSeconds, true
 	case "avg":
-		return sum / float64(count), true
+		return mean.mean, true
 	case "min":
 		return minVal, true
 	case "max":
