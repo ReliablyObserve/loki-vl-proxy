@@ -43,6 +43,9 @@ request:
     X-Scope-OrgID: "0"
   precondition: |
     The window holds a JSON line cut inside its object after the key the filter reads.
+  verify:
+    blocked_by: fixture
+    reason: "a JSON line cut inside its object after the key the filter reads; the stack's generators write whole objects, the recorded differential (TestParserErrorFailFastMatchesLoki) holds such lines"
 compare:
   mode: exact
   fields: [status, error_text]
