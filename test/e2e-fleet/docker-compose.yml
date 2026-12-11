@@ -34,6 +34,8 @@ services:
       # The peer cache proof's fixture is 26-34h old (older than
       # -max-metadata-cache-freshness).
       - "-retentionPeriod=3d"
+      # The proxies' delete API runs delete tasks (TestFleet_DeleteTombstonesReachEveryReplica).
+      - "-delete.enable"
       - "-httpListenAddr=:9428"
     volumes:
       - vl-data:/vlogs
@@ -92,6 +94,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every
@@ -161,6 +171,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every
@@ -230,6 +248,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every

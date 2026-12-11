@@ -165,6 +165,8 @@ func (p *Proxy) recordPatternFetchDiagnostics(diag patternFetchDiagnostics) {
 //
 //nolint:gocyclo // handler dispatches across enable flag, multi-tenant fanout, windowing, mining, and response shaping for the patterns endpoint; complexity is inherent.
 func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if !p.patternsEnabled {
 		p.writeJSON(w, emptyMultiTenantResponse("patterns"))
@@ -1602,6 +1604,8 @@ func (p *Proxy) handleTenantLimitsConfig(w http.ResponseWriter, r *http.Request)
 
 // handleDetectedLabels returns stream-level labels (similar to detected_fields but for stream labels).
 func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route from its index and the ingesters' label sets, without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "detected_labels") {
 		return

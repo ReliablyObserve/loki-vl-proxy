@@ -509,6 +509,9 @@
     "semantics/delete-api-via-victorialogs | compare:observed",
     "semantics/delete-api-via-victorialogs | gap:open",
     "semantics/delete-api-via-victorialogs | query",
+    "semantics/delete-hides-rows-at-once | compare:observed",
+    "semantics/delete-hides-rows-at-once | gap:open",
+    "semantics/delete-hides-rows-at-once | query",
     "semantics/delete-route-disabled-like-loki | applies_to",
     "semantics/delete-route-disabled-like-loki | compare:exact",
     "semantics/detected-fields-empty-answer | compare:exact",
@@ -2178,6 +2181,15 @@
     "internal/proxy/delete_route_test.go | delete-api-requires-token",
     "internal/proxy/delete_route_test.go | loki_api_v1_delete",
     "internal/proxy/delete_route_test.go | semantics/delete-route-disabled-like-loki",
+    "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_delete",
+    "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_index_stats",
+    "internal/proxy/delete_tombstones_bounds_test.go | loki_api_v1_index_volume",
+    "internal/proxy/delete_tombstones_bounds_test.go | semantics/delete-hides-rows-at-once",
+    "internal/proxy/delete_tombstones_peer_test.go | semantics/delete-api-via-victorialogs",
+    "internal/proxy/delete_tombstones_peer_test.go | semantics/delete-hides-rows-at-once",
+    "internal/proxy/delete_tombstones_test.go | semantics/delete-api-via-victorialogs",
+    "internal/proxy/delete_tombstones_test.go | semantics/delete-hides-rows-at-once",
+    "internal/proxy/delete_tombstones_vl_test.go | vl-extra-filters-negated-task-filter",
     "internal/proxy/detected_backend_failure_test.go | semantics/detected-fields-scan-budget-answer",
     "internal/proxy/detected_backend_failure_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_fields_empty_answer_test.go | loki_api_v1_detected_fields",
@@ -4028,6 +4040,12 @@
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-range-exempt",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | limits/max-query-length-volume-whole-seconds",
     "test/e2e-compat/default_max_query_length_like_loki_test.go | tenant-query-limits",
+    "test/e2e-compat/delete_hides_rows_test.go | loki_api_v1_index_stats",
+    "test/e2e-compat/delete_hides_rows_test.go | loki_api_v1_index_volume",
+    "test/e2e-compat/delete_hides_rows_test.go | loki_api_v1_query",
+    "test/e2e-compat/delete_hides_rows_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/delete_hides_rows_test.go | semantics/delete-api-via-victorialogs",
+    "test/e2e-compat/delete_hides_rows_test.go | semantics/delete-hides-rows-at-once",
     "test/e2e-compat/detected_fields_empty_answer_test.go | loki_api_v1_detected_fields",
     "test/e2e-compat/detected_fields_empty_answer_test.go | semantics/detected-fields-empty-answer",
     "test/e2e-compat/detected_fields_logfmt_tokens_test.go | loki_api_v1_detected_fields",
@@ -4572,6 +4590,7 @@
     "test/e2e-compat/vl_zstd_response_window_test.go | vl-zstd-response-window",
     "test/e2e-fleet/bare_root_verdicts_test.go | peer-cache-fleet-recovery",
     "test/e2e-fleet/bare_root_verdicts_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "test/e2e-fleet/delete_tombstones_fleet_test.go | semantics/delete-hides-rows-at-once",
     "test/e2e-fleet/drilldown_chart_partial_test.go | loki_api_v1_query_range",
     "test/e2e-fleet/drilldown_chart_partial_test.go | quality/drilldown-answer-budget",
     "test/e2e-fleet/drilldown_last_answer_test.go | quality/drilldown-answer-budget",
@@ -4637,14 +4656,14 @@
   "counts": {
     "case_consumers": {
       "any": 61,
-      "api": 131,
+      "api": 132,
       "drilldown": 81,
       "explore": 331,
       "grafana-datasource": 4,
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1134,
+      "go": 1140,
       "playwright": 3
     },
     "page_kinds": {
@@ -4666,7 +4685,7 @@
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
     "unwired_items": 164,
-    "wired_items": 612
+    "wired_items": 614
   },
   "gates": [
     "A/B shape selection",

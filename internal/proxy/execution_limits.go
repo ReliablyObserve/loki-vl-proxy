@@ -37,6 +37,9 @@ const (
 	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
 	DefaultTemplateFunctionMaxBytes      = 64 << 10  // -template-function-max-bytes
 	DefaultTemplateRegexpMaxWork         = 1 << 30   // -template-regexp-max-work
+	// DefaultMaxDeleteTasksPerTenant (-max-delete-tasks-per-tenant): the running delete tasks of one tenant a delete
+	// request through the proxy may add to; each is one extra_filters value on every read of the tenant's rows.
+	DefaultMaxDeleteTasksPerTenant = 2
 	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
 	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes
 	DefaultJSONErrorCheckMaxProbeDepth    = 64       // -json-error-check-max-probe-depth
@@ -120,6 +123,8 @@ type executionLimits struct {
 	TemplateFunctionBytes int
 	// TemplateRegexpWork is -template-regexp-max-work.
 	TemplateRegexpWork int
+	// DeleteTasksPerTenant is -max-delete-tasks-per-tenant (delete_api.go); no bound with -delete-tombstones=false.
+	DeleteTasksPerTenant int
 	// InventoryCountBudget is -inventory-count-budget and InventoryCountSlowFor -inventory-count-slow-for
 	// (metadata_inventory_count_budget.go); 0 turns each off.
 	InventoryCountBudget  time.Duration
@@ -158,6 +163,7 @@ type ExecutionLimitsConfig struct {
 	MetricEvalMaxPoints            int
 	TemplateFunctionMaxBytes       int
 	TemplateRegexpMaxWork          int
+	MaxDeleteTasksPerTenant        int
 	JSONErrorCheckMaxProbes        int
 	JSONErrorCheckMaxProbeDepth    int
 	JSONErrorCheckMaxHits          int
@@ -212,6 +218,7 @@ func defaultExecutionLimits() executionLimits {
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
 		TemplateFunctionBytes:          DefaultTemplateFunctionMaxBytes,
 		TemplateRegexpWork:             DefaultTemplateRegexpMaxWork,
+		DeleteTasksPerTenant:           DefaultMaxDeleteTasksPerTenant,
 		InventoryCountBudget:           DefaultInventoryCountBudget,
 		InventoryCountSlowFor:          DefaultInventoryCountSlowFor,
 	}
@@ -248,6 +255,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
 	set(&limits.TemplateFunctionBytes, cfg.TemplateFunctionMaxBytes)
 	set(&limits.TemplateRegexpWork, cfg.TemplateRegexpMaxWork)
+	set(&limits.DeleteTasksPerTenant, cfg.MaxDeleteTasksPerTenant)
 	set(&limits.JSONErrorCheckMaxProbes, cfg.JSONErrorCheckMaxProbes)
 	set(&limits.JSONErrorCheckMaxProbeDepth, cfg.JSONErrorCheckMaxProbeDepth)
 	set(&limits.JSONErrorCheckMaxHits, cfg.JSONErrorCheckMaxHits)

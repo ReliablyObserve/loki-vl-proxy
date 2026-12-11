@@ -160,17 +160,34 @@ What remains:
   tenant its label confines (a tenant mapped to its own account is served): a
   VictoriaLogs delete task takes no tenant stream filter;
 - Loki processes a request after its cancellation period (24h by default);
-  VictoriaLogs runs the task at once, so a cancel stops only what is still running;
-- answers cached before a delete (response cache, extent cache, peer tier) keep
-  serving the deleted rows until they expire (a per-tenant cache fence on a
-  delete is planned follow-up work). Settled answers kept with
-  `-cache-answer-settled-ttl-<class>` are the exception. Their keys carry the
-  tenant's key generation, so a delete through the proxy, or a lost epoch
-  entry, makes them unreachable, and after a delete the tenant's answers are cached as near-now answers for
-  `-cache-answer-settled-delete-quiet-period` (1h by default) after it.
-  Run `POST /admin/cache/flush?peers=1` after a delete that must take effect at
-  once on every replica and tier
-  ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer));
+  VictoriaLogs runs the task at once, so a cancel stops only what is still running.
+  The index routes (`index/volume`, `index/volume_range`, `index/stats`), the
+  pattern and detected-label routes carry no tombstone on either side, so they
+  count what the storage holds: the proxy's fall as soon as the VictoriaLogs task
+  has removed the rows (seconds on a small stream), Loki's when its compactor has
+  rewritten the chunks, a day or more later;
+- with `-delete-tombstones=false`, answers cached before a delete (response
+  cache, extent cache, peer tier) keep serving the deleted rows until they
+  expire. With tombstones on (the default with the delete API) the rows of a
+  running task are hidden at once on every replica (every replica reads
+  `GET /delete/active_tasks` once per `-delete-tombstone-sync-interval`, 1m by
+  default; on a VictoriaLogs cluster vlselect fans that read out to every storage
+  node) and the tenant's cache
+  identity carries its delete generation, so an answer cached before the delete
+  is not read again on any replica that knows of the delete (a replica
+  unreachable for the whole life of a task and the sync round after it keeps
+  serving that tenant's pre-delete answers until they expire: five minutes for
+  log and metric answers, an hour for the extent cache, the settled TTLs where
+  set; `POST /admin/cache/flush?peers=1` closes it at once); the cold tier's
+  reads, a merged multi-tenant answer (`a|b`) and an index stats flight that
+  started before the delete do not carry the tombstones (short windows: a 10s
+  TTL, one flight). Settled answers kept with `-cache-answer-settled-ttl-<class>`
+  carry the tenant's key generation, so a delete through the proxy, or a lost
+  epoch entry, makes them unreachable, and after a delete the tenant's answers
+  are cached as near-now answers for `-cache-answer-settled-delete-quiet-period`
+  (1h by default) after it. Run `POST /admin/cache/flush?peers=1` after a
+  delete that must take effect at once on every replica and tier with
+  tombstones off ([Keeping settled answers longer](configuration.md#keeping-settled-answers-longer));
 - a start of ten digits past 2262, which Loki reads as 1702 and so deletes a
   tenant's history back to then, answers Loki's `500` and starts no task: the
   proxy does not mirror that wrap.

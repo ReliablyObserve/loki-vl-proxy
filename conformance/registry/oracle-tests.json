@@ -5,6 +5,10 @@
       "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
     },
     {
+      "test": "TestDeleteTombstoneExtraFiltersOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
       "test": "TestIndexStoreLabelValuesOnVictoriaLogs",
       "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
     },
