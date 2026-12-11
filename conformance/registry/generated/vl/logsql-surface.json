@@ -109,6 +109,7 @@
       "used_in": [
         "internal/proxy/range_metric_compat.go",
         "internal/translate/linefilter_pattern.go",
+        "internal/translate/unwrap_gate.go",
         "internal/translator/plain_stream_labels.go",
         "internal/translator/translator.go"
       ]

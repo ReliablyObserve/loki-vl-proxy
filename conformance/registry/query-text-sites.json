@@ -4,9 +4,9 @@
     "deferred_raw": 9,
     "lowering_marker_reads": 10,
     "parse_calls": 51,
-    "string_reads": 47,
-    "text_built": 202,
-    "translator_string_ops": 677
+    "string_reads": 46,
+    "text_built": 205,
+    "translator_string_ops": 691
   },
   "files": {
     "deferred_raw": {
@@ -64,7 +64,7 @@
       "internal/proxy/query_translation.go": 5,
       "internal/proxy/range_metric_compat.go": 8,
       "internal/proxy/stats_extent_cache.go": 1,
-      "internal/proxy/unwrap_conversion_error.go": 3,
+      "internal/proxy/unwrap_conversion_error.go": 2,
       "internal/proxy/volume_segments.go": 1,
       "internal/queryplan/lower/unwrap.go": 2,
       "internal/rulesmigrate/migrate.go": 1
@@ -89,7 +89,7 @@
       "internal/proxy/sliding_window_stats.go": 2,
       "internal/proxy/stream_processing.go": 2,
       "internal/proxy/tail.go": 2,
-      "internal/proxy/unwrap_conversion_error.go": 14,
+      "internal/proxy/unwrap_conversion_error.go": 17,
       "internal/proxy/unwrap_samples.go": 2,
       "internal/proxy/volume.go": 6,
       "internal/queryplan/lower/range_agg.go": 2,
@@ -110,7 +110,7 @@
       "internal/translate/linefilter_pattern.go": 9,
       "internal/translate/selector.go": 17,
       "internal/translate/stream_labels.go": 1,
-      "internal/translate/unwrap_gate.go": 2,
+      "internal/translate/unwrap_gate.go": 16,
       "internal/translate/vector.go": 4,
       "internal/translator/label_filter_expr.go": 6,
       "internal/translator/nested_vector_chain.go": 17,

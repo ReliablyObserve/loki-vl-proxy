@@ -139,13 +139,134 @@ func UnwrapGateFor(field, conv string) string {
 	return match + convert + UnwrapFilterPipe + UnwrapInRange(conv)
 }
 
+// UnwrapGateForStored is UnwrapGateFor for a field the pipes before the gate leave as stored
+// (UnwrapFieldIsText false): the gate classifies a text copy of the value (UnwrapStringify), since VictoriaLogs
+// may hold the stored column as integers.
+func UnwrapGateForStored(field, conv string) string {
+	match, convert := UnwrapGatePartsStored(field, conv)
+	return match + convert + UnwrapFilterPipe + UnwrapInRange(conv)
+}
+
+// UnwrapGateForBase is the gate for field appended to base: UnwrapGateFor when the pipes of base leave the field
+// as text, UnwrapGateForStored otherwise.
+func UnwrapGateForBase(base, field, conv string) string {
+	return UnwrapGateForForm(field, conv, !UnwrapFieldIsText(base, field))
+}
+
+// UnwrapGatePartsForBase is UnwrapGateParts or UnwrapGatePartsStored as UnwrapGateForBase chooses.
+func UnwrapGatePartsForBase(base, field, conv string) (match, convert string) {
+	return unwrapGateParts(field, conv, !UnwrapFieldIsText(base, field))
+}
+
+// unwrapTextUnpackRE is the shape of the unpack pipes UnwrapFieldIsText reads (its loop reads them with no
+// allocation); the format and extract pipes are read with their regexps, which only a base holding one runs.
+var (
+	unwrapTextUnpackRE  = regexp.MustCompile(`\| unpack_(?:json|logfmt)\b([^|]*)`)
+	unwrapTextFormatRE  = regexp.MustCompile(`\| format (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?"(?:[^"\\]|\\.)*" as ("(?:[^"\\]|\\.)*"|[^ |"]+)`)
+	unwrapTextExtractRE = regexp.MustCompile(`\| extract(?:_regexp)? (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?("(?:[^"\\]|\\.)*")`)
+)
+
+// UnwrapFieldIsText reports whether the pipes of base, the LogsQL a gate for field follows, leave the field's
+// value as text, so that the regular expressions of the gate read it. VictoriaLogs keeps a block whose values are
+// all whole numbers as an integer column, and a regular expression in a pipe's if condition or in a filter pipe
+// that is not the first pipe matches no row of such a column; a copy or a rename keeps the column, an extract
+// of other fields leaves it, and so does a filter. An unpack_json or unpack_logfmt pipe rewrites every column
+// of the block as text, a format template writes text, and an extract naming the field writes its text
+// (measured on v1.49.0, v1.54.0 and v1.56.0, semantics/unwrap-stored-integer-field-gate). Anything else, a bare stored
+// field above all, needs the text copy of UnwrapStringify.
+func UnwrapFieldIsText(base, field string) bool {
+	if !strings.Contains(base, "| unpack_") && !strings.Contains(base, "| format") && !strings.Contains(base, "| extract") {
+		return false
+	}
+	// Each unpack_json or unpack_logfmt pipe (unwrapTextUnpackRE, read here without the regexp's allocations: the
+	// lowering calls this on every unwrap). The detected_level chain (RateDetectedLevelChain) unpacks the line into
+	// the scratch prefixes __j_ and __l_; the string translator writes it after the gate is chosen, so the choice
+	// does not read it. A parser the query plan lowers with a prefix of its own (__lvp_p_) is the query's parser
+	// and counts.
+	for rest := base; ; {
+		i := strings.Index(rest, "| unpack_")
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len("| unpack_"):]
+		n := 0
+		switch {
+		case strings.HasPrefix(rest, "json"):
+			n = len("json")
+		case strings.HasPrefix(rest, "logfmt"):
+			n = len("logfmt")
+		}
+		if n == 0 || (len(rest) > n && isWordByte(rest[n])) {
+			continue
+		}
+		args := rest[n:]
+		if k := strings.IndexByte(args, '|'); k >= 0 {
+			args = args[:k]
+		}
+		if !strings.Contains(args, `result_prefix "__j_"`) && !strings.Contains(args, `result_prefix "__l_"`) {
+			return true
+		}
+	}
+	for _, m := range unwrapTextFormatRE.FindAllStringSubmatch(base, -1) {
+		name := m[1]
+		if u, err := strconv.Unquote(name); err == nil {
+			name = u
+		}
+		if name == field {
+			return true
+		}
+	}
+	for _, m := range unwrapTextExtractRE.FindAllStringSubmatch(base, -1) {
+		pat, err := strconv.Unquote(m[1])
+		if err != nil {
+			continue
+		}
+		if strings.Contains(pat, "<"+field+">") || strings.Contains(pat, "(?P<"+field+">") {
+			return true
+		}
+	}
+	return false
+}
+
 // UnwrapGateParts returns the pipes of the gate of UnwrapGateFor in two pieces:
 // the filter that keeps the values whose syntax converts, and the pipes that
 // convert the value into UnwrapValueAlias. The gate ends with the range filter
 // (UnwrapInRange) that drops the values whose conversion overflows.
 func UnwrapGateParts(field, conv string) (match, convert string) {
+	return unwrapGateParts(field, conv, false)
+}
+
+// UnwrapGatePartsStored is UnwrapGateParts for a stored field (UnwrapGateForStored).
+func UnwrapGatePartsStored(field, conv string) (match, convert string) {
+	return unwrapGateParts(field, conv, true)
+}
+
+// UnwrapGateClassField is the field the gate's regular expressions read: the text copy of a stringified gate,
+// the field itself otherwise.
+func UnwrapGateClassField(field string, stringify bool) string {
+	if stringify {
+		return UnwrapStringField
+	}
+	return field
+}
+
+func unwrapGateParts(field, conv string, stringify bool) (match, convert string) {
 	q := strconv.Quote(field)
-	match = " | filter " + q + ":~" + strconv.Quote(UnwrapPattern(conv))
+	// With stringify the value is classified on a text copy: VictoriaLogs keeps a block whose values are all
+	// whole numbers as an integer column, and a regular expression in a pipe's if condition or filter over such
+	// a column (and over a copy of it) matches no row, while a format template renders it as text
+	// (semantics/unwrap-stored-integer-field-gate). UnwrapFieldIsText says when the copy can be left out.
+	pattern := strconv.Quote(UnwrapPattern(conv))
+	switch {
+	case !stringify:
+		match = " | filter " + q + ":~" + pattern
+	case len(q) == len(field)+2:
+		// Nothing in the name needs an escape (a LogQL label name never does): one concatenation, no more
+		// allocations than the text form.
+		match = ` | format "<` + field + `>" as ` + UnwrapStringField + ` | filter "` + UnwrapStringField + `":~` + pattern
+	default:
+		match = UnwrapStringify(field) + ` | filter "` + UnwrapStringField + `":~` + pattern
+	}
 	switch conv {
 	case "duration":
 		return match, " | copy " + q + " as __lvp_d" +
@@ -183,16 +304,75 @@ func UnwrapGateParts(field, conv string) (match, convert string) {
 	return match, UnwrapPlainConvert(field, "__lvp_n:i(infinity)")
 }
 
-// unwrapGateMarkerRE reads the quoted field of the filter that starts a gate.
-var unwrapGateMarkerRE = regexp.MustCompile(`^ \| filter ("(?:[^"\\]|\\.)*"):~`)
+// UnwrapStringField holds the text copy of the unwrapped field the gate classifies.
+const UnwrapStringField = "__lvp_s"
+
+// isWordByte reports whether c continues a word (the regexp's \b does not fall after it).
+func isWordByte(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+// UnwrapStringify is the pipe that renders field as text into UnwrapStringField.
+func UnwrapStringify(field string) string {
+	return " | format " + strconv.Quote("<"+field+">") + " as " + UnwrapStringField
+}
+
+// unwrapGateMarkerRE reads the field of the pipe that starts a gate: the format pipe of a stringified gate
+// (group 1) or the filter of a text gate (group 2).
+var unwrapGateMarkerRE = regexp.MustCompile(`^(?: \| format ("(?:[^"\\]|\\.)*") as ` + UnwrapStringField + ` \| filter "` + UnwrapStringField + `"| \| filter ("(?:[^"\\]|\\.)*")):~`)
+
+// UnwrapGateMarker reads the field and form of the gate that starts tail, or ok false.
+func UnwrapGateMarker(tail string) (field string, stringify, ok bool) {
+	m := unwrapGateMarkerRE.FindStringSubmatch(tail)
+	if m == nil {
+		return "", false, false
+	}
+	if m[1] != "" {
+		field, ok = UnwrapFieldOfStringify(m[1])
+		return field, true, ok
+	}
+	field, err := strconv.Unquote(m[2])
+	return field, false, err == nil
+}
+
+// UnwrapGateForForm is UnwrapGateForStored or UnwrapGateFor by form.
+func UnwrapGateForForm(field, conv string, stringify bool) string {
+	if stringify {
+		return UnwrapGateForStored(field, conv)
+	}
+	return UnwrapGateFor(field, conv)
+}
+
+// UnwrapFieldOfStringify reads the field of a quoted UnwrapStringify template ("<field>").
+func UnwrapFieldOfStringify(quoted string) (string, bool) {
+	t, err := strconv.Unquote(quoted)
+	if err != nil || len(t) < 2 || t[0] != '<' || t[len(t)-1] != '>' {
+		return "", false
+	}
+	return t[1 : len(t)-1], true
+}
 
 // SplitUnwrapGate splits a translated query that ends with an unwrap gate
 // (UnwrapGateFor, any conversion) into the query before it and the unwrapped
 // field. ok is false for a query without the gate.
 func SplitUnwrapGate(query string) (base, field string, ok bool) {
-	idx := strings.LastIndex(query, ` | filter "`)
+	base, field, _, ok = SplitUnwrapGateForm(query)
+	return base, field, ok
+}
+
+// SplitUnwrapGateForm is SplitUnwrapGate that also reports the gate's form (stringified or text).
+func SplitUnwrapGateForm(query string) (base, field string, stringify, ok bool) {
+	for _, start := range []string{` | format "<`, ` | filter "`} {
+		if b, f, s, ok := splitUnwrapGateAt(query, strings.LastIndex(query, start)); ok {
+			return b, f, s, true
+		}
+	}
+	return query, "", false, false
+}
+
+func splitUnwrapGateAt(query string, idx int) (base, field string, stringify, ok bool) {
 	if idx < 0 {
-		return query, "", false
+		return query, "", false, false
 	}
 	tail := query[idx:]
 	// A gate ends with its conversion's range filter: a query that ends otherwise (pipes after the gate) is told
@@ -202,22 +382,18 @@ func SplitUnwrapGate(query string) (base, field string, ok bool) {
 		ends = ends || endsWithGate(tail, g.end)
 	}
 	if !ends {
-		return query, "", false
+		return query, "", false, false
 	}
-	m := unwrapGateMarkerRE.FindStringSubmatch(tail)
-	if m == nil {
-		return query, "", false
-	}
-	field, err := strconv.Unquote(m[1])
-	if err != nil {
-		return query, "", false
+	field, stringify, ok = UnwrapGateMarker(tail)
+	if !ok {
+		return query, "", false, false
 	}
 	for _, g := range unwrapGateEnds {
-		if endsWithGate(tail, g.end) && tail == UnwrapGateFor(field, g.conv) {
-			return query[:idx], field, true
+		if endsWithGate(tail, g.end) && tail == UnwrapGateForForm(field, g.conv, stringify) {
+			return query[:idx], field, stringify, true
 		}
 	}
-	return query, "", false
+	return query, "", false, false
 }
 
 // endsWithGate reports a tail that ends with a gate's range filter end.
