@@ -16,9 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
   the task's tenant, id and filter, and every read of rows of a `query`, `query_range` or `tail` request
   (`/select/logsql/query`, `stats_query`, `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)`
-  for each tombstone, which VictoriaLogs ANDs with the query and every subquery; the reads of `index/volume`,
-  `index/volume_range`, `index/stats` and `patterns`, which Loki answers from its index and pattern ingester
-  without its delete requests, carry none. The tombstone is pushed to every peer of the peer cache (the everywhere
+  for each tombstone, which VictoriaLogs ANDs with the query and every subquery; so do the row scans and the field
+  and stream listings of `detected_fields` and `detected_field/{name}/values`, which Loki reads through its log
+  select; the reads of `index/volume`, `index/volume_range`, `index/stats`, `patterns` and `detected_labels`, which
+  Loki answers from its index, the ingesters' label sets and the pattern ingester without its delete requests,
+  carry none (read in Loki v3.7.10's source). The tombstone is pushed to every peer of the peer cache (the everywhere
   class, as held refusals travel), so the fleet hides the rows within a push; every replica also reads
   VictoriaLogs' task list (`GET /delete/active_tasks`) every `-delete-tombstone-sync-interval` (1m) and at startup,
   which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with

@@ -797,7 +797,7 @@ func (p *Proxy) vlGetCoalesced(ctx context.Context, key, path string, params url
 // When the circuit breaker is open and a request for the same key is already
 // in-flight, this call joins the in-flight rather than failing immediately.
 func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
-	key += ":scope:" + p.contextScopeFingerprint(ctx)
+	key += ":scope:" + p.contextScopeFingerprint(ctx) + p.deleteListingKeySuffix(ctx)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
 		return p.vlGetInner(callCtx, path, params)
 	})

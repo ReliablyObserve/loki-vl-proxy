@@ -745,6 +745,8 @@ func detectedFieldsPayload(fields []map[string]interface{}) map[string]interface
 
 // handleDetectedFields returns detected field names.
 func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
+	// Loki reads this route through its log select, so its delete requests filter every line (delete_tombstones.go).
+	r = r.WithContext(withDeleteFilteredListings(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "detected_fields") {
 		return
@@ -900,6 +902,8 @@ func (p *Proxy) writeDetectedFieldsPartial(w http.ResponseWriter, ctx context.Co
 // Loki: GET /loki/api/v1/detected_field/{name}/values?query=...
 // Response: {"values":["debug","info","warn","error"],"limit":1000}
 func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request) {
+	// Loki reads this route through its log select, so its delete requests filter every line (delete_tombstones.go).
+	r = r.WithContext(withDeleteFilteredListings(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "detected_field_values") {
 		return

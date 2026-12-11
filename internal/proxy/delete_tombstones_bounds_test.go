@@ -151,9 +151,10 @@ func TestDeleteTombstoneGenerationMemoBounded(t *testing.T) {
 	}
 }
 
-// Loki applies its delete requests to query, query_range, tail and detected fields (its log select); index volume and
-// volume_range, index stats and patterns it answers from its index and pattern ingester. The tombstones ride the reads
-// of the first group only.
+// Loki applies its delete requests to query, query_range and tail, and to detected fields and detected field values,
+// which it reads through its log select; index volume and volume_range, index stats, patterns and detected labels it
+// answers from its index, the ingesters' label sets and the pattern ingester. The tombstones ride the first two groups
+// (the listings too for the second) and none of the third.
 //
 // conformance: semantics/delete-hides-rows-at-once, loki_api_v1_index_volume, loki_api_v1_index_stats
 func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
@@ -178,12 +179,12 @@ func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
 	}
 	now := time.Now()
 	window := url.Values{"query": {`{app="nginx"}`}, "start": {strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
-	for _, path := range []string{"/loki/api/v1/query_range", "/loki/api/v1/query", "/loki/api/v1/detected_fields"} {
+	for _, path := range []string{"/loki/api/v1/query_range", "/loki/api/v1/query"} {
 		params := cloneURLValues(window)
 		if path == "/loki/api/v1/query" { // an instant metric: its stats read is a read of rows too
 			params = url.Values{"query": {`count_over_time({app="nginx"}[5m])`}, "time": {strconv.FormatInt(now.UnixNano(), 10)}}
 		}
-		get(path, params) // detected_fields: Loki's goes through its log select, the proxy's row scan carries the tombstones
+		get(path, params)
 		reads := rowReads(vl.taken())
 		if len(reads) == 0 {
 			t.Fatalf("%s: no VictoriaLogs read of rows", path)
@@ -194,17 +195,37 @@ func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/loki/api/v1/index/volume", "/loki/api/v1/index/volume_range", "/loki/api/v1/index/stats", "/loki/api/v1/patterns"} {
+	// Loki reads detected fields and detected field values through its log select: the row scans and the field
+	// and stream listings carry the tombstones.
+	for _, path := range []string{"/loki/api/v1/detected_fields", "/loki/api/v1/detected_field/level/values"} {
+		get(path, cloneURLValues(window))
+		calls := vl.taken()
+		covered := 0
+		for _, c := range calls {
+			if !readsRowsOfTenant(c.path) && !listsFieldsOfTenant(c.path) {
+				continue
+			}
+			covered++
+			if len(c.extra) != 1 || c.extra[0] != want {
+				t.Errorf("%s %s: extra_filters %q, want [%q]", path, c.path, c.extra, want)
+			}
+		}
+		if covered == 0 {
+			t.Fatalf("%s: no VictoriaLogs read of rows or listing of fields", path)
+		}
+	}
+	// Loki answers these from its index and pattern ingester, with no delete request loaded.
+	for _, path := range []string{"/loki/api/v1/index/volume", "/loki/api/v1/index/volume_range", "/loki/api/v1/index/stats", "/loki/api/v1/patterns", "/loki/api/v1/detected_labels"} {
 		params := cloneURLValues(window)
 		if path == "/loki/api/v1/index/volume_range" {
 			params.Set("step", "60")
 		}
 		get(path, params)
-		reads := rowReads(vl.taken())
-		if len(reads) == 0 {
-			t.Fatalf("%s: no VictoriaLogs read of rows", path)
+		calls := vl.taken()
+		if len(calls) == 0 {
+			t.Fatalf("%s: no VictoriaLogs call", path)
 		}
-		for _, c := range reads {
+		for _, c := range calls {
 			if len(c.extra) != 0 {
 				t.Errorf("%s %s: extra_filters %q, want none (Loki answers this route without its delete requests)", path, c.path, c.extra)
 			}
@@ -343,12 +364,15 @@ func TestDeleteTombstoneGenerationReadAsksPeersOnce(t *testing.T) {
 	if g := fresh.p.deleteTombstones.generation(tenantB); g != 1794790000000000050 {
 		t.Fatalf("a fresh replica read generation %d, want the one the first replica wrote", g)
 	}
-	if got := peerCalls(fresh) - before; got != 1 {
-		t.Fatalf("fresh replica's first sight: %d peer calls, want 1", got)
+	// At replication 2 the write-through may have placed the key on this replica as the owner's backup, in which
+	// case the first sight is answered from its own memory; otherwise it is the one peer read.
+	first := peerCalls(fresh) - before
+	if first > 1 {
+		t.Fatalf("fresh replica's first sight: %d peer calls, want at most 1", first)
 	}
 	expire(fresh)
-	if g := fresh.p.deleteTombstones.generation(tenantB); g != 1794790000000000050 || peerCalls(fresh)-before != 1 {
-		t.Fatalf("the minute after: generation %d, %d peer calls in all, want the generation kept and 1", g, peerCalls(fresh)-before)
+	if g := fresh.p.deleteTombstones.generation(tenantB); g != 1794790000000000050 || peerCalls(fresh)-before != first {
+		t.Fatalf("the minute after: generation %d, %d peer calls in all, want the generation kept and no call after the first sight's %d", g, peerCalls(fresh)-before, first)
 	}
 }
 

@@ -19,8 +19,8 @@ import (
 // TestDeleteTombstoneExtraFiltersOnVictoriaLogs: the behaviour the tombstones rely on, on VictoriaLogs itself
 // (test/oracle/vl serve, v1.49.0 and v1.54.0, with LVP_RUN_ORACLES=1): a negated LogsQL filter in extra_filters,
 // with a _time range, a stream filter and a phrase inside, leaves the matching rows out of query, stats_query,
-// stats_query_range and hits; several extra_filters values are all applied; and the filter reaches a subquery
-// (in(...)) too. The live tail is not served by the oracle.
+// stats_query_range and hits, and out of the field_values, streams and field_names listings; several extra_filters
+// values are all applied; and the filter reaches a subquery (in(...)) too. The live tail is not served by the oracle.
 //
 // conformance: vl-extra-filters-negated-task-filter
 func TestDeleteTombstoneExtraFiltersOnVictoriaLogs(t *testing.T) {
@@ -140,6 +140,20 @@ func TestDeleteTombstoneExtraFiltersOnVictoriaLogs(t *testing.T) {
 			}
 			if got := hits(call("/select/logsql/hits", url.Values{"query": {`{app="nginx"}`}, "step": {"1h"}, "extra_filters": {tombTwo}})); got != 3 {
 				t.Errorf("hits with the tombstone: %v, want 3", got)
+			}
+			// The field and stream listings apply the filter too (detected fields and detected field values read them).
+			listing := func(path string, params url.Values) string {
+				t.Helper()
+				return string(call(path, params))
+			}
+			if got := listing("/select/logsql/field_values", url.Values{"query": {`{app="nginx"}`}, "field": {"level"}, "extra_filters": {tombWarn}}); strings.Contains(got, `"warn"`) {
+				t.Errorf("field_values with the tombstone still lists warn: %s", got)
+			}
+			if got := listing("/select/logsql/streams", url.Values{"query": {`{app="nginx"}`}, "extra_filters": {`-({app="nginx"})`}}); strings.Contains(got, `app="nginx"`) {
+				t.Errorf("streams with a tombstone on every nginx row still lists the stream: %s", got)
+			}
+			if got := listing("/select/logsql/field_names", url.Values{"query": {`*`}, "extra_filters": {`-(level:*)`}}); strings.Contains(got, `"level"`) {
+				t.Errorf("field_names with a tombstone on every row holding level still lists it: %s", got)
 			}
 			// A subquery: the api rows whose level some nginx row has. Without the tombstone every level (3 rows);
 			// with the tombstone on the nginx warn rows, which only the subquery reads, the api warn row goes too.

@@ -337,7 +337,7 @@ func (p *Proxy) vlGetMetadataCoalesced(ctx context.Context, path string, params 
 // skipped by the metadata-scan limiter never becomes the leader a synchronous
 // request waits on: the user's own call must queue for its slot.
 func (p *Proxy) vlMetadataCoalesceKey(ctx context.Context, path string, params url.Values) string {
-	key := "vlmeta:get:" + getOrgID(ctx) + ":" + path + "?" + params.Encode() + responseCapKeySuffix(ctx)
+	key := "vlmeta:get:" + getOrgID(ctx) + ":" + path + "?" + params.Encode() + responseCapKeySuffix(ctx) + p.deleteListingKeySuffix(ctx)
 	if origReq, ok := ctx.Value(origRequestKey).(*http.Request); ok && origReq != nil {
 		if fp := p.fingerprintFromCtx(ctx, origReq); fp != "" {
 			key += ":auth:" + fp
@@ -398,7 +398,7 @@ func (p *Proxy) fetchStreamFieldNamesCached(ctx context.Context, params url.Valu
 }
 
 func (p *Proxy) metadataFieldNamesCacheKey(ctx context.Context, prefix string, params url.Values) string {
-	cacheKey := prefix + getOrgID(ctx) + ":" + params.Encode()
+	cacheKey := prefix + getOrgID(ctx) + ":" + params.Encode() + p.deleteListingKeySuffix(ctx)
 	if origReq, ok := ctx.Value(origRequestKey).(*http.Request); ok && origReq != nil {
 		if fp := p.fingerprintFromCtx(ctx, origReq); fp != "" {
 			cacheKey += ":auth:" + fp

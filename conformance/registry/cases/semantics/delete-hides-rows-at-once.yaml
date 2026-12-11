@@ -28,10 +28,12 @@ why: |
   With -delete-tombstones (on by default with the delete API) the proxy hides them at once, within Loki's own
   range: the task's filter, negated, rides every VictoriaLogs read of rows of a query, query_range or tail request
   as extra_filters (one value per task; VictoriaLogs ANDs them with the query and every subquery) until
-  VictoriaLogs' /delete/active_tasks no longer lists the task, and so does the row scan of detected fields
-  (/select/logsql/query, unmarked); the reads of index volume, index stats and patterns carry none
-  (deleteUnfilteredRouteKey, delete_tombstones.go), and series, labels and detected labels read VictoriaLogs'
-  metadata endpoints, which the hook never touches: the same split as Loki's. A tombstone reaches every peer of the peer cache
+  VictoriaLogs' /delete/active_tasks no longer lists the task; the reads of rows and the field and stream
+  listings (field_names, field_values, streams, stream_field_names) of detected fields and detected field values
+  carry them too, as Loki reads those routes through its log select (deleteFilterAll); the reads of index volume,
+  index stats, patterns and detected labels carry none (deleteFilterNone, delete_tombstones.go), and series and
+  labels read VictoriaLogs' metadata endpoints with no marker, which the hook leaves alone: the same split as
+  Loki's. A coalesced or cached listing read under a tombstone is keyed apart from the same listing without one. A tombstone reaches every peer of the peer cache
   within a push (checked on arrival: it must read as a LogsQL filter and pass the reserved-field-case guard), is
   re-read from the task list every -delete-tombstone-sync-interval and at startup, and a retirement (a cancel, a
   task gone from the list) wins over a push that arrives after it. The tenant's cache identity carries its delete

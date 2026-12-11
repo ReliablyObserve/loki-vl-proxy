@@ -25,14 +25,17 @@ import (
 // default, so from at once to five minutes after the request), while VictoriaLogs shows them until its delete task has
 // rewritten the parts that hold them, node by node. A tombstone is a delete
 // task the proxy knows of: the VictoriaLogs tenant it runs for, its task id and
-// its filter. While a tenant has tombstones, every read of its rows (the paths
-// of readsQueryRows, and tail) for a route Loki filters with its delete
-// requests (query, query_range, tail, and the row scan of detected fields; not
-// index volume, index stats or patterns, deleteUnfilteredRouteKey, read in
-// Loki's source: its querier loads delete requests in SelectLogs, SelectSamples
-// and the tail's history read only) carries `extra_filters=-(<filter>)` for
-// each, which VictoriaLogs ANDs with the query and every subquery, so the rows
-// the task will remove are left out at once, on this replica.
+// its filter. While a tenant has tombstones, the VictoriaLogs reads of a route
+// Loki filters with its delete requests carry `extra_filters=-(<filter>)` for
+// each (deleteFilterMode, read in Loki's source: its querier loads delete
+// requests in SelectLogs, SelectSamples and the tail's history read only):
+// the reads of rows of query, query_range and tail; the reads of rows and the
+// field and stream listings of detected fields and detected field values,
+// which Loki reads through its log select; nothing for index volume, index
+// stats, patterns and detected labels, which Loki answers from its index and
+// pattern ingester. VictoriaLogs ANDs the filters with the query and every
+// subquery, so the rows the task will remove are left out at once, on this
+// replica.
 //
 // A tombstone is created by this replica's delete handler (createDelete), by a
 // peer's push (every replica of the ring hears a delete within a push: the
@@ -564,32 +567,98 @@ func readsRowsOfTenant(path string) bool {
 	return readsQueryRows(path) || path == vlTailPath
 }
 
-// deleteUnfilteredRouteKey marks the context of a request of a route Loki
-// answers without applying its delete requests: index volume and
-// volume_range, index stats (answered from Loki's index) and patterns (the
-// pattern ingester). Their VictoriaLogs reads share the paths of the routes
-// Loki does filter (query, query_range, tail), so the routes say so instead
-// of the path. A read with no marker carries the tombstones: a background
-// re-read of a cached answer stays on the safe side.
-type deleteUnfilteredRouteKey struct{}
+// deleteFilterMode says how a request's VictoriaLogs reads carry the tenant's
+// tombstones, as Loki's querier applies its delete requests to the route (read
+// in Loki's source: pkg/querier/querier.go loads them in SelectLogs and
+// SelectSamples only, pkg/querier/tail/querier.go in the tail's history read,
+// and DetectedFields reads through SelectLogs). The route sets the mode on its
+// context, because the routes share VictoriaLogs paths.
+type deleteFilterMode uint8
+
+const (
+	// deleteFilterRows, the default with no marker: the reads of rows (the paths
+	// of readsRowsOfTenant) carry the tombstones, the metadata listings do not.
+	// query, query_range and tail; a background re-read of a cached answer, with
+	// no marker, stays on the safe side.
+	deleteFilterRows deleteFilterMode = iota
+	// deleteFilterNone: Loki answers the route without its delete requests, from
+	// its index or pattern ingester: index volume and volume_range, index stats,
+	// patterns, detected labels. No read carries a tombstone.
+	deleteFilterNone
+	// deleteFilterAll: Loki reads the route through its log select, so every
+	// line is filtered: detected fields and detected field values. The reads of
+	// rows and the field and stream listings (field_names, field_values,
+	// streams, stream_field_names, stream_field_values) carry the tombstones.
+	deleteFilterAll
+)
+
+type deleteFilterModeKey struct{}
+
+// withDeleteFilterMode marks ctx with how its reads carry the tenant's tombstones.
+func withDeleteFilterMode(ctx context.Context, mode deleteFilterMode) context.Context {
+	return context.WithValue(ctx, deleteFilterModeKey{}, mode)
+}
+
+// deleteFilterModeFrom is the mode of ctx, deleteFilterRows without a marker.
+func deleteFilterModeFrom(ctx context.Context) deleteFilterMode {
+	mode, _ := ctx.Value(deleteFilterModeKey{}).(deleteFilterMode)
+	return mode
+}
 
 // withDeleteUnfilteredRoute marks ctx as a route Loki answers without its delete requests.
 func withDeleteUnfilteredRoute(ctx context.Context) context.Context {
-	return context.WithValue(ctx, deleteUnfilteredRouteKey{}, true)
+	return withDeleteFilterMode(ctx, deleteFilterNone)
 }
 
-// deleteUnfilteredRouteFrom reports whether ctx is a route Loki answers without its delete requests.
-func deleteUnfilteredRouteFrom(ctx context.Context) bool {
-	v, _ := ctx.Value(deleteUnfilteredRouteKey{}).(bool)
-	return v
+// withDeleteFilteredListings marks ctx as a route Loki reads through its log select: the listings carry the
+// tombstones too.
+func withDeleteFilteredListings(ctx context.Context) context.Context {
+	return withDeleteFilterMode(ctx, deleteFilterAll)
 }
 
-// withDeleteTombstoneParams adds the tenant's tombstones to a read of its
-// rows as extra_filters, one negated filter per tombstone, for the routes
-// Loki filters with its delete requests (deleteUnfilteredRouteKey).
+// listsFieldsOfTenant reports a VictoriaLogs listing of the tenant's fields or streams, which carries the
+// tombstones under deleteFilterAll.
+func listsFieldsOfTenant(path string) bool {
+	switch path {
+	case "/select/logsql/field_names", "/select/logsql/field_values", "/select/logsql/streams",
+		"/select/logsql/stream_field_names", "/select/logsql/stream_field_values":
+		return true
+	}
+	return false
+}
+
+// deleteListingKeySuffix tells a coalesced flight's or a cached listing's key apart when the read carries the
+// tenant's tombstones under deleteFilterAll (a detected-fields listing) from the same listing read without them
+// (a labels listing), while the tenant has tombstones; "" otherwise, so no key changes for anyone else.
+func (p *Proxy) deleteListingKeySuffix(ctx context.Context) string {
+	if p.deleteTombstones == nil || deleteFilterModeFrom(ctx) != deleteFilterAll {
+		return ""
+	}
+	tenant, ok := p.vlTenantForOrg(ctx)
+	if !ok || len(p.deleteTombstones.active(tenant)) == 0 {
+		return ""
+	}
+	return ":del-all"
+}
+
+// withDeleteTombstoneParams adds the tenant's tombstones to a VictoriaLogs read
+// as extra_filters, one negated filter per tombstone, as the request's
+// deleteFilterMode says.
 func (p *Proxy) withDeleteTombstoneParams(ctx context.Context, path string, params url.Values) url.Values {
-	if p.deleteTombstones == nil || !readsRowsOfTenant(path) || deleteUnfilteredRouteFrom(ctx) {
+	if p.deleteTombstones == nil {
 		return params
+	}
+	switch deleteFilterModeFrom(ctx) {
+	case deleteFilterNone:
+		return params
+	case deleteFilterAll:
+		if !readsRowsOfTenant(path) && !listsFieldsOfTenant(path) {
+			return params
+		}
+	default:
+		if !readsRowsOfTenant(path) {
+			return params
+		}
 	}
 	tenant, ok := p.vlTenantForOrg(ctx)
 	if !ok {
