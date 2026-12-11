@@ -758,11 +758,13 @@ func (p *Proxy) receiveDeleteTombstone(_ string, value []byte, _ time.Duration) 
 	}
 	// The filter is held as a peer sent it, so it is checked as the delete handler's own is: it must read as a
 	// LogsQL filter (a malformed or unbalanced text would change what -(<filter>) means, or fail every read of the
-	// tenant) and pass the reserved-field-case guard.
-	if _, err := logsql.ParseFilter(t.Filter); err != nil {
+	// tenant) and pass the reserved-field-case guard (logsql.GuardFilterText: the text is the wire's, there is no
+	// parsed query to reuse).
+	filter, err := logsql.GuardFilterText(t.Filter)
+	if err != nil {
 		return
 	}
-	t.Filter = logsql.GuardReservedFieldCase(t.Filter)
+	t.Filter = filter
 	if p.holdDeleteTombstone(&t) {
 		outcome = "peer_received"
 		p.log.Warn("DELETE tombstone from peer", "tenant", t.Tenant.String(), "task_id", t.TaskID)

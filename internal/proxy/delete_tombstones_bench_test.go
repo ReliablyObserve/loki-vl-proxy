@@ -18,7 +18,7 @@ import (
 // a tenant with no delete known, the common case, and for a tenant with one
 // active tombstone; and the receive of a pushed tombstone.
 func BenchmarkDeleteTombstones(b *testing.B) {
-	cfg := Config{BackendURL: "http://vl.example:9428", LogLevel: "error", Cache: cache.New(30*time.Second, 100),
+	cfg := Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error", Cache: cache.New(30*time.Second, 100),
 		DeleteAPIEnabled: true, DeleteAPIAuthToken: testDeleteToken, DeleteTombstones: true, DeleteTombstoneSyncInterval: -1,
 		TenantMap: map[string]TenantMapping{"team-a": {AccountID: "100", ProjectID: "1"}, "team-b": {AccountID: "200", ProjectID: "0"}}}
 	p, err := New(cfg)

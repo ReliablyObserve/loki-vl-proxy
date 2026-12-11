@@ -106,7 +106,7 @@ func BenchmarkDeleteTombstoneGenerationRecheck(b *testing.B) {
 	}
 	// The same re-read with no peer cache at all, as the earlier benchmarks ran.
 	b.Run("no-peers/recheck", func(b *testing.B) {
-		cfg := Config{BackendURL: "http://vl.example:9428", LogLevel: "error", Cache: cache.New(30*time.Second, 100),
+		cfg := Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error", Cache: cache.New(30*time.Second, 100),
 			DeleteAPIEnabled: true, DeleteAPIAuthToken: testDeleteToken, DeleteTombstones: true, DeleteTombstoneSyncInterval: -1,
 			TenantMap: map[string]TenantMapping{"team-b": {AccountID: "200", ProjectID: "0"}}}
 		p, err := New(cfg)

@@ -165,7 +165,8 @@ func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
 	vl.taken()
 	get := func(path string, params url.Values) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+path+"?"+params.Encode(), nil)
+		target := "http://" + addr + path + "?" + params.Encode()
+		req, _ := http.NewRequest(http.MethodGet, target, nil)
 		req.Header.Set("X-Scope-OrgID", "team-a")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
