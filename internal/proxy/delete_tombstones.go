@@ -21,14 +21,16 @@ import (
 
 // Delete tombstones: Loki filters the lines of a pending delete request out of
 // every log and metric read (its queriers apply every request not yet
-// completed, learned through a per-tenant cache, so from at once to a few
-// minutes after the request), while VictoriaLogs shows them until its delete task has
+// completed, learned through a per-tenant cache refreshed every five minutes by
+// default, so from at once to five minutes after the request), while VictoriaLogs shows them until its delete task has
 // rewritten the parts that hold them, node by node. A tombstone is a delete
 // task the proxy knows of: the VictoriaLogs tenant it runs for, its task id and
 // its filter. While a tenant has tombstones, every read of its rows (the paths
 // of readsQueryRows, and tail) for a route Loki filters with its delete
-// requests (query, query_range, tail; not index volume, index stats or
-// patterns, deleteUnfilteredRouteKey) carries `extra_filters=-(<filter>)` for
+// requests (query, query_range, tail, and the row scan of detected fields; not
+// index volume, index stats or patterns, deleteUnfilteredRouteKey, read in
+// Loki's source: its querier loads delete requests in SelectLogs, SelectSamples
+// and the tail's history read only) carries `extra_filters=-(<filter>)` for
 // each, which VictoriaLogs ANDs with the query and every subquery, so the rows
 // the task will remove are left out at once, on this replica.
 //

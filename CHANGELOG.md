@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
   pending delete request out of every log and metric read (its queriers apply every request not yet completed,
-  learned through a per-tenant cache, so from at once to a few minutes after the request; the compactor rewrites
+  learned through a per-tenant cache, so from at once to the querier's cache refresh, five minutes by default; the compactor rewrites
   storage later), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
   `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
   the task's tenant, id and filter, and every read of rows of a `query`, `query_range` or `tail` request

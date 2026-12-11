@@ -151,8 +151,9 @@ func TestDeleteTombstoneGenerationMemoBounded(t *testing.T) {
 	}
 }
 
-// Loki applies its delete requests to query, query_range and tail; index volume and volume_range, index stats and
-// patterns it answers from its index and pattern ingester. The tombstones ride the reads of the first group only.
+// Loki applies its delete requests to query, query_range, tail and detected fields (its log select); index volume and
+// volume_range, index stats and patterns it answers from its index and pattern ingester. The tombstones ride the reads
+// of the first group only.
 //
 // conformance: semantics/delete-hides-rows-at-once, loki_api_v1_index_volume, loki_api_v1_index_stats
 func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
@@ -177,12 +178,12 @@ func TestDeleteTombstoneRidesTheRoutesLokiFilters(t *testing.T) {
 	}
 	now := time.Now()
 	window := url.Values{"query": {`{app="nginx"}`}, "start": {strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
-	for _, path := range []string{"/loki/api/v1/query_range", "/loki/api/v1/query"} {
+	for _, path := range []string{"/loki/api/v1/query_range", "/loki/api/v1/query", "/loki/api/v1/detected_fields"} {
 		params := cloneURLValues(window)
 		if path == "/loki/api/v1/query" { // an instant metric: its stats read is a read of rows too
 			params = url.Values{"query": {`count_over_time({app="nginx"}[5m])`}, "time": {strconv.FormatInt(now.UnixNano(), 10)}}
 		}
-		get(path, params)
+		get(path, params) // detected_fields: Loki's goes through its log select, the proxy's row scan carries the tombstones
 		reads := rowReads(vl.taken())
 		if len(reads) == 0 {
 			t.Fatalf("%s: no VictoriaLogs read of rows", path)

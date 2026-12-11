@@ -42,8 +42,7 @@ why: |
   force=true leaves it).
 
   Loki filters the lines of a pending request out of every log and metric read: its queriers apply every
-  request not yet completed (the cancellation period included), learned through a per-tenant cache, so from at
-  once to a few minutes after the request (Loki's log-deletion docs: in filter-only and filter-and-delete mode the
+  request not yet completed (the cancellation period included), learned through a per-tenant cache, so from at once to the querier's cache refresh, five minutes by default (Loki's log-deletion docs: in filter-only and filter-and-delete mode the
   matching lines "are filtered out when querying Loki"); the compactor rewrites storage later. VictoriaLogs shows
   them until the task has rewritten the parts that hold them, node by node. With -delete-tombstones (on by default
   with the delete API) the proxy hides them at once, within Loki's own range: the task's filter, negated, rides
