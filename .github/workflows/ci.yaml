@@ -88,7 +88,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # A pull request replays unchanged packages from the Go test cache; main,
@@ -275,7 +275,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       - name: Locate the Go module cache
@@ -354,7 +354,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Tuple contract gate (default 2-tuple + categorize-labels 3-tuple)
@@ -380,7 +380,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # Every Fuzz function in the tree is either a smoke row or an unscheduled
@@ -482,7 +482,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # Go keys a cached test result on the modification time of each file the
@@ -645,7 +645,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -698,7 +698,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # bench-results.txt is read only by the PR evidence report, which keeps the
@@ -1059,7 +1059,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # A few tests skip or assert less under the race detector (the metadata scan
@@ -1119,7 +1119,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: gofmt -s (Go Report Card parity)
@@ -1248,7 +1248,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1350,7 +1350,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1467,7 +1467,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
@@ -1581,7 +1581,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Stress tests (concurrency + race detector)
@@ -1609,7 +1609,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Memory-leak tests (bounded heap growth + race detector)
@@ -1634,7 +1634,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Install Helm

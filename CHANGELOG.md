@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Go 1.27.5.** Go 1.27.5 fixes six standard-library vulnerabilities that `govulncheck` reports as reachable from the proxy's code (the HTTP server and client, multipart form parsing and JSON decoding): GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052. With 1.27.4 every pull request failed the govulncheck step. The builder image (`golang:1.27.5-alpine3.24`), `go.mod`, `bench/go.mod`, `test/oracle/vl/go.mod` and every workflow move to 1.27.5; no other version changes.
+
 ## [2.456.0] - 2026-12-10
 
 ### Security
