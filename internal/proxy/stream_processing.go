@@ -953,20 +953,7 @@ func visibleStoredLevelFJ(row *fj.Value, streamLabels map[string]string, exposur
 	if _, onStream := streamLabels["level"]; onStream {
 		return level
 	}
-	if keeps.removesLevel(level) {
-		return nil
-	}
-	line := row.GetStringBytes(translate.StoredLineField)
-	if len(line) == 0 {
-		line = row.GetStringBytes("_msg")
-	}
-	if readsPlaceholderAsLine(exposure, line) {
-		if exposure.hidesPlaceholderLevel() {
-			return nil
-		}
-		return level
-	}
-	if exposure.hidesStoredLevel(line) && !exposure.storesFieldsBesideLine(line, fjFieldNames(row), streamLabels) {
+	if keeps.removesLevel(level) || exposure.hidesStoredLineLevelFJ(row, streamLabels) {
 		return nil
 	}
 	return level
@@ -1575,7 +1562,7 @@ func (p *Proxy) classifyEntryMetadataFieldsFJ(obj *fj.Object, streamLabels, stre
 	if placeholder {
 		msgRaw = []byte(rebuildLogLineFJ(obj, streamLabels, exposure.placeholderLineFields))
 	}
-	msgKeys := exposure.rowLineKeys(msgRaw, fjObjectFieldNames(obj), streamLabels)
+	msgKeys := exposure.rowLineKeysFJ(msgRaw, obj, streamLabels)
 	pendingFields = exposure.resolveStreamKeyFields(pendingFields, deferred, msgKeys, msgRaw)
 	row := lineRow{line: msgRaw, keys: msgKeys, stream: streamLabels, placeholder: placeholder, numericError: numericError}
 	var lineMissing bool

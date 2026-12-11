@@ -16,6 +16,11 @@ const storedLevelBesideLineVLAnswers = "testdata/stored_level_beside_line_vl_ans
 //   - recd: the record shape with an item_id of its own per row (streams that differ by structured metadata);
 //   - proj: only the level is copied from the line into a field; Loki holds the line alone;
 //   - copy: every key of the line is copied into a field; Loki holds the line alone.
+//
+// Loki adds detected_level at ingest to every entry as structured metadata, read from a structured metadata level
+// or from the JSON line's level key (the rows sm/level/* and json/key-level/* of detected_level_golden_loki.json,
+// recorded from a real Loki); the engine oracle has no ingest, so the rows carry it on Loki's side. It is part of
+// the label text Loki orders the streams of an answer by.
 func storedLevelBesideLineRows(s0 time.Time) []pushdownRow {
 	var rows []pushdownRow
 	for i := 0; i < 12; i++ {
@@ -24,15 +29,16 @@ func storedLevelBesideLineRows(s0 time.Time) []pushdownRow {
 		ts := s0.Add(time.Duration(i) * 45 * time.Second)
 		item := "it-1"
 		rows = append(rows, pushdownRow{ts: ts, stream: map[string]string{"app": "rec", "service_name": "rec"}, msg: line,
-			vl: map[string]string{"level": level, "item_id": item}, loki: map[string]string{"level": level, "item_id": item}})
+			vl: map[string]string{"level": level, "item_id": item}, loki: map[string]string{"level": level, "item_id": item, "detected_level": level}})
 		// recd: the record shape with a structured metadata value of its own per row.
 		rows = append(rows, pushdownRow{ts: ts.Add(3 * time.Second), stream: map[string]string{"app": "recd", "service_name": "recd"}, msg: line,
-			vl: map[string]string{"level": level, "item_id": "it-" + strconv.Itoa(10+i)}, loki: map[string]string{"level": level, "item_id": "it-" + strconv.Itoa(10+i)}})
+			vl:   map[string]string{"level": level, "item_id": "it-" + strconv.Itoa(10+i)},
+			loki: map[string]string{"level": level, "item_id": "it-" + strconv.Itoa(10+i), "detected_level": level}})
 		if i%2 == 0 {
 			rows = append(rows, pushdownRow{ts: ts.Add(time.Second), stream: map[string]string{"app": "proj", "service_name": "proj"}, msg: line,
-				vl: map[string]string{"level": level}})
+				vl: map[string]string{"level": level}, loki: map[string]string{"detected_level": level}})
 			rows = append(rows, pushdownRow{ts: ts.Add(2 * time.Second), stream: map[string]string{"app": "copy", "service_name": "copy"}, msg: line,
-				vl: map[string]string{"level": level, "msg": "request accepted", "seq": strconv.Itoa(i)}})
+				vl: map[string]string{"level": level, "msg": "request accepted", "seq": strconv.Itoa(i)}, loki: map[string]string{"detected_level": level}})
 		}
 	}
 	return rows
@@ -47,7 +53,7 @@ func storedLevelBesideLineRows(s0 time.Time) []pushdownRow {
 // routes against VictoriaLogs v1.49.0 and v1.54.0 (their own query handlers, recorded through the serve oracle and
 // replayed; LVP_RUN_ORACLES=1 records both again).
 //
-// conformance: semantics/stored-level-hidden-beside-json-level-key, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/stored-level-hidden-beside-json-level-key, semantics/level-filter-page-fills-short-beside-line, semantics/stream-order-by-structured-metadata-beside-line, loki_api_v1_query_range, loki_api_v1_query
 func TestStoredLevelBesideJSONLevelKeyMatchesLoki(t *testing.T) {
 	var requests []templatePipelineRequest
 	logs := []struct{ id, q string }{
@@ -69,16 +75,7 @@ func TestStoredLevelBesideJSONLevelKeyMatchesLoki(t *testing.T) {
 			templatePipelineRequest{id: l.id, query: l.q, limit: 100},
 			templatePipelineRequest{id: l.id + "/categorized", query: l.q, limit: 100, categorized: true},
 		)
-		known := ""
-		if l.id == "recd-streams" {
-			known = "semantics/stream-order-by-structured-metadata-beside-line"
-			requests[len(requests)-2].known = known // the categorized answer keys its streams without the metadata
-		}
-		fwd := templatePipelineRequest{id: l.id + "/forward5", query: l.q, limit: 5, forward: true, known: known}
-		if l.id == "all-warn" {
-			fwd.known = "semantics/level-filter-page-fills-short-beside-line"
-		}
-		requests = append(requests, fwd)
+		requests = append(requests, templatePipelineRequest{id: l.id + "/forward5", query: l.q, limit: 5, forward: true})
 	}
 	metrics := []struct{ id, q string }{
 		{"count-by-level", `sum by (level) (count_over_time({app="rec"} [10m]))`},
@@ -95,8 +92,10 @@ func TestStoredLevelBesideJSONLevelKeyMatchesLoki(t *testing.T) {
 	}
 	metricKnown := map[string]string{
 		"count-by-level-proj": "semantics/metric-copied-level-read-as-label", "count-level-filter-proj": "semantics/metric-copied-level-read-as-label",
-		"rate-level-filter":  "semantics/metric-copied-level-read-as-label",
-		"count-level-series": "metric-identity/structured-metadata-splits-series", "bare-json-series": "metric-identity/structured-metadata-splits-series",
+		"rate-level-filter": "semantics/metric-copied-level-read-as-label",
+		// The series carry item_id on Loki (structured metadata is part of its series identity); the proxy keeps the
+		// stream's identity.
+		"count-level-series": "metric-identity/structured-metadata-splits-series",
 	}
 	for _, m := range metrics {
 		requests = append(requests,

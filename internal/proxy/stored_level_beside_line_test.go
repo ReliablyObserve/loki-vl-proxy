@@ -1,13 +1,21 @@
 package proxy
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 
 	fj "github.com/valyala/fastjson"
 )
@@ -116,6 +124,17 @@ func TestStoresFieldsBesideLine(t *testing.T) {
 		if got := e.storesFieldsBesideLine(line, keys(tc.fields...), stream); got != tc.want {
 			t.Errorf("fields %v: %v, want %v", tc.fields, got, tc.want)
 		}
+		// The row-object reading answers the same, and so do the line keys built on it.
+		obj := besideLineObject(t, tc.fields)
+		if got := e.storesFieldsBesideLineFJ(line, obj, stream); got != tc.want {
+			t.Errorf("fields %v: row object %v, want %v", tc.fields, got, tc.want)
+		}
+		if a, b := e.rowLineKeys(line, keys(tc.fields...), stream), e.rowLineKeysFJ(line, obj, stream); !maps.Equal(a, b) {
+			t.Errorf("fields %v: line keys %v, row object %v", tc.fields, a, b)
+		}
+	}
+	if e.storesFieldsBesideLineFJ([]byte("plain text"), besideLineObject(t, []string{"attr.x"}), stream) {
+		t.Error("row object: a line that is no JSON object stores no field beside it")
 	}
 	if e.storesFieldsBesideLine([]byte("plain text"), keys("attr.x"), stream) {
 		t.Error("a line that is no JSON object stores no field beside it")
@@ -243,4 +262,182 @@ func TestHidesMetricRowLevel(t *testing.T) {
 	if (*lineFieldExposure)(nil).hidesMetricRowLevel(row(``), "warn", `{app="a"}`) {
 		t.Error("no exposure hides no level")
 	}
+}
+
+// besideLineObject is a VictoriaLogs row object holding the given field names.
+func besideLineObject(t *testing.T, names []string) *fj.Object {
+	t.Helper()
+	fields := map[string]string{}
+	for _, name := range names {
+		fields[name] = "v"
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p fj.Parser
+	v, err := p.ParseBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := v.Object()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// besideLinePage is a VictoriaLogs page of n rows cycling through a record row (a field beside the line), a row
+// that copied only its level from the line and a row that copied every key, each with a warn level, newest first.
+func besideLinePage(n int, from time.Time) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		ts := from.Add(-time.Duration(i) * time.Second).UTC().Format(time.RFC3339Nano)
+		line := `{\"level\":\"warn\",\"msg\":\"request accepted\"}`
+		switch i % 3 {
+		case 0:
+			b.WriteString(`{"_time":"` + ts + `","_msg":"` + line + `","_stream":"{app=\"rec\"}","app":"rec","level":"warn","item_id":"it-1"}` + "\n")
+		case 1:
+			b.WriteString(`{"_time":"` + ts + `","_msg":"` + line + `","_stream":"{app=\"proj\"}","app":"proj","level":"warn"}` + "\n")
+		default:
+			b.WriteString(`{"_time":"` + ts + `","_msg":"` + line + `","_stream":"{app=\"copy\"}","app":"copy","level":"warn","msg":"request accepted"}` + "\n")
+		}
+	}
+	return b.String()
+}
+
+// The refill of a level filter keeps exactly the rows the final classification keeps: a level the answer hides (a
+// row that copied its level from the line alone, or with every other key) does not match the filter on any page, so
+// the further pages fill the limit with rows whose level shows, with and without categorize-labels.
+//
+// conformance: semantics/level-filter-page-fills-short-beside-line, semantics/stored-level-hidden-beside-json-level-key, loki_api_v1_query_range
+func TestLineFieldRefill_HiddenStoredLevelBesideLine(t *testing.T) {
+	p := lineFieldsProxy(t, "http://127.0.0.1:1", "buffered")
+	exposure := p.lineFieldExposure(`{app=~"rec|proj|copy"} | level="warn"`)
+	if !exposure.filtersLineFields() {
+		t.Fatal("the level filter filters line fields")
+	}
+	from := time.Date(2026, 10, 1, 17, 0, 0, 0, time.UTC)
+	for _, levelAsLabel := range []bool{true, false} {
+		const limit = 4
+		pages := 0
+		fetch := func(_ context.Context, params url.Values) (*http.Response, error) {
+			pages++
+			end, err := time.Parse(vlNanoTimeLayout, params.Get("end"))
+			if err != nil {
+				t.Fatalf("page end %q: %v", params.Get("end"), err)
+			}
+			n, _ := strconv.Atoi(params.Get("limit"))
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(besideLinePage(n, end.Add(-time.Nanosecond))))}, nil
+		}
+		out, err := p.refillLineFieldRows(t.Context(), strings.NewReader(besideLinePage(limit, from)), url.Values{"limit": {strconv.Itoa(limit)}},
+			limit, false, exposure, levelAsLabel, fetch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(rows) != limit {
+			t.Fatalf("levelAsLabel=%v: %d rows, want %d:\n%s", levelAsLabel, len(rows), limit, out)
+		}
+		for _, row := range rows {
+			if !strings.Contains(row, `"app":"rec"`) {
+				t.Errorf("levelAsLabel=%v: kept a row whose level the answer hides: %s", levelAsLabel, row)
+			}
+		}
+		if pages == 0 {
+			t.Errorf("levelAsLabel=%v: no further page read", levelAsLabel)
+		}
+	}
+}
+
+// BenchmarkFilterLineFieldPage_StoredLevelBesideLine is one refill page of a level filter over rows that store their
+// level beside a JSON line holding a level key.
+func BenchmarkFilterLineFieldPage_StoredLevelBesideLine(b *testing.B) {
+	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.New(time.Second, 10), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		b.Fatal(err)
+	}
+	exposure := p.lineFieldExposure(`{app=~"rec|proj|copy"} | level="warn"`)
+	page := besideLinePage(300, time.Date(2026, 10, 1, 17, 0, 0, 0, time.UTC))
+	var out bytes.Buffer
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out.Reset()
+		if _, _, _, _, _, err := p.filterLineFieldPage(strings.NewReader(page), nil, time.Time{}, 1000, exposure, true, &out); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// A level filter over streams that mix record rows with rows that only copied their level answers its limit with
+// record rows on the buffered, streamed and windowed routes, with and without categorize-labels: every route's
+// refill drops a row whose level the answer hides and reads further pages (VictoriaLogs answers each page with rows
+// older than its end).
+//
+// conformance: semantics/level-filter-page-fills-short-beside-line, loki_api_v1_query_range
+func TestLevelFilterRefill_HiddenStoredLevelOnEveryRoute(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path != "/select/logsql/query" {
+			_, _ = w.Write([]byte(`{"values":[]}`))
+			return
+		}
+		end, err := parseBesideLineBound(r.Form.Get("end"))
+		if err != nil {
+			t.Errorf("end %q: %v", r.Form.Get("end"), err)
+		}
+		n, _ := strconv.Atoi(r.Form.Get("limit"))
+		_, _ = w.Write([]byte(besideLinePage(n, end.Add(-time.Nanosecond))))
+	}))
+	t.Cleanup(backend.Close)
+	for _, route := range []string{"buffered", "streamed", "windowed"} {
+		p := lineFieldsProxy(t, backend.URL, route)
+		for _, categorize := range []bool{false, true} {
+			q := url.Values{}
+			q.Set("query", `{app=~"rec|proj|copy"} | level="warn"`)
+			q.Set("start", "1790875260000000000")
+			q.Set("end", "1790875860000000000")
+			q.Set("limit", "10")
+			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
+			if categorize {
+				req.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			}
+			w := httptest.NewRecorder()
+			p.handleQueryRange(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s categorize=%v: status %d: %s", route, categorize, w.Code, w.Body.String())
+			}
+			var resp struct {
+				Data struct {
+					Result []struct {
+						Stream map[string]string   `json:"stream"`
+						Values [][]json.RawMessage `json:"values"`
+					} `json:"result"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("%s categorize=%v: %v", route, categorize, err)
+			}
+			lines := 0
+			for _, s := range resp.Data.Result {
+				if s.Stream["app"] != "rec" {
+					t.Errorf("%s categorize=%v: a stream whose level the answer hides: %v", route, categorize, s.Stream)
+				}
+				lines += len(s.Values)
+			}
+			if lines != 10 {
+				t.Errorf("%s categorize=%v: %d lines, want the limit of 10", route, categorize, lines)
+			}
+		}
+	}
+}
+
+// parseBesideLineBound reads a VictoriaLogs time bound: Unix nanoseconds or RFC 3339.
+func parseBesideLineBound(v string) (time.Time, error) {
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return time.Unix(0, n).UTC(), nil
+	}
+	return time.Parse(time.RFC3339Nano, v)
 }

@@ -2576,6 +2576,10 @@
       "internal/queryplan/lower/level_after_stage_oracle_test.go",
       "test/e2e-compat/level_after_stage_test.go"
     ],
+    "semantics/level-filter-page-fills-short-beside-line": [
+      "internal/proxy/stored_level_beside_line_loki_test.go",
+      "internal/proxy/stored_level_beside_line_test.go"
+    ],
     "semantics/limits-group-d-known-difference": [
       "internal/proxy/limit_group_d_defaults_test.go",
       "internal/proxy/limit_group_d_loki_test.go",
@@ -3146,6 +3150,9 @@
       "internal/proxy/stream_tag_restore_test.go",
       "internal/translator/stream_tag_restore_test.go",
       "test/e2e-compat/stream_label_shadowed_test.go"
+    ],
+    "semantics/stream-order-by-structured-metadata-beside-line": [
+      "internal/proxy/stored_level_beside_line_loki_test.go"
     ],
     "semantics/sub-second-step-grid": [
       "internal/proxy/sub_second_step_precision_test.go",
@@ -6809,11 +6816,14 @@
     "internal/proxy/stored_level_beside_line_loki_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
-      "semantics/stored-level-hidden-beside-json-level-key"
+      "semantics/level-filter-page-fills-short-beside-line",
+      "semantics/stored-level-hidden-beside-json-level-key",
+      "semantics/stream-order-by-structured-metadata-beside-line"
     ],
     "internal/proxy/stored_level_beside_line_test.go": [
       "loki_api_v1_query_range",
       "profiles/json-extraction-list-exposes-only-listed",
+      "semantics/level-filter-page-fills-short-beside-line",
       "semantics/stored-level-hidden-beside-json-level-key"
     ],
     "internal/proxy/stored_level_series_limit_test.go": [
@@ -9327,7 +9337,6 @@
     "semantics/label-replace-around-vector",
     "semantics/label-replace-json-count-evaluation-failure",
     "semantics/last-over-time-line-filter-offset-points",
-    "semantics/level-filter-page-fills-short-beside-line",
     "semantics/level-grouped-deviation-label-residual",
     "semantics/listed-label-log-stage-intersections",
     "semantics/listed-parser-metric-sort-labels",
@@ -9375,7 +9384,6 @@
     "semantics/stream-label-selector-shadowed-by-ingest-json-key",
     "semantics/stream-label-shadowed-after-json-parser",
     "semantics/stream-level-shadowed-by-ingest-json-key",
-    "semantics/stream-order-by-structured-metadata-beside-line",
     "semantics/tail-history-limit-above-max-entries",
     "semantics/translator-folds-binary-by-operand-without",
     "semantics/translator-reads-vector-operand-as-text",
@@ -9404,5 +9412,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 610
+  "wired_items": 612
 }

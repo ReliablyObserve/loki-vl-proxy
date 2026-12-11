@@ -155,7 +155,9 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 		}
 		if !isVLMissingMsgBytes(stored, p.defaultMsgValue()) {
 			stream := parseStreamLabels(string(value.GetStringBytes("_stream")))
-			if level := value.GetStringBytes("level"); levelAsLabel && len(bytes.TrimSpace(level)) > 0 {
+			// The stored level is a label of the answer unless the classification hides it (the same rule as
+			// visibleStoredLevelFJ): a hidden level matches no filter here either, so the page is refilled.
+			if level := value.GetStringBytes("level"); levelAsLabel && len(bytes.TrimSpace(level)) > 0 && !exposure.hidesStoredLineLevelFJ(value, stream) {
 				// parseStreamLabels shares its map; copy before adding level.
 				withLevel := maps.Clone(stream)
 				if withLevel == nil {
@@ -164,7 +166,13 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 				withLevel["level"] = string(level)
 				stream = withLevel
 			}
-			row := lineRow{line: stored, keys: exposure.rowLineKeys(stored, fjFieldNames(value), stream), stream: stream}
+			var keys map[string]bool
+			if obj, oerr := value.Object(); oerr == nil {
+				keys = exposure.rowLineKeysFJ(stored, obj, stream)
+			} else {
+				keys = jsonLineKeys(stored)
+			}
+			row := lineRow{line: stored, keys: keys, stream: stream}
 			drop = exposure.dropsRow(&row)
 		}
 		vlFJParserPool.Put(parser)

@@ -28,10 +28,14 @@ why: |
   through the serve oracle (testdata/stored_level_beside_line_vl_answers.json.gz), replayed in the normal unit run.
   The record rows equal Loki: log answers with and without categorize-labels, filters on level and on the
   attribute, and range aggregations grouped or filtered by level or parsed with a bare json stage, range and
-  instant (53 requests per VictoriaLogs version; the base answered 21 of them otherwise). The rows of the copied-level
-  streams and of the metric series split by metadata that still differ are held as known rows that must keep
-  differing: semantics/metric-copied-level-read-as-label, semantics/level-filter-page-fills-short-beside-line,
-  semantics/stream-order-by-structured-metadata-beside-line, metric-identity/structured-metadata-splits-series.
+  instant. Loki's side carries the detected_level Loki adds at ingest (the engine oracle has no ingest step; see
+  semantics/stream-order-by-structured-metadata-beside-line). Of 58 requests per VictoriaLogs version, 50 are
+  compared and equal Loki, among them the level filter page over mixed streams
+  (semantics/level-filter-page-fills-short-beside-line, fixed here: the refill reads the same hidden-level rule as
+  the converters) and the stream order of rows with metadata of their own. 8 are held as known rows that must keep
+  differing: the range aggregations of streams that copied only their level (semantics/metric-copied-level-read-as-label,
+  6) and the unaggregated series that Loki splits by structured metadata
+  (metric-identity/structured-metadata-splits-series, owner-kept, 2).
 
   Remaining difference on these rows: after `| json`, Loki renames the parsed level to level_extracted beside the
   stored one; the proxy's log answer gives the parsed value under level (semantics/parsed-key-named-like-structured-metadata).
@@ -62,7 +66,7 @@ gap:
   area: 'internal/proxy/stored_level_beside_line.go, lineFieldExposure.hidesStoredLevel call sites'
   loki: 'structured metadata level is shown and filtered whatever the line holds'
   proxy: 'shown when the row stores fields beside its line; hidden when every stored field is a key of the line'
-  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki, TestStoredLevelBesideJSONLevelKey, TestStoresFieldsBesideLine, TestLogQuery_ExtractionListHidesStoredLineLevel, TestCompat_JSONExtractionListExposesOnlyListed'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki, TestStoredLevelBesideJSONLevelKey, TestStoresFieldsBesideLine, TestLineFieldRefill_HiddenStoredLevelBesideLine, TestLogQuery_ExtractionListHidesStoredLineLevel, TestCompat_JSONExtractionListExposesOnlyListed'
   clusters: []
   visual: none
   visual_reason: 'no stack fixture writes a record with attributes beside a JSON line; the in-process tests hold the routes'

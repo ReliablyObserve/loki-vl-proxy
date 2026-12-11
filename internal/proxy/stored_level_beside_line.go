@@ -4,6 +4,7 @@ import (
 	"iter"
 	"strings"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
 )
@@ -21,26 +22,81 @@ import (
 // logs shows the stored level of rows that also store pod, node and resource
 // attributes beside the line, as this rule does.
 func (e *lineFieldExposure) storesFieldsBesideLine(line []byte, fields iter.Seq[string], stream map[string]string) bool {
-	if e == nil || len(line) < 2 || line[0] != '{' {
-		return false
-	}
-	if e.storedFieldsAreMetadata {
-		// The operator declared every stored field beside the stream fields the row's structured metadata
-		// (-structured-metadata-series-identity): the stored level is the record's own, with no other field beside it.
-		return true
+	if decided, beside := e.besideLineDecided(line); decided {
+		return beside
 	}
 	for name := range fields {
-		if name == "" || name == "level" || name == detectedLevelLabel || isVLInternalField(name) || e.names.has(name) {
-			continue
-		}
-		if _, onStream := stream[name]; onStream {
-			continue
-		}
-		if !jsonLineHoldsField(line, name) {
+		if e.storedBesideLine(line, name, stream) {
 			return true
 		}
 	}
 	return false
+}
+
+// storesFieldsBesideLineFJ is storesFieldsBesideLine over a VictoriaLogs row
+// object, reading its field names in place (no copy of a name).
+func (e *lineFieldExposure) storesFieldsBesideLineFJ(line []byte, obj *fj.Object, stream map[string]string) bool {
+	if decided, beside := e.besideLineDecided(line); decided {
+		return beside
+	}
+	beside := false
+	obj.Visit(func(key []byte, _ *fj.Value) {
+		if !beside && e.storedBesideLine(line, string(key), stream) {
+			beside = true
+		}
+	})
+	return beside
+}
+
+// besideLineDecided settles storesFieldsBesideLine without reading the row's
+// fields: no exposure or a line that is no JSON object stores nothing beside
+// it, and the operator's declaration (-structured-metadata-series-identity)
+// makes every stored field beside the stream fields the row's structured
+// metadata.
+func (e *lineFieldExposure) besideLineDecided(line []byte) (decided, beside bool) {
+	if e == nil || len(line) < 2 || line[0] != '{' {
+		return true, false
+	}
+	if e.storedFieldsAreMetadata {
+		// The stored level is the record's own, with no other field beside it.
+		return true, true
+	}
+	return false, false
+}
+
+// storedBesideLine reports a stored field name that is no key of the line:
+// not internal, a stream field, the level fields or a name the query's
+// stages write (e.names).
+func (e *lineFieldExposure) storedBesideLine(line []byte, name string, stream map[string]string) bool {
+	if name == "" || name == "level" || name == detectedLevelLabel || isVLInternalField(name) || e.names.has(name) {
+		return false
+	}
+	if _, onStream := stream[name]; onStream {
+		return false
+	}
+	return !jsonLineHoldsField(line, name)
+}
+
+// hidesStoredLineLevelFJ reports a VictoriaLogs row whose stored level the
+// answer hides because its line holds the level (hidesStoredLevel, or the
+// placeholder line's rule) and the row stores no field beside the line
+// (storesFieldsBesideLine). streamLabels are the row's stream labels, which
+// hold no level. The converters (visibleStoredLevelFJ) and the label-filter
+// refill (filterLineFieldPage) read this one rule, so a page keeps exactly the
+// rows the answer keeps.
+func (e *lineFieldExposure) hidesStoredLineLevelFJ(row *fj.Value, streamLabels map[string]string) bool {
+	line := row.GetStringBytes(translate.StoredLineField)
+	if len(line) == 0 {
+		line = row.GetStringBytes("_msg")
+	}
+	if readsPlaceholderAsLine(e, line) {
+		return e.hidesPlaceholderLevel()
+	}
+	if !e.hidesStoredLevel(line) {
+		return false
+	}
+	obj, err := row.Object()
+	return err != nil || !e.storesFieldsBesideLineFJ(line, obj, streamLabels)
 }
 
 // jsonLineHoldsField reports whether name is a top-level key of the JSON line,
@@ -64,18 +120,33 @@ func jsonLineHoldsField(line []byte, name string) bool {
 // | json, an extraction list naming it), keeps the key: that level is the
 // line's, named level_extracted beside a stream label as Loki names it.
 func (e *lineFieldExposure) rowLineKeys(line []byte, fields iter.Seq[string], stream map[string]string) map[string]bool {
-	keys := jsonLineKeys(line)
-	object, ok := keys["level"]
-	if !ok || object || e == nil || e.names.has("level") || e.exposesJSONLine(keys) {
-		return keys
-	}
-	if _, onStream := stream["level"]; onStream {
-		return keys
-	}
-	if e.storesFieldsBesideLine(line, fields, stream) {
+	keys, check := e.lineKeysWithLevel(line, stream)
+	if check && e.storesFieldsBesideLine(line, fields, stream) {
 		delete(keys, "level")
 	}
 	return keys
+}
+
+// rowLineKeysFJ is rowLineKeys over a VictoriaLogs row object.
+func (e *lineFieldExposure) rowLineKeysFJ(line []byte, obj *fj.Object, stream map[string]string) map[string]bool {
+	keys, check := e.lineKeysWithLevel(line, stream)
+	if check && e.storesFieldsBesideLineFJ(line, obj, stream) {
+		delete(keys, "level")
+	}
+	return keys
+}
+
+// lineKeysWithLevel is jsonLineKeys of the line, and whether rowLineKeys
+// reads the row's fields: the line holds a scalar level key that no stage
+// reads and no stream label level exists.
+func (e *lineFieldExposure) lineKeysWithLevel(line []byte, stream map[string]string) (map[string]bool, bool) {
+	keys := jsonLineKeys(line)
+	object, ok := keys["level"]
+	if !ok || object || e == nil || e.names.has("level") || e.exposesJSONLine(keys) {
+		return keys, false
+	}
+	_, onStream := stream["level"]
+	return keys, !onStream
 }
 
 // fjFieldNames yields the field names of a VictoriaLogs row.

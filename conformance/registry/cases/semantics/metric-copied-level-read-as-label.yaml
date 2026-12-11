@@ -15,6 +15,14 @@ why: |
   The log answers of the same rows equal Loki (the label filter drops them). The metric paths decide this in the
   handler (hidesMetricRowLevel and the stats pushdown), outside the plan; they move into it when the lowering carries
   the hidden-level rule.
+  Rule (recorded Loki answers, 2026-12-11): an entry Loki holds as the line alone has no level label, whatever the
+  line holds, so `by (level)` folds it into `{}` and `| level="warn"` drops it; detected_level, which Loki adds at
+  ingest, is a separate label and does not change this. The proxy's stats pushdown reads the stored field
+  (`app:="proj" | stats by (level) count()`, `app:="proj" level:="warn" | stats count()`), as on main. Whether a
+  stored level is hidden depends on the row (its line holds a level key and the row stores no field that is no key
+  of the line), which a stats query cannot read without the window's stored field names: an exact pushdown needs a
+  field-name read before the lowering and a per-row visibility condition in the LogsQL (unpack the line's keys,
+  blank a hidden level before the group and the filter), a data-dependent lowering the plan does not have yet.
   The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
 request:
   method: GET

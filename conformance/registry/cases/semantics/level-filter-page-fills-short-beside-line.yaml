@@ -1,5 +1,5 @@
 id: semantics/level-filter-page-fills-short-beside-line
-title: A level filter over streams that mix rows with and without a level answers fewer lines than its limit, where Loki fills it (open)
+title: A level filter over streams that mix rows with and without a level fills its limit as Loki does (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -11,6 +11,13 @@ why: |
   reads further pages (refillLineFieldRows) judges such a row by a stream level label when the response is not
   categorized, so it keeps the row; the final classification hides that level and drops it, and the page is not
   refilled. The page and the final drop decide it in the handler, outside the plan.
+
+  Fixed: the refill reads the one rule the converters read (lineFieldExposure.hidesStoredLineLevelFJ, shared with
+  visibleStoredLevelFJ): a stored level the answer hides is no stream label of the refilled page, so the label filter
+  drops the row there too and the next pages fill the limit. Held by TestStoredLevelBesideJSONLevelKeyMatchesLoki
+  (the all-warn rows, limit 5 forward, with and without categorize-labels, VictoriaLogs v1.49.0 and v1.54.0 answers
+  recorded through the serve oracle with the refill pages, replayed in the normal unit run) and
+  TestLineFieldRefill_HiddenStoredLevelBesideLine (the page edge table).
   The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
 request:
   method: GET
@@ -31,13 +38,14 @@ compare:
   expect: |
     The first `limit` lines whose level is warn.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "(this pull request)"
   impact: explore-visible
   effort: M
   area: 'internal/proxy/line_field_refill.go filterLineFieldPage, internal/proxy/stream_processing.go'
   loki: 'the page holds limit matching lines'
-  proxy: 'the page holds the lines left after the final drop of the rows whose level is hidden'
-  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  proxy: 'the page holds limit matching lines (the refill and the final drop read one hidden-level rule)'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki, TestLineFieldRefill_HiddenStoredLevelBesideLine'
   clusters: []
   visual: none
   visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'
