@@ -53,6 +53,7 @@ type Metrics struct {
 	internalOperationSeries map[internalOperationKey]internalOperationSeries
 	loweringShadowTotal     map[string]*atomic.Int64     // "result<sep>construct" → count
 	planDefectsTotal        map[string]*atomic.Int64     // "endpoint<sep>plan_route" → count
+	upstreamFailureOrigins  map[string]*atomic.Int64     // "system<sep>endpoint<sep>status<sep>origin" → count
 	requestOutcomes         map[outcomeKey]*atomic.Int64 // keyed by its labels: a lookup builds no string
 	limitHitsTotal          map[string]*atomic.Int64     // "limit<sep>outcome" → count
 	queryComplexity         queryComplexityRejections
@@ -471,6 +472,7 @@ func NewMetricsWithDurationBuckets(maxTenantLabels, maxClientLabels int, exportS
 		internalOperationDurations: make(map[string]*histogram),
 		loweringShadowTotal:        make(map[string]*atomic.Int64),
 		planDefectsTotal:           make(map[string]*atomic.Int64),
+		upstreamFailureOrigins:     make(map[string]*atomic.Int64),
 		requestOutcomes:            make(map[outcomeKey]*atomic.Int64),
 		limitHitsTotal:             make(map[string]*atomic.Int64),
 		flow:                       newFlowMetrics(durationBuckets),
@@ -1983,6 +1985,31 @@ func (m *Metrics) RecordPlanDefect(endpoint, planRoute string) {
 	counter.Add(1)
 }
 
+// upstreamFailureOriginsHelp is the help text of loki_vl_proxy_upstream_failures_by_origin_total, the same in the
+// scrape and OTLP.
+const upstreamFailureOriginsHelp = "Calls to VictoriaLogs or the ruler that ended with a 5xx status (a timeout the proxy answers itself is a 504), by system, endpoint, status and origin: client (made for a client request) or background (the proxy's own work: refreshes, warm-ups, inventory scans)."
+
+// RecordUpstreamFailureOrigin counts one upstream call that ended with status (5xx) by origin, "client" or
+// "background". The labels come from fixed sets, never from a request.
+func (m *Metrics) RecordUpstreamFailureOrigin(system, endpoint string, status int, origin string) {
+	if m == nil || status < 500 {
+		return
+	}
+	key := joinMetricKey(normalizeMetricSystem(system), endpoint, strconv.Itoa(status), origin)
+	m.mu.RLock()
+	counter, ok := m.upstreamFailureOrigins[key]
+	m.mu.RUnlock()
+	if !ok {
+		m.mu.Lock()
+		if counter, ok = m.upstreamFailureOrigins[key]; !ok {
+			counter = &atomic.Int64{}
+			m.upstreamFailureOrigins[key] = counter
+		}
+		m.mu.Unlock()
+	}
+	counter.Add(1)
+}
+
 // RecordLimitHit counts one request that went over a bound of the limits registry: limit is the bound's flag without
 // its dash, outcome how the request was answered ("answered": the bound's typed answer; "fallback": a lower-memory
 // strategy served it). Both come from fixed sets, never from a request.
@@ -2242,6 +2269,7 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 	sInternalOperationDurations := snapshotHistogramMap(m.internalOperationDurations)
 	sLoweringShadow := snapshotAtomicMap(m.loweringShadowTotal)
 	sPlanDefects := snapshotAtomicMap(m.planDefectsTotal)
+	sUpstreamFailureOrigins := snapshotAtomicMap(m.upstreamFailureOrigins)
 	sRequestOutcomes := maps.Clone(m.requestOutcomes)
 	sLimitHits := snapshotAtomicMap(m.limitHitsTotal)
 	sCacheStatsFn := m.cacheStatsProvider
@@ -2785,6 +2813,21 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		fmt.Fprintf(&sb, "loki_vl_proxy_plan_defects_total{endpoint=%q,plan_route=%q} %d\n", parts[0], parts[1], sPlanDefects[key].Load())
+	}
+
+	sb.WriteString("# HELP loki_vl_proxy_upstream_failures_by_origin_total " + upstreamFailureOriginsHelp + "\n")
+	sb.WriteString("# TYPE loki_vl_proxy_upstream_failures_by_origin_total counter\n")
+	originKeys := make([]string, 0, len(sUpstreamFailureOrigins))
+	for k := range sUpstreamFailureOrigins {
+		originKeys = append(originKeys, k)
+	}
+	sort.Strings(originKeys)
+	for _, key := range originKeys {
+		parts := splitMetricKey(key, 4)
+		if parts == nil {
+			continue
+		}
+		fmt.Fprintf(&sb, "loki_vl_proxy_upstream_failures_by_origin_total{system=%q,endpoint=%q,status=%q,origin=%q} %d\n", parts[0], parts[1], parts[2], parts[3], sUpstreamFailureOrigins[key].Load())
 	}
 
 	sb.WriteString("# HELP loki_vl_proxy_limit_hits_total Requests over a bound of the limits registry, by the bound's flag and how the request was answered (answered: the bound's typed answer; fallback: a lower-memory strategy served it).\n")

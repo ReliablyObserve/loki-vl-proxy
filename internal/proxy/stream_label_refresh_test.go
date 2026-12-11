@@ -245,3 +245,50 @@ func TestStreamLabelRefresh_OutlivesTheRequestThatStartedIt(t *testing.T) {
 	defer rt.mu.Unlock()
 	t.Logf("calls recorded into the starting request's telemetry: %d", rt.upstreamCalls)
 }
+
+// A VictoriaLogs call that ends 5xx counts by origin: the stream label names refresh is the proxy's own work
+// (background) even while the request that started it is still in its context, and a call made for a client
+// request is client. An operator tells the refresh's 504s from the clients'.
+//
+// conformance: semantics/stream-label-names-refresh-background
+func TestUpstreamFailuresCountTheirOrigin(t *testing.T) {
+	b := &refreshBackend{names: []string{"app"}}
+	b.status.Store(http.StatusServiceUnavailable)
+	srv := httptest.NewServer(b)
+	defer srv.Close()
+	p := streamLabelsProxy(t, srv.URL, "buffered")
+	ctx := context.WithValue(scopedRequest(p, "/").Context(), requestTelemetryKey, newRequestTelemetry())
+	p.tenantStreamLabelNames(ctx)
+	waitRefreshDone(t, p)
+	params := url.Values{"query": {"*"}, "start": {"1"}, "end": {"2"}}
+	if status, _, err := p.vlGetMetadataCoalesced(ctx, "/select/logsql/stream_field_names", params); err != nil || status != http.StatusServiceUnavailable {
+		t.Fatalf("client call: %d %v", status, err)
+	}
+	w := httptest.NewRecorder()
+	p.metrics.Handler(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, origin := range []string{"background", "client"} {
+		want := `loki_vl_proxy_upstream_failures_by_origin_total{system="vl",endpoint="select_logsql_stream_field_names",status="503",origin="` + origin + `"} 1`
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+// The origin of a call: the proxy's own work when marked, a background inventory scan, or a context without a
+// request's telemetry; a client request's otherwise.
+func TestUpstreamOrigin(t *testing.T) {
+	client := context.WithValue(context.Background(), requestTelemetryKey, newRequestTelemetry())
+	for _, tc := range []struct {
+		ctx  context.Context
+		want string
+	}{
+		{client, "client"},
+		{withProxyOwnWork(client), "background"},
+		{withBackgroundInventory(client), "background"},
+		{context.Background(), "background"},
+	} {
+		if got := upstreamOrigin(tc.ctx); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.ctx, got, tc.want)
+		}
+	}
+}

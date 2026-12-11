@@ -20,6 +20,10 @@ why: |
   over the hour (owner decision 2026-12-08): run to its end, the inventory's
   pieces were up to 16 calls on a cold replica, charged to the request that
   started the refresh.
+  Its VictoriaLogs calls are the proxy's own work: a call that ends 5xx
+  counts in loki_vl_proxy_upstream_failures_by_origin_total with
+  origin="background", a client request's with origin="client" (issue
+  #2071 asks which share of the 504s is the refresh's).
 request:
   scope: internal
   entry: (*Proxy).refreshStreamLabelNames
@@ -35,4 +39,6 @@ compare:
     translation holds __lxsv_level), no call is abandoned, no upstream 499 or
     504 and no refresh_error is recorded. Every refresh sends exactly one
     stream_field_names call and no other call, whatever the label inventory
-    holds.
+    holds. A 5xx of the refresh counts origin="background", the same call
+    made for a client request origin="client"
+    (TestUpstreamFailuresCountTheirOrigin, TestUpstreamOrigin).

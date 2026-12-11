@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A new counter, `loki_vl_proxy_upstream_failures_by_origin_total{system,endpoint,status,origin}`, counts the calls to VictoriaLogs that ended with a 5xx status (a timeout the proxy answers itself is a 504) by `origin`: `client` for a call made for a client request, `background` for the proxy's own work (the stream label names refresh, metadata edge refreshes, query_range window warm-ups, background inventory scans). It tells the refresh's 504s from the clients' (issue #2071).
+
 - A new gauge, `loki_vl_proxy_peer_cache_push_pending`, counts the pushes to peers that are queued or being sent, replayed pushes included. A push in the push buffer is counted by `loki_vl_proxy_peer_cache_push_buffer_entries` instead. It is 0 once every write a replica made has reached its replicas or the buffer. The three-replica fleet cache proof now waits for it before it reads another replica; it used to read too early on a loaded host (issue #2144).
 
 ### Changed

@@ -290,7 +290,7 @@ func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
 	cold := e.fresh.IsZero()
 	st.mu.Unlock()
 	if due {
-		go p.refreshStreamLabelNames(context.WithoutCancel(ctx), key, e)
+		go p.refreshStreamLabelNames(withProxyOwnWork(context.WithoutCancel(ctx)), key, e)
 	}
 	if cold {
 		p.observeInternalOperation(ctx, "stream_label_names", "cold_fallback", 0)
