@@ -12,7 +12,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
-// A label function that names the tenant's stream labels (translator.WithStreamLabels) makes a metric query read
+// A label function that names the tenant's stream labels (translate.WithStreamLabels) makes a metric query read
 // them as Loki does. VictoriaLogs' Loki push unpacks the keys of a JSON line into fields after the stream labels,
 // and a block keeps the last value written for a name, so a line whose JSON has a key named like a stream label
 // stores the line's value under the label's name, while _stream keeps the label. In Loki the stream label wins.

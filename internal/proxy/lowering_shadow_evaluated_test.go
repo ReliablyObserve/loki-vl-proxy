@@ -422,7 +422,7 @@ func TestLoweringShadow_ProxyEvaluatedReadsStreamLabelsWithoutRefresh(t *testing
 		t.Fatalf("names %v, refreshes %d: want [route] and none", got, refreshes)
 	}
 	prof := p.evaluatedShadowProfile(evaluatedShadowInput{ctx: ctx, query: q, postAgg: postAgg})
-	// The label function carries the names it reads as stream labels behind a probe name (translator.WithStreamLabels).
+	// The label function carries the names it reads as stream labels behind a probe name (translate.WithStreamLabels).
 	if probe := "\x03"; prof.Label(probe) != probe+"=route" {
 		t.Fatalf("the profile does not carry route as a stream label: %q", prof.Label(probe))
 	}
