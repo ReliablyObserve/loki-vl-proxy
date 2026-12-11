@@ -71,7 +71,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: '{app="nginx"}'
+    query: '{app="api-gateway"}'
     start: now-15m
     end: now
     limit: "100"
@@ -81,7 +81,7 @@ compare:
   mode: observed
   fields: [streams.values]
   expect: |
-    After POST /loki/api/v1/delete for `{app="nginx"} |= "two"` over the window: the lines matching the delete are
+    After POST /loki/api/v1/delete for `{app="api-gateway"} |= "two"` over the window: the lines matching the delete are
     absent from the proxy's answer at once, on every replica, while VictoriaLogs still holds them; Loki's answer
     loses them between at once and five minutes later (its querier's delete-request cache), after which both
     answers are equal. Index volume, index
