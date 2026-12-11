@@ -55,18 +55,42 @@ func (p *Proxy) storedSpellingCopies(ctx context.Context, base string, filters [
 	if len(pipes) == 0 {
 		return "", nil
 	}
-	// The verdict is remembered per window like the parse-risk verdicts: a refresh that moves the window's end reads
-	// only the part it has not seen.
-	key := "stored-spelling-held:v1:" + getOrgID(ctx) + ":" + stored.String() + ":" + base
-	found, err := p.rememberedRisk(ctx, key, start, end, func(from, to time.Time, _ *logfmtCandidatesState) []func(context.Context) (bool, error) {
-		return []func(context.Context) (bool, error){func(ctx context.Context) (bool, error) {
-			return p.statsPushdownRiskExists(ctx, appendPipes(base, logsql.PipeFilter{Expr: stored}, logsql.PipeLimit{N: 1}), from, to)
-		}}
-	})
+	found, err := p.storedSpellingHeld(ctx, base, stored, start, end)
 	if err != nil || !found {
 		return "", err
 	}
 	return appendPipes("", pipes...), nil
+}
+
+// storedSpellingHeldVerdict is what a covered window of the stored spelling verdict found: a row that stores another
+// spelling.
+const storedSpellingHeldVerdict = "held"
+
+// storedSpellingHeld reports whether a row of base in [start, end] stores one of the spellings stored matches. The
+// read only decides whether the copy pipes are written, and the pipes are exact on any window (a row without another
+// spelling, or with its own name, passes them unchanged), so a found row is remembered with the window
+// like no row found (coveredWindowProbe), and a part of a later window that the entry does not cover is not read again
+// once a row was found: the pipes are written either way.
+//
+// The entry never covers the last -parse-risk-probe-settle before now (coveredWindowProbe), so lines arriving late
+// for recent timestamps are read on every request until a row was found.
+func (p *Proxy) storedSpellingHeld(ctx context.Context, base string, stored logsql.AnyOf, start, end time.Time) (bool, error) {
+	key := "stored-spelling-held:v2:" + getOrgID(ctx) + ":" + stored.String() + ":" + base
+	read := appendPipes(base, logsql.PipeFilter{Expr: stored}, logsql.PipeLimit{N: 1})
+	acc, _, err := p.coveredWindowProbe(ctx, key, start, end, func(from, to time.Time, acc string) (string, bool, error) {
+		if acc == storedSpellingHeldVerdict {
+			return acc, false, nil
+		}
+		found, err := p.statsPushdownRiskExists(ctx, read, from, to)
+		if err != nil {
+			return acc, true, err
+		}
+		if found {
+			return storedSpellingHeldVerdict, false, nil
+		}
+		return acc, false, nil
+	})
+	return acc == storedSpellingHeldVerdict, err
 }
 
 // orderedStatsBase is the stats pushdown's base query and its stored spelling copies; the returned context is marked

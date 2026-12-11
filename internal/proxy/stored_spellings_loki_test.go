@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
@@ -226,4 +227,69 @@ func TestStoredSpellingCopiesOnlyWhereStored(t *testing.T) {
 			t.Errorf("stored=%v: status %d, %d probes, %d requests with copies: %s\n%s", held, rec.Code, probes, copies, rec.Body, strings.Join(sent, "\n"))
 		}
 	}
+}
+
+// The stored spelling verdict remembers a found row like no row found: once a row was found, a window shifted back
+// (a Grafana refresh, the next view of a panel) reads nothing again, since the copy pipes are exact on any window.
+// With no row found, only the part of a window the entry does not cover is read.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingVerdictRemembersAFoundRow(t *testing.T) {
+	const filter = `| filter "svc.tier":* OR "svc-tier":* | limit 1`
+	end := time.Date(2026, 1, 1, 12, 20, 0, 0, time.UTC)
+	stored := logsqlAnyOfFields("svc.tier", "svc-tier")
+	for _, held := range []bool{false, true} {
+		var mu sync.Mutex
+		var reads [][2]string
+		vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if !strings.HasSuffix(r.Form.Get("query"), filter) {
+				t.Errorf("unexpected request %s", r.Form.Get("query"))
+				return
+			}
+			mu.Lock()
+			reads = append(reads, [2]string{r.Form.Get("start"), r.Form.Get("end")})
+			mu.Unlock()
+			if held {
+				_, _ = w.Write([]byte(`{"_msg":"x"}` + "\n"))
+			}
+		}))
+		p := newTestProxy(t, vl.URL)
+		ctx := context.WithValue(context.Background(), orgIDKey, "t1")
+		ask := func(start, end time.Time) [][2]string {
+			t.Helper()
+			mu.Lock()
+			before := len(reads)
+			mu.Unlock()
+			found, err := p.storedSpellingHeld(ctx, `app:="a"`, stored, start, end)
+			if err != nil || found != held {
+				t.Fatalf("held=%v: storedSpellingHeld(%s, %s) = %v, %v", held, start, end, found, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(reads[before:])
+		}
+		if got := ask(end.Add(-6*time.Hour), end); len(got) != 1 || got[0] != [2]string{"2026-01-01T06:20:00Z", "2026-01-01T12:20:00.000000001Z"} {
+			t.Fatalf("held=%v: the first window read %v, want the window once", held, got)
+		}
+		for shift := time.Minute; shift <= 5*time.Minute; shift += time.Minute {
+			got := ask(end.Add(-6*time.Hour-shift), end.Add(-shift))
+			from := end.Add(-6*time.Hour - shift).Format(time.RFC3339)
+			switch {
+			case held && len(got) != 0:
+				t.Errorf("held: a window shifted back %s read %v, want nothing (a row was found)", shift, got)
+			case !held && (len(got) != 1 || got[0][0] != from):
+				t.Errorf("not held: a window shifted back %s read %v, want only the minute from %s", shift, got, from)
+			}
+		}
+		vl.Close()
+	}
+}
+
+func logsqlAnyOfFields(names ...string) logsql.AnyOf {
+	var out logsql.AnyOf
+	for _, name := range names {
+		out = append(out, logsql.FieldFilter{Field: logsql.QuoteFieldName(name), Op: logsql.FieldOpAny})
+	}
+	return out
 }
